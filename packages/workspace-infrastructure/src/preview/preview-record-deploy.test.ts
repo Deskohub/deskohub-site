@@ -128,6 +128,9 @@ for (const fault of [
   "lease",
   "generation",
   "lost-reply",
+  "lost-lease-after-post",
+  "replaced-lease-after-post",
+  "missing-readback",
 ]) {
   test(`an uncertain creation stops on ${fault} and cannot be submitted again`, async () => {
     const {
@@ -149,26 +152,104 @@ for (const fault of [
       }
       return true;
     };
+    let posted = false;
+    let readbacks = 0;
     first.hooks.after = ({ url, method }: { url: URL; method: string }) => {
-      if (
-        fault === "lost-reply" &&
-        method === "POST" &&
-        url.hostname === "secretmanager.googleapis.com"
-      )
-        throw new Error("response lost");
+      if (url.hostname !== "secretmanager.googleapis.com") return;
+      if (method === "POST") {
+        posted = true;
+        if (fault === "lost-reply") throw new Error("response lost");
+        if (fault === "lost-lease-after-post") first.rows.delete(first.lease);
+        if (fault === "replaced-lease-after-post")
+          mock.storage.put(
+            first.lease,
+            JSON.stringify({
+              token: "other",
+              expiresAt: Date.now() + 60_000,
+            })
+          );
+      } else if (posted && fault === "missing-readback") {
+        readbacks++;
+        return Response.json(
+          { error: { code: 404, status: "NOT_FOUND" } },
+          { status: 404 }
+        );
+      }
     };
+    const expectedPost = ![
+      "denied",
+      "truthy",
+      "threw",
+      "lease",
+      "generation",
+    ].includes(fault);
     expect(await applyPreviewRecord(input)).toBeUndefined();
     expect(first.approvals).toHaveLength(1);
     expect(await owns?.()).toBe(false);
-    expect(mock.writes).toHaveLength(fault === "lost-reply" ? 1 : 0);
+    expect(posted).toBe(expectedPost);
+    expect(readbacks).toBe(fault === "missing-readback" ? 1 : 0);
+    const key = first.prefix + first.approvals[0] + ".json";
+    expect(JSON.parse(first.rows.get(key).text).status).toBe("creating");
+    if (fault === "replaced-lease-after-post")
+      expect(first.rows.has(first.lease)).toBe(true);
+    expect(mock.writes).toHaveLength(expectedPost ? 1 : 0);
     delete first.hooks.authorize;
     delete first.hooks.after;
     expect(await applyPreviewRecord(input)).toBeUndefined();
     expect(first.approvals).toHaveLength(1);
-    expect(mock.writes).toHaveLength(fault === "lost-reply" ? 1 : 0);
+    expect(mock.writes).toHaveLength(expectedPost ? 1 : 0);
     expect(await first.inspect([empty])).toBeUndefined();
   }, 30000);
 }
+
+test("losing the lease as the last row lands withholds the receipt", async () => {
+  const {
+    mock,
+    worlds: [first],
+  } = await recordDeploymentWorld();
+  const [empty] = first.phases();
+  const input = first.proposal([empty], await first.inspect([]));
+  let lost = false;
+  first.hooks.after = ({ url, method }: { url: URL; method: string }) => {
+    const key = url.searchParams.get("name");
+    if (
+      method !== "POST" ||
+      !key ||
+      key === first.lease ||
+      !key.startsWith(first.prefix)
+    )
+      return;
+    if (JSON.parse(first.rows.get(key).text).status !== "created") return;
+    lost = first.rows.delete(first.lease);
+  };
+  expect(await applyPreviewRecord(input)).toBeUndefined();
+  expect(lost).toBe(true);
+  expect(mock.writes).toHaveLength(1);
+  expect(first.approvals).toHaveLength(1);
+}, 30000);
+
+test("a lease lost during a direct grant leaves its creating marker and stops the next grant", async () => {
+  const {
+    mock,
+    worlds: [first],
+  } = await recordDeploymentWorld();
+  const [empty, services] = first.phases();
+  const input = first.proposal([services], await first.create([], [empty]));
+  let grants = 0;
+  first.hooks.after = ({ url, method }: { url: URL; method: string }) => {
+    if (method === "POST" && url.pathname.endsWith(":setIamPolicy")) {
+      grants++;
+      first.rows.delete(first.lease);
+    }
+  };
+  expect(await applyPreviewRecord(input)).toBeUndefined();
+  expect(grants).toBe(1);
+  expect(mock.writes).toHaveLength(2);
+  expect(first.approvals).toHaveLength(2);
+  const marker = first.prefix + first.approvals.at(-1) + ".json";
+  expect(JSON.parse(first.rows.get(marker).text).status).toBe("creating");
+  expect(await first.inspect([services])).toBeUndefined();
+}, 30000);
 
 test("no reader is replayed after the second permission is lost, and the frontend stays out", async () => {
   const {

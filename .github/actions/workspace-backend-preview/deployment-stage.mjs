@@ -81,11 +81,6 @@ async function inspectStage(input, held) {
       return;
     observed.push(Object.freeze({ deploymentId, phase, secret }));
   }
-  if (
-    !isDeepStrictEqual(accounts, await readPreviewAccountIdentities(reader)) ||
-    !(await inventory())
-  )
-    return;
   // IAM and secret metadata can change without rewriting an Alchemy row.
   // Read back in reverse so the outgoing record brackets the incoming one.
   for (const { deploymentId, phase, secret } of observed.toReversed()) {
@@ -98,6 +93,13 @@ async function inspectStage(input, held) {
     });
     if (!isDeepStrictEqual(secret, current)) return;
   }
+  // The account rows live in the environment stack. Neither a changed
+  // account nor a new provider resource has to touch the record stack.
+  if (
+    !isDeepStrictEqual(accounts, await readPreviewAccountIdentities(reader)) ||
+    !(await inventory())
+  )
+    return;
   if (!isDeepStrictEqual(generations, await list())) return;
   if (lease) await lease();
   for (const account of Object.values(accounts)) Object.freeze(account);

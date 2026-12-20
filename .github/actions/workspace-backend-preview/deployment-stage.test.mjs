@@ -219,6 +219,43 @@ test("a grant, container, account or lease change while reading the next record 
   }
 });
 
+for (const [evidence, change] of [
+  ["a runtime account generation", (sample) => {
+    const key = sample.accountKeys.worker;
+    sample.world.putObject(key, sample.world.objects.get(key).body);
+  }],
+  ["a live account identity", (sample) => {
+    const { service_accounts } = sample.input.desired.resources;
+    sample.accounts.get(service_accounts.worker).uniqueId =
+      sample.accounts.get(service_accounts.api).uniqueId;
+  }],
+  ["the PR's resource names", (sample) =>
+    sample.secretNames.add(sample.input.desired.environment_id + "-stale")],
+]) {
+  for (const [mode, read] of [["settled", inspect], ["held", held]]) {
+    test(mode + " inventory checks " + evidence + " after the reverse pass", async () => {
+      const sample = paired();
+      if (read === held) sample.putLease(sample.prefix);
+      let incoming = false;
+      let changed = false;
+      sample.hooks.push((url) => {
+        if (url.href.startsWith(sample.records[1].url + ":getIamPolicy"))
+          incoming = true;
+        if (
+          incoming && !changed &&
+          url.href.startsWith(sample.records[0].url + ":getIamPolicy")
+        ) {
+          changed = true;
+          change(sample);
+        }
+      });
+      const result = await read(sample);
+      assert.ok(changed);
+      assert.equal(result === undefined, true);
+    });
+  }
+}
+
 test("a lease renewal preserves the same record holder", async () => {
   const sample = paired();
   sample.putLease(sample.prefix);

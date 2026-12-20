@@ -184,7 +184,8 @@ const deploy = Effect.fn("PreviewRecord.deploy")(function* (
     Effect.provideService(Stage, stack.stage),
     Effect.provideService(Stack, stack)
   );
-  if (!applied) return;
+  // The lease or any row can change while the final upload is in flight.
+  if (!applied || !(yield* state.ownsStage)) return;
   const rows = state.confirmed();
   const result = provider.confirmed();
   if (!rows || !result) return;

@@ -90,7 +90,7 @@ describe("previewDeploymentContainerProvider", () => {
     expect(provider.planned()).toBe(false);
     expect(provider.confirmed()).toBeUndefined();
     expect(await deploy()).toBe(true);
-    expect(google.log).toEqual([read, read, create]);
+    expect(google.log).toEqual([read, read, create, read]);
     expect(asked).toEqual([container.logicalId]);
     expect(provider.confirmed()).toEqual({
       logicalId: container.logicalId,
@@ -140,15 +140,41 @@ describe("previewDeploymentContainerProvider", () => {
       "GET",
       `authorize ${container.logicalId}`,
       "POST",
+      "GET",
     ]);
   });
+
+  test.each<readonly [string, Answer]>([
+    ["a missing resource", json(404, { error: { code: 404 } })],
+    ["permission denied", json(403, { error: { code: 403 } })],
+    [
+      "a different creation time",
+      json(200, liveSecret({ createTime: "2026-12-17T09:00:01Z" })),
+    ],
+    ["a changed etag", json(200, { ...liveSecret(), etag: '"changed"' })],
+    [
+      "a different owner",
+      json(200, liveSecret({ labels: containerOf(prNumber + 1).labels })),
+    ],
+  ])(
+    "withholds the create response on %s at the independent read",
+    async (_, answer) => {
+      const { google, provider, deploy } = setup({
+        answer: answerAt(3, answer),
+      });
+      expect(await deploy()).toBe(false);
+      expect(provider.confirmed()).toBeUndefined();
+      expect((await planRead(provider.fetch)).ok).toBe(false);
+      expect(google.log).toEqual([read, read, create, read]);
+    }
+  );
 
   test("validates every readback after the create", async () => {
     const { google, provider, deploy } = setup();
     expect(await deploy()).toBe(true);
     expect((await planRead(provider.fetch)).ok).toBe(true);
     expect((await planRead(provider.fetch)).ok).toBe(true);
-    expect(google.log).toEqual([read, read, create, read, read]);
+    expect(google.log).toEqual([read, read, create, read, read, read]);
     expect(provider.confirmed()?.createTime).toBe(createTime);
   });
 
@@ -158,7 +184,7 @@ describe("previewDeploymentContainerProvider", () => {
     ["a version alias", { versionAliases: { live: "1" } }],
   ])("closes on a readback with %s", async (_, overrides) => {
     const { google, provider, deploy } = setup({
-      answer: answerAt(3, json(200, liveSecret(overrides))),
+      answer: answerAt(4, json(200, liveSecret(overrides))),
     });
     expect(await deploy()).toBe(true);
     expect((await planRead(provider.fetch)).ok).toBe(false);
@@ -327,7 +353,7 @@ describe("previewDeploymentContainerProvider", () => {
     await expect(
       send(container.createUrl, { method: "POST", body: create.body })
     ).rejects.toThrow();
-    expect(google.log).toEqual([read, read, create]);
+    expect(google.log).toEqual([read, read, create, read]);
     expect(asked).toHaveLength(1);
     expect(provider.confirmed()).toBeUndefined();
   });
@@ -471,7 +497,7 @@ describe("previewDeploymentContainerProvider", () => {
     });
     expect((await planRead(provider.fetch)).ok).toBe(true);
     expect((await reconcile(provider.fetch)).ok).toBe(true);
-    expect(google.log).toEqual([read, read, create]);
+    expect(google.log).toEqual([read, read, create, read]);
     expect(provider.confirmed()?.secretId).toBe(container.secretId);
   });
 });

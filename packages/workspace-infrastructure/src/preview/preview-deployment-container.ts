@@ -120,33 +120,44 @@ const build = (input: PreviewDeploymentContainerRequest) => {
 
   // Reads that found the container absent: the plan's, then the apply's.
   let missing = 0;
-  let createTime: string | undefined;
+  let confirmed: ReturnType<typeof contract.metadata>;
 
-  const read = Effect.fn("PreviewDeploymentContainer.read")(function* () {
-    if (createTime === undefined && missing >= 2) return yield* refuse;
+  const read = Effect.fn("PreviewDeploymentContainer.read")(function* (
+    expected: ReturnType<typeof contract.metadata> = confirmed
+  ) {
+    if (!expected && missing >= 2) return yield* refuse;
     const answer = yield* exchange("GET", contract.readUrl);
     if (!active()) return yield* refuse;
-    if (createTime === undefined) {
+    if (!expected) {
       if (answer.status !== 404 || Option.isNone(decodeNotFound(answer.text)))
         return yield* refuse;
       missing++;
       return notFoundResponse();
     }
-    if (answer.status !== 200 || contract.identity(answer.text) !== createTime)
+    const current = contract.metadata(answer.text);
+    if (
+      answer.status !== 200 ||
+      !current ||
+      current.createTime !== expected.createTime ||
+      current.etag !== expected.etag
+    )
       return yield* refuse;
     return jsonResponse(200, answer.text);
   });
 
   const create = Effect.fn("PreviewDeploymentContainer.create")(function* () {
     // Refuse a conflict before the provider's adoption logic can see it.
-    if (createTime !== undefined || missing !== 2) return yield* refuse;
+    if (confirmed || missing !== 2) return yield* refuse;
     yield* permit(logicalId);
     const answer = yield* exchange("POST", contract.createUrl, createBody);
     if (!active() || answer.status !== 200) return yield* refuse;
-    const created = contract.identity(answer.text);
-    if (created === undefined) return yield* refuse;
-    createTime = created;
-    return jsonResponse(200, answer.text);
+    const created = contract.metadata(answer.text);
+    if (!created) return yield* refuse;
+    // The installed Secret provider can finish from POST alone. Do not
+    // let Alchemy settle the row until a separate metadata GET agrees.
+    const response = yield* read(created);
+    confirmed = created;
+    return response;
   });
 
   const provider = serve({
@@ -165,19 +176,19 @@ const build = (input: PreviewDeploymentContainerRequest) => {
       return refuse;
     },
     confirmed: () =>
-      createTime === undefined
+      confirmed === undefined
         ? undefined
         : Object.freeze<PreviewDeploymentContainer>({
             logicalId,
             secretId,
-            createTime,
+            createTime: confirmed.createTime,
           }),
   });
   return {
     fetch: provider.fetch,
     /** The container has been read as absent, before apply. */
-    planned: () => active() && createTime === undefined && missing >= 1,
-    /** The created container, once its create answered exactly. */
+    planned: () => active() && !confirmed && missing >= 1,
+    /** The created container, once its create and independent read agree. */
     confirmed: provider.confirmed,
   };
 };

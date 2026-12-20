@@ -12,7 +12,8 @@ import { isStandingRow, statusAfterUpdate } from "./preview-settled-rows";
 //   lease, which must hold nothing else;
 // - a read of a row or the lease, at the generation that listing named;
 // - lease writes and deletes, each conditional on a generation;
-// - row writes: each row's first write only creates it
+// - row writes, after a fresh check of the executing lease generation:
+//   each row's first write only creates it
 //   (`ifGenerationMatch=0`) and each later one replaces exactly the
 //   generation this store last wrote for that row.
 //
@@ -401,6 +402,17 @@ const objectBackend = (
     return Option.isSome(value) && policy.creates(cursor, value.value);
   };
 
+  // BucketState can reuse a recent lease check across provider I/O.
+  // Refresh our own generation at the upload boundary. Release this
+  // permit before the upload so distinct rows and renewals can overlap.
+  const requireLease = Effect.gen(function* () {
+    if (closed || !stage.hasLease()) return yield* failure("changing");
+    const current = yield* stage.list;
+    const now = yield* Clock.currentTimeMillis;
+    if (closed || !stage.holdsLease(current, now))
+      return yield* failure("changing");
+  }).pipe(leaseAccess.withPermits(1));
+
   const writeRow = (
     row: Row,
     key: string,
@@ -431,15 +443,14 @@ const objectBackend = (
         return Effect.fail(failure("scope"));
       }
       row.writing = true;
-      return Effect.suspend(() =>
-        closed
-          ? Effect.fail(failure("closed"))
-          : stage.upload(
-              key,
-              body,
-              cursor === "unwritten" ? "0" : cursor.generation
-            )
-      ).pipe(
+      return Effect.gen(function* () {
+        yield* requireLease;
+        return yield* stage.upload(
+          key,
+          body,
+          cursor === "unwritten" ? "0" : cursor.generation
+        );
+      }).pipe(
         Effect.flatMap((result) =>
           "written" in result
             ? Effect.succeed(result.written)
@@ -626,7 +637,11 @@ export const makeFirstCreateState = (
   spec: FirstCreateStateSpec,
   options: FirstCreateStateOptions | SettledFirstCreateStateOptions
 ): Effect.Effect<
-  StateService & FirstCreateChecks,
+  StateService &
+    FirstCreateChecks & {
+      /** A fresh view of the executing lease and every accounted-for row. */
+      readonly ownsStage: Effect.Effect<boolean, StateStoreError>;
+    },
   StateStoreError,
   Scope.Scope | SecureRandom.SecureRandom
 > =>
@@ -636,13 +651,7 @@ export const makeFirstCreateState = (
     spec.leafType === undefined
       ? firstCreatePolicy
       : leafPolicy(spec.leafType, firstCreatePolicy.settledStatus)
-  ).pipe(
-    Effect.map(({ service, checks: { ownsPending, confirmed } }) => ({
-      ...service,
-      ownsPending,
-      confirmed,
-    }))
-  );
+  ).pipe(Effect.map(({ service, checks }) => ({ ...service, ...checks })));
 
 /**
  * One step of reopening an API-closed preview stage whose three services

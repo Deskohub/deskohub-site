@@ -85,7 +85,7 @@ export const previewSecretIdentity = (
   logicalId: string,
   secretId: string,
   ownership: PreviewOwnership
-): PreviewCreateContract => {
+) => {
   // Secret Manager names the project by number; the repo accepts either.
   const names = [previewSandboxProject, previewSandboxProjectNumber].map(
     (project) => `projects/${project}/secrets/${secretId}`
@@ -109,6 +109,7 @@ export const previewSecretIdentity = (
     ),
     { onExcessProperty: "error" }
   );
+  const metadata = (text: string) => Option.getOrUndefined(decode(text));
   const parent = `projects/${previewSandboxProject}`;
   return {
     logicalId,
@@ -121,9 +122,7 @@ export const previewSecretIdentity = (
       labels: ownership,
     },
     readAfterCreate: false,
-    identity: (text) =>
-      Option.getOrUndefined(
-        Option.map(decode(text), (secret) => secret.createTime)
-      ),
-  };
+    identity: (text) => metadata(text)?.createTime,
+    metadata,
+  } satisfies PreviewCreateContract & { readonly metadata: typeof metadata };
 };
