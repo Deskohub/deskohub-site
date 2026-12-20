@@ -95,16 +95,36 @@ export function dispatchTarget(env) {
   };
 }
 
+// This action also runs in a sparse checkout. Reuse only successful Git
+// syntax checks, never the PR, approval, head SHA or deployment evidence.
+const maxCachedCanonicalRefs = 64;
+const verifiedCanonicalRefs = new Set();
+
 export function canonicalRef(ref) {
-  return (
-    typeof ref === "string" &&
-    branchRefPattern.test(ref) &&
-    !reservedRefs.has(ref) &&
-    !ref.startsWith("refs/") &&
-    spawnSync("git", ["check-ref-format", `refs/heads/${ref}`], {
-      stdio: "ignore",
-    }).status === 0
-  );
+  if (
+    typeof ref !== "string" ||
+    !branchRefPattern.test(ref) ||
+    reservedRefs.has(ref) ||
+    ref.startsWith("refs/")
+  ) {
+    return false;
+  }
+  if (verifiedCanonicalRefs.has(ref)) {
+    verifiedCanonicalRefs.delete(ref);
+    verifiedCanonicalRefs.add(ref);
+    return true;
+  }
+  const result = spawnSync("git", ["check-ref-format", `refs/heads/${ref}`], {
+    stdio: "ignore",
+  });
+  if (result.error || result.status !== 0) {
+    return false;
+  }
+  if (verifiedCanonicalRefs.size >= maxCachedCanonicalRefs) {
+    verifiedCanonicalRefs.delete(verifiedCanonicalRefs.values().next().value);
+  }
+  verifiedCanonicalRefs.add(ref);
+  return true;
 }
 
 export function fromRepository(repo) {
