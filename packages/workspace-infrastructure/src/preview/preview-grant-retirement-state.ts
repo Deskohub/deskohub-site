@@ -42,6 +42,10 @@ import {
 // row is the image repository's, retired as a leaf without parents, so
 // nothing survives it.
 //
+// Record retirement (`preview-record-retirement-state.ts`) uses the same
+// row policy on the record stack's PR stage, one step of its oldest record
+// per apply.
+//
 // The `makeUpdated*` factories retire the same stages after a completed
 // service update: each service row of `previewServiceLogicalIds` in the
 // stage, surviving or retiring, must read as a Cloud Run service `updated`
@@ -204,7 +208,8 @@ const closedResources = [
   ...previewClosedServiceLogicalIds,
 ];
 
-interface Retirement {
+/** The rows one retirement store accounts for and how each may change. */
+export interface Retirement {
   /** The stack whose PR stage holds the rows; the environment stack by default. */
   readonly stack?: string;
   readonly logicalIds: ReadonlyArray<string>;
@@ -383,7 +388,7 @@ const dropsDownstream = (
 export { interruptedMarkers } from "./preview-settled-rows";
 
 /** What each receipt row must read as, fixed by the factory. */
-interface ReceiptRows {
+export interface ReceiptRows {
   /** The status `logicalId`'s row holds at its receipt generation. */
   readonly status: (logicalId: string) => string;
   /** Whether `value`, read at its receipt generation, may stand. */
@@ -391,7 +396,7 @@ interface ReceiptRows {
 }
 
 /** Before any service update: every row `created`. */
-const createdRows: ReceiptRows = {
+export const createdRows: ReceiptRows = {
   status: () => "created",
   stands: () => true,
 };
@@ -686,6 +691,8 @@ const objectBackend = (
     );
   };
 
+  const requireLease = stage.requireLease(() => !closed);
+
   const writeRow = (
     row: Row,
     key: string,
@@ -704,7 +711,8 @@ const objectBackend = (
       const next: Phase =
         row.role.kind === "retired" ? "deleting" : "committed";
       return change(row, () =>
-        stage.upload(key, body, row.receipt).pipe(
+        requireLease.pipe(
+          Effect.andThen(() => stage.upload(key, body, row.receipt)),
           Effect.flatMap((result) =>
             "written" in result
               ? Effect.sync(() => {
@@ -764,7 +772,6 @@ const objectBackend = (
   /** Every row where the removal leaves it, with no change in flight. */
   const removalStands = () =>
     !closed &&
-    stage.hasLease() &&
     [...rows.values()].every(
       (row) =>
         !row.busy &&
@@ -780,7 +787,7 @@ const objectBackend = (
     Effect.suspend(() => {
       if (!removalStands()) return Effect.succeed(false);
       return Effect.gen(function* () {
-        if (!removalStands()) return false;
+        if (!removalStands() || !stage.hasLease()) return false;
         const current = yield* listStage;
         const now = yield* Clock.currentTimeMillis;
         const owned =
@@ -813,6 +820,16 @@ const objectBackend = (
     return Object.freeze(generations);
   };
 
+  // Alchemy may have received the last row DELETE after losing the
+  // lease. Before returning a receipt, check the surviving rows afresh.
+  const verifiedGenerations = Effect.gen(function* () {
+    if (!confirmed() || !stage.hasLease()) return;
+    const current = yield* listStage;
+    const now = yield* Clock.currentTimeMillis;
+    if (stage.holdsLease(current, now) && generationsMatch(current))
+      return confirmed();
+  }).pipe(leaseAccess.withPermit, rowAccess.withPermits(rows.size));
+
   const objects: BucketObjects = {
     listKeys: (prefix) =>
       prefix === scope.prefix
@@ -837,17 +854,33 @@ const objectBackend = (
     // Never a stage-wide delete.
     deleteMany: () => close("scope"),
   };
-  return { objects, ownsRemoval, confirmRemoval, confirmed };
+  return {
+    objects,
+    ownsRemoval,
+    confirmRemoval,
+    confirmed,
+    verifiedGenerations,
+  };
 };
 
-type RetirementState = Effect.Effect<
-  StateService & PreviewGrantRetirementChecks,
+export type RetirementState = Effect.Effect<
+  StateService &
+    PreviewGrantRetirementChecks & {
+      readonly verifiedGenerations: Effect.Effect<
+        ReturnType<PreviewGrantRetirementChecks["confirmed"]>,
+        StateStoreError
+      >;
+    },
   StateStoreError,
   Scope.Scope | SecureRandom.SecureRandom
 >;
 
-/** The store for `retirement`, which only this module derives. */
-const retirementState = (
+/**
+ * The store for `retirement`, which only the retirement modules derive.
+ * Fails with the fixed scope failure before any request when `retirement`
+ * is undefined or `generations` are not exactly its logical IDs.
+ */
+export const retirementState = (
   id: string,
   { prNumber, accessToken, request }: StageAccess,
   generations: Readonly<Record<string, string>>,
@@ -868,7 +901,7 @@ const retirementState = (
     catch: () => scopeFailure,
   }).pipe(
     Effect.flatMap((scope) => {
-      const { objects, ownsRemoval, confirmRemoval, confirmed } = objectBackend(
+      const { objects, ...checks } = objectBackend(
         scope,
         { accessToken, request },
         receipt,
@@ -879,27 +912,28 @@ const retirementState = (
         id,
         label: "Cloud Storage",
         objects: Effect.succeed(objects),
-      }).pipe(
-        Effect.map((service) => ({
-          ...service,
-          ownsRemoval,
-          confirmRemoval,
-          confirmed,
-        }))
-      );
+      }).pipe(Effect.map((service) => ({ ...service, ...checks })));
     })
   );
 };
 
-const refuseScope = () =>
+export const refuseScope = () =>
   Effect.fail(new StateStoreError({ message: failureMessages.scope }));
 
-const stageOptionKeys = ["prNumber", "accessToken", "request", "generations"];
+export const stageOptionKeys = [
+  "prNumber",
+  "accessToken",
+  "request",
+  "generations",
+];
 const deliveryOptionKeys = new Set<PropertyKey>([...stageOptionKeys, "stepId"]);
 const registryOptionKeys = new Set<PropertyKey>(stageOptionKeys);
 
 /** Valid stage access and no option beyond `keys`, symbols included. */
-const onlyOptions = (options: StageAccess, keys: ReadonlySet<PropertyKey>) =>
+export const onlyOptions = (
+  options: StageAccess,
+  keys: ReadonlySet<PropertyKey>
+) =>
   isStageAccess(options) &&
   Reflect.ownKeys(options).every((key) => keys.has(key));
 

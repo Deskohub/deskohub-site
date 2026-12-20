@@ -7,14 +7,14 @@ import { approvedRollout } from "../../../../.github/actions/workspace-backend-p
 import { updatedRuntimeRecord } from "./preview-runtime-record.ts";
 import { addVersionBodyFor, syntheticProvider } from "./preview-deployment-version.test-utils.ts";
 
-const reader = "synthetic-container-reader";
 const adder = "synthetic-version-adder";
 
-export async function bindingFixture(pr = 17, source) {
-  const id = source?.bindings.approval.vercel_deployment_id ?? "dpl_syntheticRecord"+pr;
-  const container = deploymentSecretWorld({pr, deploymentId:id});
+export async function bindingFixture(pr = 17, source, stage) {
+  const reader = stage?.reader ?? "synthetic-container-reader";
+  const id = source?.bindings.approval.vercel_deployment_id ?? stage?.deploymentId ?? "dpl_syntheticRecord"+pr;
+  const container = stage ?? deploymentSecretWorld({pr, deploymentId:id});
   const { desired, world, key, lease, input: { request: metadata } } = container;
-  world.putObject(lease, { token:"synthetic-holder", expiresAt:Date.now()+60_000 });
+  if (!stage) world.putObject(lease, { token:"synthetic-holder", expiresAt:Date.now()+60_000 });
   const approval = {
     repository_id:desired.resources.repository_id, pr_number:String(pr),
     head_sha:desired.version.head_sha, head_ref:desired.branch.head_ref, vercel_deployment_id:id,
@@ -49,7 +49,8 @@ export async function bindingFixture(pr = 17, source) {
     const verb=init.method;
     calls.push({url,verb});
     const write=verb==="POST";
-    const version=url.startsWith("https://secretmanager.googleapis.com/v1/"+provider.parent);
+    const resource="https://secretmanager.googleapis.com/v1/"+provider.parent;
+    const version=url.startsWith(resource+"/versions")||url===resource+":addVersion";
     const ledger=auth==="Bearer "+accessToken;
     const phase=version?"version":target.searchParams.get("name")===phaseKey("intent")?"intent":"confirmed";
     if(write)writes.push(phase);
@@ -70,7 +71,7 @@ export async function bindingFixture(pr = 17, source) {
     return hooks.approve?hooks.approve(permission):true;
   }};
   return {write,input,record,provider,container,journal,at,read,alter,decisions,writes,calls,hooks,
-    generation:world.objects.get(key).generation,expectedBody:addVersionBodyFor(record)};
+    generation:stage?.generation??world.objects.get(key).generation,expectedBody:addVersionBodyFor(record)};
 }
 
 // Pass a real controller observation through a separate simulated container.

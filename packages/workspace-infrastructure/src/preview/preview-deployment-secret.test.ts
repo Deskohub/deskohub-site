@@ -217,6 +217,35 @@ describe("preview record stack", () => {
     }
   );
 
+  test.each(["services", "frontend"] as const)(
+    "keeps an outgoing empty record beside an incoming %s record",
+    async (phase) => {
+      const deployments = [
+        { deploymentId: syntheticDeploymentId, phase: "empty" as const },
+        { deploymentId: incomingDeploymentId, phase },
+      ];
+      const { exit, resources } = await declareRecords(1878, deployments);
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources)).toEqual([
+        ...declaredIds(identity, "empty"),
+        ...declaredIds(incoming, phase),
+      ]);
+      expect(resources[ids.secret]?.Props).toEqual(secretProps(1878));
+      for (const reader of readers) {
+        expect(
+          await resolve(
+            resources[incoming.logicalIds[reader]]?.Props,
+            bothOutputs
+          )
+        ).toEqual(readerProps(1878, reader, incomingDeploymentId));
+      }
+      if (exit._tag === "Success") {
+        expect(exit.value.plan).toEqual(previewRecordPlan(1878, deployments));
+        expect(exit.value.records[0]?.accessors).toEqual({});
+      }
+    }
+  );
+
   test("declares nothing for an empty plan", async () => {
     const { exit, resources } = await declareRecords(1878, []);
     expect(exit._tag).toBe("Success");
@@ -512,6 +541,14 @@ describe("preview record stack", () => {
       [
         { deploymentId: syntheticDeploymentId, phase: "frontend" },
         { deploymentId: incomingDeploymentId, phase: "frontend" },
+      ],
+    ],
+    [
+      "two empty records",
+      1878,
+      [
+        { deploymentId: syntheticDeploymentId, phase: "empty" },
+        { deploymentId: incomingDeploymentId, phase: "empty" },
       ],
     ],
     [

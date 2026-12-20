@@ -30,6 +30,15 @@ const prNumber = 1878;
 const sibling = 1879;
 const { url, rowKey, leaseKey, prefix, props, registry } = registryOf(prNumber);
 
+/** A promise the test opens once. */
+const gate = () => {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open: () => open() };
+};
+
 interface Removal {
   calls: number;
   answers: Array<boolean>;
@@ -617,6 +626,50 @@ describe("the controller's delete", () => {
     ).toEqual({ generations: {} });
     expect(asked).toEqual([true, true]);
     expect(await kept?.()).toBe(false);
+  }, 30000);
+
+  test("keeps the deleting row and lease in place while the confirmation readback is in flight", async () => {
+    const prepared = await created();
+    const { sandbox, input, removal } = prepared;
+    const arrived = gate();
+    const released = gate();
+    sandbox.intercept(async (call) => {
+      if (call.method === "GET" && call.url.href === url) {
+        arrived.open();
+        await released.opened;
+      }
+      return undefined;
+    });
+    let settled = false;
+    const retirement = applyRegistryRetirement(input).then((result) => {
+      settled = true;
+      return result;
+    });
+    await arrived.opened;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(removal).toMatchObject({ calls: 1, answers: [true] });
+    expect(sandbox.repositories.size).toBe(0);
+    expect(googleCalls(prepared)).toEqual([["GET", url]]);
+    expect(rowOf(sandbox).status).toBe("deleting");
+    expect(sandbox.storage.objects.has(leaseKey)).toBe(true);
+    released.open();
+    expect(await retirement).toEqual({ generations: {} });
+    expect(settled).toBe(true);
+    expect(sandbox.storage.objects.size).toBe(0);
+    sandbox.intercept(undefined);
+    let readbackSettled = false;
+    const readback = sandbox
+      .request(url, { method: "GET" })
+      .then((response) => {
+        readbackSettled = true;
+        return response;
+      });
+    expect(readbackSettled).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(readbackSettled).toBe(false);
+    expect((await readback).status).toBe(404);
   }, 30000);
 });
 

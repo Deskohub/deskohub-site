@@ -48,6 +48,7 @@ import {
   previewFoundationLogicalIds,
   previewPublishingDependents,
   previewPublishingLogicalIds,
+  previewRecordStack,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
   type BucketObjects,
@@ -63,6 +64,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import type { PreviewRecordPlan } from "./preview-deployment-secret";
 
 import {
   byteLength,
@@ -212,11 +214,16 @@ interface Row {
 /** The bucket, stage folder, lease and row keys of one PR's stage. */
 const stageScope = (
   { stack, logicalIds, settled = {} }: FirstCreateStateSpec,
-  prNumber: number
+  prNumber: number,
+  leaseOnly: boolean
 ) => {
   const created = new Set(logicalIds);
   if (
-    logicalIds.length === 0 ||
+    (leaseOnly
+      ? stack !== previewRecordStack ||
+        logicalIds.length !== 0 ||
+        Object.keys(settled).length === 0
+      : logicalIds.length === 0) ||
     !Object.values(settled).every(
       (additions) =>
         new Set(additions).size === additions.length &&
@@ -402,16 +409,7 @@ const objectBackend = (
     return Option.isSome(value) && policy.creates(cursor, value.value);
   };
 
-  // BucketState can reuse a recent lease check across provider I/O.
-  // Refresh our own generation at the upload boundary. Release this
-  // permit before the upload so distinct rows and renewals can overlap.
-  const requireLease = Effect.gen(function* () {
-    if (closed || !stage.hasLease()) return yield* failure("changing");
-    const current = yield* stage.list;
-    const now = yield* Clock.currentTimeMillis;
-    if (closed || !stage.holdsLease(current, now))
-      return yield* failure("changing");
-  }).pipe(leaseAccess.withPermits(1));
+  const requireLease = stage.requireLease(() => !closed);
 
   const writeRow = (
     row: Row,
@@ -525,8 +523,7 @@ const objectBackend = (
    * row where this store accounts for it, under its own unexpired lease.
    */
   const ownsStage = Effect.suspend(() => {
-    if (closed || anyWriting() || !stage.hasLease())
-      return Effect.succeed(false);
+    if (closed || anyWriting()) return Effect.succeed(false);
     return Effect.gen(function* () {
       if (closed || anyWriting() || !stage.hasLease()) return false;
       const current = yield* listStage;
@@ -590,7 +587,8 @@ const objectBackend = (
 const makeStageState = (
   spec: FirstCreateStateSpec,
   options: FirstCreateStateOptions | SettledFirstCreateStateOptions,
-  policy: RowPolicy
+  policy: RowPolicy,
+  leaseOnly = false
 ) =>
   Effect.suspend(() => {
     const scopeFailure = new StateStoreError({
@@ -607,7 +605,7 @@ const makeStageState = (
           );
     if (receipt === undefined) return Effect.fail(scopeFailure);
     return Effect.try({
-      try: () => stageScope(spec, prNumber),
+      try: () => stageScope(spec, prNumber, leaseOnly),
       catch: () => scopeFailure,
     }).pipe(
       Effect.flatMap((scope) => {
@@ -626,6 +624,42 @@ const makeStageState = (
       })
     );
   });
+
+/**
+ * Hold the existing record stage while a protected step installs version
+ * one. No row may be added, changed or removed. Expose only the lease
+ * check, and only after reading every row at its receipt generation.
+ */
+export const holdPreviewRecordStage = Effect.fn("PreviewRecord.holdStage")(
+  function* (
+    options: SettledFirstCreateStateOptions,
+    plan: PreviewRecordPlan,
+    failures: FirstCreateStateSpec["failures"]
+  ) {
+    const { logicalIds } = plan;
+    const { service, checks } = yield* makeStageState(
+      {
+        id: "deskohub-preview-record",
+        stack: previewRecordStack,
+        userAgent: "deskohub-preview-record",
+        logicalIds: [],
+        settled: Object.fromEntries(logicalIds.map((id) => [id, []])),
+        failures,
+      },
+      options,
+      firstCreatePolicy,
+      true
+    );
+    const target = {
+      stack: previewRecordStack,
+      stage: plan.resources.environment_id,
+    };
+    yield* service.list(target);
+    for (const fqn of logicalIds) yield* service.get({ ...target, fqn });
+    if (!checks.confirmed() || !(yield* checks.ownsStage)) return;
+    return { owned: checks.ownsStage };
+  }
+);
 
 /**
  * Alchemy's bucket state for one PR's stage of `spec.stack`, reached only

@@ -12,7 +12,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./database-version.mjs";
 import { copyDataFields, sameDistinctValues, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, previewStackKey, readObject, requireSameLease } from "./preview-state.mjs";
+import { checkLease, checkResourceRow, generationPattern, listGeneration, previewStageReader, previewStateKey, previewStackKey, readObject, requireSameLease } from "./preview-state.mjs";
 import { emptyPolicyEtag, checkPolicyEnvelope, policyEtag } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
 
@@ -192,6 +192,29 @@ export const markedDatabaseSecret = async (reader) => {
   };
 };
 
+// A retired deployment's secret has no reader grant left: its row lists no
+// dependent and none of its reader keys exists. Read the marked leaf with
+// every reader key pinned absent on both sides, under one record stack lease
+// whose holder must stay the same across every call of the returned check.
+export const markedDeploymentSecret = async (reader, deploymentId) => {
+  const record = deploymentReaderRows(reader.desired, deploymentId, "empty");
+  if (!record || record.children.length !== 0 || record.rows.some(({ required }) => required)) {
+    return fail("contract-invalid");
+  }
+  const container = { stack: previewRecordStack, secretId: record.secretId, logicalId: record.logicalId };
+  const held = await requireSameLease({ ...reader, state: reader.desired.resources.state, stack: previewRecordStack });
+  return async () => {
+    let secret;
+    const readers = await readStableReaders(reader, record.rows, true, async () => {
+      secret = await readSecret(reader, container, true);
+      return true;
+    });
+    if (!readers || !secret || Object.keys(readers).length !== 0) return fail("state-changing");
+    await held();
+    return secret;
+  };
+};
+
 const deploymentFields = ["desired", "phase", "deploymentId", "accessToken", "request"];
 
 // Only a deployment principal has a direct read grant. The API invoker
@@ -237,7 +260,66 @@ async function deploymentSecret(input, held) {
   }
 }
 
+// A removal step marks its rows before any provider change. Until then the
+// live secret keeps its metadata and the phase's exact readers, at the policy
+// etag observed before the step.
+export async function verifyLiveDeploymentAccess(reader, deploymentId, phase, { createTime, etag, policyEtag }) {
+  const container = deploymentContainer(reader, deploymentId, phase);
+  if (!container) return false;
+  await checkSecret(reader, container, { createTime, etag });
+  const current = await readDeploymentPolicy(reader, container);
+  return current.policyEtag === policyEtag;
+}
+
 // The lease reader checks continuity. Only the stage store can establish that
 // the executing run itself owns the lease before it permits a write.
 export const readPreviewDeploymentSecret = (input) => deploymentSecret(input, false);
 export const heldPreviewDeploymentSecret = (input) => deploymentSecret(input, true);
+
+const originalFields = ["desired", "deploymentId", "generation", "createTime", "etag", "accessToken", "request"];
+
+/**
+ * Whether the record stack's row for this PR's deployment secret held, at
+ * exactly `generation`, the original empty container: created without
+ * adoption, readers, dependents or bindings, and with the given creation
+ * time and etag. The generation may be noncurrent, since granting readers
+ * later rewrites the row. Sends one GET for that generation's media and
+ * nothing else: no listing, lease, live secret, policy or version. This is
+ * historical evidence only. It establishes no lease and grants no
+ * permission. Returns `false` on any doubt, including an unavailable
+ * version. Never throws or logs.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   deploymentId: string,
+ *   generation: string,
+ *   createTime: string,
+ *   etag: string,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} input
+ * @returns {Promise<boolean>}
+ */
+export async function verifyOriginalDeploymentContainer(input) {
+  try {
+    const copy = copyDataFields(input, originalFields);
+    if (!copy) return false;
+    const { generation, createTime, etag } = copy;
+    if (
+      !isString(generation) || !generationPattern.test(generation) ||
+      !isSecretCreateTime(createTime) || !isString(etag) || !etagPattern.test(etag)
+    ) return false;
+    const reader = previewStageReader(copy);
+    if (!reader) return false;
+    const container = deploymentContainer(reader, copy.deploymentId, "empty");
+    if (!container || container.access.children.length !== 0) return false;
+    const { desired, request, accessToken } = reader;
+    const key = previewStackKey(container.stack, desired.environment_id, container.logicalId);
+    const row = await readObject(request, accessToken, desired.resources.state.bucket, key, generation, { historical: true });
+    checkResourceRow(row, { logicalId: container.logicalId, resourceType });
+    if (row.status !== "created" || !Array.isArray(row.downstream) || row.downstream.length !== 0) return false;
+    const recorded = checkSecretRow(row, container);
+    return recorded.createTime === createTime && recorded.etag === etag;
+  } catch {
+    return false;
+  }
+}

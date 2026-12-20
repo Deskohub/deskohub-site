@@ -25,6 +25,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
 import type { PreviewEnvironmentTarget } from "./preview-environment-target";
 import {
+  checkDuringRenewal,
+  renewalOutcomes,
+} from "./preview-lease-renewal.test-utils";
+import {
   type SyntheticCall,
   type SyntheticStorage,
   syntheticStorage,
@@ -1317,6 +1321,56 @@ describe("the lease", () => {
     expect(rowUploads(storage.calls, worker)).toEqual([]);
     expect(storage.objects.has(leaseKey)).toBe(true);
   });
+
+  for (const method of ["ownsChange", "confirmChange"] as const) {
+    for (const outcome of renewalOutcomes) {
+      test(`${method} during lease renewal waits for the result (${outcome})`, async () => {
+        const storage = syntheticStorage(bucket);
+        const receipt = seed(storage);
+        const exit = await run(
+          storage,
+          (state) =>
+            Effect.gen(function* () {
+              const rows = yield* planRows(state);
+              yield* set(state, markerOf(rowOf(rows, worker), workerNext));
+              if (method === "confirmChange")
+                expect(yield* state.ownsChange()).toBe(true);
+              const check =
+                method === "ownsChange"
+                  ? state.ownsChange()
+                  : state.confirmChange(workerAttr);
+              const confirmed = yield* checkDuringRenewal(
+                storage,
+                leaseKey,
+                outcome,
+                check
+              );
+              if (method === "ownsChange" && confirmed)
+                expect(yield* state.confirmChange(workerAttr)).toBe(true);
+              const saved = yield* Effect.exit(
+                set(
+                  state,
+                  updatedOf(rowOf(rows, worker), workerNext, workerAttr)
+                )
+              );
+              return {
+                saved: Exit.isSuccess(saved),
+                confirmed: state.confirmed() !== undefined,
+              };
+            }).pipe(Effect.provide(TestClock.layer())),
+          { generations: receipt }
+        );
+        const expected = outcome === "renewed";
+        expect(finished(exit)).toEqual({
+          saved: expected,
+          confirmed: expected,
+        });
+        expect(rowUploads(storage.calls, worker)).toHaveLength(
+          expected ? 2 : 1
+        );
+      });
+    }
+  }
 
   test("deny ownership and the final write after the lease expired", async () => {
     const { value, storage } = await planned((state, rows) =>

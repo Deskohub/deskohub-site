@@ -124,8 +124,8 @@ export const syntheticStorage = (bucket: string) => {
   const request = async (input: string, init: RequestInit) => {
     const call = { method: init.method ?? "GET", url: new URL(input), init };
     calls.push(call);
-    // Settle asynchronously, as a real transport does.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Settle asynchronously without a timer delay, as a real transport does.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     return (await intercept?.(call)) ?? handle(call);
   };
 

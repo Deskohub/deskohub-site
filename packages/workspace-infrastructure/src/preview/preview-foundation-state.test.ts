@@ -22,12 +22,21 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
-import type { FirstCreateChecks } from "./preview-first-create-state";
+import {
+  type FirstCreateChecks,
+  makeFirstCreateState,
+} from "./preview-first-create-state";
 import {
   previewFoundationStateFailures as failures,
   makePreviewFoundationState,
   type PreviewFoundationStateOptions,
 } from "./preview-foundation-state";
+import {
+  checkDuringRenewal,
+  storageGate as gate,
+  isStageListing as isListing,
+  renewalOutcomes,
+} from "./preview-lease-renewal.test-utils";
 import {
   json,
   type SyntheticCall,
@@ -135,14 +144,6 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E> | undefined) => {
   return error.value;
 };
 
-const gate = () => {
-  let open = () => {};
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { opened, open: () => open() };
-};
-
 const isRowUpload = (logicalId: string) => (call: SyntheticCall) =>
   call.method === "POST" &&
   call.url.searchParams.get("name") === rowKeyOf(logicalId);
@@ -151,9 +152,6 @@ const rowUploads = (calls: ReadonlyArray<SyntheticCall>) =>
     (call) =>
       call.method === "POST" && call.url.searchParams.get("name") !== leaseKey
   );
-const isListing = (call: SyntheticCall) =>
-  call.method === "GET" && call.url.searchParams.has("prefix");
-
 /** Every request stays inside the PR's stage, authorized and conditional. */
 const expectConfined = (calls: ReadonlyArray<SyntheticCall>) => {
   const objectPath = `/storage/v1/b/${bucket}/o`;
@@ -309,44 +307,21 @@ describe("ownsPending", () => {
     }
   });
 
-  for (const conflict of [false, true]) {
-    test(`an authorization overlapping a lease renewal waits for the ${conflict ? "conflict" : "new generation"}`, async () => {
+  for (const outcome of renewalOutcomes) {
+    test(`lease renewal waits for the result (${outcome})`, async () => {
       const storage = syntheticStorage(bucket);
-      const started = gate();
-      const release = gate();
-      storage.intercept(async ({ method, url }) => {
-        if (
-          method === "POST" &&
-          url.searchParams.get("name") === leaseKey &&
-          url.searchParams.get("ifGenerationMatch") !== "0"
-        ) {
-          started.open();
-          await release.opened;
-          if (conflict) return new Response(null, { status: 412 });
-        }
-      });
       const exit = await run(storage, (state) =>
         Effect.gen(function* () {
           yield* setRow(state, first, "creating");
-          const before = storage.objects.get(leaseKey)?.generation;
-          const tick = yield* Effect.forkChild(TestClock.adjust("20 seconds"));
-          yield* Effect.promise(() => started.opened);
-          const check = yield* Effect.forkChild(state.ownsPending(first), {
-            startImmediately: true,
-          });
-          release.open();
-          yield* Fiber.join(tick);
-          const confirmed = yield* Fiber.join(check);
-          return {
-            confirmed,
-            renewed: storage.objects.get(leaseKey)?.generation !== before,
-          };
+          return yield* checkDuringRenewal(
+            storage,
+            leaseKey,
+            outcome,
+            state.ownsPending(first)
+          );
         }).pipe(Effect.provide(TestClock.layer()))
       );
-      expect(finished(exit)).toEqual({
-        confirmed: !conflict,
-        renewed: !conflict,
-      });
+      expect(finished(exit)).toBe(outcome === "renewed");
     });
   }
 
@@ -495,6 +470,88 @@ describe("ownsPending", () => {
       })
     );
     expect(finished(exit)).toBe(false);
+  });
+});
+
+describe("ownsStage", () => {
+  const stageSpec = {
+    id: "gcs-preview-foundation",
+    userAgent: "Deskohub-Workspace-Preview-Foundation-State",
+    failures,
+    stack,
+    logicalIds: ids,
+  } as const;
+
+  const runStage = <A>(
+    storage: SyntheticStorage,
+    body: (
+      state: Store & {
+        readonly ownsStage: Effect.Effect<boolean, StateStoreError>;
+      }
+    ) => Effect.Effect<A, StateStoreError>
+  ) =>
+    Effect.gen(function* () {
+      const state = yield* makeFirstCreateState(stageSpec, {
+        prNumber,
+        accessToken: Redacted.make(syntheticToken),
+        request: storage.request,
+      });
+      return yield* body(state);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(SecureRandom.layerWebCrypto),
+      Effect.runPromiseExit
+    );
+
+  for (const outcome of renewalOutcomes) {
+    test(`lease renewal waits for the result (${outcome})`, async () => {
+      const storage = syntheticStorage(bucket);
+      const exit = await runStage(storage, (state) =>
+        Effect.gen(function* () {
+          yield* setRow(state, first, "creating");
+          return yield* checkDuringRenewal(
+            storage,
+            leaseKey,
+            outcome,
+            state.ownsStage
+          );
+        }).pipe(Effect.provide(TestClock.layer()))
+      );
+      expect(finished(exit)).toBe(outcome === "renewed");
+    });
+  }
+
+  test("refuses early without waiting while a row write is in flight", async () => {
+    const storage = syntheticStorage(bucket);
+    const arrived = gate();
+    const released = gate();
+    storage.intercept(async (call) => {
+      if (isRowUpload(second)(call)) {
+        arrived.open();
+        await released.opened;
+      }
+      return undefined;
+    });
+    const exit = await runStage(storage, (state) =>
+      Effect.gen(function* () {
+        yield* setRow(state, first, "creating");
+        const pending = yield* Effect.forkChild(
+          setRow(state, second, "creating")
+        );
+        yield* Effect.promise(() => arrived.opened);
+        const listed = storage.calls.filter(isListing).length;
+        const during = yield* state.ownsStage;
+        const listedDuring = storage.calls.filter(isListing).length > listed;
+        released.open();
+        yield* Fiber.join(pending);
+        return { during, listedDuring, after: yield* state.ownsStage };
+      })
+    );
+    expect(finished(exit)).toEqual({
+      during: false,
+      listedDuring: false,
+      after: true,
+    });
   });
 });
 

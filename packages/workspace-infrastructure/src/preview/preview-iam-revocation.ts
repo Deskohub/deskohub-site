@@ -4,12 +4,16 @@
 // This module alone selects a typed builder for a canonical sandbox policy.
 // Callers cannot supply a URL or binding. One invocation reads the policy,
 // and only when it is exactly the target's unconditional bindings at the
-// etag the caller verified earlier, it asks `authorize` once and writes an
-// empty policy under that etag, removing every binding at once. The write
-// is never retried. Its answer and an independent readback must both show
-// the empty policy at one new etag. Any doubt returns undefined. Only the
-// new etag from Google leaves this module.
+// etag the caller verified earlier, it asks `authorize` once and writes the
+// target's kept bindings under that etag, removing every other binding at
+// once. Every target but a deployment's runtime secret keeps none, so its
+// write empties the policy. The write is never retried. Its answer and an
+// independent readback must both show exactly the kept bindings at one new
+// etag. Any doubt returns undefined. Only the new etag from Google leaves
+// this module.
 
+import { types } from "node:util";
+import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
 import { isIamPolicyEtag } from "@deskohub/workspace-cloud-run/preview-provider";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -24,7 +28,12 @@ import {
   type PreviewDeliveryRevocationInput,
 } from "./preview-delivery-revocation";
 import {
+  deploymentAccessTarget,
+  type PreviewDeploymentRevocationInput,
+} from "./preview-deployment-revocation";
+import {
   type PreviewProviderInput,
+  previewProviderFields,
   previewProviderHttp,
 } from "./preview-provider-http";
 import {
@@ -62,20 +71,31 @@ export interface PreviewIamRevocationBindingsTarget
   extends PreviewIamRevocationResource {
   /** Each role's exact members; the policy holds one binding per role. */
   readonly bindings: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Each role's members the write keeps; none unless named. */
+  readonly kept?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 type AnyTarget =
   | PreviewIamRevocationTarget
   | PreviewIamRevocationBindingsTarget;
 
-/** Any target as its expected bindings by role. */
-const expectedOf = (target: AnyTarget): PreviewIamRevocationBindingsTarget => {
+type Bindings = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** A target's bindings before and after its one write. */
+interface Expected extends PreviewIamRevocationResource {
+  readonly bindings: Bindings;
+  readonly kept: Bindings;
+}
+
+/** Any target as its expected bindings by role, before and after. */
+const expectedOf = (target: AnyTarget): Expected => {
   const { resource, getMethod, getUrl, getBody, setUrl } = target;
   const bindings =
     "bindings" in target
       ? target.bindings
       : new Map([[target.role, target.members]]);
-  return { resource, getMethod, getUrl, getBody, setUrl, bindings };
+  const kept = ("bindings" in target ? target.kept : undefined) ?? new Map();
+  return { resource, getMethod, getUrl, getBody, setUrl, bindings, kept };
 };
 
 class RevocationRefused extends Data.TaggedError("RevocationRefused")<{
@@ -118,13 +138,10 @@ const policyOf = (answer: {
     : undefined;
 
 /**
- * True when `policy` holds exactly the target's bindings: one binding per
+ * True when `policy` holds exactly the `expected` bindings: one binding per
  * expected role, in any order, each with exactly its members once each.
  */
-const isExactBindings = (
-  policy: Policy,
-  { bindings: expected }: PreviewIamRevocationBindingsTarget
-): boolean => {
+const isExactBindings = (policy: Policy, expected: Bindings): boolean => {
   const bindings = policy.bindings ?? [];
   const roles = new Set(bindings.map(({ role }) => role));
   return (
@@ -142,41 +159,71 @@ const isExactBindings = (
   );
 };
 
-const isEmpty = (policy: Policy) => (policy.bindings ?? []).length === 0;
-
-/** True when the write answer is an empty policy at a new etag. */
-const isEmptied = (
+/** True when the write answer is exactly the kept policy at a new etag. */
+const isRevoked = (
   written: Policy | undefined,
-  policyEtag: string
+  policyEtag: string,
+  kept: Bindings
 ): written is Policy =>
-  written !== undefined && written.etag !== policyEtag && isEmpty(written);
+  written !== undefined &&
+  written.etag !== policyEtag &&
+  isExactBindings(written, kept);
 
-const confirmedEmpty = (written: Policy, readback: Policy | undefined) =>
+const confirmedKept = (
+  written: Policy,
+  readback: Policy | undefined,
+  kept: Bindings
+) =>
   readback !== undefined &&
   readback.etag === written.etag &&
   readback.version === written.version &&
-  isEmpty(readback);
+  isExactBindings(readback, kept);
 
-/** The empty policy to write under `current`'s etag and version. */
-const emptyPolicyBody = (current: Policy) =>
-  JSON.stringify({
+/** The kept policy to write under `current`'s etag and version. */
+const keptPolicyBody = (current: Policy, kept: Bindings) => {
+  const bindings = [...kept].map(([role, members]) => ({
+    role,
+    members: [...members],
+  }));
+  return JSON.stringify({
     policy:
       current.version === undefined
-        ? { etag: current.etag, bindings: [] }
-        : { etag: current.etag, bindings: [], version: current.version },
+        ? { etag: current.etag, bindings }
+        : { etag: current.etag, bindings, version: current.version },
   });
+};
 
-const isValidTarget = (target: PreviewIamRevocationBindingsTarget) =>
-  target.resource.length > 0 &&
-  target.getUrl.length > 0 &&
-  target.setUrl.length > 0 &&
-  target.bindings.size > 0 &&
-  [...target.bindings].every(
+const isValidBindings = (bindings: Bindings) =>
+  [...bindings].every(
     ([role, members]) =>
       role.length > 0 &&
       members.size > 0 &&
       [...members].every((member) => member.length > 0)
-  ) &&
+  );
+
+/** True when `kept` is a strict subset of `bindings`, grant by grant. */
+const isStrictSubset = (kept: Bindings, bindings: Bindings) => {
+  const count = (map: Bindings) =>
+    [...map.values()].reduce((sum, members) => sum + members.size, 0);
+  return (
+    count(kept) < count(bindings) &&
+    [...kept].every(([role, members]) => {
+      const held = bindings.get(role);
+      return (
+        held !== undefined && [...members].every((member) => held.has(member))
+      );
+    })
+  );
+};
+
+const isValidTarget = (target: Expected) =>
+  target.resource.length > 0 &&
+  target.getUrl.length > 0 &&
+  target.setUrl.length > 0 &&
+  target.bindings.size > 0 &&
+  isValidBindings(target.bindings) &&
+  isValidBindings(target.kept) &&
+  isStrictSubset(target.kept, target.bindings) &&
   (target.getBody === undefined ||
     (target.getBody.length > 0 && target.getMethod === "POST"));
 
@@ -220,30 +267,34 @@ const revoke = Effect.fn("PreviewIamRevocation.revoke")(function* ({
   if (
     current === undefined ||
     current.etag !== policyEtag ||
-    !isExactBindings(current, target)
+    !isExactBindings(current, target.bindings)
   ) {
     return yield* refuse;
   }
 
   yield* http.permission(authorize);
   const written = policyOf(
-    yield* http.exchange("POST", target.setUrl, emptyPolicyBody(current))
+    yield* http.exchange(
+      "POST",
+      target.setUrl,
+      keptPolicyBody(current, target.kept)
+    )
   );
-  if (!isEmptied(written, policyEtag)) return yield* refuse;
+  if (!isRevoked(written, policyEtag, target.kept)) return yield* refuse;
 
-  if (!confirmedEmpty(written, yield* read)) return yield* refuse;
+  if (!confirmedKept(written, yield* read, target.kept)) return yield* refuse;
   return written.etag;
 });
 
 /**
- * Removes all of the target's bindings in one write, conditioned on
- * `policyEtag`, from the resource `targetOf` names for `input`; `targetOf` may throw or return
- * undefined to refuse. Returns the resource's new, read-back policy etag,
- * or undefined when anything about the input, the policy, permission or
- * Google's answers is in doubt, or while another invocation in this
- * process works on the same resource. Never throws and never retries; an
- * undefined result after authorization means the outcome is unknown and the
- * caller must read the policy again.
+ * Removes all of the target's bindings but those it keeps in one write,
+ * conditioned on `policyEtag`, from the resource `targetOf` names for
+ * `input`; `targetOf` may throw or return undefined to refuse. Returns
+ * the resource's new, read-back policy etag, or undefined when anything
+ * about the input, the policy, permission or Google's answers is in doubt,
+ * or while another invocation in this process works on the same resource.
+ * Never throws and never retries; an undefined result after authorization
+ * means the outcome is unknown and the caller must read the policy again.
  */
 const revokePreviewIamBinding = async <I extends PreviewIamRevocationInput>(
   input: I,
@@ -313,3 +364,41 @@ export const revokePreviewDelivery = (
   input: PreviewDeliveryRevocationInput
 ): Promise<string | undefined> =>
   revokePreviewIamBinding(input, deliveryTarget);
+
+const decodeRemoval = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...previewProviderFields,
+    deploymentId: Schema.String,
+    remove: Schema.Literals(["services", "frontend"]),
+    policyEtag: Schema.String,
+    authorize: Schema.declare(
+      (fn): fn is PreviewIamRevocationInput["authorize"] =>
+        fn instanceof Function
+    ),
+  }),
+  { onExcessProperty: "error" }
+);
+
+/**
+ * Withdraws one phase of access to the runtime secret of `deploymentId` in
+ * the PR's record stack, conditioned on `policyEtag`: with `frontend`, the
+ * deployment principal's accessor grant, leaving exactly the PR's API and
+ * worker accessor grants; with `services`, those two runtimes' grants,
+ * leaving the policy empty. Returns the secret's new, read-back policy
+ * etag, or undefined when anything about the input, the policy, permission
+ * or Google's answers is in doubt. Never throws and never retries; an
+ * undefined result after authorization means the outcome is unknown and
+ * the caller must read the policy again.
+ */
+export const revokePreviewDeploymentAccess = async (
+  input: PreviewDeploymentRevocationInput
+): Promise<string | undefined> => {
+  try {
+    if (types.isProxy(input)) return;
+    const source = decodeRemoval(ownDataFields(input));
+    if (Option.isNone(source)) return;
+    return await revokePreviewIamBinding(source.value, deploymentAccessTarget);
+  } catch {
+    return;
+  }
+};

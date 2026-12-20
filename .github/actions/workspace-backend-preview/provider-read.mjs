@@ -4,7 +4,7 @@ import { fail, isEmptyRecord, isObject, parseJson, readBounded } from "./invento
 const maxBodyBytes = 1024 * 1024;
 const requestTimeoutMs = 15_000;
 
-const readProvider = async (request, accessToken, url, { method = "GET", body, reason, maxBytes = maxBodyBytes }) => {
+const readProvider = async (request, accessToken, url, { method = "GET", body, reason, maxBytes = maxBodyBytes, mediaGeneration }) => {
   let response;
   try {
     response = await request(url, {
@@ -25,6 +25,11 @@ const readProvider = async (request, accessToken, url, { method = "GET", body, r
   if (
     !(response instanceof Response) ||
     response.redirected ||
+    (mediaGeneration !== undefined && response.status === 200 && (
+      (response.url !== "" && response.url !== url) ||
+      response.headers.get("x-goog-generation") !== mediaGeneration ||
+      (response.headers.get("content-encoding") ?? "identity") !== "identity"
+    )) ||
     (response.status >= 300 && response.status < 400)
   ) {
     await response?.body?.cancel?.().catch(() => {});
