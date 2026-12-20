@@ -19,6 +19,7 @@ import { observeRepositoryImages } from "./image-tags.mjs";
 import { distinctAccessTokens } from "./inventory-evidence.mjs";
 import { unusedPreviewChange } from "./preview-change-journal.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
+import { publicationTokens } from "./publication-readers.mjs";
 import { observePreviewRecordStage } from "./preview-state.mjs";
 import { retirementTarget } from "./queue-retirement-inventory.mjs";
 import { readRetiringStage } from "./retiring-stage.mjs";
@@ -56,18 +57,6 @@ async function servingScope(input, context, reader, snapshot) {
   return { ...scope, verify: async expected =>
     await originalDeployment(scope, input, expected) && await verify(expected) };
 }
-
-// Retain the presence of the reader, even when it is malformed. A broken
-// installation can never turn into a standalone publication.
-export function bindingReaders(input) {
-  if (!("bindingJournalToken" in input)) return {};
-  const field = Object.getOwnPropertyDescriptor(input, "bindingJournalToken");
-  return { bindingJournalToken: field?.enumerable ? field.value : undefined };
-}
-export const publicationTokens = context => [
-  context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
-  context.progressAccessToken, ...Object.values(bindingReaders(context)),
-];
 
 function installation(input,verifyRecord,desired,approvalGeneration,stillCurrent) {
   const { sandboxAccessToken, approvalAccessToken, bindingJournalToken, request } = input;
@@ -120,9 +109,9 @@ async function verifiedStack(input, context, reader, snapshot, read, installed) 
   const stage = await readRetiringStage(scope, inventory, snapshot, "open", true);
   if (!stage || !await verifyPreviewFrontendFederation(scope.reader) || !await scope.verify(target.expected)) return;
   // Finish the environment inventory before confirming the original
-  // installation. Neither receipt alone describes the serving pair.
-  if (!isDeepStrictEqual(snapshot, await read())) return;
-  if (record) {
+   // installation. Neither receipt alone describes the serving pair.
+   if (!isDeepStrictEqual(snapshot, await read())) return;
+   if (record) {
     if (!isDeepStrictEqual(stage.foundation.accounts, record.stage.accounts) ||
         !isDeepStrictEqual(record, await installed(target))) return;
   } else if (await observePreviewRecordStage(scope.reader) !== "absent") return;

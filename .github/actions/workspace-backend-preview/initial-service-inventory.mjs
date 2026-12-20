@@ -194,9 +194,9 @@ export const verifyUpdatedDependencies = (reader, { expected, created, recordDep
   liveDependencies(reader, expected, created, stage,
     stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues, recordDeployment);
 
-export const verifyUpdatedDrain = (reader, {expected,created}, stage) =>
+export const verifyUpdatedDrain = (reader, {expected,created,recordDeployment}, stage) =>
   stage.admission === "api-closed" && stage.serving === false && stage.publishing.length === 0 &&
-  liveDependencies(reader, expected, created, stage, verifyPostDrainQueues);
+  liveDependencies(reader, expected, created, stage, verifyPostDrainQueues, recordDeployment);
 
 function liveDependencies(reader, expected, created, stage, verifyQueues, recordDeployment) {
   const { admission, foundation, services, progress } = stage;

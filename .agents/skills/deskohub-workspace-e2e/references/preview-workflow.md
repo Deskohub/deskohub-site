@@ -169,7 +169,7 @@ The offline service host `previewServiceHost` reads this resolved variable from 
 
 Before the first frontend request or initial provisioning, require complete empty listings for both stack prefixes. Check both again around the live decision before replacing a previous unused approval. A record row or lease alone blocks that replacement. Never treat a failed or partial listing as an empty stage.
 
-The deployment record declaration and installer remain separate from the full foundation. Its inventory continues to reject extra secrets. Before activation, the protected controller must create the container, preserve and verify its exact grants and versions through each update, then retire those grants and the container after callbacks drain. Never register the service revision until its own pin can be resolved.
+The first deployment simulation verifies the installed record in its own stack alongside the foundation. The ordinary standalone inventory still rejects extra secrets. Before activation, prove that each update preserves the right grants and versions and that the controller retires the old record only after its callbacks and services finish. Never register the service revision until its own pin can be resolved.
 
 For the offline frontend check, supply the independently verified deployment origin for the approved deployment ID to `previewProbeTarget`. It checks Vercel preview metadata and the local database fingerprint, then derives the PR’s frontend invoker, untagged API audience and tagged probe URL. Use `verifyPreviewProbeResponse` only with the same trusted target and a bounded response from that URL. Require the exact API revision, commit and generation in the headers and body and the matching worker tag. For offline integration use `exchangePreviewProbe` with a synthetic `PreviewProbeTransportService`. Its scoped Effect HTTP client bounds the request and stream together to 15 seconds and distinguishes target, transport, protocol and timeout failures. It takes a snapshot of the approved target, supplies the derived invoker and audience separately from the tagged GET, and checks the response against that same snapshot. The transport must honor the abort signal and reject redirects. Accept only a bounded JSON proof (8 KiB maximum). Never forward browser credentials or let a transport select another destination. This test exercises the exchange without minting credentials or connecting to a provider. Before activation verify provider metadata availability, credential isolation and real authenticated invocation with redirects disabled, including denial across PRs.
 
@@ -360,6 +360,8 @@ Run the `first-preview-publication` and `first-preview-journey` tests in Workspa
 
 Carry the observed generation into the migration target check and the simulated GitHub jobs. Selected flows require the matching run and its linked records. A label-only request can reach its verified preview verdict without an E2E dispatch. Exercise sibling PRs on the same commit against one ledger and shared service inventory. Check each PR's own writer and independently deny a swapped pool and any ambiguous commit verdict. The fixture emulates the integration, reviews and provider replies. It supplies no live rollout authority.
 
+Run `installed-preview-journey` with the same empty ledger to exercise the installation through migration, dispatch and status. Retire the installer credentials at publication. Check that later jobs use only the journal viewer for this deployment, refuse a sibling’s viewer and stop on a changed access policy.
+
 #### Verify a published installation from a later run
 
 For a preview created with `createInstalledPreview`, supply a separate read-only `bindingJournalToken` with the protected readers. Do this for migration, flow selection, dispatch and status, and again for the protected jobs on either side of the exercise. Keep this credential out of the PR checkout. If there is no demand, skip before reading it.
@@ -525,6 +527,16 @@ Use `retirePreviewQueue` in `packages/workspace-infrastructure/src/preview/retir
 - After releasing the stage lease, verify the remaining direct bindings, service and foundation identities, the changed account and queue generations and every surviving row. Inspect the drain again, including after an uncertain apply. Escalate `database-retired-with-work` immediately. Keep workers running on `queue-draining`. An `enqueue-revoked` result covers only the named queue. Start a fresh plan for each remaining topic.
 - A conflict, lost reply, partial state transition or unexplained change requires inspection. Never replay a policy change or clear state to force a retry. Preserve rows marked `deleting`. Before live use, prove recovery from interrupted changes, enforce publisher shutdown, verify effective access and confirm provider responses and lease timing. Quiet queues alone do not authorize a close or teardown.
 
+#### Keep the deployment record available through the drain
+
+For an installed preview use the separate read-only `bindingJournalToken` for shutdown, the open drain, closed verification and each queue removal. Reject shared or malformed reader credentials before reading the providers. Do not pass an installation writer. The standalone fixture requires no record stage and no extra runtime secret.
+
+- Withdraw the deployment’s right to invoke the API first. Keep its direct record reader and both service readers while the workers finish outstanding callbacks.
+- Require the complete record stage for this one approved deployment. Verify both stack inventories and the approval history. Check the original container generation, the live policy and grants, the installation journal and the sole version. During a grant withdrawal only the parent rows whose dependencies are changing may advance. The guarded Alchemy store must still own the environment lease and prove those exact writes.
+- The `workspace-preview-runtime-binding/v2` intent and confirmation carry the callback origin fingerprint as well as the approved database writer fingerprint. Keep the existing keys under `preview-runtime-bindings/v1/`. An older record blocks reuse of its key.
+- Include the installation journal generations, container, version, reader generations and policy in the drain evidence. After the integration departs, use the retiring service pins only when this evidence matches the confirmed open drain. Never reconstruct a URL or access the stored payload. Verify the same installation before each queue deletion.
+- Do not retire a reader or container on the strength of the drain alone. The closed controller must verify a separate step for each withdrawal and preserve any replacement deployment.
+
 #### Carry drain evidence across closure offline
 
 Use `recordPreviewDrain` and `verifyClosedPreviewDrain` in `drain-controller.mjs` only with synthetic requests. The integration may retire the database when a PR closes. An empty queue observed later cannot establish whether a delivery finished or exhausted its retries.
@@ -582,6 +594,16 @@ Use only synthetic requests. No workflow or operator command invokes `retireNext
 - After the lease is released, reconstruct the surviving stage and check every expected absence. Require the exact new policy etag and changed parent generations where applicable. Keep the image, original writer fingerprint and other service identities pinned even after the API is gone. Check the first secret version only while the container exists. Create a separate `completion` linked to the exact intent generation and verified result. Read the entire chain and stage again.
 - Stop on an unknown result. A fresh dispatch can recognize an intact completed pair after a lost response. An intent without a matching completion requires investigation, even if the resource has disappeared. Never replay a possibly sent operation.
 - The terminal `delivery-removed` observation still requires an intact image repository. Confirm registry retirement, Vercel cleanup and the integration's branch deletion independently. A retained Neon branch is never a reason to delete it directly.
+
+#### Retire an installed record with its delivery
+
+Keep the installation reader separate from the retirement writer through registry removal, deployment removal and approval release. Use `installedRetirementProgress` to read one continuous history across both Alchemy stacks. The standalone path requires proof that all installation retirement keys have always been unused. A missing reader, a missing secret, a changed policy or an incomplete history cannot select a different path.
+
+1. With the last queue removal confirmed, use `record-frontend` to withdraw only the direct reader for the approved deployment. Verify that both service accounts retain access to its original version. Neither API invocation nor publishing may reopen.
+2. Remove the worker invocation grants, the workers and the API in delivery order. Keep the two service readers and the original container through the last service removal. Recheck the record under the environment lease before each operation.
+3. Use `record-services` to remove both service readers in one conditional policy write. Require the exact empty policy on readback. Use `record-container` to delete only the matching secret at its original etag. Verify its sole version, original container generation, empty policy and deleting marker again before the request. Require confirmed absence of the secret and its record stage before retiring database access or service accounts.
+
+For each record operation pass `recordRetirementAccess` to `retireNextPreviewDelivery` with distinct credentials for the record state, reader policies and container deletion. Keep the environment stage settled while the record stack holds its own lease. Recheck the closed PR, its history and the exact markers. After the last permission and publisher stop decisions, verify the markers, live reader policy, unchanged environment and original installed version again under the executing lease. A version change at either decision must prevent the provider write even if the operation already has an intent. A missing confirmation or lost response stops progress for inspection. Never replay a provider call to repair a journal.
 
 #### Verify final image retirement offline
 

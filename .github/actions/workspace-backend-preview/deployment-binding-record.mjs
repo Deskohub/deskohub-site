@@ -1,11 +1,12 @@
 // The storage boundary and the binding journal use the same canonical
 // preview runtime binding. Before a protected controller binds a PR's preview
 // runtime at one head, it records the intent: the approved deployment and
-// Neon branch, the database writer, the image, the approval, build and secret
-// generations it acted on, the digest of the binding and the workflow that
-// acts. After binding it records the confirmation: the same fields, then the
-// storage generation and digest of the intent it acted on and the digest of
-// the runtime version it confirmed. The key identifies one environment at one
+// Neon branch, the database writer, the digest of the frontend's callback
+// origin, the image, the approval, build and secret generations it acted on,
+// the digest of the binding and the workflow that acts. After binding it
+// records the confirmation: the same fields, then the storage generation and
+// digest of the intent it acted on and the digest of the runtime version it
+// confirmed. The key identifies one environment at one
 // head and one phase, and the record names its phase too; the journal also
 // pins the PR's live branch. A record concludes nothing: the caller links a
 // confirmation to its intent and checks the runtime itself.
@@ -24,7 +25,10 @@ import { isGitHubIdString, shaPattern } from "./target.mjs";
 // and generations. Both phases share the schema; the key and the `phase`
 // field name the phase, and the confirmed phase alone appends its three
 // fields, so neither phase's bytes can stand in for the other's.
-export const deploymentBindingSchema = "workspace-preview-runtime-binding/v1";
+// v2 adds `callback_origin_digest`, so a retirement after the Vercel URL is
+// gone can still match the original origin. A v1 record is never read, and it
+// still occupies its key. Keys stay under `preview-runtime-bindings/v1/`.
+export const deploymentBindingSchema = "workspace-preview-runtime-binding/v2";
 
 /** The two phases of one binding, in order. */
 export const deploymentBindingPhases = Object.freeze(["intent", "confirmed"]);
@@ -40,6 +44,7 @@ const intentFields = Object.freeze([
   "neon_project_id",
   "neon_branch_id",
   "writer_endpoint",
+  "callback_origin_digest",
   "image_digest",
   "approval_generation",
   "build_generation",
@@ -120,6 +125,7 @@ export const canonicalDeploymentBinding = (entry, scope) => {
     (scope.headRef === undefined || copy.head_ref === scope.headRef) &&
     exactApprovalRow(Object.fromEntries(approvalKeys.map((field) => [field, copy[field]]))) !== undefined &&
     hexDigestPattern.test(copy.writer_endpoint) &&
+    hexDigestPattern.test(copy.callback_origin_digest) &&
     imageDigestPattern.test(copy.image_digest) &&
     decimalPattern.test(copy.approval_generation) &&
     decimalPattern.test(copy.build_generation) &&

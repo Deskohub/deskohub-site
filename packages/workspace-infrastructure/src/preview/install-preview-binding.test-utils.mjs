@@ -103,3 +103,26 @@ export async function publishedRecordVersion(options) {
   assert.deepEqual(bytes,sample.record);
   return {bytes,name:sample.provider.versions[0].name};
 }
+
+// What a retirement has once the deployment's URL is gone: the installation's
+// bindings and the container's identity, never the origin or the claim. The
+// synthetic provider names its secrets by project number, as Secret Manager
+// accepts either form, and the synthetic bucket omits the generation header
+// Cloud Storage sends with every media reply; supply both here.
+export function retiringInput(sample) {
+  const { desired, bindings, sandboxAccessToken, bindingJournalToken, request } = sample.input;
+  const { createTime, etag } = sample.container.secret;
+  const byNumber = url => url.replace(
+    "https://secretmanager.googleapis.com/v1/projects/deskohub-workspace-sandbox/secrets/",
+    "https://secretmanager.googleapis.com/v1/projects/759037106024/secrets/");
+  const retiring = async (url,init) => {
+    const reply = await request(byNumber(url),init);
+    const generation = new URL(url).searchParams.get("generation");
+    if (!generation || reply.status !== 200) return reply;
+    return new Response(await reply.arrayBuffer(),{headers:{"content-type":"application/json","x-goog-generation":generation}});
+  };
+  return {
+    desired:structuredClone(desired), bindings:structuredClone(bindings), secret:{createTime,etag},
+    sandboxAccessToken, bindingJournalToken, request:retiring,
+  };
+}

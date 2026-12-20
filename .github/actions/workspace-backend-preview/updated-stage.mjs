@@ -39,7 +39,7 @@ export async function readUpdatedStage(reader, target, snapshot, history, admiss
   if (serving && !isDeepStrictEqual(publishing, previewQueueTopics)) return;
   const foundation = serving
     ? await readServingFoundation(reader, target.created, deploymentId, target.recordDeployment)
-    : await readDrainingFoundation(reader, target.created, deploymentId, publishing);
+    : await readDrainingFoundation(reader, target.created, deploymentId, publishing, target.recordDeployment);
   return sampleStage(reader, target, snapshot, history, {
     foundation, admission, serving, publishing, deploymentId, remaining:previewQueueTopics, live:liveUpdatedStage,
   });
@@ -49,7 +49,7 @@ export async function readUpdatedDrain(reader, target, snapshot, history, topics
   const remaining = remainingPreviewQueues(topics);
   if (!remaining || snapshot?.state !== "planned" || !snapshot.closure || snapshot.plan.remove.length !== 0) return;
   const { marker } = snapshot;
-  const foundation = await readPostDrainFoundation(reader, target.created, remaining, marker);
+  const foundation = await readPostDrainFoundation(reader, target.created, remaining, marker, target.recordDeployment);
   return sampleStage(reader, target, snapshot, history, {
     foundation, admission:"api-closed", serving:false, publishing:[], remaining, marker, live:liveRemainingStage,
   });

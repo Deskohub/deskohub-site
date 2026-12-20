@@ -1,15 +1,11 @@
 import { expect, test } from "bun:test";
 import { crc32c } from "@deskohub/workspace-cloud-run/crc32c";
 import { previewDeploymentRecordName } from "@deskohub/workspace-cloud-run/preview-deployment-record";
-import {
-  previewEnvironmentState,
-  previewSandboxProjectNumber,
-} from "@deskohub/workspace-cloud-run/preview-environment";
+import { previewEnvironmentState } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Redacted from "effect/Redacted";
 import { previewAction } from "./preview-environment.test-utils";
 
 const { setup } = await previewAction("provider-inventory.test-utils");
-const { readPreviewRecordStage } = await previewAction("deployment-stage");
 const { deploymentBindingKey } = await previewAction(
   "deployment-binding-journal"
 );
@@ -23,19 +19,12 @@ const { runtimeRecordSandbox } = await load(
 const { bindingFixture } = await load(
   "./install-preview-binding.test-utils.mjs"
 );
-const { createRequestedFoundation } = await load(
-  "./create-requested-foundation.mjs"
-);
 const { provisionPreviewRecord, admitPreviewRecord } = await load(
   "./provision-preview-record.mjs"
 );
-const { applyPreviewRecord } = await load("./preview-record-deploy.ts");
+const { recordDeployment, recordFoundation, recordPhases, databaseOf } =
+  await load("./runtime-record-sandbox-retirement.test-utils.mjs");
 
-type Deployment = { deploymentId: string; phase: string };
-// The synthetic sandbox and its runs are untyped JavaScript fixtures.
-type Sandbox = ReturnType<typeof initialServiceSandbox>;
-type Run = ReturnType<Sandbox["forPr"]>;
-type Suite = ReturnType<typeof setup>;
 const storageObject = `https://storage.googleapis.com/storage/v1/b/${previewEnvironmentState.bucket}/o/`;
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 // The storage readers' own request shape.
@@ -45,116 +34,6 @@ const read = (token: string) => ({
   redirect: "error" as const,
   signal: AbortSignal.timeout(15_000),
 });
-const phases = (deploymentId: string) =>
-  [
-    { deploymentId, phase: "empty" },
-    { deploymentId, phase: "services" },
-    { deploymentId, phase: "frontend" },
-  ] as const;
-
-// One synthetic sandbox for every PR in a test. Each deployment gets its
-// own record extension, created before anything exists in the sandbox.
-const deploymentOf = (sandbox: Sandbox, run: Run, deploymentId: string) => {
-  const record = runtimeRecordSandbox(sandbox, run, deploymentId);
-  const { desired } = run;
-  const prNumber = Number(desired.resources.pr_number);
-  const reader = run.options.sandboxAccessToken;
-  const inspect = (deployments: Deployment[]) =>
-    readPreviewRecordStage({
-      desired,
-      deployments,
-      accessToken: reader,
-      request: record.request,
-    });
-  // Only the record stack's Alchemy transport writes. No installer.
-  const apply = async (before: Deployment[], after: Deployment[]) => {
-    const stage = await inspect(before);
-    expect(stage).toBeDefined();
-    const creating = after.at(-1)?.phase === "empty";
-    const { credentials } = record;
-    const proposal = {
-      prNumber,
-      deployments: after,
-      generations: stage.generations,
-      accessToken: creating
-        ? credentials.containerAccessToken
-        : credentials.grantAccessToken,
-      stateAccessToken: credentials.stateAccessToken,
-      request: record.request,
-      authorize: async () => true,
-    };
-    const { policyEtag } = stage.records.at(-1)?.secret ?? {};
-    const result = await applyPreviewRecord(
-      creating ? proposal : { ...proposal, policyEtag }
-    );
-    expect(result).toBeDefined();
-    return inspect(after);
-  };
-  const installation = async (prior: Deployment[]) => {
-    const stage = await inspect(prior);
-    expect(stage).toBeDefined();
-    const sample = await bindingFixture(prNumber, undefined, {
-      generation: undefined,
-      desired,
-      deploymentId,
-      reader,
-      input: { request: record.request },
-    });
-    const { owned: _owned, ...write } = sample.write;
-    const { credentials } = record;
-    const install = {
-      installation: {
-        ...write,
-        request: record.request,
-        versionAccessToken: credentials.versionAccessToken,
-        bindingJournalToken: credentials.bindingJournalToken,
-      },
-      deployments: prior,
-      stage,
-      stateAccessToken: credentials.stateAccessToken,
-      containerAccessToken: credentials.containerAccessToken,
-      grantAccessToken: credentials.grantAccessToken,
-    };
-    const admission = (prepared: { stage: unknown }) => {
-      const { versionAccessToken: _write, ...read } = install.installation;
-      return {
-        installation: read,
-        stage: prepared.stage,
-        deployments: [...prior, { deploymentId, phase: "services" }],
-        stateAccessToken: credentials.stateAccessToken,
-        grantAccessToken: credentials.grantAccessToken,
-      };
-    };
-    return { sample, install, admission };
-  };
-  return { record, run, inspect, apply, installation, prNumber, deploymentId };
-};
-
-const foundationFor = async (
-  sandbox: Sandbox,
-  suite: Suite,
-  pr: number,
-  id: string
-) => {
-  const run = sandbox.forPr(suite, pr);
-  // Callable before the foundation: the extension creates nothing itself.
-  const deployment = deploymentOf(sandbox, run, id);
-  expect(deployment.record.secret()).toBeUndefined();
-  expect(() => deployment.record.runtime.frontend()).toThrow();
-  const created = await createRequestedFoundation({
-    ...run.options,
-    request: deployment.record.request,
-  });
-  expect(created.state).toBe("foundation-created");
-  return deployment;
-};
-
-const databaseOf = (sandbox: Sandbox, run: Run) =>
-  structuredClone(
-    sandbox.sandbox.secrets.get(
-      `projects/${previewSandboxProjectNumber}/secrets/${run.desired.environment_id}-database`
-    )
-  );
 
 test("distinct synthetic credentials wrap the run's own transport", () => {
   const sandbox = initialServiceSandbox();
@@ -210,8 +89,8 @@ test("unrelated requests reach the original transport unchanged", async () => {
 test("two PRs share one sandbox, one version each, readable only once granted", async () => {
   const sandbox = initialServiceSandbox();
   const suite = setup();
-  const first = await foundationFor(sandbox, suite, 1, "dpl_Approved1");
-  const second = await foundationFor(sandbox, suite, 2, "dpl_Approved2");
+  const first = await recordFoundation(sandbox, suite, 1, "dpl_Approved1");
+  const second = await recordFoundation(sandbox, suite, 2, "dpl_Approved2");
   const database = [
     databaseOf(sandbox, first.run),
     databaseOf(sandbox, second.run),
@@ -251,7 +130,7 @@ test("two PRs share one sandbox, one version each, readable only once granted", 
   expect(admitted).toEqual({
     ...prepared,
     state: "record-admitted",
-    stage: await first.inspect([phases("dpl_Approved1")[2]]),
+    stage: await first.inspect([recordPhases("dpl_Approved1")[2]]),
   });
   const served = record.runtime.frontend();
   expect(served).toEqual(one.sample.record);
@@ -322,13 +201,18 @@ test("two PRs share one sandbox, one version each, readable only once granted", 
 test("a later deployment of the same PR keeps the earlier record intact", async () => {
   const sandbox = initialServiceSandbox();
   const suite = setup();
-  const earlier = await foundationFor(sandbox, suite, 1, "dpl_PreviousRecord");
-  const [empty, services] = phases("dpl_PreviousRecord");
+  const earlier = await recordFoundation(
+    sandbox,
+    suite,
+    1,
+    "dpl_PreviousRecord"
+  );
+  const [empty, services] = recordPhases("dpl_PreviousRecord");
   await earlier.apply([], [empty]);
   const prior = [services];
   const before = await earlier.apply([empty], prior);
   const kept = structuredClone(earlier.record.secret());
-  const later = deploymentOf(sandbox, earlier.run, "dpl_Approved1");
+  const later = recordDeployment(sandbox, earlier.run, "dpl_Approved1");
   const { install, admission, sample } = await later.installation(prior);
   const prepared = await provisionPreviewRecord(install);
   expect(prepared.state).toBe("record-prepared");
@@ -344,10 +228,10 @@ test("a later deployment of the same PR keeps the earlier record intact", async 
 test("only one exact, canonical, in-scope addVersion is stored", async () => {
   const sandbox = initialServiceSandbox();
   const suite = setup();
-  const first = await foundationFor(sandbox, suite, 1, "dpl_Approved1");
+  const first = await recordFoundation(sandbox, suite, 1, "dpl_Approved1");
   const { record } = first;
   const { sample } = await first.installation([]);
-  await first.apply([], [phases("dpl_Approved1")[0]]);
+  await first.apply([], [recordPhases("dpl_Approved1")[0]]);
   const url = `https://secretmanager.googleapis.com/v1/${record.identity.name}:addVersion`;
   const body = (bytes: Uint8Array, checksum = String(crc32c(bytes))) =>
     new TextEncoder().encode(

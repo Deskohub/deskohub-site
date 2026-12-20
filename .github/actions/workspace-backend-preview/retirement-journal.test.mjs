@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { previewDeliverySteps, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewDeliveryStep, previewDeliverySteps, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { approvalRecordKey } from "./approval-record.mjs";
 import { buildRecordKey } from "./build-record.mjs";
 import { drainReceiptKey } from "./drain-receipt.mjs";
@@ -40,7 +40,8 @@ import { parseRetirementKey } from "./retirement-record.mjs";
 import { repositoryId } from "./target.mjs";
 
 const desired = desiredFor();
-const stepIds = [...previewDeliverySteps.map(({ id }) => id), "image-repository"];
+const recordStepIds = ["record-frontend", "record-services", "record-container"];
+const stepIds = [...previewDeliverySteps.map(({ id }) => id), "image-repository", ...recordStepIds];
 const phases = ["intent", "completion"];
 const stepId = "tasks-worker-service";
 const otherStepId = "scheduler-worker-service";
@@ -149,9 +150,10 @@ describe("retirementKey", () => {
     }
   });
 
-  test("accepts exactly the delivery steps and the image repository", () => {
+  test("accepts exactly the delivery steps, the image repository and the three record steps", () => {
     assert.equal(stepIds.length, new Set(stepIds).size);
     assert.ok(stepIds.includes("image-repository"));
+    for (const step of recordStepIds) assert.equal(previewDeliveryStep(step), undefined);
     for (const step of stepIds) for (const name of phases) retirementKey(desired.environment_id, step, name);
   });
 
@@ -163,6 +165,9 @@ describe("retirementKey", () => {
       undefined, "", "tasks-worker", "image", "images", "image-repository/x", `${stepId}/x`, `../${stepId}`,
       stepId.toUpperCase(), ` ${stepId}`, "toString", "__proto__", "constructor", "hasOwnProperty", 0, [stepId],
       { toString: () => stepId }, "workspace-paid-fulfillment", "PreviewEnvironmentTasksWorker",
+      "record", "records", "record-", "record-database", "record-frontend/x", "Record-frontend", "record-frontend ",
+      "record_services", "records-container", "frontend", "container", "record-frontend,record-services",
+      ["record-frontend"], { toString: () => "record-container" },
     ]) {
       assert.throws(() => retirementKey(desired.environment_id, value, phase), TypeError);
     }
@@ -184,6 +189,10 @@ describe("retirementKey", () => {
       key.replace(`/${stepId}/`, `/${stepId}/x/`),
       key.replace(`/${stepId}/`, "/toString/"),
       key.replace(`/${stepId}/`, "/__proto__/"),
+      key.replace(`/${stepId}/`, "/record/"),
+      key.replace(`/${stepId}/`, "/record-frontend/x/"),
+      key.replace(`/${stepId}/`, "/Record-services/"),
+      key.replace(`/${stepId}/`, "/record-database/"),
       key.replace("/intent.json", "/Intent.json"),
       key.replace("/intent.json", "/constructor.json"),
       key.replace(desired.environment_id, "wp-ABCDEF-42"),

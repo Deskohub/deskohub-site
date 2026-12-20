@@ -111,11 +111,11 @@ export const readServingFoundation = (reader, created, deploymentId, recordDeplo
     publishing: previewQueueTopics, serving: true, recordDeployment,
   });
 
-export const readDrainingFoundation = (reader, created, deploymentId, publishing) =>
-  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing });
+export const readDrainingFoundation = (reader, created, deploymentId, publishing, recordDeployment) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing, recordDeployment });
 
-export const readPostDrainFoundation = (reader, created, remaining, marker) =>
-  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), undefined, { remaining, marker });
+export const readPostDrainFoundation = (reader, created, remaining, marker, recordDeployment) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), undefined, { remaining, marker, recordDeployment });
 
 // Each apply may change exactly those previous rows which gained downstream
 // dependencies. A matching latest receipt alone cannot establish that fact.

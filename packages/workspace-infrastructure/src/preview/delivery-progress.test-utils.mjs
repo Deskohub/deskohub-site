@@ -3,7 +3,7 @@ import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-env
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { removalHistory } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
 import { accessToken as fixtureToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
-import { retirementProgress } from "../../../../.github/actions/workspace-backend-preview/retirement-history.mjs";
+import { installedRetirementProgress, retirementProgress } from "../../../../.github/actions/workspace-backend-preview/retirement-history.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
 import { removeNextPreviewQueue } from "./remove-drained-queue.mjs";
 
@@ -18,8 +18,9 @@ export const afterQueues = async (suite = queueRemovalFixture(), number = 1, mer
   const snapshot = await sampleClosedDrain(options);
   const queues = await removalHistory(options, scope, snapshot, []);
   const source = { desired, accessToken: fixtureToken, request: journals.request };
-  const progress = await retirementProgress(source, snapshot, queues);
-  assert.equal(progress.next, "tasks-worker-invoker");
+  const installed = Object.hasOwn(options, "bindingJournalToken");
+  const progress = await (installed ? installedRetirementProgress : retirementProgress)(source, snapshot, queues);
+  assert.equal(progress.next, installed ? "record-frontend" : "tasks-worker-invoker");
   const object = (id) => mock.storage.objects.get(current.run.prefix + id + ".json");
   return { current, mock, journals, scope, stage, target, input, object, snapshot, queues, source, progress };
 };
@@ -100,6 +101,8 @@ export const deliveryFixture = async (active = queueRemovalFixture(), number = 1
     if(custom)return custom;
     const name = decodeURIComponent(url.pathname.substring(4));
     if(gone.has(name)) return missing();
+    // The deployment record has its own provider and checks for deletion.
+    if (url.hostname === "secretmanager.googleapis.com" && name.includes("-runtime-")) return;
     const policy = name.endsWith(":setIamPolicy");
     if (policy || (init.method==="DELETE" && url.hostname!=="storage.googleapis.com")){
       writes.push(name);

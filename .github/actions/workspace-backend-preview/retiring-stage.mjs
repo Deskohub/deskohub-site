@@ -1,6 +1,7 @@
-import { expectedServicesAt } from "./service-rollout-evidence.mjs";
 // The approved change records fix the inventoried generation. Never use a
 // caller-supplied mode or list of former heads to bypass initial rollout checks.
+import { expectedServicesAt } from "./service-rollout-evidence.mjs";
+import { includingDeployment, withRetiringRecord } from "./retiring-record.mjs";
 import { previewFrontendGrantLogicalId } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { changedStageDigest, publishedIdentity } from "./completed-rollout.mjs";
 import { liveRetirementStage, readRetirementStage, livePostDrainStage, readPostDrainStage } from "./queue-retirement-inventory.mjs";
@@ -8,15 +9,20 @@ import { liveUpdatedStage, readUpdatedStage, liveRemainingStage, readUpdatedDrai
 
 export async function readRetiringStage(scope, target, snapshot, admission, serving) {
   const { reader, publication } = scope;
-  if (!publication) return readRetirementStage(reader, target, snapshot, admission, serving);
-  const sample = await readUpdatedStage(reader, target, snapshot, publication.history, admission, serving);
-  return checkedStage(target, publication, sample);
+  const inventory = includingDeployment(scope, target);
+  const stage = publication
+    ? checkedStage(target, publication, await readUpdatedStage(reader, inventory, snapshot, publication.history, admission, serving))
+    : await readRetirementStage(reader, inventory, snapshot, admission, serving);
+  return withRetiringRecord(scope, target, stage);
 }
 
-export async function readRemainingStage({ reader, publication }, target, snapshot, remaining) {
-  if (!publication) return readPostDrainStage(reader,target,snapshot,remaining);
-  const sample = await readUpdatedDrain(reader,target,snapshot,publication.history,remaining);
-  return checkedStage(target,publication,sample);
+export async function readRemainingStage(scope, target, snapshot, remaining) {
+  const { reader, publication } = scope;
+  const inventory = includingDeployment(scope, target);
+  const stage = publication
+    ? checkedStage(target, publication, await readUpdatedDrain(reader, inventory, snapshot, publication.history, remaining))
+    : await readPostDrainStage(reader, inventory, snapshot, remaining);
+  return withRetiringRecord(scope, target, stage);
 }
 
 function checkedStage(target,publication,sample) {
@@ -30,14 +36,18 @@ function checkedStage(target,publication,sample) {
   return { ...stage, publication: publication.digest, pins };
 }
 
-export async function liveRetiringStage({ reader, publication }, target, stage) {
-  if (!publication) return liveRetirementStage(reader, target, stage);
-  return verifySurvivors(reader,publication,target,stage,liveUpdatedStage);
+export async function liveRetiringStage(scope, target, stage) {
+  const { reader, publication } = scope;
+  const inventory = includingDeployment(scope, target);
+  if (!publication) return liveRetirementStage(reader, inventory, stage);
+  return verifySurvivors(reader, publication, inventory, stage, liveUpdatedStage);
 }
 
-export async function liveDrainedStage({reader,publication},target,stage) {
-  if (!publication) return livePostDrainStage(reader,target,stage);
-  return verifySurvivors(reader,publication,target,stage,liveRemainingStage);
+export async function liveDrainedStage(scope, target, stage) {
+  const { reader, publication } = scope;
+  const inventory = includingDeployment(scope, target);
+  if (!publication) return livePostDrainStage(reader, inventory, stage);
+  return verifySurvivors(reader, publication, inventory, stage, liveRemainingStage);
 }
 
 function verifySurvivors(reader,publication,target,stage,verify) {

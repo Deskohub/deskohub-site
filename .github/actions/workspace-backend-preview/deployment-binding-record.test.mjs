@@ -32,7 +32,7 @@ const scopeOf = (phase, overrides = {}) => ({
 
 describe("deployment binding record", () => {
   test("exposes its schema, size limit and key outside the migration prefix", () => {
-    assert.equal(deploymentBindingSchema, "workspace-preview-runtime-binding/v1");
+    assert.equal(deploymentBindingSchema, "workspace-preview-runtime-binding/v2");
     assert.equal(maxDeploymentBindingBytes, 4096);
     assert.equal(
       deploymentBindingKey(environmentId, boundHead, "confirmed"),

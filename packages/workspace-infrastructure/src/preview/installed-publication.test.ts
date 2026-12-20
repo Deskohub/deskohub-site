@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 
+const { isPreviewMetadataRead } = await import(
+  new URL("./installed-preview.test-utils.mjs", import.meta.url).href
+);
 const { confirmedAfterInventory } = await import(
   new URL("./installed-preview.test-utils.mjs", import.meta.url).href
 );
@@ -54,18 +57,7 @@ test(
     expect(await proof.stillPublished()).toBe(true);
     expect(sandbox.writes).toHaveLength(before);
     const calls = a.record.calls.slice(attempts);
-    expect(
-      calls.every(
-        (c: { method: string; host: string; path: string }) =>
-          !c.path.endsWith(":access") &&
-          (c.method === "GET" ||
-            (c.method === "POST" &&
-              ((c.host === "api.vercel.com" &&
-                c.path === "/v2/oauth/access_token") ||
-                (c.host.endsWith(".googleapis.com") &&
-                  c.path.endsWith(":getIamPolicy")))))
-      )
-    ).toBe(true);
+    expect(calls.every(isPreviewMetadataRead)).toBe(true);
     expect(a.record.rejected).toBeEmpty();
   },
   timeout

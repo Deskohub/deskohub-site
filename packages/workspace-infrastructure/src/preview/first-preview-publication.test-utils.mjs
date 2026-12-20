@@ -15,9 +15,10 @@ import {
 import { sha } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 import { migrationSample } from "./verify-preview-migration.test-utils.mjs";
 import { publishedFlows } from "./plan-preview-e2e.test-utils.mjs";
-import { createRequestedPublishingPreview } from "./create-requested-foundation.mjs";
+import { createInstalledPreview, createRequestedPublishingPreview } from "./create-requested-foundation.mjs";
 import { createRequestedRegistry } from "./create-requested-registry.mjs";
 import { initialServiceSandbox } from "./initial-service-deploy.test-utils.mjs";
+import { installedRun, publishedInstalledRun } from "./installed-preview.test-utils.mjs";
 import { inspectRequestedPreview } from "./inspect-requested-preview.mjs";
 import { databaseFor } from "./preview-frontend.test-utils.ts";
 import { requestedPreview } from "./requested-preview.mjs";
@@ -47,12 +48,17 @@ const syntheticArtifact = async () => ({ archive: "/synthetic/image.tar", archiv
  * `inspect(extra)`, `provision()` (the `forBuild` run and its answer, the
  * run also kept as `publication.provisioned`) and `observe(extra)`, which
  * probes through that run with the version `1` database pin.
+ * `installed: true` provisions through `createInstalledPreview` with the
+ * deployment's own `runtimeRecordSandbox` and separate synthetic writer
+ * credentials instead of the fixture-only runtime handoff. Its
+ * `publication.provisioned` keeps the record as `.record` but no writer:
+ * later stages read with its `bindingJournalToken` alone.
  * `loseReply(match)` lets the next matching provider
  * request reach the provider and then throws instead of answering.
  * `repository()` and `registryWrites` show the Artifact Registry repository
  * and the registry writes so far.
  */
-export function firstPublicationWorld(number = 1, { flows, sandbox = initialServiceSandbox(), scope } = {}) {
+export function firstPublicationWorld(number = 1, { flows, installed = false, sandbox = initialServiceSandbox(), scope } = {}) {
   // The synthetic PR opens on head `sha("a")`. Vercel creates the
   // deployment under the ID the integration and probe use for that head.
   const deploymentId = integrationDeploymentId(number, sha("a"));
@@ -112,9 +118,15 @@ export function firstPublicationWorld(number = 1, { flows, sandbox = initialServ
     });
   const inspect = (extra = {}) => inspectRequestedPreview({ ...options, ...extra });
   async function provision() {
-    const run = sandbox.forBuild({ ...journey, options });
-    const result = await createRequestedPublishingPreview(run.options);
-    state.provisioned = run;
+    const built = sandbox.forBuild({ ...journey, options });
+    if (!installed) {
+      const result = await createRequestedPublishingPreview(built.options);
+      state.provisioned = built;
+      return { run: built, result };
+    }
+    const run = installedRun(sandbox, built, deploymentId);
+    const result = await createInstalledPreview(run.options);
+    state.provisioned = publishedInstalledRun(run);
     return { run, result };
   }
   const database = { ...databaseFor(number, desired.environment_id), version: "1" };
@@ -131,7 +143,7 @@ export function firstPublicationWorld(number = 1, { flows, sandbox = initialServ
   };
 
   return Object.assign(journey, {
-    deploymentId, sandbox, database, request, createRegistry, claim, pushImage, publish, inspect, provision, observe,
+    deploymentId, installed, sandbox, database, request, createRegistry, claim, pushImage, publish, inspect, provision, observe,
     loseReply,
     publication: state,
   });
@@ -191,11 +203,11 @@ export async function publishFirstPreview(journey, { after, until = "observe" } 
 }
 
 
-export function firstPreviewPair() {
+export function firstPreviewPair({ installed = false } = {}) {
   const numbers = [1, 2];
   const scope = firstDeploymentScope(numbers);
   const sandbox = initialServiceSandbox();
-  return numbers.map(number => firstPublicationWorld(number, { scope, sandbox }));
+  return numbers.map(number => firstPublicationWorld(number, { installed, scope, sandbox }));
 }
 
 /** Use the published worker, API and ledger for every later read. */

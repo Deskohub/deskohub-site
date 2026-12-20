@@ -3,7 +3,8 @@
 // approval and runtime must all survive the protected frontend probe.
 import { isDeepStrictEqual } from "node:util";
 import { copyClosureDispatch } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
-import { bindingReaders, observePublishedPreview } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
+import { bindingReaders } from "../../../../.github/actions/workspace-backend-preview/publication-readers.mjs";
+import { observePublishedPreview } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
 import { verifyPublishedRecord } from "./verify-published-record.mjs";
 import { requestedPreview } from "./requested-preview.mjs";
 import { probeUpdatedPreview } from "./preview-readiness.ts";

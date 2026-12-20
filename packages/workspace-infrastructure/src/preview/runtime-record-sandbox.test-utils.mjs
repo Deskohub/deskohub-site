@@ -28,6 +28,9 @@ const invalid = () =>
   Response.json({ error: { code: 400, status: "INVALID_ARGUMENT" } }, { status: 400 });
 const exists = () =>
   Response.json({ error: { code: 409, status: "ALREADY_EXISTS" } }, { status: 409 });
+const aborted = () => Response.json({ error: { code: 409, status: "ABORTED" } }, { status: 409 });
+const unready = () =>
+  Response.json({ error: { code: 400, status: "FAILED_PRECONDITION" } }, { status: 400 });
 const accessor = "roles/secretmanager.secretAccessor";
 const bucketPath = `/storage/v1/b/${encodeURIComponent(previewEnvironmentState.bucket)}`;
 const selectedKey = (url) =>
@@ -38,14 +41,37 @@ const secretPath = /^projects\/([^/]+)\/secrets(?:\/([^/:]+))?(.*)$/;
 const sameBytes = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
 
 // State the record extensions of one sandbox share across PRs and
-// deployments: the binding journal, every addVersion's bytes and each
-// record-stack row generation the synthetic bucket has held.
+// deployments: the binding journal, every addVersion's bytes, each
+// record-stack row generation the synthetic bucket has held and every
+// record's viewer and retirement tokens, which no other record accepts.
 const shared = new WeakMap();
 const sharedOf = (sandbox) => {
   if (!shared.has(sandbox.storage))
-    shared.set(sandbox.storage, { journal: timedRecordWorld(), bytes: new Map(), history: new Map() });
+    shared.set(sandbox.storage, {
+      journal: timedRecordWorld(),
+      bytes: new Map(),
+      history: new Map(),
+      tokens: new Set(),
+    });
   return shared.get(sandbox.storage);
 };
+const accessorBinding = (policy) => {
+  const bindings = policy?.bindings ?? [];
+  if (bindings.length === 0) return new Set();
+  const [binding] = bindings;
+  if (
+    bindings.length !== 1 ||
+    Object.keys(binding).sort().join() !== "members,role" ||
+    binding.role !== accessor ||
+    !Array.isArray(binding.members) ||
+    new Set(binding.members).size !== binding.members.length
+  )
+    return;
+  return new Set(binding.members);
+};
+const sameMembers = (a, b) => a.size === b.size && [...a].every((member) => b.has(member));
+const bodyText = (body) =>
+  typeof body === "string" ? body : new TextDecoder("utf-8", { fatal: true }).decode(body);
 
 const grants = (entry, member) =>
   Array.isArray(entry?.accessPolicy?.bindings) &&
@@ -62,6 +88,19 @@ const grants = (entry, member) =>
  * while the secret's live policy grants the reader. Requests that carry
  * none of this deployment's credentials and touch neither its record stack
  * nor its versions reach `run.options.request` unchanged.
+ *
+ * For a later read-only verification and retirement the record also has
+ * `viewerToken`, which only GETs this PR and head's binding journal, and
+ * `retirementAccess`, three redacted tokens of their own: `stateAccessToken`
+ * reads the record stack and rewrites or deletes only this deployment's
+ * rows and the stack's lease; `grantAccessToken` reads this secret's policy
+ * and writes it only one step down, from the runtimes and the principal to
+ * the runtimes or from the runtimes to none, at its current etag; and
+ * `deleteAccessToken` reads this record's stack rows and secret metadata and
+ * sends the one DELETE of the ungranted container at its etag, accepted
+ * only while the secret's row reads `deleting` under an unexpired lease.
+ * The deletion takes the stored bytes and every reader with it. Another
+ * record's viewer or retirement token is refused here, never passed on.
  */
 export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
   assert.ok(sandbox?.storage && sandbox.sandbox?.secrets instanceof Map, "a synthetic foundation sandbox");
@@ -89,14 +128,25 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
     versionAccessToken: token("version"),
     bindingJournalToken: token("journal"),
   });
+  const viewerToken = token("viewer");
+  const retirementAccess = Object.freeze({
+    stateAccessToken: Redacted.make(token("retire-state")),
+    grantAccessToken: Redacted.make(token("retire-grant")),
+    deleteAccessToken: Redacted.make(token("retire-delete")),
+  });
   const roles = new Map([
     [token("state"), "state"],
     [token("container"), "container"],
     [token("grant"), "grant"],
     [token("version"), "version"],
     [token("journal"), "journal"],
+    [viewerToken, "viewer"],
+    [token("retire-state"), "retire-state"],
+    [token("retire-grant"), "retire-grant"],
+    [token("retire-delete"), "retire-delete"],
   ]);
   assert.ok(!roles.has(sandboxAccessToken), "credentials distinct from the sandbox reader");
+  for (const role of ["viewer", "retire-state", "retire-grant", "retire-delete"]) state.tokens.add(token(role));
 
   // Metadata only: never a body, query, header or token.
   const calls = [];
@@ -170,12 +220,98 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
     return jsonResponse(structuredClone(created));
   };
 
+  const rowKeys = new Set(Object.values(identity.logicalIds).map((id) => `${stackPrefix}${id}.json`));
+  const leaseKey = `${stackPrefix}__lease__.json`;
+  const objectJson = (key) => {
+    const text = sandbox.storage.objects.get(key)?.text;
+    try {
+      return text === undefined ? undefined : JSON.parse(text);
+    } catch {
+      return;
+    }
+  };
+
+  // This deployment's rows and the stack's lease, read anywhere in the
+  // stack; a row is rewritten or deleted, never created.
+  const retireState = (url, method, input, init) => {
+    const key = selectedKey(url);
+    if (!key.startsWith(stackPrefix)) return;
+    if (method === "GET") return storage(url, method, input, init);
+    const created = url.searchParams.get("ifGenerationMatch") === "0";
+    if (key === leaseKey || (rowKeys.has(key) && !created)) return storage(url, method, input, init);
+  };
+
+  // One step down at the current etag: the principal, or both runtimes.
+  const reduceGrant = (init) => {
+    const current = secrets.get(identity.name)?.accessPolicy;
+    const held = accessorBinding(current);
+    let next;
+    try {
+      const body = JSON.parse(bodyText(init.body));
+      if (Object.keys(body).join() !== "policy") return;
+      const { policy } = body;
+      const keys = Object.keys(policy);
+      if (!keys.every((key) => ["etag", "bindings", "version"].includes(key))) return;
+      if (policy.etag !== current?.etag || (policy.version ?? current.version) !== current.version) return;
+      next = accessorBinding(policy);
+    } catch {
+      return;
+    }
+    if (!held || !next) return;
+    const runtimes = new Set(
+      ["api", "worker"].map((role) => `serviceAccount:${desired.resources.service_accounts[role]}`)
+    );
+    const steps = [
+      [new Set([...runtimes, identity.principal]), runtimes],
+      [runtimes, new Set()],
+    ];
+    return steps.some(([from, to]) => sameMembers(held, from) && sameMembers(next, to));
+  };
+
+  let removed = false;
+  let loseReply = false;
+  // The single DELETE of this ungranted container at its etag, while its
+  // row reads `deleting` under an unexpired lease.
+  const removeContainer = (url) => {
+    if ([...url.searchParams.keys()].join() !== "etag") return;
+    const entry = secrets.get(identity.name);
+    if (removed || !entry) return missing();
+    if (url.searchParams.get("etag") !== entry.secret.live.etag) return aborted();
+    const marker = objectJson(`${stackPrefix}${identity.logicalIds.secret}.json`);
+    const lease = objectJson(leaseKey);
+    if (
+      (entry.accessPolicy?.bindings?.length ?? 0) !== 0 ||
+      marker?.status !== "deleting" ||
+      !(lease?.expiresAt > Date.now())
+    )
+      return unready();
+    removed = true;
+    secrets.delete(identity.name);
+    const named = `projects/${previewSandboxProject}/secrets/${identity.secretId}`;
+    for (const name of [identity.name, named]) sandbox.resources?.delete(name);
+    state.bytes.get(identity.version)?.fill(0);
+    state.bytes.delete(identity.version);
+    if (loseReply) {
+      loseReply = false;
+      throw new TypeError("fetch failed");
+    }
+    return jsonResponse({});
+  };
+
   // A request carrying this deployment's credential is answered here or
   // refused. Return undefined to leave it to the original transport.
   const route = async (url, method, role, input, init) => {
     const { hostname } = url;
     if (hostname === "storage.googleapis.com") {
       const key = selectedKey(url);
+      if (role === "retire-state") return retireState(url, method, input, init);
+      if (role === "retire-delete")
+        return method === "GET" && key.startsWith(stackPrefix) ? storage(url, method, input, init) : undefined;
+      // The journal's bucket, to place it in the sandbox, and its own keys.
+      if (role === "viewer")
+        return method === "GET" && (journalKeys.includes(key) || url.pathname === bucketPath)
+          ? journal(url, init)
+          : undefined;
       if (key.startsWith(stackPrefix) && (role === "state" || (role === "sandbox" && method === "GET")))
         return storage(url, method, input, init);
       if (
@@ -193,6 +329,25 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
     const own = secretId === identity.secretId;
     const ours = own || (secretId?.startsWith(runtimeSecrets) ?? false);
     const numbered = `projects/${previewSandboxProjectNumber}/secrets/${secretId}`;
+    // Only its delete access removes this container, and nothing else.
+    if (method === "DELETE" && rest === "" && (own || role === "retire-delete"))
+      return role === "retire-delete" && own ? removeContainer(url) : denied();
+    if (role === "retire-grant") {
+      if (!own || url.search !== "" && rest !== ":getIamPolicy") return;
+      if (rest === ":getIamPolicy" && method === "GET") return original(input, init);
+      if (rest === ":setIamPolicy" && method === "POST" && reduceGrant(init) === true) return original(input, init);
+      return;
+    }
+    if (role === "retire-delete") {
+      if (!own || method !== "GET") return;
+      if (/^\/versions\/[1-9][0-9]*$/.test(rest) && !url.search) {
+        const found = storedVersion(numbered + rest);
+        return found ? jsonResponse(structuredClone(found)) : missing();
+      }
+      if ((rest === "" && !url.search) || rest === "/versions" || rest === ":getIamPolicy")
+        return original(input, init);
+      return;
+    }
     if (role === "version")
       return own && project === previewSandboxProjectNumber && rest === ":addVersion" && method === "POST" && !url.search
         ? addVersion(init)
@@ -220,7 +375,9 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
     const method = init.method ?? "GET";
     const auth = new Headers(init.headers).get("authorization") ?? "";
     const bearer = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length) : undefined;
-    const role = roles.get(bearer) ?? (bearer === sandboxAccessToken ? "sandbox" : undefined);
+    const role =
+      roles.get(bearer) ??
+      (bearer === sandboxAccessToken ? "sandbox" : state.tokens.has(bearer) ? "foreign" : undefined);
     calls.push({ role: role ?? "other", method, host: url.hostname, path: url.pathname });
     const answer = await route(url, method, role, input, init);
     if (answer) return answer;
@@ -257,6 +414,12 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
   return {
     request,
     credentials,
+    viewerToken,
+    retirementAccess,
+    /** The next accepted DELETE removes the container, then loses its reply. */
+    loseNextDeleteReply: () => {
+      loseReply = true;
+    },
     runtime,
     deploymentId,
     identity,
