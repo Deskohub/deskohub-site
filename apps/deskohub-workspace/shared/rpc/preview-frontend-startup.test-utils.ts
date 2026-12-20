@@ -81,7 +81,7 @@ const apiEnv = (expected: PreviewProofTarget) => {
   };
 };
 
-const caller = {
+export const previewCaller = {
   correlationId: "72823c14-d2de-4a19-94ec-8b70ad590242",
   locale: "cs-CZ",
   clientAddress: Option.none(),
@@ -170,7 +170,7 @@ export const unsubscribeThrough = (
       ),
       Effect.scoped,
       Effect.provide(
-        Layer.mergeAll(protocol, layerCallerContextClient(caller))
+        Layer.mergeAll(protocol, layerCallerContextClient(previewCaller))
       ),
       Effect.provideService(FetchHttpClient.Fetch, fetch),
       Effect.catch((error) => Effect.succeed(error))

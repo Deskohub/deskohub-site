@@ -1,0 +1,107 @@
+import { expect, test } from "bun:test";
+import {
+  CampaignUnsubscribeRejected,
+  CampaignUnsubscribeToken,
+} from "@deskohub/workspace-rpc";
+import { Effect } from "effect";
+import { previewFrontendSession } from "./preview-frontend-session";
+import { frontendWorld } from "./preview-frontend-session.test-utils";
+import { previewCaller } from "./preview-frontend-startup.test-utils";
+import { PreviewBackendUnavailable } from "./workspace-backend-preview.server";
+
+const { migrationFixture } = await import(
+  new URL(
+    "../../../../packages/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs",
+    import.meta.url
+  ).href
+);
+const { publishedApplication } = await import(
+  new URL(
+    "../../../deskohub-workspace-api/src/preview-application.test-utils.mjs",
+    import.meta.url
+  ).href
+);
+
+test("only the approved frontend can reach its published application handler before any database call", async () => {
+  const { start, mock } = migrationFixture();
+  const first = await start(1);
+  const second = await start(2);
+  const before = mock.writes.length;
+  const one = await publishedApplication(mock, first.options);
+  const two = await publishedApplication(mock, second.options);
+  try {
+    expect(one.expected.commitSha).toBe(two.expected.commitSha);
+    expect(one.expected.deploymentId).not.toBe(two.expected.deploymentId);
+    for (const [active, other] of [
+      [one, two],
+      [two, one],
+    ]) {
+      const world = frontendWorld(active.expected);
+      try {
+        const send = (request: Request) => active.handler(request);
+        world.provider.answer = send;
+        await Effect.runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const session = yield* previewFrontendSession(
+                active.frontend,
+                world.dependencies
+              );
+              const result = session
+                .withClient(previewCaller, (client) =>
+                  client.unsubscribeOneClick({
+                    token: CampaignUnsubscribeToken.make(
+                      "unsigned-local-preview"
+                    ),
+                  })
+                )
+                .pipe(Effect.flip);
+              expect(yield* result).toEqual(new CampaignUnsubscribeRejected());
+              expect(world.stages).toEqual([
+                "subject",
+                "exchange",
+                "identity",
+                "probe",
+                "rpc",
+              ]);
+              const swapped = yield* Effect.flip(
+                previewFrontendSession(
+                  { ...active.frontend, binding: other.frontend.binding },
+                  world.dependencies
+                )
+              );
+              expect(swapped).toBeInstanceOf(PreviewBackendUnavailable);
+              world.provider.answer = async (request) =>
+                request.method === "POST"
+                  ? other.handler(request)
+                  : send(request);
+              expect(yield* result).toEqual(
+                new PreviewBackendUnavailable({
+                  reason: "http-status",
+                  status: 503,
+                })
+              );
+              world.provider.answer = async (request) => other.handler(request);
+              expect(yield* result).toBeInstanceOf(PreviewBackendUnavailable);
+              expect(world.stages).toEqual([
+                "subject",
+                "exchange",
+                "identity",
+                "probe",
+                "rpc",
+                "probe",
+                "rpc",
+                "probe",
+              ]);
+            })
+          )
+        );
+      } finally {
+        await world.dispose();
+      }
+    }
+    expect(mock.writes).toHaveLength(before);
+  } finally {
+    await Promise.all([one.dispose(), two.dispose()]);
+  }
+});
