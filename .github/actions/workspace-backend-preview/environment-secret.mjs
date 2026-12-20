@@ -12,7 +12,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./database-version.mjs";
 import { copyDataFields, sameDistinctValues, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, previewStackKey, readObject, requireSameLease } from "./preview-state.mjs";
+import { checkLease, checkResourceRow, generationPattern, listGeneration, previewStageReader, previewStateKey, previewStackKey, readObject, requireSameLease } from "./preview-state.mjs";
 import { emptyPolicyEtag, checkPolicyEnvelope, policyEtag } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
 
@@ -264,3 +264,51 @@ async function deploymentSecret(input, held) {
 // the executing run itself owns the lease before it permits a write.
 export const readPreviewDeploymentSecret = (input) => deploymentSecret(input, false);
 export const heldPreviewDeploymentSecret = (input) => deploymentSecret(input, true);
+
+const originalFields = ["desired", "deploymentId", "generation", "createTime", "etag", "accessToken", "request"];
+
+/**
+ * Whether the record stack's row for this PR's deployment secret held, at
+ * exactly `generation`, the original empty container: created without
+ * adoption, readers, dependents or bindings, and with the given creation
+ * time and etag. The generation may be noncurrent, since granting readers
+ * later rewrites the row. Sends one GET for that generation's media and
+ * nothing else: no listing, lease, live secret, policy or version. This is
+ * historical evidence only. It establishes no lease and grants no
+ * permission. Returns `false` on any doubt, including an unavailable
+ * version. Never throws or logs.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   deploymentId: string,
+ *   generation: string,
+ *   createTime: string,
+ *   etag: string,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} input
+ * @returns {Promise<boolean>}
+ */
+export async function verifyOriginalDeploymentContainer(input) {
+  try {
+    const copy = copyDataFields(input, originalFields);
+    if (!copy) return false;
+    const { generation, createTime, etag } = copy;
+    if (
+      !isString(generation) || !generationPattern.test(generation) ||
+      !isSecretCreateTime(createTime) || !isString(etag) || !etagPattern.test(etag)
+    ) return false;
+    const reader = previewStageReader(copy);
+    if (!reader) return false;
+    const container = deploymentContainer(reader, copy.deploymentId, "empty");
+    if (!container || container.access.children.length !== 0) return false;
+    const { desired, request, accessToken } = reader;
+    const key = previewStackKey(container.stack, desired.environment_id, container.logicalId);
+    const row = await readObject(request, accessToken, desired.resources.state.bucket, key, generation, { historical: true });
+    checkResourceRow(row, { logicalId: container.logicalId, resourceType });
+    if (row.status !== "created" || !Array.isArray(row.downstream) || row.downstream.length !== 0) return false;
+    const recorded = checkSecretRow(row, container);
+    return recorded.createTime === createTime && recorded.etag === etag;
+  } catch {
+    return false;
+  }
+}

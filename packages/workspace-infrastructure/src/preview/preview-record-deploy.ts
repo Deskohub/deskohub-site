@@ -15,6 +15,7 @@ import { Stack } from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
 import { State } from "alchemy/State";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { FetchHttpClient } from "effect/http";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -34,6 +35,7 @@ import {
 } from "./preview-environment-deploy";
 import {
   type FirstCreateFailure,
+  holdPreviewRecordStage,
   makeFirstCreateState,
 } from "./preview-first-create-state";
 import { onlyNewResources, runPreviewDeploy } from "./preview-first-deploy";
@@ -194,14 +196,20 @@ const deploy = Effect.fn("PreviewRecord.deploy")(function* (
     : Object.freeze({ generations: rows, container: result });
 });
 
+const recordStageFields = {
+  prNumber: previewProviderFields.prNumber,
+  request: previewProviderFields.request,
+  stateAccessToken: previewProviderFields.accessToken,
+  deployments: Schema.declare((value): value is RecordApply["deployments"] =>
+    Array.isArray(value)
+  ),
+  generations: Schema.Record(Schema.String, Schema.String),
+};
+
 const decodeRequest = Schema.decodeUnknownOption(
   Schema.Struct({
-    ...previewProviderFields,
-    stateAccessToken: previewProviderFields.accessToken,
-    deployments: Schema.declare((value): value is RecordApply["deployments"] =>
-      Array.isArray(value)
-    ),
-    generations: Schema.Record(Schema.String, Schema.String),
+    ...recordStageFields,
+    accessToken: previewProviderFields.accessToken,
     policyEtag: Schema.optionalKey(Schema.String),
     authorize: Schema.declare((value): value is RecordApply["authorize"] =>
       Predicate.isFunction(value)
@@ -226,6 +234,65 @@ export const applyPreviewRecord = async (input: RecordApply) => {
       return;
     const desired = previewRecordPlan(options.prNumber, options.deployments);
     return await runPreviewDeploy(deploy(options, desired));
+  } catch {
+    return;
+  }
+};
+
+type InstallationStage = Pick<RecordApply, keyof typeof recordStageFields>;
+const decodeInstallation = Schema.decodeUnknownOption(
+  Schema.Struct(recordStageFields),
+  { onExcessProperty: "error" }
+);
+
+/** Keep the Alchemy lease around one installation attempt. The caller
+ * must also verify the account and provider state before each write. */
+export const withPreviewRecordLease = async <A>(
+  input: InstallationStage,
+  install: (owned: () => Promise<boolean>) => Promise<A>
+) => {
+  try {
+    const data = ownDataFields(input);
+    if (!data || !Predicate.isFunction(install)) return;
+    const generations = ownDataFields(data.generations);
+    if (!generations) return;
+    const result = decodeInstallation({ ...data, generations });
+    if (Option.isNone(result)) return;
+    const { prNumber, deployments, stateAccessToken, request } = result.value;
+    const plan = previewRecordPlan(prNumber, deployments);
+    if (plan.records.at(-1)?.phase !== "empty") return;
+    return await runPreviewDeploy(
+      Effect.gen(function* () {
+        const check = yield* holdPreviewRecordStage(
+          {
+            prNumber,
+            accessToken: stateAccessToken,
+            request,
+            generations: result.value.generations,
+          },
+          plan,
+          failures
+        );
+        if (!check) return;
+        const run = Effect.runPromiseExitWith(yield* Effect.context());
+        let active = true;
+        const owned = async () => {
+          if (!active) return false;
+          const held = await run(check.owned);
+          return active && Exit.isSuccess(held) && held.value === true;
+        };
+        const installed = yield* Effect.tryPromise(() => install(owned)).pipe(
+          Effect.timeout("11 minutes"),
+          Effect.ensuring(
+            Effect.sync(() => {
+              active = false;
+            })
+          )
+        );
+        if (!(yield* check.owned)) return;
+        return installed;
+      })
+    );
   } catch {
     return;
   }

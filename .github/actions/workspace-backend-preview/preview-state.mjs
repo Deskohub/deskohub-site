@@ -171,13 +171,15 @@ export const listGeneration = async (request, accessToken, bucket, key) => {
   return generation;
 };
 
-export const readObject = async (request, accessToken, bucket, key, generation) => {
+// An older version has no live listing to corroborate it. Require the
+// media response itself to acknowledge the journal's exact generation.
+export const readObject = async (request, accessToken, bucket, key, generation, { historical = false } = {}) => {
   const query = new URLSearchParams({ alt: "media", generation });
   const { status, body } = await readProviderJson(
     request,
     accessToken,
     `${storageApi}/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(key)}?${query}`,
-    { reason: "state-unreadable" }
+    { reason: "state-unreadable", mediaGeneration: historical ? generation : undefined }
   );
   // The listing named this generation; losing it means the state moved.
   if (status === 404) return fail("state-changing");
