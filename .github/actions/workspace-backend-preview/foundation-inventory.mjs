@@ -19,22 +19,19 @@ import { readFoundationGrantState } from "./foundation-grants.mjs";
 import { verifyFoundationIdentities } from "./identity-residue.mjs";
 import { hasStringFields } from "./inventory-evidence.mjs";
 import {
-  generationPattern, listObjects, previewStagePrefix, previewStageReader, previewStateKey,
+  generationPattern, previewStageGenerations, previewStageReader,
 } from "./preview-state.mjs";
 import { observeProjectGrants, observeProjectQueueEnqueuers } from "./project-grants.mjs";
 import { observeQueueGrantTargets, observeQueuesAfterInterruptedDelete } from "./queue-inventory.mjs";
 
 // A complete listing pins even the absence of the lease, service rows,
 // publisher grants, outputs and any foreign keys under this exact prefix.
-export const matchesSettledStage = async ({ desired, request, accessToken }, receipt, logicalIds) => {
+export const matchesSettledStage = async (reader, receipt, logicalIds) => {
   if (!hasStringFields(receipt, logicalIds) ||
       !Object.values(receipt).every((value) => generationPattern.test(value))) return false;
-  const { bucket, stage } = desired.resources.state;
-  const expected = new Map(logicalIds.map((id) => [previewStateKey(stage, id), receipt[id]]));
-  const items = await listObjects(request, accessToken, bucket, previewStagePrefix(stage), expected.size + 1);
-  if (items.length !== expected.size) return false;
-  return items.every((item) => hasStringFields(item, ["name", "generation"]) &&
-    expected.get(item.name) === item.generation && expected.delete(item.name));
+  const { stack } = reader.desired.resources.state;
+  const generations = await previewStageGenerations(reader, stack, logicalIds);
+  return !!generations && logicalIds.every(id => generations[id] === receipt[id]);
 };
 
 const observe = async (reader, verifyDatabase, deploymentId, {

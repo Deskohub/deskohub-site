@@ -1,7 +1,7 @@
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { ownDataFields } from "./data-fields";
+import { ownDataFields } from "./data-fields.mjs";
 import type { PreviewCacheDeployment } from "./preview-cache-callback";
 import { PreviewPublicOrigin } from "./preview-generation";
 import {

@@ -298,7 +298,6 @@ export const makeStageObjects = ({
     if (Option.isNone(listing)) return yield* failure("unreadable");
     const objects = new Map<string, string>();
     for (const { name, generation } of listing.value.items ?? []) {
-      if (!allowedKey(name)) return yield* failure("foreign");
       if (objects.has(name)) return yield* failure("unreadable");
       objects.set(name, generation);
     }
@@ -306,7 +305,7 @@ export const makeStageObjects = ({
   });
 
   /** The stage's objects by name and generation, from one complete listing. */
-  const list = Effect.suspend(() => {
+  const listed = Effect.suspend(() => {
     const query = new URLSearchParams({
       prefix: keys.prefix,
       // Leave space beyond all rows and the lease. A valid stage must
@@ -321,6 +320,20 @@ export const makeStageObjects = ({
       reason: "unreadable",
     }).pipe(Effect.flatMap(stageObjects));
   });
+
+  // Keep the unfiltered listing private. An unexpected row must stop
+  // stage work but cannot prevent a lease owner from relinquishing its
+  // own generation. Never hand a subset of the rows to a state reader.
+  const list = Effect.gen(function* () {
+    const objects = yield* listed;
+    for (const name of objects.keys()) {
+      if (!allowedKey(name)) return yield* failure("foreign");
+    }
+    return objects;
+  });
+  const leaseGeneration = listed.pipe(
+    Effect.map((objects) => objects.get(keys.leaseKey))
+  );
 
   /** An object's text at exactly the generation a listing named. */
   const readAt = Effect.fn("PreviewStageObjects.readAt")(function* (
@@ -451,6 +464,7 @@ export const makeStageObjects = ({
     failure,
     allowedKey,
     list,
+    leaseGeneration,
     readAt,
     upload,
     deleteAt,

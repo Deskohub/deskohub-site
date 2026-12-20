@@ -28,7 +28,7 @@ for (const phase of phases) {
     // Every reader key is listed, present or required absent, and nothing else of the stage.
     const prefixes = listed(sample);
     for (const reader of ["api", "worker", "frontend"]) assert.ok(prefixes.has(sample.keyOf(reader)), reader);
-    assert.deepEqual([...prefixes].filter((prefix) => !prefix.includes("PreviewRecord")), [sample.lease]);
+    assert.deepEqual([...prefixes].filter((prefix) => !prefix.split("/").at(-1).startsWith("PreviewRecord")), [sample.lease]);
     assert.ok(sample.world.calls.every(({ url, options }) =>
       url.startsWith("https://storage.googleapis.com/") && options.method === "GET" && options.body === undefined));
   });
@@ -119,7 +119,7 @@ for (const phase of phases) {
     const sample = readerStateWorld({ phase });
     sample.putLease();
     sample.world.hooks.push((url) => {
-      if (url.href.includes("PreviewRecord") && sample.world.objects.get(sample.lease).body.expiresAt < Date.now() + 100_000) {
+      if (url.searchParams.get("prefix")?.split("/").at(-1).startsWith("PreviewRecord") && sample.world.objects.get(sample.lease).body.expiresAt < Date.now() + 100_000) {
         sample.putLease("local", Date.now() + 120_000);
       }
     });

@@ -10,6 +10,7 @@
 // The trusted preview request resolver loads this module with nothing but
 // Node built-ins, so keep it free of package imports.
 import { previewBackendBranchTag, previewDeploymentIdPattern } from "./preview-identity.mjs";
+import { deepFreeze, denseDataArray, ownDataFields } from "./data-fields.mjs";
 import { sha256Hex } from "./sha256.mjs";
 
 // Only the approved origin's fingerprint goes in a worker revision. The
@@ -46,6 +47,7 @@ export const previewEnvironmentState = {
 
 // Images must exist before the first service rollout and outlive its final
 // revision. Give their Alchemy stack the same PR stage in a separate prefix.
+export const deskohubRepositoryId = 1015951989;
 export const previewRegistryStack = "DeskohubWorkspacePreviewRegistry";
 export const previewRegistryLogicalId = "PreviewImageRepository";
 
@@ -607,6 +609,100 @@ export const previewDeploymentSecret = (environmentId, deploymentId) => {
       frontend: `PreviewRecordFrontend${key}`,
     }),
   });
+};
+
+/**
+ * Alchemy stack of a PR's deployment runtime secrets, in the per-PR state
+ * bucket at the PR's own stage. Separate from the environment stack, so
+ * adding or retiring a deployment's secret never touches an environment row.
+ */
+export const previewRecordStack = "DeskohubWorkspacePreviewRecord";
+
+/**
+ * @typedef {"empty" | "services" | "frontend"} PreviewRecordPhase
+ * @typedef {"api" | "worker" | "frontend"} PreviewRecordReader
+ */
+
+/**
+ * Readers of one deployment's secret, in declaration order, by phase.
+ * @type {Readonly<Record<PreviewRecordPhase, readonly PreviewRecordReader[]>>}
+ */
+const recordReaders = Object.freeze({
+  empty: Object.freeze([]),
+  services: Object.freeze(/** @type {const} */ (["api", "worker"])),
+  frontend: Object.freeze(/** @type {const} */ (["api", "worker", "frontend"])),
+});
+
+// At most one outgoing and one incoming deployment hold a secret at a time.
+const maxRecords = 2;
+
+/** @returns {never} */
+const refuseRecordPlan = () => {
+  throw new TypeError("Invalid preview record plan.");
+};
+
+/** @param {unknown} value */
+const recordInput = (value) => {
+  if (!value || typeof value !== "object") return refuseRecordPlan();
+  const fields = ownDataFields(value);
+  if (!fields || Object.keys(fields).length !== 2 ||
+      !Object.hasOwn(fields, "deploymentId") || !Object.hasOwn(fields, "phase")) return refuseRecordPlan();
+  const { deploymentId, phase } = fields;
+  if (typeof deploymentId !== "string" || typeof phase !== "string" || !Object.hasOwn(recordReaders, phase)) {
+    return refuseRecordPlan();
+  }
+  return { deploymentId, phase: /** @type {PreviewRecordPhase} */ (phase) };
+};
+
+/**
+ * The record stack's whole declaration for a Deskohub PR: each deployment's
+ * secret and the readers its phase grants, oldest first. At most two
+ * deployments hold a secret at once. With two, the outgoing one has already
+ * withdrawn its frontend grant, so it must be at `services`. `[]` retires
+ * every record. `dependents` lists, per declared logical ID, the direct
+ * downstream rows Alchemy records for it, in declaration order; no record
+ * depends on another. Throws a TypeError for anything but a primitive PR
+ * number and a plain array of plain `{ deploymentId, phase }` objects with
+ * distinct deployment IDs, before deriving any name.
+ * @param {unknown} prNumber
+ * @param {unknown} deployments
+ */
+export const previewRecordPlan = (prNumber, deployments) => {
+  if (typeof prNumber !== "number" && typeof prNumber !== "string") refuseRecordPlan();
+  const array = denseDataArray(deployments, maxRecords);
+  if (!array) return refuseRecordPlan();
+  const inputs = array.map(recordInput);
+  const deploymentIds = inputs.map(({ deploymentId }) => deploymentId);
+  if (new Set(deploymentIds).size !== inputs.length) refuseRecordPlan();
+  if (inputs.length === maxRecords && inputs[0]?.phase !== "services") refuseRecordPlan();
+  let resources;
+  try {
+    resources = previewEnvironmentResources({
+      repositoryId: deskohubRepositoryId,
+      prNumber,
+    });
+  } catch {
+    return refuseRecordPlan();
+  }
+  const records = inputs.map(({ deploymentId, phase }) => {
+    const identity = previewDeploymentSecret(resources.environment_id, deploymentId);
+    const ids = identity.logicalIds;
+    const readers = recordReaders[phase];
+    const frontendDependents = phase === "frontend" ? [ids.frontend] : [];
+    /** @type {Readonly<Record<string, readonly string[]>>} */
+    const dependents = Object.fromEntries([
+      [ids.secret, readers.map((reader) => ids[reader])],
+      ...readers.map((reader) => [ids[reader], reader === "frontend" ? [] : [...frontendDependents]]),
+    ]);
+    return { deploymentId, phase, identity, readers, dependents };
+  });
+  const logicalIds = records.flatMap(({ dependents }) => Object.keys(dependents));
+  const secretIds = records.map(({ identity }) => identity.secretId);
+  // Logical IDs keep only a prefix of each deployment's hash.
+  if (new Set(logicalIds).size !== logicalIds.length || new Set(secretIds).size !== secretIds.length) {
+    refuseRecordPlan();
+  }
+  return deepFreeze({ resources, records, logicalIds });
 };
 
 /**

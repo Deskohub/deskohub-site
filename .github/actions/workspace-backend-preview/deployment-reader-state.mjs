@@ -23,7 +23,8 @@
 // injected transport, never write, never log, never throw and return
 // `undefined` on any doubt.
 import {
-  previewDeploymentSecret,
+  previewRecordPlan,
+  previewRecordStack,
   previewSandboxProject as project,
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -32,21 +33,21 @@ import { copyDataFields, fail } from "./inventory-evidence.mjs";
 import {
   listGeneration,
   previewStageReader,
-  previewStateKey,
+  previewRecordStateKey,
   readStableRows,
 } from "./preview-state.mjs";
 
 const inputFields = ["desired", "deploymentId", "phase", "accessToken", "request"];
 const readers = ["api", "worker", "frontend"];
-const phaseReaders = { empty: [], services: ["api", "worker"], frontend: readers };
 const accessorRole = "roles/secretmanager.secretAccessor";
 
 // Each reader key with whether the phase grants it, the exact grants it may
 // hold under either spelling of the sandbox, and its declared dependents.
 export const deploymentReaderRows = (desired, deploymentId, phase) => {
-  const granted = typeof phase === "string" && Object.hasOwn(phaseReaders, phase) ? phaseReaders[phase] : undefined;
-  if (!granted) return undefined;
-  const { secretId, principal, logicalIds } = previewDeploymentSecret(desired.environment_id, deploymentId);
+  const plan = previewRecordPlan(desired.resources.pr_number, [{ deploymentId, phase }]);
+  if (plan.resources.environment_id !== desired.environment_id) return;
+  const [{ identity, readers: granted, dependents }] = plan.records;
+  const { secretId, principal, logicalIds } = identity;
   const members = {
     api: `serviceAccount:${desired.resources.service_accounts.api}`,
     worker: `serviceAccount:${desired.resources.service_accounts.worker}`,
@@ -54,7 +55,7 @@ export const deploymentReaderRows = (desired, deploymentId, phase) => {
   };
   const rows = readers.map((reader) => ({
     logicalId: logicalIds[reader],
-    key: previewStateKey(desired.environment_id, logicalIds[reader]),
+    key: previewRecordStateKey(desired.environment_id, logicalIds[reader]),
     required: granted.includes(reader),
     grants: [projectNumber, project].map((parent) => ({
       kind: "secretmanager.secret",
@@ -62,10 +63,10 @@ export const deploymentReaderRows = (desired, deploymentId, phase) => {
       role: accessorRole,
       member: members[reader],
     })),
-    downstream: reader !== "frontend" && granted.includes("frontend") ? [logicalIds.frontend] : [],
+    downstream: dependents[logicalIds[reader]] ?? [],
   }));
   if (new Set(rows.map(({ key }) => key)).size !== rows.length) return fail("contract-invalid");
-  return rows;
+  return { rows, secretId, logicalId: logicalIds.secret, children: dependents[logicalIds.secret] };
 };
 
 // A reader the phase does not grant is only listed: any row there is doubt.
@@ -85,7 +86,7 @@ export const readStableReaders = async (reader, rows, held, observe) => {
   const identities = await readStableRows(reader, rows, row => readReader(reader, row), values =>
     rows.every(({ required }, index) => (values[index] !== undefined) === required) &&
     new Set(values.filter(Boolean).map(({ name }) => name)).size <= 1,
-    { held, observe });
+    { held, observe, stack: previewRecordStack });
   if (!identities) return;
   return Object.fromEntries(
     rows.flatMap(({ logicalId }, index) => (identities[index] ? [[logicalId, identities[index].generation]] : []))
@@ -97,9 +98,9 @@ async function deploymentReaderState(input, held) {
     const copy = copyDataFields(input, inputFields);
     const reader = copy && previewStageReader(copy);
     if (!reader) return undefined;
-    const rows = deploymentReaderRows(reader.desired, copy.deploymentId, copy.phase);
-    if (!rows) return undefined;
-    return await readStableReaders(reader, rows, held);
+    const record = deploymentReaderRows(reader.desired, copy.deploymentId, copy.phase);
+    if (!record) return undefined;
+    return await readStableReaders(reader, record.rows, held);
   } catch {
     return undefined;
   }

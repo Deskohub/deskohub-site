@@ -1,7 +1,7 @@
-import { deployReaders } from "./deployment-reader-state.test-utils.mjs";
+import { deployReaders, stack } from "./deployment-reader-state.test-utils.mjs";
 import { createHash } from "node:crypto";
 import { previewFrontendPrincipal } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessToken, desiredFor, project, projectNumber, rowFor, sandbox, secretFor, stack } from "./secret-container.test-utils.mjs";
+import { accessToken, desiredFor, project, projectNumber, rowFor, sandbox, secretFor } from "./secret-container.test-utils.mjs";
 
 export const sampleDeploymentId = "dpl_syntheticRecord17";
 export function deploymentSecretWorld({ pr = 17, deploymentId = sampleDeploymentId, phase = "empty" } = {}) {
@@ -26,6 +26,7 @@ export function deploymentSecretWorld({ pr = 17, deploymentId = sampleDeployment
   world.putObject(key,row);
   const secret = secretFor(desired);
   secret.name = name;
+  secret.labels["alchemy-stack"] = stack.toLowerCase();
   secret.labels["alchemy-id"] = logical.toLowerCase();
   world.secrets.set(secretId,secret);
   const policy={etag:"BwYHCAkK",version:1};

@@ -12,7 +12,8 @@ import { isStandingRow, statusAfterUpdate } from "./preview-settled-rows";
 //   lease, which must hold nothing else;
 // - a read of a row or the lease, at the generation that listing named;
 // - lease writes and deletes, each conditional on a generation;
-// - row writes: each row's first write only creates it
+// - row writes, after a fresh check of the executing lease generation:
+//   each row's first write only creates it
 //   (`ifGenerationMatch=0`) and each later one replaces exactly the
 //   generation this store last wrote for that row.
 //
@@ -98,6 +99,8 @@ export interface FirstCreateStateSpec {
   readonly stack: string;
   /** The top-level logical IDs whose rows this store creates. */
   readonly logicalIds: ReadonlyArray<string>;
+  /** A deployment that adds only leaves must also match this resource type. */
+  readonly leafType?: string;
   /**
    * The top-level logical IDs whose rows the stage already holds as
    * `created`, each with the FQNs a write may add to its `downstream`:
@@ -362,7 +365,9 @@ const objectBackend = (
     // to read and conditionally release its own lease. It checks the
     // holder and the pinned lease generation before deletion.
     const releasing = key === scope.leaseKey && stage.hasLease();
-    const generation = (yield* releasing ? stage.list : listStage).get(key);
+    const generation = releasing
+      ? yield* stage.leaseGeneration
+      : (yield* listStage).get(key);
     if (generation === undefined) return undefined;
     const answer = yield* stage.readAt(key, generation);
     const text = yield* checkContents(key, generation, answer);
@@ -397,6 +402,17 @@ const objectBackend = (
     return Option.isSome(value) && policy.creates(cursor, value.value);
   };
 
+  // BucketState can reuse a recent lease check across provider I/O.
+  // Refresh our own generation at the upload boundary. Release this
+  // permit before the upload so distinct rows and renewals can overlap.
+  const requireLease = Effect.gen(function* () {
+    if (closed || !stage.hasLease()) return yield* failure("changing");
+    const current = yield* stage.list;
+    const now = yield* Clock.currentTimeMillis;
+    if (closed || !stage.holdsLease(current, now))
+      return yield* failure("changing");
+  }).pipe(leaseAccess.withPermits(1));
+
   const writeRow = (
     row: Row,
     key: string,
@@ -427,15 +443,14 @@ const objectBackend = (
         return Effect.fail(failure("scope"));
       }
       row.writing = true;
-      return Effect.suspend(() =>
-        closed
-          ? Effect.fail(failure("closed"))
-          : stage.upload(
-              key,
-              body,
-              cursor === "unwritten" ? "0" : cursor.generation
-            )
-      ).pipe(
+      return Effect.gen(function* () {
+        yield* requireLease;
+        return yield* stage.upload(
+          key,
+          body,
+          cursor === "unwritten" ? "0" : cursor.generation
+        );
+      }).pipe(
         Effect.flatMap((result) =>
           "written" in result
             ? Effect.succeed(result.written)
@@ -622,17 +637,21 @@ export const makeFirstCreateState = (
   spec: FirstCreateStateSpec,
   options: FirstCreateStateOptions | SettledFirstCreateStateOptions
 ): Effect.Effect<
-  StateService & FirstCreateChecks,
+  StateService &
+    FirstCreateChecks & {
+      /** A fresh view of the executing lease and every accounted-for row. */
+      readonly ownsStage: Effect.Effect<boolean, StateStoreError>;
+    },
   StateStoreError,
   Scope.Scope | SecureRandom.SecureRandom
 > =>
-  makeStageState(spec, options, firstCreatePolicy).pipe(
-    Effect.map(({ service, checks: { ownsPending, confirmed } }) => ({
-      ...service,
-      ownsPending,
-      confirmed,
-    }))
-  );
+  makeStageState(
+    spec,
+    options,
+    spec.leafType === undefined
+      ? firstCreatePolicy
+      : leafPolicy(spec.leafType, firstCreatePolicy.settledStatus)
+  ).pipe(Effect.map(({ service, checks }) => ({ ...service, ...checks })));
 
 /**
  * One step of reopening an API-closed preview stage whose three services
@@ -685,20 +704,27 @@ export const previewReopeningStateFailures: Readonly<
 > = reopeningFailures;
 
 const memberType = "GCP.IAM.Member";
-const reopeningPolicy: RowPolicy = {
-  settledStatus: statusAfterUpdate,
+// Both the record and reopening stacks add only leaves. The existing
+// parents keep their receipts apart from the edges admitted by the spec.
+const leafPolicy = (
+  resourceType: string,
+  settledStatus: RowPolicy["settledStatus"]
+): RowPolicy => ({
+  settledStatus,
   settledValue: isStandingRow,
-  // A new IAM Member is checkpointed `creating`, then written `created`
+  // A new leaf is checkpointed `creating`, then written `created`
   // once, with no dependents of its own.
   creates: (cursor, value) =>
     (cursor === "unwritten"
       ? value.status === "creating"
       : cursor.status === "creating" &&
         (value.status === "creating" || value.status === "created")) &&
-    value.resourceType === memberType &&
+    value.resourceType === resourceType &&
     isStandingRow(value) &&
     isDeepStrictEqual(value.downstream, []),
-};
+});
+
+const reopeningPolicy = leafPolicy(memberType, statusAfterUpdate);
 
 /** Each starting row, with only the edges one admission grant adds. */
 const admissionEdges = (

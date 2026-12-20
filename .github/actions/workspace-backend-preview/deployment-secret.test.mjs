@@ -141,3 +141,32 @@ test("changing a reader during the provider policy read invalidates the combined
   putLease(sample);
   assert.equal(await heldPreviewDeploymentSecret(sample.input),undefined);
 });
+
+test("an environment lease never grants access to the record stack",async()=>{
+  const sample=deploymentSecretWorld({phase:"services"});
+  const env = "DeskohubWorkspacePreviewEnvironment/" + sample.desired.environment_id + "/";
+  const key = env + "__lease__.json";
+  sample.world.putObject(key,{token:"different",expiresAt:Date.now()+60_000});
+  assert.equal(await heldPreviewDeploymentSecret(sample.input),undefined);
+  assert.ok(await inspect(sample));
+  putLease(sample);
+  assert.ok(await heldPreviewDeploymentSecret(sample.input));
+  assert.ok(sample.calls.every(({target})=>!decodeURIComponent(target).includes(env)));
+});
+test("neither a matching environment-owned secret nor a row outside the record stack may establish ownership",async()=>{
+  const foreign="DeskohubWorkspacePreviewEnvironment";
+  for (const replace of ["label","key","reader"]) {
+    const sample=deploymentSecretWorld({phase:"frontend"});
+    const {secret,world,keys}=sample;
+    const key=replace==="reader"?keys.worker:sample.key;
+    if(replace==="label")secret.labels["alchemy-stack"]=foreign.toLowerCase();
+    else {
+      const row = world.objects.get(key);
+      world.objects.delete(key);
+      world.objects.set(key.replace(/^[^/]+/,foreign),row);
+    }
+    assert.equal(await inspect(sample),undefined);
+    putLease(sample);
+    assert.equal(await heldPreviewDeploymentSecret(sample.input),undefined);
+  }
+});

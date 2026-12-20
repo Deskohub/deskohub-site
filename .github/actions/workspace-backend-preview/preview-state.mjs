@@ -1,9 +1,9 @@
 import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 // Shared, generation-pinned reads of the per-PR Alchemy stage.
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { accessTokenPattern, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
+import { accessTokenPattern, fail, hasExactKeys, hasStringFields, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
 import { readProviderJson } from "./provider-read.mjs";
-import { previewEnvironmentState, previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewEnvironmentState, previewRecordStack, previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
 
@@ -41,8 +41,14 @@ export const previewStackPrefix = (stack, environmentId) => `${stack}/${environm
 /** The stage's own folder: every key the stage writes, and nothing a sibling stage writes. */
 export const previewStagePrefix = (environmentId) => previewStackPrefix(previewEnvironmentState.stack, environmentId);
 
+export const previewStackKey = (stack, environmentId, logicalId) =>
+  `${previewStackPrefix(stack, environmentId)}${logicalId}.json`;
+
 export const previewStateKey = (environmentId, logicalId) =>
-  `${previewStagePrefix(environmentId)}${logicalId}.json`;
+  previewStackKey(previewEnvironmentState.stack, environmentId, logicalId);
+
+export const previewRecordStateKey = (environmentId, logicalId) =>
+  previewStackKey(previewRecordStack, environmentId, logicalId);
 
 /**
  * What one listing of the stage folder shows, for first-provision and
@@ -128,6 +134,27 @@ export const listObjects = async (request, accessToken, bucket, prefix, limit = 
   return items;
 };
 
+// List an entire known stack for a PR. Extra objects (including outputs),
+// unknown or repeated IDs, moved keys and partial listings are all doubt.
+// A held lease can be renewed without changing a resource generation.
+export async function previewStageGenerations({desired,request,accessToken}, stack, logicalIds, held = false) {
+  const { bucket, stage } = desired.resources.state;
+  const ids = held ? [...logicalIds,"__lease__"] : logicalIds;
+  const expected = new Map(ids.map(id => [previewStackKey(stack,stage,id),id]));
+  if (expected.size !== ids.length) return;
+  const items = await listObjects(request,accessToken,bucket,previewStackPrefix(stack,stage),ids.length+1);
+  if (items.length !== expected.size) return;
+  const rows = new Map();
+  for (const item of items) {
+    if (!hasStringFields(item,["name","generation"]) || !generationPattern.test(item.generation)) return;
+    const id=expected.get(item.name);
+    if (!id || !expected.delete(item.name)) return;
+    if (id !== "__lease__") rows.set(id,item.generation);
+  }
+  if (rows.size !== logicalIds.length) return;
+  return Object.freeze(Object.fromEntries(logicalIds.map(id=>[id,rows.get(id)])));
+}
+
 /**
  * The generation of the one object named `key`, or `undefined` when a
  * successful listing of the bucket shows none. A missing or unreadable
@@ -171,8 +198,8 @@ export const checkIdleLease = (lease, now) => {
   if (holding(lease, now)) return fail("state-busy");
 };
 
-const currentLease = async ({ request, accessToken, state }) => {
-  const key = previewStateKey(state.stage, "__lease__");
+const currentLease = async ({ request, accessToken, state, stack = previewEnvironmentState.stack }) => {
+  const key = previewStackKey(stack, state.stage, "__lease__");
   const generation = await listGeneration(request, accessToken, state.bucket, key);
   if (generation === undefined) return;
   return readObject(request, accessToken, state.bucket, key, generation);
@@ -221,10 +248,10 @@ export const noGrants = (value) => value === undefined || (Array.isArray(value) 
 
 // Each read returns { key, identity }. An absent identity pins absence:
 // the key must still be missing on the second listing.
-export const readStableRows = async (reader, items, readRow, valid, { held = false, observe } = {}) => {
+export const readStableRows = async (reader, items, readRow, valid, { held = false, observe, stack } = {}) => {
   const { desired, request, accessToken, now } = reader;
   const { state } = desired.resources;
-  const scope = { request, accessToken, state, now };
+  const scope = { request, accessToken, state, now, stack };
   const recheck = held ? await requireSameLease(scope) : () => checkLease(scope);
   if (!held) await recheck();
   // Settle every read before judging, so no request outlives the call.
