@@ -19,7 +19,7 @@
 // Only `write-unconfirmed` may follow a request that changed the secret.
 import { Buffer } from "node:buffer";
 import { isWriterConnection, maxPreviewConnectionBytes } from "./database-connection.mjs";
-import { crc32c } from "./crc32c.mjs";
+import { crc32c } from "../../../packages/workspace-cloud-run/src/crc32c.mjs";
 import { confirmInitialDatabaseVersion, databaseSecretScope, isEmptyPreviewDatabase, verifiedInitialVersion } from "./database-version.mjs";
 import { accessTokenPattern, databaseEndpointPattern, isObject, isString, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { authorizeRecordWrite } from "./record-storage-write.mjs";

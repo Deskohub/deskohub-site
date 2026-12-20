@@ -3,6 +3,8 @@
 import { previewSandboxProjectNumber } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { neonProject } from "./provider-inventory.test-utils.mjs";
 
+export const initialVersionTime = "2026-12-15T10:38:00Z";
+
 export function initialDatabaseFixture(desired, request, onEvent = () => {}) {
   const { project, pr_number: pr } = desired.resources;
   const branch = "br-pr-" + pr;
@@ -13,7 +15,7 @@ export function initialDatabaseFixture(desired, request, onEvent = () => {}) {
   const pooled = writer + "-pooler.eu-central-1.aws.neon.tech";
   const connection = "postgresql://neondb_owner:fixture-" + pr + "@" + pooled + "/neondb?sslmode=require";
   const entry = {
-    name, createTime: "2026-12-15T10:38:00Z", state: "ENABLED",
+    name, createTime: initialVersionTime, state: "ENABLED",
     replicationStatus: { userManaged: { replicas: [{ location: "europe-west1" }] } },
     etag: '"version-one"', clientSpecifiedPayloadChecksum: true,
   };

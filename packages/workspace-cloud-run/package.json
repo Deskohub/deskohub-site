@@ -14,6 +14,7 @@
     "./preview-cache-callback": "./src/preview-cache-callback.ts",
     "./preview-frontend-route": "./src/preview-frontend-route.ts",
     "./preview-environment-binding": "./src/preview-environment-binding.ts",
+    "./preview-deployment-record": "./src/preview-deployment-record.ts",
     "./preview-environment-proof": "./src/preview-environment-proof.ts",
     "./preview-task-destination": "./src/preview-task-destination.ts",
     "./preview-environment-plan": "./src/preview-environment-plan.mjs",
@@ -22,6 +23,7 @@
     "./sandbox-probe/email-preferences": "./src/sandbox-probe/email-preferences-rpcs.ts",
     "./sandbox-probe/rpcs": "./src/sandbox-probe/probe-rpcs.ts",
     "./service-role": "./src/service-role.ts",
+    "./crc32c": "./src/crc32c.mjs",
     "./sha256": "./src/sha256.mjs"
   },
   "scripts": {

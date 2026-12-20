@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { previewEnvironmentId } from "../../../workspace-cloud-run/src/preview-environment.mjs";
+import { initialVersionTime } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { accessToken, timedRecordWorld } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import { runHistory } from "../../../../.github/actions/workspace-backend-preview/preview-run-history.test-utils.mjs";
 import { repositoryId, repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
@@ -19,7 +20,7 @@ export async function publishedFlows(sample) {
     head_sha: evidence.head_sha, deployment_id: evidence.deployment_id, generation: evidence.generation,
   };
   const main = options.env.GITHUB_WORKFLOW_SHA;
-  const history = runHistory(target, main, options.credentials.GH_TOKEN, "2026-12-15");
+  const history = runHistory(target, main, options.credentials.GH_TOKEN, initialVersionTime);
   const journal = timedRecordWorld();
   const root = "/repos/" + repository + "/";
   const owners = [pr];
@@ -42,7 +43,9 @@ export async function publishedFlows(sample) {
         commits.push(path);
         return await hooks.owners?.(commits.length) ?? Response.json(owners);
       }
-      if (/^actions\/(?:workflows\/(?:987|workspace-e2e\.yml)|runs\/10[0-9])(?:\/|$)/.test(path)) {
+      const run = /^actions\/runs\/([1-9][0-9]*)(?:\/|$)/.exec(path);
+      if (/^actions\/workflows\/(?:987|workspace-e2e\.yml)(?:\/|$)/.test(path) ||
+          (run && history.records.some(record => String(record.run.id) === run[1]))) {
         return history.input.request(target, init);
       }
       assert.ok(!path.startsWith("statuses/") && !path.startsWith("commits/"));

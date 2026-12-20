@@ -561,8 +561,15 @@ describe("shard inputs outside the package", () => {
   test("hash the outside API and infrastructure modules reached by preview tests without unrelated files", async () => {
     const outsideInputs = await collectOutsidePreviewInputs([
       "shared/rpc/preview-task-publication.test.ts",
+      "shared/rpc/preview-frontend-application.test.ts",
     ]);
     expect(outsideInputs).toContain("apps/deskohub-workspace-api/package.json");
+    expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/src/application-rpc.ts"
+    );
+    expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/src/rpc-options.ts"
+    );
     expect(outsideInputs).toContain(
       "apps/deskohub-workspace-api/tsconfig.json"
     );

@@ -64,3 +64,19 @@ export const readBoundedBody = async (message, limit, signal) => {
   }
   return bytes;
 };
+
+/**
+ * Settle with no value if the signal fires before the provider replies,
+ * even when a transport ignores cancellation. A late reply cannot recover it.
+ * @template Value
+ * @param {Promise<Value>} work
+ * @param {AbortSignal} signal
+ * @returns {Promise<Value | undefined>}
+ */
+export const untilAborted = (work, signal) =>
+  new Promise((resolve) => {
+    const abort = () => resolve(undefined);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, abort).finally(() => signal.removeEventListener("abort", abort));
+  });

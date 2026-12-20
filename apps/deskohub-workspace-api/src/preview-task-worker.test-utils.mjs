@@ -83,7 +83,7 @@ function publicationRoutes(generation) {
   );
 }
 
-export async function taskWorker(mock, options, signer, startFrontend) {
+export async function publishedRuntime(mock,options) {
   const record = await readPreviewRuntimeRecord(options);
   const binding = decodePreviewEnvironmentBinding(record);
   assert.ok(binding);
@@ -105,6 +105,12 @@ export async function taskWorker(mock, options, signer, startFrontend) {
     assert.equal(Object.hasOwn(runtime(role), pilotCallbackOriginVariable), false);
     assert.equal(Object.hasOwn(runtime(role), previewCallbackOriginFingerprintVariable), role === "tasks-worker");
   }
+  const env = { ...frontendEnv(expected), VERCEL_URL: host(prNumber,commitSha) };
+  return {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime};
+}
+
+export async function taskWorker(mock, options, signer, startFrontend) {
+  const {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime}=await publishedRuntime(mock,options);
   const events = recordingExpiry();
   const { submit, submitted, take } = simulatedTasks(resources);
   const tokens = [];
@@ -119,7 +125,6 @@ export async function taskWorker(mock, options, signer, startFrontend) {
     role: "api", binding: record.slice(), env: runtime("api"), databaseUrl,
     apiRoutes: publicationRoutes(generation),
   }, publication("api")), {disableLogger:true});
-  const env = { ...frontendEnv(expected), VERCEL_URL: host(prNumber,commitSha) };
   const expire = { expireTag: events.expireTag, expirePath: events.expirePath, googleIdentityKeys:signer.keys };
   const frontend = startFrontend?.({binding:record.slice(), env, databaseUrl}, {
     ...expire,
@@ -131,7 +136,7 @@ export async function taskWorker(mock, options, signer, startFrontend) {
   });
   if (startFrontend) assert.ok(frontend);
   const receive = startFrontend ? frontend.receive :
-    previewCacheReceiver({ ...binding, databaseUrl, env }, expire);
+    previewCacheReceiver({ expected, deployment, databaseUrl, env }, expire);
   const sent = [], minted = [];
   let replay;
   const deliveries = [];

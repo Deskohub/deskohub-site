@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { crc32c } from "./crc32c.mjs";
+import { crc32c } from "../../../packages/workspace-cloud-run/src/crc32c.mjs";
 
 // Published CRC-32C check values (RFC 3720 appendix B.4 and the common
 // "123456789" check), not values derived from this implementation.
