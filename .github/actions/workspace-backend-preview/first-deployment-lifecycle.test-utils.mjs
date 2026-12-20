@@ -15,8 +15,29 @@ import { timedRecordWorld } from "./drain-receipt.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { integrationReady, setup } from "./provider-inventory.test-utils.mjs";
 
+/**
+ * The deployment ID the synthetic integration, frontend and probe use by
+ * default. Pass it to `firstDeploymentWorld` to request a deployment the
+ * later publication steps can probe.
+ */
+export const integrationDeploymentId = (number, headSha) => `dpl_${number}x${headSha.slice(0, 6)}`;
+
 /** Integration parts that can still be in progress when a step runs. */
 export const integrationParts = ["deployment", "status", "branch"];
+
+/** Start with one shared ledger, journal and provider inventory, all empty. */
+export function firstDeploymentScope(numbers) {
+  const suite = setup();
+  const { runs, record } = reviewedBuilds(suite, numbers);
+  const { world } = suite;
+  world.deployments.clear();
+  world.githubDeployments.length = 0;
+  world.statuses.clear();
+  world.branches.clear();
+  world.endpoints.clear();
+  return { suite, ledger: record, runs: new Map(numbers.map((number, i) => [number, runs[i]])),
+    journal: timedRecordWorld() };
+}
 
 /**
  * A PR that asks for a preview and has nothing else: no approval row,
@@ -29,26 +50,22 @@ export const integrationParts = ["deployment", "status", "branch"];
  * the world: `initializeLedger`, `request`, `integrate`, `approve`,
  * `initializeBuild`. `controller()` gives a fresh build controller over the
  * same options for the registry, claim and build steps that follow.
+ * `deploymentId` names the deployment Vercel creates for the request.
  */
-export function firstDeploymentWorld(number = 1) {
-  const suite = setup();
-  const { runs: [run], record: ledger } = reviewedBuilds(suite, [number]);
+export function firstDeploymentWorld(number = 1, {
+  deploymentId, scope = firstDeploymentScope([number]),
+} = {}) {
+  const { suite, ledger, journal, runs } = scope;
   const { world } = suite;
+  const run = runs.get(number);
   const pr = world.prs.get(number);
-  // The shared suite records an integration result when it opens the PR.
-  // This journey starts before the integration has done anything.
-  world.deployments.clear();
-  world.githubDeployments.length = 0;
-  world.statuses.clear();
-  world.branches.clear();
-  world.endpoints.clear();
   assert.equal(run.slot.live, false);
   assert.equal(suite.registryState.objects.has(run.row), false);
   assert.equal(ledger.versions.length, 0);
 
   const { desired } = run;
-  const journal = timedRecordWorld();
   const transport = frontendTransport(suite, run.options, desired, journal);
+  if (deploymentId !== undefined) transport.hooks.deploymentId = deploymentId;
   const state = { requested: undefined, binding: undefined };
 
   const deploymentReader = (read) => (input, init) =>
@@ -85,7 +102,9 @@ export function firstDeploymentWorld(number = 1) {
     assert.ok(pending.every((part) => integrationParts.includes(part)));
     const created = world.deployments.get(deploymentId);
     assert.ok(created, "only a requested deployment can become ready");
-    const binding = integrationReady(world, number, pr.head.sha, pr.head.ref, deploymentId);
+    // An ID in the integration's own form keeps the integration's host.
+    const assigned = deploymentId === integrationDeploymentId(number, pr.head.sha) ? undefined : deploymentId;
+    const binding = integrationReady(world, number, pr.head.sha, pr.head.ref, assigned);
     // Keep Vercel's own record of the created deployment. Only its state
     // and assigned URL change.
     const { url } = world.deployments.get(deploymentId);
@@ -135,7 +154,8 @@ export function firstDeploymentWorld(number = 1) {
 
   return {
     suite, world, pr, desired, ledger, journal, transport, state,
-    discovered, options, slot: run.slot, candidate: run.candidate, registryRow: run.row,
+    discovered, options, lease: run.lease, slot: run.slot, candidate: run.candidate, registryRow: run.row,
+    repository: run.repository, registryWrites: run.writes,
     initializeLedger, request, integrate, approve, controller, initializeBuild, approvals,
   };
 }

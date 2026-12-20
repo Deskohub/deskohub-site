@@ -26,6 +26,7 @@ import {
 } from "./deployment-retirement-record.mjs";
 import { validRecordSource } from "./immutable-record.mjs";
 import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } from "./preview-change-record.mjs";
+import { decodePreviewMigration, maxPreviewMigrationBytes, parsePreviewMigrationKey } from "./preview-migration-record.mjs";
 import { decodePreviewDispatch, maxPreviewDispatchBytes, parsePreviewDispatchKey } from "./preview-dispatch-record.mjs";
 import { decodePreviewRunStart, maxPreviewRunStartBytes, parsePreviewRunStartKey } from "./preview-run-start-record.mjs";
 import { decodePreviewStatus, maxPreviewStatusBytes, parsePreviewStatusKey } from "./preview-status-record.mjs";
@@ -308,6 +309,13 @@ const previewStatusReceiptTarget = Object.freeze({
   limit: maxPreviewStatusReceiptBytes,
   decode: decodePreviewStatusReceipt,
 });
+// A migration record binds its head and phase through the key itself, so even
+// a direct call stores only a record of the phase its key names.
+const previewMigrationTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewMigrationKey(key)),
+  limit: maxPreviewMigrationBytes,
+  decode: decodePreviewMigration,
+});
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
   limit: maxDeploymentPlanBytes,
@@ -567,3 +575,20 @@ export const createPreviewStatusReceiptRecord = (input) =>
  */
 export const readPreviewStatusReceiptHistory = (input) =>
   readImmutableHistory(previewStatusReceiptTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical migration intent or confirmation as the first and only
+ * generation of its unused key, with the same guards and reasons as
+ * `createDrainRecord`. The record must name the head and phase its key names.
+ * Never retries and never throws; never reaches the approval ledger or any
+ * other record.
+ */
+export const createPreviewMigrationRecord = (input) =>
+  createImmutable(previewMigrationTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a migration key: every stored generation, then every
+ * soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewMigrationHistory = (input) =>
+  readImmutableHistory(previewMigrationTarget, isObject(input) ? input : {});

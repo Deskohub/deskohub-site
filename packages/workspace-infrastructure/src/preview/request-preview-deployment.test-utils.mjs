@@ -16,12 +16,13 @@ export function requestForPush(suite, options, head, number = 1, ledger) {
   for (const deployment of world.deployments.values()) {
     const { gitSource, id, projectId, target: environment, readyState } = deployment;
     if (gitSource.prId !== number) continue;
-    const createdAt = Date.parse("2026-12-01T00:00:00Z");
-    const meta = {
+    deployment.createdAt ??= Date.parse("2026-12-01T00:00:00Z");
+    deployment.type ??= "LAMBDAS";
+    deployment.meta ??= {
       githubCommitRef: gitSource.ref, githubRepoId: String(repositoryId),
       githubCommitSha: gitSource.sha, githubPrId: String(number),
     };
-    Object.assign(deployment, { type: "LAMBDAS", createdAt, meta });
+    const { createdAt, meta } = deployment;
     target.list.push({ uid: id, projectId, target: environment, meta, state: readyState, readyState, createdAt });
   }
   return target;

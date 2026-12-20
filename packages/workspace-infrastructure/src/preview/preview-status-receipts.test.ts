@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 
-const { publishFixture, attachStatusPublisher } = await import(
-  new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
-);
+const { publishFixture, attachStatusPublisher, afterStatusController } =
+  await import(
+    new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
+  );
 const { publishPreviewE2EStatus: publish } = await import(
   new URL("./plan-preview-e2e.mjs", import.meta.url).href
 );
@@ -111,10 +112,7 @@ test(
         created_at: created.created_at,
       }),
     });
-    const next = attachStatusPublisher(f, {
-      ...f.activeController,
-      id: f.activeController.id + 1,
-    });
+    const next = afterStatusController(f);
     const waiting = { ...before, id: 901, created_at: "2026-12-01T10:05:00Z" };
     next.status.state.nextId = 902;
     for (const damaged of [
@@ -154,10 +152,7 @@ test(
     const row = f.journalStore.at(
       f.status.receipts()[0].url.searchParams.get("name")
     );
-    const next = attachStatusPublisher(f, {
-      ...f.activeController,
-      id: f.activeController.id + 1,
-    });
+    const next = afterStatusController(f);
     next.status.state.statuses = [...f.status.state.statuses];
     next.status.state.nextId = 901;
     const saved = row.live;

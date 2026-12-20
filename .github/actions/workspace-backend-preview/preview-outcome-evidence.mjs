@@ -53,6 +53,7 @@ export async function outcomeEvidence(reader, history, permission, accessToken) 
     context: proof?.context,
     desired: proof?.demand?.scope?.desired,
     approval: proof?.publication?.target?.expected?.approval,
+    migration: proof?.migration?.proof,
   }, history, permission, accessToken);
 }
 
@@ -113,6 +114,7 @@ export async function priorRunEvidence(scope, history, permission, accessToken) 
       }
       const { entry } = confirmed.requested;
       if (
+        (scope.migration && Date.parse(entry.observed_at) < Date.parse(scope.migration.createdAt)) ||
         entry.run_id === permission.run_id ||
         entry.e2e_workflow_id !== workflowId ||
         entry.workflow_id !== permission.workflow_id ||

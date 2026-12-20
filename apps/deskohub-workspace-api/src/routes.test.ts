@@ -6,10 +6,13 @@ import {
   previewGenerationHeader,
   previewRuntimeGeneration,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { workspaceQueueContracts } from "@deskohub/workspace-infrastructure/src/contracts/queue-contracts";
+import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import { workspaceHttpRouterOptions } from "./http-server";
+import { declaredEnv } from "./preview-environment-routes.test-utils";
 import { workspaceRoutes } from "./routes";
 import {
   previewRpcPath,
@@ -450,6 +453,31 @@ for (const [role, service, path, method] of [
           )
         ).status
       ).toBe(401);
+    } finally {
+      await server.dispose();
+    }
+  });
+}
+
+for (const [role, method, contracts] of [
+  ["scheduler-worker", "GET", workspaceScheduleContracts],
+  ["tasks-worker", "POST", workspaceQueueContracts],
+] as const) {
+  test(`the existing router keeps a per-PR ${role} out of the pilot and nightly handlers`, async () => {
+    const server = startRoutes(declaredEnv(role));
+    try {
+      expect(
+        (await server.handler(new Request("http://localhost/healthz"))).status
+      ).toBe(503);
+      for (const { handlerPath } of contracts) {
+        const request = new Request(`http://localhost${handlerPath}`, {
+          method,
+          ...(method === "POST" ? { body: "{}" } : {}),
+        });
+        expect((await server.handler(request)).status).toBe(404);
+        expect(request.bodyUsed).toBe(false);
+      }
+      expect(server.handledMessages).toEqual([]);
     } finally {
       await server.dispose();
     }

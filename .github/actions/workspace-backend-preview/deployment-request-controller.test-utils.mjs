@@ -53,6 +53,10 @@ export function frontendTransport(suite, options, desired, ledger, empty = false
           id: hooks.deploymentId ?? "dpl_frontend" + number, name: world.project.name, projectId, ownerId: teamId, target: null,
           type: "LAMBDAS", public: false, readyState: "QUEUED", createdAt: Date.now(),
           gitSource: { ...posts.at(-1).gitSource, prId: number },
+          meta: {
+            githubCommitRef: posts.at(-1).gitSource.ref, githubRepoId: String(posts.at(-1).gitSource.repoId),
+            githubCommitSha: posts.at(-1).gitSource.sha, githubPrId: String(number),
+          },
         };
         world.deployments.set(deployment.id, deployment);
         return await event("create") ?? Response.json(deployment);

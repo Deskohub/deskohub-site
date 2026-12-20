@@ -24,6 +24,7 @@ import { drainConfirmationKey, drainReceiptKey } from "./drain-record.mjs";
 import { previewChangeKey } from "./preview-change-journal.mjs";
 import { changeFor, incomingFor, incomingHead, outgoingHead } from "./preview-change-journal.test-utils.mjs";
 import { previewDispatchKey } from "./preview-dispatch-record.mjs";
+import { previewMigrationKey } from "./preview-migration-record.mjs";
 import { previewRunStartKey } from "./preview-run-start-record.mjs";
 import { previewStatusKey } from "./preview-status-record.mjs";
 import { previewStatusReceiptKey } from "./preview-status-receipt.mjs";
@@ -1002,6 +1003,7 @@ describe("storage keeps rollout progress apart from every other record", () => {
     readPreviewRunStartHistory: previewRunStartKey(environmentId, incomingHead, digest("e"), "424242"),
     readPreviewStatusHistory: previewStatusKey(environmentId, incomingHead, digest("6")),
     readPreviewStatusReceiptHistory: previewStatusReceiptKey(environmentId, incomingHead, digest("6")),
+    readPreviewMigrationHistory: previewMigrationKey(environmentId, incomingHead, "intent"),
     readRolloutProgressHistory: key,
   };
   const writers = Object.keys(storage).filter((name) => name.startsWith("create"));

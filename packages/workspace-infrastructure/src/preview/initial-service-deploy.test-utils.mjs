@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
 import { initialDatabaseFixture } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { firstRollout } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
@@ -49,6 +50,8 @@ export const initialServiceSandbox = () => {
         service,
         revision: {
           ...service.template,
+          uid: randomUUID(),
+          etag: '"revision-' + randomUUID() + '"',
           service: key,
           name: service.latestReadyRevision,
           labels: service.template.labels,

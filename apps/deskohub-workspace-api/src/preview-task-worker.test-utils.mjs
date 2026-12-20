@@ -2,26 +2,28 @@ import assert from "node:assert/strict";
 import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { Effect, Redacted } from "effect";
-import { host } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
-import { previewCacheTask } from "../../../../apps/deskohub-workspace-api/src/preview-cache-task.ts";
-import { previewCacheReceiver } from "../../../../apps/deskohub-workspace/shared/rpc/preview-cache-receiver.ts";
+import { host } from "../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
+import { HttpRouter } from "effect/http";
+import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
+import { previewTaskWorker } from "./preview-task-worker.ts";
+import { previewCacheReceiver } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.ts";
 import {
   frontendEnv, makeGoogleSigner, recordingExpiry,
-} from "../../../../apps/deskohub-workspace/shared/rpc/preview-cache-receiver.test-utils.ts";
-import { GoogleAccessToken } from "../../../workspace-backend/src/shared/backend/google-cloud/google-access-token.ts";
-import { PreviewTaskPublisher } from "../../../workspace-backend/src/shared/backend/queue/preview-task-publisher.ts";
-import { QueuePublisher } from "../../../workspace-backend/src/shared/backend/queue/queue-publisher.ts";
-import { readPreviewCacheBinding } from "./preview-cache-binding.mjs";
-import { revisionEnvironment } from "./preview-frontend.test-utils.ts";
-import { connectionsFor } from "./verify-preview-migration.test-utils.mjs";
+} from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.test-utils.ts";
+import { GoogleAccessToken } from "@deskohub/workspace-backend/shared/backend/google-cloud/google-access-token";
+import { PreviewTaskPublisher } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publisher";
+import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
+import { readPreviewCacheBinding } from "@deskohub/workspace-infrastructure/src/preview/preview-cache-binding.mjs";
+import { revisionEnvironment } from "@deskohub/workspace-infrastructure/src/preview/preview-frontend.test-utils.ts";
+import { connectionsFor } from "@deskohub/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs";
 
 export const signTasks = makeGoogleSigner;
-const topic = "workspace-cache-invalidation";
-const message = { tags: ["workspace-availability-tables"], paths: ["/en-US/faq"] };
+const cache = "workspace-cache-invalidation";
+const invalidation = { tags: ["workspace-availability-tables"], paths: ["/en-US/faq"] };
 
 // Capture the actual Cloud Tasks envelope. The queue determines the signing
 // account and audience from that envelope, independently of the worker.
-async function enqueue(input, resources) {
+async function enqueue(input, resources, topic, message, refuse) {
   const submitted = [];
   const submit = Object.assign(async (url, init) => {
     const { task } = JSON.parse(await new Response(init.body).text());
@@ -30,20 +32,25 @@ async function enqueue(input, resources) {
     submitted.push(task);
     return Response.json({});
   }, { preconnect: globalThis.fetch.preconnect });
-  await Effect.runPromise(Effect.flatMap(QueuePublisher, queue => queue.publish({
+  const result = await Effect.runPromiseExit(Effect.flatMap(QueuePublisher, queue => queue.publish({
     topic, message, options: { idempotencyKey: "same" },
   })).pipe(
     Effect.provide(PreviewTaskPublisher(input,submit)),
     Effect.provideService(GoogleAccessToken, {get: Effect.succeed("synthetic"), invalidate: () => Effect.void}),
   ));
+  if (refuse) {
+    assert.equal(submitted.length, 0);
+    return result._tag === "Failure";
+  }
+  assert.equal(result._tag, "Success");
   assert.equal(submitted.length, 1);
   const [{ name, httpRequest }] = submitted;
   const queue = name.split("/queues/")[1].split("/")[0];
   assert.equal(queue, resources.queues[topic]);
-  return { queue, target: httpRequest.url, httpRequest };
+  return { topic, queue, target: httpRequest.url, httpRequest };
 }
 
-export async function cacheDeployment(mock, options, signer) {
+export async function taskWorker(mock, options, signer) {
   const binding = await readPreviewCacheBinding(options);
   assert.ok(binding);
   const { expected, deployment } = binding;
@@ -64,7 +71,14 @@ export async function cacheDeployment(mock, options, signer) {
   },{ ...events, googleIdentityKeys:signer.keys });
   const sent = [], minted = [];
   let replay;
-  const worker = previewCacheTask({
+  const deliveries = [];
+  const consumers = Object.fromEntries(previewQueueTopics.filter(topic => topic !== cache).map(topic =>
+    [topic, (delivery, mode) => Effect.sync(() => {
+      assert.equal(delivery.topic, topic);
+      deliveries.push({topic, mode, payload: delivery.payload});
+      return { _tag:"Handled" };
+    })]));
+  const routes = previewTaskWorker({
     ...binding, databaseUrl,
     env: { ...runtime("tasks-worker"), WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: origin },
   }, {
@@ -81,21 +95,28 @@ export async function cacheDeployment(mock, options, signer) {
       });
       return yield* receive(request);
     }),
-  });
+  }, consumers);
+  const {handler,dispose} = HttpRouter.toWebHandler(routes, {disableLogger:true});
+  const publish = (role, topic = cache, message = invalidation, refuse = false) =>
+    enqueue({role,expected,databaseUrl,env:runtime(role)}, resources, topic, message, refuse);
   const status = async response => (await Effect.runPromise(response)).status;
   return {
     expired:events.calls, sent, minted, origin, generation,
-    publish: role => enqueue({ role, expected, databaseUrl, env:runtime(role) },resources),
+    deliveries, dispose, publish, refused:(role, topic, message) => publish(role, topic, message, true),
+    health: async () => (await handler(new Request("https://worker.invalid/healthz"))).status,
+    unserved: () => Promise.all(["/rpc","/api/queues/workspace/fio-account-poll",
+      "/api/queues/workspace/email-campaign-send"].map(async path =>
+      (await handler(new Request("https://worker.invalid"+path,{method:"POST"}))).status)),
     receive: request => status(receive(request)),
     lastCallback: other => replay(other),
-    deliver: async ({ queue, httpRequest }, { rewriteRoute = false } = {}) => {
+    deliver: async ({ topic, queue, httpRequest }, { rewriteRoute = false } = {}) => {
       const { oidcToken, url, body, httpMethod } = httpRequest;
       const headers = new Headers(httpRequest.headers);
       const token = await signer.sign({email:oidcToken.serviceAccountEmail, audience:oidcToken.audience});
       headers.set("authorization","Bearer " + token);
       headers.set("x-cloudtasks-queuename", rewriteRoute ? resources.queues[topic] : queue);
       if (rewriteRoute) headers.set(previewGenerationHeader,generation);
-      return status(worker(new Request(url, {method:httpMethod,headers,body:Buffer.from(body,"base64")})));
+      return (await handler(new Request(url, {method:httpMethod,headers,body:Buffer.from(body,"base64")}))).status;
     },
   };
 }

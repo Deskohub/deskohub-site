@@ -3,10 +3,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { verifyBuildAuthority } from "./build-authority.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
-import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
+import { publicationDigest } from "./preview-migration-handoff.mjs";
+import { distinctAccessTokens } from "./inventory-evidence.mjs";
 
 export function previewRunPermission(reader, history, flows) {
-  const { proof: { publication, demand }, workflowId, target } = reader;
+  const { proof: { publication, demand, migration }, workflowId, target } = reader;
   const { claim, approvalGeneration } = publication;
   return Object.freeze({
     repository_id: claim.repository_id, pr_number: target.pr_number, environment_id: target.environment_id,
@@ -15,7 +16,7 @@ export function previewRunPermission(reader, history, flows) {
     approval_generation: approvalGeneration, workflow_id: claim.workflow_id, controller_sha: claim.workflow_sha,
     run_id: claim.run_id, run_attempt: claim.run_attempt, e2e_workflow_id: workflowId,
     requested_flows: demand.requested.flows, flows, history_digest: history.historyDigest,
-    publication_digest: evidenceDigest({ target: publication.target, stage: publication.stage }),
+    publication_digest: publicationDigest(publication, migration.proof),
   });
 }
 
@@ -35,17 +36,18 @@ export function separateRunAccess(context, ...additional) {
   const { credentials } = context;
   if (!credentials) return false;
   const tokens = [context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
-    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, ...additional];
+    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, ...additional,
+    ...(Object.hasOwn(context,"bindingJournalToken") ? [context.bindingJournalToken] : [])];
   return distinctAccessTokens(tokens) && !tokens.includes(credentials.VERCEL_CLIENT_SECRET);
 }
 
-export function previewRunAuthority({ context, publication, demand }, selection, dispatchJournalToken, writer, approve, ...additionalWriters) {
+export function previewRunAuthority({ context, publication, demand, migration }, selection, dispatchJournalToken, writer, approve, ...additionalWriters) {
   const { workflowId, env, request, credentials, connectCoordinator } = context;
   if (!separateRunAccess(context, dispatchJournalToken, writer, ...additionalWriters) ||
       typeof approve !== "function" || selection.e2e_workflow_id === workflowId ||
       selection.controller_sha === selection.head_sha) return;
   const run = { workflowId, env, request, githubToken: credentials.GH_TOKEN, desired: demand.scope.desired,
     readLease: createLeaseReader(connectCoordinator) };
-  return async (permission = selection) => await approve(permission) === true &&
+  return async (permission = selection) => await approve(permission) === true && await migration.stillCurrent() &&
     isDeepStrictEqual(publication.claim, await verifyBuildAuthority(run)) && demand.stillRequested();
 }

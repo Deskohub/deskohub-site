@@ -1,16 +1,37 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
 const { migrationFixture } = await import(
-  new URL("./verify-preview-migration.test-utils.mjs", import.meta.url).href
+  new URL(
+    "../../../packages/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs",
+    import.meta.url
+  ).href
 );
 const { independentReopenings } = await import(
-  new URL("./reopen-updated-preview.test-utils.mjs", import.meta.url).href
+  new URL(
+    "../../../packages/workspace-infrastructure/src/preview/reopen-updated-preview.test-utils.mjs",
+    import.meta.url
+  ).href
 );
-const { cacheDeployment, signTasks } = await import(
-  new URL("./preview-cache-delivery.test-utils.mjs", import.meta.url).href
+const { taskWorker, signTasks } = await import(
+  new URL("./preview-task-worker.test-utils.mjs", import.meta.url).href
 );
 
 const expired = ["tag:workspace-availability-tables", "path:/en-US/faq"];
+const workers: { dispose: () => Promise<void> }[] = [];
+afterEach(async () => {
+  await Promise.all(workers.splice(0).map((worker) => worker.dispose()));
+});
+
+async function cacheDeployment(
+  mock: unknown,
+  options: unknown,
+  signer: unknown
+) {
+  const worker = await taskWorker(mock, options, signer);
+  workers.push(worker);
+  return worker;
+}
+
 test("the API and worker of each PR can expire only their own deployment's cache, even on one commit", async () => {
   const { start, mock } = migrationFixture();
   const signer = await signTasks();

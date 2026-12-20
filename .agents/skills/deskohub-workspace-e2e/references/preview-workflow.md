@@ -116,13 +116,21 @@ For the offline frontend check, supply the independently verified deployment ori
 
 For the offline API side, mount `previewProbeRoute` in an in-memory Effect router with the independent approved target, resolved container environment and redacted database URL. The layer verifies the API role at startup. Only a GET to `/api/internal/backend-preview` with the matching generation receives a private, non-cacheable proof. A worker binding, invalid runtime or mismatched generation returns an empty 503. Keep the approved target independent of request data. The generation checks consistency only. Cloud Run must authenticate the invoker before dispatch. No application mounts this route yet.
 
+Verify startup separately with `previewEnvironmentRoutes` in memory. An independently supplied target, service name and revision, role, binding and database endpoint must all agree before a worker or API reports healthy. Workers refuse the API probe and RPC paths. The verified API serves only its private health checks and the generation-bound probe and RPC path. Never select the expected target from the service being checked. The production server still builds its existing routes and never mounts this candidate.
+
+Exercise the API through `applicationRpcRoutes` with synthetic signing keys and the same handler graph used by the server. An unsigned one-click request must reach the email preferences handler and return its typed rejection before any database query. The same request sent to a sibling deployment must fail before dispatch. The service template alone cannot start that handler graph. Before any live trial, provision a separate versioned signer for this PR and bind it to the approved frontend and API. Check access, update and teardown independently. Never reuse the pilot, nightly, shared preview or production signer.
+
 For the offline frontend route, build `previewFrontendRoute` with that approved target, origin, local Vercel environment, redacted database URL and an injected API transport. It binds the URL and tagged API once. Each exact GET requires a fresh API proof. An invalid binding or a failed exchange returns a private, uncached 503. The route forwards no browser headers. It is not mounted in the app.
 
 For offline RPC tests, use `preparePreviewRpcTarget` with the same synthetic transport. It derives the tagged API origin, invoker, audience and required response headers from a single verified probe. Pass those options to the Workspace RPC protocol with a synthetic authorization layer and an in-memory transport. Mount `previewApiRoutes` with the RPC server factory to share one API proof between the probe and `POST /rpc/preview`. An invalid binding prevents the factory from running. A different generation must fail before dispatch. Reject a successful response with a mismatched generation, commit or Cloud Run revision before decoding it. This check does not establish live authorization or protect against an already dispatched operation. Keep the pilot and live frontend unchanged until the authenticated paths are verified.
 
 For offline task publication, build `PreviewTaskPublisher` with the independently approved target, resolved runtime, redacted database URL, synthetic token service and in-memory transport. `previewTaskRouting` restricts each runtime to its declared enqueue topics. Check the per-PR queue, tagged tasks-worker URL, untagged audience and tasks invoker against the stack. Refuse an unverified runtime or unsupported topic before token acquisition. Never fall back to a default queue. No app uses this publisher yet. These checks do not prove IAM, publisher shutdown during drain or delivery to a live worker.
 
-For offline delivery, carry the verified generation in the per-PR task's `x-deskohub-preview-generation` header. Build `previewTaskDelivery` from the worker’s independent target, runtime and redacted URL. Require the exact generation, short PR queue ID in `X-CloudTasks-QueueName`, and POST to the topic path without a query before reading the body. A mismatch returns an empty 503 so the task is not acknowledged. Matching tasks use the existing preview consumer and retry policy. These headers check consistency only. Before mounting, verify the authenticated tasks invoker and audience, Cloud Tasks header delivery, cross-PR denial and retries across a rollout. Keep the existing pilot, nightly and production publishers free of the per-PR header.
+For offline delivery, build `previewTaskWorker` in memory with the independent target, tasks worker runtime, redacted URL and approved cache binding. Supply local Google verification keys, a synthetic callback transport and a consumer for each ordinary preview topic. The worker must stay unhealthy and refuse every task if the binding or a consumer is missing. It exposes no campaign, Fio, cron or API handler.
+
+- Require a POST to the declared path without a query or fragment. Check the exact `x-deskohub-preview-generation` and short PR queue ID in `X-CloudTasks-QueueName` before reading the body. Stale or misrouted work receives 503.
+- Authenticate the signed caller as this PR's tasks invoker with the untagged worker audience before starting any consumer. Route headers alone do not authenticate the caller. Keep the existing preview consumer outcomes and retry policy. Only the dedicated cache route may call the frontend.
+- Exercise all allowed publishers and a sibling PR on the same commit, including a signed task with replaced routing headers and an older task delivered after an update. Before mounting, verify live identity, isolation, retry limits and drain behavior across a rollout. Keep pilot, nightly and production publishers free of the per-PR header.
 
 For offline cache callbacks, use `readPreviewCacheBinding` inside the trusted controller. It repeats the checks of a quiet published preview around the protected frontend probe. Keep only the approved target and its exact deployment ID and origin in this internal configuration. Never log the binding, entrust the controller credentials to a worker or put the destination in the task. Requiring a fresh empty-queue probe on each delivery would prevent pending callbacks from draining.
 
@@ -281,6 +289,12 @@ Exercise `reopenUpdatedPreview` with synthetic transports after all services are
 
 No workflow or operator command calls these operations. Confirm live token expiry, propagation, callback isolation and the timing of the final decision before activation. Keep write-once storage and its retained generation history protected throughout the preview lifetime. Once provider history is permanently purged, a reader cannot distinguish an identical replacement from an original final record by content alone.
 
+#### Exercise a preview from its first request offline
+
+Run the `first-preview-publication` and `first-preview-journey` tests in Workspace infrastructure with synthetic providers. Start with open PRs and an empty ledger. Request the reviewed frontend, simulate the integration making that exact deployment and database ready, record its approval and initialize the build. Use the actual registry, build, Alchemy, publication and probe controllers for all subsequent steps. A lost provider reply must block a second creation or image push.
+
+Carry the observed generation into the migration target check and the simulated GitHub jobs. Selected flows require the matching run and its linked records. A label-only request can reach its verified preview verdict without an E2E dispatch. Exercise sibling PRs on the same commit against one ledger and shared service inventory. Check each PR's own writer and independently deny a swapped pool and any ambiguous commit verdict. The fixture emulates the integration, reviews and provider replies. It supplies no live rollout authority.
+
 #### Check the migration target offline
 
 Use `verifyPreviewMigration` only with synthetic connections and injected readers in a protected main simulation. It verifies the current deployment before a separate migration decision. No workflow calls it. It runs no SQL and grants no permission to migrate, start E2E or set a status.
@@ -292,6 +306,37 @@ Use `verifyPreviewMigration` only with synthetic connections and injected reader
 
 The PostgreSQL test uses disposable local databases with incompatible schemas, synthetic provider responses and the actual coordinator query. Prove real integration ownership, connection issuance and isolation with approved concurrent previews before enabling this path.
 
+#### Exercise a reviewed migration offline
+
+Keep the Vercel build independent of the database. For both label-only and selected-flow requests, exercise `migrateRequestedPreview` after the preview is ready. This is a separate protected controller operation. The caller must independently review the plan, including compatibility with all serving revisions, before giving permission. No workflow uses this simulation.
+
+- Pass only the reviewed plan digest, expected schema digests, synthetic redacted connection pair and trusted test adapters. The controller checks demand, publication, writer, current approval, image, idle build, original attempt, branch lease and absence of closure history. Use separate access for the migration journal.
+- After the final decision for each journal write and the database change, recheck the published deployment, the exact PR approval, the live ledger generation and the expected schema. Both journal keys must still be unused before saving the first intent.
+- Store one immutable intent at `preview-migrations/v1/<environment>/<head>/intent.json`. Check the exact original again after the writer's decision, under the same branch lease. The local adapter checks the prior schema within its transaction, calls the one-use recheck immediately before the change, then verifies the result before committing.
+- Recheck the approved writer, schema and authorities before confirming. The confirmation pins the intent generation, digest and resulting schema. Neither entry contains SQL or a connection string. A lost reply or interrupted attempt never starts another change.
+- Use `inspectRequestedMigration` to check both records against the same approved controller and the live schema, with read access only. A matching confirmation is evidence for this observation. A missing or ambiguous record needs investigation.
+
+The disposable PostgreSQL tests use two synthetic branches with incompatible schemas. Cancel one lease inside the database operation and check rollback while the other migration succeeds. In a separate run, update one PR and verify both schemas and their respective rows. The simulation covers no live credentials, arbitrary PR SQL execution or transfer of migration authority to a hosted job.
+
+#### Verify a previous approval across unrelated ledger edits
+
+A change to another PR advances the shared ledger. When reading a previously confirmed migration, a running E2E attempt or a completed run, keep the current ledger generation fixed throughout the observation. If the stored proof names an older generation, require the same complete approval row in every intervening version, including both ends.
+
+- List the original key's versions and soft deletes twice. Pin each historical read to its generation. Require uninterrupted replacement times from the recorded version through the live one. Never infer order from generation numbers.
+- Refuse a missing or rewritten row even if it later returns, ambiguous timestamps, gaps, soft deletes, unreadable versions, a full page or a changed listing. An unrelated PR edit cannot renew an expired approval.
+- Never extend permission to write across a ledger change during a decision. A new decision needs the current generation. Read access to historical versions and the provider's replacement timestamps still need verification before live use.
+
+To check the whole lifecycle in simulation, begin with two requests at the same commit and an empty ledger. Use the actual frontend request, integration readiness, approval, image publication and service deployment in order. Push one PR, migrate its new generation and verify the other PR's original schema and approval. Separately, close a published PR with and without merging. Keep the Git branch present. Verify that only the integration can remove its database branch, check cleanup from the recorded provider identities, and probe the sibling again after release.
+
+#### Check the migrated database when using a preview
+
+A coverage plan describes what is missing. To simulate a dispatch, verify a running attempt or publish a result, also supply read-only migration evidence. Use the reviewed plan, a separate history reader, a separate drain reader and an independent schema observation from the approved writer. Keep migration approval and execution functions out of the test job.
+
+- Require the original migration intent and its confirmation at their exact generations. Verify the approved controller run, the current publication, the observed schema and the absence of closure history. Repeat those checks after the protected decision and around the run's frontend probe. Read the live approval and generation even when the migration and publication name the same generation.
+- Include both migration records in the publication digest. A credited dispatch must have observed that same migration after confirmation. A replacement receipt cannot validate a prior run, even if its schema still matches.
+- Check completion before publishing a label-only readiness result too. A label never requests an E2E run. An absent request needs no migration.
+- If the records, writer or schema change, withhold the result. Do not retry a dispatch or apply a migration from this check. These paths remain offline.
+
 #### Identify which preview flows have run offline
 
 Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOwner` with synthetic GitHub responses only. The existing E2E workflow does not emit this evidence. Keep scheduling, the pilot, required checks and nightly behavior unchanged.
@@ -302,7 +347,7 @@ Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOw
 - For each requested flow use the most recent verified verdict. Refuse overlapping completed attempts. Adding a flow can require only that flow, while changing the deployment or generation requires fresh coverage. A label with `none` remains preview only.
 - A GitHub status belongs to a commit. Independently confirm the PR is still eligible and the only open PR at that commit, including drafts in the check for other owners. If another PR shares the commit, keep its preview independent and withhold commit-wide status. Do not treat unreadable ownership as absence.
 
-Exercise `planRequestedPreviewE2E` on protected synthetic inputs. Read demand from the live PR and check the same published deployment on both sides of its frontend probe. A request for no flows and no preview skips before discovery. A label alone requires readiness and no workflow history. The planner needs no migration connections. For a selection, give it distinct read access to the dispatch and start journals through `dispatchJournalToken`.
+Exercise `planRequestedPreviewE2E` on protected synthetic inputs. Read demand from the live PR and check the same published deployment on both sides of its frontend probe. A request for no flows and no preview skips before discovery. A label alone requires readiness and no workflow history. Initial planning needs no migration connections. To credit existing results, read the matching migration and query the schema under the planner’s own authority. For a selection, give it distinct read access to the dispatch and start journals through `dispatchJournalToken`.
 
 For selected flows, confirm exclusive status ownership and compare two independent run histories across a fresh inspection. Before counting a completed run, verify the original dispatch, confirmed start, controller and uninterrupted approval for this PR. Apply this same test to a partial selection and to the final verdict. If the approval was removed and restored or its history cannot be read, stop without crediting the run or dispatching a smaller selection. A change confined to a sibling PR preserves coverage. Recheck ownership, demand and the entire publication, including the lease and approval, before returning the result. A new task, approval edit during inspection, changed attempt or lost lease invalidates the plan. A shared commit blocks commit-wide status even with successful runs. Treat `missing`, `covered`, `wait` and `rerun-required` as advisory only. No caller dispatches a workflow or publishes a status here.
 
@@ -323,7 +368,7 @@ No workflow invokes this operation. Before activation, verify the dispatch respo
 
 Only the controller that just received and verified GitHub’s run ID may record that start. Under `preview-e2e-starts/v1/<environment>/<head>/<generation>/<run-id>.json`, bind the run to the original intent generation and digest and to the preceding history. Recheck the operation before and after the write. A missing, conflicting or uncertain reply stops the operation. Never reconstruct a missing start from a title or a later listing.
 
-Exercise `verifyPreviewE2ERun` with synthetic data before migration and on both sides of the test job. The controller must have completed successfully with the original first-attempt approval. The E2E run must hold the branch lease under its own ID and current attempt. A retry needs a new lease and produces a different proof.
+Before migration, check that `verifyPreviewE2ERun` refuses the synthetic run. After confirming the migration and its live schema, verify the run immediately before and after the test job. The controller must have completed successfully with the original first-attempt approval. The E2E run must hold the branch lease under its own ID and current attempt. A retry needs a new lease and produces a different proof.
 
 1. Match the protected main workflow, numeric IDs, commit and exact dispatch inputs against the recorded selection. Look up both the pinned and latest attempts. Check exclusive ownership of the head and the current PR description again.
 2. Check that the run was created between the request and its confirmation, allowing GitHub’s second precision. Removing only its ID must reproduce the recorded history. For a partial selection, verify each earlier result again from its original intent and confirmed start. Require the previous controller to have succeeded with approval, and check this PR’s approval remained uninterrupted through the current generation. Recompute which flows the other verified attempts still leave uncovered.
@@ -331,14 +376,6 @@ Exercise `verifyPreviewE2ERun` with synthetic data before migration and on both 
 4. Only the matching attempt can yield a job proof. Keep approval, journal, coordinator and provider credentials in protected jobs. Never forward them to a checkout running PR code. The returned proof carries no authority for a later invocation.
 
 The adapters have no workflow caller. Before rollout, verify GitHub’s run metadata and timing, the transfer of the branch lease, job isolation, actual migrations, Vercel routing and delivery to the intended generation. Check both simultaneous PRs and an update to only one.
-
-#### Verify a previous approval across unrelated ledger edits
-
-A change to another PR advances the shared ledger. When reading a running E2E attempt or a completed run, keep the current ledger generation fixed throughout the observation. If the stored proof names an older generation, require the same complete approval row in every intervening version, including both ends.
-
-- List the original key's versions and soft deletes twice. Pin each historical read to its generation. Require uninterrupted replacement times from the recorded version through the live one. Never infer order from generation numbers.
-- Refuse a missing or rewritten row even if it later returns, ambiguous timestamps, gaps, soft deletes, unreadable versions, a full page or a changed listing. An unrelated PR edit cannot renew an expired approval.
-- Never extend permission to write across a ledger change during a decision. A new decision needs the current generation. Read access to historical versions and the provider's replacement timestamps still need verification before live use.
 
 #### Check a preview verdict offline
 

@@ -261,7 +261,7 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
 
   // Bun loads the actual controller, Alchemy and both request handlers.
   // Only test-local names and the loopback service port cross this boundary.
-  test("incompatible PR migrations stay isolated under independent branch leases and a one-sided update", async () => {
+  async function exerciseMigrations(scenario) {
     await request({ runId: "501", branch: "feat/pr-1", shard: 1 });
     await request({ runId: "502", branch: "feat/pr-2", shard: 2 });
     const harness = new URL("../../../packages/workspace-infrastructure/src/preview/preview-migration.postgres.test-utils.mjs", import.meta.url);
@@ -272,7 +272,7 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
         await run(`create database "${name}"`);
         created.push(name);
       }
-      const { stdout } = await promisify(execFile)("bun", ["--no-env-file", fileURLToPath(harness), database], {
+      const { stdout } = await promisify(execFile)("bun", ["--no-env-file", fileURLToPath(harness), database, scenario], {
         cwd: fileURLToPath(new URL("../../", harness)),
         env: { PATH: process.env.PATH, WORKSPACE_PREVIEW_TEST_PG_PORT: String(port) },
         timeout: 180_000,
@@ -281,7 +281,11 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
     } finally {
       for (const name of created) await run(`drop database "${name}" with (force)`);
     }
-  });
+  }
+
+  test("incompatible PR migrations stay isolated under independent branch leases and a one-sided update", () => exerciseMigrations("update"));
+  test("cancelling one lease at the database stops that migration and preserves its sibling", () =>
+    exerciseMigrations("cancel"));
 
   test("finds no lease when the store cannot be reached", async () => {
     const missing = async () => {

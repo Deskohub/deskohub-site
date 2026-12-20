@@ -24,8 +24,10 @@ export const afterQueues = async (suite = queueRemovalFixture(), number = 1, mer
   return { current, mock, journals, scope, stage, target, input, object, snapshot, queues, source, progress };
 };
 
-export const deliveryFixture = async (...args) => {
-  const setup = await afterQueues(...args);
+// `active.retained` keeps the services, revisions and pins a real
+// publication left; otherwise give each synthetic service distinct ones.
+export const deliveryFixture = async (active = queueRemovalFixture(), number = 1, merged = true) => {
+  const setup = await afterQueues(active, number, merged);
   const { current, journals, mock, scope } = setup;
   const { desired, options, hooks } = current;
   const { retirementKey } = await import("../../../../.github/actions/workspace-backend-preview/retirement-journal.mjs");
@@ -39,9 +41,11 @@ export const deliveryFixture = async (...args) => {
   for (const [name, live] of mock.running) {
     if (!name.includes("/services/" + environment + "-")) continue;
     const suffix=String(owned.size + 1);
-    if(!scope.publication)live.service.etag='"service-' + suffix + '"';
-    live.revision.etag='"revision-' + suffix + '"';
-    live.revision.uid='00000000-aaaa-4eee-bf00-00000000000' + suffix;
+    if(!active.retained){
+      if(!scope.publication)live.service.etag='"service-' + suffix + '"';
+      live.revision.etag='"revision-' + suffix + '"';
+      live.revision.uid='00000000-aaaa-4eee-bf00-00000000000' + suffix;
+    }
     owned.set(name,live);
   }
   assert.equal(owned.size,3);
@@ -68,11 +72,14 @@ export const deliveryFixture = async (...args) => {
       const [key,record]=entry;
       assert.deepEqual(record.accessPolicy.bindings,[]);
       assert.equal(url.searchParams.get("etag"),mock.resources.get(key).etag);
+      // The sandbox keeps the secret under its project number and ID.
+      const alias="projects/"+desired.resources.project+"/secrets/"+name.split("/secrets/")[1];
       mock.sandbox.secrets.delete(key);
       mock.resources.delete(key);
+      mock.resources.delete(alias);
       gone.add(name);
       gone.add(key);
-      gone.add("projects/"+desired.resources.project+"/secrets/"+name.split("/secrets/")[1]);
+      gone.add(alias);
       return Response.json({});
     }
     assert.equal(url.hostname,"iam.googleapis.com");

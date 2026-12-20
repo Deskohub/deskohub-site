@@ -206,6 +206,7 @@ describe("writePreviewStatusIntent", () => {
         target,
         proof: {
           demand: { requested: { head_ref: desired.branch.head_ref, flows: "checkout-office,payments,admin" } },
+          migration: { proof: { id: "confirmed" } },
           publication: {
             approvalGeneration: "1680000000000001",
             claim: {
