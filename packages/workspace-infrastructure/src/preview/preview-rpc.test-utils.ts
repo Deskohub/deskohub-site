@@ -65,9 +65,9 @@ const serve = (runtime: Runtime) => {
   return { calls, ...HttpRouter.toWebHandler(routes, { disableLogger: true }) };
 };
 
-type Server = ReturnType<typeof serve>;
+type Server = Pick<ReturnType<typeof serve>, "handler">;
 
-const invoke = async (
+export const invokePreviewUnsubscribe = async (
   frontend: Frontend,
   source: Server,
   destination: Server,
@@ -129,15 +129,17 @@ export const checkPreviewRpcIsolation = async (
     ] as const;
     await Promise.all(
       pairs.map(async ([{ frontend }, own, sibling]) => {
-        expect(await invoke(frontend, own, own)).toBe("withdrawn");
-        expect(await invoke(frontend, own, sibling)).toEqual(
+        expect(await invokePreviewUnsubscribe(frontend, own, own)).toBe(
+          "withdrawn"
+        );
+        expect(await invokePreviewUnsubscribe(frontend, own, sibling)).toEqual(
           new BackendUnavailable({ reason: "http-status", status: 503 })
         );
       })
     );
     for (const [{ frontend }, own] of pairs) {
       expect(own.calls).toEqual([`synthetic-${frontend.expected.prNumber}`]);
-      expect(await invoke(frontend, own, own, true)).toEqual(
+      expect(await invokePreviewUnsubscribe(frontend, own, own, true)).toEqual(
         new BackendUnavailable({ reason: "protocol", status: 200 })
       );
     }
