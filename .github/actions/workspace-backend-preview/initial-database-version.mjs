@@ -17,48 +17,14 @@
 //
 // Reasons: `invalid-input`, `not-empty`, `unauthorized`, `write-unconfirmed`.
 // Only `write-unconfirmed` may follow a request that changed the secret.
-import { Buffer } from "node:buffer";
 import { isWriterConnection, maxPreviewConnectionBytes } from "./database-connection.mjs";
-import { crc32c } from "../../../packages/workspace-cloud-run/src/crc32c.mjs";
-import { confirmInitialDatabaseVersion, databaseSecretScope, isEmptyPreviewDatabase, verifiedInitialVersion } from "./database-version.mjs";
-import { accessTokenPattern, databaseEndpointPattern, isObject, isString, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
-import { authorizeRecordWrite } from "./record-storage-write.mjs";
+import { confirmInitialDatabaseVersion, databaseSecretScope, isEmptyPreviewDatabase } from "./database-version.mjs";
+import { encodeAddVersionBody, runInitialSecretVersionWrite } from "./initial-secret-version.mjs";
+import { accessTokenPattern, databaseEndpointPattern, isObject, isString } from "./inventory-evidence.mjs";
 
-const responseLimit = 64 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-// The request body for `copy`: base64 payload data and its decimal CRC-32C.
-const addVersionBody = (copy) => new TextEncoder().encode(JSON.stringify({
-  payload: {
-    data: Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength).toString("base64"),
-    dataCrc32c: String(crc32c(copy)),
-  },
-}));
-
-const addVersion = async ({ scope, accessToken, request, body, state }) => {
-  const signal = AbortSignal.timeout(15_000);
-  state.posted = true;
-  const response = await request(`${scope.url}:addVersion`, {
-    method: "POST",
-    redirect: "error",
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json",
-    },
-    body,
-    signal,
-  });
-  if (!(response instanceof Response) || response.redirected || response.status !== 200) {
-    await response?.body?.cancel?.().catch(() => {});
-    return undefined;
-  }
-  const bytes = await readBounded(response, responseLimit, "write-unconfirmed", signal);
-  state.erase.push(bytes);
-  return verifiedInitialVersion(parseJson(bytes, "write-unconfirmed"), scope);
-};
-
-const write = async (input, state) => {
+const prepare = (input, state) => {
   const { desired, accessToken, request, databaseEndpoint, bytes, authorize } = isObject(input) ? input : {};
   // Snapshot everything before the first await, so a caller cannot change
   // the target or the payload while the write is in flight.
@@ -66,31 +32,21 @@ const write = async (input, state) => {
   if (!scope || typeof request !== "function" || typeof authorize !== "function" ||
       !isString(accessToken) || !accessTokenPattern.test(accessToken) ||
       typeof databaseEndpoint !== "string" || !databaseEndpointPattern.test(databaseEndpoint) ||
-      !(bytes instanceof Uint8Array) || bytes.byteLength > maxPreviewConnectionBytes) return refuse("invalid-input");
+      !(bytes instanceof Uint8Array) || bytes.byteLength > maxPreviewConnectionBytes) return undefined;
   const copy = new Uint8Array(bytes);
   state.erase.push(copy);
-  if (!isWriterConnection(decoder.decode(copy), databaseEndpoint)) return refuse("invalid-input");
-  const body = addVersionBody(copy);
+  if (!isWriterConnection(decoder.decode(copy), databaseEndpoint)) return undefined;
+  const body = encodeAddVersionBody(copy);
   state.erase.push(body);
-
-  const source = { desired: scope.canonical, accessToken, request };
-  if (!(await isEmptyPreviewDatabase(source))) return refuse("not-empty");
-  if (!(await authorizeRecordWrite(authorize))) return refuse("unauthorized");
-
-  let created;
-  try {
-    created = await addVersion({ scope, accessToken, request, body, state });
-  } catch {
-    created = undefined;
-  }
-  if (!created) return refuse("write-unconfirmed");
-
-  // The reply alone does not prove a first write: the secret must hold that
-  // same version and nothing else.
-  if (!await confirmInitialDatabaseVersion(source, created)) {
-    return refuse("write-unconfirmed");
-  }
-  return { state: "created", value: created };
+  return {
+    scope,
+    accessToken,
+    request,
+    authorize,
+    isEmpty: isEmptyPreviewDatabase,
+    confirm: confirmInitialDatabaseVersion,
+    buildBody: () => body,
+  };
 };
 
 /**
@@ -107,13 +63,5 @@ const write = async (input, state) => {
  * @returns {Promise<{ state: "created", value: { version: "1", createTime: string, etag: string } } |
  *   { state: "refused", reason: "invalid-input" | "not-empty" | "unauthorized" | "write-unconfirmed" }>}
  */
-export const writeInitialDatabaseVersion = async (input) => {
-  const state = { erase: [], posted: false };
-  try {
-    return await write(input, state);
-  } catch {
-    return refuse(state.posted ? "write-unconfirmed" : "invalid-input");
-  } finally {
-    for (const bytes of state.erase) bytes.fill(0);
-  }
-};
+export const writeInitialDatabaseVersion = (input) =>
+  runInitialSecretVersionWrite((state) => prepare(input, state));

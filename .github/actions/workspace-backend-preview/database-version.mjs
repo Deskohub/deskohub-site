@@ -1,4 +1,4 @@
-// Read-only metadata of one PR's database secret.
+// Read-only metadata of one PR's database, settings and deployment secrets.
 //
 // `readPreviewDatabaseVersion` reads one Secret Manager version of the PR's
 // own `<environment ID>-database` secret in the fixed sandbox project with a
@@ -12,27 +12,30 @@
 // Any doubt, including a key it does not know, returns `undefined`. It never
 // throws and never returns an identifier, provider message or token.
 //
-// `readPreviewDatabaseAccess` reads the same secret's IAM policy with one GET
-// of `:getIamPolicy` and returns its etag only when the policy grants
+// `readPreviewDatabaseAccess` and `readPreviewSettingsAccess` read the PR's
+// database or settings secret's IAM policy with one GET of `:getIamPolicy`
+// and return its etag only when the policy grants
 // `roles/secretmanager.secretAccessor`, unconditionally, to exactly the PR's
-// own API and worker service accounts and grants nothing else. It shares the
-// guarded request, input checks and failure rules of the version reader.
+// own API and worker service accounts and grants nothing else.
 //
-// `isEmptyPreviewDatabase` lists the same secret's versions with one GET of
-// `/versions`, asking only for one version name and the next page token, and
-// no filter. It is `true` only for a complete empty listing: `{}` or an empty
-// `versions` array alone. Any listed version in any state, a next page, an
-// unexpected key, a missing secret or any other doubt is `false`. It reads
-// metadata only and does not check the secret's ownership or access policy.
+// `isEmptyPreviewDatabase` and `isEmptyPreviewSettings` list the PR's database
+// or settings secret's versions with one GET of `/versions`, asking only for
+// one version name and the next page token, and no filter. Each is `true`
+// only for a complete empty listing: `{}` or an empty `versions` array alone.
+// Any listed version in any state, a next page, an unexpected key, a missing
+// secret or any other doubt is `false`.
 //
-// `readInitialDatabaseVersion` lists the same secret's versions with one GET
-// of `/versions`, with no filter and no continuation. It returns
-// `{ version: "1", createTime, etag }` only when the listing is one complete
-// page holding exactly version 1, and that version passes the version
-// reader's checks and reports a client-specified payload checksum. Anything
-// else, including a second version in any state, returns `undefined`.
-import { isDeepStrictEqual } from "node:util";
-import { accessTokenPattern, hasExactKeys, isEmptyRecord, isObject, isString, isUtcTimestamp, parseJson, readBounded, sameDistinctValues, secretVersionPattern } from "./inventory-evidence.mjs";
+// `readInitialDatabaseVersion` lists the database secret's versions with one
+// GET of `/versions`, with no filter and no continuation.
+// `readInitialSettingsVersion` and `readInitialDeploymentVersion` verify both
+// the full sole-version listing and an agreeing point read of version 1,
+// including `clientSpecifiedPayloadChecksum: true`.
+// `confirmInitialDatabaseVersion`, `confirmInitialSettingsVersion` and
+// `confirmInitialDeploymentVersion` return `true` only for an exact matching
+// `{ version: "1", createTime, etag }` and never for an undefined or invalid
+// expected value.
+import { isDeepStrictEqual, types } from "node:util";
+import { accessTokenPattern, copyDataFields, hasExactKeys, isEmptyRecord, isObject, isPlainData, isString, isUtcTimestamp, parseJson, readBounded, sameDistinctValues, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewDeploymentSecret,
@@ -78,6 +81,20 @@ const verified = (body, { secretId, version, region }) => {
   return { createTime: body.createTime, etag: body.etag };
 };
 
+const ownDataField = (value, key) => {
+  if (!isObject(value) || types.isProxy(value) || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  return descriptor && descriptor.enumerable && Object.hasOwn(descriptor, "value") ? descriptor.value : undefined;
+};
+
+const snapshotTransport = (options) => {
+  const accessToken = ownDataField(options, "accessToken");
+  const request = ownDataField(options, "request");
+  if (typeof request !== "function" || types.isProxy(request) ||
+      !isString(accessToken) || !accessTokenPattern.test(accessToken)) return undefined;
+  return { accessToken, request };
+};
+
 /**
  * One secret the PR's environment owns in the fixed sandbox project, named by
  * the project ID, rebuilt from the canonical desired environment, or
@@ -87,6 +104,7 @@ const verified = (body, { secretId, version, region }) => {
  * @param {(canonical: NonNullable<ReturnType<typeof canonicalDesired>>) => string | undefined} secretIdOf
  */
 const previewSecretScope = (desired, secretIdOf) => {
+  if (!isPlainData(desired)) return undefined;
   const canonical = canonicalDesired(desired);
   if (!canonical || canonical.resources.project !== project) return undefined;
   const secretId = secretIdOf(canonical);
@@ -107,6 +125,15 @@ const previewSecretScope = (desired, secretIdOf) => {
 export const databaseSecretScope = (desired) =>
   previewSecretScope(desired, (canonical) => previewEnvironmentSecretId(canonical.environment_id, "database"));
 
+/**
+ * The PR's own settings secret in the fixed sandbox project, rebuilt from the
+ * canonical desired environment, or `undefined`. Synchronous, so a caller can
+ * take it before its first await.
+ * @param {unknown} desired
+ */
+export const settingsSecretScope = (desired) =>
+  previewSecretScope(desired, (canonical) => previewEnvironmentSecretId(canonical.environment_id, "settings"));
+
 // A deployment is a selector for its own PR-scoped record. An invalid
 // selector must never resolve to the database secret.
 export const deploymentSecretScope = (desired, deploymentId) => {
@@ -121,9 +148,10 @@ export const deploymentSecretScope = (desired, deploymentId) => {
 // One bounded, read-only GET of a resource under the scope's secret. `path`
 // is appended to the secret name. Returns the scope with the parsed body, or
 // `undefined`.
-const readSecretResource = async (scope, { accessToken, request }, path) => {
-  if (!scope || typeof request !== "function" ||
-      !isString(accessToken) || !accessTokenPattern.test(accessToken)) return undefined;
+const readSecretResource = async (scope, transport, path) => {
+  const checked = snapshotTransport(transport);
+  if (!scope || !checked) return undefined;
+  const { accessToken, request } = checked;
   const signal = AbortSignal.timeout(15_000);
   const response = await request(`${scope.url}${path}`, {
     method: "GET",
@@ -140,7 +168,8 @@ const readSecretResource = async (scope, { accessToken, request }, path) => {
 };
 
 // The same read under the PR's own database secret.
-const readDatabaseSecret = (options, path) => readSecretResource(databaseSecretScope(options.desired), options, path);
+const readDatabaseSecret = (options, path) =>
+  readSecretResource(databaseSecretScope(ownDataField(options, "desired")), options, path);
 
 /**
  * Creation time and etag of the PR's database secret version, or `undefined`.
@@ -154,7 +183,7 @@ const readDatabaseSecret = (options, path) => readSecretResource(databaseSecretS
  */
 export const readPreviewDatabaseVersion = async (options) => {
   try {
-    const { version } = options;
+    const version = ownDataField(options, "version");
     if (typeof version !== "string" || !secretVersionPattern.test(version)) return undefined;
     const read = await readDatabaseSecret(options, `/versions/${version}`);
     if (!read) return undefined;
@@ -183,6 +212,12 @@ const grantsOnlyRuntimeAccess = (policy, serviceAccounts) => {
   return sameDistinctValues(members, expected);
 };
 
+const readSecretAccess = async (scope, options) => {
+  const read = await readSecretResource(scope, options, ":getIamPolicy?options.requestedPolicyVersion=3");
+  if (!read || !grantsOnlyRuntimeAccess(read.body, read.canonical.resources.service_accounts)) return undefined;
+  return read.body.etag;
+};
+
 /**
  * Etag of the PR's database secret IAM policy when it grants secret access
  * to exactly the PR's API and worker service accounts, or `undefined`.
@@ -195,9 +230,25 @@ const grantsOnlyRuntimeAccess = (policy, serviceAccounts) => {
  */
 export const readPreviewDatabaseAccess = async (options) => {
   try {
-    const read = await readDatabaseSecret(options, ":getIamPolicy?options.requestedPolicyVersion=3");
-    if (!read || !grantsOnlyRuntimeAccess(read.body, read.canonical.resources.service_accounts)) return undefined;
-    return read.body.etag;
+    return await readSecretAccess(databaseSecretScope(ownDataField(options, "desired")), options);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Etag of the PR's settings secret IAM policy when it grants secret access
+ * to exactly the PR's API and worker service accounts, or `undefined`.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<string | undefined>}
+ */
+export const readPreviewSettingsAccess = async (options) => {
+  try {
+    return await readSecretAccess(settingsSecretScope(ownDataField(options, "desired")), options);
   } catch {
     return undefined;
   }
@@ -208,6 +259,11 @@ const emptyListingQuery = new URLSearchParams({ pageSize: "1", fields: "versions
 const isEmptyListing = (body) =>
   isEmptyRecord(body) ||
   (isObject(body) && hasExactKeys(body, ["versions"]) && Array.isArray(body.versions) && body.versions.length === 0);
+
+const isEmptySecret = async (scope, options) => {
+  const read = await readSecretResource(scope, options, `/versions?${emptyListingQuery}`);
+  return read !== undefined && isEmptyListing(read.body);
+};
 
 /**
  * Whether the PR's database secret has no version at all, in any state.
@@ -220,8 +276,24 @@ const isEmptyListing = (body) =>
  */
 export const isEmptyPreviewDatabase = async (options) => {
   try {
-    const read = await readDatabaseSecret(options, `/versions?${emptyListingQuery}`);
-    return read !== undefined && isEmptyListing(read.body);
+    return await isEmptySecret(databaseSecretScope(ownDataField(options, "desired")), options);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether the PR's settings secret has no version at all, in any state.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<boolean>}
+ */
+export const isEmptyPreviewSettings = async (options) => {
+  try {
+    return await isEmptySecret(settingsSecretScope(ownDataField(options, "desired")), options);
   } catch {
     return false;
   }
@@ -274,6 +346,17 @@ export const readInitialDatabaseVersion = async (options) => {
   }
 };
 
+const copyExpectedInitialVersion = (expected) => {
+  if (!isObject(expected) || types.isProxy(expected)) return undefined;
+  const copy = copyDataFields(expected, ["version", "createTime", "etag"]);
+  if (!copy) return undefined;
+  if (copy.version !== initialVersion || !isSecretCreateTime(copy.createTime) ||
+      !isString(copy.etag) || !etagPattern.test(copy.etag)) {
+    return undefined;
+  }
+  return { version: copy.version, createTime: copy.createTime, etag: copy.etag };
+};
+
 /**
  * The scope's sole version 1, by a complete listing that holds it alone and
  * an independent point read of the numbered resource that agrees with it,
@@ -281,30 +364,51 @@ export const readInitialDatabaseVersion = async (options) => {
  * that differs from `expected`, when given, ends the read before the point
  * read. Never fetches the payload. Never throws.
  * @param {ReturnType<typeof previewSecretScope>} scope
- * @param {{ accessToken: string, request: typeof fetch }} transport
+ * @param {{ accessToken: string, request: typeof fetch } | undefined} transport
  * @param {{ version: "1", createTime: string, etag: string }} [expected]
  * @returns {Promise<{ version: "1", createTime: string, etag: string } | undefined>}
  */
 const readSoleInitialSecretVersion = async (scope, transport, expected) => {
   try {
-    const listed = await readInitialVersion(await readSecretResource(scope, transport, `/versions?${initialListingQuery}`));
+    const checked = snapshotTransport(transport);
+    if (!scope || !checked) return undefined;
+    const listed = await readInitialVersion(await readSecretResource(scope, checked, `/versions?${initialListingQuery}`));
     if (!listed || (expected && !isDeepStrictEqual(listed, expected))) return undefined;
-    const read = await readSecretResource(scope, transport, `/versions/${initialVersion}`);
+    const read = await readSecretResource(scope, checked, `/versions/${initialVersion}`);
     return read && isDeepStrictEqual(verifiedInitialVersion(read.body, read), listed) ? listed : undefined;
   } catch {
     return undefined;
   }
 };
 
-const confirmInitialSecretVersion = async (scope, transport, expected) =>
-  isDeepStrictEqual(await readSoleInitialSecretVersion(scope, transport, expected), expected);
+const confirmInitialSecretVersion = async (scope, transport, expected) => {
+  const pinned = copyExpectedInitialVersion(expected);
+  const checked = snapshotTransport(transport);
+  if (!scope || !checked || !pinned) return false;
+  return isDeepStrictEqual(await readSoleInitialSecretVersion(scope, checked, pinned), pinned);
+};
 
 // The listing checks the history. Also read the numbered resource itself,
 // including the checksum acknowledgement. Never fetch the payload.
 export const confirmInitialDatabaseVersion = async (options, expected) => {
   try {
-    const { desired, request, accessToken } = options;
-    return await confirmInitialSecretVersion(databaseSecretScope(desired), { request, accessToken }, expected);
+    return await confirmInitialSecretVersion(
+      databaseSecretScope(ownDataField(options, "desired")),
+      options,
+      expected
+    );
+  } catch {
+    return false;
+  }
+};
+
+export const confirmInitialSettingsVersion = async (options, expected) => {
+  try {
+    return await confirmInitialSecretVersion(
+      settingsSecretScope(ownDataField(options, "desired")),
+      options,
+      expected
+    );
   } catch {
     return false;
   }
@@ -312,10 +416,35 @@ export const confirmInitialDatabaseVersion = async (options, expected) => {
 
 export const confirmInitialDeploymentVersion = async (options, expected) => {
   try {
-    const { desired, deploymentId, request, accessToken } = options;
-    return await confirmInitialSecretVersion(deploymentSecretScope(desired, deploymentId), { request, accessToken }, expected);
+    return await confirmInitialSecretVersion(
+      deploymentSecretScope(ownDataField(options, "desired"), ownDataField(options, "deploymentId")),
+      options,
+      expected
+    );
   } catch {
     return false;
+  }
+};
+
+/**
+ * Version 1 of the PR's settings secret, when a complete listing holds it alone
+ * and an independent point read agrees, including the client checksum flag, or
+ * `undefined`. Metadata only: no payload, IAM or write. Never throws.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<{ version: "1", createTime: string, etag: string } | undefined>}
+ */
+export const readInitialSettingsVersion = async (options) => {
+  try {
+    return await readSoleInitialSecretVersion(
+      settingsSecretScope(ownDataField(options, "desired")),
+      options
+    );
+  } catch {
+    return undefined;
   }
 };
 
@@ -333,8 +462,10 @@ export const confirmInitialDeploymentVersion = async (options, expected) => {
  */
 export const readInitialDeploymentVersion = async (options) => {
   try {
-    const { desired, deploymentId, request, accessToken } = options;
-    return await readSoleInitialSecretVersion(deploymentSecretScope(desired, deploymentId), { request, accessToken });
+    return await readSoleInitialSecretVersion(
+      deploymentSecretScope(ownDataField(options, "desired"), ownDataField(options, "deploymentId")),
+      options
+    );
   } catch {
     return undefined;
   }
