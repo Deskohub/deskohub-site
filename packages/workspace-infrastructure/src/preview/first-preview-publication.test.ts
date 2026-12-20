@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { previewAction } from "./preview-environment.test-utils";
 
 const { firstPublicationWorld, publishFirstPreview } = await import(
   new URL("./first-preview-publication.test-utils.mjs", import.meta.url).href
@@ -71,18 +72,50 @@ test("nothing is published before the build has a ready registry, a claim and a 
   await journey.request();
   journey.integrate();
   // No approval yet: the build, registry and publication all stop.
+  // Each review uses a new controller against the same provider records.
+  const nextBuildReview = () => journey.controller().inspectInitialBuild();
+  expect((await nextBuildReview()).state).toBe("refused");
   expect((await journey.initializeBuild()).reason).toBe("approval-unverified");
   expect((await journey.createRegistry()).state).toBe("refused");
   expect((await journey.inspect()).state).toBe("refused");
   expect((await journey.approve()).recorded.state).toBe("approved");
   // Approved, but no idle record or repository exists to claim.
+  expect(await nextBuildReview()).toEqual({ state: "build-record-required" });
+  expect(journey.slot.live).toBe(false);
   expect((await journey.claim()).claimed.state).toBe("refused");
   expect(await journey.initializeBuild()).toEqual({ state: "initialized" });
+  expect(await nextBuildReview()).toEqual({ state: "repository-required" });
   expect((await journey.claim()).claimed.state).toBe("refused");
   expect(journey.repository()).toBeUndefined();
   expect((await journey.createRegistry()).state).toBe("repository-created");
+  expect(await nextBuildReview()).toEqual({ state: "image-required" });
+  expect(journey.candidate.entry.record.owner).toBeNull();
   const { claimed, verified } = await journey.claim();
   expect(verified.state).toBe("verified");
+  expect((await nextBuildReview()).state).toBe("refused");
+  const { readBuildHandoff } = await previewAction("build-inputs");
+  const { receiptForJob } = await import(
+    new URL("./preview-build-jobs.test-utils.mjs", import.meta.url).href
+  );
+  const { handoff } = journey.publication;
+  const receive = (line: string) =>
+    receiptForJob(line, "initial", journey.options, journey.desired);
+  const proof = receive(handoff);
+  expect(proof).toEqual(claimed.receipt);
+  expect(proof).not.toBe(claimed.receipt);
+  expect(readBuildHandoff(handoff)).toBeUndefined();
+  expect(readBuildHandoff(verified.output)?.artifact_name).toBe(
+    verified.output
+  );
+  expect(receive(verified.output)).toBeUndefined();
+  const sibling = firstPublicationWorld(2);
+  expect(
+    receiptForJob(handoff, "initial", sibling.options, sibling.desired)
+  ).toBeUndefined();
+  expect((await journey.publish({ handoff: verified.output })).state).toBe(
+    "refused"
+  );
+  expect(journey.suite.images).toEqual({});
   // A receipt from another generation, or a missing artifact, publishes nothing.
   const stale = {
     ...claimed.receipt,
@@ -105,6 +138,7 @@ test("nothing is published before the build has a ready registry, a claim and a 
   expect((await journey.publish({ receipt: claimed.receipt })).state).toBe(
     "published"
   );
+  expect((await nextBuildReview()).state).toBe("refused");
   expect(await journey.inspect()).toEqual({
     state: "provision-required",
     action: "create",

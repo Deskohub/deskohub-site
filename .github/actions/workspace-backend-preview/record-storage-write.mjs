@@ -39,7 +39,7 @@ import {
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
-import { isUnused, readHistories, recordPrNumber } from "./record-storage-history.mjs";
+import { hasOnlyGeneration, isUnused, readHistories, recordPrNumber } from "./record-storage-history.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -185,10 +185,8 @@ const createOnce = async ({ key, accessToken, request, authorize }, snapshot, ch
   // The upload's answer alone does not prove a first write: the history must
   // hold exactly that generation and nothing soft-deleted.
   try {
-    const { stored, softDeleted } = await readHistories(request, accessToken, key);
-    if (stored.length !== 1 || stored[0] !== generation || softDeleted.length !== 0) {
-      return refuse("write-unconfirmed");
-    }
+    const history = await readHistories(request, accessToken, key);
+    if (!hasOnlyGeneration(history, generation)) return refuse("write-unconfirmed");
   } catch {
     return refuse("write-unconfirmed");
   }

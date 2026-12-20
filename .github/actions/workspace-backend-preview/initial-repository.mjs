@@ -65,8 +65,10 @@ async function inspect(input, verifyRegistry) {
   return { ...result, idle };
 }
 
+export const observeInitialRepository = (input) => inspect(input, emptyStage);
+
 export async function inspectInitialRepository(input) {
-  const inspected = await inspect(input, emptyStage);
+  const inspected = await observeInitialRepository(input);
   return inspected.state === "empty" ? { state: "repository-required" } : inspected;
 }
 
@@ -81,6 +83,9 @@ const createdRepository = (receipt) => async (sandbox) => {
   };
   return await matches() && (await observeRepositoryImages(sandbox)).state === "absent" && await matches();
 };
+
+export const observeEmptyInitialRepository = (input, receipt) =>
+  inspect(input, createdRepository(structuredClone(receipt)));
 
 export async function prepareInitialRepository(input) {
   const original = await inspect(input, emptyStage);
