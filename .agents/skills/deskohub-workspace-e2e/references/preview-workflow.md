@@ -703,7 +703,7 @@ For a newly approved PR, call `inspectInitialBuild()` on a fresh protected build
 | `image-required` | The managed repository is empty, the original build record is idle and the planner found every service and queue absent. | Review the first build claim. |
 | `refused` | The evidence changed or could not establish one of these states. | Stop. Investigate a failed read, previous activity, a pending build or any partial state. After a confirmed publication use the rollout inspection. |
 
-For either an initial registry or a first image, both inspections must find exactly the live idle generation in stored history and no soft-deleted generations. A released build has the same idle contents as a new record. If its image or registry disappears, investigate the loss and retain the prior claim history.
+For either an initial registry or a first image, both inspections must find exactly the live idle generation in stored history and no soft-deleted generations. Confirm the deployment and database binding, approval, branch lease and PR demand again after the last storage read. A released build has the same idle contents as a new record. If its image or registry disappears, investigate the loss and retain the prior claim history.
 
 A rollout refusal with reason `image-required` alone does not establish an empty first deployment. Never use a review result to authorize an operation or to resume a write.
 

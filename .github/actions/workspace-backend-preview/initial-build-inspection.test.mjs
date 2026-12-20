@@ -498,6 +498,46 @@ describe("inspectInitialBuild refuses unreadable, historical, partial, and previ
 });
 
 describe("inspectInitialBuild two-pass drift and generation stability", () => {
+  for (const step of ["repository-required", "image-required"]) {
+    for (const [label, change] of [
+      ["the PR closes", (journey) => { journey.pr.state = "closed"; }],
+      ["the lease ends", (journey) => { journey.lease.acquired = false; }],
+      ["the approval is replaced", (journey) => { journey.ledger.put(journey.ledger.live().bytes); }],
+      ["the deployment confirmation changes", (journey) => {
+        journey.journal.at(journey.transport.confirmation).softDeleted.push("919");
+      }],
+      ["the database endpoint changes", (journey) => {
+        const { neon_branch_id } = journey.approvals().approvals[0];
+        journey.world.endpoints.get(neon_branch_id)[0].id = "ep-replacement";
+      }],
+    ]) {
+      test(step + " stops if " + label + " during the final history read", async () => {
+        const journey = await readyFirstDeployment();
+        assert.equal((await journey.approve()).recorded.state, "approved");
+        assert.deepEqual(await journey.initializeBuild(), { state: "initialized" });
+        const { options } = step === "image-required" ? await installEmptyRepository(journey) : journey;
+        let reads = 0;
+        let changed = false;
+        const controller = createPreviewBuildController({
+          ...options,
+          request(input, init) {
+            const query = new URL(input).searchParams;
+            if (query.get("prefix") === journey.candidate.entry.name &&
+                query.has("softDeleted") && ++reads === 2) {
+              change(journey);
+              changed = true;
+            }
+            return options.request(input, init);
+          },
+        });
+        const result = await controller.inspectInitialBuild();
+        assert.equal(changed, true);
+        assert.deepEqual(result, { state: "refused", reason: "checkpoint-stale" });
+        assertNoWrites(journey, 1);
+      });
+    }
+  }
+
   test("refuses drift between fresh passes during build-record-required", async () => {
     for (const [label, drift] of [
       ["build record created between passes", (journey) => {

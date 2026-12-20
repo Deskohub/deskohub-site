@@ -385,16 +385,21 @@ async function inspectInitialBuildPass(options, neonProjectId) {
   const inspected = await rolloutContext(options, neonProjectId);
   if (inspected.state !== "verified") return inspected;
   const { sandbox, context, workflowId, repository } = inspected;
-  const review = (state, { binding, build, repository }) => ({
-    state,
-    snapshot: {
-      state, binding, build, repository,
-      claim: context.claim, initial: context.initial, approval: context.approval,
-    },
-    sameDeployment: context.sameDeployment,
-    stillCurrent: context.stillCurrent,
-    originalRecord: () => build === "unused" || isInitialIdleBuild(inspected, build),
-  });
+  const review = async (state, { binding, build, repository }) => {
+    if (build !== "unused" && !await isInitialIdleBuild(inspected, build)) {
+      return refuse("build-history-unverified");
+    }
+    return {
+      state,
+      snapshot: {
+        state, binding, build, repository,
+        claim: context.claim, initial: context.initial, approval: context.approval,
+      },
+      sameDeployment: context.sameDeployment,
+      stillCurrent: async () => isDeepStrictEqual(binding, await inspected.discover(context.desired)) &&
+        await context.stillCurrent(),
+    };
+  };
 
   if (repository.state === "present") {
     const image = await inspectInitialImage(inspected);
@@ -419,12 +424,12 @@ async function inspectInitialBuildPass(options, neonProjectId) {
 export async function inspectInitialPreviewBuild(options, neonProjectId) {
   const first = await inspectInitialBuildPass(options, neonProjectId);
   if (first.state === "refused") return first;
-  if (!await first.originalRecord()) return refuse("build-history-unverified");
   const second = await inspectInitialBuildPass(options, neonProjectId);
   if (second.state === "refused") return second;
   if (!isDeepStrictEqual(first.snapshot, second.snapshot)) return refuse("initial-build-changed");
+  // History can take longer than the request or lease. Finish with the
+  // deployment evidence, live binding, approval, lease and PR demand.
   if (!await first.sameDeployment() || !await second.stillCurrent()) return refuse("checkpoint-stale");
-  if (!await second.originalRecord()) return refuse("build-history-unverified");
   return { state: first.state };
 }
 
