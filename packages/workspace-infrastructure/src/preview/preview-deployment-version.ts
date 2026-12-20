@@ -202,7 +202,10 @@ type VersionMetadata = typeof VersionMetadata.Type;
 
 const decodeEmptyListing = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({ versions: Schema.optionalKey(Schema.Tuple([])) })
+    Schema.Struct({
+      versions: Schema.optionalKey(Schema.Tuple([])),
+      totalSize: Schema.optionalKey(Schema.Literal(0)),
+    })
   ),
   strict
 );

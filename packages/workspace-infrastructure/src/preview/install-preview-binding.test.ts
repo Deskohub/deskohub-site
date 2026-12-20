@@ -10,6 +10,30 @@ const load = () =>
   ]);
 const failed = { state: "unknown", reason: "deployment-binding-unverified" };
 
+test("an explicit zero total confirms an empty deployment before recording the intent", async () => {
+  const [{ installPreviewBinding }, { bindingFixture }] = await load();
+  for (const empty of [{ totalSize: 0 }, { versions: [], totalSize: 0 }]) {
+    const { provider, write, writes } = await bindingFixture();
+    const request = provider.request;
+    let observed = false;
+    provider.request = async (url: string, init: RequestInit) => {
+      const response = await request(url, init);
+      if (init.method === "GET" && provider.versions.length === 0) {
+        if (!observed) expect(writes).toEqual([]);
+        observed = true;
+        return Response.json(empty);
+      }
+      return response;
+    };
+    expect(await installPreviewBinding(write)).toMatchObject({
+      state: "binding-confirmed",
+      version: "1",
+    });
+    expect(observed).toBeTrue();
+    expect(writes).toEqual(["intent", "version", "confirmed"]);
+  }
+});
+
 test("confirm the exact controller record in a single ungranted container", async () => {
   const [
     { installPreviewBinding, verifyInstalledPreviewBinding },
