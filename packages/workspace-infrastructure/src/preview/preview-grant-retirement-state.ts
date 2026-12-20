@@ -42,6 +42,10 @@ import {
 // row is the image repository's, retired as a leaf without parents, so
 // nothing survives it.
 //
+// Record retirement (`preview-record-retirement-state.ts`) uses the same
+// row policy on the record stack's PR stage, one step of its oldest record
+// per apply.
+//
 // The `makeUpdated*` factories retire the same stages after a completed
 // service update: each service row of `previewServiceLogicalIds` in the
 // stage, surviving or retiring, must read as a Cloud Run service `updated`
@@ -204,7 +208,8 @@ const closedResources = [
   ...previewClosedServiceLogicalIds,
 ];
 
-interface Retirement {
+/** The rows one retirement store accounts for and how each may change. */
+export interface Retirement {
   /** The stack whose PR stage holds the rows; the environment stack by default. */
   readonly stack?: string;
   readonly logicalIds: ReadonlyArray<string>;
@@ -383,7 +388,7 @@ const dropsDownstream = (
 export { interruptedMarkers } from "./preview-settled-rows";
 
 /** What each receipt row must read as, fixed by the factory. */
-interface ReceiptRows {
+export interface ReceiptRows {
   /** The status `logicalId`'s row holds at its receipt generation. */
   readonly status: (logicalId: string) => string;
   /** Whether `value`, read at its receipt generation, may stand. */
@@ -391,7 +396,7 @@ interface ReceiptRows {
 }
 
 /** Before any service update: every row `created`. */
-const createdRows: ReceiptRows = {
+export const createdRows: ReceiptRows = {
   status: () => "created",
   stands: () => true,
 };
@@ -839,14 +844,18 @@ const objectBackend = (
   return { objects, ownsRemoval, confirmRemoval, confirmed };
 };
 
-type RetirementState = Effect.Effect<
+export type RetirementState = Effect.Effect<
   StateService & PreviewGrantRetirementChecks,
   StateStoreError,
   Scope.Scope | SecureRandom.SecureRandom
 >;
 
-/** The store for `retirement`, which only this module derives. */
-const retirementState = (
+/**
+ * The store for `retirement`, which only the retirement modules derive.
+ * Fails with the fixed scope failure before any request when `retirement`
+ * is undefined or `generations` are not exactly its logical IDs.
+ */
+export const retirementState = (
   id: string,
   { prNumber, accessToken, request }: StageAccess,
   generations: Readonly<Record<string, string>>,
@@ -890,15 +899,23 @@ const retirementState = (
   );
 };
 
-const refuseScope = () =>
+export const refuseScope = () =>
   Effect.fail(new StateStoreError({ message: failureMessages.scope }));
 
-const stageOptionKeys = ["prNumber", "accessToken", "request", "generations"];
+export const stageOptionKeys = [
+  "prNumber",
+  "accessToken",
+  "request",
+  "generations",
+];
 const deliveryOptionKeys = new Set<PropertyKey>([...stageOptionKeys, "stepId"]);
 const registryOptionKeys = new Set<PropertyKey>(stageOptionKeys);
 
 /** Valid stage access and no option beyond `keys`, symbols included. */
-const onlyOptions = (options: StageAccess, keys: ReadonlySet<PropertyKey>) =>
+export const onlyOptions = (
+  options: StageAccess,
+  keys: ReadonlySet<PropertyKey>
+) =>
   isStageAccess(options) &&
   Reflect.ownKeys(options).every((key) => keys.has(key));
 

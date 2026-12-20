@@ -1,30 +1,24 @@
 // Retire one physical leaf. No stock delete is used: it may retry a
 // conflict, drop a missing resource or also remove a build repository.
-import { QueueProvider } from "@alchemy.run/gcp/CloudTasks";
 import * as IAM from "@alchemy.run/gcp/IAM";
-import { Service, ServiceProvider } from "@alchemy.run/gcp/Run/Service";
-import { Secret, SecretProvider } from "@alchemy.run/gcp/SecretManager";
+import { Service } from "@alchemy.run/gcp/Run/Service";
 import {
   type PreviewDeliveryStep,
   previewAccountLogicalIds,
   previewDatabaseSecretLogicalIds,
   previewDeliveryStep,
   previewEnvironmentSecretId,
-  previewSandboxProjectNumber,
   previewServiceGrantProps,
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as GcpRetry from "@distilled.cloud/gcp/Retry";
 import { apply } from "alchemy/Apply";
 import * as Plan from "alchemy/Plan";
-import * as Provider from "alchemy/Provider";
 import { Stack } from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
 import { State } from "alchemy/State";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   declareAfterPreviewDeliveryStep,
@@ -41,13 +35,17 @@ import {
 } from "./preview-environment-target";
 import { runPreviewDeploy } from "./preview-first-deploy";
 import type { PreviewDeliveryRetirementStateOptions } from "./preview-grant-retirement-state";
-import { externalImagesOnly } from "./preview-image-runtime";
+import {
+  confirmLeafAbsence,
+  leafRemovalProviders,
+  previewSecretRemoval,
+} from "./preview-leaf-provider";
 import {
   removeOnce,
   selectedLeaf,
   selectedUpdatedLeaf,
 } from "./preview-leaf-retirement";
-import { decodeNotFound, previewProviderHttp } from "./preview-provider-http";
+import { previewProviderHttp } from "./preview-provider-http";
 import {
   initialRetirementRows,
   type RetirementRows,
@@ -61,7 +59,6 @@ interface Operation
   readonly identity: string;
   readonly remove: (owned: () => Promise<boolean>) => Promise<boolean>;
 }
-const refused = () => Effect.die("Preview resource removal refused");
 
 const serviceContract = (
   target: PreviewEnvironmentTarget,
@@ -140,34 +137,6 @@ const accountContract = (
   };
 };
 
-const secretContract = (target: PreviewEnvironmentTarget, identity: string) => {
-  const { environment_id, resources } = target.desired;
-  const secretId = previewEnvironmentSecretId(environment_id, "database");
-  const name = `projects/${resources.project}/secrets/${secretId}`;
-  return {
-    id: previewDatabaseSecretLogicalIds.secret,
-    type: Secret.Type,
-    url: `https://secretmanager.googleapis.com/v1/${name}`,
-    props: {
-      secretId,
-      replication: {
-        userManaged: { replicas: [{ location: resources.region }] },
-      },
-    },
-    attributes: Schema.is(
-      Schema.Struct({
-        secretId: Schema.Literal(secretId),
-        project: Schema.Literal(resources.project),
-        name: Schema.Literals([
-          name,
-          `projects/${previewSandboxProjectNumber}/secrets/${secretId}`,
-        ]),
-        etag: Schema.Literal(identity),
-      })
-    ),
-  };
-};
-
 const removalContract = (
   step: PreviewDeliveryStep,
   target: PreviewEnvironmentTarget,
@@ -180,50 +149,16 @@ const removalContract = (
     case "account":
       return accountContract(target, step.target, identity);
     case "secret":
-      return secretContract(target, identity);
+      return previewSecretRemoval(
+        target.desired.resources,
+        previewDatabaseSecretLogicalIds.secret,
+        previewEnvironmentSecretId(target.desired.environment_id, "database"),
+        identity
+      );
     case "grant":
       return undefined;
   }
 };
-type DeleteCall = Parameters<
-  Provider.ProviderService<Service | Secret | IAM.ServiceAccount>["delete"]
->[0];
-
-const leafOnly = (remove: (call: DeleteCall) => Effect.Effect<void>) => {
-  const accounts = Provider.effect(
-    IAM.ServiceAccount,
-    Effect.gen(function* () {
-      const account = yield* IAM.ServiceAccount.Provider;
-      return { ...account, read: refused, reconcile: refused, delete: remove };
-    })
-  ).pipe(Layer.provide(IAM.ServiceAccountProvider()));
-  const secrets = Provider.effect(
-    Secret,
-    Effect.gen(function* () {
-      const secret = yield* Secret.Provider;
-      return { ...secret, read: refused, reconcile: refused, delete: remove };
-    })
-  ).pipe(Layer.provide(SecretProvider()));
-  const services = Provider.effect(
-    Service,
-    Effect.gen(function* () {
-      const service = yield* Service.Provider;
-      return { ...service, read: refused, reconcile: refused, delete: remove };
-    })
-  ).pipe(
-    Layer.provide(ServiceProvider().pipe(Layer.provide(externalImagesOnly)))
-  );
-  return {
-    foundation: Layer.mergeAll(
-      IAM.MemberProvider(),
-      QueueProvider(),
-      accounts,
-      secrets
-    ),
-    services,
-  };
-};
-
 const select = Effect.fn("PreviewDelivery.selectLeaf")(function* (
   input: Operation,
   generation: string
@@ -272,14 +207,8 @@ const retire = Effect.fn("PreviewDelivery.retireLeaf")(function* (
     generations,
     stepId: step.id,
   });
-  const absent = http.exchange("GET", contract.url).pipe(
-    Effect.map(
-      ({ status, text }) =>
-        status === 404 && Option.isSome(decodeNotFound(text))
-    ),
-    Effect.orDie
-  );
-  const { foundation, services } = leafOnly(
+  const absent = confirmLeafAbsence(http, contract.url);
+  const { foundation, services } = leafRemovalProviders(
     removeOnce(contract, state, remove, absent)
   );
   const stack = previewStack(prNumber);

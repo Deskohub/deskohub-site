@@ -636,6 +636,18 @@ const recordReaders = Object.freeze({
 // At most one outgoing and one incoming deployment hold a secret at a time.
 const maxRecords = 2;
 
+/**
+ * Phases an incoming record may have beside an outgoing one, by the
+ * outgoing record's phase. An outgoing record has always lost its frontend
+ * grant. Once it also lost its runtime readers, it stays only beside a
+ * replacement the runtimes can read.
+ * @type {Readonly<Partial<Record<PreviewRecordPhase, readonly PreviewRecordPhase[]>>>}
+ */
+const incomingPhases = Object.freeze({
+  services: Object.freeze(/** @type {const} */ (["empty", "services", "frontend"])),
+  empty: Object.freeze(/** @type {const} */ (["services", "frontend"])),
+});
+
 /** @returns {never} */
 const refuseRecordPlan = () => {
   throw new TypeError("Invalid preview record plan.");
@@ -658,7 +670,9 @@ const recordInput = (value) => {
  * The record stack's whole declaration for a Deskohub PR: each deployment's
  * secret and the readers its phase grants, oldest first. At most two
  * deployments hold a secret at once. With two, the outgoing one has already
- * withdrawn its frontend grant, so it must be at `services`. `[]` retires
+ * withdrawn its frontend grant, so it is at `services`, or at `empty` once
+ * its runtime readers are gone too, which leaves it only beside an incoming
+ * record at `services` or `frontend`. `[]` retires
  * every record. `dependents` lists, per declared logical ID, the direct
  * downstream rows Alchemy records for it, in declaration order; no record
  * depends on another. Throws a TypeError for anything but a primitive PR
@@ -674,7 +688,11 @@ export const previewRecordPlan = (prNumber, deployments) => {
   const inputs = array.map(recordInput);
   const deploymentIds = inputs.map(({ deploymentId }) => deploymentId);
   if (new Set(deploymentIds).size !== inputs.length) refuseRecordPlan();
-  if (inputs.length === maxRecords && inputs[0]?.phase !== "services") refuseRecordPlan();
+  if (inputs.length === maxRecords) {
+    const [outgoing, incoming] = inputs;
+    const allowed = outgoing && Object.hasOwn(incomingPhases, outgoing.phase) ? incomingPhases[outgoing.phase] : undefined;
+    if (!incoming || !allowed?.includes(incoming.phase)) refuseRecordPlan();
+  }
   let resources;
   try {
     resources = previewEnvironmentResources({
@@ -703,6 +721,49 @@ export const previewRecordPlan = (prNumber, deployments) => {
     refuseRecordPlan();
   }
   return deepFreeze({ resources, records, logicalIds });
+};
+
+/**
+ * The phase each removal moves the oldest record from, and to; `undefined`
+ * drops the record altogether.
+ * @type {Readonly<Record<"frontend" | "services" | "container", readonly [PreviewRecordPhase, PreviewRecordPhase | undefined]>>}
+ */
+const recordRemovals = Object.freeze({
+  frontend: Object.freeze(/** @type {const} */ (["frontend", "services"])),
+  services: Object.freeze(/** @type {const} */ (["services", "empty"])),
+  container: Object.freeze(/** @type {const} */ (["empty", undefined])),
+});
+
+/** @returns {never} */
+const refuseRecordRemoval = () => {
+  throw new TypeError("Invalid preview record removal.");
+};
+
+/**
+ * One retirement step of the oldest record in a PR's record stack: the plan
+ * before it, the plan after it and the logical IDs it retires, in `before`
+ * order. `deployments` is the whole record stack before the step, oldest
+ * first, as `previewRecordPlan` takes it. `remove` names the step:
+ * `frontend` withdraws the frontend grant of the stack's only record,
+ * `services` withdraws the runtime readers of the oldest record and
+ * `container` drops the oldest record's secret once it grants nothing. A
+ * newer record survives each step unchanged, and must grant `services` or
+ * `frontend` access. Throws a TypeError for any other step, and for input
+ * `previewRecordPlan` refuses, before or after the step.
+ * @param {unknown} prNumber
+ * @param {unknown} deployments
+ * @param {unknown} remove
+ */
+export const previewRecordRemoval = (prNumber, deployments, remove) => {
+  if (typeof remove !== "string" || !Object.hasOwn(recordRemovals, remove)) return refuseRecordRemoval();
+  const [from, to] = recordRemovals[/** @type {keyof typeof recordRemovals} */ (remove)];
+  const before = previewRecordPlan(prNumber, deployments);
+  const [oldest, ...newer] = before.records.map(({ deploymentId, phase }) => ({ deploymentId, phase }));
+  if (oldest?.phase !== from || newer.some(({ phase }) => phase === "empty")) return refuseRecordRemoval();
+  const after = previewRecordPlan(prNumber, to === undefined ? newer : [{ deploymentId: oldest.deploymentId, phase: to }, ...newer]);
+  const kept = new Set(after.logicalIds);
+  const retired = before.logicalIds.filter((id) => !kept.has(id));
+  return deepFreeze({ before, after, retired });
 };
 
 /**

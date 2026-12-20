@@ -13,6 +13,7 @@ import {
   previewFrontendProvider,
   previewImageRegistry,
   previewRecordPlan,
+  previewRecordRemoval,
   previewRecordStack,
   previewRegistryProps,
   previewRevisionTag,
@@ -576,6 +577,30 @@ describe("preview record plan", () => {
     }
   );
 
+  test.each(["services", "frontend"] as const)(
+    "keeps an outgoing empty record before an incoming %s record, with no edge between them",
+    (phase) => {
+      const plan = previewRecordPlan(1878, [
+        { deploymentId: first, phase: "empty" },
+        { deploymentId: second, phase },
+      ]);
+      const [outgoing, incoming] = plan.records;
+      expect(outgoing).toEqual(
+        previewRecordPlan(1878, [{ deploymentId: first, phase: "empty" }])
+          .records[0]
+      );
+      expect(incoming).toEqual(
+        previewRecordPlan(1878, [{ deploymentId: second, phase }]).records[0]
+      );
+      expect(plan.logicalIds).toEqual([
+        idsOf(first).secret,
+        ...Object.keys(incoming?.dependents ?? {}),
+      ]);
+      expect(outgoing?.dependents).toEqual({ [idsOf(first).secret]: [] });
+      expect(isDeeplyFrozen(plan)).toBe(true);
+    }
+  );
+
   test("accepts null-prototype records and ignores the input once planned", () => {
     const record = Object.assign(Object.create(null), {
       deploymentId: first,
@@ -654,11 +679,27 @@ describe("preview record plan", () => {
       ],
     ],
     [
-      "an outgoing empty record",
+      "an outgoing frontend record beside an incoming frontend record",
+      1878,
+      [
+        { deploymentId: first, phase: "frontend" },
+        { deploymentId: second, phase: "frontend" },
+      ],
+    ],
+    [
+      "an outgoing frontend record beside an incoming empty record",
+      1878,
+      [
+        { deploymentId: first, phase: "frontend" },
+        { deploymentId: second, phase: "empty" },
+      ],
+    ],
+    [
+      "two empty records",
       1878,
       [
         { deploymentId: first, phase: "empty" },
-        { deploymentId: second, phase: "frontend" },
+        { deploymentId: second, phase: "empty" },
       ],
     ],
     ["an unknown phase", 1878, [{ deploymentId: first, phase: "deleting" }]],
@@ -725,5 +766,147 @@ describe("preview record plan", () => {
       mock.module("./sha256.mjs", () => ({ ...sha256, sha256Hex: hash }));
     }
     expect(idsOf(second)).not.toEqual(idsOf(first));
+  });
+});
+
+describe("preview record removal", () => {
+  const first = "dpl_Synthetic1878";
+  const second = "dpl_Synthetic1879";
+  const untyped = (...args: unknown[]) =>
+    Reflect.apply(previewRecordRemoval, undefined, args);
+  const { environment_id: environmentId } = previewEnvironmentResources({
+    repositoryId: deskohubRepositoryId,
+    prNumber: 1878,
+  });
+  const ids = previewDeploymentSecret(environmentId, first).logicalIds;
+
+  type Phase = "empty" | "services" | "frontend";
+  const at = (deploymentId: string, phase: Phase) => ({ deploymentId, phase });
+  const replacements = [[], [at(second, "services")], [at(second, "frontend")]];
+
+  const steps = [
+    ["frontend", "frontend", "services", [ids.frontend]],
+    ["services", "services", "empty", [ids.api, ids.worker]],
+    ["container", "empty", undefined, [ids.secret]],
+  ] as const;
+
+  for (const [remove, from, to, retired] of steps) {
+    for (const newer of replacements) {
+      // The oldest frontend never shares the stack with a replacement.
+      if (remove === "frontend" && newer.length > 0) continue;
+      const label = newer[0] ? ` beside a ${newer[0].phase} replacement` : "";
+      test(`${remove} moves the oldest record from ${from} to ${to ?? "gone"}${label}`, () => {
+        const deployments = [at(first, from), ...newer];
+        const removal = previewRecordRemoval(1878, deployments, remove);
+        const after = to === undefined ? newer : [at(first, to), ...newer];
+        expect(removal).toEqual({
+          before: previewRecordPlan(1878, deployments),
+          after: previewRecordPlan(1878, after),
+          retired: [...retired],
+        });
+        expect(removal.retired).toEqual(
+          removal.before.logicalIds.filter(
+            (id) => !removal.after.logicalIds.includes(id)
+          )
+        );
+        // The replacement is untouched.
+        if (newer.length > 0) {
+          expect(removal.after.records.at(-1)).toEqual(
+            removal.before.records.at(-1)
+          );
+        }
+        expect(Object.isFrozen(removal)).toBe(true);
+        expect(Object.isFrozen(removal.retired)).toBe(true);
+        expect(Object.isFrozen(removal.after.records)).toBe(true);
+        deployments.length = 0;
+        expect(removal.before.records[0]?.phase).toBe(from);
+      });
+    }
+  }
+
+  test.each([
+    ["an unknown removal", 1878, [at(first, "frontend")], "secret"],
+    ["a capitalised removal", 1878, [at(first, "frontend")], "Frontend"],
+    ["a boxed removal", 1878, [at(first, "frontend")], new String("frontend")],
+    ["no removal", 1878, [at(first, "frontend")], undefined],
+    ["an inherited removal name", 1878, [at(first, "frontend")], "toString"],
+    ["no record", 1878, [], "container"],
+    ["no deployments", 1878, undefined, "container"],
+    ["a record alone", 1878, at(first, "empty"), "container"],
+    ["a boxed PR number", new Number(1878), [at(first, "empty")], "container"],
+    [
+      "a frontend removal from services",
+      1878,
+      [at(first, "services")],
+      "frontend",
+    ],
+    ["a frontend removal from empty", 1878, [at(first, "empty")], "frontend"],
+    [
+      "a services removal from frontend",
+      1878,
+      [at(first, "frontend")],
+      "services",
+    ],
+    ["a services removal from empty", 1878, [at(first, "empty")], "services"],
+    [
+      "a container removal from services",
+      1878,
+      [at(first, "services")],
+      "container",
+    ],
+    [
+      "a container removal from frontend",
+      1878,
+      [at(first, "frontend")],
+      "container",
+    ],
+    [
+      "a services removal beside an empty replacement",
+      1878,
+      [at(first, "services"), at(second, "empty")],
+      "services",
+    ],
+    [
+      "a container removal beside an empty replacement",
+      1878,
+      [at(first, "empty"), at(second, "empty")],
+      "container",
+    ],
+    [
+      "a frontend removal aimed at the newest record",
+      1878,
+      [at(first, "services"), at(second, "frontend")],
+      "frontend",
+    ],
+    [
+      "a services removal aimed at the newest record",
+      1878,
+      [at(first, "empty"), at(second, "services")],
+      "services",
+    ],
+    [
+      "a container removal aimed past a services record",
+      1878,
+      [at(first, "services"), at(second, "services")],
+      "container",
+    ],
+    [
+      "an outgoing frontend record",
+      1878,
+      [at(first, "frontend"), at(second, "services")],
+      "frontend",
+    ],
+    [
+      "an extra field",
+      1878,
+      [{ ...at(first, "empty"), extra: 1 }],
+      "container",
+    ],
+  ])("refuses %s with a TypeError", (_, prNumber, deployments, remove) => {
+    expect(() => untyped(prNumber, deployments, remove)).toThrow(TypeError);
+  });
+
+  test("refuses a call without arguments", () => {
+    expect(() => untyped()).toThrow(TypeError);
   });
 });

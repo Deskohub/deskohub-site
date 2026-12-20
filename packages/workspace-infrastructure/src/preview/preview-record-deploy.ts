@@ -70,7 +70,7 @@ const failures = {
   undeletable: "Could not release the preview record lease",
 } as const satisfies Record<FirstCreateFailure, string>;
 
-const types = (plan: PreviewRecordPlan) =>
+export const previewRecordTypes = (plan: PreviewRecordPlan) =>
   Object.fromEntries(
     plan.records.flatMap(({ identity, readers }) => [
       [identity.logicalIds.secret, Secret.Type],
@@ -87,13 +87,16 @@ const transition = (prNumber: number, desired: PreviewRecordPlan) => {
   if (!next) return;
   const { phase, deploymentId } = next;
   const previous = deployments.slice(0, -1);
+  // The ungranted old container exists only between retirement steps.
+  // Finish that removal before granting the replacement any more access.
+  if (previous.some((record) => record.phase !== "services")) return;
   if (phase !== "empty")
     previous.push({
       deploymentId,
       phase: phase === "services" ? "empty" : "services",
     });
   const before = previewRecordPlan(prNumber, previous);
-  const settled = types(before);
+  const settled = previewRecordTypes(before);
   const logicalIds = desired.logicalIds.filter(
     (id) => !Object.hasOwn(settled, id)
   );
@@ -196,7 +199,7 @@ const deploy = Effect.fn("PreviewRecord.deploy")(function* (
     : Object.freeze({ generations: rows, container: result });
 });
 
-const recordStageFields = {
+export const recordStageFields = {
   prNumber: previewProviderFields.prNumber,
   request: previewProviderFields.request,
   stateAccessToken: previewProviderFields.accessToken,
