@@ -3,14 +3,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { isSecretCreateTime } from "./database-version.mjs";
 import { protectedDispatchState, readGitHubEvidence } from "./github-evidence.mjs";
-import { accessTokenPattern, isUtcTimestamp } from "./inventory-evidence.mjs";
+import { accessTokenPattern, evidenceDigest, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { canonicalCoverageFlows, copyCoverageTarget } from "./preview-flow-coverage.mjs";
-import { previewRunOutcome, previewRunTargetKey } from "./preview-run-jobs.mjs";
-import { isPositiveGitHubId, shaPattern } from "./target.mjs";
+import { activePreviewWorkflow, previewRunName, previewRunOutcome, previewRunTargetKey, previewWorkflow, previewWorkflowPath } from "./preview-run-jobs.mjs";
+import { isGitHubIdString, isPositiveGitHubId, shaPattern } from "./target.mjs";
 
-const workflow = "workspace-e2e.yml";
-const trustedPath = /^\.github\/workflows\/workspace-e2e\.yml(?:@(?:refs\/heads\/)?main)?$/;
-const title = "Workspace preview E2E";
 const namedAttempt = /^Workspace preview E2E ([0-9a-f]{64}) (.+)$/;
 const fullSha = value => typeof value === "string" && shaPattern.test(value);
 
@@ -20,8 +17,7 @@ function historyScope(input) {
   const now = Date.now();
   if (!copy || !fullSha(workflowSha) || !isSecretCreateTime(created) ||
       !Number.isSafeInteger(now) || Date.parse(created) > now ||
-      typeof workflowId !== "string" || !isPositiveGitHubId(Number(workflowId)) ||
-      String(Number(workflowId)) !== workflowId ||
+      !isGitHubIdString(workflowId) ||
       typeof githubToken !== "string" || !accessTokenPattern.test(githubToken) ||
       typeof request !== "function") return;
   const since = created.slice(0, 19) + "Z";
@@ -39,9 +35,7 @@ const complete = (page, field) => {
 };
 
 async function activeWorkflow({ read, workflowId }) {
-  const body = await read("workflows/" + workflow);
-  return body?.id === Number(workflowId) && body.path === ".github/workflows/" + workflow &&
-    body.state === "active";
+  return activePreviewWorkflow(await read("workflows/" + previewWorkflow), workflowId);
 }
 
 function summary(run, scope) {
@@ -55,13 +49,13 @@ function summary(run, scope) {
     run_id: String(run.id), run_attempt: String(run.run_attempt),
     workflow_id: scope.workflowId, workflow_sha: run.head_sha,
   };
-  const state = protectedDispatchState(run, claim, trustedPath);
+  const state = protectedDispatchState(run, claim, previewWorkflowPath);
   if (!state) return;
   const entry = {
     claim, state, status: run.status, title: run.display_title, path: run.path,
     created: run.created_at, started: run.run_started_at, updated: run.updated_at,
   };
-  if (!entry.title.startsWith(title)) return entry;
+  if (!entry.title.startsWith(previewRunName)) return entry;
   const match = namedAttempt.exec(entry.title);
   if (!match) return;
   const selection = canonicalCoverageFlows(match[2]);
@@ -122,7 +116,22 @@ async function matchingAttempts(scope, entries) {
   return history;
 }
 
-export async function readPreviewRunHistory(input) {
+// Titles only locate a candidate. The job proofs decide actual coverage.
+// Keep the dispatch key stable across a flow edit, main change, retry and
+// status update. None of those proves a previously lost dispatch arrived.
+export const previewHistoryDigest = (key, ids) =>
+  evidenceDigest(["workspace-preview-run-history/v1", key, [...ids].sort()]);
+
+function coverageHistory(scope, entries, runs) {
+  const started = new Map();
+  for (const entry of entries.values()) {
+    if (entry.flows) started.set(entry.claim.run_id, entry.created);
+  }
+  const historyDigest = previewHistoryDigest(scope.key, started.keys());
+  return { runs, historyDigest, started };
+}
+
+export async function readPreviewCoverageHistory(input) {
   try {
     const scope = historyScope(input);
     if (!scope || !await activeWorkflow(scope)) return;
@@ -130,8 +139,12 @@ export async function readPreviewRunHistory(input) {
     if (!entries) return;
     const history = await matchingAttempts(scope, entries);
     if (history && isDeepStrictEqual(entries, await listing(scope)) &&
-        await activeWorkflow(scope)) return history;
+        await activeWorkflow(scope)) return coverageHistory(scope, entries, history);
   } catch {
     return undefined;
   }
+}
+
+export async function readPreviewRunHistory(input) {
+  return (await readPreviewCoverageHistory(input))?.runs;
 }

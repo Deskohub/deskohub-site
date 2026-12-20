@@ -8,8 +8,14 @@ import {
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
 import { approvalReleaseKey, decodeApprovalRelease, maxApprovalReleaseBytes } from "./approval-release-record.mjs";
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
-import { fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
+import { fail, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes } from "./drain-record.mjs";
+import {
+  decodeDeploymentConfirmation,
+  maxDeploymentConfirmationBytes,
+  parseDeploymentConfirmationKey,
+} from "./deployment-confirmation-record.mjs";
+import { decodeDeploymentRequest, maxDeploymentRequestBytes, parseDeploymentRequestKey } from "./deployment-request-record.mjs";
 import {
   decodeDeploymentPlan,
   decodeDeploymentRemoval,
@@ -20,9 +26,18 @@ import {
 } from "./deployment-retirement-record.mjs";
 import { validRecordSource } from "./immutable-record.mjs";
 import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } from "./preview-change-record.mjs";
+import { decodePreviewDispatch, maxPreviewDispatchBytes, parsePreviewDispatchKey } from "./preview-dispatch-record.mjs";
+import { decodePreviewRunStart, maxPreviewRunStartBytes, parsePreviewRunStartKey } from "./preview-run-start-record.mjs";
+import { decodePreviewStatus, maxPreviewStatusBytes, parsePreviewStatusKey } from "./preview-status-record.mjs";
+import {
+  decodePreviewStatusReceipt,
+  maxPreviewStatusReceiptBytes,
+  parsePreviewStatusReceiptKey,
+} from "./preview-status-receipt.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
+import { isUnused, readHistories, recordPrNumber } from "./record-storage-history.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -77,11 +92,7 @@ export const replaceStoredRecord = async (request, accessToken, scope, generatio
   return uploadRecord(request, accessToken, { bucket, key }, generation, bytes);
 };
 
-const storageApi = "https://storage.googleapis.com/storage/v1";
 const bucket = previewEnvironmentState.bucket;
-// A complete history page is tiny; anything near this bound is not empty.
-const maxListResults = 10;
-const itemKeys = ["bucket", "name", "generation"];
 
 /** The PR scope `key` names under `keyFor`, only for this repository. */
 const environmentScope = (key, keyFor) => {
@@ -99,45 +110,6 @@ const recordTarget = (key) => {
 };
 
 export { validRecordSource };
-
-/**
- * Every generation one exact-key listing reports, as decimal strings.
- * Fails unless the answer is one complete page of well-formed items.
- */
-const listHistory = async (request, accessToken, key, flag) => {
-  const url = `${storageApi}/b/${encodeURIComponent(bucket)}/o?${new URLSearchParams({
-    prefix: key,
-    [flag]: "true",
-    maxResults: String(maxListResults),
-    projection: "noAcl",
-    fields: "items(bucket,name,generation),nextPageToken",
-  })}`;
-  const response = await storageRequest(request, accessToken, url, { reason: "unverified" });
-  if (response.status !== 200) {
-    await response.body?.cancel().catch(() => {});
-    fail("unverified");
-  }
-  const body = parseJson(await readBounded(response, maxMetadataBytes, "unverified"), "unverified");
-  if (!isObject(body) || Object.keys(body).some((field) => field !== "items")) fail("unverified");
-  const items = body.items ?? [];
-  if (!Array.isArray(items) || items.length >= maxListResults) fail("unverified");
-  return items.map((item) => {
-    if (!isObject(item) || !hasExactKeys(item, itemKeys)) fail("unverified");
-    // A longer name under the same prefix is not this key, but it is not an
-    // empty history either.
-    if (item.bucket !== bucket || item.name !== key) fail("history-present");
-    if (typeof item.generation !== "string" || !decimalPattern.test(item.generation)) fail("unverified");
-    return item.generation;
-  });
-};
-
-/** Both histories of `key`: every stored generation, then every soft-deleted one. */
-const readHistories = async (request, accessToken, key) => ({
-  stored: await listHistory(request, accessToken, key, "versions"),
-  softDeleted: await listHistory(request, accessToken, key, "softDeleted"),
-});
-
-const isUnused = ({ stored, softDeleted }) => stored.length === 0 && softDeleted.length === 0;
 
 /**
  * Whether Cloud Storage positively reports no live, noncurrent or
@@ -242,8 +214,8 @@ export const createInitialRecord = (input) =>
 
 /** The PR scope and the rest of a parsed write-once key, only for this repository. */
 const parsedScope = (parsed) => {
-  const prNumber = parsed && /-([1-9][0-9]{0,8})$/.exec(parsed.environmentId)?.[1];
-  if (!prNumber || previewEnvironmentId({ repositoryId, prNumber }) !== parsed.environmentId) return undefined;
+  const prNumber = recordPrNumber(parsed?.environmentId);
+  if (!prNumber) return undefined;
   return { repositoryId: String(repositoryId), prNumber, ...parsed };
 };
 
@@ -289,6 +261,52 @@ const rolloutProgressTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseRolloutProgressKey(key)),
   limit: maxRolloutProgressBytes,
   decode: decodeRolloutProgress,
+});
+// A deployment request binds its requested head through the key itself, so
+// even a direct call stores only a request for the head its key names.
+const deploymentRequestTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseDeploymentRequestKey(key)),
+  limit: maxDeploymentRequestBytes,
+  decode: decodeDeploymentRequest,
+});
+// A deployment confirmation binds its requested head through the key itself,
+// so even a direct call stores only a confirmation for the head its key names.
+const deploymentConfirmationTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseDeploymentConfirmationKey(key)),
+  limit: maxDeploymentConfirmationBytes,
+  decode: decodeDeploymentConfirmation,
+});
+// An E2E dispatch intent binds its PR, head, runtime generation and observed
+// history through the key itself, so even a direct call stores only an intent
+// for the history its key names.
+const previewDispatchTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewDispatchKey(key)),
+  limit: maxPreviewDispatchBytes,
+  decode: decodePreviewDispatch,
+});
+// An E2E run start binds its PR, head, runtime generation and run through the
+// key itself, so even a direct call stores only a start of the run its key
+// names.
+const previewRunStartTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewRunStartKey(key)),
+  limit: maxPreviewRunStartBytes,
+  decode: decodePreviewRunStart,
+});
+// An E2E status intent binds its PR, head and pre-POST commit status history
+// through the key itself, so even a direct call stores only an intent for the
+// status history its key names.
+const previewStatusTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewStatusKey(key)),
+  limit: maxPreviewStatusBytes,
+  decode: decodePreviewStatus,
+});
+// An E2E status receipt binds its PR, head and pre-POST commit status history
+// through the key itself, so even a direct call stores only a receipt for the
+// status history its key names.
+const previewStatusReceiptTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewStatusReceiptKey(key)),
+  limit: maxPreviewStatusReceiptBytes,
+  decode: decodePreviewStatusReceipt,
 });
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
@@ -448,3 +466,104 @@ export const createRolloutProgressRecord = (input) =>
  */
 export const readRolloutProgressHistory = (input) =>
   readImmutableHistory(rolloutProgressTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical deployment request as the first and only generation of
+ * its unused key, with the same guards and reasons as `createDrainRecord`. The
+ * request must name the head its key names. Never retries and never throws;
+ * never reaches the approval ledger or any other record.
+ */
+export const createDeploymentRequestRecord = (input) =>
+  createImmutable(deploymentRequestTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a deployment request key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDeploymentRequestHistory = (input) =>
+  readImmutableHistory(deploymentRequestTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical deployment confirmation as the first and only generation
+ * of its unused key, with the same guards and reasons as `createDrainRecord`.
+ * The confirmation must name the head its key names. Never retries and never
+ * throws; never reaches the approval ledger, the deployment request or any
+ * other record.
+ */
+export const createDeploymentConfirmationRecord = (input) =>
+  createImmutable(deploymentConfirmationTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a deployment confirmation key: every stored generation,
+ * then every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDeploymentConfirmationHistory = (input) =>
+  readImmutableHistory(deploymentConfirmationTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E dispatch intent as the first and only generation of
+ * its unused key, with the same guards and reasons as `createDrainRecord`.
+ * The intent must name the PR, head, runtime generation and history its key
+ * names. Never retries and never throws; never reaches the approval ledger or
+ * any other record.
+ */
+export const createPreviewDispatchRecord = (input) =>
+  createImmutable(previewDispatchTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E dispatch intent key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewDispatchHistory = (input) =>
+  readImmutableHistory(previewDispatchTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E run start as the first and only generation of its
+ * unused key, with the same guards and reasons as `createDrainRecord`. The
+ * start must name the PR, head, runtime generation and run its key names.
+ * Never retries and never throws; never reaches the approval ledger or any
+ * other record.
+ */
+export const createPreviewRunStartRecord = (input) =>
+  createImmutable(previewRunStartTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E run start key: every stored generation, then every
+ * soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewRunStartHistory = (input) =>
+  readImmutableHistory(previewRunStartTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E status intent as the first and only generation of its
+ * unused key, with the same guards and reasons as `createDrainRecord`. The
+ * intent must name the PR, head and pre-POST status history its key names.
+ * Never retries and never throws; never reaches the approval ledger or any
+ * other record.
+ */
+export const createPreviewStatusRecord = (input) =>
+  createImmutable(previewStatusTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E status intent key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewStatusHistory = (input) =>
+  readImmutableHistory(previewStatusTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E status receipt as the first and only generation of
+ * its unused key, with the same guards and reasons as `createDrainRecord`. The
+ * receipt must name the PR, head and pre-POST status history its key names.
+ * Never retries and never throws; never reaches the approval ledger, the
+ * status intent or any other record.
+ */
+export const createPreviewStatusReceiptRecord = (input) =>
+  createImmutable(previewStatusReceiptTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E status receipt key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewStatusReceiptHistory = (input) =>
+  readImmutableHistory(previewStatusReceiptTarget, isObject(input) ? input : {});

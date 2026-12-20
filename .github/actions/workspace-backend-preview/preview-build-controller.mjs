@@ -14,7 +14,9 @@ import { publishUploadedImage } from "./upload-publication.mjs";
 // rechecks the live PR, named reviewer, approval record and coordinator row.
 export function createPreviewBuildController({
   env, requested, credentials, workflowId, request, readPr, sandboxAccessToken,
-  approvalAccessToken, connectCoordinator, crane, neonProjectId,
+  approvalAccessToken, deploymentRequestToken, receiptAccessToken,
+  approvalWriterToken, changeAccessToken, progressAccessToken,
+  connectCoordinator, crane, neonProjectId,
 } = {}) {
   const readLease = createLeaseReader(connectCoordinator);
   if (!readLease || typeof readPr !== "function" ||
@@ -23,7 +25,9 @@ export function createPreviewBuildController({
 
   const context = {
     ...structuredClone({ env, requested, credentials }),
-    workflowId, request, readPr, sandboxAccessToken,
+    workflowId, request, readPr, sandboxAccessToken, approvalAccessToken,
+    deploymentRequestToken, receiptAccessToken,
+    approvalWriterToken, changeAccessToken, progressAccessToken,
     readLease,
     readApprovals: () => readPreviewApprovals({ accessToken: approvalAccessToken, request }),
   };
@@ -34,11 +38,15 @@ export function createPreviewBuildController({
   const provisions = new WeakMap();
   const observeRollout = () => planPreviewBuildRollout(context, neonProjectId)
     .catch(() => refuse("rollout-unverified"));
+  const withoutCheck = ({ sameDeployment: _, ...snapshot }) => snapshot;
   const compareRollout = async (expected) => {
     const current = await observeRollout();
     if (current.state === "repository-required") return refuse("rollout-changed");
     if (current.state !== "planned") return current;
-    return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
+    if (!isDeepStrictEqual(withoutCheck(current), withoutCheck(expected)) ||
+        typeof expected.sameDeployment !== "function" ||
+        !await expected.sameDeployment()) return refuse("rollout-changed");
+    return { ...current, sameDeployment: expected.sameDeployment };
   };
   // Every proof is used once. Take it before any await so a concurrent or
   // later call with the same object finds nothing.

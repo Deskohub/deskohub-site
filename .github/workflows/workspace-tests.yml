@@ -133,11 +133,13 @@ jobs:
       - name: Lint and test the coverage tooling
         run: bun turbo lint test --filter=@deskohub/test-coverage
 
-      # Only the Workspace API's tests, run below, depend on the Workspace
-      # infrastructure package, so the test shards skip it. The typecheck step
-      # above already covers its types.
-      - name: Lint and test the Workspace infrastructure
-        run: bun turbo lint test --filter=@deskohub/workspace-infrastructure
+      # The app shards can be skipped. Split the infrastructure suite across
+      # the two jobs that always install Bun dependencies.
+      - name: Lint the Workspace infrastructure
+        run: bun turbo lint --filter=@deskohub/workspace-infrastructure
+
+      - name: Test the Workspace infrastructure (shard 1/2)
+        run: bun turbo run test:shard-1 --filter=@deskohub/workspace-infrastructure
 
       - name: Lint the Workspace API
         run: bun turbo lint --filter=deskohub-workspace-api
@@ -338,6 +340,12 @@ jobs:
       - name: Check administration messages in the build output
         working-directory: apps/deskohub-workspace
         run: bun run test:build-output
+
+      - name: Test the Workspace infrastructure (shard 2/2)
+        env:
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+        run: bun turbo run test:shard-2 --filter=@deskohub/workspace-infrastructure
 
   test-functional:
     needs:

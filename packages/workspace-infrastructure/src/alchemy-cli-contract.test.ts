@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,9 @@ import {
 } from "../scripts/sandbox-locked-stack-actions";
 import { sandboxConfig } from "./config/stack-config.test-utils";
 import { alchemyStackCommand } from "./release/alchemy-service-apply";
+
+// Allow for a cold CLI process alongside the preview integration suites.
+setDefaultTimeout(15_000);
 
 /**
  * Every Alchemy command line this package runs, parsed by the installed

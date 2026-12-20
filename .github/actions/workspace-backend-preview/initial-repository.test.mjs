@@ -147,12 +147,32 @@ for (const [label, change] of [
   ["demand", (_, data, suite) => { suite.world.prs.get(1).body = "## E2E flows\n- payments\n"; }],
   ["Vercel binding", (_, data, suite) => { suite.world.deployments.clear(); }],
   ["repository", (_, data) => { data.created = true; }],
+  ["deployment confirmation", (_, data) => { data.damaged = "confirmation"; }],
+  ["closure receipt", (_, data) => { data.damaged = "closure"; }],
 ]) {
   test("do not create after drift in " + label, async () => {
     const suite = setup();
     const data = {};
     const run = beforeRepository(suite, 1, data, (url, init, { desired }) => {
       if (data.created && registry(url)) return Response.json(immutableRepository(desired));
+      if (data.damaged === "confirmation" && url.host === "storage.googleapis.com" &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-deployment-confirmations/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
+      if (data.damaged === "closure" && url.host === "storage.googleapis.com" &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-drains/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
     });
     const guard = await run.controller.prepareRegistry();
     assert.equal(guard.state, "prepared");
@@ -173,11 +193,20 @@ test("a previous read-only report cannot stand in for the current lease", async 
   assert.deepEqual(suite.writes, []);
 });
 
-for (const label of ["settled", "missing row", "wrong generation", "wrong creation", "rewritten", "not empty", "lease"]) {
+for (const label of ["settled", "missing row", "wrong generation", "wrong creation", "rewritten", "not empty", "lease", "closure"]) {
   test("confirm only the exact empty repository created by this request: " + label, async () => {
     const suite = setup();
     let created;
     const run = beforeRepository(suite, 1, {}, (url) => {
+      if (created && label === "closure" && url.host === "storage.googleapis.com" &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-drain-confirmations/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
       if (!created || !registry(url)) return;
       if (url.pathname.endsWith("/dockerImages")) {
         if (label === "rewritten") created.record();

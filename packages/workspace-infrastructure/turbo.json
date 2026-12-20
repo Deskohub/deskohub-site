@@ -10,8 +10,21 @@
       ]
     },
     "test": {
+      "dependsOn": ["$TURBO_EXTENDS$", "test:inputs"]
+    },
+    "test:shard-1": {
+      "dependsOn": ["test:inputs"],
+      "env": ["CI", "TZ"]
+    },
+    "test:shard-2": {
+      "dependsOn": ["test:inputs"],
+      "env": ["CI", "TZ"]
+    },
+    "test:inputs": {
+      "dependsOn": ["^test", "^i18n:compile"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/tsconfig.json",
         "$TURBO_ROOT$/apps/{deskohub-workspace,deskohub-workspace-api}/{package.json,tsconfig.json}",
         "$TURBO_ROOT$/apps/deskohub-workspace/shared/rpc/preview-cache-receiver*.ts",
@@ -23,6 +36,7 @@
         "$TURBO_ROOT$/packages/workspace-domain/src/shared/utils/temporal.ts",
         "$TURBO_ROOT$/.github/actions/workspace-backend-preview/**",
         "$TURBO_ROOT$/.github/actions/workspace-e2e-flows/**",
+        "$TURBO_ROOT$/.github/workflows/deploy-workspace-production.yml",
         "$TURBO_ROOT$/.github/workflows/workspace-backend-preview.yml",
         "$TURBO_ROOT$/.github/workflows/workspace-gcp-sandbox-smoke.yml"
       ]

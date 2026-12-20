@@ -7,6 +7,8 @@
     "lint": "cd ../.. && biome check packages/workspace-infrastructure",
     "release": "bun release.run.ts",
     "test": "bun test --parallel=3",
+    "test:shard-1": "bun test --parallel=3 --shard=1/2 --timings=./test-timings.json",
+    "test:shard-2": "bun test --parallel=3 --shard=2/2 --timings=./test-timings.json",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

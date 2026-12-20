@@ -525,6 +525,51 @@ describe("Workspace preview request resolution", () => {
       "feat/$(touch-pwned)"
     );
   });
+
+  const realGit = Bun.which("git") ?? "/usr/bin/git";
+  const countingGit = `#!/usr/bin/env bash
+set -euo pipefail
+printf 'git %s\\n' "$*" >> "$GH_FIXTURES/calls.log"
+exec "${realGit}" "$@"
+`;
+
+  test.each([
+    ["reflected checkout shorthand", "@{-1}"],
+    ["upstream shorthand", "@{u}"],
+    ["reflog syntax", "main@{0}"],
+    ["a NUL byte", "feat/bad\0ref"],
+  ])("rejects %s before invoking git", async (_name, ref) => {
+    const { calls, outputs, result } = await runResolve(
+      {
+        [`pulls/${prNumber}`]: makePr({
+          head: { ref, repo, sha: headSha },
+        }),
+      },
+      {},
+      { git: countingGit }
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(outputs).toEqual({ accepted: "false", reason: "pr-unreadable" });
+    expect(calls.filter((call) => call.startsWith("git "))).toEqual([]);
+  });
+
+  test("checks repeated branch syntax once across live resolution reads while keeping demand fresh", async () => {
+    const { calls, outputs, result } = await runResolve(
+      {
+        [`pulls/${prNumber}`]: makePr(),
+        [`pulls/${prNumber}.read2`]: makePr({ body: "## E2E flows\n- all\n" }),
+      },
+      {},
+      { ...changingPr, git: countingGit }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(outputs.accepted).toBe("true");
+    expect(outputs.flows).toBe("all");
+    expect(calls.filter((call) => call.startsWith("api "))).toHaveLength(3);
+    expect(calls.filter((call) => call.startsWith("git "))).toEqual([
+      "git check-ref-format --branch feat/example",
+    ]);
+  });
 });
 
 describe("Workspace preview request identity", () => {

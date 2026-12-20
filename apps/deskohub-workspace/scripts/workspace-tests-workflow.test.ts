@@ -129,6 +129,12 @@ test("the API image smoke test pulls public images with its own temporary Docker
   const smoke = workflowSteps(doc, "validate-workspace").find(
     (step) => step.run === "bash apps/deskohub-workspace-api/test-image.sh"
   );
+  expect(smoke?.name).toBe(
+    "Smoke test the Workspace API proof image under Node 24"
+  );
+  expect(smoke?.["timeout-minutes"]).toBe(5);
+  expect(smoke?.if).toBeUndefined();
+  expect(smoke?.["continue-on-error"]).toBeUndefined();
   expect(smoke?.env?.DOCKER_CONFIG).toMatch(
     /^\$\{\{\s*runner\.temp\s*\}\}\/[a-zA-Z0-9_-]+$/
   );
@@ -159,26 +165,67 @@ test("lints every package from the repository root", () => {
   expect(step?.["continue-on-error"]).toBeUndefined();
 });
 
-test("lints and tests the Workspace infrastructure", () => {
-  // No app depends on it, so the test shards never cover it.
-  const steps = workflowSteps(doc, "validate-workspace");
-  const infrastructure = steps.find(
-    (step) => step.name === "Lint and test the Workspace infrastructure"
-  );
-  expect(infrastructure?.run).toBe(
-    "bun turbo lint test --filter=@deskohub/workspace-infrastructure"
-  );
-  expect(infrastructure?.if).toBeUndefined();
-  expect(infrastructure?.["continue-on-error"]).toBeUndefined();
+test("runs both infrastructure shards even when Workspace app tests are unaffected", () => {
+  const infrastructure = "@deskohub/workspace-infrastructure";
+  const jobs = [
+    ["validate-workspace", 1, 30],
+    ["validate-administration-messages", 2, 20],
+  ] as const;
+  const lint = `bun turbo lint --filter=${infrastructure}`;
+  for (const [id, shard, timeout] of jobs) {
+    const job = doc.jobs[id];
+    expect(job?.if).toBe("github.event.action != 'converted_to_draft'");
+    expect(job?.needs).toBeUndefined();
+    expect(job).not.toHaveProperty("continue-on-error");
+    expect(job?.["timeout-minutes"]).toBe(timeout);
+    expect(doc.jobs["test-functional"]?.needs).toContain(id);
+
+    const steps = workflowSteps(doc, id);
+    const checks = steps.filter((step) => step.run?.includes(infrastructure));
+    const task = `test:shard-${shard}`;
+    const run = `bun turbo run ${task} --filter=${infrastructure}`;
+    expect(checks.map((step) => step.run)).toEqual(
+      shard === 1 ? [lint, run] : [run]
+    );
+    for (const step of checks) {
+      expect(step.if).toBeUndefined();
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+
+    const install = steps.filter(
+      (step) => step.run === "bun install --frozen-lockfile"
+    );
+    expect(install).toHaveLength(1);
+    const tests = checks.at(-1);
+    assert(tests && install[0]);
+    expect(steps.indexOf(install[0])).toBeLessThan(steps.indexOf(tests));
+    if (shard === 2) {
+      // The build and its output check must still run before the second shard.
+      const build = stepByName("Build Workspace client chunks");
+      const messages = stepByName(
+        "Check administration messages in the build output"
+      );
+      expect(steps.indexOf(build)).toBeGreaterThan(steps.indexOf(install[0]));
+      expect(steps.indexOf(messages)).toBeGreaterThan(steps.indexOf(build));
+      expect(steps.indexOf(messages)).toBeLessThan(steps.indexOf(tests));
+      expect(messages.run).toBe("bun run test:build-output");
+      expect(messages.if).toBeUndefined();
+      expect(messages["continue-on-error"]).toBeUndefined();
+      expect(job?.env).toBeUndefined();
+      expect(tests.env).toEqual(build.env);
+    }
+  }
+
   // Alchemy owns the whole Workspace stack, edge included.
   expect(
-    steps.filter(
-      (step) =>
-        step.uses?.startsWith("hashicorp/") ||
-        /\bterraform\b/.test(step.run ?? "")
-    )
+    Object.values(doc.jobs)
+      .flatMap((job) => job.steps ?? [])
+      .filter(
+        (step) =>
+          step.uses?.startsWith("hashicorp/") ||
+          /\bterraform\b/.test(step.run ?? "")
+      )
   ).toEqual([]);
-  expect(doc.jobs["test-functional"]?.needs).toContain("validate-workspace");
 });
 
 describe("repository-wide test step", () => {
@@ -288,6 +335,7 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
   expect(packageJson.scripts.test).toContain("--parallel=1");
 
   const gate = doc.jobs["test-functional"];
+  assert(gate);
   const gateNeeds = Schema.decodeUnknownSync(Schema.Array(Schema.String))(
     gate.needs
   );
@@ -303,7 +351,10 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
   // Every needed job's result, and the selection's verdict, reach the gate
   // script.
   const gateStep = workflowSteps(doc, "test-functional")[0];
-  const { [affectedName]: affectedValue, ...resultEnv } = gateStep?.env ?? {};
+  const { [affectedName]: affectedValue, ...resultEnv } =
+    Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.String))(
+      gateStep?.env
+    );
   expect(affectedValue).toBe(
     "$" + "{{ needs.select-workspace-shards.outputs.affected }}"
   );
@@ -349,7 +400,7 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
     if (resultName === shardsResultName) {
       continue;
     }
-    for (const result of ["failure", "cancelled", "skipped"]) {
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
       for (const [affected, shards] of [
         ["true", "success"],
         ["false", "skipped"],
@@ -367,6 +418,7 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
 
 test("runs the shards only when the selection finds an affected shard task", () => {
   const selectJob = doc.jobs["select-workspace-shards"];
+  assert(selectJob && testJob);
   const select = stepByName("Select the affected Workspace test shards");
   expect(selectJob.outputs?.affected).toBe(
     `\${{ steps.${select.id}.outputs.affected }}`

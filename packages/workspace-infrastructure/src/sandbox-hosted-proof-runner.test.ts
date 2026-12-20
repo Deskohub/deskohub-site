@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -18,6 +18,9 @@ import {
   type ProofFakes,
   withProofFakes,
 } from "./sandbox-proof-fakes.test-utils";
+
+// Each case runs the proof script and multiple fake CLIs on a shared runner.
+setDefaultTimeout(15_000);
 
 /**
  * Behavioural tests of the hosted proof runner's live paths against

@@ -15,7 +15,7 @@ const updateKeys = [...createKeys, "servingDatabase"].sort();
 const assertHidden = (value, hidden) => {
   const text = JSON.stringify(value);
   for (const secret of [...Object.values(credentials), mintedToken, "sandbox-stub", "stub-approval-reader",
-    "vercel.app", "neon.tech", "https://", ...hidden]) {
+    "stub-deployment-reader", "stub-closure-reader", "vercel.app", "neon.tech", "https://", ...hidden]) {
     assert.equal(text.includes(secret), false, secret);
   }
 };
@@ -366,4 +366,50 @@ test("a missing grant prevents only its own PR from being reused", async () => {
     state: "refused", reason: "foundation-grants-unverified",
   });
   assert.deepEqual(await second.controller.recheckRollout(b), b);
+});
+
+test("rollout planning and rechecks refuse closure history, unreadable provenance or mid-plan provenance drift", async () => {
+  for (const fault of ["closure-soft-deleted", "confirmation-soft-deleted", "refused-lookup"]) {
+    const suite = setup();
+    const { options } = firstRollout(suite, 1);
+    const original = options.request;
+    let damaged = false;
+    options.request = (input, init) => {
+      const url = new URL(input);
+      const auth = init?.headers?.Authorization;
+      if (damaged && fault === "refused-lookup" && auth === "Bearer " + options.deploymentRequestToken) {
+        return new Response(null, { status: 403 });
+      }
+      if (damaged && fault === "closure-soft-deleted" && auth === "Bearer " + options.receiptAccessToken &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-drains/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
+      if (damaged && fault === "confirmation-soft-deleted" && auth === "Bearer " + options.deploymentRequestToken &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-deployment-confirmations/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
+      return original(input, init);
+    };
+    const controller = createPreviewBuildController(options);
+    const plan = await controller.planRollout();
+    assert.equal(plan.state, "planned", fault);
+    damaged = true;
+    assert.deepEqual(await controller.recheckRollout(plan), {
+      state: "refused", reason: "deployment-unverified",
+    }, fault);
+    assert.deepEqual(await controller.planRollout(), {
+      state: "refused", reason: "deployment-unverified",
+    }, fault);
+    assert.deepEqual(suite.writes, []);
+  }
 });

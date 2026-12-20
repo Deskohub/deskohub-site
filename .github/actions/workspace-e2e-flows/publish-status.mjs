@@ -46,26 +46,24 @@ import {
   WORKSPACE_E2E_FLOW_IDS,
   WORKSPACE_E2E_SUPERSEDED_DESCRIPTION,
 } from "./flows.mjs";
+import {
+  INVALID_FLOWS_DESCRIPTION,
+  DEPLOYMENT_UNAVAILABLE_DESCRIPTION,
+  PR_UNAVAILABLE_DESCRIPTION,
+  STATUSES_UNAVAILABLE_DESCRIPTION,
+  RACE_FAILURE_DESCRIPTION,
+  WAITING_FOR_PREVIEW_DESCRIPTION,
+  BACKEND_PREVIEW_CLASSIFICATION_UNAVAILABLE,
+  ON_DEMAND_FLOWS_PREVIEW_REQUIRED,
+  ON_DEMAND_LABEL_PREVIEW_REQUIRED,
+  hasOnDemandSkipBlocker,
+} from "./preview-skip.mjs";
 import { appendSummary, ghApiJson, runGhCapture } from "./gh.mjs";
 
-const INVALID_FLOWS_DESCRIPTION =
-  "Invalid or missing ## E2E flows in PR description; list valid flows, all, or none";
 const DEPLOYMENT_FAILED_DESCRIPTION =
   "Vercel preview deployment failed; fix or redeploy it to run E2E";
-const DEPLOYMENT_UNAVAILABLE_DESCRIPTION =
-  "Vercel preview deployment state could not be verified; re-run the failed jobs";
-const PR_UNAVAILABLE_DESCRIPTION =
-  "Workspace E2E could not verify PR state; re-run the failed jobs";
-const STATUSES_UNAVAILABLE_DESCRIPTION =
-  "Workspace E2E could not verify commit statuses; re-run the failed jobs";
-const RACE_FAILURE_DESCRIPTION =
-  "Workspace E2E status raced with concurrent updates; re-run this check";
-const WAITING_FOR_PREVIEW_DESCRIPTION =
-  "Waiting for Vercel preview to resolve E2E";
 const BACKEND_PREVIEW_CONTEXT = "Workspace backend preview";
 const BACKEND_PREVIEW_FLOW = "email-campaigns";
-const BACKEND_PREVIEW_CLASSIFICATION_UNAVAILABLE =
-  "Workspace E2E could not verify backend preview eligibility";
 const BACKEND_PREVIEW_FLOW_REQUIRED =
   "Add email-campaigns to the pilot E2E flows before dispatch";
 const BACKEND_PREVIEW_DEPLOYMENT_REQUIRED =
@@ -74,23 +72,6 @@ const BACKEND_PREVIEW_PROOF_REQUIRED =
   "Run email-campaigns E2E against this Workspace backend preview";
 const PREVIEW_ENVIRONMENT =
   process.env.PREVIEW_ENVIRONMENT || "Preview – deskohub-workspace-site";
-const ON_DEMAND_FLOWS_PREVIEW_REQUIRED =
-  "No Workspace preview for these E2E flows; deploy its Workspace preview or set flows to none";
-const ON_DEMAND_LABEL_PREVIEW_REQUIRED =
-  "workspace-preview label requests a preview; deploy its Workspace preview or remove the label";
-// Failures that only describe mutable PR metadata, lookup errors or an earlier
-// on-demand decision. Anything else on top of the head keeps an on-demand
-// skip from replacing it.
-const ON_DEMAND_REPLACEABLE_FAILURES = new Set([
-  BACKEND_PREVIEW_CLASSIFICATION_UNAVAILABLE,
-  INVALID_FLOWS_DESCRIPTION,
-  DEPLOYMENT_UNAVAILABLE_DESCRIPTION,
-  PR_UNAVAILABLE_DESCRIPTION,
-  STATUSES_UNAVAILABLE_DESCRIPTION,
-  RACE_FAILURE_DESCRIPTION,
-  ON_DEMAND_FLOWS_PREVIEW_REQUIRED,
-  ON_DEMAND_LABEL_PREVIEW_REQUIRED,
-]);
 const MAX_CAS_ATTEMPTS = 3;
 
 const RECONCILABLE_NO_RUN_REASONS = new Set([
@@ -1724,18 +1705,6 @@ const runPublishStatusWithoutRun = async () => {
     },
   });
 };
-
-/**
- * True when head history holds a run result, an active run, or a failure an
- * on-demand `none` skip must not replace.
- */
-const hasOnDemandSkipBlocker = (summary) =>
-  summary.activeRuns.length > 0 ||
-  summary.runningFlows.length > 0 ||
-  summary.failedFlows.length > 0 ||
-  ["running", "failed", "partial"].includes(summary.latestRunKind) ||
-  ((summary.latestState === "failure" || summary.latestState === "error") &&
-    !ON_DEMAND_REPLACEABLE_FAILURES.has(summary.latestDescription));
 
 const runSyncPrFlows = async () => {
   const prNumber = process.env.PR_NUMBER ?? "";

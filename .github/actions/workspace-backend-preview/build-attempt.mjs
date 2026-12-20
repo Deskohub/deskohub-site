@@ -49,19 +49,34 @@ const runState = (run, claim) => protectedDispatchState(run, claim, workflowPath
  * @param {{ claim: Record<string, string>, githubToken: string, request?: typeof fetch }} input
  * @returns {Promise<"active" | "completed" | "unknown">}
  */
-export async function observeBuildAttempt({ claim, githubToken, request = fetch } = {}) {
+export async function observeBuildAttempt(input) {
+  const state = await readAttemptState(input);
+  return state === "active" || state === "unknown" ? state : "completed";
+}
+
+// Unlike a wait for idleness, admission to the E2E run needs positive
+// evidence that its authorized controller completed successfully.
+export async function successfulPreviewController(input) {
+  if (typeof input?.request !== "function") return false;
+  return await readAttemptState(input, true) === "completed:success";
+}
+
+async function readAttemptState({ claim, githubToken, request = fetch } = {}, complete = false) {
   if (!validClaim(claim) || typeof githubToken !== "string" || !accessTokenPattern.test(githubToken)) {
     return "unknown";
   }
   try {
     const runPath = `actions/runs/${claim.run_id}`;
     const pinned = await readGitHubEvidence(request, githubToken, `${runPath}/attempts/${claim.run_attempt}`);
+    if (complete && pinned.paginated) return "unknown";
     const attempt = runState(pinned.body, claim);
     if (!attempt) return "unknown";
     // Read after the attempt: a rerun or progress since shows here.
-    const current = runState((await readGitHubEvidence(request, githubToken, runPath)).body, claim);
+    const latest = await readGitHubEvidence(request, githubToken, runPath);
+    if (complete && latest.paginated) return "unknown";
+    const current = runState(latest.body, claim);
     if (current !== attempt) return "unknown";
-    return attempt === "active" ? "active" : "completed";
+    return attempt;
   } catch {
     return "unknown";
   }

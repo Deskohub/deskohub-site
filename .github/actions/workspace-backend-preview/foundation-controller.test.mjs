@@ -22,8 +22,31 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}, onDataba
   const original = options.request;
   let applied = false;
   let missingImage = false;
+  let damagedProvenance;
   options.request = (input, init) => {
     const url = new URL(input);
+    const auth = init?.headers?.Authorization;
+    if (auth === "Bearer " + options.deploymentRequestToken || auth === "Bearer " + options.receiptAccessToken) {
+      if (damagedProvenance === "confirmation" && auth === "Bearer " + options.deploymentRequestToken &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-deployment-confirmations/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
+      if (damagedProvenance === "closure" && auth === "Bearer " + options.receiptAccessToken &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-drain-confirmations/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
+      return original(input, init);
+    }
     const project = setupResponse(url, init.method);
     if (project) return onSetup(url, project) ?? project;
     if (missingImage && url.hostname.endsWith("-docker.pkg.dev")) return Response.json({}, { status: 404 });
@@ -57,6 +80,7 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}, onDataba
   };
   return {
     ...run, controller, provision, deploy, sandbox, suite, database, loseImage() { missingImage = true; },
+    damageProvenance(kind) { damagedProvenance = kind; },
     begin: () => controller.beginFoundation(provision),
   };
 };
@@ -144,6 +168,8 @@ describe("fresh foundation authority", () => {
     ["project", (run) => { run.suite.projectPolicy.bindings = [{
       role: "roles/viewer", members: ["serviceAccount:" + run.desired.resources.service_accounts.api],
     }]; }],
+    ["deployment confirmation", (run) => run.damageProvenance("confirmation")],
+    ["closure receipt", (run) => run.damageProvenance("closure")],
   ]) {
     test("losing the " + label + " stops later writes", async () => {
       const run = await fixture();
@@ -191,6 +217,8 @@ describe("fresh foundation authority", () => {
     ["access", (_, receipt) => { receipt.access = "changed"; }],
     ["row", (_, receipt) => { receipt.generations[first] = "123456"; }],
     ["lease", (run) => { run.lease.acquired = false; }],
+    ["deployment confirmation", (run) => run.damageProvenance("confirmation")],
+    ["closure receipt", (run) => run.damageProvenance("closure")],
     ["an account policy between reads", (run) => {
       const email = run.desired.resources.service_accounts.api;
       run.sandbox.hooks.push((url) => {
@@ -292,6 +320,8 @@ describe("the first database pin is a continuation of one confirmed foundation",
     ["the build", ({ run }) => { run.loseImage(); }],
     ["the lease", ({ run }) => { run.lease.acquired = false; }],
     ["the approval", ({ run }) => { run.suite.approvals.length = 0; }],
+    ["deployment confirmation", ({ run }) => run.damageProvenance("confirmation")],
+    ["closure receipt", ({ run }) => run.damageProvenance("closure")],
     ["an account", ({ run }) => {
       const account = run.desired.resources.service_accounts.api;
       run.sandbox.queues.invokerPolicies.get(account).etag = "AQI=";

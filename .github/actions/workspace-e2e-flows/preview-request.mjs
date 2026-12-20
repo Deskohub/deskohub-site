@@ -61,13 +61,39 @@ const fromRepository = (repo, env) =>
   String(repo?.owner?.id ?? "") === env.GITHUB_REPOSITORY_OWNER_ID &&
   repo?.full_name === env.GITHUB_REPOSITORY;
 
-const validHeadRef = (ref) =>
-  typeof ref === "string" &&
-  ref.length > 0 &&
-  ref.length <= 255 &&
-  !ref.startsWith("refs/") &&
-  spawnSync("git", ["check-ref-format", "--branch", ref], { stdio: "ignore" })
-    .status === 0;
+// Keep this action self-contained in sparse checkouts. Only branch syntax
+// is stable across requests. Git can expand @{-1} using the local reflog.
+const maxCachedHeadRefs = 64;
+const verifiedHeadRefs = new Set();
+
+const validHeadRef = (ref) => {
+  if (
+    typeof ref !== "string" ||
+    ref.length === 0 ||
+    ref.length > 255 ||
+    ref.startsWith("refs/") ||
+    ref.includes("\0") ||
+    ref.includes("@{")
+  ) {
+    return false;
+  }
+  if (verifiedHeadRefs.has(ref)) {
+    verifiedHeadRefs.delete(ref);
+    verifiedHeadRefs.add(ref);
+    return true;
+  }
+  const result = spawnSync("git", ["check-ref-format", "--branch", ref], {
+    stdio: "ignore",
+  });
+  if (result.error || result.status !== 0) {
+    return false;
+  }
+  if (verifiedHeadRefs.size >= maxCachedHeadRefs) {
+    verifiedHeadRefs.delete(verifiedHeadRefs.values().next().value);
+  }
+  verifiedHeadRefs.add(ref);
+  return true;
+};
 
 /**
  * Decides what the live PR asks for. Returns `{ ok: true, request }`, or

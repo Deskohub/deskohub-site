@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { repositoryId } from "./target.mjs";
+import { canonicalRef, repositoryId } from "./target.mjs";
+
+// Read-only closure may still inspect a branch that cannot request work.
+export const requestableRef = ref => canonicalRef(ref) && !ref.startsWith("dependabot/");
 
 export const claimKeys = Object.freeze([
   "repository_id",

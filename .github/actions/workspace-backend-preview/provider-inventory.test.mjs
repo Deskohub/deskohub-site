@@ -701,7 +701,9 @@ describe("per-PR build ownership across sandbox reads", () => {
         if (url.pathname === "/repos/Deskohub/deskohub-site/actions/runs/501/approvals") {
           return Response.json([review]);
         }
-        if (url.host !== "storage.googleapis.com") {
+        if (url.host !== "storage.googleapis.com" ||
+            init.headers?.Authorization === "Bearer " + options.deploymentRequestToken ||
+            init.headers?.Authorization === "Bearer " + options.receiptAccessToken) {
           assert.doesNotMatch(JSON.stringify(init), /stub-writer/);
           return options.request(input, init);
         }
@@ -2817,4 +2819,99 @@ test("an invoker row or direct policy drift cannot authorize a probe, even at th
     assert.equal((await own.controller.recheckProbe(prepared)).state, "refused");
     assert.equal((await sibling.controller.prepareProbe(other)).state, "prepared");
   }
+});
+
+describe("standalone build provenance and closure history", () => {
+  const softDeleted = (name) => Response.json({
+    items: [{ bucket: "deskohub-workspace-sandbox-preview-environments-state", name, generation: "919" }],
+  });
+
+  test("claim, checkpoint, publish and release refuse missing, duplicate or unreadable journal access without writing", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    const base = suite.controller(candidate);
+    for (const token of ["deploymentRequestToken", "receiptAccessToken"]) {
+      for (const value of [
+        undefined, base.sandboxAccessToken, base.credentials.GH_TOKEN, base.credentials.NEON_API_KEY,
+        base.credentials.VERCEL_CLIENT_SECRET,
+        base[token === "deploymentRequestToken" ? "receiptAccessToken" : "deploymentRequestToken"],
+      ]) {
+        assert.deepEqual(await claimPreviewBuild({ ...base, [token]: value }), {
+          state: "refused", reason: "deployment-unverified",
+        });
+      }
+      const refused = async (input, init) =>
+        init?.headers?.Authorization === "Bearer " + base[token]
+          ? new Response(null, { status: 403 })
+          : base.request(input, init);
+      assert.deepEqual(await claimPreviewBuild({ ...base, request: refused }), {
+        state: "refused", reason: "deployment-unverified",
+      });
+    }
+    assert.deepEqual(suite.writes, []);
+
+    const { receipt } = await claimPreviewBuild(base);
+    assert.ok(receipt);
+    assert.equal(suite.writes.length, 1);
+
+    for (const prefix of [
+      "preview-deployment-confirmations/v1/",
+      "preview-drains/v1/",
+      "preview-drain-confirmations/v1/",
+    ]) {
+      const request = async (input, init) => {
+        const url = new URL(input);
+        if (url.host === "storage.googleapis.com" && url.searchParams.get("softDeleted") === "true" &&
+            url.searchParams.get("prefix")?.startsWith(prefix)) {
+          return softDeleted(url.searchParams.get("prefix"));
+        }
+        return base.request(input, init);
+      };
+      assert.deepEqual(await verifyPreviewBuildCheckpoint({ ...base, request, receipt, phase: "build" }), {
+        state: "refused", reason: "deployment-unverified",
+      }, prefix);
+      assert.deepEqual(await publishPreviewBuild({
+        ...base, request, receipt,
+        stageArtifact: async () => assert.fail("must not stage"),
+        pushImage: async () => assert.fail("must not push"),
+      }), { state: "refused", reason: "deployment-unverified" }, prefix);
+      const digest = suite.publish(candidate);
+      assert.deepEqual(await releasePreviewBuild({ ...base, request, receipt, publishedDigest: digest }), {
+        state: "refused", reason: "deployment-unverified",
+      }, prefix);
+      delete suite.images[candidate.requested.environment.version.image_tag];
+    }
+    assert.equal(suite.writes.length, 1);
+  });
+
+  test("claim and release refuse late drift before write without writing and refuse drift on readback", async () => {
+    for (const stage of ["before-write", "readback"]) {
+      const suite = setup();
+      const candidate = suite.add(1, sha("a"), null);
+      const base = suite.controller(candidate);
+      let damaged = false;
+      const request = async (input, init) => {
+        const url = new URL(input);
+        if (stage === "before-write" && url.hostname.endsWith("-docker.pkg.dev")) damaged = true;
+        if (damaged && url.host === "storage.googleapis.com" && url.searchParams.get("softDeleted") === "true" &&
+            url.searchParams.get("prefix")?.startsWith("preview-drains/v1/")) {
+          return softDeleted(url.searchParams.get("prefix"));
+        }
+        const response = await base.request(input, init);
+        if (stage === "readback" && url.host === "storage.googleapis.com" && init?.method === "POST") {
+          damaged = true;
+        }
+        return response;
+      };
+      const result = await claimPreviewBuild({ ...base, request });
+      assert.equal(result.state, "refused", stage);
+      if (stage === "before-write") {
+        assert.equal(result.reason, "unauthorized");
+        assert.deepEqual(suite.writes, []);
+      } else {
+        assert.equal(result.reason, "deployment-unverified");
+        assert.equal(suite.writes.length, 1);
+      }
+    }
+  });
 });
