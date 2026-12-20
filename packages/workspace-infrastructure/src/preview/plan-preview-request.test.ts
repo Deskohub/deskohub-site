@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { previewAction } from "./preview-environment.test-utils";
 import {
   onLastRead,
   type TransportCall,
+  versionsOf,
 } from "./preview-review-observations.test-utils";
 
 const { previewReviewHost } = await import(
@@ -29,41 +31,22 @@ const { frontendSandbox, requestForPush } = await import(
 const { prepareFrontendRequest, createRequestedFrontend } = await import(
   new URL("./request-preview-deployment.mjs", import.meta.url).href
 );
-const { prepareDiscoveredApproval } = await import(
-  new URL(
-    "../../../../.github/actions/workspace-backend-preview/approval-controller.mjs",
-    import.meta.url
-  ).href
+const { prepareDiscoveredApproval } = await previewAction(
+  "approval-controller"
 );
-const { integrationDeploymentId, readyFirstDeployment } = await import(
-  new URL(
-    "../../../../.github/actions/workspace-backend-preview/first-deployment-lifecycle.test-utils.mjs",
-    import.meta.url
-  ).href
+const { integrationDeploymentId, readyFirstDeployment } = await previewAction(
+  "first-deployment-lifecycle.test-utils"
 );
-const { deploymentRequestKey } = await import(
-  new URL(
-    "../../../../.github/actions/workspace-backend-preview/deployment-request-journal.mjs",
-    import.meta.url
-  ).href
+const { deploymentRequestKey } = await previewAction(
+  "deployment-request-journal"
 );
-const { deploymentConfirmationKey } = await import(
-  new URL(
-    "../../../../.github/actions/workspace-backend-preview/deployment-confirmation-journal.mjs",
-    import.meta.url
-  ).href
+const { deploymentConfirmationKey } = await previewAction(
+  "deployment-confirmation-journal"
 );
-const { drainConfirmationKey, drainReceiptKey } = await import(
-  new URL(
-    "../../../../.github/actions/workspace-backend-preview/drain-record.mjs",
-    import.meta.url
-  ).href
-);
-const { integrationReady, sha } = await import(
-  new URL(
-    "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs",
-    import.meta.url
-  ).href
+const { drainConfirmationKey, drainReceiptKey } =
+  await previewAction("drain-record");
+const { integrationReady, sha } = await previewAction(
+  "provider-inventory.test-utils"
 );
 
 const timeout = 120000;
@@ -81,11 +64,6 @@ type PlanOutcome = {
   comment?: string;
   summary?: string;
 };
-
-const versionsOf = (name: string) => (call: TransportCall) =>
-  call.host === "storage.googleapis.com" &&
-  call.prefix === name &&
-  call.versions;
 
 type InputOverrides = {
   env?: Record<string, string | undefined>;

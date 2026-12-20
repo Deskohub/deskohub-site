@@ -421,12 +421,15 @@ async function inspectInitialBuildPass(options, neonProjectId) {
 
 // Read-only advisory check for a first deployment before first image
 // publication. Two fresh passes must agree on every live read and generation.
-export async function inspectInitialPreviewBuild(options, neonProjectId) {
+export async function inspectInitialPreviewBuild(options, neonProjectId, confirmRequest) {
   const first = await inspectInitialBuildPass(options, neonProjectId);
   if (first.state === "refused") return first;
   const second = await inspectInitialBuildPass(options, neonProjectId);
   if (second.state === "refused") return second;
   if (!isDeepStrictEqual(first.snapshot, second.snapshot)) return refuse("initial-build-changed");
+  // The protected request job also checks the entire deployment journal.
+  // Run that extra check before the final live binding and reviewer reads.
+  if (confirmRequest !== undefined && await confirmRequest() !== true) return refuse("plan-stale");
   // History can take longer than the request or lease. Finish with the
   // deployment evidence, live binding, approval, lease and PR demand.
   if (!await first.sameDeployment() || !await second.stillCurrent()) return refuse("checkpoint-stale");

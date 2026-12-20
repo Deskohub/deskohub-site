@@ -9,6 +9,11 @@ export type TransportCall = {
   media: boolean;
 };
 
+export const versionsOf = (name: string) => (call: TransportCall) =>
+  call.host === "storage.googleapis.com" &&
+  call.prefix === name &&
+  call.versions;
+
 // Pin each change to the final read of this resource in a successful plan.
 // Further unrelated checks or retries can change the total number of reads.
 export const onLastRead = (

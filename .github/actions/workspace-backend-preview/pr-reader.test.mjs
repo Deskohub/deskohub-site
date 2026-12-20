@@ -76,27 +76,12 @@ const withoutConsoleOutput = (fn) => {
 };
 
 describe("createPrReader configuration", () => {
-  test("accepts an explicit token, synchronous spawnSync and optional approved Linux gh path", () => {
-    const defaultTransport = recordingSpawn([okBuffer(makePr(1878))]);
-    const defaultReader = createPrReader({
-      githubToken: syntheticToken,
-      spawnSync: defaultTransport.spawnSync,
-    });
-    assert.equal(typeof defaultReader, "function");
-    assert.deepEqual(defaultReader("1878"), makePr(1878));
-    assert.equal(defaultTransport.calls[0].command, "/usr/bin/gh");
-
-    for (const gh of ["/usr/bin/gh", "/usr/local/bin/gh"]) {
-      const transport = recordingSpawn([okBuffer(makePr(42))]);
-      const reader = createPrReader({
-        githubToken: syntheticToken,
-        spawnSync: transport.spawnSync,
-        gh,
-      });
-      assert.equal(typeof reader, "function");
-      assert.deepEqual(reader("42"), makePr(42));
-      assert.equal(transport.calls[0].command, gh);
-    }
+  test("uses the runner's fixed GitHub CLI path", () => {
+    const transport = recordingSpawn([okBuffer(makePr(1878))]);
+    const readPr = createPrReader({ githubToken: syntheticToken, spawnSync: transport.spawnSync });
+    assert.equal(typeof readPr, "function");
+    assert.deepEqual(readPr("1878"), makePr(1878));
+    assert.equal(transport.calls[0].command, "/usr/bin/gh");
   });
 
   test("refuses malformed configuration without throwing, invoking accessors or logging", () => {
@@ -153,14 +138,9 @@ describe("createPrReader configuration", () => {
       { githubToken: syntheticToken, spawnSync: async () => okBuffer(makePr(1)) },
       { githubToken: syntheticToken, spawnSync: function* () { yield okBuffer(makePr(1)); } },
       { githubToken: syntheticToken, spawnSync, gh: undefined },
-      { githubToken: syntheticToken, spawnSync, gh: null },
-      { githubToken: syntheticToken, spawnSync, gh: "" },
-      { githubToken: syntheticToken, spawnSync, gh: "gh" },
+      { githubToken: syntheticToken, spawnSync, gh: "/usr/bin/gh" },
+      { githubToken: syntheticToken, spawnSync, gh: "/usr/local/bin/gh" },
       { githubToken: syntheticToken, spawnSync, gh: "./gh" },
-      { githubToken: syntheticToken, spawnSync, gh: "/tmp/gh" },
-      { githubToken: syntheticToken, spawnSync, gh: "/usr/bin/env" },
-      { githubToken: syntheticToken, spawnSync, gh: "/usr/bin/../bin/gh" },
-      { githubToken: syntheticToken, spawnSync, gh: "/usr/bin/gh\n" },
     ];
 
     const { logged } = withoutConsoleOutput(() => {
@@ -179,17 +159,16 @@ describe("createPrReader configuration", () => {
     const input = {
       githubToken: syntheticToken,
       spawnSync: original.spawnSync,
-      gh: "/usr/local/bin/gh",
     };
     const readPr = createPrReader(input);
     input.githubToken = "mutated-token";
     input.spawnSync = replacement.spawnSync;
-    input.gh = "/usr/bin/gh";
+    input.gh = "/usr/local/bin/gh";
 
     assert.deepEqual(readPr("1878"), makePr(1878));
     assert.equal(original.calls.length, 1);
     assert.equal(replacement.calls.length, 0);
-    assert.equal(original.calls[0].command, "/usr/local/bin/gh");
+    assert.equal(original.calls[0].command, "/usr/bin/gh");
     assert.equal(original.calls[0].options.env.GH_TOKEN, syntheticToken);
   });
 });
