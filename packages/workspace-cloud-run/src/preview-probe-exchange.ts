@@ -31,7 +31,7 @@ export interface PreviewProbeRequest {
  */
 export type PreviewProbeTransport = (
   request: PreviewProbeRequest
-) => Promise<Response>;
+) => Promise<Response> | Effect.Effect<Response, PreviewProbeFailure>;
 
 export const previewProbeTimeoutMs = 15_000;
 export const previewProbeBodyLimitBytes = 8 * 1024;
@@ -56,7 +56,10 @@ export class PreviewProbeFailure extends Data.TaggedError(
 const protocol = new PreviewProbeFailure({ reason: "protocol" });
 
 /** Sends one probe request to `url`; it owns any authentication. */
-type ProbeSend = (url: string, init: RequestInit) => Promise<Response>;
+type ProbeSend = (
+  url: string,
+  init: RequestInit
+) => ReturnType<PreviewProbeTransport>;
 
 interface ProbeRequest {
   readonly url: string;
@@ -174,27 +177,50 @@ export const preparePreviewRpcTarget = (
     )
   );
 
+const transportFailure = () => new PreviewProbeFailure({ reason: "transport" });
+
+/** Keep the probe's deadline while waiting on a fetch that can resolve after cancellation. */
+export const sendPreviewProbe = (
+  send: () => ReturnType<PreviewProbeTransport>,
+  signal: RequestInit["signal"]
+): Effect.Effect<Response, PreviewProbeFailure> =>
+  Effect.suspend(() => {
+    const pending = send();
+    if (Effect.isEffect(pending)) return pending;
+    return Effect.tryPromise({
+      try: async () => {
+        const response = await pending;
+        if (signal?.aborted)
+          void response.body?.cancel().catch(() => undefined);
+        return response;
+      },
+      catch: transportFailure,
+    });
+  }).pipe(Effect.catchDefect(() => Effect.fail(transportFailure())));
+
 // Only an explicitly provided transport can send a request. It owns authentication.
 const probeClient = (send: ProbeSend) =>
   HttpClient.make((request, url, signal) =>
-    Effect.tryPromise({
-      try: async () => {
-        const response = await send(url.href, {
+    sendPreviewProbe(
+      () =>
+        send(url.href, {
           method: request.method,
           headers: request.headers,
           signal,
           credentials: "omit",
           cache: "no-store",
           redirect: "error",
-        });
-        if (signal.aborted) void response.body?.cancel().catch(() => undefined);
-        return HttpClientResponse.fromWeb(request, response);
-      },
-      catch: () =>
-        new HttpClientError.HttpClientError({
-          reason: new HttpClientError.TransportError({ request }),
         }),
-    })
+      signal
+    ).pipe(
+      Effect.map((response) => HttpClientResponse.fromWeb(request, response)),
+      Effect.mapError(
+        () =>
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request }),
+          })
+      )
+    )
   );
 
 const verifyReply = ({

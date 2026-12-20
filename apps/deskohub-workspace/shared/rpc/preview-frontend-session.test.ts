@@ -6,6 +6,10 @@ import {
 import { CampaignUnsubscribeToken } from "@deskohub/workspace-rpc";
 import { Effect, Exit } from "effect";
 import { FetchHttpClient } from "effect/http";
+import {
+  captureWorkspaceLogs,
+  failWorkspaceTelemetry,
+} from "@/shared/testing/workspace-telemetry.test-utils";
 import { identityInputFor } from "./preview-frontend-identity.test-utils";
 import {
   type PreviewFrontendSession,
@@ -60,6 +64,105 @@ const refused = <E, A>(request: Effect.Effect<A, E>) =>
     const outcome = yield* Effect.flip(request);
     expect(outcome).toBeInstanceOf(PreviewBackendUnavailable);
   });
+test("a broken ambient logger cannot prevent a probe or reauthorization", async () => {
+  failWorkspaceTelemetry(new Error("synthetic observability failure"));
+  const world = serve();
+  const answer = world.provider.answer;
+  try {
+    await run(
+      Effect.gen(function* () {
+        const session = yield* start(world);
+        const probe = () => Effect.promise(() => session.probe(world.probe()));
+        expect((yield* probe()).status).toBe(200);
+        world.provider.answer = async () => new Response(null, { status: 401 });
+        expect((yield* probe()).status).toBe(503);
+        world.provider.answer = answer;
+        expect((yield* probe()).status).toBe(200);
+        expect(world.issued()).toBe(2);
+      })
+    );
+  } finally {
+    captureWorkspaceLogs();
+  }
+});
+
+test("accepting or rejecting a probe never flushes the process exporter", async () => {
+  const { loggerProvider } = captureWorkspaceLogs();
+  const flush = spyOn(loggerProvider, "forceFlush");
+  const world = serve();
+  try {
+    await run(
+      Effect.gen(function* () {
+        const session = yield* start(world);
+        expect(yield* unsubscribe(session)).toBe("withdrawn");
+        world.provider.answer = async () => new Response(null, { status: 401 });
+        yield* refused(unsubscribe(session));
+      })
+    );
+    expect(flush).not.toHaveBeenCalled();
+  } finally {
+    flush.mockRestore();
+  }
+});
+
+test("cancelling a probe stops waiting for a shared identity without sending a late request", async () => {
+  const started = Promise.withResolvers<void>();
+  const exchange = Promise.withResolvers<Response>();
+  const world = frontendWorld(own, () =>
+    Effect.promise(() => {
+      started.resolve();
+      return exchange.promise;
+    })
+  );
+  pending.push(world);
+  await run(
+    Effect.gen(function* () {
+      const session = yield* start(world);
+      const controller = new AbortController();
+      const probing = session.probe(
+        new Request(world.probe(), { signal: controller.signal })
+      );
+      yield* Effect.promise(() => started.promise);
+      controller.abort();
+      expect(
+        (yield* Effect.promise(() => probing).pipe(Effect.timeout("1 second")))
+          .status
+      ).toBe(503);
+      expect(world.stages).toEqual(["subject", "exchange"]);
+      // Other probes in this deployment can still use the in-flight exchange.
+      exchange.resolve(Response.json({ access_token: "synthetic-access" }));
+      expect(
+        (yield* Effect.promise(() => session.probe(world.probe()))).status
+      ).toBe(200);
+      expect(world.stages).toEqual([
+        "subject",
+        "exchange",
+        "identity",
+        "probe",
+      ]);
+    })
+  );
+});
+
+test("a client retained past its callback cannot send even while the deployment remains open", async () => {
+  const world = serve();
+  await run(
+    Effect.gen(function* () {
+      const session = yield* start(world);
+      const retained = yield* session.withClient(previewCaller, Effect.succeed);
+      const before = [...world.stages];
+      const result = yield* Effect.exit(
+        retained.unsubscribeOneClick({
+          token: CampaignUnsubscribeToken.make("local-unsubscribe"),
+        })
+      );
+      expect(Exit.isFailure(result)).toBe(true);
+      expect(world.stages).toEqual(before);
+      expect(yield* unsubscribe(session)).toBe("withdrawn");
+    })
+  );
+});
+
 test("each API call has a fresh proof and only the deployment's own identity", async () => {
   const world = serve();
   await run(

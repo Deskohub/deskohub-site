@@ -4,7 +4,12 @@ import {
   type PreviewStartupInput,
   snapshotPreviewStartup,
 } from "@deskohub/workspace-cloud-run/preview-environment-binding";
-import type { PreviewProbeTransport } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
+import {
+  PreviewProbeFailure,
+  type PreviewProbeRequest,
+  type PreviewProbeTransport,
+  sendPreviewProbe,
+} from "@deskohub/workspace-cloud-run/preview-probe-exchange";
 import { previewCacheHeaders } from "@deskohub/workspace-cloud-run/preview-probe-response";
 import { previewProbeTarget } from "@deskohub/workspace-cloud-run/preview-probe-target";
 import {
@@ -23,7 +28,6 @@ import {
   type Scope,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import type { PreviewCacheReceiverDependencies } from "./preview-cache-receiver";
 import {
   frontendIdentityDependencies,
@@ -138,12 +142,16 @@ type Deployment = NonNullable<ReturnType<typeof deploymentSnapshot>>;
 
 // The only caller is the probe prepared from the same immutable snapshot.
 // Keep the ID token out of the public proof, including on rejected requests.
-const probeTransport =
-  (
-    { sendApi, target }: Deployment,
-    identity: PreviewFrontendIdentity
-  ): PreviewProbeTransport =>
-  async ({ audience, invoker, init, url }) => {
+const probeTransport = (
+  { sendApi, target }: Deployment,
+  identity: PreviewFrontendIdentity
+): PreviewProbeTransport =>
+  Effect.fnUntraced(function* ({
+    audience,
+    invoker,
+    init,
+    url,
+  }: PreviewProbeRequest) {
     if (
       target.audience !== audience ||
       target.invoker !== invoker ||
@@ -151,19 +159,18 @@ const probeTransport =
       init.method !== "GET"
     )
       return closed();
-    const token = await runWorkspaceEffect("preview.api.authorize", {
-      boundary: "route",
-      signal: init.signal ?? undefined,
-    })(identity.authorization);
+    const token = yield* identity.authorization.pipe(
+      Effect.mapError(() => new PreviewProbeFailure({ reason: "transport" }))
+    );
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${Redacted.value(token)}`);
-    const answer = await sendApi(url, { ...init, headers });
-    if (answer.status === 401)
-      await runWorkspaceEffect("preview.api.evict", { boundary: "route" })(
-        identity.invalidateAuthorization(token)
-      );
+    const answer = yield* sendPreviewProbe(
+      () => sendApi(url, { ...init, headers }),
+      init.signal
+    );
+    if (answer.status === 401) yield* identity.invalidateAuthorization(token);
     return answer;
-  };
+  });
 
 // Supply the protected transport at the point of HTTP execution. Caller
 // effects cannot replace it or inject headers via an ambient RequestInit.
