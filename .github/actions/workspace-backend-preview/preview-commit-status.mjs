@@ -238,12 +238,23 @@ async function post(scope, history) {
   return { id: reply.id, state, description, target_url, created_at: reply.created_at };
 }
 
-async function write(scope) {
+// Keep the full reply (including GitHub's creation time) bound to the
+// preceding Workspace history even when the visible verdict is identical.
+function statusEvidence(row, preceding) {
+  return Object.freeze({
+    status: publicStatus(row),
+    digest: evidenceDigest(row),
+    beforeDigest: evidenceDigest(preceding),
+  });
+}
+
+async function write(scope, beforeDigest) {
   const { before, status } = scope;
   if (before && before.state === status.state && before.description === status.description &&
       before.target_url === status.target_url) return undefined;
   const first = await readHistory(scope);
-  if (!first || !sameStatus(first.relevant[0], before)) return undefined;
+  if (!first || !sameStatus(first.relevant[0], before) ||
+      (beforeDigest !== undefined && evidenceDigest(first.relevant) !== beforeDigest)) return undefined;
   const { authorize, recheck } = scope;
   if (await authorize() !== true) return undefined;
   const second = await readHistory(scope);
@@ -253,7 +264,7 @@ async function write(scope) {
   if (!created) return undefined;
   const after = await readHistory(scope);
   if (!after || !isDeepStrictEqual(after.relevant, [created, ...second.relevant])) return undefined;
-  return publicStatus(created);
+  return statusEvidence(created, second.relevant);
 }
 
 /**
@@ -283,10 +294,8 @@ export async function readPreviewStatusEvidence(input) {
     // At most one page. Bind each relevant row to the exact preceding
     // history so neither an inserted status nor a missing one can count
     // as the result recorded by an earlier controller.
-    const rows = history.relevant.map((row, index, relevant) => Object.freeze({
-      status: publicStatus(row), digest: evidenceDigest(row),
-      beforeDigest: evidenceDigest(relevant.slice(index + 1)),
-    }));
+    const rows = history.relevant.map((row, index, relevant) =>
+      statusEvidence(row, relevant.slice(index + 1)));
     return Object.freeze({ before: rows[0]?.status ?? null, history: Object.freeze(rows),
       digest: evidenceDigest(history.relevant), canSkip: permitsSkip(history.relevant) });
   } catch {
@@ -299,9 +308,19 @@ export async function readPreviewStatusEvidence(input) {
  * @returns {Promise<Readonly<{ id: string, state: string, description: string, target_url: string }> | undefined>}
  */
 export async function writePreviewCommitStatus(input) {
+  return (await publish(input))?.status;
+}
+
+// The controller also needs the immutable row for its receipt, and may
+// write only over the complete history it reviewed.
+export async function writePreviewStatusEvidence(input, beforeDigest) {
+  if (typeof beforeDigest === "string") return publish(input, beforeDigest);
+}
+
+async function publish(input, beforeDigest) {
   try {
     const scope = writeScope(input);
-    return scope ? await write(scope) : undefined;
+    return scope ? await write(scope, beforeDigest) : undefined;
   } catch {
     return undefined;
   }

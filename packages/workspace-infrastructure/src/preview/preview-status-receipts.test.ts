@@ -315,3 +315,25 @@ test(
   },
   timeout
 );
+
+test(
+  "a changed creation time after the first readback cannot earn a receipt",
+  async () => {
+    const f = await publishFixture("label");
+    const { state, hooks, posts, intents, receipts } = f.status;
+    let readbacks = 0;
+    hooks.read = () => {
+      if (posts.length && ++readbacks === 2) {
+        state.statuses[0].created_at = "2026-12-01T10:05:01Z";
+      }
+    };
+    expect(await publish(f.writer)).toEqual(refused);
+    expect(readbacks).toBeGreaterThanOrEqual(2);
+    expect(receipts()).toBeEmpty();
+    expect(await publish(f.writer)).toEqual(refused);
+    expect(posts).toHaveLength(1);
+    expect(intents()).toHaveLength(1);
+    expect(receipts()).toBeEmpty();
+  },
+  timeout
+);

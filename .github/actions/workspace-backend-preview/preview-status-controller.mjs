@@ -2,7 +2,7 @@
 // authorized runs. No workflow calls this adapter. Status history can block
 // a write, but can never count as coverage.
 import { isDeepStrictEqual } from "node:util";
-import { readPreviewStatusEvidence, writePreviewCommitStatus } from "./preview-commit-status.mjs";
+import { readPreviewStatusEvidence, writePreviewStatusEvidence } from "./preview-commit-status.mjs";
 import { outcomeEvidence } from "./preview-outcome-evidence.mjs";
 import { matchesStatus, statusPublication } from "./preview-status-publication.mjs";
 import { previewRunAuthority, previewRunPermission } from "./preview-run-permission.mjs";
@@ -47,13 +47,13 @@ export async function publishVerifiedStatus(reader, history, plan, write) {
     }
     return;
   }
-  const status = await writePreviewCommitStatus({
+  const accepted = await writePreviewStatusEvidence({
     ...scope, before, runId: decision.run_id, statusToken, authorize: valid, ...result,
     recheck: async () => await ledger.reserve(decision, () => current(source)) && await allowed(),
-  });
-  if (!status) return;
+  }, source.digest);
+  if (!accepted) return;
   const observed = await readPreviewStatusEvidence(scope);
-  if (await ledger.confirm(status, observed, () => current(observed)) && await allowed()) {
+  if (await ledger.confirm(accepted, observed, () => current(observed)) && await allowed()) {
     return { state: "published", ...result };
   }
 }

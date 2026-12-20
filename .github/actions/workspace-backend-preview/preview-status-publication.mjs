@@ -75,9 +75,9 @@ export async function statusPublication(scope, source) {
 
   // Only the call holding GitHub's verified POST reply can reach this
   // step. Never manufacture a receipt from a later listing alone.
-  const confirm = async (status, observed, current) => {
+  const confirm = async (accepted, observed, current) => {
     const row = observed?.history[0];
-    if (!intent || !row || !isDeepStrictEqual(status, row.status) ||
+    if (!intent || !row || !isDeepStrictEqual(accepted, row) ||
         !matchesStatus(status, intent.entry) || row.beforeDigest !== source.digest) return false;
     const receipt = await recordRunPermission(journal, confirmation(intent, row),
       async () => await onlyAddition() && await current(), receiptJournal);

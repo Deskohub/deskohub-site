@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { readPreviewCommitStatus, writePreviewCommitStatus } from "./preview-commit-status.mjs";
+import {
+  readPreviewCommitStatus, readPreviewStatusEvidence, writePreviewCommitStatus, writePreviewStatusEvidence,
+} from "./preview-commit-status.mjs";
 import {
   defaultBefore,
   desiredFor,
@@ -178,6 +180,36 @@ describe("readPreviewCommitStatus", () => {
     };
     assert.deepEqual(await readPreviewCommitStatus(readInput), defaultBefore());
     assert.equal(fixture.calls[0].url, statusesUrl);
+  });
+});
+
+describe("writePreviewStatusEvidence", () => {
+  test("binds the confirmed status to the exact response and preceding history", async () => {
+    const f = statusFixture();
+    const before = await readPreviewStatusEvidence(f.readInput);
+    const accepted = await writePreviewStatusEvidence(f.writeInput, before.digest);
+    assert.ok(Object.isFrozen(accepted));
+    assert.ok(Object.isFrozen(accepted.status));
+    const after = await readPreviewStatusEvidence(f.readInput);
+    assert.deepEqual(accepted, after.history[0]);
+    assert.deepEqual(accepted.status, after.before);
+    assert.equal(accepted.beforeDigest, before.digest);
+    f.state.statuses[0].created_at = "2026-12-01T10:05:01Z";
+    const changed = await readPreviewStatusEvidence(f.readInput);
+    assert.deepEqual(changed.before, accepted.status);
+    assert.notEqual(changed.history[0].digest, accepted.digest);
+  });
+
+  test("detects an earlier status changing behind the same visible result before authorization", async () => {
+    const f = statusFixture();
+    const before = await readPreviewStatusEvidence(f.readInput);
+    f.state.statuses.at(-1).created_at = "2026-12-01T10:00:59Z";
+    assert.deepEqual(await readPreviewCommitStatus(f.readInput), before.before);
+    for (const digest of [undefined, null, {}, before.digest]) {
+      assert.equal(await writePreviewStatusEvidence(f.writeInput, digest), undefined);
+    }
+    assert.equal(f.authorizations(), 0);
+    assert.equal(f.posts.length, 0);
   });
 });
 
