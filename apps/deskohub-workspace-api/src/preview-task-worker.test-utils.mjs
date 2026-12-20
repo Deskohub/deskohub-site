@@ -5,7 +5,8 @@ import { Effect, Redacted } from "effect";
 import { host } from "../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 import { HttpRouter } from "effect/http";
 import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
-import { previewTaskWorker } from "./preview-task-worker.ts";
+import { previewServiceStartup } from "./preview-service-startup.ts";
+import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewCacheReceiver } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.ts";
 import {
   frontendEnv, makeGoogleSigner, recordingExpiry,
@@ -13,7 +14,7 @@ import {
 import { GoogleAccessToken } from "@deskohub/workspace-backend/shared/backend/google-cloud/google-access-token";
 import { PreviewTaskPublisher } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publisher";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
-import { readPreviewCacheBinding } from "@deskohub/workspace-infrastructure/src/preview/preview-cache-binding.mjs";
+import { readPreviewRuntimeRecord } from "@deskohub/workspace-infrastructure/src/preview/preview-runtime-binding.mjs";
 import { revisionEnvironment } from "@deskohub/workspace-infrastructure/src/preview/preview-frontend.test-utils.ts";
 import { connectionsFor } from "@deskohub/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs";
 
@@ -51,7 +52,8 @@ async function enqueue(input, resources, topic, message, refuse) {
 }
 
 export async function taskWorker(mock, options, signer) {
-  const binding = await readPreviewCacheBinding(options);
+  const record = await readPreviewRuntimeRecord(options);
+  const binding = decodePreviewEnvironmentBinding(record);
   assert.ok(binding);
   const { expected, deployment } = binding;
   const { prNumber, commitSha } = expected;
@@ -78,10 +80,11 @@ export async function taskWorker(mock, options, signer) {
       deliveries.push({topic, mode, payload: delivery.payload});
       return { _tag:"Handled" };
     })]));
-  const routes = previewTaskWorker({
-    ...binding, databaseUrl,
+  const routes = previewServiceStartup({
+    role: "tasks-worker", binding: record, databaseUrl,
     env: { ...runtime("tasks-worker"), WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: origin },
-  }, {
+    consumers,
+    transport: {
     keys: signer.keys,
     mintIdToken: audience => Effect.promise(async () => {
       minted.push(audience);
@@ -95,7 +98,8 @@ export async function taskWorker(mock, options, signer) {
       });
       return yield* receive(request);
     }),
-  }, consumers);
+    },
+  });
   const {handler,dispose} = HttpRouter.toWebHandler(routes, {disableLogger:true});
   const publish = (role, topic = cache, message = invalidation, refuse = false) =>
     enqueue({role,expected,databaseUrl,env:runtime(role)}, resources, topic, message, refuse);

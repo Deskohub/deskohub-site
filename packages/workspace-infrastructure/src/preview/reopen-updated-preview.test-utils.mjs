@@ -25,7 +25,7 @@ export function readmission(scenario) {
   };
   const sendFrontend=async(url,init)=>{
     const frontend=serveFrontend(Number(desired.resources.pr_number),rollout.head_sha,
-      live("api").revision,rollout.deployment_id);
+      live("api").revision,rollout.deployment_id,scenario.runtime);
     probes.push({matches:url===frontend.url,method:init.method,headers:Array.from(new Headers(init.headers).keys())});
     events.push("probe");
     try {

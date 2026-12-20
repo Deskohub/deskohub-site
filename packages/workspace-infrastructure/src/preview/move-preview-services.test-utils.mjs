@@ -1,3 +1,4 @@
+import { runtimeDelivery } from "./preview-frontend.test-utils.ts";
 import assert from "node:assert/strict";
 import * as Effect from "effect/Effect";
 import { previewEnvironmentSecretId, previewRolloutOrder, previewServiceLogicalIds } from "../../../workspace-cloud-run/src/preview-environment.mjs";
@@ -78,14 +79,15 @@ function moving(scenario,contracts,next) {
     }
     return source.request(target,init);
   };
-  const options={...source,request,authorizeServiceChange:async function(permission){
+  const runtime=runtimeDelivery();
+  const options={...source,request,acceptRuntimeBinding:runtime.accept,authorizeServiceChange:async function(permission){
     assert.equal(this,undefined);
     assert.ok(Object.isFrozen(permission));
     assert.ok(previewRolloutOrder.includes(permission.role));
     permissions.push(permission);
     return hooks.approve?hooks.approve(permission):true;
   }};
-  return {...scenario,source,options,next,live,row,hooks,patches,permissions,mutations,old,contracts};
+  return {...scenario,source,options,next,live,row,hooks,patches,permissions,mutations,old,contracts,runtime};
 }
 
 // Restore mutable fake provider data between cases. Each run still goes

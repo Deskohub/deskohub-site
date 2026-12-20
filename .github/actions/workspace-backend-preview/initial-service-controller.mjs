@@ -27,6 +27,7 @@ export function initialServiceCheckpoint(context) {
   });
   return Object.freeze({
     state: "prepared",
+    deploymentOrigin: expected.deploymentOrigin,
     beforeWrite: permissions.beforeWrite,
     async prepareProbe(result) {
       if (!permissions.finish() || !granted) return;
