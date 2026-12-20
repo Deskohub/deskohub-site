@@ -13,13 +13,29 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-probe-response";
 import { snapshotProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { CacheInvalidationRequest } from "@deskohub/workspace-rpc/cache-tags";
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Cause, Data, Effect, Option, Redacted, Schema } from "effect";
 import {
   authenticatePreviewTaskCaller,
   type PreviewTaskKeys,
 } from "./preview-queue-task";
 
 const topic = "workspace-cache-invalidation";
+const deliveryTimeout = "20 seconds";
+
+type CallbackStage = "mint" | "send" | "response";
+
+class PreviewCacheCallbackFailed extends Data.TaggedError(
+  "PreviewCacheCallbackFailed"
+)<{
+  readonly stage: CallbackStage;
+  readonly status?: number;
+}> {}
+
+class PreviewCacheCallbackTimeout extends Data.TaggedError(
+  "PreviewCacheCallbackTimeout"
+)<{
+  readonly stage: "mint" | "send";
+}> {}
 
 /**
  * Everything the cache task reaches outside its arguments. Each member is
@@ -100,7 +116,7 @@ const verify = (
 type Verified = NonNullable<ReturnType<typeof verify>>;
 
 /** A failure that only names the step, never a token, claim or body. */
-const failed = (stage: "mint" | "send" | "response", status?: number) =>
+const failed = (stage: CallbackStage, status?: number) =>
   Effect.logWarning("Preview cache callback failed").pipe(
     Effect.annotateLogs({
       event: "preview_cache_callback_failed",
@@ -113,6 +129,109 @@ const failed = (stage: "mint" | "send" | "response", status?: number) =>
 const isBearer = Schema.is(
   Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~+/-]+=*$/))
 );
+
+const awaitAbort = (signal: AbortSignal): Effect.Effect<never> =>
+  Effect.callback<never>((resume) => {
+    if (signal.aborted) {
+      resume(Effect.interrupt);
+      return;
+    }
+    const onAbort = () => resume(Effect.interrupt);
+    signal.addEventListener("abort", onAbort, { once: true });
+    return Effect.sync(() => {
+      signal.removeEventListener("abort", onAbort);
+    });
+  });
+
+const withRequestSignal = <A, E, R>(
+  signal: AbortSignal | undefined,
+  effect: Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R> => {
+  if (!(signal instanceof AbortSignal)) return effect;
+  if (signal.aborted) return Effect.interrupt;
+  return Effect.raceFirst(effect, awaitAbort(signal));
+};
+
+const sendCallback = (
+  callback: Verified["callback"],
+  send: PreviewCacheTaskTransport["send"],
+  bearer: string,
+  payload: string
+) =>
+  Effect.suspend(() => {
+    const controller = new AbortController();
+    return Effect.suspend(() =>
+      send(
+        new Request(callback.url, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${bearer}`,
+            "content-type": "application/json",
+            [previewGenerationHeader]: callback.generation,
+          },
+          body: payload,
+          redirect: "error",
+          signal: controller.signal,
+        })
+      )
+    ).pipe(
+      Effect.onInterrupt(() => Effect.sync(() => controller.abort())),
+      Effect.mapError(() => new PreviewCacheCallbackFailed({ stage: "send" }))
+    );
+  });
+
+const deliverWithinBudget = (
+  callback: Verified["callback"],
+  transport: Verified["transport"],
+  payload: string
+) =>
+  Effect.suspend(() => {
+    let stage: "mint" | "send" = "mint";
+    return Effect.gen(function* () {
+      const token = yield* Effect.suspend(() =>
+        transport.mintIdToken(callback.audience)
+      ).pipe(
+        Effect.mapError(() => new PreviewCacheCallbackFailed({ stage: "mint" }))
+      );
+      if (!Redacted.isRedacted(token)) {
+        return yield* new PreviewCacheCallbackFailed({ stage: "mint" });
+      }
+
+      const bearer = Redacted.value(token);
+      if (!isBearer(bearer)) {
+        return yield* new PreviewCacheCallbackFailed({ stage: "mint" });
+      }
+
+      stage = "send";
+      const response = yield* sendCallback(
+        callback,
+        transport.send,
+        bearer,
+        payload
+      );
+      if (!(response instanceof Response)) {
+        return yield* new PreviewCacheCallbackFailed({ stage: "send" });
+      }
+      if (!isDirectPreviewResponse(response, callback.url)) {
+        return yield* new PreviewCacheCallbackFailed({ stage: "response" });
+      }
+      const status = response.status;
+      // A slow cancellation hook cannot hold up the retry response.
+      void response.body?.cancel().catch(() => undefined);
+      if (status !== 204) {
+        return yield* new PreviewCacheCallbackFailed({
+          stage: "response",
+          status,
+        });
+      }
+      return emptyResponse(204);
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: deliveryTimeout,
+        orElse: () => Effect.fail(new PreviewCacheCallbackTimeout({ stage })),
+      })
+    );
+  });
 
 const deliver = Effect.fnUntraced(function* (
   request: Request,
@@ -136,42 +255,16 @@ const deliver = Effect.fnUntraced(function* (
     return emptyResponse(204);
   }
 
-  const token = yield* Effect.suspend(() =>
-    transport.mintIdToken(callback.audience)
-  ).pipe(Effect.option);
-  if (Option.isNone(token) || !Redacted.isRedacted(token.value)) {
-    return yield* failed("mint");
-  }
-
-  const bearer = Redacted.value(token.value);
-  if (!isBearer(bearer)) return yield* failed("mint");
-
-  const response = yield* Effect.suspend(() =>
-    transport.send(
-      new Request(callback.url, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${bearer}`,
-          "content-type": "application/json",
-          [previewGenerationHeader]: callback.generation,
-        },
-        body: JSON.stringify(encodeRequest(body.value)),
-        redirect: "error",
-      })
-    )
-  ).pipe(Effect.option);
-  if (Option.isNone(response) || !(response.value instanceof Response)) {
-    return yield* failed("send");
-  }
-  if (!isDirectPreviewResponse(response.value, callback.url)) {
-    return yield* failed("response");
-  }
-  const status = response.value.status;
-  // A slow cancellation hook cannot hold up the retry response.
-  void response.value.body?.cancel().catch(() => undefined);
-  return status === 204
-    ? emptyResponse(204)
-    : yield* failed("response", status);
+  return yield* deliverWithinBudget(
+    callback,
+    transport,
+    JSON.stringify(encodeRequest(body.value))
+  ).pipe(
+    Effect.catchTags({
+      PreviewCacheCallbackFailed: ({ stage, status }) => failed(stage, status),
+      PreviewCacheCallbackTimeout: ({ stage }) => failed(stage),
+    })
+  );
 });
 
 /**
@@ -182,13 +275,15 @@ const deliver = Effect.fnUntraced(function* (
  * it. Only a POST to the cache invalidation queue path from this PR's queue
  * naming this runtime's generation, signed by this PR's tasks invoker for the
  * tasks worker audience, with a valid `CacheInvalidationRequest` body, mints
- * one token and sends one callback.
+ * one token and sends one callback within a shared 20-second delivery budget.
  *
  * Responses: 503 when the worker did not verify or the request is not this
  * PR's cache invalidation task, before its body is read; the invoker's 401 or
  * 403; 204 for an undecodable body, without a callback; 204 when the frontend
- * answered exactly 204 without a redirect; otherwise 500, so Cloud Tasks
- * retries. Does not mount a route, retry, or read a destination from the
+ * answered exactly 204 without a redirect; otherwise a retryable no-store 500
+ * (including on mint or send timeout, regardless of retry count), so Cloud
+ * Tasks retries. Aborts the outbound `Request.signal` on timeout or
+ * cancellation. Does not mount a route, retry, or read a destination from the
  * task.
  */
 export const previewCacheTask = (
@@ -199,14 +294,16 @@ export const previewCacheTask = (
   return (request) =>
     Effect.suspend(() =>
       verified && isPreviewTaskRouted(request, verified.route)
-        ? deliver(request, verified)
+        ? withRequestSignal(request.signal, deliver(request, verified))
         : Effect.succeed(emptyResponse(503))
     ).pipe(
-      Effect.catchCause(() =>
-        Effect.logError("Preview cache task failed").pipe(
-          Effect.annotateLogs({ event: "preview_cache_task_failed" }),
-          Effect.as(emptyResponse(500))
-        )
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        () =>
+          Effect.logError("Preview cache task failed").pipe(
+            Effect.annotateLogs({ event: "preview_cache_task_failed" }),
+            Effect.as(emptyResponse(500))
+          )
       )
     );
 };
