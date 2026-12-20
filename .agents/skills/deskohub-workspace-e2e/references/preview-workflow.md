@@ -306,6 +306,17 @@ Use `verifyPreviewMigration` only with synthetic connections and injected reader
 
 The PostgreSQL test uses disposable local databases with incompatible schemas, synthetic provider responses and the actual coordinator query. Prove real integration ownership, connection issuance and isolation with approved concurrent previews before enabling this path.
 
+#### Exercise a reviewed migration offline
+
+Keep the Vercel build independent of the database. For both label-only and selected-flow requests, exercise `migrateRequestedPreview` after the preview is ready. This is a separate protected controller operation. The caller must independently review the plan, including compatibility with all serving revisions, before giving permission. No workflow uses this simulation.
+
+- Pass only the reviewed plan digest, expected schema digests, synthetic redacted connection pair and trusted test adapters. The controller checks demand, publication, writer, current approval, image, idle build, original attempt, branch lease and absence of closure history. Use separate access for the migration journal.
+- Store one immutable intent at `preview-migrations/v1/<environment>/<head>/intent.json`. Check the exact original again after the writer's decision, under the same branch lease. The local adapter checks the prior schema within its transaction, calls the one-use recheck immediately before the change, then verifies the result before committing.
+- Recheck the approved writer, schema and authorities before confirming. The confirmation pins the intent generation, digest and resulting schema. Neither entry contains SQL or a connection string. A lost reply or interrupted attempt never starts another change.
+- Use `inspectRequestedMigration` to check both records against the same approved controller and the live schema, with read access only. A matching confirmation is evidence for this observation. A missing or ambiguous record needs investigation.
+
+The disposable PostgreSQL tests use two synthetic branches with incompatible schemas. Cancel one lease inside the database operation and check rollback while the other migration succeeds. In a separate run, update one PR and verify both schemas and their respective rows. The simulation covers no live credentials, arbitrary PR SQL execution or transfer of migration authority to a hosted job.
+
 #### Identify which preview flows have run offline
 
 Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOwner` with synthetic GitHub responses only. The existing E2E workflow does not emit this evidence. Keep scheduling, the pilot, required checks and nightly behavior unchanged.

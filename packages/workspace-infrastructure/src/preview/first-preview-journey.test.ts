@@ -14,6 +14,12 @@ const { publishFixture } = await import(
 const { planRequestedPreviewE2E, publishPreviewE2EStatus } = await import(
   new URL("./plan-preview-e2e.mjs", import.meta.url).href
 );
+const { migrationRequest } = await import(
+  new URL("./migrate-requested-preview.test-utils.mjs", import.meta.url).href
+);
+const { migrateRequestedPreview, inspectRequestedMigration } = await import(
+  new URL("./migrate-requested-preview.mjs", import.meta.url).href
+);
 const { verifyPreviewMigration } = await import(
   new URL("./verify-preview-migration.mjs", import.meta.url).href
 );
@@ -31,6 +37,26 @@ for (const [flows, result, kind] of [
     expect(coverage.target.generation).toBe(observed.generation);
     expect(coverage.target.deployment_id).toBe(world.state.requested);
     expect(coverage.target.head_sha).toBe(world.pr.head.sha);
+    const migration = migrationRequest(
+      coverage.sample.options,
+      world.desired,
+      world.journal
+    );
+    const migrated = await migrateRequestedPreview(migration.options);
+    expect(migrated).toEqual({
+      state: "migrated",
+      pr_number: 1,
+      head_sha: observed.head_sha,
+      generation: observed.generation,
+    });
+    expect(migration.applied).toHaveLength(1);
+    expect(migration.entry("confirmed").vercel_deployment_id).toBe(
+      world.state.requested
+    );
+    expect(await inspectRequestedMigration(migration.options)).toEqual({
+      ...migrated,
+      state: "confirmed",
+    });
     const before = world.sandbox.writes.length;
     const run = await publishFixture(result, coverage);
     expect(await publishPreviewE2EStatus(run.writer)).toEqual({
