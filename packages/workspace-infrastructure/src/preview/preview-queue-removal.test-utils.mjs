@@ -14,9 +14,9 @@ import { evidenceDigest } from "../../../../.github/actions/workspace-backend-pr
 import { drainFixture } from "./preview-drain.test-utils.mjs";
 
 export const queueRemovalFixture = () => {
-  const {mock,suite,forPr}=drainFixture();
+  const {mock,suite,forPr}=drainFixture({ recordCalls: false });
   // One synthetic durable bucket shared by the independent PRs.
-  const journals=world({hooks:{
+  const journals=world({recordCalls:false,hooks:{
     metadata:async ({url},entry)=>{
       if(!entry.live)return;
       const name=decodeURIComponent(url.pathname.split("/").at(-1));

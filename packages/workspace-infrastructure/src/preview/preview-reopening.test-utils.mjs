@@ -18,7 +18,7 @@ export async function closedUpdate(current) {
   const {stage}=sample;
   const {mock,run}=prior;
   const via=hooks.during;
-  const decisions=[],writes=[],reads=[],actions={};
+  const decisions=[],writes=[],actions={};
   hooks.during=async(url,init)=>{
     const event=await actions.during?.(url,init);
     if(event)return event;
@@ -27,7 +27,7 @@ export async function closedUpdate(current) {
       writes.push({url,body});
       const answer=await actions.write?.(url,body);
       if(answer)return answer;
-    }else if(!url.pathname.endsWith("__lease__.json"))reads.push(url);
+    }
     return via?.(url,init);
   };
   const entry=(id)=>mock.storage.objects.get(run.prefix+id+".json");
@@ -44,13 +44,13 @@ export async function closedUpdate(current) {
     return {...base,policyEtag:stage.services.grants[grant.logicalId]};
   };
   mutations.length=0;
-  return {...scenario,actions,writes,reads,decisions,input,entry,sample};
+  return {...scenario,actions,writes,decisions,input,entry,sample};
 }
 
 // A failed grant may be stranded at a creating row. Fork the same verified
 // provider state for each independent fault without simulating a repair.
 export function branchReopening(scenario){
-  const {prior,hooks,decisions,reads,writes,actions,mutations}=scenario;
+  const {prior,hooks,decisions,writes,actions,mutations}=scenario;
   const {mock}=prior;
   const maps=[mock.storage.objects,mock.running,mock.sandbox.queues.queuePolicies,mock.sandbox.queues.invokerPolicies];
   const baseline=structuredClone(maps);
@@ -63,7 +63,7 @@ export function branchReopening(scenario){
     hooks.during=original;
     mock.sandbox.queues.tasks.clear();
     for(const key of Object.keys(actions))delete actions[key];
-    for(const list of [decisions,reads,writes,mutations])list.length=0;
+    for(const list of [decisions,writes,mutations])list.length=0;
     return scenario;
   };
 }

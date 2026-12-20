@@ -5,7 +5,7 @@ import { prepareDiscoveredApproval } from "../../../../.github/actions/workspace
 import { readPreviewApprovalRecord } from "../../../../.github/actions/workspace-backend-preview/approval-record.mjs";
 import { accept, integrationReady, setup, sha } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 
-export const changeFixture = ({mock = initialServiceSandbox(), suite = setup()} = {}) => {
+export const changeFixture = ({mock = initialServiceSandbox({ recordCalls: false }), suite = setup()} = {}) => {
   const publish = async (number) => {
     const run = mock.forPr(suite, number);
     await publishForDrain(run);

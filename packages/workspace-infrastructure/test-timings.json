@@ -63,6 +63,7 @@
     "src/preview/preview-environment-service-props.test.ts": 40,
     "src/preview/preview-environment-services.test.ts": 1101,
     "src/preview/preview-first-deploy.test.ts": 793,
+    "src/preview/preview-fixture-retention.test.ts": 2218,
     "src/preview/preview-foundation-identities.test.ts": 1251,
     "src/preview/preview-foundation-policy.test.ts": 1622,
     "src/preview/preview-foundation-provider.test.ts": 854,

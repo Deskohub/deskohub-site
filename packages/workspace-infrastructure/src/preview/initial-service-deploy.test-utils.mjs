@@ -17,8 +17,8 @@ const conflict = () =>
 
 // Extend the same synthetic sandbox that served the first real foundation
 // apply. Service state and policies materialize only from provider requests.
-export const initialServiceSandbox = () => {
-  const foundation = foundationProvider();
+export const initialServiceSandbox = (options) => {
+  const foundation = foundationProvider(options);
   const running = new Map();
   const recordVersions = new Map();
   const operations = new Map();
@@ -107,7 +107,7 @@ export const initialServiceSandbox = () => {
     // resulting revision, independently of the caller's expected binding.
     const probe = async (delivery, url, init) => {
       probes.push({ url, method: init.method, headers: Array.from(new Headers(init.headers).keys()),
-        observedAt: foundation.calls.length });
+        observedAt: foundation.callCount() });
       const { revision } = running.get(api);
       const frontend = serveFrontend(Number(pr_number), run.desired.version.head_sha, revision, undefined, delivery);
       try {
