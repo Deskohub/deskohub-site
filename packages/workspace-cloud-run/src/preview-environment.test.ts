@@ -3,6 +3,7 @@ import {
   desiredPreviewEnvironment,
   environmentIdPattern,
   namesPreviewEnvironmentResource,
+  previewDeploymentSecret,
   previewEnvironmentId,
   previewEnvironmentResources,
   previewEnvironmentSecretId,
@@ -25,6 +26,7 @@ import {
   previewTopicQueues,
   taggedCloudRunOrigin,
 } from "./preview-generation";
+import { sha256Hex } from "./sha256.mjs";
 
 const repositoryId = 1015951989;
 const sha = (char: string) => char.repeat(40);
@@ -344,5 +346,92 @@ describe("per-PR resource names", () => {
     ]) {
       expect(namesPreviewEnvironmentResource(name)).toBe(false);
     }
+  });
+});
+
+describe("preview deployment secret", () => {
+  const environmentId = previewEnvironmentId({ repositoryId, prNumber: 1878 });
+  const deploymentId = "dpl_Synthetic1878";
+  const hash = sha256Hex(deploymentId);
+  const untyped = (...args: unknown[]) =>
+    Reflect.apply(previewDeploymentSecret, undefined, args);
+
+  test("names version 1 of the deployment's runtime secret in the sandbox", () => {
+    const secretId = `${environmentId}-runtime-${hash}`;
+    const name = `projects/759037106024/secrets/${secretId}`;
+    const key = hash.slice(0, 40);
+    expect(previewDeploymentSecret(environmentId, deploymentId)).toEqual({
+      secretId,
+      name,
+      version: `${name}/versions/1`,
+      principal: previewFrontendPrincipal(deploymentId),
+      logicalIds: {
+        secret: `PreviewRecord${key}`,
+        api: `PreviewRecordApi${key}`,
+        worker: `PreviewRecordWorker${key}`,
+        frontend: `PreviewRecordFrontend${key}`,
+      },
+    });
+    expect(secretId).toBe(
+      previewEnvironmentSecretId(environmentId, `runtime-${hash}`)
+    );
+    expect(sandboxSecretIdFromName(name)).toBe(secretId);
+  });
+
+  test("is deeply frozen", () => {
+    const secret = previewDeploymentSecret(environmentId, deploymentId);
+    expect(Object.isFrozen(secret)).toBe(true);
+    expect(Object.isFrozen(secret.logicalIds)).toBe(true);
+    expect(() => {
+      Reflect.set(secret.logicalIds, "secret", "Other");
+    }).not.toThrow();
+    expect(secret.logicalIds.secret).toStartWith("PreviewRecord");
+  });
+
+  test("keeps every logical ID under 63 characters at the longest inputs", () => {
+    const longest = previewDeploymentSecret(
+      previewEnvironmentId({ repositoryId, prNumber: 999_999_999 }),
+      `dpl_${"z".repeat(64)}`
+    );
+    for (const id of Object.values(longest.logicalIds)) {
+      expect(id.length).toBeLessThan(63);
+      expect(id).toMatch(/^PreviewRecord(?:Api|Worker|Frontend)?[0-9a-f]{40}$/);
+    }
+  });
+
+  test("gives each deployment of a PR and each PR of a deployment its own names", () => {
+    const secrets = [
+      previewDeploymentSecret(environmentId, deploymentId),
+      previewDeploymentSecret(environmentId, "dpl_Synthetic1879"),
+      previewDeploymentSecret(
+        previewEnvironmentId({ repositoryId, prNumber: 1879 }),
+        deploymentId
+      ),
+    ];
+    for (const field of ["secretId", "name", "version"] as const) {
+      expect(new Set(secrets.map((secret) => secret[field])).size).toBe(3);
+    }
+    expect(
+      new Set(secrets.map(({ logicalIds }) => logicalIds.secret)).size
+    ).toBe(2);
+    expect(secrets[0]?.principal).toBe(secrets[2]?.principal);
+    expect(secrets[0]?.principal).not.toBe(secrets[1]?.principal);
+  });
+
+  test.each([
+    ["a boxed environment", new String(environmentId), deploymentId],
+    ["a padded environment", ` ${environmentId}`, deploymentId],
+    ["an environment with a newline", `${environmentId}\n`, deploymentId],
+    ["an environment with a suffix", `${environmentId}-api`, deploymentId],
+    ["a pilot name", "workspace-sandbox", deploymentId],
+    ["no environment", undefined, deploymentId],
+    ["a boxed deployment", environmentId, new String(deploymentId)],
+    ["a deployment with a newline", environmentId, `${deploymentId}\n`],
+    ["a longer deployment", environmentId, `dpl_${"a".repeat(65)}`],
+    ["a deployment path", environmentId, "dpl_abc/def"],
+    ["a wildcard deployment", environmentId, "*"],
+    ["no deployment", environmentId, undefined],
+  ])("refuses %s with a TypeError", (_, environment, deployment) => {
+    expect(() => untyped(environment, deployment)).toThrow(TypeError);
   });
 });

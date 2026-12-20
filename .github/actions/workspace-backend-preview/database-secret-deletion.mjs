@@ -6,7 +6,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import { emptyPolicyEtag } from "./iam-policy.mjs";
-import { markedDatabaseSecret } from "./database-secret.mjs";
+import { markedDatabaseSecret } from "./environment-secret.mjs";
 import {
   confirmInitialDatabaseVersion,
   databaseSecretScope,

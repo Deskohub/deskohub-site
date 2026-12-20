@@ -1,3 +1,4 @@
+import { types } from "node:util";
 import { accessTokenPattern, readBoundedBody } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 
 export { accessTokenPattern };
@@ -151,4 +152,35 @@ export const parseJson = (bytes, reason) => {
 export const once = (read) => {
   let pending;
   return () => (pending ??= read());
+};
+
+/** Compare a complete list with a required set without hiding duplicates. */
+export const sameDistinctValues = (actual, expected) => {
+  if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+  const required = new Set(expected);
+  return required.size === expected.length && actual.every((value) => required.delete(value)) && !required.size;
+};
+
+const maxDataDepth = 8;
+/** Whether a value is a tree of plain records and arrays holding only data properties. */
+export const isPlainData = (value, depth = 0) => {
+  if (typeof value !== "object" || value === null) return typeof value !== "function" && typeof value !== "symbol";
+  if (depth > maxDataDepth || types.isProxy(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== (Array.isArray(value) ? Array.prototype : Object.prototype)) return false;
+  const fields = Object.getOwnPropertyDescriptors(value);
+  return Reflect.ownKeys(fields).every(
+    (key) => typeof key === "string" && Object.hasOwn(fields[key], "value") &&
+      ((Array.isArray(value) && key === "length") ||
+        (fields[key].enumerable && isPlainData(fields[key].value, depth + 1))),
+  );
+};
+
+/** Nanoseconds since the epoch of a valid provider instant no later than now. */
+export const observedNanoseconds = (value) => {
+  if (!isUtcTimestamp(value, { fractionalSeconds: true })) fail("unverified");
+  const fraction = value.length > 20 ? value.slice(20, -1) : "";
+  const nanoseconds = BigInt(Date.parse(`${value.slice(0, 19)}Z`)) * 1_000_000n + BigInt(fraction.padEnd(9, "0"));
+  if (nanoseconds >= (BigInt(Date.now()) + 1n) * 1_000_000n) fail("unverified");
+  return nanoseconds;
 };

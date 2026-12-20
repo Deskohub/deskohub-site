@@ -11,6 +11,12 @@ import { previewFrontendSession } from "./preview-frontend-session";
 import { previewCaller } from "./preview-frontend-startup.test-utils";
 import { PreviewBackendUnavailable } from "./workspace-backend-preview.server";
 
+const { publishedRecordVersion } = await import(
+  new URL(
+    "../../../../packages/workspace-infrastructure/src/preview/install-preview-binding.test-utils.mjs",
+    import.meta.url
+  ).href
+);
 const { migrationFixture } = await import(
   new URL(
     "../../../../packages/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs",
@@ -34,7 +40,15 @@ test("only the approved frontend can reach its published application handler bef
   try {
     expect(one.expected.commitSha).toBe(two.expected.commitSha);
     expect(one.expected.deploymentId).not.toBe(two.expected.deploymentId);
-    const records = recordsFor(one.frontend.binding, two.frontend.binding);
+    const firstVersion = await publishedRecordVersion(first.options);
+    const secondVersion = await publishedRecordVersion(second.options);
+    expect(firstVersion.bytes).toEqual(one.frontend.binding);
+    expect(secondVersion.bytes).toEqual(two.frontend.binding);
+    const records = recordsFor(firstVersion.bytes, secondVersion.bytes);
+    expect([...records.versions.keys()]).toEqual([
+      firstVersion.name,
+      secondVersion.name,
+    ]);
     for (const [active, other] of [
       [one, two],
       [two, one],
@@ -117,4 +131,4 @@ test("only the approved frontend can reach its published application handler bef
   } finally {
     await Promise.all([one.dispose(), two.dispose()]);
   }
-});
+}, 120000);

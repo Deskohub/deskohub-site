@@ -48,6 +48,7 @@ import {
   distinctAccessTokens,
   evidenceDigest,
   isObject,
+  isPlainData,
   isUtcTimestamp,
   parseJson,
   readBounded,
@@ -66,7 +67,6 @@ const runUrlPrefix = previewStatusRunUrl("");
 const statusApi = `https://api.github.com/repos/${repository}/statuses/`;
 const maxReplyBytes = 64 * 1024;
 const requestTimeoutMs = 15_000;
-const maxDataDepth = 8;
 
 const statusFields = Object.freeze(["id", "state", "description", "target_url"]);
 const readFields = Object.freeze(["desired", "githubToken", "request"]);
@@ -76,20 +76,6 @@ const writeFields = Object.freeze([
 
 /** A plain record copied once from exactly `names` own data fields, never through a proxy. */
 const snapshot = (value, names) => (types.isProxy(value) ? undefined : copyDataFields(value, names));
-
-/** Whether a value is a tree of plain records and arrays holding only data properties. */
-const isPlainData = (value, depth = 0) => {
-  if (typeof value !== "object" || value === null) return typeof value !== "function" && typeof value !== "symbol";
-  if (depth > maxDataDepth || types.isProxy(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== (Array.isArray(value) ? Array.prototype : Object.prototype)) return false;
-  const fields = Object.getOwnPropertyDescriptors(value);
-  return Reflect.ownKeys(fields).every(
-    (key) => typeof key === "string" && Object.hasOwn(fields[key], "value") &&
-      ((Array.isArray(value) && key === "length") ||
-        (fields[key].enumerable && isPlainData(fields[key].value, depth + 1))),
-  );
-};
 
 const isRunUrl = (value) =>
   typeof value === "string" && value.startsWith(runUrlPrefix) && isGitHubIdString(value.slice(runUrlPrefix.length));

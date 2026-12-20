@@ -15,6 +15,7 @@ import {
   maxDeploymentConfirmationBytes,
   parseDeploymentConfirmationKey,
 } from "./deployment-confirmation-record.mjs";
+import { decodeDeploymentBinding, maxDeploymentBindingBytes, parseDeploymentBindingKey } from "./deployment-binding-record.mjs";
 import { decodeDeploymentRequest, maxDeploymentRequestBytes, parseDeploymentRequestKey } from "./deployment-request-record.mjs";
 import {
   decodeDeploymentPlan,
@@ -316,6 +317,13 @@ const previewMigrationTarget = Object.freeze({
   limit: maxPreviewMigrationBytes,
   decode: decodePreviewMigration,
 });
+// A runtime binding record binds its head and phase through the key itself,
+// so even a direct call stores only a record of the phase its key names.
+const deploymentBindingTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseDeploymentBindingKey(key)),
+  limit: maxDeploymentBindingBytes,
+  decode: decodeDeploymentBinding,
+});
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
   limit: maxDeploymentPlanBytes,
@@ -592,3 +600,20 @@ export const createPreviewMigrationRecord = (input) =>
  */
 export const readPreviewMigrationHistory = (input) =>
   readImmutableHistory(previewMigrationTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical runtime binding intent or confirmation as the first and
+ * only generation of its unused key, with the same guards and reasons as
+ * `createDrainRecord`. The record must name the head and phase its key names.
+ * Never retries and never throws; never reaches the approval ledger or any
+ * other record.
+ */
+export const createDeploymentBindingRecord = (input) =>
+  createImmutable(deploymentBindingTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a runtime binding key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDeploymentBindingHistory = (input) =>
+  readImmutableHistory(deploymentBindingTarget, isObject(input) ? input : {});

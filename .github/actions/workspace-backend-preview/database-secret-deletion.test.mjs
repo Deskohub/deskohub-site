@@ -4,7 +4,7 @@ import {
   desiredPreviewEnvironment,
   previewDatabaseSecretLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { previewDatabaseSecretStateKey } from "./database-secret.mjs";
+import { previewDatabaseSecretStateKey } from "./environment-secret.mjs";
 import { deleteDrainedDatabaseSecret } from "./database-secret-deletion.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
