@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { isPooledEndpointHost, isPreviewConnectionPair, isWriterConnection } from "./database-connection.mjs";
+import { isDirectEndpointHost, isPooledEndpointHost, isPreviewConnectionPair, isWriterConnection } from "./database-connection.mjs";
 import { verifiedDatabaseEndpoint } from "./discover-neon.mjs";
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 
@@ -238,6 +238,18 @@ describe("isPreviewConnectionPair", () => {
     assert.deepEqual(input, pair());
     assert.equal(typeof isPreviewConnectionPair(pair({ direct: "x" })), "boolean");
   });
+});
+
+test("a direct endpoint name is checked independently of pooler label length", () => {
+  assert.equal(isDirectEndpointHost(directHost()), true);
+  assert.equal(isDirectEndpointHost(directHost(`ep-${"a".repeat(60)}`)), true);
+  for (const host of [
+    directHost(`ep-${"a".repeat(61)}`),
+    directHost("ep-a", "other-pooler.c-2.eu-central-1.aws.neon.tech"),
+    pooledHost(), directHost("ep--a"), directHost("ep-abc", "neon.tech"),
+    directHost("ep-abc", "c-3..neon.tech"), directHost("ep-abc", "c-2.aws.neon.tech.invalid"),
+    "", null, undefined, {}, new String(directHost())
+  ]) assert.equal(isDirectEndpointHost(host), false);
 });
 
 describe("isPooledEndpointHost", () => {
