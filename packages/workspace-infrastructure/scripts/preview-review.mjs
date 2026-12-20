@@ -6,7 +6,7 @@ import { types } from "node:util";
 import { refuse } from "../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { previewProviderCredentialKeys } from "../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
 import { reviewEnvKeys, closureCredentials } from "../src/preview/preview-review-input.mjs";
-import { reviewPreviewJob } from "../src/preview/review-preview-job.mjs";
+import { isOpenPreviewReview, reviewPreviewJob } from "../src/preview/review-preview-job.mjs";
 
 const fields = {
   workflowId: "WORKSPACE_PREVIEW_WORKFLOW_ID",
@@ -19,20 +19,33 @@ const coordinator = {
   connectionString: "WORKSPACE_PREVIEW_COORDINATOR_URL",
   expectedEndpoint: "WORKSPACE_PREVIEW_COORDINATOR_ENDPOINT",
 };
-const requestFields = {
+const requestEnvNames = {
   deploymentRequestToken: "WORKSPACE_PREVIEW_DEPLOYMENT_READER",
   changeAccessToken: "WORKSPACE_PREVIEW_CHANGE_READER",
   progressAccessToken: "WORKSPACE_PREVIEW_PROGRESS_READER",
 };
 const installedReader = "WORKSPACE_PREVIEW_BINDING_READER";
+const settledStates = new Set([
+  "request-frontend",
+  "review-binding",
+  "binding-recorded",
+  "build-record-required",
+  "repository-required",
+  "image-required",
+  "initial-provision-required",
+  "verify-closed-drain",
+]);
 const unconfigured = () => refuse("controller-unconfigured");
 
 function readJob(review, source) {
   const values = { ...fields };
-  const names = review === "request" ? previewProviderCredentialKeys : closureCredentials;
-  if (review === "request") {
-    Object.assign(values, requestFields);
-    if (Object.hasOwn(source, installedReader)) values.bindingJournalToken = installedReader;
+  const open = isOpenPreviewReview(review);
+  const names = open ? previewProviderCredentialKeys : closureCredentials;
+  if (open) {
+    Object.assign(values, requestEnvNames);
+    if (review === "request" && Object.hasOwn(source, installedReader)) {
+      values.bindingJournalToken = installedReader;
+    }
   }
 
   // Read only explicitly mapped fields, even on a runner with unrelated
@@ -54,9 +67,14 @@ function readJob(review, source) {
   return { review, env: pick(reviewEnvKeys), credentials: pick(names), coordinator: map(coordinator), ...map(values) };
 }
 
+export function previewReviewExitCode(result) {
+  const settled = settledStates.has(result?.state);
+  return settled || (result?.state === "skipped" && result?.reason === "no-demand") ? 0 : 1;
+}
+
 export async function runPreviewReview(argv, source, drivers) {
   try {
-    if (argv.length !== 1 || !["request", "closure"].includes(argv[0]) || types.isProxy(source)) return unconfigured();
+    if (argv.length !== 1 || (argv[0] !== "closure" && !isOpenPreviewReview(argv[0])) || types.isProxy(source)) return unconfigured();
     if (Object.getOwnPropertyDescriptor(source, "WORKSPACE_PREVIEW_MODE")?.value !== "on-demand") return refuse("mode-off");
     const job = readJob(argv[0], source);
     if (!job) return unconfigured();
@@ -72,9 +90,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const result = await runPreviewReview(args, process.env, {
     Client,
     request: fetch,
-    ...(args[0] === "request" && { spawnSync }),
+    ...(isOpenPreviewReview(args[0]) && { spawnSync }),
   });
   process.stdout.write(JSON.stringify(result) + "\n");
-  const settled = ["request-frontend", "review-binding", "binding-recorded", "verify-closed-drain"].includes(result.state);
-  if (!settled && !(result.state === "skipped" && result.reason === "no-demand")) process.exitCode = 1;
+  if (previewReviewExitCode(result) !== 0) process.exitCode = 1;
 }

@@ -7,6 +7,8 @@ import {
 } from "../../../../.github/actions/workspace-backend-preview/coordinator-connector.mjs";
 import { reviewPreviewJob } from "./review-preview-job.mjs";
 
+const openReviews = new Set(["request", "initial-build", "initial-provision"]);
+
 // Exercise the complete job at the driver boundary. The session check runs
 // before the existing ordered transaction fixture for every lease sample.
 export function previewReviewHost(review, options) {
@@ -47,11 +49,12 @@ export function previewReviewHost(review, options) {
       await this.leases.end();
     }
   }
+  const open = openReviews.has(review);
   const drivers = {
     Client,
     request: (...args) => { calls.requests++; return request(...args); },
   };
-  if (review === "request") {
+  if (open) {
     drivers.spawnSync = (_, args, { env }) => {
       calls.pull++;
       assert.ok(env.GH_TOKEN === options.credentials.GH_TOKEN);
@@ -69,7 +72,7 @@ export function previewReviewHost(review, options) {
     WORKSPACE_PREVIEW_APPROVAL_READER: config.approvalAccessToken,
     WORKSPACE_PREVIEW_SANDBOX_READER: config.sandboxAccessToken,
     WORKSPACE_PREVIEW_DRAIN_READER: config.receiptAccessToken,
-    ...(review === "request" && {
+    ...(open && {
       WORKSPACE_PREVIEW_DEPLOYMENT_READER: config.deploymentRequestToken,
       WORKSPACE_PREVIEW_CHANGE_READER: config.changeAccessToken,
       WORKSPACE_PREVIEW_PROGRESS_READER: config.progressAccessToken,
