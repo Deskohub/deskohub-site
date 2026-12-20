@@ -1,6 +1,6 @@
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Effect, Layer } from "effect";
-import { FulfillmentLedger } from "../features/checkout/backend/fulfillment/fulfillment-ledger.repository";
+import { Effect, type Layer } from "effect";
+import type { FulfillmentLedger } from "../features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { processPaidFulfillmentMessage } from "../features/checkout/backend/fulfillment/paid-fulfillment-queue-consumer";
 import { reconcileStalledPaidFulfillments } from "../features/checkout/backend/fulfillment/paid-fulfillment-reconciliation";
 import type { ReservationFulfillment } from "../features/checkout/backend/fulfillment/reservation-fulfillment.service";
@@ -14,7 +14,7 @@ export type PaidFulfillmentTriggerLayer = Layer.Layer<
 
 /** The workers' fulfillment and ledger, built per run. */
 export const WorkerPaidFulfillmentTriggerLive: PaidFulfillmentTriggerLayer =
-  Layer.mergeAll(WorkerReservationFulfillmentLive, FulfillmentLedger.Live);
+  WorkerReservationFulfillmentLive;
 
 /** The paid-fulfillment queue's message handler over `triggers`. */
 export const consumePaidFulfillmentMessage =

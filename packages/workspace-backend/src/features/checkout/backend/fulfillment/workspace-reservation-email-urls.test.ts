@@ -432,22 +432,21 @@ describe("reservation email URLs follow the active ConfigProvider", () => {
       assert(alphaTokenRaw);
       assert(betaTokenRaw);
 
-      const alphaOpened = await Effect.runPromiseExit(
-        openReservationInvitationToken({
-          token: reservationInvitationTokenSchema.make(alphaTokenRaw),
-          orderId: reservationId,
-          locale: "cs-CZ",
-        }).pipe(Effect.provide(configLayer(previewWithBypass)))
-      );
-      const betaOpened = await Effect.runPromiseExit(
-        openReservationInvitationToken({
-          token: reservationInvitationTokenSchema.make(betaTokenRaw),
-          orderId: reservationId,
-          locale: "cs-CZ",
-        }).pipe(Effect.provide(configLayer(previewWithoutBypass)))
-      );
-      expect(Exit.isSuccess(alphaOpened)).toBe(true);
-      expect(Exit.isSuccess(betaOpened)).toBe(true);
+      const open = (value: string, environment: Record<string, string>) =>
+        Effect.runPromiseExit(
+          openReservationInvitationToken({
+            token: reservationInvitationTokenSchema.make(value),
+            orderId: reservationId,
+            locale: "cs-CZ",
+          }).pipe(Effect.provide(configLayer(environment)))
+        );
+      for (const [value, own, other] of [
+        [alphaTokenRaw, previewWithBypass, previewWithoutBypass],
+        [betaTokenRaw, previewWithoutBypass, previewWithBypass],
+      ] as const) {
+        expect(Exit.isSuccess(await open(value, own))).toBe(true);
+        expect(Exit.isFailure(await open(value, other))).toBe(true);
+      }
     }
   });
 

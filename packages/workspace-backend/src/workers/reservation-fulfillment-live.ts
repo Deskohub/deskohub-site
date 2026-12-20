@@ -82,16 +82,15 @@ const fulfillmentOverHostServices = ReservationFulfillment.Default.pipe(
         )
       ),
       WorkspaceReservationRepository.Default,
-      FulfillmentLedger.Default,
       CustomerEmailLocaleService.Default,
       ReservationAuthorDirectory.Default
     )
-  )
+  ),
+  Layer.provideMerge(FulfillmentLedger.Default)
 );
 
-// A worker can host several previews in one process. Build the internal
-// repositories anew for each host, even if they share a Layer memo map.
-// Keep the host database outside this boundary so its ledger can reuse it.
+// Each host gets a fresh set of repositories, even under a shared memo map.
+// The queue consumer and the fulfillment service use the same ledger.
 export const WorkerReservationFulfillmentOverServices = Layer.fresh(
   fulfillmentOverHostServices
 );

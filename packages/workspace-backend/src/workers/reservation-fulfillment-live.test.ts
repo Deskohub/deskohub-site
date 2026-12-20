@@ -32,6 +32,7 @@ import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/feature
 import { reservationAccessGrantIdSchema } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import {
   ConfigProvider,
+  Context,
   Effect,
   Exit,
   Layer,
@@ -41,12 +42,14 @@ import {
   Schema,
 } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
+import { workspaceDatabaseLayer } from "../db/database-provider";
 import {
   makeRecordingWorkspaceDatabase,
   rowValues,
 } from "../db/recording-database.test-utils";
 import { reservationAccessGrants, workspaceReservations } from "../db/schema";
 import { FulfillmentLedger } from "../features/checkout/backend/fulfillment/fulfillment-ledger.repository";
+import { ReservationFulfillment } from "../features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { SeatingMapReleaseGate } from "../features/reservation/backend/seating-map-release-gate";
 import {
   ServerAnalytics,
@@ -58,7 +61,10 @@ import {
   workspaceDefaultFromAddress,
 } from "../shared/backend/config/email.config";
 import { WorkspaceIgloohomeLayer } from "../shared/backend/config/igloohome.config";
-import { consumePaidFulfillmentMessage } from "./paid-fulfillment-triggers";
+import {
+  consumePaidFulfillmentMessage,
+  WorkerPaidFulfillmentTriggerLive,
+} from "./paid-fulfillment-triggers";
 import {
   WorkerReservationFulfillmentLive,
   WorkerReservationFulfillmentOverServices,
@@ -450,10 +456,7 @@ type SyntheticFulfillmentHost = Awaited<
 >;
 
 const triggerLayer = (host: SyntheticFulfillmentHost) =>
-  Layer.merge(
-    WorkerReservationFulfillmentOverServices,
-    Layer.fresh(FulfillmentLedger.Default)
-  ).pipe(
+  WorkerReservationFulfillmentOverServices.pipe(
     Layer.provide(
       Layer.fresh(host.customEmailLayer ?? WorkspaceEmailOverDatabase)
     ),
@@ -722,6 +725,46 @@ test("a supplied email layer isolates local simulation even when external email 
         !Array.isArray(message.to) && message.to.email === host.customerEmail
     )
   ).toBe(true);
+});
+
+test("the Cloud Run trigger and its fulfillment service read the same worker database", async () => {
+  const recording = await makeRecordingWorkspaceDatabase();
+  const orderId = workspaceReservationIdSchema.make(
+    "019c1000-0000-7000-8000-000000000022"
+  );
+  await runWithConfig(
+    productionPlaceholderConfig,
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scope = yield* Effect.scope;
+        const memo = yield* Layer.makeMemoMap;
+        // Seed just this run with an empty database. A missing order stops
+        // both lookups before any external provider is needed.
+        yield* memo.getOrElseMemoize(workspaceDatabaseLayer, scope, () =>
+          Layer.buildWithMemoMap(recording.layer, memo, scope)
+        );
+        const queue = yield* Layer.buildWithMemoMap(
+          WorkerPaidFulfillmentTriggerLive,
+          memo,
+          scope
+        );
+        const worker = yield* Layer.buildWithMemoMap(
+          WorkerReservationFulfillmentLive,
+          memo,
+          scope
+        );
+        const ledger = Context.get(queue, FulfillmentLedger);
+        expect(Context.get(worker, FulfillmentLedger)).toBe(ledger);
+        expect(yield* ledger.findPaidFulfillmentProgress(orderId)).toBeNull();
+        expect(recording.statements).toHaveLength(1);
+        yield* Context.get(worker, ReservationFulfillment).run(orderId);
+        expect(recording.statements).toHaveLength(2);
+        for (const statement of recording.statements) {
+          expect(statement.params).toContain(orderId);
+        }
+      })
+    )
+  );
 });
 
 test("WorkerReservationFulfillmentLive builds from production provider config and fails without required settings", async () => {

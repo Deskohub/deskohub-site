@@ -9,13 +9,8 @@ import {
   getReservationStatusPath,
   resolveReservationStatusPath,
 } from "../../checkout/backend/checkout/reservation-status-url";
+import { resolveReservationInvitationPath } from "./protected-reservation-path";
 import {
-  getReservationInvitationPath,
-  resolveReservationInvitationPath,
-} from "./protected-reservation-path";
-import {
-  getReservationAccessPath,
-  getReservationInvoicePath,
   resolveReservationAccessPath,
   resolveReservationInvoicePath,
 } from "./reservation-access-url";
@@ -39,7 +34,7 @@ const runInConfig = <A>(
   );
 
 describe("reservation access URL", () => {
-  // The synchronous path builders read the deployment stage from the process environment.
+  // Checkout still builds its status path from the deployment environment.
   const previousVercelEnv = process.env.VERCEL_ENV;
   beforeAll(() => {
     process.env.VERCEL_ENV = "development";
@@ -49,40 +44,7 @@ describe("reservation access URL", () => {
     else process.env.VERCEL_ENV = previousVercelEnv;
   });
 
-  test("builds the localized protected access path", () => {
-    expect(
-      getReservationAccessPath({
-        locale: "en-US",
-        orderId,
-        accessToken,
-      })
-    ).toBe(
-      "/en-US/reservation/access/reservation-id?accessToken=signed-access-token"
-    );
-  });
-
-  test("builds the invoice path with the same capability", () => {
-    expect(
-      getReservationInvoicePath({
-        locale: "en-US",
-        orderId,
-        accessToken,
-      })
-    ).toBe(
-      "/en-US/reservation/invoice/reservation-id?accessToken=signed-access-token"
-    );
-  });
-
-  test("keeps synchronous invitation and status path builders working", () => {
-    expect(
-      getReservationInvitationPath({
-        locale: "en-US",
-        orderId,
-        invitationToken,
-      })
-    ).toBe(
-      "/en-US/reservation/access/reservation-id?invitationToken=signed-invitation-token"
-    );
+  test("keeps the synchronous checkout status path localized", () => {
     expect(
       getReservationStatusPath({
         locale: "en-US",

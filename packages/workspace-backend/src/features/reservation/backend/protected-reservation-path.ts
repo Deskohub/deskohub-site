@@ -9,10 +9,7 @@ import {
   reservationInvitationTokenQueryParam,
 } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
-import {
-  readVercelPreviewProtectionBypassSecret,
-  vercelPreviewProtectionBypassSecret,
-} from "../../checkout/backend/checkout/vercel-preview-protection-bypass";
+import { vercelPreviewProtectionBypassSecret } from "../../checkout/backend/checkout/vercel-preview-protection-bypass";
 
 export type ProtectedReservationPathInput = {
   readonly locale: Locale | string;
@@ -28,15 +25,6 @@ export type ReservationInvitationPathInput = {
   readonly setBypassCookie?: boolean;
 };
 
-export const getProtectedReservationPath = (
-  reservationPath: string,
-  input: ProtectedReservationPathInput
-) =>
-  getCapabilityPath(reservationPath, input, [
-    reservationAccessTokenQueryParam,
-    input.accessToken,
-  ]);
-
 /**
  * A protected reservation path using the enclosing Effect's active deployment
  * configuration.
@@ -48,15 +36,6 @@ export const resolveProtectedReservationPath = (
   resolveCapabilityPath(reservationPath, input, [
     reservationAccessTokenQueryParam,
     input.accessToken,
-  ]);
-
-/** An invited person's personal link to the reservation's access page. */
-export const getReservationInvitationPath = (
-  input: ReservationInvitationPathInput
-) =>
-  getCapabilityPath(reservationAccessPath, input, [
-    reservationInvitationTokenQueryParam,
-    input.invitationToken,
   ]);
 
 /**
@@ -94,18 +73,6 @@ const buildCapabilityPath = (
 
   return `${url.pathname}${url.search}`;
 };
-
-const getCapabilityPath = (
-  reservationPath: string,
-  input: CapabilityPathInput,
-  capability: readonly [string, string]
-) =>
-  buildCapabilityPath(
-    reservationPath,
-    input,
-    capability,
-    readVercelPreviewProtectionBypassSecret()
-  );
 
 const resolveCapabilityPath = (
   reservationPath: string,
