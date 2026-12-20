@@ -108,13 +108,17 @@ async function recordIntent(before, step, permission, owned) {
   if (!await owned()) return;
   const marked = await markers(before, step);
   if (!marked) return;
+  const unchangedMarkers = async () => isDeepStrictEqual(marked, await markers(before, step));
   const check = async (stored) =>
     await allowed(before, permission) &&
     await liveRetiringDelivery(before, step) &&
     await sameClosedBranch(context, scope, snapshot) &&
     await scope.verify(target.expected, () => sameHistory(before, stored)) &&
-    isDeepStrictEqual(marked, await markers(before, step)) &&
-    await stillAllowed(before, permission) && await owned();
+    await unchangedMarkers() && await stillAllowed(before, permission) &&
+    // Neither decision pins the installation. Re-observe the deleting
+    // rows, live policy and installed version before the store's final check.
+    (!scope.installation || (await unchangedMarkers() && await liveRetiringDelivery(before, step))) &&
+    await owned();
   const entry = retirementIntent(before, evidenceDigest(marked));
   const destination = { ...source, stepId: step.id, phase: "intent" };
   const result = await writeRetirementRecord({ ...destination, entry, authorize: () => check() });

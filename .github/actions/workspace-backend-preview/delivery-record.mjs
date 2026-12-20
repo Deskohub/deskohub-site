@@ -61,9 +61,9 @@ export async function liveRetiringDelivery(before, step) {
       && await sameRetiringRecord({ ...scope, action: step.id }, current, stage, phase);
   }
   const { record, ...settled } = stage;
+  if (!isDeepStrictEqual(settled, await readDeliveryStage(scope.reader, current, afterStep, scope.publication))) return false;
   const proof = await retiringVersion(scope, target.bindings, record.secret);
-  return proof?.installationDigest === record.installationDigest && isDeepStrictEqual(proof.version, record.version)
-    && isDeepStrictEqual(settled, await readDeliveryStage(scope.reader, current, afterStep, scope.publication));
+  return proof?.installationDigest === record.installationDigest && isDeepStrictEqual(proof.version, record.version);
 }
 
 export function expectedRecordDelivery(stage, result, step) {

@@ -190,6 +190,58 @@ test("a policy that changes under the held record lease blocks the first withdra
   expect(await retireNextPreviewDelivery(options)).toEqual(denied);
 }, 180000);
 
+test.each(["permission", "publisher stop"] as const)(
+  "a version change at the last decision (%s) keeps the grant and leaves the retirement unconfirmed",
+  async (decision) => {
+    const { options, record, mock, actions, pair } =
+      await installedRetirement();
+    const version = mock.sandbox.secrets.get(record.identity.name).versions
+      .versions[0];
+    const intent = pair("record-frontend", "intent");
+    const completion = pair("record-frontend", "completion");
+    const lease = `${record.stackPrefix}__lease__.json`;
+    const before = record.calls.length;
+    let finalPermission = false;
+    let changed = false;
+    const changeVersion = () => {
+      version.etag = '"replaced-during-review"';
+      changed = true;
+    };
+    // Once the intent exists, the controller asks permission on both sides
+    // of its live reads, then verifies that publishers are still stopped.
+    let decisions = 0;
+    actions.approve = async () => {
+      if (intent.live && mock.storage.objects.has(lease) && ++decisions === 2) {
+        finalPermission = true;
+        if (decision === "permission") changeVersion();
+      }
+      return true;
+    };
+    const input = {
+      ...options,
+      verifyPublishersStopped: async () => {
+        if (finalPermission && decision === "publisher stop") changeVersion();
+        return true;
+      },
+    };
+    expect(await retireNextPreviewDelivery(input)).toEqual(denied);
+    expect(changed).toBe(true);
+    expect(intent.live).toBeDefined();
+    expect(completion.live).toBeUndefined();
+    expect(await retireNextPreviewDelivery(options)).toEqual(denied);
+    expect(
+      record.calls
+        .slice(before)
+        .filter(
+          ({ role, method }: { role: string; method: string }) =>
+            role === "retire-grant" && method === "POST"
+        )
+    ).toHaveLength(0);
+    expect(record.runtime.frontend()).toBeInstanceOf(Uint8Array);
+  },
+  180000
+);
+
 test("a lost response deleting the ungranted container strands the intent and preserves the database", async () => {
   const { options, record, pair, writes } = await installedRetirement();
   await expectStep(options, "record-frontend");

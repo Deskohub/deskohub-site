@@ -113,7 +113,7 @@ export const recordDeployment = (sandbox, run, deploymentId) => {
   const removal = async (deployments, remove, access = record.retirementAccess, options = {}) => {
     const stage = await inspect(deployments);
     assert.ok(stage);
-    const [{ secret }] = stage.records;
+    const [{ secret }, next] = stage.records;
     const common = {
       prNumber,
       deployments,
@@ -121,6 +121,10 @@ export const recordDeployment = (sandbox, run, deploymentId) => {
       stateAccessToken: access.stateAccessToken,
       request: options.request ?? record.request,
       remove,
+      ...(next && { replacement: {
+        accessToken: Redacted.make(reader), deploymentId: next.deploymentId,
+        createTime: next.secret.createTime, etag: next.secret.etag, policyEtag: next.secret.policyEtag,
+      } }),
     };
     if (remove !== "container")
       return {
@@ -148,6 +152,7 @@ export const recordDeployment = (sandbox, run, deploymentId) => {
         options.markers?.push(current, viewed);
         return deleteDrainedDeploymentSecret({
           ...read,
+          owned,
           deploymentId,
           secret: { generation: current.generation, createTime: secret.createTime, etag: options.secretEtag ?? secret.etag },
           version: { version: "1", createTime: stored.createTime, etag: stored.etag },

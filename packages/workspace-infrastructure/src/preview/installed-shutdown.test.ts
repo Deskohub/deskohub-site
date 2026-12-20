@@ -9,13 +9,20 @@ const { withdrawPreviewFrontend, closePreviewApi } = await import(
   new URL("./stop-preview-admission.mjs", import.meta.url).href
 );
 const { verifyClosedPreviewDrain } = await previewAction("drain-controller");
+const { queueName } = await previewAction("queue.test-utils");
+const { retirePreviewQueue } = await import(
+  new URL("./retire-preview-queue.mjs", import.meta.url).href
+);
 const { removeNextPreviewQueue } = await import(
   new URL("./remove-drained-queue.mjs", import.meta.url).href
 );
 
 test("stop new requests with the deployment's own record while callbacks can still drain", async () => {
-  const { start } = installedShutdown();
+  const { start, sandbox } = installedShutdown();
   const a = await start();
+  const queue = queueName(a.run.desired, "workspace-cache-invalidation");
+  const tasks = sandbox.sandbox.queues.tasks;
+  tasks.set(queue, { tasks: [{}] });
   const bytes = a.installation.runtime.frontend();
   const policy = structuredClone(a.secret().accessPolicy);
   expect(await withdrawPreviewFrontend(a.options)).toEqual({
@@ -23,10 +30,22 @@ test("stop new requests with the deployment's own record while callbacks can sti
   });
   expect(a.installation.runtime.frontend()).toEqual(bytes);
   expect(await closePreviewApi(a.options)).toEqual({ state: "api-closed" });
+  const writes = sandbox.writes.length;
+  expect(await retirePreviewQueue(a.options)).toMatchObject({
+    state: "wait",
+    reason: "queue-draining",
+  });
+  expect(sandbox.writes).toHaveLength(writes);
+  expect(a.installation.runtime.frontend()).toEqual(bytes);
   expect(a.installation.runtime.api(a.installation.identity.version)).toEqual(
     bytes
   );
   expect(a.secret().accessPolicy).toEqual(policy);
+  tasks.delete(queue);
+  expect(await retirePreviewQueue(a.options)).toEqual({
+    state: "enqueue-revoked",
+    topic: previewQueueTopics[0],
+  });
   expect(a.installation.rejected).toBeEmpty();
 }, 120000);
 
