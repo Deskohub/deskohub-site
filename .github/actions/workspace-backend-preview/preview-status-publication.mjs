@@ -78,7 +78,7 @@ export async function statusPublication(scope, source) {
   const confirm = async (accepted, observed, current) => {
     const row = observed?.history[0];
     if (!intent || !row || !isDeepStrictEqual(accepted, row) ||
-        !matchesStatus(status, intent.entry) || row.beforeDigest !== source.digest) return false;
+        !matchesStatus(row.status, intent.entry) || row.beforeDigest !== source.digest) return false;
     const receipt = await recordRunPermission(journal, confirmation(intent, row),
       async () => await onlyAddition() && await current(), receiptJournal);
     return !!receipt && await current() && await onlyAddition(receipt);
