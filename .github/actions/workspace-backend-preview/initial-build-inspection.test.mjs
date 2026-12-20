@@ -83,7 +83,7 @@ function withEmptyRepository(run, onRequest = () => {}) {
 }
 
 describe("inspectInitialBuild progression", () => {
-  test("guides each gate of a first deployment without writing and refuses once claimed or published", async () => {
+  test("guides each gate of a first deployment without writing and refuses once claimed or published", async (t) => {
     const journey = firstDeploymentWorld();
     assert.equal((await journey.controller().inspectInitialBuild()).state, "refused");
     assert.deepEqual(await journey.initializeLedger(), { state: "initialized" });
@@ -113,7 +113,7 @@ describe("inspectInitialBuild progression", () => {
     assertNoWrites(journey, 1);
 
     // 3. Separate caller creates the empty managed repository; re-check advances.
-    const { options: repoOptions, controller } = await installEmptyRepository(journey);
+    const { options: repoOptions, controller, repo, rowKey } = await installEmptyRepository(journey);
     const step3 = await controller.inspectInitialBuild();
     assert.deepEqual(step3, { state: "image-required" });
     assertNoWrites(journey, 1);
@@ -137,6 +137,23 @@ describe("inspectInitialBuild progression", () => {
     });
     assert.equal(published.state, "published", published.reason);
     assert.deepEqual(await controller.inspectInitialBuild(), { state: "refused", reason: "image-already-published" });
+
+    // The slot looks idle again, but the prior claim remains in version history.
+    assert.equal(journey.candidate.entry.record.owner, null);
+    journey.slot.old.push(claimed.receipt.generation);
+    const writes = [...journey.suite.writes];
+    const refused = { state: "refused", reason: "build-history-unverified" };
+    delete journey.suite.images[journey.desired.version.image_tag];
+    await t.test("a lost image cannot start a second first build", async () => {
+      assert.deepEqual(await controller.inspectInitialBuild(), refused);
+    });
+    journey.suite.repositories.delete("/v1/" + repo.name);
+    journey.suite.registryState.objects.delete(rowKey);
+    await t.test("a lost registry cannot restart the first deployment", async () => {
+      assert.deepEqual(await journey.controller().inspectInitialBuild(), refused);
+    });
+    assert.deepEqual(journey.suite.writes, writes);
+    assert.deepEqual(journey.registryWrites, []);
   });
 
   test("concurrent PRs on the same head report their own independent stages", async () => {
@@ -257,6 +274,45 @@ describe("inspectInitialBuild refuses unreadable, historical, partial, and previ
       assertNoWrites(journey, 0);
     }
   });
+
+  for (const step of ["repository-required", "image-required"]) {
+    test(step + " depends on both histories confirming the original idle generation twice", async () => {
+      const journey = await readyFirstDeployment();
+      assert.equal((await journey.approve()).recorded.state, "approved");
+      assert.deepEqual(await journey.initializeBuild(), { state: "initialized" });
+      const { options } = step === "image-required" ? await installEmptyRepository(journey) : journey;
+      const { entry } = journey.candidate;
+      const original = entry.generation;
+      const refused = { state: "refused", reason: "build-history-unverified" };
+      for (const [label, flag, reply] of [
+        ["unreadable history", "versions", () => new Response(null, { status: 503 })],
+        ["missing generation", "versions", () => Response.json({})],
+        ["another generation", "versions", () => { entry.generation = "554"; }],
+        ["partial history", "softDeleted", () => Response.json({ nextPageToken: "more" })],
+        ["record replaced after listing versions", "softDeleted", () => { entry.generation = "556"; }],
+        ["soft-deleted generation", "softDeleted", () => { journey.slot.deleted.push("555"); }],
+      ]) {
+        let reads = 0;
+        const controller = createPreviewBuildController({
+          ...options,
+          request(input, init) {
+            const url = new URL(input);
+            if (url.searchParams.get("prefix") === entry.name && url.searchParams.has(flag) && ++reads === 2) {
+              const fault = reply();
+              if (fault) return fault;
+            }
+            return options.request(input, init);
+          },
+        });
+        assert.deepEqual(await controller.inspectInitialBuild(), refused, label);
+        assert.equal(reads, 2, label);
+        entry.generation = original;
+        journey.slot.deleted.length = 0;
+      }
+      assert.deepEqual(await createPreviewBuildController(options).inspectInitialBuild(), { state: step });
+      assertNoWrites(journey, 1);
+    });
+  }
 
   test("repository-required refuses busy, unreadable, partial-registry, or non-empty stages", async () => {
     const cleanSuite = setup();

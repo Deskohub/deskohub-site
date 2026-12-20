@@ -699,9 +699,11 @@ For a newly approved PR, call `inspectInitialBuild()` on a fresh protected build
 | Result | Evidence | Review |
 | --- | --- | --- |
 | `build-record-required` | The verified bucket reports the specific object missing. Both complete histories and the environment are empty. | Confirm this is the first installation and no other builder can publish before considering initialization. |
-| `repository-required` | The idle generation stayed fixed, and the repository and stage are absent. | Review initial registry creation. |
-| `image-required` | The managed repository is empty, the build is idle and the planner found every service and queue absent. | Review the first build claim. |
+| `repository-required` | The original idle generation stayed fixed, and the repository and stage are absent. | Review initial registry creation. |
+| `image-required` | The managed repository is empty, the original build record is idle and the planner found every service and queue absent. | Review the first build claim. |
 | `refused` | The evidence changed or could not establish one of these states. | Stop. Investigate a failed read, previous activity, a pending build or any partial state. After a confirmed publication use the rollout inspection. |
+
+For either an initial registry or a first image, both inspections must find exactly the live idle generation in stored history and no soft-deleted generations. A released build has the same idle contents as a new record. If its image or registry disappears, investigate the loss and retain the prior claim history.
 
 A rollout refusal with reason `image-required` alone does not establish an empty first deployment. Never use a review result to authorize an operation or to resume a write.
 

@@ -22,7 +22,7 @@ import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
-import { createInitialBuildRecord, inspectInitialBuildRecord } from "./initial-build-record.mjs";
+import { createInitialBuildRecord, inspectInitialBuildRecord, isInitialIdleBuild } from "./initial-build-record.mjs";
 import {
   inspectInitialRepository,
   observeEmptyInitialRepository,
@@ -393,6 +393,7 @@ async function inspectInitialBuildPass(options, neonProjectId) {
     },
     sameDeployment: context.sameDeployment,
     stillCurrent: context.stillCurrent,
+    originalRecord: () => build === "unused" || isInitialIdleBuild(inspected, build),
   });
 
   if (repository.state === "present") {
@@ -418,10 +419,12 @@ async function inspectInitialBuildPass(options, neonProjectId) {
 export async function inspectInitialPreviewBuild(options, neonProjectId) {
   const first = await inspectInitialBuildPass(options, neonProjectId);
   if (first.state === "refused") return first;
+  if (!await first.originalRecord()) return refuse("build-history-unverified");
   const second = await inspectInitialBuildPass(options, neonProjectId);
   if (second.state === "refused") return second;
   if (!isDeepStrictEqual(first.snapshot, second.snapshot)) return refuse("initial-build-changed");
   if (!await first.sameDeployment() || !await second.stillCurrent()) return refuse("checkpoint-stale");
+  if (!await second.originalRecord()) return refuse("build-history-unverified");
   return { state: first.state };
 }
 

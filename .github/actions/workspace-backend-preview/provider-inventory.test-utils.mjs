@@ -361,6 +361,11 @@ export const setup = () => {
         return Response.json({ bucket, name, generation: entry.generation });
       }
       if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+      if (url.pathname === root + "/o" && url.searchParams.has("versions")) {
+        const name = url.searchParams.get("prefix");
+        const live = records.get(root + "/o/" + encodeURIComponent(name));
+        if (live) return Response.json({ items: [{ name, bucket, generation: live.generation }] });
+      }
       const entry = records.get(url.pathname);
       if (entry) {
         if (entry.unavailable) return new Response(null, { status: 503 });

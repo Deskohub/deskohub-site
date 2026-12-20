@@ -3,6 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { buildRecordScope, readBuildRecord } from "./build-record.mjs";
 import { initialBuildBytes } from "./build-record-write.mjs";
+import { hasOnlyGeneration, readHistories } from "./record-storage-history.mjs";
 import { createInitialRecord, unusedRecordKey } from "./record-storage-write.mjs";
 import { inspectBeforeFirstBuild } from "./initial-repository.mjs";
 import { refuse } from "./inventory-evidence.mjs";
@@ -19,6 +20,21 @@ const verifiedSandbox = async ({ accessToken, request }) =>
 
 const observeBeforeBuildRecord = async (input) =>
   await verifiedSandbox(input.sandbox) ? inspectBeforeFirstBuild(input) : refuse("sandbox-unverified");
+
+// Release writes the same idle bytes as initialization. Only the original
+// generation can justify a first build, even if the image has disappeared.
+export async function isInitialIdleBuild({ sandbox, workflowId }, idle) {
+  const { desired, request, accessToken } = sandbox;
+  const scope = buildRecordScope(desired);
+  if (!scope || idle?.claim !== null) return false;
+  try {
+    const history = await readHistories(request, accessToken, scope.key);
+    return hasOnlyGeneration(history, idle.generation) &&
+      isDeepStrictEqual(idle, await readBuildRecord({ ...sandbox, workflowId }));
+  } catch {
+    return false;
+  }
+}
 
 export async function inspectInitialBuildRecord(input) {
   const prepared = initialBuildTarget(input);
