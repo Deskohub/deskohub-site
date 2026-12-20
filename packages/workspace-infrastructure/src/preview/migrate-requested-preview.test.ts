@@ -482,3 +482,21 @@ test("unreadable closure history after the intent stops work before the database
   expect(uploads).toEqual(["intent"]);
   expect(applied).toHaveLength(0);
 }, 30000);
+
+for (const phase of ["intent", "confirmed"] as const) {
+  test(`new ${phase} history during the final decision stops the initial upload`, async () => {
+    const { options, hooks, applied, uploads, object } = await freshMigration();
+    let decisions = 0;
+    hooks.decision = () => {
+      if (++decisions === 4) {
+        object(phase).live = { generation: "777", bytes: new Uint8Array() };
+      }
+      return true;
+    };
+    expect(await migrateRequestedPreview(options)).toEqual(unverified);
+    expect(decisions).toBe(4);
+    expect(uploads).toEqual([]);
+    expect(applied).toEqual([]);
+    expect(object(phase).live.generation).toBe("777");
+  }, 30000);
+}

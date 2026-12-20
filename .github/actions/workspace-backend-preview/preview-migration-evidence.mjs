@@ -52,7 +52,7 @@ export function migrationEvidence(source, publication, plan, generation) {
   const begin = async current => {
     if (!await unused() || !await current()) return;
     const entry = { ...subject, observed_at: new Date().toISOString() };
-    return save(first, entry, async () => await unusedPreviewMigration(last) && await current());
+    return save(first, entry, async () => await unusedPreviewMigration(last) && await current() && await unused());
   };
 
   const confirmation = (intent, at) => ({

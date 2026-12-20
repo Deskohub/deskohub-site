@@ -35,12 +35,14 @@ function migrationScope(proof, options, receiptAccessToken) {
     await unusedClosureDrain({ desired, request, accessToken: receiptAccessToken }) &&
     isDeepStrictEqual(claim, await verifyBuildAuthority(authority)) && demand.stillRequested();
   const matches = schema => matchesPreviewSchema(readSchema, permission, schema);
+  // A decision may take long enough for either the publication or the
+  // database to change. Check both again each time the decision returns.
+  const unchanged = async schema => await stillPublished() && await matches(schema);
   const current = async (schema, needsApproval, checkHistory) =>
     await active() && await matches(schema) &&
     (!needsApproval || await authorize(permission) === true) &&
-    await stillPublished() && await matches(schema) &&
-    // A trusted decision can still outlive the publication it approved.
-    (!needsApproval || (await authorize(permission) === true && await stillPublished())) &&
+    await unchanged(schema) &&
+    (!needsApproval || (await authorize(permission) === true && await unchanged(schema))) &&
     (!checkHistory || await checkHistory()) && await active();
   return { ...evidence, current };
 }

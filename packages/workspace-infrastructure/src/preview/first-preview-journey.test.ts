@@ -207,43 +207,49 @@ for (const continuous of [true, false]) {
 // Exercise the last decision before each mutation. Returning true approves
 // that operation only. It cannot replace the independent live PR approval.
 for (const stage of ["intent", "writer", "confirmation"] as const) {
-  test(`approval withdrawal at the final migration ${stage} decision stops that write`, async () => {
-    const world = firstPublicationWorld(1);
-    await publishFirstPreview(world);
-    const coverage = await firstCoverage(world);
-    const migration = migrationRequest(
-      coverage.sample.options,
-      world.desired,
-      world.journal
-    );
-    const { hooks, applied, uploads, options } = migration;
-    let atWriter = false;
-    hooks.atWriter = () => {
-      atWriter = true;
-    };
-    let decisions = 0;
-    // Journal writes check both before and inside the storage adapter.
-    const last = stage === "writer" ? 2 : 4;
-    hooks.decision = () => {
-      const pending = {
-        intent: uploads.length === 0,
-        writer: atWriter && applied.length === 0,
-        confirmation: applied.length > 0,
+  for (const change of ["approval withdrawal", "schema change"] as const) {
+    test(`${change} at the final migration ${stage} decision stops that write`, async () => {
+      const world = firstPublicationWorld(1);
+      await publishFirstPreview(world);
+      const coverage = await firstCoverage(world);
+      const migration = migrationRequest(
+        coverage.sample.options,
+        world.desired,
+        world.journal
+      );
+      const { hooks, applied, uploads, options } = migration;
+      let atWriter = false;
+      hooks.atWriter = () => {
+        atWriter = true;
       };
-      if (pending[stage] && ++decisions === last) {
-        world.ledger.put(approvalRecordBytes([]));
-      }
-      return true;
-    };
-    expect(await migrateRequestedPreview(options)).toEqual({
-      state: "unknown",
-      reason: "migration-unverified",
-    });
-    expect(world.approvals().approvals).toEqual([]);
-    expect(decisions).toBe(last);
-    expect(applied).toHaveLength(stage === "confirmation" ? 1 : 0);
-    expect(uploads).toEqual(stage === "intent" ? [] : ["intent"]);
-  }, 60000);
+      let decisions = 0;
+      // Journal writes check both before and inside the storage adapter.
+      const last = stage === "writer" ? 2 : 4;
+      hooks.decision = () => {
+        const pending = {
+          intent: uploads.length === 0,
+          writer: atWriter && applied.length === 0,
+          confirmation: applied.length > 0,
+        };
+        if (pending[stage] && ++decisions === last) {
+          if (change === "approval withdrawal")
+            world.ledger.put(approvalRecordBytes([]));
+          else migration.writer.schema = "e".repeat(64);
+        }
+        return true;
+      };
+      expect(await migrateRequestedPreview(options)).toEqual({
+        state: "unknown",
+        reason: "migration-unverified",
+      });
+      if (change === "approval withdrawal")
+        expect(world.approvals().approvals).toEqual([]);
+      else expect(migration.writer.schema).toBe("e".repeat(64));
+      expect(decisions).toBe(last);
+      expect(applied).toHaveLength(stage === "confirmation" ? 1 : 0);
+      expect(uploads).toEqual(stage === "intent" ? [] : ["intent"]);
+    }, 60000);
+  }
 }
 
 test("approval withdrawal at the final dispatch decision leaves only an intent", async () => {
