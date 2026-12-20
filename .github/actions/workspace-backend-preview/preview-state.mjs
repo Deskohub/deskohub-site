@@ -221,10 +221,12 @@ export const noGrants = (value) => value === undefined || (Array.isArray(value) 
 
 // Each read returns { key, identity }. An absent identity pins absence:
 // the key must still be missing on the second listing.
-export const readStableRows = async (reader, items, readRow, valid) => {
+export const readStableRows = async (reader, items, readRow, valid, { held = false, observe } = {}) => {
   const { desired, request, accessToken, now } = reader;
   const { state } = desired.resources;
-  await checkLease({ request, accessToken, state, now });
+  const scope = { request, accessToken, state, now };
+  const recheck = held ? await requireSameLease(scope) : () => checkLease(scope);
+  if (!held) await recheck();
   // Settle every read before judging, so no request outlives the call.
   const settled = await Promise.allSettled(items.map((item) => readRow(item)));
   if (!settled.every(({ status }) => status === "fulfilled")) return undefined;
@@ -232,13 +234,15 @@ export const readStableRows = async (reader, items, readRow, valid) => {
   const identities = rows.map(({ identity }) => identity);
   if (!valid(identities)) return undefined;
 
+  // Check any related provider evidence between these same two listings.
+  if (observe && await observe() !== true) return undefined;
   const after = await Promise.allSettled(
     rows.map(({ key }) => listGeneration(request, accessToken, state.bucket, key))
   );
   if (!after.every(({ status, value }, index) =>
     status === "fulfilled" && value === identities[index]?.generation
   )) return undefined;
-  await checkLease({ request, accessToken, state, now });
+  await recheck();
   return identities;
 };
 

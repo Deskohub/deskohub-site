@@ -38,7 +38,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import { readAccountRow, verifyLiveAccount } from "./account-inventory.mjs";
-import { readPreviewDatabaseSecret, verifyLiveDatabaseSecret } from "./database-secret.mjs";
+import { readPreviewDatabaseSecret, verifyLiveDatabaseSecret } from "./environment-secret.mjs";
 import {
   confirmInitialDatabaseVersion, databaseSecretScope, etagPattern, initialVersion, isSecretCreateTime,
 } from "./database-version.mjs";

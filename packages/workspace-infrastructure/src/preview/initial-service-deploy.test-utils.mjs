@@ -20,6 +20,7 @@ const conflict = () =>
 export const initialServiceSandbox = () => {
   const foundation = foundationProvider();
   const running = new Map();
+  const recordVersions = new Map();
   const operations = new Map();
   const respond = ({ url, method, body }) => {
     const { hostname, pathname } = url;
@@ -101,7 +102,7 @@ export const initialServiceSandbox = () => {
     const { project, region, services, pr_number } = run.desired.resources;
     const api = `projects/${project}/locations/${region}/services/${services.api}`;
     const probes = [];
-    const runtime = runtimeDelivery();
+    const runtime = runtimeDelivery(recordVersions);
     // The API exists only after the actual provider POST. Serve the
     // resulting revision, independently of the caller's expected binding.
     const sendFrontend = async (url, init) => {
@@ -118,5 +119,5 @@ export const initialServiceSandbox = () => {
     return { ...run, db, probes, runtime, options: { ...run.options, request: db.request, sendFrontend, acceptRuntimeBinding: runtime.accept } };
   };
   const forPr = (suite, number, before, after) => forBuild(firstRollout(suite, number), before, after);
-  return { ...foundation, running, operations, forPr, forBuild };
+  return { ...foundation, running, operations, forPr, forBuild, recordVersions };
 };

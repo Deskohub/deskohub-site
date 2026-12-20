@@ -15,7 +15,7 @@ import { hasExactKeys, hasStringFields, isObject } from "./inventory-evidence.mj
 import { readPreviewServiceGrants, verifyLiveClosedApiGrants, verifyLiveServiceGrants } from "./service-grants.mjs";
 import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-state.mjs";
 import { verifyLiveAccount } from "./account-inventory.mjs";
-import { verifyLiveDatabaseSecret } from "./database-secret.mjs";
+import { verifyLiveDatabaseSecret } from "./environment-secret.mjs";
 import { confirmInitialDatabaseVersion, readPreviewDatabaseAccess } from "./database-version.mjs";
 import { readFoundationAccountPolicies, readInitialServiceAccountPolicies } from "./foundation-account-policies.mjs";
 import { verifyFoundationIdentities } from "./identity-residue.mjs";

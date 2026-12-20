@@ -15,6 +15,7 @@ import { sha256Hex } from "./sha256.mjs";
 // Only the approved origin's fingerprint goes in a worker revision. The
 // runtime receives the actual destination through the controller's binding.
 export const previewCallbackOriginFingerprintVariable = "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256";
+export const previewRuntimeBindingVariable = "WORKSPACE_PREVIEW_RUNTIME_BINDING";
 export const pilotCallbackOriginVariable = "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN";
 
 /** @param {string} origin Canonical HTTPS deployment origin without a slash. */
@@ -567,6 +568,46 @@ export const previewEnvironmentId = ({ repositoryId, prNumber }) => {
  */
 export const previewEnvironmentSecretId = (environmentId, purpose) =>
   `${requireMatch(environmentIdPattern, environmentId, "environment ID")}-${requireMatch(secretPurposePattern, purpose, "secret purpose")}`;
+
+// A logical ID keeps this many hex characters of the deployment's hash, so
+// the longest one, `PreviewRecordFrontend<key>`, stays under 63 characters.
+const deploymentKeyLength = 40;
+
+/**
+ * The runtime secret a trusted controller stores for one Vercel deployment
+ * of one PR: its secret ID, numbered name and version 1, the deployment's
+ * frontend principal, and the logical IDs of the secret and its three
+ * accessor grants in the PR's own stack. Throws a TypeError for anything but
+ * a canonical environment ID string and a canonical deployment ID string.
+ * @param {unknown} environmentId
+ * @param {unknown} deploymentId
+ */
+export const previewDeploymentSecret = (environmentId, deploymentId) => {
+  if (
+    typeof environmentId !== "string" ||
+    !environmentIdPattern.test(environmentId) ||
+    typeof deploymentId !== "string" ||
+    !previewDeploymentIdPattern.test(deploymentId)
+  ) {
+    throw new TypeError("Invalid preview deployment secret scope.");
+  }
+  const hash = sha256Hex(deploymentId);
+  const secretId = previewEnvironmentSecretId(environmentId, `runtime-${hash}`);
+  const name = `projects/${projectNumber}/secrets/${secretId}`;
+  const key = hash.slice(0, deploymentKeyLength);
+  return Object.freeze({
+    secretId,
+    name,
+    version: `${name}/versions/1`,
+    principal: previewFrontendPrincipal(deploymentId),
+    logicalIds: Object.freeze({
+      secret: `PreviewRecord${key}`,
+      api: `PreviewRecordApi${key}`,
+      worker: `PreviewRecordWorker${key}`,
+      frontend: `PreviewRecordFrontend${key}`,
+    }),
+  });
+};
 
 /**
  * A fully qualified Secret Manager name may identify the sandbox by its

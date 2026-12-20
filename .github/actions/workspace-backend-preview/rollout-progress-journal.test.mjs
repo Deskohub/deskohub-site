@@ -4,6 +4,7 @@ import { approvalRecordKey } from "./approval-record.mjs";
 import { approvalReleaseKey } from "./approval-release-record.mjs";
 import { releaseFor } from "./approval-release.test-utils.mjs";
 import { buildRecordKey } from "./build-record.mjs";
+import { deploymentBindingKey } from "./deployment-binding-record.mjs";
 import { deploymentConfirmationKey } from "./deployment-confirmation-record.mjs";
 import { deploymentRequestKey } from "./deployment-request-record.mjs";
 import { deploymentPlanKey, deploymentRemovalKey } from "./deployment-retirement-record.mjs";
@@ -1004,6 +1005,7 @@ describe("storage keeps rollout progress apart from every other record", () => {
     readPreviewStatusHistory: previewStatusKey(environmentId, incomingHead, digest("6")),
     readPreviewStatusReceiptHistory: previewStatusReceiptKey(environmentId, incomingHead, digest("6")),
     readPreviewMigrationHistory: previewMigrationKey(environmentId, incomingHead, "intent"),
+    readDeploymentBindingHistory: deploymentBindingKey(environmentId, incomingHead, "intent"),
     readRolloutProgressHistory: key,
   };
   const writers = Object.keys(storage).filter((name) => name.startsWith("create"));

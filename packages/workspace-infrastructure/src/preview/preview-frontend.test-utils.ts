@@ -1,4 +1,10 @@
 import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
+import { previewDeploymentRecordName } from "@deskohub/workspace-cloud-run/preview-deployment-record";
+import {
+  previewRuntimeBindingVariable,
+  previewSandboxProjectNumber,
+  sandboxSecretIdFromName,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import {
   decodePreviewEnvironmentBinding,
   encodePreviewEnvironmentBinding,
@@ -29,21 +35,66 @@ export const databaseFor = (pr: number, environmentId: string) => ({
 interface Revision {
   name: string;
   service: string;
-  containers: [{ env: { name: string; value?: string }[] }];
+  containers: [
+    {
+      env: {
+        name: string;
+        value?: string;
+        valueSource?: { secretKeyRef?: { secret: string; version: string } };
+      }[];
+    },
+  ];
 }
 
-export const revisionEnvironment = (revision: Revision) => ({
-  ...Object.fromEntries(
-    revision.containers[0].env
-      .filter((item) => item.name !== "DATABASE_URL")
-      .map(({ name, value }) => [name, value])
-  ),
-  K_SERVICE: revision.service.split("/").at(-1),
-  K_REVISION: revision.name.split("/").at(-1),
-});
+type ReadVersion = (name: string) => Uint8Array | undefined;
+
+// Model Cloud Run resolving the version in the template. The host cannot
+// select a record from PR, head or deployment fields in its environment.
+export const revisionEnvironment = (
+  revision: Revision,
+  readVersion: ReadVersion
+) => {
+  const values = revision.containers[0].env;
+  const pins = values.filter(
+    (item) => item.name === previewRuntimeBindingVariable
+  );
+  const pin = pins[0]?.valueSource?.secretKeyRef;
+  if (
+    pins.length !== 1 ||
+    !pin ||
+    pin.version !== "1" ||
+    pins[0]?.value !== undefined
+  )
+    throw new Error("Missing runtime pin");
+  const secret = pin.secret.includes("/")
+    ? sandboxSecretIdFromName(pin.secret)
+    : pin.secret;
+  if (!secret) throw new Error("Foreign runtime pin");
+  const bytes = readVersion(
+    `projects/${previewSandboxProjectNumber}/secrets/${secret}/versions/1`
+  );
+  if (!bytes) throw new Error("Missing runtime version");
+  return {
+    ...Object.fromEntries(
+      values
+        .filter(
+          (item) =>
+            item.name !== "DATABASE_URL" &&
+            item.name !== previewRuntimeBindingVariable
+        )
+        .map(({ name, value }) => [name, value])
+    ),
+    [previewRuntimeBindingVariable]: new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes),
+    K_SERVICE: revision.service.split("/").at(-1),
+    K_REVISION: revision.name.split("/").at(-1),
+  };
+};
 
 /** One independent in-memory handoff per rollout. Repeated roles must agree. */
-export const runtimeDelivery = () => {
+export const runtimeDelivery = (versions = new Map<string, Uint8Array>()) => {
   let original: Uint8Array | undefined;
   const read = () => {
     if (!original) throw new Error("Missing controller handoff");
@@ -51,20 +102,28 @@ export const runtimeDelivery = () => {
   };
   return {
     accept(bytes: Uint8Array) {
-      if (!decodePreviewEnvironmentBinding(bytes)) return false;
+      const binding = decodePreviewEnvironmentBinding(bytes);
+      if (!binding) return false;
+      const name = previewDeploymentRecordName(
+        binding.expected.prNumber,
+        binding.deployment.id
+      );
+      if (!name) return false;
       if (original)
         return (
           original.length === bytes.length &&
           original.every((value, index) => value === bytes[index])
         );
+      if (versions.has(name)) return false;
       original = bytes.slice();
+      versions.set(name, bytes.slice());
       return true;
     },
     get record() {
       return read();
     },
     frontend: read,
-    api: read,
+    api: (name: string) => versions.get(name)?.slice(),
   };
 };
 
@@ -101,16 +160,21 @@ export const serveFrontend = (
         deployment: { id: deploymentId, origin: deploymentOrigin },
       });
       if (!bytes) throw new Error("Invalid synthetic binding");
-      return { api: () => bytes, frontend: () => bytes };
+      const delivery = runtimeDelivery();
+      if (!delivery.accept(bytes)) throw new Error("Missing runtime delivery");
+      return delivery;
     })();
-  const apiTarget = decodePreviewEnvironmentBinding(source.api());
+  const runtimeEnv = revisionEnvironment(revision, source.api);
+  const apiTarget = decodePreviewEnvironmentBinding(
+    new TextEncoder().encode(runtimeEnv[previewRuntimeBindingVariable])
+  );
   const webTarget = decodePreviewEnvironmentBinding(source.frontend());
   if (!apiTarget || !webTarget) throw new Error("Invalid controller handoff");
   const api = HttpRouter.toWebHandler(
     previewProbeRoute({
       expected: apiTarget.expected,
       databaseUrl,
-      env: revisionEnvironment(revision),
+      env: runtimeEnv,
     }),
     { disableLogger: true }
   );

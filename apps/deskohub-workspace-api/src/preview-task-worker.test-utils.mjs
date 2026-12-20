@@ -8,7 +8,7 @@ import {
   pilotCallbackOriginVariable, previewCallbackOriginFingerprint, previewCallbackOriginFingerprintVariable,
   previewQueueTopics,
 } from "@deskohub/workspace-cloud-run/preview-environment";
-import { previewServiceStartup } from "./preview-service-startup.ts";
+import { previewServiceHost } from "./preview-service-host.ts";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewCacheReceiver } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.ts";
 import {
@@ -83,7 +83,7 @@ function publicationRoutes(generation) {
   );
 }
 
-export async function publishedRuntime(mock,options) {
+export async function publishedRuntime(mock,options,installation) {
   const record = await readPreviewRuntimeRecord(options);
   const binding = decodePreviewEnvironmentBinding(record);
   assert.ok(binding);
@@ -97,7 +97,14 @@ export async function publishedRuntime(mock,options) {
     const records = [...mock.running.values()].filter(({revision}) =>
       revision.service.endsWith("/" + resources.services[role]));
     assert.equal(records.length, 1);
-    return revisionEnvironment(records[0].revision);
+    return revisionEnvironment(records[0].revision, name=>{
+      const stored=mock.recordVersions.get(name);
+      assert.deepEqual(stored,record);
+      if(!installation)return stored;
+      assert.equal(installation.name,name);
+      assert.deepEqual(installation.bytes,stored);
+      return installation.bytes;
+    });
   };
   const fingerprint = runtime("tasks-worker")[previewCallbackOriginFingerprintVariable];
   assert.equal(fingerprint, previewCallbackOriginFingerprint(origin));
@@ -121,8 +128,8 @@ export async function taskWorker(mock, options, signer, startFrontend) {
     },
     transport: submit,
   });
-  const api = startFrontend && HttpRouter.toWebHandler(previewServiceStartup({
-    role: "api", binding: record.slice(), env: runtime("api"), databaseUrl,
+  const api = startFrontend && HttpRouter.toWebHandler(previewServiceHost({
+    role: "api", env: runtime("api"), databaseUrl,
     apiRoutes: publicationRoutes(generation),
   }, publication("api")), {disableLogger:true});
   const expire = { expireTag: events.expireTag, expirePath: events.expirePath, googleIdentityKeys:signer.keys };
@@ -151,8 +158,8 @@ export async function taskWorker(mock, options, signer, startFrontend) {
       }
       return { _tag:"Handled" };
     })]));
-  const routes = previewServiceStartup({
-    role: "tasks-worker", binding: record, databaseUrl,
+  const routes = previewServiceHost({
+    role: "tasks-worker", databaseUrl,
     env: runtime("tasks-worker"),
     consumers,
     transport: {

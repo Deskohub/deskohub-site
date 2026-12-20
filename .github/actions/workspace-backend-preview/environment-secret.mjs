@@ -1,37 +1,19 @@
-// Read-only metadata of one PR's database secret container.
-//
-// `readPreviewDatabaseSecret` is a reuse gate: it answers only whether the
-// PR's own `<environment ID>-database` secret is the stage's own, settled
-// and unchanged, and if so which state generation, creation time and etag
-// it holds. It never reports absence. A missing row or secret, like any
-// other doubt, returns `undefined`.
-//
-// Check agreement with the PR's recorded Alchemy state: the secret's row sits at
-// the top level of the stack under its exact logical ID, settled and without
-// adoption markers, with exactly the props the declaration passes and the attributes
-// the provider records for them. The live secret, read with one metadata GET
-// by its exact name, must keep the recorded name, creation time and etag,
-// replicate by user-managed replication to the environment's region alone,
-// carry exactly the ownership labels Alchemy stamps for that stage and
-// logical ID, and set nothing else: no expiry, rotation, topics, aliases,
-// annotations, destroy delay or customer-managed encryption. A recreated secret of the same
-// ID has another creation time and fails.
-//
-// The stage's deploy lease is checked before and after the reads, and the
-// row listing is read again at the end, so a deploy that moved the state
-// meanwhile reads as doubt. It never reads a version or a payload, never
-// writes, refuses redirects, and no provider message, name or payload
-// leaves this module.
+import { deploymentReaderRows, readStableReaders } from "./deployment-reader-state.mjs";
+// Prove one declared, top-level regional secret against its Alchemy row.
+// The PR database and each deployment record have separate names and
+// logical IDs. Neither reader ever accesses the version payload.
 import {
   previewDatabaseSecretLogicalIds,
+  previewDeploymentSecret,
   previewEnvironmentSecretId,
   previewEnvironmentState,
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./database-version.mjs";
-import { fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
+import { copyDataFields, sameDistinctValues, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
 import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject, requireSameLease } from "./preview-state.mjs";
+import { emptyPolicyEtag, checkPolicyEnvelope, policyEtag } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
 
 const region = "europe-west1";
@@ -62,7 +44,7 @@ export const previewDatabaseSecretStateKey = (environmentId) => previewStateKey(
 
 // Canonical stack, stage and logical ID already fit the label alphabet and
 // length limit. Only the case changes.
-const ownershipLabels = (stage) => ({
+const ownershipLabels = (stage, logicalId) => ({
   "alchemy-stack": previewEnvironmentState.stack.toLowerCase(),
   "alchemy-stage": stage,
   "alchemy-id": logicalId.toLowerCase(),
@@ -120,9 +102,13 @@ const checkLiveSecret = (secret, recorded, labels) => {
 // A recorded state row also pins the spelling of the parent. During an
 // apply the receipt holds its creation time and etag, and the live name
 // must belong to this same sandbox secret under the project ID or number.
-export const verifyLiveDatabaseSecret = async ({ desired, request, accessToken }, recorded) => {
+const databaseContainer = (desired) => ({
+  secretId: previewEnvironmentSecretId(desired.environment_id, "database"),
+  logicalId,
+});
+
+const checkSecret = async ({ desired, request, accessToken }, { secretId, logicalId }, recorded) => {
   const { state } = desired.resources;
-  const secretId = previewEnvironmentSecretId(desired.environment_id, "database");
   const secret = await readResource(
     request,
     accessToken,
@@ -131,14 +117,17 @@ export const verifyLiveDatabaseSecret = async ({ desired, request, accessToken }
   );
   if (secret === undefined) return fail("secret-missing");
   if (sandboxSecretIdFromName(secret.name) !== secretId) return fail("secret-foreign");
-  checkLiveSecret(secret, { name: secret.name, ...recorded }, ownershipLabels(state.stage));
+  checkLiveSecret(secret, { name: secret.name, ...recorded }, ownershipLabels(state.stage, logicalId));
 };
 
-const readSecret = async ({ desired, accessToken, request }, marked = false) => {
-  const { state } = desired.resources;
-  const secretId = previewEnvironmentSecretId(desired.environment_id, "database");
-  const key = previewDatabaseSecretStateKey(desired.environment_id);
+export const verifyLiveDatabaseSecret = (reader, recorded) =>
+  checkSecret(reader, databaseContainer(reader.desired), recorded);
 
+const readSecret = async (reader, container, marked = false) => {
+  const { desired, accessToken, request } = reader;
+  const { secretId, logicalId } = container;
+  const { state } = desired.resources;
+  const key = previewStateKey(desired.environment_id, logicalId);
   const generation = await listGeneration(request, accessToken, state.bucket, key);
   if (generation === undefined) return fail("state-missing");
   const row = await readObject(request, accessToken, state.bucket, key, generation);
@@ -148,12 +137,17 @@ const readSecret = async ({ desired, accessToken, request }, marked = false) => 
   checkResourceRow(marked ? { ...row, status: "created" } : row, { logicalId, resourceType });
   const recorded = checkSecretRow(row, { secretId });
 
-  await verifyLiveDatabaseSecret({ desired, request, accessToken }, recorded);
+  await checkSecret(reader, container, recorded);
+  let policy;
+  if (container.access) {
+    if (row.status !== "created" || !sameDistinctValues(row.downstream, container.access.children)) return fail("state-foreign");
+    policy = await readDeploymentPolicy(reader, container);
+  }
 
   if ((await listGeneration(request, accessToken, state.bucket, key)) !== generation) {
     return fail("state-changing");
   }
-  return { generation, createTime: recorded.createTime, etag: recorded.etag };
+  return Object.freeze({ generation, createTime: recorded.createTime, etag: recorded.etag, ...policy });
 };
 
 /**
@@ -177,7 +171,7 @@ export const readPreviewDatabaseSecret = async (options) => {
     if (!reader) return undefined;
     const scope = { ...reader, state: reader.desired.resources.state };
     await checkLease(scope);
-    const secret = await readSecret(reader);
+    const secret = await readSecret(reader, databaseContainer(reader.desired));
     await checkLease(scope);
     return secret;
   } catch {
@@ -191,8 +185,60 @@ export const readPreviewDatabaseSecret = async (options) => {
 export const markedDatabaseSecret = async (reader) => {
   const held = await requireSameLease({ ...reader, state: reader.desired.resources.state });
   return async () => {
-    const secret = await readSecret(reader, true);
+    const secret = await readSecret(reader, databaseContainer(reader.desired), true);
     await held();
     return secret;
   };
 };
+
+const deploymentFields = ["desired", "phase", "deploymentId", "accessToken", "request"];
+
+// Only a deployment principal has a direct read grant. The API invoker
+// account is deliberately absent. IAM order does not affect the proof.
+function deploymentContainer({ desired }, deploymentId, phase) {
+  const rows = deploymentReaderRows(desired, deploymentId, phase);
+  if (!rows) return;
+  const { secretId, logicalIds } = previewDeploymentSecret(desired.environment_id, deploymentId);
+  const required = rows.filter(row => row.required);
+  const children = required.map(row => row.logicalId);
+  const members = required.map(row => row.grants[0].member);
+  return { secretId, logicalId: logicalIds.secret, rows, access: { children, members } };
+}
+
+async function readDeploymentPolicy({ request, accessToken }, { secretId, access }) {
+  const reason = "secret-grants-foreign";
+  const policy = await readResource(request, accessToken,
+    `${secretApi}/projects/${project}/secrets/${encodeURIComponent(secretId)}:getIamPolicy?options.requestedPolicyVersion=3`,
+    { reason });
+  if (!access.members.length) return { policyEtag: emptyPolicyEtag(policy, reason) };
+  checkPolicyEnvelope(policy, reason);
+  if (policy.version === 0 || policy.bindings?.length !== 1) return fail(reason);
+  const [binding] = policy.bindings;
+  if (!isObject(binding) || !hasExactKeys(binding, ["role", "members"]) ||
+      binding.role !== "roles/secretmanager.secretAccessor" ||
+      !sameDistinctValues(binding.members, access.members)) return fail(reason);
+  return { policyEtag: policyEtag(policy.etag, reason) };
+}
+
+async function deploymentSecret(input, held) {
+  try {
+    const copy = copyDataFields(input, deploymentFields);
+    const reader = copy && previewStageReader(copy);
+    if (!reader) return;
+    const container = deploymentContainer(reader, copy.deploymentId, copy.phase);
+    if (!container) return;
+    let evidence;
+    const grants = await readStableReaders(reader, container.rows, held, async () => {
+      evidence = await readSecret(reader, container);
+      return !!evidence;
+    });
+    if (grants && evidence) return Object.freeze({ ...evidence, grants: Object.freeze(grants) });
+  } catch {
+    return undefined;
+  }
+}
+
+// The lease reader checks continuity. Only the stage store can establish that
+// the executing run itself owns the lease before it permits a write.
+export const readPreviewDeploymentSecret = (input) => deploymentSecret(input, false);
+export const heldPreviewDeploymentSecret = (input) => deploymentSecret(input, true);

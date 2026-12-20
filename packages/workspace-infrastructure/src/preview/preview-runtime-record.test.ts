@@ -206,3 +206,57 @@ test("a moved head during configuration cannot open the next service transaction
   expect(progress("tasks-worker").live).toBeUndefined();
   expect(mutations).toHaveLength(before);
 }, 120000);
+
+test("every service resolves the immutable record named by its revision", async () => {
+  const { revisionEnvironment } = await import("./preview-frontend.test-utils");
+  const { previewDeploymentRecordName } = await import(
+    "@deskohub/workspace-cloud-run/preview-deployment-record"
+  );
+  const suite = setup();
+  const mock = initialServiceSandbox();
+  const first = mock.forPr(suite, 1);
+  const sibling = mock.forPr(suite, 2);
+  for (const run of [first, sibling]) {
+    expect((await createRequestedInitialServices(run.options)).state).toBe(
+      "services-created"
+    );
+  }
+  for (const run of [first, sibling]) {
+    const expected = decode(run.runtime.record).expected;
+    const name = previewDeploymentRecordName(
+      expected.prNumber,
+      expected.deploymentId
+    );
+    if (!name) throw new Error("Missing test version");
+    expect(mock.recordVersions.get(name)).toEqual(run.runtime.record);
+    for (const role of ["api", "scheduler-worker", "tasks-worker"]) {
+      const service = run.desired.resources.services[role];
+      type Revision = Parameters<typeof revisionEnvironment>[0];
+      const live = Array.from<{ revision: Revision }>(
+        mock.running.values()
+      ).find((item) => item.revision.service.endsWith(`/${service}`));
+      if (!live) throw new Error("Missing service");
+      const reads: string[] = [];
+      const read = (key: string) => {
+        reads.push(key);
+        return mock.recordVersions.get(key);
+      };
+      const env = revisionEnvironment(live.revision, read);
+      expect(reads).toEqual([name]);
+      expect(
+        new TextEncoder().encode(env.WORKSPACE_PREVIEW_RUNTIME_BINDING)
+      ).toEqual(run.runtime.record);
+      expect(() =>
+        revisionEnvironment(live.revision, () => undefined)
+      ).toThrow();
+      const copy = structuredClone(live.revision);
+      const pin = copy.containers[0].env.find(
+        (entry) => entry.name === "WORKSPACE_PREVIEW_RUNTIME_BINDING"
+      );
+      if (!pin?.valueSource?.secretKeyRef) throw new Error("Missing test pin");
+      pin.valueSource.secretKeyRef.version = "latest";
+      expect(() => revisionEnvironment(copy, read)).toThrow();
+      expect(reads).toEqual([name]);
+    }
+  }
+}, 60000);

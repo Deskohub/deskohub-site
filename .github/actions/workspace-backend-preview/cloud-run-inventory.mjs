@@ -18,12 +18,16 @@
 //   exactly as Cloud Run reports them (unchecked here: only a reuse gate
 //   relies on them, and validates them itself), and `ready` only when that
 //   revision is routed, tagged, ready and privately invokable at its commit;
+//   Every role must also pin, by name and never by payload, version 1 of
+//   the runtime secret of the revision's own deployment;
 // - `unknown` with a fixed reason for anything unreadable, foreign,
 //   conflicting, ambiguous, public or malformed. Provider messages, origins
 //   and extra labels never leave this module.
 import {
   pilotCallbackOriginVariable,
   previewCallbackOriginFingerprintVariable,
+  previewDeploymentSecret,
+  previewRuntimeBindingVariable,
   previewEnvironmentLabels,
   previewServiceAccounts,
   previewEnvironmentSecretId,
@@ -184,12 +188,15 @@ const bindingsOf = (container, desired, role) => {
   if (typeof database.version !== "string" || !secretVersionPattern.test(database.version)) {
     return fail("service-unscoped");
   }
+  // Checked against the validated deployment once every other guard holds.
+  const runtimeBinding = seen.get(previewRuntimeBindingVariable)?.secret;
   const callbackOriginDigest =
     role === "tasks-worker" ? plain(previewCallbackOriginFingerprintVariable) : undefined;
   if (callbackOriginDigest !== undefined && !hexDigestPattern.test(callbackOriginDigest)) {
     return fail("service-malformed");
   }
   return {
+    runtimeBinding,
     databaseVersion: database.version,
     role: plain(previewBindingEnvironment.role),
     stage: plain(previewBindingEnvironment.stage),
@@ -207,6 +214,26 @@ const secretIdOf = (secret) => {
   if (!isString(secret)) return undefined;
   // Cloud Run also allows a short reference in the service's own project.
   return /^[A-Za-z0-9_-]{1,255}$/.test(secret) ? secret : sandboxSecretIdFromName(secret);
+};
+
+/**
+ * The runtime binding must name, in a spelling DATABASE_URL may use, the
+ * runtime secret of `deployment` itself, a validated deployment ID, at the
+ * literal version "1": never an alias, another deployment's secret or
+ * another PR's.
+ */
+const checkRuntimeBinding = (reference, desired, deployment) => {
+  // A missing or plain binding names no secret at all.
+  if (reference === undefined) return fail("service-unscoped");
+  if (!Object.hasOwn(reference, "secret") || !Object.hasOwn(reference, "version")) {
+    return fail("service-malformed");
+  }
+  if (
+    secretIdOf(reference.secret) !== previewDeploymentSecret(desired.environment_id, deployment).secretId ||
+    reference.version !== "1"
+  ) {
+    return fail("service-unscoped");
+  }
 };
 
 /** Every secret a revision names must be the PR's own, at a pinned version. */
@@ -347,7 +374,7 @@ export const checkServiceRevision = (revision, { role, desired, revisionId }) =>
   }
   checkVolumes(revision.volumes, desired);
   const [container] = containers;
-  const bindings = bindingsOf(container, desired, role);
+  const { runtimeBinding, ...bindings } = bindingsOf(container, desired, role);
   const [repository, digest, extra] = String(container.image ?? "").split("@");
   if (
     repository !== desired.resources.image_repository ||
@@ -384,6 +411,8 @@ export const checkServiceRevision = (revision, { role, desired, revisionId }) =>
   ) {
     return fail("service-conflicting");
   }
+  // Checked last, so every other guard keeps its own reason.
+  checkRuntimeBinding(runtimeBinding, desired, bindings.deployment);
   return { bindings, digest, commitTag };
 };
 

@@ -12,7 +12,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
-import { readPreviewDatabaseSecret } from "./database-secret.mjs";
+import { readPreviewDatabaseSecret } from "./environment-secret.mjs";
 import { confirmInitialDatabaseVersion, isEmptyPreviewDatabase, readPreviewDatabaseAccess } from "./database-version.mjs";
 import { readFoundationAccountPolicies, readInitialServiceAccountPolicies } from "./foundation-account-policies.mjs";
 import { readFoundationGrantState } from "./foundation-grants.mjs";

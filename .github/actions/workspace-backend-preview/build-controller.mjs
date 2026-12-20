@@ -15,7 +15,7 @@ import { readFoundationGrantState } from "./foundation-grants.mjs";
 import { readPublishedQueues } from "./published-queues.mjs";
 import { deploymentSource } from "./confirmed-deployment.mjs";
 import { foundationCheckpoint } from "./foundation-controller.mjs";
-import { readPreviewDatabaseSecret } from "./database-secret.mjs";
+import { readPreviewDatabaseSecret } from "./environment-secret.mjs";
 import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
 import { readPreviewFrontendAccess, verifyPreviewFrontendFederation } from "./frontend-access.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";

@@ -81,7 +81,7 @@ function moving(scenario,contracts,next) {
     }
     return source.request(target,init);
   };
-  const runtime=runtimeDelivery();
+  const runtime=runtimeDelivery(mock.recordVersions);
   const options={...source,request,acceptRuntimeBinding:runtime.accept,authorizeServiceChange:async function(permission){
     assert.equal(this,undefined);
     assert.ok(Object.isFrozen(permission));

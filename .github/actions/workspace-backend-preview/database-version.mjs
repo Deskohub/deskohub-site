@@ -32,7 +32,7 @@
 // reader's checks and reports a client-specified payload checksum. Anything
 // else, including a second version in any state, returns `undefined`.
 import { isDeepStrictEqual } from "node:util";
-import { accessTokenPattern, hasExactKeys, isEmptyRecord, isObject, isString, isUtcTimestamp, parseJson, readBounded, secretVersionPattern } from "./inventory-evidence.mjs";
+import { accessTokenPattern, hasExactKeys, isEmptyRecord, isObject, isString, isUtcTimestamp, parseJson, readBounded, sameDistinctValues, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentSecretId,
@@ -153,8 +153,7 @@ const grantsOnlyRuntimeAccess = (policy, serviceAccounts) => {
   if (!isObject(binding) || !hasExactKeys(binding, ["role", "members"]) || binding.role !== accessorRole) return false;
   const { members } = binding;
   const expected = accessorAccounts.map((account) => `serviceAccount:${serviceAccounts[account]}`);
-  return Array.isArray(members) && members.length === expected.length &&
-    new Set(members).size === members.length && members.every((member) => expected.includes(member));
+  return sameDistinctValues(members, expected);
 };
 
 /**

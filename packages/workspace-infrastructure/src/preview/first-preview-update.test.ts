@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { previewDeploymentRecordName } from "@deskohub/workspace-cloud-run/preview-deployment-record";
 import { previewRolloutOrder } from "@deskohub/workspace-cloud-run/preview-environment";
 
 const { pushedFirstPreview } = await import(
@@ -81,6 +82,31 @@ test("a push carries the first publication through every change controller while
   const next = pushed.reopening.runtime;
   const previous = original.publication.provisioned.runtime.record;
   expect(next.record).not.toEqual(previous);
+  // The untrusted environment cannot supply a missing record. Keep the old
+  // version available for drain and keep the sibling on its own version.
+  const versions = original.sandbox.recordVersions;
+  const incomingName = previewDeploymentRecordName(1, pushed.deploymentId);
+  if (!incomingName) throw new Error("Missing incoming version name");
+  expect(versions).toEqual(
+    new Map([
+      [previewDeploymentRecordName(1, original.deploymentId), previous],
+      [
+        previewDeploymentRecordName(2, sibling.deploymentId),
+        sibling.publication.provisioned.runtime.record,
+      ],
+      [incomingName, next.record],
+    ])
+  );
+  const saved = versions.get(incomingName);
+  try {
+    expect(versions.delete(incomingName)).toBe(true);
+    expect((await verifyUpdatedPreview(pushed.reopening.readonly)).state).toBe(
+      "unknown"
+    );
+    expect((await sibling.observe()).state).toBe("observed");
+  } finally {
+    versions.set(incomingName, saved);
+  }
   for (const side of ["frontend", "api"] as const) {
     const read = next[side];
     try {

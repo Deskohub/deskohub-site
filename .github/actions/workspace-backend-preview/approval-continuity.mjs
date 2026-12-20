@@ -34,7 +34,7 @@ import {
   readPreviewApprovalRecord,
 } from "./approval-record.mjs";
 import { decimalPattern, storageRequest } from "./build-record.mjs";
-import { copyDataFields, fail, isObject, isUtcTimestamp, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { copyDataFields, fail, isObject, observedNanoseconds, parseJson, readBounded } from "./inventory-evidence.mjs";
 
 const bucket = previewEnvironmentState.bucket;
 const objectsUrl = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o`;
@@ -47,23 +47,14 @@ const noncurrentKeys = [...liveKeys, "timeDeleted"];
 
 const isGeneration = (value) => typeof value === "string" && decimalPattern.test(value);
 
-/** Nanoseconds since the epoch of a valid provider instant no later than now. */
-const instant = (value) => {
-  if (!isUtcTimestamp(value, { fractionalSeconds: true })) fail("unverified");
-  const fraction = value.length > 20 ? value.slice(20, -1) : "";
-  const nanoseconds = BigInt(Date.parse(`${value.slice(0, 19)}Z`)) * 1_000_000n + BigInt(fraction.padEnd(9, "0"));
-  if (nanoseconds >= (BigInt(Date.now()) + 1n) * 1_000_000n) fail("unverified");
-  return nanoseconds;
-};
-
 const readItem = (item) => {
   const live = copyDataFields(item, liveKeys);
   const fields = live ?? copyDataFields(item, noncurrentKeys);
   if (!fields || fields.bucket !== bucket || fields.name !== approvalRecordKey || !isGeneration(fields.generation)) {
     fail("unverified");
   }
-  const created = instant(fields.timeCreated);
-  const deleted = live ? undefined : instant(fields.timeDeleted);
+  const created = observedNanoseconds(fields.timeCreated);
+  const deleted = live ? undefined : observedNanoseconds(fields.timeDeleted);
   if (deleted !== undefined && deleted <= created) fail("unverified");
   return { generation: fields.generation, created, deleted };
 };

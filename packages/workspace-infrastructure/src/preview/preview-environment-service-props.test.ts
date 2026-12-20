@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { desiredPreviewEnvironment } from "@deskohub/workspace-cloud-run/preview-environment";
+import {
+  desiredPreviewEnvironment,
+  previewDeploymentSecret,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
 
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
@@ -152,6 +155,18 @@ describe("previewEnvironmentServiceProps", () => {
                   ]
                 : []),
               {
+                name: "WORKSPACE_PREVIEW_RUNTIME_BINDING",
+                valueSource: {
+                  secretKeyRef: {
+                    secret: previewDeploymentSecret(
+                      environment_id,
+                      target.deploymentId
+                    ).secretId,
+                    version: "1",
+                  },
+                },
+              },
+              {
                 name: "DATABASE_URL",
                 valueSource: {
                   secretKeyRef: {
@@ -183,7 +198,7 @@ describe("previewEnvironmentServiceProps", () => {
   });
 
   test.each(roles)(
-    "binds %s to only its declared values and one secret",
+    "binds %s to its declared values, approved record and database",
     (role) => {
       const env = envOf(previewEnvironmentServiceProps(role, targetFor()));
       const plain = env.filter((item) => !("valueSource" in item));
@@ -197,7 +212,7 @@ describe("previewEnvironmentServiceProps", () => {
       );
       expect(
         env.filter((item) => "valueSource" in item).map((item) => item.name)
-      ).toEqual(["DATABASE_URL"]);
+      ).toEqual(["WORKSPACE_PREVIEW_RUNTIME_BINDING", "DATABASE_URL"]);
     }
   );
 
@@ -343,4 +358,38 @@ describe("previewEnvironmentServiceProps", () => {
       );
     }
   });
+});
+
+test("an updated deployment replaces the service binding pin without changing that PR's database pin", () => {
+  const base = targetFor();
+  const next = {
+    ...targetFor({ headSha: headB }),
+    deploymentId: "dpl_replacement42",
+  };
+  const sibling = targetFor({ prNumber: 43 });
+  for (const role of roles) {
+    const pinned = (target: PreviewEnvironmentTarget) =>
+      envOf(previewEnvironmentServiceProps(role, target)).filter(
+        (item) => "valueSource" in item
+      );
+    const previous = pinned(base);
+    const changed = pinned(next);
+    const other = pinned(sibling);
+    expect(changed[0]).not.toEqual(previous[0]);
+    expect(changed[1]).toEqual(previous[1]);
+    expect(other[0]).not.toEqual(previous[0]);
+    expect(other[1]).not.toEqual(previous[1]);
+    expect(changed[0]).toEqual({
+      name: "WORKSPACE_PREVIEW_RUNTIME_BINDING",
+      valueSource: {
+        secretKeyRef: {
+          secret: previewDeploymentSecret(
+            base.desired.environment_id,
+            next.deploymentId
+          ).secretId,
+          version: "1",
+        },
+      },
+    });
+  }
 });

@@ -13,9 +13,8 @@ import * as Schema from "effect/Schema";
 import { crc32c } from "./crc32c.mjs";
 import { ownDataFields } from "./data-fields";
 import {
+  previewDeploymentSecret,
   previewEnvironmentId,
-  previewEnvironmentSecretId,
-  previewSandboxProjectNumber,
 } from "./preview-environment.mjs";
 import {
   decodePreviewEnvironmentBinding,
@@ -28,7 +27,6 @@ import {
   readBoundedBody,
   untilAborted,
 } from "./preview-provider.mjs";
-import { sha256Hex } from "./sha256.mjs";
 
 /** Sends one request. It must not follow redirects or cache the reply. */
 export type PreviewDeploymentRecordRequest = (
@@ -70,11 +68,7 @@ export const previewDeploymentRecordName = (
       repositoryId: deskohubRepositoryId,
       prNumber,
     });
-    const secretId = previewEnvironmentSecretId(
-      environmentId,
-      `runtime-${sha256Hex(deploymentId)}`
-    );
-    return `projects/${previewSandboxProjectNumber}/secrets/${secretId}/versions/1`;
+    return previewDeploymentSecret(environmentId, deploymentId).version;
   } catch {
     return undefined;
   }
