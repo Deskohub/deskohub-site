@@ -92,6 +92,12 @@ export const previewStack = (prNumber: number): StackSpec<undefined> => {
   };
 };
 
+export type PendingWritePermission<
+  Permission extends (...args: never[]) => Promise<boolean>,
+> = (
+  ...args: [...Parameters<Permission>, owned: () => Promise<boolean>]
+) => Promise<boolean>;
+
 export const pendingWrite = Effect.fn("PreviewFirstDeploy.pendingWrite")(
   function* (state: FirstCreateChecks) {
     const check = Effect.runPromiseExitWith(yield* Effect.context());

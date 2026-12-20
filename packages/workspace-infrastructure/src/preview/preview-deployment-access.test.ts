@@ -783,7 +783,10 @@ describe("previewDeploymentAccessProvider inputs", () => {
           enumerable: true,
           // A valid value, but reading it is recorded as a call.
           get: () => {
-            void b.authorize("read an accessor");
+            void b.authorize("read an accessor", {
+              etag: policyEtag,
+              grants: [],
+            });
             return policyEtag;
           },
         });

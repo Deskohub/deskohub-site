@@ -19,7 +19,7 @@ import { fail, isString } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 import {
-  previewEnvironmentSecretId,
+  previewDeploymentSecret, previewEnvironmentSecretId,
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -100,13 +100,23 @@ export const observeIdentityResidue = async ({ desired, accessToken, request }) 
 
 // A point read can show each expected resource but cannot exclude a leftover
 // one. Match the entire set of PR-owned names, including unexpected suffixes.
-export const verifyFoundationIdentities = async ({ desired, accessToken, request }) => {
+export const verifyFoundationIdentities = async ({ desired, accessToken, request }, recordDeployment) => {
   const canonical = canonicalDesired(desired);
   if (!canonical) return false;
+  const expected = [previewEnvironmentSecretId(canonical.environment_id, "database")];
+  // The recorded continuation requires precisely its installation. Legacy
+  // checks and pre-installation checks still require the database alone.
+  if (recordDeployment !== undefined) {
+    try {
+      expected.push(previewDeploymentSecret(canonical.environment_id, recordDeployment).secretId);
+    } catch {
+      return false;
+    }
+  }
   return verifyRemainingIdentities(
     { desired: canonical, accessToken, request },
     Object.values(canonical.resources.service_accounts),
-    [previewEnvironmentSecretId(canonical.environment_id, "database")]
+    expected
   );
 };
 

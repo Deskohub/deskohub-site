@@ -6,7 +6,7 @@ import { prepareApprovalHandoff, readApprovalHandoff } from "./approval-handoff.
 import { exactApprovalRow, proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { writePreviewApproval } from "./approval-record-write.mjs";
 import { buildRecordKey, readBuildRecord } from "./build-record.mjs";
-import { isEmptyPreviewStage } from "./preview-state.mjs";
+import { arePreviewStagesAbsent, observePreviewStages } from "./preview-state.mjs";
 import { unusedRecordKey } from "./record-storage-write.mjs";
 import { deploymentSource } from "./confirmed-deployment.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
@@ -80,9 +80,10 @@ async function replaceable(context, writer, sandboxAccessToken, generation, work
     const unused = await unusedRecordKey({ ...source, key: buildRecordKey(desired.environment_id) });
     return unused ? "unused" : undefined;
   };
+  const empty = async () => arePreviewStagesAbsent(await observePreviewStages(sandbox));
   const before = await build();
-  return !!before && await isEmptyPreviewStage(sandbox) && await context.stillCurrent() &&
-    await isEmptyPreviewStage(sandbox) && before === await build();
+  return !!before && await empty() && await context.stillCurrent() &&
+    await empty() && before === await build();
 }
 
 async function record({ ...options }) {

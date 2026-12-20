@@ -40,7 +40,7 @@ async function verifyLiveFoundation(options, foundation, created, phase) {
     const accounts = { desired, request, accessToken };
     const { expectedPolicies, readPolicies, verifyQueues, progress } = phase;
     const [identities, policies, access, version, queues] = await Promise.all([
-      verifyFoundationIdentities(reader),
+      verifyFoundationIdentities(reader, phase.recordDeployment),
       readPolicies(accounts),
       readPreviewDatabaseAccess(reader),
       confirmInitialDatabaseVersion(reader, created),
@@ -56,9 +56,9 @@ async function verifyLiveFoundation(options, foundation, created, phase) {
   }
 }
 
-export const verifyServicePrerequisites = (options, foundation, created) =>
+export const verifyServicePrerequisites = (options, foundation, created, recordDeployment) =>
   verifyLiveFoundation(options, foundation, created, {
-    ...accountCheck(foundation), verifyQueues: verifyLiveDrainQueues, progress: foundation.queuePolicies,
+    ...accountCheck(foundation), verifyQueues: verifyLiveDrainQueues, progress: foundation.queuePolicies, recordDeployment,
   });
 
 const allRows = Object.freeze([...previewFoundationLogicalIds, ...previewInitialServiceLogicalIds]);
@@ -137,7 +137,7 @@ const confirmedServices = async (reader, expected, receipt) => {
 
 // After lease release, pin both sides of every read to the full generation
 // map. Require all the original controls and only this deployment's access.
-export async function readInitialServices({ reader: options, foundation, created, expected }, receipt) {
+export async function readInitialServices({ reader: options, foundation, created, expected, recordDeployment }, receipt) {
   try {
     const reader = previewStageReader(options);
     if (!reader || !isObject(receipt) || !hasExactKeys(receipt, ["identities", "grants", "generations"]) ||
@@ -145,7 +145,7 @@ export async function readInitialServices({ reader: options, foundation, created
         !hasStringFields(receipt.grants, previewInitialServiceGrantLogicalIds) ||
         !await matchesSettledStage(reader, receipt.generations, allRows)) return;
     if (!await verifySettledFoundation(
-      reader, foundation, created, receipt, expected.rollout.deployment_id
+      reader, foundation, created, receipt, expected.rollout.deployment_id, recordDeployment
     )) return;
     const identities = await confirmedServices(reader, expected, receipt);
     if (matchesServiceRuntimes(identities, foundation.accounts) && await matchesSettledStage(reader, receipt.generations, allRows)) return identities;
@@ -157,12 +157,12 @@ export async function readInitialServices({ reader: options, foundation, created
 // The stage cannot be read through the settled reader while this process
 // holds its lease. Require the exact live services and every direct grant
 // before adding each publisher. The state adapter separately pins the rows.
-export async function verifyPublishingPrerequisites({ reader, foundation, created, expected }, services, progress) {
+export async function verifyPublishingPrerequisites({ reader, foundation, created, expected, recordDeployment }, services, progress) {
   const { [previewFrontendGrantLogicalId]: frontend, ...grants } = services.grants;
   if (typeof expected.rollout.deployment_id !== "string") return false;
   const publishing = {
     ...accountCheck(foundation, expected.rollout.deployment_id, frontend),
-    progress, verifyQueues: verifyLivePublishingQueues,
+    progress, verifyQueues: verifyLivePublishingQueues, recordDeployment,
   };
   const [accounts, routes] = await Promise.all([
     verifyLiveFoundation(reader, foundation, created, publishing),
@@ -181,29 +181,31 @@ export const livePostDrainStage = (reader, target, stage) =>
   stage.admission === "api-closed" && stage.serving === false && stage.publishing.length === 0 &&
   verifyWorkers(reader, target, stage, verifyPostDrainQueues);
 
-async function verifyWorkers(reader, { expected, created }, stage, verifyQueues) {
+async function verifyWorkers(reader, { expected, created, recordDeployment }, stage, verifyQueues) {
   const { admission, services } = stage;
   const verifyInvokers = admission === "api-closed" ? verifyLiveClosedApiGrants : verifyLiveServiceGrants;
-  return await liveDependencies(reader, expected, created, stage, verifyQueues) &&
+  return await liveDependencies(reader, expected, created, stage, verifyQueues, recordDeployment) &&
     !!await readyServices(reader, expected, services, admission === "api-closed") && await verifyInvokers(reader, services.grants);
 }
 
 // A service that has been updated has a different generation check and
 // retains its prior revisions. Share all foundation and queue checks.
-export const verifyUpdatedDependencies = (reader, { expected, created }, stage) =>
-  liveDependencies(reader, expected, created, stage, stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues);
+export const verifyUpdatedDependencies = (reader, { expected, created, recordDeployment }, stage) =>
+  liveDependencies(reader, expected, created, stage,
+    stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues, recordDeployment);
 
 export const verifyUpdatedDrain = (reader, {expected,created}, stage) =>
   stage.admission === "api-closed" && stage.serving === false && stage.publishing.length === 0 &&
   liveDependencies(reader, expected, created, stage, verifyPostDrainQueues);
 
-function liveDependencies(reader, expected, created, stage, verifyQueues) {
+function liveDependencies(reader, expected, created, stage, verifyQueues, recordDeployment) {
   const { admission, foundation, services, progress } = stage;
   const deploymentId = admission === "open" ? expected.rollout.deployment_id : undefined;
   const options = {
     ...accountCheck(foundation, deploymentId, services.grants[previewFrontendGrantLogicalId]),
     progress,
     verifyQueues,
+    recordDeployment,
   };
   return verifyLiveFoundation(reader, foundation, created, options);
 }

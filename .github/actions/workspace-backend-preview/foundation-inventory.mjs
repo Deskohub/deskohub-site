@@ -35,13 +35,13 @@ export const matchesSettledStage = async (reader, receipt, logicalIds) => {
 };
 
 const observe = async (reader, verifyDatabase, deploymentId, {
-  publishing = [], serving = false, remaining = previewQueueTopics, marker,
+  publishing = [], serving = false, remaining = previewQueueTopics, marker, recordDeployment,
 } = {}) => {
   const { desired, accessToken, request } = reader;
   const [
     identities, accounts, accountPolicies, grants, database, access, versionMatches, queues, project, enqueuers,
   ] = await Promise.all([
-    verifyFoundationIdentities(reader),
+    verifyFoundationIdentities(reader, recordDeployment),
     readPreviewAccountIdentities(reader),
     deploymentId === undefined
       ? readFoundationAccountPolicies({ desired, accessToken, request })
@@ -77,14 +77,14 @@ const observe = async (reader, verifyDatabase, deploymentId, {
 };
 
 /** Private recheck evidence only. No secret payload, provider reply or credential is returned. */
-const readFoundation = async (options, verifyDatabase) => {
+const readFoundation = async (options, verifyDatabase, recordDeployment) => {
   try {
     const reader = previewStageReader(options);
     if (!reader) return undefined;
     const receipt = structuredClone(options.receipt);
     if (!await matchesSettledStage(reader, receipt, previewFoundationLogicalIds)) return undefined;
     const [evidence, run] = await Promise.all([
-      observe(reader, verifyDatabase),
+      observe(reader, verifyDatabase, undefined, { recordDeployment }),
       observeCloudRunResidue(reader),
     ]);
     if (run.services !== "absent" || run.revisions !== "absent" ||
@@ -101,13 +101,15 @@ export const readPreviewFoundation = (options) => readFoundation(options, isEmpt
 // Keep the empty-stage reader separate: a serialized version can never
 // substitute for proof that an initial secret has no versions. Require both
 // the full version listing and the exact numbered version during handoff.
-export const readPinnedPreviewFoundation = (options, created) =>
-  readFoundation(options, (reader) => confirmInitialDatabaseVersion(reader, created));
+export const readPinnedPreviewFoundation = (options, created, recordDeployment) =>
+  readFoundation(options, (reader) => confirmInitialDatabaseVersion(reader, created), recordDeployment);
 
 // A drain can begin with only part of the environment still publishing.
 // Each queue must have its complete canonical policy or no enqueuers.
-export const readServingFoundation = (reader, created, deploymentId) =>
-  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing: previewQueueTopics, serving: true });
+export const readServingFoundation = (reader, created, deploymentId, recordDeployment) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, {
+    publishing: previewQueueTopics, serving: true, recordDeployment,
+  });
 
 export const readDrainingFoundation = (reader, created, deploymentId, publishing) =>
   observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing });
@@ -126,7 +128,7 @@ const verifyServingFoundation = async (reader, foundation, created, services, de
   if (typeof deploymentId !== "string" ||
       !matchesNewDependents(foundation.generations, services.generations, previewInitialServiceDependents)) return false;
   const actual = await observe(
-    reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing: phase.topics }
+    reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing: phase.topics, recordDeployment: phase.recordDeployment }
   );
   if (!actual) return false;
   const expected = structuredClone(foundation);
@@ -139,14 +141,14 @@ const verifyServingFoundation = async (reader, foundation, created, services, de
   return isDeepStrictEqual(actual, expected);
 };
 
-export const verifySettledFoundation = (reader, foundation, created, services, deploymentId) =>
+export const verifySettledFoundation = (reader, foundation, created, services, deploymentId, recordDeployment) =>
   verifyServingFoundation(reader, foundation, created, services, deploymentId, {
-    topics: [], generations: services.generations, queuePolicies: foundation.queuePolicies,
+    topics: [], generations: services.generations, queuePolicies: foundation.queuePolicies, recordDeployment,
   });
 
-export const verifyPublishingFoundation = async ({ reader, foundation, created, expected }, services, publishing) => {
+export const verifyPublishingFoundation = async ({ reader, foundation, created, expected, recordDeployment }, services, publishing) => {
   if (!matchesNewDependents(services.generations, publishing.generations, previewPublishingDependents)) return false;
   return verifyServingFoundation(reader, foundation, created, services, expected.rollout.deployment_id, {
-    topics: previewQueueTopics, generations: publishing.generations, queuePolicies: publishing.queuePolicies,
+    topics: previewQueueTopics, generations: publishing.generations, queuePolicies: publishing.queuePolicies, recordDeployment,
   });
 };

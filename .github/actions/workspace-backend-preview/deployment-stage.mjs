@@ -4,10 +4,14 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   previewEnvironmentSecretId,
+  previewEnvironmentState,
   previewRecordPlan,
   previewRecordStack,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readPreviewAccountIdentities } from "./account-inventory.mjs";
+import {
+  heldPreviewAccountIdentities,
+  readPreviewAccountIdentities,
+} from "./account-inventory.mjs";
 import {
   heldPreviewDeploymentSecret,
   readPreviewDeploymentSecret,
@@ -22,7 +26,11 @@ import {
 
 const fields = ["desired", "deployments", "accessToken", "request"];
 
-async function inspectStage(input, held) {
+// Modes stay internal: "idle" leaves both stacks unleased, "record" holds
+// the record stack and "environment" holds only the environment stack.
+async function inspectStage(input, mode) {
+  const held = mode === "record";
+  const applying = mode === "environment";
   const copy = copyDataFields(input, fields);
   const reader = copy && previewStageReader(copy);
   if (!reader) return;
@@ -45,17 +53,26 @@ async function inspectStage(input, held) {
     );
   const list = () =>
     previewStageGenerations(reader, previewRecordStack, logicalIds, held);
-  const lease = held
-    ? await requireSameLease({
-        request,
-        accessToken,
-        state: resources.state,
-        stack: previewRecordStack,
-      })
-    : undefined;
+  const lease =
+    held || applying
+      ? await requireSameLease({
+          request,
+          accessToken,
+          state: resources.state,
+          stack: applying ? previewEnvironmentState.stack : previewRecordStack,
+        })
+      : undefined;
+  // During an environment apply, every account pass must see the holder
+  // captured above, not merely a holder that stays the same within the pass.
+  const readAccounts = async () => {
+    if (!applying) return readPreviewAccountIdentities(reader);
+    const accounts = await heldPreviewAccountIdentities(reader);
+    await lease();
+    return accounts;
+  };
   const generations = await list();
   if (!generations || !(await inventory())) return;
-  const accounts = await readPreviewAccountIdentities(reader);
+  const accounts = await readAccounts();
   if (!accounts) return;
 
   const read = held ? heldPreviewDeploymentSecret : readPreviewDeploymentSecret;
@@ -96,7 +113,7 @@ async function inspectStage(input, held) {
   // The account rows live in the environment stack. Neither a changed
   // account nor a new provider resource has to touch the record stack.
   if (
-    !isDeepStrictEqual(accounts, await readPreviewAccountIdentities(reader)) ||
+    !isDeepStrictEqual(accounts, await readAccounts()) ||
     !(await inventory())
   )
     return;
@@ -113,6 +130,21 @@ async function inspectStage(input, held) {
 // Reading the same unexpired holder is necessary during a record apply.
 // The store must also establish that the holder is the executing run.
 export const readPreviewRecordStage = (input) =>
-  inspectStage(input, false).catch(() => undefined);
+  inspectStage(input, "idle").catch(() => undefined);
 export const heldPreviewRecordStage = (input) =>
-  inspectStage(input, true).catch(() => undefined);
+  inspectStage(input, "record").catch(() => undefined);
+
+/**
+ * The record stage as `readPreviewRecordStage` reads it, for the moment an
+ * environment apply must corroborate its Alchemy lease before its next
+ * write. One unexpired holder must hold the environment stack from before
+ * the first read until after the last, renewing it at most, while the
+ * record stack stays idle and settled. Takes the same input and returns the
+ * same result. This is continuity evidence only: it never establishes that
+ * the holder is the executing run, which only the store can check just
+ * before it writes. Returns `undefined` on any doubt. Never throws or writes.
+ * @param {Parameters<typeof readPreviewRecordStage>[0]} input
+ * @returns {ReturnType<typeof readPreviewRecordStage>}
+ */
+export const readRecordsDuringEnvironmentApply = (input) =>
+  inspectStage(input, "environment").catch(() => undefined);

@@ -248,13 +248,73 @@ describe("the first database pin is a continuation of one confirmed foundation",
     return { run, checkpoint, receipt: run.deploy() };
   };
 
+  test("an intervening ledger generation cannot move the right to install onto a later approval",async()=>{
+    const world=await ready();
+    world.run.approvalRecord.generation="9991";
+    assert.equal((await world.checkpoint.prepareDatabase(world.receipt)).state,"refused");
+    assert.ok(!world.run.database.events.includes("connection"));
+    assert.ok(!world.run.database.events.includes("write"));
+  });
+
+  test("the record installation consumes a fresh database pin and inherits only this protected dispatch", async () => {
+    const {run,checkpoint,receipt} = await ready();
+    const pin = await checkpoint.prepareDatabase(receipt);
+    const [stage,again,services,rechecked] = await Promise.all([
+      pin.beginRecord(), pin.beginRecord(), pin.beginServices(), pin.recheck(),
+    ]);
+    assert.equal(stage.state,"record-pending",stage.reason);
+    assert.deepEqual(Object.keys(stage).sort(),
+      ["approvalGeneration","beforeWrite","beginServices","claim","deploymentOrigin","state","stillCurrent"]);
+    assert.ok(Object.isFrozen(stage));
+    assert.ok(Object.isFrozen(stage.claim));
+    assert.equal(await stage.beforeWrite("container"),true);
+    assert.equal(await stage.beforeWrite("frontend"),false);
+    assert.equal(stage.claim.run_id,String(run.lease.run_id));
+    assert.equal(stage.claim.run_attempt,"1");
+    assert.equal(stage.claim.head_sha,run.provision.approval.head_sha);
+    assert.equal(stage.claim.pr_number,run.provision.approval.pr_number);
+    assert.equal(stage.claim.environment_id,run.desired.environment_id);
+    assert.equal(stage.approvalGeneration,run.approvalRecord.generation);
+    assert.equal(stage.deploymentOrigin,"https://workspace-pr1-aaaaaa.vercel.app");
+    assert.equal(await stage.stillCurrent(),true);
+    assert.equal(again.state,"refused");
+    assert.equal(services.state,"refused");
+    assert.equal(rechecked,false);
+    // Without an independently installed version and service grants, neither
+    // this continuation nor a second copy can start a service.
+    assert.equal((await stage.beginServices()).state,"refused");
+    assert.equal((await stage.beginServices()).state,"refused");
+    assert.equal(await stage.stillCurrent(),false);
+  });
+
+  for (const [label, change] of [
+    ["the approval generation",({run})=>{run.approvalRecord.generation="9991";}],
+    ["the request",({run})=>{run.suite.world.prs.get(1).state="closed";}],
+    ["the lease",({run})=>{run.lease.run_id="424242";}],
+    ["the original receipt",({receipt})=>{receipt.generations[first]="176";}],
+    ["the image",({run})=>run.loseImage()],
+    ["the chosen deployment",({run})=>{run.suite.approvals[0].vercel_deployment_id="dpl_Elsewhere";}],
+  ]) test("a record installation stays blocked after changing " + label,async()=>{
+    const world=await ready();
+    const pin=await world.checkpoint.prepareDatabase(world.receipt);
+    const stage=await pin.beginRecord();
+    assert.equal(stage.state,"record-pending",stage.reason);
+    const generation=world.run.approvalRecord.generation;
+    assert.equal(await stage.stillCurrent(),true);
+    change(world);
+    assert.equal(await stage.stillCurrent(),false);
+    world.run.approvalRecord.generation=generation;
+    assert.equal(await stage.stillCurrent(),false);
+    assert.equal((await stage.beginServices()).state,"refused");
+  });
+
   test("keeps the pin private, consumes the receipt once and rechecks the verified version once", async () => {
     const { run, checkpoint, receipt } = await ready();
     const [first, other] = await Promise.all([
       checkpoint.prepareDatabase(receipt), checkpoint.prepareDatabase(receipt),
     ]);
     assert.equal(first.state, "pinned", first.reason);
-    assert.deepEqual(Object.keys(first).sort(), ["beginServices", "database", "recheck", "state"]);
+    assert.deepEqual(Object.keys(first).sort(), ["beginRecord", "beginServices", "database", "recheck", "state"]);
     assert.deepEqual(first.database, {
       secretId: run.desired.environment_id + "-database",
       endpoint: run.provision.writerEndpoint, version: "1",

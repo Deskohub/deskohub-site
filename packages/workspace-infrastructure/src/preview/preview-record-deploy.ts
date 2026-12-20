@@ -28,6 +28,7 @@ import {
   type PreviewDeploymentRecord,
   type PreviewRecordPlan,
 } from "./preview-deployment-secret";
+import type { PreviewDirectGrantReadBack } from "./preview-direct-grant-policy";
 import {
   pendingWrite,
   previewStack,
@@ -54,7 +55,8 @@ interface RecordApply extends PreviewProviderInput {
   readonly policyEtag?: string;
   readonly authorize: (
     logicalId: string,
-    owned: () => Promise<boolean>
+    owned: () => Promise<boolean>,
+    previous?: PreviewDirectGrantReadBack
   ) => Promise<boolean>;
 }
 
@@ -154,12 +156,15 @@ const deploy = Effect.fn("PreviewRecord.deploy")(function* (
     generations,
   });
   const held = yield* pendingWrite(state);
-  const authorize = async (id: string) => {
+  const authorize = async (
+    id: string,
+    previous?: PreviewDirectGrantReadBack
+  ) => {
     if (!Object.hasOwn(additions, id) || !(await held(id))) return false;
     let active = true;
     const owned = async () => active && (await held(id)) && active;
     try {
-      return (await approve(id, owned)) === true && (await owned());
+      return (await approve(id, owned, previous)) === true && (await owned());
     } finally {
       active = false;
     }

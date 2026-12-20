@@ -11,7 +11,7 @@ import { digestOf, image, immutableRepository, labelsFor, publishedCollection, r
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import {
-  desiredPreviewEnvironment, previewSandboxProjectNumber, previewServiceLogicalIds,
+  desiredPreviewEnvironment, previewRecordStack, previewSandboxProjectNumber, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { describePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
@@ -473,7 +473,7 @@ export const protectedRun = (suite, candidate) => {
 };
 
 export const rollout = (suite, candidate, onPolicy = () => {}) => {
-  const { options, lease, reads } = protectedRun(suite, candidate);
+  const { options, lease, reads, record: approvalRecord } = protectedRun(suite, candidate);
   const request = options.request;
   let policies = 0;
   options.request = async (input, init) => {
@@ -489,20 +489,27 @@ export const rollout = (suite, candidate, onPolicy = () => {}) => {
     onPolicy(++policies, policy, lease);
     return Response.json(policy);
   };
-  return { options, reads, lease, plan: () => createPreviewBuildController(options).planRollout() };
+  return { options, reads, lease, approvalRecord, plan: () => createPreviewBuildController(options).planRollout() };
 };
 
 const initialEnvironment = (suite, candidate, metadata, onStage) => {
-  const { options, lease, reads } = rollout(suite, candidate);
+  const { options, lease, reads, approvalRecord } = rollout(suite, candidate);
   const desired = candidate.requested.environment;
   const calls = [];
   let stages = 0;
+  let records = 0;
   const request = options.request;
   options.request = (input, init) => {
     const url = new URL(input);
     if (registryStateRead(url)) return request(input, init);
     const prefix = url.searchParams.get("prefix");
     const collection = url.searchParams.get("fields")?.split("(")[0];
+    // The record stack shares the bucket and stage. `metadata.recordStage`
+    // answers its listings by index; an absent answer is an empty folder.
+    if (url.host === "storage.googleapis.com" && prefix === previewRecordStack + "/" + desired.environment_id + "/") {
+      calls.push("record");
+      return Response.json(metadata.recordStage?.(++records, { lease, candidate }) ?? {});
+    }
     if (url.host === "storage.googleapis.com" && prefix?.endsWith("/")) {
       assert.equal(prefix, desired.resources.state.stack + "/" + desired.environment_id + "/");
       calls.push("stage");
@@ -520,7 +527,7 @@ const initialEnvironment = (suite, candidate, metadata, onStage) => {
     }
     return request(input, init);
   };
-  return { controller: createPreviewBuildController(options), desired, calls, reads, options, lease, candidate };
+  return { controller: createPreviewBuildController(options), desired, calls, reads, options, lease, approvalRecord, candidate };
 };
 
 export const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {

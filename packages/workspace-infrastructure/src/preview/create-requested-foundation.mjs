@@ -1,6 +1,7 @@
 // Protected main only. Each operation starts a fresh request and stops at
 // its named phase. There is no default provider, CLI or automatic retry.
 import * as Redacted from "effect/Redacted";
+import { initialRecordAccess, provisionInitialRecord } from "./initial-preview-installation.mjs";
 import { initialRuntimeRecord } from "./preview-runtime-record.ts";
 import { refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { inspectPreviewSandbox } from "../../../../.github/actions/workspace-backend-preview/sandbox-setup.mjs";
@@ -73,14 +74,19 @@ async function applyServices(current, stage, applied, frontend) {
   const { scope, stillRequested } = current;
   const pin = await initializeDatabase(current, stage, applied);
   if (pin.state !== "pinned") return pin;
-  const checkpoint = await pin.beginServices();
+  const initial = frontend.installed && await provisionInitialRecord({
+    current, prepared: stage.prepared, pin, access:frontend.access,
+  });
+  if (frontend.installed && !initial) return refuse("deployment-binding-unverified");
+  const checkpoint = frontend.installed ? initial.controller : await pin.beginServices();
   if (!stillRequested()) return refuse("request-stale-after-create");
   if (checkpoint.state !== "prepared") return checkpoint;
-  // Only an independent, in-memory startup channel receives the record.
-  // Never send it over the probe transport or put it in a provider request.
-  const bytes = await initialRuntimeRecord(stage.prepared, pin.database, checkpoint.deploymentOrigin);
-  const { acceptRuntimeBinding } = frontend;
-  if (!bytes || !stillRequested() || await acceptRuntimeBinding(bytes) !== true) return refuse("services-unconfirmed");
+  if (!frontend.installed) {
+    // The standalone service simulation uses a fixture-only handoff.
+    const bytes = await initialRuntimeRecord(stage.prepared, pin.database, checkpoint.deploymentOrigin);
+    const { acceptRuntimeBinding } = frontend;
+    if (!bytes || !stillRequested() || await acceptRuntimeBinding(bytes) !== true) return refuse("services-unconfirmed");
+  }
   if (!stillRequested()) return refuse("request-stale-after-create");
   const receipt = await createInitialPreviewServices({
     prepared: stage.prepared,
@@ -88,32 +94,34 @@ async function applyServices(current, stage, applied, frontend) {
     receipt: applied.receipt,
     accessToken: Redacted.make(scope.accessToken),
     request: scope.request,
-    authorize: async (id, evidence) =>
-      await checkpoint.beforeWrite(id, evidence) && stillRequested(),
+    authorize: async (id, evidence, owned) =>
+      await checkpoint.beforeWrite(id, evidence) && (!initial || await initial.pending(owned)) && stillRequested(),
   });
   const probe = receipt && await checkpoint.prepareProbe(receipt);
-  return confirmServices({ current, probe, frontend, prepared: stage.prepared,
+  const record=probe && initial && await initial.admit(receipt,probe);
+  if (probe && initial && !record) return refuse("deployment-binding-unverified");
+  return confirmServices({ current, probe, frontend, record, receipt, prepared: stage.prepared,
     database: pin.database, target: applied.target });
 }
 
 // A caller cannot supply a previous proof or a continuation. Only the
 // protected first-publishing entry point selects the extra phase.
-async function confirmServices({ current, probe, frontend, prepared, database, target }) {
+async function confirmServices({ current, probe, frontend, record, receipt, prepared, database, target }) {
   const { stillRequested } = current;
   if (!stillRequested()) return refuse("request-stale-after-create");
   if (!probe) return refuse("services-unconfirmed");
   const generation = await probeInitialPreview(prepared, database, probe.deploymentOrigin, frontend.send);
   if (!stillRequested()) return refuse("request-stale-after-create");
-  if (!generation) return refuse("services-unconfirmed");
+  if (!generation || (record && !await record.settled(receipt.generations))) return refuse("services-unconfirmed");
   if (frontend.publishing) {
-    return publish({ current, serviceProbe: probe, prepared, database, target, generation, send: frontend.send });
+    return publish({ current, serviceProbe: probe, prepared, database, target, generation, record, send: frontend.send });
   }
-  const verified = await probe.recheck();
+  const verified = await probe.recheck() && (!record || await record.settled(receipt.generations));
   if (!stillRequested()) return refuse("request-stale-after-create");
   return verified ? { state: "services-created", ...target } : refuse("services-unconfirmed");
 }
 
-async function publish({ current, serviceProbe, prepared, database, target, generation, send }) {
+async function publish({ current, serviceProbe, prepared, database, target, generation, record, send }) {
   const { stillRequested, scope } = current;
   const stage = await serviceProbe.beginPublishing();
   if (!stillRequested()) return refuse("request-stale-after-create");
@@ -122,13 +130,14 @@ async function publish({ current, serviceProbe, prepared, database, target, gene
     prepared, database, generations: stage.generations, queuePolicies: stage.queuePolicies,
     accessToken: Redacted.make(scope.accessToken),
     request: scope.request,
-    authorize: async (id, progress) => await stage.beforeWrite(id, progress) && stillRequested(),
+    authorize: async (id, progress, owned) => await stage.beforeWrite(id, progress) &&
+      (!record || await record.pending(owned)) && stillRequested(),
   });
   const probe = result && await stage.prepareProbe(result);
   if (!stillRequested()) return refuse("request-stale-after-create");
-  if (!probe) return refuse("publishing-unconfirmed");
+  if (!probe || (record && !await record.settled(result.generations))) return refuse("publishing-unconfirmed");
   const after = await probeInitialPreview(prepared, database, probe.deploymentOrigin, send);
-  const confirmed = after === generation && await probe.recheck();
+  const confirmed = after === generation && await probe.recheck() && (!record || await record.settled(result.generations));
   if (!stillRequested()) return refuse("request-stale-after-create");
   return confirmed ? { state: "publishing-configured", ...target } : refuse("publishing-unconfirmed");
 }
@@ -136,8 +145,9 @@ async function publish({ current, serviceProbe, prepared, database, target, gene
 async function create(input, finish, frontend) {
   const current = await requestedPreview(input);
   if (current.state !== "requested") return current;
+  if (frontend?.installed && !frontend.access) return refuse("runtime-unconfigured");
   if (frontend && typeof frontend.send !== "function") return refuse("probe-unconfigured");
-  if (frontend && typeof frontend.acceptRuntimeBinding !== "function") return refuse("runtime-unconfigured");
+  if (frontend && !frontend.installed && typeof frontend.acceptRuntimeBinding !== "function") return refuse("runtime-unconfigured");
   if (!await sandboxReady(current.scope)) return refuse("sandbox-unverified");
   const stage = await prepare(current.controller);
   if (stage.state !== "ready") return stage;
@@ -170,3 +180,17 @@ export async function createRequestedPublishingPreview(input) {
     return refuse("publishing-unconfirmed");
   }
 }
+
+// A protected first deployment uses only the installation path. It cannot
+// select a handoff, supply a precomputed approval or resume an old stage.
+async function install(input,publishing) {
+  try {
+    const access=initialRecordAccess(input);
+    return await create(input,applyServices,{installed:true,access,send:access?.send,publishing});
+  } catch {
+    return refuse("deployment-binding-unverified");
+  }
+}
+
+export const createInstalledServices = input => install(input,false);
+export const createInstalledPreview = input => install(input,true);

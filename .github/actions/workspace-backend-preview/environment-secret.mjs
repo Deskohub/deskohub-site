@@ -260,6 +260,25 @@ async function deploymentSecret(input, held) {
   }
 }
 
+// The lease reader checks continuity. Only the stage store can establish that
+// the executing run itself owns the lease before it permits a write.
+// Only corroborates the immutable metadata. During a reader policy write
+// neither the old nor the new set of edges is necessarily settled.
+// The service grants arrive one at a time. While the record lease is held,
+// compare the provider's pinned readback with a new, independent read.
+// Membership can only be a subset of this deployment’s service readers.
+export async function verifyLiveDeploymentContainer(reader, deploymentId, {createTime,etag}, previous) {
+  const container = deploymentContainer(reader,deploymentId,"services");
+  if (!container || !previous) return false;
+  const {grants} = previous;
+  const held = container.rows.filter(row => row.required && grants.includes(row.logicalId));
+  if (!sameDistinctValues(grants,held.map(row=>row.logicalId))) return false;
+  await checkSecret(reader,container,{createTime,etag});
+  const members = held.map(row=>row.grants[0].member);
+  const current = await readDeploymentPolicy(reader, {secretId:container.secretId,access:{members}});
+  return current.policyEtag === previous.etag;
+}
+
 // A removal step marks its rows before any provider change. Until then the
 // live secret keeps its metadata and the phase's exact readers, at the policy
 // etag observed before the step.
@@ -271,8 +290,6 @@ export async function verifyLiveDeploymentAccess(reader, deploymentId, phase, { 
   return current.policyEtag === policyEtag;
 }
 
-// The lease reader checks continuity. Only the stage store can establish that
-// the executing run itself owns the lease before it permits a write.
 export const readPreviewDeploymentSecret = (input) => deploymentSecret(input, false);
 export const heldPreviewDeploymentSecret = (input) => deploymentSecret(input, true);
 

@@ -495,6 +495,10 @@ test("an edit needs only the new flows, with both confirmed runs contributing to
     { ...first, input: first.writer },
     first.journalStore
   );
+  const [earlier, later] = second.history.records;
+  expect(Date.parse(later.run.run_started_at)).toBeGreaterThan(
+    Date.parse(earlier.run.updated_at)
+  );
   expect(
     second.posts.map(
       ({ inputs }: { inputs: { flows: string } }) => inputs.flows

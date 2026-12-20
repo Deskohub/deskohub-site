@@ -1,5 +1,6 @@
 // Offline only. Trusted code supplies the reviewed plan, the writer adapter
 // and the decision. Never receive SQL or execute a checkout from a PR here.
+import { publicationTokens } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { verifyBuildAuthority } from "../../../../.github/actions/workspace-backend-preview/build-authority.mjs";
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";
@@ -21,8 +22,7 @@ function migrationScope(proof, options, receiptAccessToken) {
   const { env, request, credentials, workflowId, connectCoordinator } = context;
   const { desired } = demand.scope;
   const { claim } = publication;
-  const tokens = [context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
-    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, receiptAccessToken, options.accessToken];
+  const tokens = [...publicationTokens(context), credentials.GH_TOKEN, credentials.NEON_API_KEY, receiptAccessToken, options.accessToken];
   if (!distinctAccessTokens(tokens) || tokens.includes(credentials.VERCEL_CLIENT_SECRET) ||
       claim.workflow_sha === claim.head_sha || claim.run_attempt !== "1") return;
   const journal = { desired, request, accessToken: options.accessToken };

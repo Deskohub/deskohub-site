@@ -3,7 +3,8 @@
 // approval and runtime must all survive the protected frontend probe.
 import { isDeepStrictEqual } from "node:util";
 import { copyClosureDispatch } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
-import { observePublishedPreview } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
+import { bindingReaders, observePublishedPreview } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
+import { verifyPublishedRecord } from "./verify-published-record.mjs";
 import { requestedPreview } from "./requested-preview.mjs";
 import { probeUpdatedPreview } from "./preview-readiness.ts";
 
@@ -11,11 +12,11 @@ export async function readProbedPreview(input, matches = () => true) {
   const { readPr, sendFrontend } = input;
   const dispatch = copyClosureDispatch(input);
   if (!dispatch) return;
-  const context = { ...dispatch, readPr };
+  const context = { ...dispatch, ...bindingReaders(input), readPr };
   const demand = await requestedPreview(context);
   if (demand.state === "skipped") return demand;
   if (demand.state !== "requested" || typeof sendFrontend !== "function" || !matches) return;
-  const inspect = () => observePublishedPreview(context, demand);
+  const inspect = () => observePublishedPreview(context, demand, verifyPublishedRecord);
   const publication = await inspect();
   if (!publication) return;
   const { bindings, expected } = publication.target;

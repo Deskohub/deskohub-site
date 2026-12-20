@@ -15,7 +15,7 @@ import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { claimPreviewBuild, releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { desiredPreviewEnvironment, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { desiredPreviewEnvironment, previewEnvironmentQueueTopics, previewRecordStack } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import { revalidatePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
@@ -716,6 +716,10 @@ describe("per-PR build ownership across sandbox reads", () => {
               return Response.json({ items: [{ bucket, name: prefix, generation: candidate.entry.generation }] });
             }
             const { state } = requested.environment.resources;
+            if (prefix === previewRecordStack + "/" + state.stage + "/") {
+              store.recordReads = (store.recordReads ?? 0) + 1;
+              return store.runtime?.(prefix, store.recordReads) ?? Response.json({});
+            }
             assert.equal(prefix, state.stack + "/" + state.stage + "/");
             store.stageReads = (store.stageReads ?? 0) + 1;
             return store.stage?.(prefix, store.stageReads) ?? Response.json({});
@@ -967,6 +971,14 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   for (const [name, change] of Object.entries({
+    "a record container": ({ store }) => {
+      store.runtime = (prefix) => Response.json({ items: [{ name: prefix + "record.json" }] });
+    },
+    "a record lease on the second read": ({ store }) => {
+      store.runtime = (prefix, count) => count === 1 ? Response.json({}) :
+        Response.json({ items: [{ name: prefix + "__lease__.json" }] });
+    },
+    "an incomplete record listing": ({store}) => { store.runtime = () => Response.json({ nextPageToken: "more" }); },
     "only a deploy lease": ({ store }) => { store.stage = (prefix) => Response.json({ items: [{ name: prefix + ".lock" }] }); },
     "a service row on the second read": ({ store }) => {
       store.stage = (prefix, count) => count === 1 ? Response.json({}) :
@@ -1004,6 +1016,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(await recordPreviewApproval(input), { state: "approved", generation: "988" });
     assert.deepEqual(store.record.approvals, [rows[1], rows[0]]);
     assert.equal(store.stageReads, 2);
+    assert.equal(store.recordReads, 2);
     assert.equal(store.writes, 1);
   });
 
@@ -1275,9 +1288,9 @@ describe("per-PR build ownership across sandbox reads", () => {
       { state: "refused", reason: "preview-not-verified-empty" }, { state: "empty" }, invalid,
     ]);
     assert.deepEqual(await own.controller.prepareProbe(first), invalid);
-    assert.equal(sibling.calls[0], "stage");
-    assert.equal(sibling.calls.at(-1), "stage");
-    assert.deepEqual(sibling.calls.slice(1, -1).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
+    assert.deepEqual(sibling.calls.slice(0, 2), ["stage", "record"]);
+    assert.deepEqual(sibling.calls.slice(-2), ["stage", "record"]);
+    assert.deepEqual(sibling.calls.slice(2, -2).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
     assert.deepEqual(sibling.reads, { leases: 6, approvals: 6 });
     assert.deepEqual(suite.writes, []);
   });
@@ -1309,7 +1322,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         index === when ? { items: [{ name: "unexpected" }] } : undefined);
       assert.deepEqual(await controller.inspectInitialProvision(await controller.planRollout()),
         { state: "refused", reason: "stage-not-verified-empty" });
-      assert.equal(calls.length, when === 1 ? 1 : 7);
+      assert.equal(calls.length, when === 1 ? 2 : 9);
     }
   });
 
@@ -1325,7 +1338,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         if (change === "build") candidate.entry.generation = "1234";
       });
       const result = await controller.inspectInitialProvision(await controller.planRollout());
-      assert.equal(calls.length, 7);
+      assert.equal(calls.length, 9);
       assert.equal(result.state, "refused", change);
       if (change === "build") assert.equal(result.reason, "rollout-changed");
       assert.deepEqual(suite.writes, []);

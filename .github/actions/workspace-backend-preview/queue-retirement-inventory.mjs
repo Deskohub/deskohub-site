@@ -111,7 +111,7 @@ export async function readRetirementStage(reader, target, snapshot, admission, s
   const publishing = plan.remove.map(({ topic }) => topic);
   if (serving && !isDeepStrictEqual(publishing, previewQueueTopics)) return;
   const foundation = serving
-    ? await readServingFoundation(reader, target.created, deploymentId)
+    ? await readServingFoundation(reader, target.created, deploymentId, target.recordDeployment)
     : await readDrainingFoundation(reader, target.created, deploymentId, publishing);
   return completeStage(reader, target, snapshot, {
     foundation, admission, serving, publishing, deploymentId, remaining: previewQueueTopics, live: liveRetirementStage,

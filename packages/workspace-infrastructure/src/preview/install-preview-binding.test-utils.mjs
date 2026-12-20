@@ -71,7 +71,7 @@ export async function bindingFixture(pr = 17, source, stage) {
     return hooks.approve?hooks.approve(permission):true;
   }};
   return {write,input,record,provider,container,journal,at,read,alter,decisions,writes,calls,hooks,
-    generation:stage?.generation??world.objects.get(key).generation,expectedBody:addVersionBodyFor(record)};
+    generation:stage ? stage.generation : world.objects.get(key).generation,expectedBody:addVersionBodyFor(record)};
 }
 
 // Pass a real controller observation through a separate simulated container.

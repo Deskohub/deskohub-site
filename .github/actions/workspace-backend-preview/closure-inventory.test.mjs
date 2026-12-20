@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
 import { buildRecordKey, buildRecordSchema } from "./build-record.mjs";
 import { observePreviewClosure, verifiedDrainSample } from "./closure-inventory.mjs";
-import { previewStagePrefix, previewStateKey } from "./preview-state.mjs";
+import { previewRecordStateKey, previewStackPrefix, previewStagePrefix, previewStateKey } from "./preview-state.mjs";
+import { previewRecordStack } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { previewQueueStateKey } from "./queue-inventory.mjs";
 import { accessToken, bucket, desiredFor, member, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
 import { ownerId, teamId, projectId } from "./target.mjs";
@@ -304,7 +305,7 @@ test("a remaining revision blocks a clean scan independently of its service", as
   const result = await observe(pr);
   assert.equal(result.reason, "sandbox-resources-remain");
   assert.deepEqual(result.residue, {
-    alchemyStage: "absent", projectGrants: "absent", imageRepository: "absent", imageTags: "absent", cloudRunImageReferences: "absent", deployments: "absent",
+    alchemyStage: "absent", alchemyRecordStage: "absent", projectGrants: "absent", imageRepository: "absent", imageTags: "absent", cloudRunImageReferences: "absent", deployments: "absent",
     queueGrants: "absent", services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
   });
   metadata.revisions.length = 0;
@@ -747,7 +748,7 @@ test("a stage appearing or disappearing during the resource scan needs a fresh i
 });
 
 test("either unreadable stage listing blocks closure without hiding stranded work", async () => {
-  for (const failedRead of [1, 2]) {
+  for (const failedRead of [1, 2, 3, 4]) {
     const { pr, observe, world, request } = closedSite();
     let listings = 0;
     const options = { request: (input, init) => {
@@ -758,15 +759,77 @@ test("either unreadable stage listing blocks closure without hiding stranded wor
       return request(input, init);
     } };
     const result = await observe(pr, options);
-    assert.equal(listings, 2);
+    assert.equal(listings, 4);
     assert.equal(result.reason, "sandbox-unverified");
-    assert.equal(result.residue.alchemyStage, "unknown");
+    const failedStack = failedRead % 2 ? "alchemyStage" : "alchemyRecordStage";
+    assert.equal(result.residue[failedStack], "unknown");
     assert.ok(!JSON.stringify(result).includes("private"));
     listings = 0;
     world.deploy(pr.desired);
     world.duringScan = () => world.tasks.set(pr.queue, { nextPageToken: "work" });
     assert.deepEqual(await observe(pr, options), { state: "alert", reason: "database-retired-with-work" });
-    assert.equal(listings, 2);
+    assert.equal(listings, 4);
+  }
+});
+
+test("a record-stack object alone keeps its own closed PR waiting", async () => {
+  const suite = fixture();
+  const first = suite.add(12, true);
+  const second = suite.add(123);
+  const { world, branches } = suite;
+  branches.clear();
+  world.queues.clear();
+  world.objects.clear();
+  const own = previewStackPrefix(previewRecordStack, second.desired.environment_id);
+  for (const key of [
+    previewRecordStateKey(second.desired.environment_id, "deployment-record"),
+    previewRecordStateKey(second.desired.environment_id, "__lease__"),
+    own + "nested/private-row.json",
+  ]) {
+    world.objects.clear();
+    world.putObject(key, { private: "never-return" });
+    const [clean, remaining] = await Promise.all([suite.observe(first), suite.observe(second)]);
+    assert.equal(clean.state, "observed", key);
+    assert.equal(clean.residue.alchemyRecordStage, "absent");
+    assert.equal(remaining.state, "wait", key);
+    assert.equal(remaining.reason, "sandbox-resources-remain");
+    assert.equal(remaining.residue.alchemyStage, "absent");
+    assert.equal(remaining.residue.alchemyRecordStage, "present");
+    assert.doesNotMatch(JSON.stringify(remaining), /private-row|never-return|deployment-record/);
+  }
+  world.objects.clear();
+  assert.equal((await suite.observe(second)).state, "observed");
+});
+
+test("a record stage changing during the scan or a forged record listing needs a fresh inspection", async () => {
+  for (const initiallyPresent of [true, false]) {
+    const { pr, observe, world } = closedSite();
+    const key = previewRecordStateKey(pr.desired.environment_id, "deployment-record");
+    if (initiallyPresent) world.putObject(key, {});
+    world.duringScan = () => {
+      if (initiallyPresent) world.objects.delete(key);
+      else world.putObject(key, {});
+    };
+    const result = await observe(pr);
+    assert.equal(result.reason, "sandbox-unverified");
+    assert.equal(result.residue.alchemyRecordStage, "unknown");
+    assert.equal(result.residue.alchemyStage, "absent");
+  }
+  for (const body of [
+    { items: [{ name: "DeskohubWorkspacePreviewEnvironment/stub/api.json" }] },
+    { items: [], nextPageToken: "stub-page-token" },
+    { kind: "storage#objects" },
+  ]) {
+    const { pr, observe, request } = closedSite();
+    const options = { request: (input, init) => {
+      const url = new URL(input);
+      if (url.hostname === "storage.googleapis.com" &&
+          url.searchParams.get("prefix")?.startsWith(previewRecordStack + "/")) return Response.json(body);
+      return request(input, init);
+    } };
+    const result = await observe(pr, options);
+    assert.equal(result.reason, "sandbox-unverified", JSON.stringify(body));
+    assert.equal(result.residue.alchemyRecordStage, "unknown");
   }
 });
 

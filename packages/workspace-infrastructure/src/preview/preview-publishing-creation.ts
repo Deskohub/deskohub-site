@@ -1,7 +1,11 @@
 // The first queue grants extend this operation's just-confirmed services.
 // No existing cloud resource may be rewritten or adopted.
 import * as Effect from "effect/Effect";
-import { pendingWrite, previewStack } from "./preview-environment-deploy";
+import {
+  type PendingWritePermission,
+  pendingWrite,
+  previewStack,
+} from "./preview-environment-deploy";
 import {
   type PreviewDatabasePin,
   type PreviewProvisionPreparation,
@@ -15,7 +19,11 @@ import {
 import { makePreviewPublishingState } from "./preview-publishing-state";
 import { applyPreviewServices } from "./preview-service-deploy";
 
-interface InitialPublishers extends Omit<PreviewPublishingRequest, "prNumber"> {
+interface InitialPublishers
+  extends Omit<PreviewPublishingRequest, "prNumber" | "authorize"> {
+  readonly authorize: PendingWritePermission<
+    PreviewPublishingRequest["authorize"]
+  >;
   readonly prepared: PreviewProvisionPreparation;
   readonly database: PreviewDatabasePin;
   readonly generations: Readonly<Record<string, string>>;
@@ -43,7 +51,7 @@ const deploy = Effect.fn("CreateInitialPublishers")(function* ({
     ...scope,
     queuePolicies,
     authorize: async (id, progress) =>
-      (await authorize(id, progress)) === true && held(id),
+      (await authorize(id, progress, () => held(id))) === true && held(id),
   });
   if (!provider) return;
   const applied = yield* applyPreviewServices({

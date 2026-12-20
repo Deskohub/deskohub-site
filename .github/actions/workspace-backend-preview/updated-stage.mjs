@@ -38,7 +38,7 @@ export async function readUpdatedStage(reader, target, snapshot, history, admiss
   const publishing = snapshot.plan.remove.map(({ topic }) => topic);
   if (serving && !isDeepStrictEqual(publishing, previewQueueTopics)) return;
   const foundation = serving
-    ? await readServingFoundation(reader, target.created, deploymentId)
+    ? await readServingFoundation(reader, target.created, deploymentId, target.recordDeployment)
     : await readDrainingFoundation(reader, target.created, deploymentId, publishing);
   return sampleStage(reader, target, snapshot, history, {
     foundation, admission, serving, publishing, deploymentId, remaining:previewQueueTopics, live:liveUpdatedStage,
