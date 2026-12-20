@@ -26,6 +26,12 @@ const { digestOf } = await import(
     import.meta.url
   ).href
 );
+const { planPreviewClosure } = await import(
+  new URL("./plan-preview-closure.mjs", import.meta.url).href
+);
+const { closureReaderInput, observeClosureTransport } = await import(
+  new URL("./preview-review.test-utils.mjs", import.meta.url).href
+);
 const { verifyClosedPreviewDrain } = await import(
   new URL(
     "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs",
@@ -133,6 +139,20 @@ test.each([
     await closure.close();
     expect(journey.pr.merged).toBe(merged);
     expect(world.branches.has(closure.branchId)).toBe(true);
+    const transport = observeClosureTransport(options.request);
+    const plan = () =>
+      planPreviewClosure(
+        closureReaderInput(options, { request: transport.request })
+      );
+    expect(await plan()).toEqual({
+      state: "verify-closed-drain",
+      next: "verifyClosedPreviewDrain",
+      pr_number: Number(desired.resources.pr_number),
+      head_sha: desired.version.head_sha,
+      merged,
+      database: "present",
+    });
+    expect(transport.writes).toBeEmpty();
     expect(await verifyClosedPreviewDrain(options)).toEqual({
       state: "verified",
       merged,
@@ -153,6 +173,13 @@ test.each([
       );
     }
     expect(cleanup.current.removed).toEqual(previewQueueTopics);
+    // A closure intake decision cannot be reused as cleanup progress.
+    expect(await plan()).toEqual({
+      state: "refused",
+      reason: "stage-partly-retired",
+    });
+    expect(transport.writes).toBeEmpty();
+
     const input = cleanup.options;
     expect(await removeNextPreviewQueue(input)).toEqual({
       state: "queues-removed",
