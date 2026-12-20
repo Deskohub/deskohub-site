@@ -1,12 +1,19 @@
 import {
+  type PreviewTaskPublicationInput,
+  previewTaskPublication,
+} from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
+import {
+  encodePreviewEnvironmentBinding,
   type PreviewStartupInput,
   snapshotPreviewStartup,
 } from "@deskohub/workspace-cloud-run/preview-environment-binding";
+import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import type {
   PreviewRole,
   previewRpcPath,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import type { HttpRouter } from "effect/http";
+import { ConfigProvider, Redacted } from "effect";
+import { HttpRouter } from "effect/http";
 import * as Layer from "effect/Layer";
 import type { PreviewCacheTaskTransport } from "./preview-cache-task";
 import {
@@ -61,8 +68,9 @@ const noApiRoutes = () => Layer.empty;
  * `GET /healthz` and `GET /health` with an empty private 503, never builds
  * `apiRoutes` and never binds a consumer.
  */
-export const previewServiceStartup = <E, R>(
-  input: PreviewServiceStartupInput<E, R>
+export const previewServiceStartup = <E = never, R = never>(
+  input: PreviewServiceStartupInput<E, R>,
+  publication?: Pick<PreviewTaskPublicationInput, "access" | "transport">
 ): Layer.Layer<never, E, R | HttpRouter.HttpRouter> => {
   try {
     if (!Object.hasOwn(input, "role")) return previewHealthRoutes(false);
@@ -78,18 +86,65 @@ export const previewServiceStartup = <E, R>(
     const snapshot = snapshotPreviewStartup(input);
     if (!snapshot) return previewHealthRoutes(false);
     const { expected, env, databaseUrl } = snapshot;
+    const runtime = verifyPreviewRuntime({ expected, role, env, databaseUrl });
+    if (!runtime) return previewHealthRoutes(false);
+    const connection = Redacted.value(databaseUrl);
+    if (env.DATABASE_URL !== undefined && env.DATABASE_URL !== connection)
+      return previewHealthRoutes(false);
+    // Only the checked container identity and its own connection may reach
+    // the application. Do not inherit credentials or provider settings from
+    // the process, another Layer or the client making the request.
+    const local = ConfigProvider.layer(
+      ConfigProvider.fromEnvRecord({
+        ...runtime.declared,
+        DATABASE_URL: connection,
+        ...(role === "api" && typeof env.BETTER_AUTH_SECRETS === "string"
+          ? { BETTER_AUTH_SECRETS: env.BETTER_AUTH_SECRETS }
+          : {}),
+      })
+    );
+    if (role === "scheduler-worker" && publication !== undefined)
+      return previewHealthRoutes(false);
+    // Shadow any enclosing publisher, including when publication is disabled.
+    // Re-encode the snapshot so no caller can change the supplied bytes
+    // between startup and the first publish.
+    const binding = encodePreviewEnvironmentBinding({
+      expected,
+      deployment: snapshot.deployment,
+    });
+    if (!binding) return previewHealthRoutes(false);
+    const publishing = previewTaskPublication(
+      role !== "scheduler-worker" &&
+        publication &&
+        Object.hasOwn(publication, "access") &&
+        Object.hasOwn(publication, "transport")
+        ? {
+            binding,
+            role,
+            access: publication.access,
+            transport: publication.transport,
+          }
+        : undefined
+    );
+    const context = Layer.merge(local, publishing);
+    const configured = <T, Services>(routes: Layer.Layer<never, T, Services>) =>
+      routes.pipe(Layer.provide(context), HttpRouter.provideRequest(context));
     switch (role) {
       case "api": {
         const { apiRoutes } = input;
         return typeof apiRoutes === "function"
-          ? previewEnvironmentRoutes(
-              { expected, role, env, databaseUrl },
-              apiRoutes
+          ? configured(
+              previewEnvironmentRoutes(
+                { expected, role, env, databaseUrl },
+                apiRoutes
+              )
             )
           : previewHealthRoutes(false);
       }
       case "tasks-worker":
-        return previewTaskWorker(snapshot, input.transport, input.consumers);
+        return configured(
+          previewTaskWorker(snapshot, input.transport, input.consumers)
+        );
       case "scheduler-worker":
         return previewEnvironmentRoutes(
           { expected, role, env, databaseUrl },

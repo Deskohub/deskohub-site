@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { Schema } from "effect";
 import { readJsonFile } from "@/shared/testing/json-file.test-utils";
 import { commandOutput, runCommand } from "./shared/command";
@@ -308,6 +308,33 @@ describe("cached shard tasks", () => {
   });
 });
 
+const shardRootInputRules = (shardTask(1).inputs ?? []).flatMap((input) => {
+  if (input.startsWith("$TURBO_ROOT$/")) {
+    return [
+      {
+        glob: new Bun.Glob(input.slice("$TURBO_ROOT$/".length)),
+        included: true,
+      },
+    ];
+  }
+  if (input.startsWith("!$TURBO_ROOT$/")) {
+    return [
+      {
+        glob: new Bun.Glob(input.slice("!$TURBO_ROOT$/".length)),
+        included: false,
+      },
+    ];
+  }
+  return [];
+});
+
+const hashedByShardRootInputs = (repositoryFile: string): boolean =>
+  shardRootInputRules.reduce(
+    (included, rule) =>
+      rule.glob.match(repositoryFile) ? rule.included : included,
+    false
+  );
+
 /**
  * The repository files git reports for these pathspecs, tracked or
  * untracked but not ignored, that no shard input hashes.
@@ -315,9 +342,6 @@ describe("cached shard tasks", () => {
 const unhashedRepositoryFiles = async (
   pathspecs: ReadonlyArray<string>
 ): Promise<{ readonly files: number; readonly unhashed: string[] }> => {
-  const rootInputs = (shardTask(1).inputs ?? [])
-    .filter((input) => input.startsWith("$TURBO_ROOT$/"))
-    .map((input) => new Bun.Glob(input.slice("$TURBO_ROOT$/".length)));
   const files = (
     await commandOutput(
       [
@@ -340,9 +364,133 @@ const unhashedRepositoryFiles = async (
     unhashed: files.filter(
       (file) =>
         !file.startsWith(`${workspaceDirectory}/`) &&
-        !rootInputs.some((glob) => glob.match(file))
+        !hashedByShardRootInputs(file)
     ),
   };
+};
+
+const PackageManifest = Schema.Struct({
+  dependencies: Schema.optionalKey(DependencyVersions),
+  devDependencies: Schema.optionalKey(DependencyVersions),
+  name: Schema.String,
+});
+
+const transpilerLoaderFor = (filePath: string): "js" | "ts" | "tsx" => {
+  if (filePath.endsWith(".tsx")) return "tsx";
+  if (filePath.endsWith(".ts") || filePath.endsWith(".mts")) return "ts";
+  return "js";
+};
+
+const collectOutsidePreviewInputs = async (
+  entryTests: ReadonlyArray<string>
+): Promise<ReadonlyArray<string>> => {
+  const packagesByName = new Map<
+    string,
+    {
+      readonly directory: string;
+      readonly workspaceDependencies: ReadonlyArray<string>;
+    }
+  >();
+  for (const container of [".agents", "apps", "packages"]) {
+    const containerPath = join(repositoryRoot, container);
+    if (!existsSync(containerPath)) continue;
+    for (const entry of await readdir(containerPath)) {
+      const manifestPath = join(containerPath, entry, "package.json");
+      if (!existsSync(manifestPath)) continue;
+      const manifest = readJsonFile(PackageManifest, manifestPath);
+      const workspaceDependencies = Object.entries({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+      })
+        .filter(([, version]) => version.startsWith("workspace:"))
+        .map(([name]) => name);
+      packagesByName.set(manifest.name, {
+        directory: `${container}/${entry}`,
+        workspaceDependencies,
+      });
+    }
+  }
+
+  const dependencyClosure = new Set<string>();
+  const dependencyQueue = (
+    workspaceTurbo.tasks["test:dependencies"]?.dependsOn ?? []
+  ).map((task) => task.replace(/#test$/, ""));
+  for (const name of dependencyQueue) {
+    if (dependencyClosure.has(name)) continue;
+    dependencyClosure.add(name);
+    for (const transitive of packagesByName.get(name)?.workspaceDependencies ??
+      []) {
+      dependencyQueue.push(transitive);
+    }
+  }
+
+  const transpilers = {
+    js: new Bun.Transpiler({ loader: "js" }),
+    ts: new Bun.Transpiler({ loader: "ts" }),
+    tsx: new Bun.Transpiler({ loader: "tsx" }),
+  };
+  const workspacePrefix = `${relative(repositoryRoot, workspaceRoot)}/`;
+  const visited = new Set<string>();
+  const outsideInputs = new Set<string>();
+  const queue = entryTests.map((entry) => join(workspaceRoot, entry));
+
+  for (const file of queue) {
+    if (visited.has(file)) continue;
+    visited.add(file);
+
+    const repoRelative = relative(repositoryRoot, file);
+    const owningPackage = [...packagesByName.entries()].find(([, info]) =>
+      repoRelative.startsWith(`${info.directory}/`)
+    );
+    const coveredByDependencies =
+      owningPackage !== undefined && dependencyClosure.has(owningPackage[0]);
+
+    if (!repoRelative.startsWith(workspacePrefix) && !coveredByDependencies) {
+      outsideInputs.add(repoRelative);
+      if (owningPackage !== undefined) {
+        const packageDirectory = owningPackage[1].directory;
+        for (const configFile of ["package.json", "tsconfig.json"]) {
+          const configPath = `${packageDirectory}/${configFile}`;
+          if (existsSync(join(repositoryRoot, configPath))) {
+            outsideInputs.add(configPath);
+          }
+        }
+      }
+    }
+
+    if (
+      coveredByDependencies ||
+      !/\.(?:cjs|js|mjs|mts|ts|tsx)$/.test(repoRelative)
+    ) {
+      continue;
+    }
+
+    const source = (await readFile(file, "utf8")).replace(/^#![^\n]*\n/, "");
+    const loader = transpilerLoaderFor(repoRelative);
+    const specifiers = new Set(
+      transpilers[loader].scanImports(source).map((entry) => entry.path)
+    );
+    for (const match of source.matchAll(
+      /new\s+URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g
+    )) {
+      if (match[1] !== undefined) specifiers.add(match[1]);
+    }
+
+    for (const specifier of specifiers) {
+      const owner = specifier
+        .split("/")
+        .slice(0, specifier.startsWith("@") ? 2 : 1)
+        .join("/");
+      if (
+        specifier.startsWith(".") ||
+        (packagesByName.has(owner) && !dependencyClosure.has(owner))
+      ) {
+        queue.push(Bun.resolveSync(specifier, dirname(file)));
+      }
+    }
+  }
+
+  return [...outsideInputs].sort();
 };
 
 // Workspace CI also runs this file outside Turbo: a file these checks would
@@ -408,5 +556,44 @@ describe("shard inputs outside the package", () => {
     ]);
     expect(files).toBeGreaterThan(0);
     expect(unhashed).toEqual([]);
+  });
+
+  test("hash the outside API and infrastructure modules reached by preview tests without unrelated files", async () => {
+    const outsideInputs = await collectOutsidePreviewInputs([
+      "shared/rpc/preview-task-publication.test.ts",
+    ]);
+    expect(outsideInputs).toContain("apps/deskohub-workspace-api/package.json");
+    expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/tsconfig.json"
+    );
+    expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/src/preview-task-worker.test-utils.mjs"
+    );
+    expect(outsideInputs).toContain(
+      "packages/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs"
+    );
+    expect(outsideInputs).toContain(
+      "packages/workspace-infrastructure/package.json"
+    );
+    expect(outsideInputs).toContain(
+      "packages/workspace-infrastructure/tsconfig.json"
+    );
+    expect(outsideInputs).toContain(
+      "packages/workspace-infrastructure/src/stack-registration.ts"
+    );
+    expect(
+      outsideInputs.filter((file) => !hashedByShardRootInputs(file))
+    ).toEqual([]);
+
+    for (const unrelated of [
+      "apps/deskohub-workspace-api/src/preview-task-worker.test.ts",
+      "apps/deskohub-workspace-api/src/webhooks/cloudinary-webhook-route.ts",
+      "apps/deskohub-workspace-api/Dockerfile",
+      "packages/workspace-infrastructure/src/preview/preview-record-deploy.test.ts",
+      "packages/workspace-infrastructure/src/release/release-reconciler.ts",
+      "packages/workspace-infrastructure/src/resources/service-declarations.ts",
+    ]) {
+      expect(hashedByShardRootInputs(unrelated)).toBe(false);
+    }
   });
 });

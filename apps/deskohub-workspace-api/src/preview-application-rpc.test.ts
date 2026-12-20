@@ -62,12 +62,17 @@ test("a database binding without the preview's independent signing configuration
   const { input, env } = setup(75);
   const start = (config: Readonly<Record<string, string>>) =>
     Effect.runPromiseExit(
-      HttpRouter.toHttpEffect(previewServiceStartup(input)).pipe(
+      HttpRouter.toHttpEffect(
+        previewServiceStartup({ ...input, env: config })
+      ).pipe(
         Effect.asVoid,
         Effect.scoped,
         Effect.provideService(
           ConfigProvider.ConfigProvider,
-          ConfigProvider.fromEnvRecord(config)
+          ConfigProvider.fromEnvRecord({
+            ...env,
+            BETTER_AUTH_SECRETS: signer(),
+          })
         )
       )
     );
@@ -84,16 +89,10 @@ const signer = () => `1:${randomBytes(32).toString("base64url")}`;
 
 const serve = (prNumber: number) => {
   const { frontend, input, env } = setup(prNumber);
-  const routes = previewServiceStartup(input).pipe(
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromEnvRecord({
-          ...env,
-          BETTER_AUTH_SECRETS: signer(),
-        })
-      )
-    )
-  );
+  const routes = previewServiceStartup({
+    ...input,
+    env: { ...env, BETTER_AUTH_SECRETS: signer() },
+  });
   return {
     frontend,
     ...HttpRouter.toWebHandler(routes, { disableLogger: true }),

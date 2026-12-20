@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
+import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
+import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
 import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
 import { encodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
@@ -9,8 +12,8 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
-import { Effect, Redacted } from "effect";
-import { HttpRouter } from "effect/http";
+import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { PreviewCacheTaskTransport } from "./preview-cache-task";
 import {
   callRpc,
@@ -404,6 +407,12 @@ const breakages: Breakage[] = [
     },
   ],
   [
+    "a conflicting database URL in the container",
+    (input) => {
+      Reflect.set(input.env as object, "DATABASE_URL", otherDatabaseUrl);
+    },
+  ],
+  [
     "another database",
     (input) => {
       input.databaseUrl = Redacted.make(otherDatabaseUrl);
@@ -612,4 +621,154 @@ describe("previewServiceStartup snapshots once", () => {
       "late binding",
     ]);
   });
+});
+
+// A process can serve multiple synthetic deployments at once. The outer
+// provider deliberately describes a different service and database.
+for (const role of ["api", "tasks-worker"] as const) {
+  test(`the ${role} only sees its verified database and role at construction and dispatch`, async () => {
+    const suite = world();
+    const settings = containerEnv(role);
+    const checks: boolean[] = [];
+    const read = Effect.gen(function* () {
+      const connection = yield* Config.Redacted("DATABASE_URL").pipe(
+        Config.orElse(() => Config.succeed(Redacted.make("")))
+      );
+      const service = yield* Config.String("K_SERVICE").pipe(
+        Config.orElse(() => Config.succeed(""))
+      );
+      const unexpected = yield* Config.String("WORKSPACE_TASKS_AUDIENCE").pipe(
+        Config.orElse(() => Config.succeed(""))
+      );
+      checks.push(
+        Redacted.value(connection) === databaseUrl &&
+          service === settings.K_SERVICE &&
+          unexpected === ""
+      );
+    }).pipe(Effect.orDie);
+    const apiRoutes = (path: typeof previewRpcPath) =>
+      Layer.merge(
+        Layer.effectDiscard(read),
+        HttpRouter.add(
+          "POST",
+          path,
+          read.pipe(Effect.as(HttpServerResponse.empty({ status: 200 })))
+        )
+      );
+    const consume: QueueConsumer<never> = () =>
+      read.pipe(Effect.as({ _tag: "Handled" } as const));
+    const input =
+      role === "api"
+        ? { ...suite.api(), apiRoutes }
+        : {
+            ...suite.tasks(),
+            consumers: { ...suite.consumers, [paid]: consume },
+          };
+    input.env.WORKSPACE_TASKS_AUDIENCE = "https://ignored.invalid";
+    const routes = previewServiceStartup(input).pipe(
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnvRecord({
+            ...containerEnv(role, sibling),
+            DATABASE_URL: otherDatabaseUrl,
+            WORKSPACE_TASKS_AUDIENCE: "https://another.invalid",
+          })
+        )
+      )
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(routes, {
+      disableLogger: true,
+    });
+    disposers.push(dispose);
+    const response =
+      role === "api"
+        ? await callRpc(handler, identityOf(own).generation)
+        : await handler(taskRequest(paid));
+    expect(response.status).toBe(200);
+    expect(checks).toEqual(role === "api" ? [true, true] : [true]);
+  });
+}
+
+test("service startup never inherits a publisher, even one that could send to this PR", async () => {
+  const requests: string[] = [];
+  const access = {
+    get: Effect.sync(() => {
+      requests.push("token");
+      return "synthetic";
+    }),
+    invalidate: () => Effect.void,
+  };
+  const transport = Object.assign(
+    async () => {
+      requests.push("task");
+      return Response.json({});
+    },
+    { preconnect: () => {} }
+  );
+  const ambient = previewTaskPublication({
+    role: "api",
+    binding: bindingFor(),
+    access,
+    transport,
+  });
+  const apiRoutes = (path: typeof previewRpcPath) =>
+    HttpRouter.add(
+      "POST",
+      path,
+      Effect.flatMap(QueuePublisher, (queue) =>
+        queue.publish({
+          topic: paid,
+          message: {},
+          options: { idempotencyKey: "synthetic" },
+        })
+      ).pipe(
+        Effect.provide(ConfiguredCloudTasksPublisher),
+        Effect.match({
+          onSuccess: () => HttpServerResponse.empty({ status: 204 }),
+          onFailure: () => HttpServerResponse.empty({ status: 503 }),
+        })
+      )
+    );
+  const generation = identityOf(own).generation;
+  for (const publication of [
+    undefined,
+    Object.create({ access, transport }),
+    { access },
+    { transport },
+    { access: {}, transport },
+    { access, transport: false },
+  ]) {
+    const input = { ...world().api(), apiRoutes };
+    const service: ReturnType<typeof previewServiceStartup<never, never>> =
+      Reflect.apply(previewServiceStartup, undefined, [input, publication]);
+    const routes = service.pipe(
+      Layer.provide(ambient),
+      HttpRouter.provideRequest(ambient)
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(routes, {
+      disableLogger: true,
+    });
+    disposers.push(dispose);
+    expect((await callRpc(handler, generation)).status).toBe(503);
+    expect(requests).toEqual([]);
+  }
+
+  const input = { ...world().api(), apiRoutes };
+  const owned = { access: { ...access }, transport };
+  const routes = previewServiceStartup(input, owned);
+  input.binding.fill(0);
+  owned.access.get = Effect.die("changed after startup");
+  const { handler, dispose } = HttpRouter.toWebHandler(routes, {
+    disableLogger: true,
+  });
+  disposers.push(dispose);
+  expect((await callRpc(handler, generation)).status).toBe(204);
+  expect(requests).toEqual(["token", "task"]);
+  const scheduler = HttpRouter.toWebHandler(
+    previewServiceStartup(world().scheduler(), { access, transport }),
+    { disableLogger: true }
+  );
+  disposers.push(scheduler.dispose);
+  expect((await get(scheduler.handler, "/healthz")).status).toBe(503);
+  expect(requests).toEqual(["token", "task"]);
 });
