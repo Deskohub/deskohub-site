@@ -192,7 +192,16 @@ const runCallbackStep = <A>(
           startImmediately: true,
         }
       ),
-      Fiber.join,
+      (operation) =>
+        Fiber.join(operation).pipe(
+          Effect.mapError(() => new PreviewCacheCallbackFailed({ stage })),
+          // A delayed timer can lose the race even though the budget is spent.
+          Effect.tap(() =>
+            Effect.flatMap(Clock.monotonicTimeNanos, (received) =>
+              received < deadline ? Effect.void : expired()
+            )
+          )
+        ),
       (operation, exit) =>
         Effect.sync(() => controller.abort()).pipe(
           Effect.andThen(
@@ -200,11 +209,10 @@ const runCallbackStep = <A>(
               startImmediately: true,
             })
           ),
-          Effect.when(Effect.succeed(Exit.hasInterrupts(exit))),
+          Effect.when(Effect.succeed(Exit.isFailure(exit))),
           Effect.asVoid
         )
     ).pipe(
-      Effect.mapError(() => new PreviewCacheCallbackFailed({ stage })),
       Effect.timeoutOrElse({
         duration: Duration.nanos(deadline - now),
         orElse: expired,

@@ -14,6 +14,7 @@ import {
 import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import {
   type Cause,
+  Clock,
   Data,
   Effect,
   Exit,
@@ -1516,3 +1517,67 @@ test("the mint deadline does not join delayed cleanup or start a late send", asy
   expect(captured[0]?.annotations.stage).toBe("mint");
   expectNoSensitiveTelemetry(captured);
 });
+
+// A busy event loop can let the transport resume before the timer callback.
+// Advance elapsed time inside the transport without waking the test timers.
+for (const [arrival, minted, answered, expectedStage] of [
+  [
+    "a direct 204 just before the deadline",
+    12_000_000_000n,
+    19_999_999_999n,
+    undefined,
+  ],
+  ["a token exactly at the deadline", 20_000_000_000n, 20_000_000_000n, "mint"],
+  [
+    "a direct 204 exactly at the deadline",
+    12_000_000_000n,
+    20_000_000_000n,
+    "send",
+  ],
+  ["a direct 204 after the deadline", 18_000_000_000n, 20_250_000_000n, "send"],
+] as const) {
+  test(`checks the time on receipt of ${arrival} even if the timer is delayed`, async () => {
+    let elapsed = 0n;
+    const { transport, sent, mints } = recorder(
+      () =>
+        Effect.promise(async () => {
+          elapsed = answered;
+          return new Response(null, { status: 204 });
+        }),
+      () =>
+        Effect.sync(() => {
+          elapsed = minted;
+          return Redacted.make(mintedToken);
+        })
+    );
+    const handler = previewCacheTask(inputFor(), transport);
+    const { result: response, captured } = await runWithClock(() =>
+      Clock.clockWith((clock) =>
+        handler(taskRequest()).pipe(
+          Effect.provideService(Clock.Clock, {
+            currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+            currentTimeMillis: clock.currentTimeMillis,
+            currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+            currentTimeNanos: clock.currentTimeNanos,
+            monotonicTimeNanosUnsafe: () => elapsed,
+            monotonicTimeNanos: Effect.sync(() => elapsed),
+            sleep: (duration) => clock.sleep(duration),
+          })
+        )
+      )
+    );
+    expect(mints).toHaveLength(1);
+    expect(response.status).toBe(expectedStage ? 500 : 204);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    if (expectedStage === "mint") {
+      expect(sent).toHaveLength(0);
+    } else {
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.signal.aborted).toBe(expectedStage === "send");
+    }
+    expect(captured.map((entry) => entry.annotations.stage)).toEqual(
+      expectedStage ? [expectedStage] : []
+    );
+    expectNoSensitiveTelemetry(captured);
+  });
+}
