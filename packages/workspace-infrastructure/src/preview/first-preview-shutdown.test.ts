@@ -79,12 +79,13 @@ const holdings = (
 };
 
 test.each([
-  ["merged", true],
-  ["closed with its branch still present", false],
+  ["merged", true, false],
+  ["closed with its branch still present", false, false],
+  ["merged after recording both installations", true, true],
 ])(
   "a first preview published by its own journey drains, closes and is removed when %s",
-  async (_, merged) => {
-    const closure = await firstPreviewClosure({ merged });
+  async (_, merged, installed) => {
+    const closure = await firstPreviewClosure({ merged, installed });
     const { journey, sibling, original, options, approval, capture } = closure;
     const { suite, world, desired, deploymentId, ledger } = journey;
     const environment = desired.environment_id;
@@ -170,7 +171,31 @@ test.each([
     expect(pins([...cleanup.owned.values()])).toEqual(
       pins(published.services.map(([, live]) => live))
     );
+    const record = journey.publication.provisioned.record;
+    const siblingRecord = sibling.publication.provisioned.record;
+    const siblingBinding = installed
+      ? siblingRecord.runtime.frontend()
+      : undefined;
+    const retireRecord = async (step: string) => {
+      expect(
+        await retireNextPreviewDelivery({
+          ...input,
+          recordRetirementAccess: record.retirementAccess,
+        })
+      ).toEqual({ state: "delivery-retired", step });
+    };
+    if (installed) {
+      expect(record.runtime.frontend()).toBeInstanceOf(Uint8Array);
+      await retireRecord("record-frontend");
+      expect(() => record.runtime.frontend()).toThrow();
+    }
     for (const step of previewDeliverySteps) {
+      if (installed && step.id === "database-access") {
+        await retireRecord("record-services");
+        await retireRecord("record-container");
+        expect(record.secret()).toBeUndefined();
+        expect(siblingRecord.runtime.frontend()).toEqual(siblingBinding);
+      }
       expect(await retireNextPreviewDelivery(input)).toEqual({
         state: "delivery-retired",
         step: step.id,
@@ -311,6 +336,11 @@ test.each([
     expect(frontend.deleted).toEqual(removal);
     expect(siblingState()).toEqual(before);
     expect(await sibling.observe()).toEqual(siblingProof);
+    if (installed) {
+      expect(siblingRecord.runtime.frontend()).toEqual(siblingBinding);
+      expect(record.rejected).toBeEmpty();
+      expect(siblingRecord.rejected).toBeEmpty();
+    }
     // Only the integration removed the database branch.
     const neon = closure.calls.filter(
       ({ url }: { url: URL }) => url.host === "console.neon.tech"

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   previewAccountLogicalIds,
   previewAdmissionGrants,
+  previewDeliveryStep,
   previewPublishingGrants,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readPreviewRecordStage, readRecordsDuringEnvironmentApply } from "./deployment-stage.mjs";
@@ -55,8 +56,10 @@ export const includingDeployment = (scope, target) =>
 function sameAccounts(observed, stage, action) {
   const prior = stage.foundation.accounts;
   if (!action) return isDeepStrictEqual(prior, observed);
-  const parents =
-    action === "queue"
+  const delivery = previewDeliveryStep(action);
+  const parents = delivery
+    ? delivery.rows.flatMap(({ parents }) => parents)
+    : action === "queue"
       ? previewPublishingGrants
           .filter((grant) => grant.topic === stage.publishing[0])
           .map((grant) => previewAccountLogicalIds[grant.account])
@@ -68,9 +71,9 @@ function sameAccounts(observed, stage, action) {
   );
 }
 
-async function observeRecord(scope, target, stage, read, action) {
+async function observeRecord(scope, target, stage, read, phase, action) {
   const deploymentId = target.expected.rollout.deployment_id;
-  const input = { ...scope.reader, deployments: [{ deploymentId, phase: "frontend" }] };
+  const input = { ...scope.reader, deployments: [{ deploymentId, phase }] };
   const before = await read(input);
   if (!before || !sameAccounts(before.accounts, stage, action)) return;
   const { secret } = before.records[0];
@@ -82,25 +85,25 @@ async function observeRecord(scope, target, stage, read, action) {
   }
 }
 
-export async function withRetiringRecord(scope, target, stage) {
+export async function withRetiringRecord(scope, target, stage, phase = "frontend") {
   if (!stage) return;
-  if (!scope.installation) {
+  if (!scope.installation || phase === null) {
     // The publication reader has already supplied and verified this record
     // separately. Legacy offline exercises must have no installation.
-    if (target.recordDeployment || (await observePreviewRecordStage(scope.reader)) === "absent") return stage;
+    if ((!scope.installation && target.recordDeployment) || (await observePreviewRecordStage(scope.reader)) === "absent") return stage;
     return;
   }
-  const record = await observeRecord(scope, target, stage, readPreviewRecordStage);
+  const record = await observeRecord(scope, target, stage, readPreviewRecordStage, phase);
   if (record) return { ...stage, record };
 }
 
-export async function sameRetiringRecord(scope, target, stage) {
-  if (!scope.installation) return !stage.record && (await observePreviewRecordStage(scope.reader)) === "absent";
+export async function sameRetiringRecord(scope, target, stage, phase = "frontend") {
+  if (!scope.installation || phase === null) return !stage.record && (await observePreviewRecordStage(scope.reader)) === "absent";
   return (
     !!stage.record &&
     isDeepStrictEqual(
       stage.record,
-      await observeRecord(scope, target, stage, readRecordsDuringEnvironmentApply, scope.action)
+      await observeRecord(scope, target, stage, readRecordsDuringEnvironmentApply, phase, scope.action)
     )
   );
 }

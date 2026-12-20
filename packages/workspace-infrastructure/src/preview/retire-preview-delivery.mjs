@@ -5,6 +5,7 @@ import { deleteDrainedDatabaseSecret } from "../../../../.github/actions/workspa
 import { retireDelivery } from "../../../../.github/actions/workspace-backend-preview/delivery-controller.mjs";
 import { deletingRow } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
 import { deleteChangedPreviewService, deleteDrainedPreviewService } from "../../../../.github/actions/workspace-backend-preview/service-deletion.mjs";
+import { recordRetirementAccess, retireDeploymentRecord } from "./retire-deployment-record.mjs";
 import { previewRemovalRequest } from "./preview-removal-request.mjs";
 import { applyDeliveryOperation, applyUpdatedDeliveryOperation } from "./preview-delivery-operation.ts";
 import { applyDeliveryRetirement, applyUpdatedDeliveryRetirement } from "./preview-delivery-retirement.ts";
@@ -41,4 +42,16 @@ const apply = (input) => {
     : applyDeliveryOperation(operation);
 };
 
-export const retireNextPreviewDelivery = (input) => retireDelivery(input, apply);
+export async function retireNextPreviewDelivery(input) {
+  try {
+    const access = recordRetirementAccess(input);
+    if (access) {
+      return await retireDelivery(input, (operation) =>
+        operation.step.kind === "record" ? retireDeploymentRecord(operation, access) : apply(operation)
+      );
+    }
+  } catch {
+    // Refuse malformed options before reading any provider state.
+  }
+  return { state: "unknown", reason: "delivery-unverified" };
+}

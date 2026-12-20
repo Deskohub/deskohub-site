@@ -32,6 +32,7 @@ import {
   previewAccountLogicalIds,
   previewDatabaseSecretLogicalIds,
   previewDeliveryGrantProps,
+  previewDeploymentSecret,
   previewFoundationLogicalIds,
   previewQueueLogicalIds,
   previewSandboxProject as project,
@@ -129,7 +130,7 @@ const copyCreated = (created) => {
 };
 
 /** The reader, plan and initial version, all checked before any request. */
-const prepare = (options, afterStep, created) => {
+const prepare = (options, afterStep, created, recordDeployment) => {
   const copy = copyDataFields(options, Object.hasOwn(options ?? {}, "now")
     ? ["desired", "accessToken", "request", "now"]
     : ["desired", "accessToken", "request"]);
@@ -139,9 +140,16 @@ const prepare = (options, afterStep, created) => {
       Object.keys(reader.desired.resources.service_accounts).sort().join() !== [...roles].sort().join()) return;
   const scope = databaseSecretScope(reader.desired);
   if (!scope) return;
-  if (!plan.secret) return created === undefined ? { reader, plan, scope } : undefined;
+  if (!plan.secret) return created === undefined && recordDeployment === undefined ? { reader, plan, scope } : undefined;
   const version = copyCreated(created);
-  return version && { reader, plan, scope, version };
+  if (!version) return;
+  const secretIds = [scope.secretId];
+  if (recordDeployment !== undefined) {
+    // All service accounts and database readers must outlive the record.
+    if (!Object.values(previewDatabaseSecretLogicalIds.accessors).every((id) => plan.survivors.includes(id))) return;
+    secretIds.push(previewDeploymentSecret(reader.desired.environment_id, recordDeployment).secretId);
+  }
+  return { reader, plan, scope, version, secretIds };
 };
 
 const accountUrl = (email) => `${iamApi}/projects/${project}/serviceAccounts/${encodeURIComponent(email)}`;
@@ -157,12 +165,11 @@ const settleAll = async (reads) => {
  * Live checks shared by both entry points. Returns the surviving accounts'
  * direct policy etags and, while the secret survives, its policy etag.
  */
-const observeLive = async ({ reader, plan, scope, version }) => {
+const observeLive = async ({ reader, plan, scope, version, secretIds = [] }) => {
   const { desired, accessToken, request } = reader;
   const source = { desired, accessToken, request };
   const accounts = desired.resources.service_accounts;
   const grants = survivingGrants(desired, plan);
-  const secretIds = plan.secret ? [scope.secretId] : [];
   const secretPolicy = async () => {
     const policy = await readResource(request, accessToken,
       `${scope.url}:getIamPolicy?options.requestedPolicyVersion=3`, { reason });
@@ -275,9 +282,9 @@ const readStage = async (prepared) => {
  *   access?: string,
  * } | undefined>}
  */
-export const readDeliveryFoundation = async (reader, afterStep, created) => {
+export const readDeliveryFoundation = async (reader, afterStep, created, recordDeployment) => {
   try {
-    const prepared = prepare(reader, afterStep, created);
+    const prepared = prepare(reader, afterStep, created, recordDeployment);
     return prepared ? await readStage(prepared) : undefined;
   } catch {
     return undefined;
@@ -323,9 +330,9 @@ const copyReceipt = (receipt, plan) => {
  * @param {unknown} receipt
  * @returns {Promise<boolean>}
  */
-export const verifyLiveDeliveryFoundation = async (reader, afterStep, created, receipt) => {
+export const verifyLiveDeliveryFoundation = async (reader, afterStep, created, receipt, recordDeployment) => {
   try {
-    const prepared = prepare(reader, afterStep, created);
+    const prepared = prepare(reader, afterStep, created, recordDeployment);
     const expected = prepared && copyReceipt(receipt, prepared.plan);
     if (!expected) return false;
     const { plan } = prepared;

@@ -595,6 +595,16 @@ Use only synthetic requests. No workflow or operator command invokes `retireNext
 - Stop on an unknown result. A fresh dispatch can recognize an intact completed pair after a lost response. An intent without a matching completion requires investigation, even if the resource has disappeared. Never replay a possibly sent operation.
 - The terminal `delivery-removed` observation still requires an intact image repository. Confirm registry retirement, Vercel cleanup and the integration's branch deletion independently. A retained Neon branch is never a reason to delete it directly.
 
+#### Retire an installed record with its delivery
+
+Keep the installation reader separate from the retirement writer through registry removal, deployment removal and approval release. Use `installedRetirementProgress` to read one continuous history across both Alchemy stacks. The standalone path requires proof that all installation retirement keys have always been unused. A missing reader, a missing secret, a changed policy or an incomplete history cannot select a different path.
+
+1. With the last queue removal confirmed, use `record-frontend` to withdraw only the direct reader for the approved deployment. Verify that both service accounts retain access to its original version. Neither API invocation nor publishing may reopen.
+2. Remove the worker invocation grants, the workers and the API in delivery order. Keep the two service readers and the original container through the last service removal. Recheck the record under the environment lease before each operation.
+3. Use `record-services` to remove both service readers in one conditional policy write. Require the exact empty policy on readback. Use `record-container` to delete only the matching secret at its original etag. Verify its sole version, original container generation, empty policy and deleting marker again before the request. Require confirmed absence of the secret and its record stage before retiring database access or service accounts.
+
+For each record operation pass `recordRetirementAccess` to `retireNextPreviewDelivery` with distinct credentials for the record state, reader policies and container deletion. Keep the environment stage settled while the record stack holds its own lease. Recheck the exact markers, unchanged environment, installation proof, closed PR, stop decision and history before the write. A missing confirmation or lost response stops progress for inspection. Never replay a provider call to repair a journal.
+
 #### Verify final image retirement offline
 
 Keep all requests synthetic. `retirePreviewRegistry` in `packages/workspace-infrastructure/src/preview/retire-preview-registry.mjs` requires the entire confirmed delivery history, the original repository creation time and Alchemy generation, an empty environment stage and verified absence of every preceding resource. The latest approved build must remain idle. Keep the approved branch, closed PR, coordinator lease, reviewer and publisher stop under observation.

@@ -34,7 +34,7 @@ export async function liveDeliveryStage(reader, target, afterStep, stage, public
         {...stage.services,pins:stage.pins})
     : verifyLiveDeliveryServices(reader,afterStep,target.expected,stage.services);
   const [accounts, services, queues, project, publishers] = await Promise.all([
-    verifyLiveDeliveryFoundation(reader, afterStep, target.created, stage.foundation),
+    verifyLiveDeliveryFoundation(reader, afterStep, target.created, stage.foundation, target.recordDeployment),
     verifyServices,
     verifyPostDrainQueues(reader, {}),
     observeProjectGrants(reader),
@@ -44,7 +44,7 @@ export async function liveDeliveryStage(reader, target, afterStep, stage, public
 }
 
 export async function readDeliveryStage(reader, target, afterStep, publication) {
-  const foundation = await readDeliveryFoundation(reader, afterStep, target.created);
+  const foundation = await readDeliveryFoundation(reader, afterStep, target.created, target.recordDeployment);
   if (!foundation) return;
   const observed = publication
     ? await readUpdatedDeliveryServices(reader,afterStep,{...target.expected,history:publication.history},foundation.accounts)

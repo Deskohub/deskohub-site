@@ -4,7 +4,7 @@ import { timedRecordWorld } from "../../../../.github/actions/workspace-backend-
 import { recordPreviewDrain } from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
 import { installedSandbox, publishedInstalledRun } from "./installed-preview.test-utils.mjs";
 import { createInstalledPreview } from "./create-requested-foundation.mjs";
-import { drainStorageFixture } from "./preview-drain.test-utils.mjs";
+import { drainStorageFixture, waitForPreviewClosure } from "./preview-drain.test-utils.mjs";
 import { closingOptions } from "./preview-shutdown.test-utils.mjs";
 import { removingQueues } from "./preview-queue-removal.test-utils.mjs";
 import { closePreviewApi, withdrawPreviewFrontend } from "./stop-preview-admission.mjs";
@@ -31,8 +31,9 @@ export function installedShutdown() {
       }
       assert.deepEqual(await recordPreviewDrain(options), { state: "drain-recorded" });
     };
-    const remove = (merged) => {
+    const remove = async (merged) => {
       current.close(merged);
+      await waitForPreviewClosure(pr);
       return removingQueues(current, sandbox, journals);
     };
     return {

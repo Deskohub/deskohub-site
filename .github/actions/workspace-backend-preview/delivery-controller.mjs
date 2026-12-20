@@ -6,13 +6,15 @@ import { previewDeliveryStep, previewServiceLogicalIds } from "../../../packages
 import { publishedScope } from "./completed-rollout.mjs";
 import { sampleClosedDrain } from "./closure-controller.mjs";
 import {
-  deliveryPolicy, deliveryTarget, expectedDelivery, liveDeliveryStage, readDeliveryStage,
+  deliveryPolicy, deliveryTarget, expectedDelivery,
 } from "./delivery-inventory.mjs";
+import { expectedRecordDelivery, liveRetiringDelivery, readRetiringDelivery, recordDeliveryStep, recordMarkers } from "./delivery-record.mjs";
+import { bindingReaders, separateRecordReader } from "./publication-readers.mjs";
 import { copyDrainDispatch, drainIdentity } from "./drain-controller.mjs";
 import { distinctAccessTokens, evidenceDigest, unknown } from "./inventory-evidence.mjs";
 import { deletingRow, remainingQueues, removalHistory } from "./queue-removal-history.mjs";
 import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controller.mjs";
-import { retirementCompletion, retirementIntent, retirementProgress } from "./retirement-history.mjs";
+import { installedRetirementProgress, retirementCompletion, retirementIntent, retirementProgress } from "./retirement-history.mjs";
 import { readRetirementRecord, writeRetirementRecord } from "./retirement-journal.mjs";
 import { imageRepositoryStepId } from "./retirement-record.mjs";
 import { readChangedPreviewService, readDrainedPreviewService } from "./service-deletion.mjs";
@@ -20,9 +22,14 @@ import { readChangedPreviewService, readDrainedPreviewService } from "./service-
 const unverified = () => unknown("delivery-unverified");
 const alertOrUnknown = (sample) => sample?.state === "alert" ? sample : unverified();
 
+// The approval-release reader also reconstructs this chain after both
+// stacks are gone. Never infer the path from an absent secret.
+const historyReader = (context) =>
+  Object.hasOwn(context, "bindingJournalToken") ? installedRetirementProgress : retirementProgress;
+
 export async function sameHistory({ context, scope, snapshot, source, queues, progress }, pending) {
   return isDeepStrictEqual(queues, await removalHistory(context, scope, snapshot, [])) &&
-    isDeepStrictEqual(progress, await retirementProgress(source, snapshot, queues, pending));
+    isDeepStrictEqual(progress, await historyReader(context)(source, snapshot, queues, pending));
 }
 
 // The delivery writer must not double as an approval, queue journal,
@@ -31,9 +38,9 @@ export function separateRetirementAccess(context, ...additional) {
   const { changeAccessToken, progressAccessToken } = context;
   const history = changeAccessToken === undefined && progressAccessToken === undefined
     ? [] : [changeAccessToken, progressAccessToken];
-  return distinctAccessTokens([
+  return separateRecordReader(context) && distinctAccessTokens([
     context.retirementAccessToken, context.journalAccessToken, context.receiptAccessToken,
-    context.approvalAccessToken, context.sandboxAccessToken, ...history, ...additional,
+    context.approvalAccessToken, context.sandboxAccessToken, ...history, ...Object.values(bindingReaders(context)), ...additional,
   ]);
 }
 
@@ -48,7 +55,7 @@ export async function readRetirementHistory(context, scope, snapshot) {
   const queues = await removalHistory(context, scope, snapshot, []);
   if (!queues) return;
   const source = { desired: scope.reader.desired, accessToken: context.retirementAccessToken, request: context.request };
-  const progress = await retirementProgress(source, snapshot, queues);
+  const progress = await historyReader(context)(source, snapshot, queues);
   if (progress) return {context, scope, snapshot, source, queues, progress};
 }
 
@@ -58,7 +65,7 @@ export async function verifiedDelivery(context, snapshot) {
   const {scope,queues,progress}=history;
   const target = await deliveryTarget(scope, snapshot.build, progress);
   if (!target) return;
-  const stage = await readDeliveryStage(scope.reader, target, progress.afterStep, scope.publication);
+  const stage = await readRetiringDelivery(history, target);
   if (!stage) return;
   const identity = drainIdentity(target, stage);
   if (identity.evidence_digest !== progress.previous.digest ||
@@ -82,7 +89,9 @@ const stillAllowed = async (before, permission) => {
     await verifyPublishersStopped(before.scope.stopTarget) === true;
 };
 
-async function markers({ scope, stage }, step) {
+async function markers(before, step) {
+  if (step.kind === "record") return recordMarkers(before, step);
+  const { scope, stage } = before;
   const entries = await Promise.all(step.rows.map(async ({ logicalId }) => {
     const marker = await deletingRow(scope.reader, logicalId);
     if (!marker || marker.generation === stage.generations[logicalId]) return;
@@ -95,13 +104,13 @@ async function markers({ scope, stage }, step) {
 // held. Check the original history before recording, then require our sole
 // intent before allowing the provider request.
 async function recordIntent(before, step, permission, owned) {
-  const { context, scope, target, snapshot, stage, progress, source } = before;
+  const { context, scope, target, snapshot, source } = before;
   if (!await owned()) return;
   const marked = await markers(before, step);
   if (!marked) return;
   const check = async (stored) =>
     await allowed(before, permission) &&
-    await liveDeliveryStage(scope.reader, target, progress.afterStep, stage, scope.publication) &&
+    await liveRetiringDelivery(before, step) &&
     await sameClosedBranch(context, scope, snapshot) &&
     await scope.verify(target.expected, () => sameHistory(before, stored)) &&
     isDeepStrictEqual(marked, await markers(before, step)) &&
@@ -139,7 +148,8 @@ async function leafIdentity({ scope, stage, target }, step) {
 
 async function applyStep(before, step, permission, apply) {
   const { stage, scope, target } = before;
-  const evidence = step.kind === "grant" ? {} : await leafIdentity(before, step);
+  const record = step.kind === "record";
+  const evidence = record || step.kind === "grant" ? {} : await leafIdentity(before, step);
   if (!evidence) return;
   let started = false;
   let recorded;
@@ -149,13 +159,16 @@ async function applyStep(before, step, permission, apply) {
     recorded = await recordIntent(before, step, permission, owned);
     return !!recorded;
   };
-  const result = await apply({
-    ...scope.reader, ...evidence, step, bindings: target.bindings, generations: stage.generations,
-    policyEtag: deliveryPolicy(stage, step), authorize, database: stage.foundation.database,
-    recheck: () => recorded?.recheck(),
-    ...(scope.publication ? {history:scope.publication.history} : {}),
-  });
-  const after = recorded && expectedDelivery(stage, result, step);
+  const common = { ...scope.reader, step, authorize, recheck: () => recorded?.recheck() };
+  const result = record
+    ? await apply({ ...common, record: stage.record })
+    : await apply({
+        ...common, ...evidence, bindings: target.bindings, generations: stage.generations,
+        policyEtag: deliveryPolicy(stage, step), database: stage.foundation.database,
+        ...(scope.publication ? {history:scope.publication.history} : {}),
+      });
+  const project = record ? expectedRecordDelivery : expectedDelivery;
+  const after = recorded && project(stage, result, step);
   if (after) return { after, intent: recorded.stored };
 }
 
@@ -166,7 +179,7 @@ async function confirmStep(before, step, permission, { after, intent }) {
   const confirmed = async () => {
     const current = await sampleClosedDrain(context);
     return isDeepStrictEqual(snapshot, current) &&
-      isDeepStrictEqual(after, await readDeliveryStage(scope.reader, projected, step.id, scope.publication)) &&
+      isDeepStrictEqual(after, await readRetiringDelivery(before, projected, true)) &&
       await scope.verify(target.expected, () => sameHistory(before, intent));
   };
   if (!await confirmed()) return;
@@ -198,7 +211,7 @@ export async function retireDelivery(input, apply) {
     if (typeof authorizeRetirement !== "function") return unverified();
     const before = await verifiedDelivery(context, snapshot);
     if (!before) return unverified();
-    const step = previewDeliveryStep(before.progress.next);
+    const step = previewDeliveryStep(before.progress.next) ?? recordDeliveryStep(before);
     const permission = permissionFor(before);
     if (step && !await allowed(before, permission)) return unverified();
     const fresh = await sampleClosedDrain(context);

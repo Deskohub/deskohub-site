@@ -92,7 +92,7 @@ test("the confirmed drain pins the record for each queue after the provider inte
   const { start } = installedShutdown();
   const a = await start();
   await a.drain();
-  const retire = a.remove(true);
+  const retire = await a.remove(true);
   const { options } = retire;
   expect(await verifyClosedPreviewDrain(options)).toEqual({
     state: "verified",

@@ -1,6 +1,8 @@
 // The storage boundary and the controller use the same canonical retirement
 // record. After a PR's last queue is removed, the controller retires its
 // remaining delivery one step at a time, and finally its image repository.
+// An installed preview also retires its frontend record before the delivery
+// steps, then its service and container records after the API service.
 // Each step keeps one intent, written before the step acts, and one
 // completion, written after. The key identifies a PR's step and phase. The
 // controller also pins its approved head. Each record keeps the SHA-256 of the
@@ -54,15 +56,23 @@ const retirementPrefix = "preview-retirements/v1/";
 /** The step that retires the PR's image repository, after every delivery step. */
 export const imageRepositoryStepId = "image-repository";
 
+/**
+ * The steps that retire an installed preview's own records, in the order
+ * they run: its frontend record, then its service and container records.
+ */
+export const recordRetirementStepIds = Object.freeze(["record-frontend", "record-services", "record-container"]);
+
 const isStepId = (stepId) =>
-  typeof stepId === "string" && (stepId === imageRepositoryStepId || previewDeliveryStep(stepId)?.id === stepId);
+  typeof stepId === "string" &&
+  (stepId === imageRepositoryStepId || recordRetirementStepIds.includes(stepId) ||
+    previewDeliveryStep(stepId)?.id === stepId);
 const isPhase = (phase) => phase === "intent" || phase === "completion";
 
 /**
  * The object that holds one step's record of one phase in one environment,
  * outside every other record and Alchemy stack prefix.
  * @param {string} environmentId
- * @param {string} stepId a canonical delivery step ID or `image-repository`
+ * @param {string} stepId a canonical delivery step ID, a record step ID or `image-repository`
  * @param {"intent" | "completion"} phase
  */
 export const retirementKey = (environmentId, stepId, phase) => {

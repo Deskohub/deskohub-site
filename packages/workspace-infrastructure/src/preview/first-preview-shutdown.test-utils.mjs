@@ -7,12 +7,11 @@
 // them. The second PR stays published throughout as a real sibling. Every
 // value is a stub; nothing reaches a real provider.
 import assert from "node:assert/strict";
-import { setTimeout as untilClosure } from "node:timers/promises";
 import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { recordPreviewDrain } from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
 import { immutableRepository, publishedCollection } from "../../../../.github/actions/workspace-backend-preview/registry.test-utils.mjs";
-import { publishPreviewPair } from "./first-preview-publication.test-utils.mjs";
-import { drainStorageFixture } from "./preview-drain.test-utils.mjs";
+import { firstPreviewPair, publishPreviewPair } from "./first-preview-publication.test-utils.mjs";
+import { drainStorageFixture, waitForPreviewClosure } from "./preview-drain.test-utils.mjs";
 import { removingQueues } from "./preview-queue-removal.test-utils.mjs";
 import { notFoundBody } from "./preview-registry-retirement.test-utils.ts";
 import { closingOptions } from "./preview-shutdown.test-utils.mjs";
@@ -103,8 +102,8 @@ function originalDeployments(journey) {
  * `cleanup()` removes every queue and resolves to the registry fixture over
  * the same state, with no delivery step retired yet.
  */
-export async function firstPreviewClosure({ merged = true } = {}) {
-  const { original: journey, sibling, published } = await publishPreviewPair();
+export async function firstPreviewClosure({ merged = true, installed = false } = {}) {
+  const { original: journey, sibling, published } = await publishPreviewPair(firstPreviewPair({ installed }));
   for (const { observed } of published) assert.equal(observed.state, "observed");
   const { world, pr, desired } = journey;
   const run = journey.publication.provisioned;
@@ -139,7 +138,7 @@ export async function firstPreviewClosure({ merged = true } = {}) {
   async function close() {
     storage.close(merged, false);
     // GitHub records closure to the second. Clean up in a later one.
-    await untilClosure(Math.max(0, Date.parse(pr.closed_at) + 1 - Date.now()));
+    await waitForPreviewClosure(pr);
   }
   function removeIntegration() {
     assert.ok(world.branches.delete(branchId));

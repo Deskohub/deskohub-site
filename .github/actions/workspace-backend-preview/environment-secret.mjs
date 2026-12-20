@@ -51,7 +51,7 @@ const ownershipLabels = (stack, stage, logicalId) => ({
 });
 
 /** The row's props and attributes describe exactly the declared secret. */
-const checkSecretRow = (row, { secretId }) => {
+export const checkSecretRow = (row, { secretId }) => {
   const { props, attr } = row;
   if (
     !hasExactKeys(props, ["secretId", "replication"]) ||
