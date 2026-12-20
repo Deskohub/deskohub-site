@@ -346,6 +346,7 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
   expect(packageJson.scripts.test).toContain("--parallel=1");
 
   const gate = doc.jobs["test-functional"];
+  assert(gate);
   const gateNeeds = Schema.decodeUnknownSync(Schema.Array(Schema.String))(
     gate.needs
   );
@@ -361,7 +362,10 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
   // Every needed job's result, and the selection's verdict, reach the gate
   // script.
   const gateStep = workflowSteps(doc, "test-functional")[0];
-  const { [affectedName]: affectedValue, ...resultEnv } = gateStep?.env ?? {};
+  const { [affectedName]: affectedValue, ...resultEnv } =
+    Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.String))(
+      gateStep?.env
+    );
   expect(affectedValue).toBe(
     "$" + "{{ needs.select-workspace-shards.outputs.affected }}"
   );
@@ -425,6 +429,7 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
 
 test("runs the shards only when the selection finds an affected shard task", () => {
   const selectJob = doc.jobs["select-workspace-shards"];
+  assert(selectJob && testJob);
   const select = stepByName("Select the affected Workspace test shards");
   expect(selectJob.outputs?.affected).toBe(
     `\${{ steps.${select.id}.outputs.affected }}`
