@@ -3,7 +3,7 @@ import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/p
 import * as Redacted from "effect/Redacted";
 import { previewAction } from "./preview-environment.test-utils";
 
-const { installedSandbox } = await import(
+const { installedSandbox, confirmedAfterInventory } = await import(
   new URL("./installed-preview.test-utils.mjs", import.meta.url).href
 );
 const { createInstalledPreview, createInstalledServices } = await import(
@@ -86,6 +86,41 @@ test(
     expect(roles(run)).toEqual(operations);
     expect(run.probes).toHaveLength(1);
     expect(run.record.rejected).toEqual([]);
+    expect(confirmedAfterInventory(run.record, "run.googleapis.com")).toBe(
+      true
+    );
+  },
+  timeout
+);
+
+test(
+  "the first service receipt requires the installed version through service readback",
+  async () => {
+    const world = installedSandbox();
+    let removed = false;
+    const run: Deployment = world.forPr(
+      1,
+      undefined,
+      ({ url, method }: Call) => {
+        if (
+          !removed &&
+          run.probes.length === 1 &&
+          method === "GET" &&
+          url.hostname === "run.googleapis.com"
+        ) {
+          secret(world, run).versions.versions = [];
+          removed = true;
+        }
+      }
+    );
+    const result = await createInstalledServices(run.options);
+    expect(removed).toBe(true);
+    expect(result).toEqual({
+      state: "refused",
+      reason: "services-unconfirmed",
+    });
+    expect(roles(run)).toEqual(operations);
+    expect(world.sandbox.writes.filter(isGrant)).toBeEmpty();
   },
   timeout
 );

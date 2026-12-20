@@ -96,14 +96,13 @@ export async function observePublishedPreview(input, demand, verifyRecord) {
   if (context.refusal || !isDeepStrictEqual(context.claim, snapshot.claim) || !demand.stillRequested()) return;
   const installed = installation(input,verifyRecord,demand.scope.desired,snapshot.record.generation,
     async () => demand.stillRequested() && await context.stillCurrent() && demand.stillRequested());
-  const checked = await verifiedStack(input, context, demand.scope, snapshot, installed);
-  if (!checked || !isDeepStrictEqual(snapshot, await sampleOpenDrain(input)) ||
-      !await checked.scope.stillCurrent() || !demand.stillRequested()) return;
+  const checked = await verifiedStack(input, context, demand.scope, snapshot, () => sampleOpenDrain(input), installed);
+  if (!checked || !demand.stillRequested()) return;
   return { target: checked.target, stage: checked.stage, claim: snapshot.claim,
     approvalGeneration: snapshot.record.generation, ...(checked.record && { record: checked.record }) };
 }
 
-async function verifiedStack(input, context, reader, snapshot, installed) {
+async function verifiedStack(input, context, reader, snapshot, read, installed) {
   const scope = await servingScope(input, context, reader, snapshot);
   if (!scope) return;
   const target = await retirementTarget(scope, snapshot.build);
@@ -120,11 +119,14 @@ async function verifiedStack(input, context, reader, snapshot, installed) {
     : target;
   const stage = await readRetiringStage(scope, inventory, snapshot, "open", true);
   if (!stage || !await verifyPreviewFrontendFederation(scope.reader) || !await scope.verify(target.expected)) return;
+  // Finish the environment inventory before confirming the original
+  // installation. Neither receipt alone describes the serving pair.
+  if (!isDeepStrictEqual(snapshot, await read())) return;
   if (record) {
     if (!isDeepStrictEqual(stage.foundation.accounts, record.stage.accounts) ||
         !isDeepStrictEqual(record, await installed(target))) return;
   } else if (await observePreviewRecordStage(scope.reader) !== "absent") return;
-  return { scope, target, stage, record };
+  if (await scope.stillCurrent()) return { scope, target, stage, record };
 }
 
 // Read the same serving resources under the E2E run's own lease. The
@@ -146,9 +148,8 @@ export async function inspectRunPublication(input, desired, generation, stillCur
   const snapshot = await read();
   if (snapshot.state !== "planned" || snapshot.plan.remove.length !== previewQueueTopics.length) return;
   const installed = installation(input,verifyRecord,desired,record.generation,stillCurrent);
-  const checked = await verifiedStack(input, { desired, approval, stillCurrent }, reader, snapshot, installed);
-  if (!checked || !isDeepStrictEqual(snapshot, await read()) ||
-      !await checked.scope.stillCurrent() || !await stillCurrent()) return;
+  const checked = await verifiedStack(input, { desired, approval, stillCurrent }, reader, snapshot, read, installed);
+  if (!checked || !await stillCurrent()) return;
   return { target: checked.target, stage: checked.stage, approvalGeneration: record.generation,
     ...(checked.record && { record: checked.record }) };
 }
@@ -165,8 +166,8 @@ export async function outgoingPublication(input, { desired, incoming, approval, 
   const snapshot = await read();
   if (snapshot.state !== "planned" || snapshot.plan.remove.length !== previewQueueTopics.length) return;
   const context = { desired, approval, stillCurrent };
-  const checked = await verifiedStack(input, context, reader, snapshot);
-  if (!checked || !isDeepStrictEqual(snapshot, await read()) || !await checked.scope.stillCurrent()) return;
+  const checked = await verifiedStack(input, context, reader, snapshot, read);
+  if (!checked) return;
   const { scope, target, stage } = checked;
   return { target, stage, publication: scope.publication };
 }

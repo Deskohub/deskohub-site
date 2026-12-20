@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 
+const { confirmedAfterInventory } = await import(
+  new URL("./installed-preview.test-utils.mjs", import.meta.url).href
+);
 const { installedPublication } = await import(
   new URL("./installed-publication.test-utils.mjs", import.meta.url).href
 );
@@ -43,6 +46,9 @@ test(
     const attempts = a.record.calls.length;
     expect(await verifyPreviewMigration(a.options)).toEqual(verified(a));
     expect(a.probes).toEqual(["GET"]);
+    expect(
+      confirmedAfterInventory(a.record, "cloudtasks.googleapis.com", attempts)
+    ).toBe(true);
     const proof = await readProbedPreview(a.options);
     expect(proof?.generation).toBe(verified(a).generation);
     expect(await proof.stillPublished()).toBe(true);
@@ -141,8 +147,14 @@ test("the approved installed record must survive migration, dispatch and both pr
   const a = await publish(1);
   const work = await activeRun(await publishedFlows(a));
   const { verify, expected } = work;
-  expect(await verifyPreviewE2ERun(verify)).toEqual(expected());
-  expect(await verifyPreviewE2ERun(verify)).toEqual(expected());
+  for (const phase of ["before", "after"]) {
+    const start = a.record.calls.length;
+    expect(await verifyPreviewE2ERun(verify)).toEqual(expected());
+    expect(
+      confirmedAfterInventory(a.record, "cloudtasks.googleapis.com", start),
+      phase
+    ).toBe(true);
+  }
   const refused = { state: "unknown", reason: "run-unverified" };
   const before = a.probes.length;
   const { bindingJournalToken, ...ordinary } = verify;

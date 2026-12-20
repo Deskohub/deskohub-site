@@ -116,7 +116,7 @@ async function confirmServices({ current, probe, frontend, record, receipt, prep
   if (frontend.publishing) {
     return publish({ current, serviceProbe: probe, prepared, database, target, generation, record, send: frontend.send });
   }
-  const verified = await probe.recheck();
+  const verified = await probe.recheck() && (!record || await record.settled(receipt.generations));
   if (!stillRequested()) return refuse("request-stale-after-create");
   return verified ? { state: "services-created", ...target } : refuse("services-unconfirmed");
 }
