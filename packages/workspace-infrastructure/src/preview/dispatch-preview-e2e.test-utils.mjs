@@ -115,11 +115,18 @@ export async function dispatchFixture(coverage, journal = timedRecordWorld()) {
     journalStore: journal, decisions, posts, record: saved(intents), started: saved(starts) };
 }
 
-export async function completeConfirmedRun(fixture, { state = "passed" } = {}) {
+// GitHub timestamps have second precision. The new attempt must be
+// distinguishable from the preceding completion in both listings.
+export async function dispatchAfterPreviousRun(fixture) {
   const previous = fixture.history.records.at(-1)?.run;
   if (previous) await waitNextSecond(previous.updated_at);
   const result = await dispatchRequestedPreviewE2E(fixture.options);
   assert.equal(result.state, "dispatched");
+  return result;
+}
+
+export async function completeConfirmedRun(fixture, { state = "passed" } = {}) {
+  const result = await dispatchAfterPreviousRun(fixture);
   const { run, jobs } = fixture.history.records.at(-1);
   run.status = "completed";
   run.conclusion = state === "failed" ? "failure" : "success";

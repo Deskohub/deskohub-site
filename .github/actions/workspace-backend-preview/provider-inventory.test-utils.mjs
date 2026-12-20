@@ -11,7 +11,7 @@ import { digestOf, image, immutableRepository, labelsFor, publishedCollection, r
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import {
-  desiredPreviewEnvironment, previewSandboxProjectNumber, previewServiceLogicalIds,
+  desiredPreviewEnvironment, previewRecordStack, previewSandboxProjectNumber, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { describePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
@@ -497,12 +497,19 @@ const initialEnvironment = (suite, candidate, metadata, onStage) => {
   const desired = candidate.requested.environment;
   const calls = [];
   let stages = 0;
+  let records = 0;
   const request = options.request;
   options.request = (input, init) => {
     const url = new URL(input);
     if (registryStateRead(url)) return request(input, init);
     const prefix = url.searchParams.get("prefix");
     const collection = url.searchParams.get("fields")?.split("(")[0];
+    // The record stack shares the bucket and stage. `metadata.recordStage`
+    // answers its listings by index; an absent answer is an empty folder.
+    if (url.host === "storage.googleapis.com" && prefix === previewRecordStack + "/" + desired.environment_id + "/") {
+      calls.push("record");
+      return Response.json(metadata.recordStage?.(++records, { lease, candidate }) ?? {});
+    }
     if (url.host === "storage.googleapis.com" && prefix?.endsWith("/")) {
       assert.equal(prefix, desired.resources.state.stack + "/" + desired.environment_id + "/");
       calls.push("stage");

@@ -14,7 +14,7 @@ import { observeRepositoryImages } from "./image-tags.mjs";
 import { observeManagedRegistry } from "./managed-registry.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { observePreviewStage } from "./preview-state.mjs";
+import { observePreviewStages } from "./preview-state.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
 import { readQueueGrantState } from "./queue-grant-state.mjs";
@@ -205,7 +205,7 @@ const inspect = async ({
   // Only scan project metadata after the cheap closure and drain checks.
   // Never infer queue removal from the lack of pending tasks.
   const scope = { ...sandbox, desired };
-  const stageBefore = await observePreviewStage(scope);
+  const stagesBefore = await observePreviewStages(scope);
   const [run, identity, projectGrants, images, deployments] = await Promise.all([
     observeCloudRunResidue(scope),
     observeIdentityResidue(scope),
@@ -213,7 +213,7 @@ const inspect = async ({
     observePreviewImages(scope),
     observeClosedDeployments({ desired, approval, credentials: vercelCredentials, request }),
   ]);
-  const stageAfter = await observePreviewStage(scope);
+  const stagesAfter = await observePreviewStages(scope);
   const databaseAfter = await branch();
   const finalQueues = await queues();
   const finalDrift = await recheckTarget();
@@ -227,7 +227,9 @@ const inspect = async ({
   if (!isDeepStrictEqual(before, await build())) return unknown("build-changed");
 
   const residue = {
-    alchemyStage: stageBefore === stageAfter ? stageAfter : "unknown",
+    // Both stacks share the stage. Either one changing during the scan is doubt.
+    alchemyStage: stagesBefore.environment === stagesAfter.environment ? stagesAfter.environment : "unknown",
+    alchemyRecordStage: stagesBefore.record === stagesAfter.record ? stagesAfter.record : "unknown",
     queueGrants,
     queues: previewQueueTopics.some((topic) => last[topic].state === "present") ? "present" : "absent",
     ...run,

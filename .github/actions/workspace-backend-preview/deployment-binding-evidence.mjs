@@ -58,10 +58,21 @@ function subject({ bindings, claim, approvalGeneration }, secret, record) {
     environment_id:claim.environment_id, head_sha:approval.head_sha, head_ref:approval.head_ref,
     vercel_deployment_id:approval.vercel_deployment_id, neon_project_id:approval.neon_project_id,
     neon_branch_id:approval.neon_branch_id, writer_endpoint:database.endpoint, image_digest:rollout.image_digest,
-    approval_generation:approvalGeneration, build_generation:rollout.build_generation, secret_generation:secret.generation,
+    approval_generation:approvalGeneration, build_generation:rollout.build_generation,
+    ...(secret ? {secret_generation:secret.generation} : {}),
     binding_digest:sha256Hex(record), workflow_id:claim.workflow_id, workflow_sha:claim.workflow_sha,
     run_id:claim.run_id, run_attempt:claim.run_attempt,
   });
+}
+
+// Creation has no secret generation yet. It can only check for unused
+// journal keys. A version write always requires a concrete, pinned secret.
+export function unstartedDeploymentBinding(source, record) {
+  const identity = subject(source, undefined, record);
+  const scope = {desired:source.desired, accessToken:source.bindingJournalToken, request:source.request};
+  const unused = async () => await unusedDeploymentBinding({...scope,phase:"intent"}) &&
+    await unusedDeploymentBinding({...scope,phase:"confirmed"});
+  return {identity, unused};
 }
 
 export function deploymentBindingEvidence(source, secret, record) {
@@ -69,7 +80,7 @@ export function deploymentBindingEvidence(source, secret, record) {
   const storage = {desired:source.desired, accessToken:source.bindingJournalToken, request:source.request};
   const first = {...storage,phase:"intent"};
   const last = {...storage,phase:"confirmed"};
-  const unused = async () => await unusedDeploymentBinding(first) && await unusedDeploymentBinding(last);
+  const {unused} = unstartedDeploymentBinding(source,record);
   const pending = async intent => await unusedDeploymentBinding(last) && isDeepStrictEqual(intent,await readDeploymentBinding(first));
   const confirmation = (intent,version,observed_at) => ({
     ...identity,phase:"confirmed",observed_at,intent_generation:intent.generation,

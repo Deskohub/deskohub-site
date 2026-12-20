@@ -102,6 +102,7 @@
     "src/preview/preview-update-deploy.test.ts": 26931,
     "src/preview/preview-updated-retirement-state.test.ts": 9236,
     "src/preview/preview-updated-retirement.test.ts": 16151,
+    "src/preview/provision-preview-record.test.ts": 49442,
     "src/preview/publish-preview-e2e-status.test.ts": 166443,
     "src/preview/queue-retirement-controller.test.ts": 8848,
     "src/preview/remove-drained-queue.test.ts": 99964,

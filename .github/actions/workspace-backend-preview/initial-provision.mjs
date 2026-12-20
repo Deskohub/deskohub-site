@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
 import { observeIdentityResidue } from "./identity-residue.mjs";
 import { refuse } from "./inventory-evidence.mjs";
-import { canonicalPreviewStage, isEmptyPreviewStage } from "./preview-state.mjs";
+import { arePreviewStagesAbsent, canonicalPreviewStage, observePreviewStages } from "./preview-state.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 
 const initialPlan = (plan, desired) => {
@@ -26,10 +26,12 @@ export const observeInitialProvision = async (plan, context) => {
   return observeEmptyPreview({ desired, accessToken: context.sandboxAccessToken, request: context.request });
 };
 
-// Both an initial repository and the later foundation need an empty stage.
+// Both an initial repository and the later foundation need an empty stage
+// in both the environment and the record stack, on both sides of the scans.
 // Each caller also checks every queue independently of its state row.
 export const observeEmptyPreview = async (scope) => {
-  if (!await isEmptyPreviewStage(scope)) return refuse("stage-not-verified-empty");
+  const empty = async () => arePreviewStagesAbsent(await observePreviewStages(scope));
+  if (!await empty()) return refuse("stage-not-verified-empty");
   const [run, identity, grants] = await Promise.all([
     observeCloudRunResidue(scope),
     observeIdentityResidue(scope),
@@ -38,6 +40,6 @@ export const observeEmptyPreview = async (scope) => {
   if ([run.services, run.revisions, identity.accounts, identity.secrets, grants].some(
     (state) => state !== "absent"
   )) return refuse("preview-not-verified-empty");
-  if (!await isEmptyPreviewStage(scope)) return refuse("stage-not-verified-empty");
+  if (!await empty()) return refuse("stage-not-verified-empty");
   return { state: "empty" };
 };

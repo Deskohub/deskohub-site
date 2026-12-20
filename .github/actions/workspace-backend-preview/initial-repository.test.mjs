@@ -37,6 +37,11 @@ for (const [label, change, reason] of [
     candidate.entry.record.owner = { run_id: "501", run_attempt: "1", workflow_sha: sha("f"), head_sha: sha("a") };
   }, "build-unverified"],
   ["residual stage rows", (_, data) => { data.stage = { nextPageToken: "more" }; }, "stage-not-verified-empty"],
+  ["a record-stack row alone", ({ desired }, data) => {
+    data.recordStage = () => ({ items: [{ name: "DeskohubWorkspacePreviewRecord/" + desired.environment_id + "/deployment-record.json" }] });
+  }, "stage-not-verified-empty"],
+  ["an unreadable record stack", (_, data) => { data.recordStage = () => ({ items: [], nextPageToken: "more" }); },
+    "stage-not-verified-empty"],
   ["service state", (_, data) => { data.services = { services: [{}] }; }, "preview-not-verified-empty"],
   ["a leftover account", (_, data) => { data.accounts = { accounts: [{}] }; }, "preview-not-verified-empty"],
   ["a leftover secret", (_, data) => { data.secrets = { secrets: [{}] }; }, "preview-not-verified-empty"],

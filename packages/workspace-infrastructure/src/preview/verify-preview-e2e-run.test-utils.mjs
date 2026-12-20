@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
 import { evidenceDigest } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { previewRunTargetKey } from "../../../../.github/actions/workspace-backend-preview/preview-run-jobs.mjs";
-import { dispatchRequestedPreviewE2E } from "./plan-preview-e2e.mjs";
 import { connectionsFor } from "./verify-preview-migration.test-utils.mjs";
-import { dispatchFixture } from "./dispatch-preview-e2e.test-utils.mjs";
+import { dispatchAfterPreviousRun, dispatchFixture } from "./dispatch-preview-e2e.test-utils.mjs";
 
 export async function activeRun(coverage, journal) {
   return await activeFromDispatch(await dispatchFixture(coverage, journal));
@@ -13,7 +12,7 @@ export async function activeRun(coverage, journal) {
 export async function activeFromDispatch(dispatched) {
   const { options, history, target, posts, sample } = dispatched;
   const { dispatchToken, authorizeDispatch, ...readers } = options;
-  assert.equal((await dispatchRequestedPreviewE2E(options)).state, "dispatched");
+  await dispatchAfterPreviousRun(dispatched);
   const { run } = history.records.at(-1);
   const { candidate, lease } = sample.run;
   const controller = dispatched.controllers.get(options.env.GITHUB_RUN_ID) ?? candidate.run;

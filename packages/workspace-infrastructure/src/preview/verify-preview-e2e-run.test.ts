@@ -170,15 +170,13 @@ test("the current main run, isolated readers and submitted request must agree be
 }, 60000);
 
 test("only missing flows run and no new matching run may enter after the recorded request", async () => {
-  const { dispatchFixture, completeConfirmedRun, waitNextSecond } =
-    await import(
-      new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
-    );
+  const { dispatchFixture, completeConfirmedRun } = await import(
+    new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
+  );
   const prior = await dispatchFixture();
   const previous = await completeConfirmedRun(prior);
   const old = prior.history.records[0];
   prior.pr.body = "## E2E flows\n- admin\n- payments\n";
-  await waitNextSecond(previous.run.updated_at);
   const f = await activeFromDispatch(prior);
   const { verify: input, history, pr, owners, run, sample } = f;
   expect(await verify(input)).toEqual(f.expected());
