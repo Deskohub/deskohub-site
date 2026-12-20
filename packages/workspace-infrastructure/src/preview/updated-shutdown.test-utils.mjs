@@ -14,7 +14,7 @@ export const preparingShutdown = async (current) => {
 export function shutdownOf(stage) {
   const {prior,options:dispatch}=stage;
   const {run,pr,desired,mock,suite}=prior;
-  const storage=drainStorageFixture(run,pr,desired,dispatch);
+  const storage=drainStorageFixture(run,pr,desired,dispatch,{ recordCalls: false });
   const {capture}=storage;
   const permissions=[];
   const options={...storage.options,authorizeShutdown:async function(target){

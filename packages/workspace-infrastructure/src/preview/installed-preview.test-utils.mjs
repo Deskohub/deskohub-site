@@ -47,9 +47,9 @@ export function publishedInstalledRun(run) {
   return { ...run, options: { ...options, bindingJournalToken: run.record.viewerToken } };
 }
 
-export function installedSandbox() {
+export function installedSandbox(options) {
   const suite = setup();
-  const sandbox = initialServiceSandbox();
+  const sandbox = initialServiceSandbox(options);
   const forPr = (number, before, after) => {
     const run = sandbox.forPr(suite, number, before, after);
     const approved = suite.approvals.find((row) => Number(row.pr_number) === number);

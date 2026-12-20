@@ -820,6 +820,14 @@ Keep the connection out of Alchemy, state, logs, artifacts and results. Wipe tem
 
 Before any live use, get separate approval and verify the actual Neon URI format, provider responses, branch ownership and **exclusive** version writer. The add operation has no empty-secret precondition and [metadata reads can lag](https://docs.cloud.google.com/secret-manager/docs/reference/consistency). The lease, checksum and repeated reads cannot exclude another writer. Require live service identity, routing, isolation, revocation and cleanup evidence separately. No workflow or operator command invokes this operation.
 
+#### Prepare the application settings version offline
+
+Use `writeInitialSettingsVersion` only with synthetic providers. This helper has no workflow or controller caller. It neither creates the settings container nor assigns readers. An approved trial still needs a single writer, an independently verified empty container and separate authorization for this PR.
+
+Generate the settings only after the empty listing and authorization succeed. Keep Better Auth, checkout return state, reservation access and accounting snapshot material independent. Bind the record to the PR environment so later deployments can read existing bookings. Keep it separate from the database writer and each deployment’s runtime record. Never include it in frontend variables, job outputs, logs or review evidence.
+
+Require the write reply, complete version listing and numbered metadata to agree on the sole enabled version `1`, including its regional replica and checksum acknowledgement. Inspect an uncertain result with the operator. Do not retry the write, accept a second version or read the payload to resolve uncertainty.
+
 #### Create the first draining services offline
 
 Use `createRequestedInitialServices` with synthetic providers and a protected `sendFrontend` transport. After checking demand, refuse a missing transport before any writes. Start from the original protected request and run the foundation and database steps in the same process. Consume the new pin once with `beginServices`. Finishing the database-only operation consumes the same permission. A saved pin, a previous foundation, an update plan or a second call cannot resume the deployment.

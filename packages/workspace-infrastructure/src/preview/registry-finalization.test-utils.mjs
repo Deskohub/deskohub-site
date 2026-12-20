@@ -19,7 +19,7 @@ export const storedRow = (registry, key) => {
 // Seed the serving rollout with the exact repository and Alchemy row that
 // the pinned create provider produced, before the drain is recorded.
 export const registrySuite = async (numbers, active = queueRemovalFixture()) => {
-  const registry = syntheticSandbox(numbers);
+  const registry = syntheticSandbox(numbers, { recordCalls: false });
   for (const n of numbers) await registry.create(n);
   const original = active.mock.forPr;
   active.mock.forPr = (suite, n, ...args) => {

@@ -19,6 +19,7 @@ import { createPreviewRegistry } from "./preview-registry-creation";
 import { artifactRegistryOrigin } from "./preview-registry-provider";
 import {
   type SyntheticCall,
+  type SyntheticStorageOptions,
   syntheticStorage,
   syntheticToken,
 } from "./preview-registry-state.test-utils";
@@ -91,10 +92,16 @@ type GoogleIntercept = (
  * the repositories of `prNumbers`. Only the test's own `forget` removes one:
  * every Artifact Registry DELETE, like any unexpected request, fails.
  */
-export const syntheticSandbox = (prNumbers: ReadonlyArray<number>) => {
-  const storage = syntheticStorage(previewEnvironmentState.bucket);
+export const syntheticSandbox = (
+  prNumbers: ReadonlyArray<number>,
+  options?: SyntheticStorageOptions
+) => {
+  const recordCalls = options?.recordCalls ?? true;
+  const storage = syntheticStorage(previewEnvironmentState.bucket, {
+    recordCalls,
+  });
   const repositories = new Map<string, ReturnType<typeof liveRepository>>();
-  const google: Array<SyntheticCall> = [];
+  const google: Array<SyntheticCall> | undefined = recordCalls ? [] : undefined;
   let intercept: GoogleIntercept | undefined;
 
   const answer = (prNumber: number, call: SyntheticCall) => {
@@ -131,7 +138,7 @@ export const syntheticSandbox = (prNumbers: ReadonlyArray<number>) => {
     if (url.origin === "https://storage.googleapis.com")
       return storage.request(input, init);
     const call = { method: init.method ?? "GET", url, init };
-    google.push(call);
+    google?.push(call);
     await new Promise<void>((resolve) => setImmediate(resolve));
     const intercepted = await intercept?.(call);
     if (intercepted) return intercepted;
@@ -156,7 +163,10 @@ export const syntheticSandbox = (prNumbers: ReadonlyArray<number>) => {
 
   return {
     storage,
-    google,
+    get google() {
+      if (!google) throw new Error("Request history was not recorded");
+      return google;
+    },
     request,
     create,
     repositories,
