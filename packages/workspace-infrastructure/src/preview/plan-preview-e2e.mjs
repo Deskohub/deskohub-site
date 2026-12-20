@@ -4,10 +4,13 @@ import { isDeepStrictEqual } from "node:util";
 import { planPreviewCoverage } from "../../../../.github/actions/workspace-backend-preview/preview-flow-coverage.mjs";
 import { outcomeEvidence } from "../../../../.github/actions/workspace-backend-preview/preview-outcome-evidence.mjs";
 import { readPreviewCoverageHistory } from "../../../../.github/actions/workspace-backend-preview/preview-run-history.mjs";
-import { previewRunAuthority, previewRunPermission } from "../../../../.github/actions/workspace-backend-preview/preview-run-permission.mjs";
+import { previewRunAuthority, previewRunPermission, separateRunAccess } from "../../../../.github/actions/workspace-backend-preview/preview-run-permission.mjs";
 import { readPreviewStatusOwner } from "../../../../.github/actions/workspace-backend-preview/preview-status-owner.mjs";
 import { dispatchMissingFlows } from "../../../../.github/actions/workspace-backend-preview/preview-dispatch-controller.mjs";
 import { publishVerifiedStatus } from "../../../../.github/actions/workspace-backend-preview/preview-status-controller.mjs";
+import {
+  confirmedMigration, migrationAccess,
+} from "../../../../.github/actions/workspace-backend-preview/preview-migration-handoff.mjs";
 import { readProbedPreview } from "./probed-preview.mjs";
 
 function coverageReader(proof, workflowId) {
@@ -51,6 +54,7 @@ async function verifyCoverageOutcome(reader, history, plan, accessToken, write, 
 async function coverage(input, write, status) {
   try {
     const { e2eWorkflowId } = input;
+    const access = migrationAccess(input);
     const journalToken = write ? write.dispatchJournalToken : status ? status.dispatchJournalToken : input.dispatchJournalToken;
     const proof = await readProbedPreview(input);
     if (!proof || proof.state === "skipped") return proof;
@@ -66,13 +70,26 @@ async function coverage(input, write, status) {
         !isDeepStrictEqual(history, await reader.sample()) || !await reader.stillPublished()) return;
     const plan = planPreviewCoverage({ target:reader.target, flows:requested.flows, runs:history.runs });
     if (plan.state === "unknown") return;
-    if (status && ["covered", "rerun-required", "preview-only"].includes(plan.state)) {
-      return await publishVerifiedStatus(reader, history, plan, status);
-    }
+    const verdict = status && ["covered", "rerun-required", "preview-only"].includes(plan.state);
+    const dispatch = write && plan.state === "missing";
     if (plan.state === "wait") return plan;
-    if (write && plan.state === "missing") return await dispatchMissingFlows(reader, history, plan.flows, write);
-    if (!await verifyCoverageOutcome(reader, history, plan, journalToken, write, status)) return;
-    return plan;
+    const { demand, context, publication, generation } = proof;
+    // Before the first dispatch, planning an uncovered selection needs no
+    // database access. A completed outcome must prove its migration.
+    if (!status && !write && !history.runs.some(run => run.state !== "superseded")) {
+      return separateRunAccess(context, journalToken) ? plan : undefined;
+    }
+    const otherTokens = status ? [journalToken, status.statusToken, status.statusJournalToken]
+      : write ? [journalToken, write.dispatchToken] : [journalToken];
+    const migration = await confirmedMigration({
+      access, context, desired: demand.scope.desired, publication, generation, otherTokens,
+    });
+    if (!migration || !await reader.stillPublished()) return;
+    const checked = { ...reader, proof: { ...proof, migration } };
+    if (verdict) return await publishVerifiedStatus(checked, history, plan, status);
+    if (dispatch) return await dispatchMissingFlows(checked, history, plan.flows, write);
+    if (await verifyCoverageOutcome(checked, history, plan, journalToken, write, status) &&
+        await migration.stillCurrent() && await reader.stillPublished()) return plan;
   } catch {
     return undefined;
   }

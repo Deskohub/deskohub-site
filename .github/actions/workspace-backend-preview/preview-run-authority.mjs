@@ -1,3 +1,4 @@
+import { confirmedMigration, migrationAccess, publicationDigest } from "./preview-migration-handoff.mjs";
 // Inputs locate a possible request. Only the original dispatch, a human-
 // approved controller and the live published deployment can establish it.
 import { isDeepStrictEqual } from "node:util";
@@ -7,7 +8,7 @@ import { previewRunEvent, verifyActivePreviewRun } from "./active-preview-run.mj
 import { ownsPreviewLease, successfulApprovedRequest } from "./controller-evidence.mjs";
 import { confirmedPreviewRun, requestRunClaim, startedInTime } from "./confirmed-preview-run.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
-import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
+import { distinctAccessTokens } from "./inventory-evidence.mjs";
 import { planPreviewCoverage } from "./preview-flow-coverage.mjs";
 import { priorRunEvidence } from "./preview-outcome-evidence.mjs";
 import { previewHistoryDigest, readPreviewCoverageHistory } from "./preview-run-history.mjs";
@@ -17,6 +18,8 @@ import { inspectRunPublication } from "./published-preview.mjs";
 import { isGitHubIdString, repositoryId } from "./target.mjs";
 
 function runScope(input) {
+  const access = migrationAccess(input);
+  if (!access) return;
   const event = previewRunEvent(input.env, input.inputs);
   if (!event) return;
   const { env, inputs } = event;
@@ -47,7 +50,7 @@ function runScope(input) {
   };
   const readers = { credentials: providers, approvalAccessToken, sandboxAccessToken, changeAccessToken,
     progressAccessToken, request, neonProjectId, workflowId };
-  return { readers, active, git, journal, lease, readPr, env, inputs, e2eWorkflowId };
+  return { access, readers, active, git, journal, lease, readPr, env, inputs, e2eWorkflowId };
 }
 
 function requestClaim(scope, requested) {
@@ -79,7 +82,7 @@ async function stillEligible(scope, confirmation, claim) {
 
 // Remove only this active run. The same earlier run set must still justify
 // exactly the missing selection that the approved controller sent.
-async function currentCoverage(scope, publication, confirmation) {
+async function currentCoverage(scope, publication, confirmation, migration) {
   const { entry } = confirmation.requested;
   const { inputs, journal: { target, runId }, env } = scope;
   const history = await readPreviewCoverageHistory({ target, workflowId: scope.e2eWorkflowId, ...scope.git,
@@ -95,7 +98,7 @@ async function currentCoverage(scope, publication, confirmation) {
   const plan = planPreviewCoverage({ target, flows: entry.requested_flows, runs: earlier });
   if (plan.state !== "missing" || plan.flows !== entry.flows) return;
   const earlierEvidence = await priorRunEvidence({
-    context: scope.readers, target, workflowId: scope.e2eWorkflowId,
+    context: scope.readers, target, workflowId: scope.e2eWorkflowId, migration,
     desired: scope.journal.desired, approval: publication.target.expected.approval,
   }, { started: history.started, runs: earlier },
   { ...entry, approval_generation: publication.approvalGeneration }, scope.journal.accessToken);
@@ -115,10 +118,17 @@ export async function readPreviewRun(input) {
   const inspect = async () => {
     if (!await eligible()) return;
     const publication = await inspectRunPublication(readers, journal.desired, entry.approval_generation, eligible);
-    if (!publication || evidenceDigest({ target: publication.target, stage: publication.stage }) !== entry.publication_digest ||
-        publication.target.expected.deploymentOrigin !== inputs.url) return;
-    const coverage = await currentCoverage(scope, publication, confirmed);
-    if (coverage && await eligible()) return { publication, coverage };
+    if (!publication || publication.target.expected.deploymentOrigin !== inputs.url) return;
+    const migration = await confirmedMigration({
+      access: scope.access, context: readers, desired: journal.desired, publication: { ...publication, claim },
+      generation: entry.generation, otherTokens: [journal.accessToken],
+    });
+    if (!migration || Date.parse(migration.proof.createdAt) > Date.parse(entry.observed_at) ||
+        publicationDigest(publication, migration.proof) !== entry.publication_digest) return;
+    const coverage = await currentCoverage(scope, publication, confirmed, migration.proof);
+    if (coverage && await eligible() && await migration.stillCurrent() && await scope.lease()) {
+      return { publication, coverage, migration: migration.proof };
+    }
   };
   const before = await inspect();
   if (!before) return;

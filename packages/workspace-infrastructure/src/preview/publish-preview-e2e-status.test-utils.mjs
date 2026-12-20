@@ -9,6 +9,14 @@ import { activeRun } from "./verify-preview-e2e-run.test-utils.mjs";
 import { verifyPreviewE2ERun } from "./verify-preview-e2e-run.mjs";
 import { dispatchFixture } from "./dispatch-preview-e2e.test-utils.mjs";
 
+// A later status run may reuse an earlier migration only after GitHub
+// confirms that the protected controller which performed it succeeded.
+export function afterStatusController(f) {
+  const prior = f.activeController;
+  f.controllers.set(String(prior.id), { ...prior, status: "completed", conclusion: "success" });
+  return attachStatusPublisher(f, { ...prior, id: prior.id + 1 });
+}
+
 export function attachStatusPublisher(f,controller) {
   const { dispatchToken, authorizeDispatch, ...options } = f.options;
   const { posts, calls, state, hooks, writeInput: {request:statusRequest} } = statusFixture();

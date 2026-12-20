@@ -211,6 +211,8 @@ test("a separate writer and review must be available before reading private conf
     { authorizeStatus: null },
     { statusJournalToken: undefined },
     { statusJournalToken: writer.statusToken },
+    { statusJournalToken: writer.migration.accessToken },
+    { statusJournalToken: writer.receiptAccessToken },
     { statusJournalToken: writer.dispatchJournalToken },
     { statusJournalToken: writer.credentials.GH_TOKEN },
     { statusJournalToken: writer.credentials.VERCEL_CLIENT_SECRET },

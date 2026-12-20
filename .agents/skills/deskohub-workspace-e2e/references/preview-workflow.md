@@ -327,6 +327,15 @@ A change to another PR advances the shared ledger. When reading a previously con
 
 To check the whole lifecycle in simulation, begin with two requests at the same commit and an empty ledger. Use the actual frontend request, integration readiness, approval, image publication and service deployment in order. Push one PR, migrate its new generation and verify the other PR's original schema and approval. Separately, close a published PR with and without merging. Keep the Git branch present. Verify that only the integration can remove its database branch, check cleanup from the recorded provider identities, and probe the sibling again after release.
 
+#### Check the migrated database when using a preview
+
+A coverage plan describes what is missing. To simulate a dispatch, verify a running attempt or publish a result, also supply read-only migration evidence. Use the reviewed plan, a separate history reader, a separate drain reader and an independent schema observation from the approved writer. Keep migration approval and execution functions out of the test job.
+
+- Require the original migration intent and its confirmation at their exact generations. Verify the approved controller run, the current publication, the observed schema and the absence of closure history. Repeat those checks after the protected decision and around the run's frontend probe.
+- Include both migration records in the publication digest. A credited dispatch must have observed that same migration after confirmation. A replacement receipt cannot validate a prior run, even if its schema still matches.
+- Check completion before publishing a label-only readiness result too. A label never requests an E2E run. An absent request needs no migration.
+- If the records, writer or schema change, withhold the result. Do not retry a dispatch or apply a migration from this check. These paths remain offline.
+
 #### Identify which preview flows have run offline
 
 Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOwner` with synthetic GitHub responses only. The existing E2E workflow does not emit this evidence. Keep scheduling, the pilot, required checks and nightly behavior unchanged.
@@ -337,7 +346,7 @@ Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOw
 - For each requested flow use the most recent verified verdict. Refuse overlapping completed attempts. Adding a flow can require only that flow, while changing the deployment or generation requires fresh coverage. A label with `none` remains preview only.
 - A GitHub status belongs to a commit. Independently confirm the PR is still eligible and the only open PR at that commit, including drafts in the check for other owners. If another PR shares the commit, keep its preview independent and withhold commit-wide status. Do not treat unreadable ownership as absence.
 
-Exercise `planRequestedPreviewE2E` on protected synthetic inputs. Read demand from the live PR and check the same published deployment on both sides of its frontend probe. A request for no flows and no preview skips before discovery. A label alone requires readiness and no workflow history. The planner needs no migration connections. For a selection, give it distinct read access to the dispatch and start journals through `dispatchJournalToken`.
+Exercise `planRequestedPreviewE2E` on protected synthetic inputs. Read demand from the live PR and check the same published deployment on both sides of its frontend probe. A request for no flows and no preview skips before discovery. A label alone requires readiness and no workflow history. Initial planning needs no migration connections. To credit existing results, read the matching migration and query the schema under the planner’s own authority. For a selection, give it distinct read access to the dispatch and start journals through `dispatchJournalToken`.
 
 For selected flows, confirm exclusive status ownership and compare two independent run histories across a fresh inspection. Before counting a completed run, verify the original dispatch, confirmed start, controller and uninterrupted approval for this PR. Apply this same test to a partial selection and to the final verdict. If the approval was removed and restored or its history cannot be read, stop without crediting the run or dispatching a smaller selection. A change confined to a sibling PR preserves coverage. Recheck ownership, demand and the entire publication, including the lease and approval, before returning the result. A new task, approval edit during inspection, changed attempt or lost lease invalidates the plan. A shared commit blocks commit-wide status even with successful runs. Treat `missing`, `covered`, `wait` and `rerun-required` as advisory only. No caller dispatches a workflow or publishes a status here.
 

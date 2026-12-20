@@ -59,7 +59,13 @@ for (const [flows, result, kind] of [
       state: "confirmed",
     });
     const before = world.sandbox.writes.length;
-    const run = await publishFixture(result, coverage);
+    const run = await publishFixture(
+      result,
+      { ...coverage, migrated: migration },
+      world.journal
+    );
+    expect(run.migrated).toBe(migration);
+    expect(migration.applied).toHaveLength(1);
     expect(await publishPreviewE2EStatus(run.writer)).toEqual({
       state: "published",
       kind,

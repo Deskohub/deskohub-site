@@ -68,10 +68,10 @@ export function migrationEvidence(source, publication, plan, generation) {
     return save(last, entry, async () => isDeepStrictEqual(intent, await readPreviewMigration(first)) && await current());
   };
 
-  const confirmed = async (authorized, written, readers) => {
+  const confirmed = async ({ authorized, written, readers, firstIntent }) => {
     const intent = await readPreviewMigration(first);
     const completion = await readPreviewMigration(last);
-    if (!intent || !completion) return false;
+    if (!intent || !completion || (firstIntent && !isDeepStrictEqual(intent, firstIntent))) return false;
     const original = intent.entry.approval_generation;
     const sameApproval = () => original === subject.approval_generation ||
       (!written && readers && publishedApprovalCovers(readers, publication.target.expected.approval,
@@ -81,9 +81,11 @@ export function migrationEvidence(source, publication, plan, generation) {
         !isDeepStrictEqual(intent.entry, { ...subject, approval_generation: original, observed_at: intent.entry.observed_at }) ||
         !isDeepStrictEqual(completion.entry, confirmation(intent, completion.entry.observed_at)) ||
         (written && (!isDeepStrictEqual(intent, written.intent) || !isDeepStrictEqual(completion, written.completion)))) return false;
-    return await sameApproval() && await authorized() &&
-      isDeepStrictEqual(intent, await readPreviewMigration(first)) &&
-      isDeepStrictEqual(completion, await readPreviewMigration(last)) && await sameApproval();
+    if (await sameApproval() && await authorized() &&
+        isDeepStrictEqual(intent, await readPreviewMigration(first)) &&
+        isDeepStrictEqual(completion, await readPreviewMigration(last)) && await sameApproval()) {
+      return { digest: evidenceDigest({ intent, completion }), createdAt: completion.createdAt };
+    }
   };
   return { permission, begin, intentOnly, finish, confirmed };
 }

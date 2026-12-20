@@ -1,30 +1,20 @@
 // Offline only. Trusted code supplies the reviewed plan, the writer adapter
 // and the decision. Never receive SQL or execute a checkout from a PR here.
-import { isDeepStrictEqual, types } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 import { verifyBuildAuthority } from "../../../../.github/actions/workspace-backend-preview/build-authority.mjs";
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";
 import { unusedClosureDrain } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.mjs";
-import { hexDigestPattern } from "../../../../.github/actions/workspace-backend-preview/immutable-record.mjs";
 import {
-  copyDataFields, distinctAccessTokens, unknown,
+  matchesPreviewSchema, migrationOptions, matchesMigrationResult,
+} from "../../../../.github/actions/workspace-backend-preview/preview-migration-contract.mjs";
+import {
+  distinctAccessTokens, unknown,
 } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { migrationEvidence } from "../../../../.github/actions/workspace-backend-preview/preview-migration-evidence.mjs";
 import { readProbedPreview } from "./probed-preview.mjs";
 import { previewWriterCheck } from "./verify-preview-migration.mjs";
 
 const unverified = () => unknown("migration-unverified");
-const digests = ["plan_digest", "before_digest", "after_digest"];
-const data = (value, names) => types.isProxy(value) ? undefined : copyDataFields(value, names);
-
-function migrationOptions(input, write) {
-  const reader = ["plan", "accessToken", "readSchema"];
-  const copy = data(input, [...reader, "apply", "authorize"]) ?? (!write && data(input, reader));
-  if (!copy || typeof copy.readSchema !== "function" ||
-      (write && (typeof copy.apply !== "function" || typeof copy.authorize !== "function"))) return;
-  const plan = data(copy.plan, digests);
-  if (!plan || !Object.values(plan).every(value => typeof value === "string" && hexDigestPattern.test(value))) return;
-  return { ...copy, plan };
-}
 
 function migrationScope(proof, options, receiptAccessToken) {
   const { publication, context, demand, generation, stillPublished } = proof;
@@ -44,10 +34,7 @@ function migrationScope(proof, options, receiptAccessToken) {
   const active = async () =>
     await unusedClosureDrain({ desired, request, accessToken: receiptAccessToken }) &&
     isDeepStrictEqual(claim, await verifyBuildAuthority(authority)) && demand.stillRequested();
-  const matches = async schema => {
-    const sample = data(await readSchema(permission), ["writer_endpoint", "schema_digest"]);
-    return sample?.writer_endpoint === permission.writer_endpoint && sample.schema_digest === schema;
-  };
+  const matches = schema => matchesPreviewSchema(readSchema, permission, schema);
   const current = async (schema, needsApproval, checkHistory) =>
     await active() && await matches(schema) &&
     (!needsApproval || await authorize(permission) === true) &&
@@ -73,9 +60,8 @@ async function applyOnce(scope, intent, apply) {
   };
   try {
     if (!await intentOnly(intent) || !await current(permission.before_digest, true)) return false;
-    const answer = data(await apply(permission, recheck), ["writer_endpoint", ...digests]);
-    return approved && answer?.writer_endpoint === permission.writer_endpoint &&
-      digests.every(name => answer[name] === permission[name]);
+    const answer = await apply(permission, recheck);
+    return approved && matchesMigrationResult(answer, permission);
   } finally {
     open = false;
   }
@@ -100,7 +86,7 @@ async function run(input, write) {
     if (!completion) return unverified();
     written = { intent, completion };
   }
-  if (!await confirmed(() => current(after_digest, false), written, proof.context)) return unverified();
+  if (!await confirmed({ authorized: () => current(after_digest, false), written, readers: proof.context })) return unverified();
   const { pr_number, head_sha } = proof.demand.requested;
   return { state: write ? "migrated" : "confirmed", pr_number, head_sha, generation: proof.generation };
 }
