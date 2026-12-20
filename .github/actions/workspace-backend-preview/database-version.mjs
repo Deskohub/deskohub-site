@@ -275,24 +275,29 @@ export const readInitialDatabaseVersion = async (options) => {
 };
 
 /**
- * Whether the scope's secret holds exactly `expected` as its sole version 1,
- * both in a complete listing and in the numbered resource itself, including
- * the checksum acknowledgement. Never fetches the payload. Never throws.
+ * The scope's sole version 1, by a complete listing that holds it alone and
+ * an independent point read of the numbered resource that agrees with it,
+ * including the checksum acknowledgement; otherwise `undefined`. A listing
+ * that differs from `expected`, when given, ends the read before the point
+ * read. Never fetches the payload. Never throws.
  * @param {ReturnType<typeof previewSecretScope>} scope
  * @param {{ accessToken: string, request: typeof fetch }} transport
- * @param {{ version: "1", createTime: string, etag: string }} expected
- * @returns {Promise<boolean>}
+ * @param {{ version: "1", createTime: string, etag: string }} [expected]
+ * @returns {Promise<{ version: "1", createTime: string, etag: string } | undefined>}
  */
-const confirmInitialSecretVersion = async (scope, transport, expected) => {
+const readSoleInitialSecretVersion = async (scope, transport, expected) => {
   try {
     const listed = await readInitialVersion(await readSecretResource(scope, transport, `/versions?${initialListingQuery}`));
-    if (!listed || !isDeepStrictEqual(listed, expected)) return false;
+    if (!listed || (expected && !isDeepStrictEqual(listed, expected))) return undefined;
     const read = await readSecretResource(scope, transport, `/versions/${initialVersion}`);
-    return !!read && isDeepStrictEqual(verifiedInitialVersion(read.body, read), listed);
+    return read && isDeepStrictEqual(verifiedInitialVersion(read.body, read), listed) ? listed : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
+
+const confirmInitialSecretVersion = async (scope, transport, expected) =>
+  isDeepStrictEqual(await readSoleInitialSecretVersion(scope, transport, expected), expected);
 
 // The listing checks the history. Also read the numbered resource itself,
 // including the checksum acknowledgement. Never fetch the payload.
@@ -311,5 +316,26 @@ export const confirmInitialDeploymentVersion = async (options, expected) => {
     return await confirmInitialSecretVersion(deploymentSecretScope(desired, deploymentId), { request, accessToken }, expected);
   } catch {
     return false;
+  }
+};
+
+/**
+ * Version 1 of the PR's runtime secret for `deploymentId`, when a complete
+ * listing holds it alone and a point read agrees, or `undefined`. Metadata
+ * only: no payload, IAM or write. Never throws.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   deploymentId: string,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<{ version: "1", createTime: string, etag: string } | undefined>}
+ */
+export const readInitialDeploymentVersion = async (options) => {
+  try {
+    const { desired, deploymentId, request, accessToken } = options;
+    return await readSoleInitialSecretVersion(deploymentSecretScope(desired, deploymentId), { request, accessToken });
+  } catch {
+    return undefined;
   }
 };

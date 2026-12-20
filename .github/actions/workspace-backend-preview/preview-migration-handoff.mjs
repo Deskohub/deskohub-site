@@ -1,7 +1,7 @@
 // Read a complete migration again under the consumer's own authority.
 // A later run can rely on another controller only after that controller
 // has finished successfully, under the same protected workflow revision.
-import { publicationTokens } from "./published-preview.mjs";
+import { publicationTokens } from "./publication-readers.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { successfulApprovedRequest } from "./controller-evidence.mjs";
 import { unusedClosureDrain } from "./drain-receipt.mjs";

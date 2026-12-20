@@ -14,7 +14,8 @@ import { priorRunEvidence } from "./preview-outcome-evidence.mjs";
 import { previewHistoryDigest, readPreviewCoverageHistory } from "./preview-run-history.mjs";
 import { previewJobProof } from "./preview-run-jobs.mjs";
 import { readPreviewStatusOwner } from "./preview-status-owner.mjs";
-import { bindingReaders, inspectRunPublication, publicationTokens } from "./published-preview.mjs";
+import { bindingReaders, publicationTokens } from "./publication-readers.mjs";
+import { inspectRunPublication } from "./published-preview.mjs";
 import { isGitHubIdString, repositoryId } from "./target.mjs";
 
 function runScope(input) {

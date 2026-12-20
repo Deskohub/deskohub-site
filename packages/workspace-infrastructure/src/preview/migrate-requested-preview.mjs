@@ -1,6 +1,6 @@
 // Offline only. Trusted code supplies the reviewed plan, the writer adapter
 // and the decision. Never receive SQL or execute a checkout from a PR here.
-import { publicationTokens } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
+import { publicationTokens } from "../../../../.github/actions/workspace-backend-preview/publication-readers.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { verifyBuildAuthority } from "../../../../.github/actions/workspace-backend-preview/build-authority.mjs";
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";

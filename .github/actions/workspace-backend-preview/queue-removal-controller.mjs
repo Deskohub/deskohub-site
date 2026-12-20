@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { observeBuildAttempt } from "./build-attempt.mjs";
 import { sampleClosedDrain, sampleInterruptedQueue } from "./closure-controller.mjs";
 import { publishedScope } from "./completed-rollout.mjs";
+import { sameRetiringRecord } from "./retiring-record.mjs";
 import { readRemainingStage, liveDrainedStage } from "./retiring-stage.mjs";
 import { copyDrainDispatch } from "./drain-controller.mjs";
 import { unknown } from "./inventory-evidence.mjs";
@@ -52,7 +53,8 @@ async function recheckMarker(context, before, owned, permission, marker, authori
     await sameClosedBranch(context, scope, snapshot) && await verify() &&
     isDeepStrictEqual(marker, await removalMarker(scope.reader, permission.topic)) &&
     await authorize(permission) === true &&
-    await verifyPublishersStopped(scope.stopTarget) === true && await owned();
+    await verifyPublishersStopped(scope.stopTarget) === true &&
+    await sameRetiringRecord(scope,target,stage) && await owned();
 }
 
 function authorizeMarker(context, before, owned, marker, permission, expected) {

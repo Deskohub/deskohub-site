@@ -10,6 +10,7 @@ import { resolveClosureTarget } from "./closure-target.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyClosedAssets, verifyRolloutSources } from "./foundation-controller.mjs";
 import { publishedScope } from "./completed-rollout.mjs";
+import { retiringInstallation, sameRetiringRecord } from "./retiring-record.mjs";
 import { liveRetiringStage, readRetiringStage } from "./retiring-stage.mjs";
 import { unknown } from "./inventory-evidence.mjs";
 import { readClosedPreviewPr, readOpenPreviewPr } from "./preview-pr.mjs";
@@ -47,7 +48,8 @@ function retirementAuthority(input, snapshot, action, matchesPr) {
       env, desired, workflowId, githubToken, request, readLease,
     }));
   const context = { approval, desired, stillCurrent };
-  return { reader, approval, stillCurrent, stopTarget, sources: { context, workflowId, sandbox: reader } };
+  return { reader, approval, stillCurrent, stopTarget, installation: retiringInstallation(input,record.generation),
+    sources: { context, workflowId, sandbox: reader } };
 }
 
 export function retirementScope(input, snapshot, action) {
@@ -104,7 +106,7 @@ function retirementStep(scope, before, observe, target, stage) {
       try {
         authorized = await liveRetiringStage(scope, target, stage) &&
           await verify(expected) && isDeepStrictEqual(bindings, input.bindings) &&
-          (!scope.publication || await scope.stillCurrent());
+          (!scope.publication || await scope.stillCurrent()) && await sameRetiringRecord(scope,target,stage);
       } catch {
         authorized = false;
       } finally {

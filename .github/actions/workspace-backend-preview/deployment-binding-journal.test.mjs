@@ -61,6 +61,10 @@ const createdAt = "2026-12-16T10:11:12.529Z";
 const keyOf = (phase) => deploymentBindingKey(environmentId, boundHead, phase);
 const otherPhase = (phase) => (phase === "intent" ? "confirmed" : "intent");
 const refused = (reason) => ({ state: "refused", reason });
+const withoutOriginDigest = ({ callback_origin_digest: _origin, ...entry }) => entry;
+/** A record of the retired v1 schema: no callback origin digest. */
+const v1Binding = (phase) =>
+  withoutOriginDigest(bindingFor(desired, phase, { schema: "workspace-preview-runtime-binding/v1" }));
 
 const write = (w, phase, overrides = {}) =>
   writeDeploymentBinding({
@@ -126,7 +130,7 @@ const otherEntries = () => [
 
 describe("deploymentBindingKey", () => {
   test("names one phase of one head of one environment outside every other record and stack prefix", () => {
-    assert.equal(deploymentBindingSchema, "workspace-preview-runtime-binding/v1");
+    assert.equal(deploymentBindingSchema, "workspace-preview-runtime-binding/v2");
     assert.equal(keyOf("intent"), `preview-runtime-bindings/v1/${environmentId}/${boundHead}/intent.json`);
     assert.equal(keyOf("confirmed"), `preview-runtime-bindings/v1/${environmentId}/${boundHead}/confirmed.json`);
     const keys = [
@@ -247,11 +251,13 @@ for (const phase of phases) {
       Object.defineProperty(hidden, "extra", { enumerable: false, value: "x" });
       const dependabot = boundFor(42, boundHead, "dependabot/npm_and_yarn/x-1.2.3");
       const generations = ["approval_generation", "build_generation", "secret_generation"];
-      const digests = ["writer_endpoint", "binding_digest"];
+      const digests = ["writer_endpoint", "callback_origin_digest", "binding_digest"];
       const ids = ["workflow_id", "run_id"];
       const fieldCases = [
-        { schema: "workspace-preview-runtime-binding/v2" },
+        { schema: "workspace-preview-runtime-binding/v1" },
+        { schema: "workspace-preview-runtime-binding/v3" },
         { schema: "workspace-preview-change/v1" },
+        { callback_origin_digest: "https://workspace-pr42-abcdef.vercel.app" },
         { repository_id: "1" },
         { repository_id: Number(entry.repository_id) },
         { pr_number: "43" },
@@ -456,6 +462,7 @@ for (const phase of phases) {
       ["a live record", { live: { generation: "1600000000000001", bytes: entryBytes } }],
       ["a replaced noncurrent record", { noncurrent: [{ generation: "1600000000000001", bytes: entryBytes }] }],
       ["only a soft-deleted record", { softDeleted: ["1600000000000001"] }],
+      ["a live v1 record", { live: { generation: "1600000000000001", bytes: encode(v1Binding(phase)) } }],
     ]) {
       test(`keeps the single record: refuses beside ${name} without authorization or upload`, async () => {
         const w = world({ objects: { [key]: history } });
@@ -638,7 +645,9 @@ for (const phase of phases) {
       "another head": encode(bindingFor(boundFor(42, otherHead), phase)),
       "another PR": encode(bindingFor(boundFor(43), phase)),
       "another branch": encode(bindingFor(boundFor(42, boundHead, "feat/other"), phase)),
-      "another schema": encode(bindingFor(desired, phase, { schema: "workspace-preview-runtime-binding/v2" })),
+      "another schema": encode(bindingFor(desired, phase, { schema: "workspace-preview-runtime-binding/v3" })),
+      "a v1 record": encode(v1Binding(phase)),
+      "a record without a callback origin digest": encode(withoutOriginDigest(bindingFor(desired, phase))),
       "the other phase's record": siblingBytes,
       "a preview change": encode(changeFor(desired)),
       "a deployment confirmation": encode(confirmationFor(desired)),
@@ -726,6 +735,11 @@ for (const phase of phases) {
       "a live object": { [key]: { live: { generation: "1600000000000001", bytes: entryBytes } } },
       "a noncurrent generation": { [key]: { noncurrent: [{ generation: "1600000000000001", bytes: entryBytes }] } },
       "only a soft-deleted generation": { [key]: { softDeleted: ["1600000000000001"] } },
+      // A retired v1 record still occupies its key: no v2 record may follow it.
+      "a live v1 record": { [key]: { live: { generation: "1600000000000001", bytes: encode(v1Binding(phase)) } } },
+      "a noncurrent v1 record": {
+        [key]: { noncurrent: [{ generation: "1600000000000001", bytes: encode(v1Binding(phase)) }] },
+      },
     })) {
       test(`is false with ${name}`, async () => {
         assert.equal(await unused(world({ objects }), phase), false);
@@ -742,10 +756,11 @@ for (const phase of phases) {
 describe("deployment binding phases", () => {
   test("store exactly the canonical JSON in canonical field order", async () => {
     const commonText = (phase) =>
-      `{"schema":"workspace-preview-runtime-binding/v1","repository_id":"${repositoryId}","pr_number":"42",` +
+      `{"schema":"workspace-preview-runtime-binding/v2","repository_id":"${repositoryId}","pr_number":"42",` +
       `"environment_id":"${environmentId}","head_sha":"${boundHead}","head_ref":"feat/pr-42",` +
       `"vercel_deployment_id":"dpl_bound42","neon_project_id":"stub-project","neon_branch_id":"br-stub-42",` +
-      `"writer_endpoint":"${digest("2")}","image_digest":"sha256:${digest("1")}",` +
+      `"writer_endpoint":"${digest("2")}","callback_origin_digest":"${digest("7")}",` +
+      `"image_digest":"sha256:${digest("1")}",` +
       `"approval_generation":"1680000000000001","build_generation":"1690000000000001",` +
       `"secret_generation":"1695000000000001","binding_digest":"${digest("3")}",` +
       `"workflow_id":"321","workflow_sha":"${sha("c")}","run_id":"9001","run_attempt":"1",` +

@@ -55,12 +55,19 @@ test("confirm the exact controller record in a single ungranted container", asyn
   expect(intent).toMatchObject({
     ...a.input.bindings.approval,
     ...a.input.claim,
+    schema: "workspace-preview-runtime-binding/v2",
     phase: "intent",
     binding_digest: digest,
     secret_generation: a.generation,
     build_generation: a.input.bindings.rollout.build_generation,
     approval_generation: a.input.approvalGeneration,
+    writer_endpoint: a.input.bindings.database.endpoint,
+    callback_origin_digest: a.input.bindings.callback.originDigest,
   });
+  const fields = Object.keys(intent);
+  expect(fields[fields.indexOf("writer_endpoint") + 1]).toBe(
+    "callback_origin_digest"
+  );
   expect(confirmed).toMatchObject({
     ...intent,
     phase: "confirmed",
@@ -94,6 +101,49 @@ test("confirm the exact controller record in a single ungranted container", asyn
     a.calls.some(({ url }: { url: string }) => url.includes(":access"))
   ).toBe(false);
 });
+
+test("a retirement reads the installed version back without the deployment's URL", async () => {
+  const [{ installPreviewBinding }, { bindingFixture, retiringInput }] =
+    await load();
+  const { readRetiringDeploymentVersion } = await import(
+    new URL(
+      "../../../../.github/actions/workspace-backend-preview/retiring-deployment-version.mjs",
+      import.meta.url
+    ).href
+  );
+  const a = await bindingFixture();
+  expect(await readRetiringDeploymentVersion(retiringInput(a))).toBeUndefined();
+  expect((await installPreviewBinding(a.write)).state).toBe(
+    "binding-confirmed"
+  );
+  const [stored] = a.provider.versions;
+  const retiring = retiringInput(a);
+  expect(
+    Object.values(retiring).some((value) => value === a.input.deploymentOrigin)
+  ).toBe(false);
+  const calls = a.calls.length;
+  expect(await readRetiringDeploymentVersion(retiring)).toEqual({
+    version: "1",
+    createTime: stored.createTime,
+    etag: stored.etag,
+  });
+  const reads = a.calls.slice(calls);
+  expect(reads.every(({ verb }: { verb: string }) => verb === "GET")).toBe(
+    true
+  );
+  expect(
+    reads.some(({ url }: { url: string }) =>
+      /:access|IamPolicy|\/upload\//.test(url)
+    )
+  ).toBe(false);
+  expect(a.writes).toEqual(["intent", "version", "confirmed"]);
+  const other = retiringInput(a);
+  other.bindings.callback.originDigest = "8".repeat(64);
+  expect(await readRetiringDeploymentVersion(other)).toBeUndefined();
+  a.alter("confirmed", { callback_origin_digest: "8".repeat(64) });
+  expect(await readRetiringDeploymentVersion(other)).toBeUndefined();
+  expect(await readRetiringDeploymentVersion(retiringInput(a))).toBeUndefined();
+}, 30000);
 
 test("competitors for the same key can add only one version", async () => {
   const [
