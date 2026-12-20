@@ -289,6 +289,12 @@ Exercise `reopenUpdatedPreview` with synthetic transports after all services are
 
 No workflow or operator command calls these operations. Confirm live token expiry, propagation, callback isolation and the timing of the final decision before activation. Keep write-once storage and its retained generation history protected throughout the preview lifetime. Once provider history is permanently purged, a reader cannot distinguish an identical replacement from an original final record by content alone.
 
+#### Exercise a preview from its first request offline
+
+Run the `first-preview-publication` and `first-preview-journey` tests in Workspace infrastructure with synthetic providers. Start with open PRs and an empty ledger. Request the reviewed frontend, simulate the integration making that exact deployment and database ready, record its approval and initialize the build. Use the actual registry, build, Alchemy, publication and probe controllers for all subsequent steps. A lost provider reply must block a second creation or image push.
+
+Carry the observed generation into the migration target check and the simulated GitHub jobs. Selected flows require the matching run and its linked records. A label-only request can reach its verified preview verdict without an E2E dispatch. Exercise sibling PRs on the same commit against one ledger and shared service inventory. Check each PR's own writer and independently deny a swapped pool and any ambiguous commit verdict. The fixture emulates the integration, reviews and provider replies. It supplies no live rollout authority.
+
 #### Check the migration target offline
 
 Use `verifyPreviewMigration` only with synthetic connections and injected readers in a protected main simulation. It verifies the current deployment before a separate migration decision. No workflow calls it. It runs no SQL and grants no permission to migrate, start E2E or set a status.

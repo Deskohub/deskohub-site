@@ -2,7 +2,7 @@
 // and the post-deploy observation from one in-memory sandbox.
 import assert from "node:assert/strict";
 import { beforeRepository } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
-import { immutableRepository, registryKey } from "../../../../.github/actions/workspace-backend-preview/registry.test-utils.mjs";
+import { immutableRepository, publishedCollection, registryKey } from "../../../../.github/actions/workspace-backend-preview/registry.test-utils.mjs";
 import { approvalStorage } from "../../../../.github/actions/workspace-backend-preview/approval-storage.test-utils.mjs";
 import { initializePreviewApprovals } from "../../../../.github/actions/workspace-backend-preview/initial-approval-record.mjs";
 import { previewRegistryLeaseKey } from "../../../../.github/actions/workspace-backend-preview/registry-state.mjs";
@@ -37,7 +37,10 @@ export const deployment = (suite, pr, fault = () => {}) => {
     if (host === "artifactregistry.googleapis.com") {
       const expected = immutableRepository(run.desired);
       if (pathname === "/v1/" + expected.name && method === "GET") return record ? Response.json(record) : absent();
-      if (pathname === "/v1/" + expected.name + "/dockerImages" && method === "GET" && record) return Response.json({});
+      if (method === "GET" && record && pathname.startsWith("/v1/" + expected.name + "/")) {
+        const collection = publishedCollection(url, suite.repositories, suite.images);
+        if (collection) return collection;
+      }
       const operation = parent + "/operations/registry-" + pr;
       if (pathname === "/v1/" + operation && method === "GET" && record) {
         return Response.json({ name: operation, done: true, response: {
@@ -54,9 +57,11 @@ export const deployment = (suite, pr, fault = () => {}) => {
       const { name, createTime, ...properties } = expected;
       assert.deepEqual(body, { ...properties, cleanupPolicyDryRun: false });
       record = { name, createTime, ...body };
+      suite.repositories.set("/v1/" + name, record);
       return Response.json({ name: operation, done: false });
     }
   });
+  suite.repositories.delete("/v1/" + immutableRepository(run.desired).name);
   let record;
   const row = registryKey(run.desired);
   const lease = previewRegistryLeaseKey(run.desired.environment_id);
