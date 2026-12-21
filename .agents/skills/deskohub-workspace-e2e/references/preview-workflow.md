@@ -242,6 +242,12 @@ Before provisioning, verify the provider's sandbox project and state bucket sepa
 
 The version (`image_tag`, `revision_tag`) depends on the environment and head SHA only. Another PR at the same SHA gets its own image. The live head ref decides the branch lease, the Vercel Git branch and the integration-owned Neon branch `preview/<head ref>`. Repository automation never creates or deletes that Neon branch.
 
+#### Keep each host’s provider configuration separate
+
+When exercising the API and tasks worker offline, supply the synthetic Dotypos, Calendar and calendar resource layers through `previewExternalProviders`. Derive the target from the installed record and the host’s service role. The container checks the active configuration and database against that target when acquiring a provider. Missing or inconsistent dependencies must stop the operation. Only hosts without the preview service use the ordinary provider configuration.
+
+Use `containerWebHandlerHost` when a nested admin, customer or agent handler starts a separate runtime. It carries the host’s configuration, loggers and optional preview services. The receiving handler authenticates the forwarded request. Keep caller identity and permissions scoped to the request.
+
 #### Check the shared sandbox setup
 
 The owner sets up the shared bucket and federation once, as in `scripts/bootstrap-sandbox-wif.sh`. A PR stack needs its state store before it runs, and closing that PR must leave the store and federation intact for siblings. Alchemy beta.87's bucket resource cannot request enforced public access prevention and its pool resource cannot explicitly set the immutable federation mode. The per-PR Alchemy stacks own the repository and application resources.

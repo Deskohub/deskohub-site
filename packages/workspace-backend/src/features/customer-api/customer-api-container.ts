@@ -1,8 +1,9 @@
-import { Effect, Layer, Option } from "effect";
-import type { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { Context, Effect, Layer, Option } from "effect";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
+import { containerWebHandlerHost } from "../../shared/container-web-handler";
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { toWebHandler } from "../../shared/web-handler";
@@ -12,7 +13,8 @@ import {
 } from "../account/auth/container-auth";
 import { containerCustomerAuthentication } from "../account/auth/container-customer-authentication";
 import { CustomerRequestOrigins } from "../account/auth/customer-request-origins.service";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { AccountDeletionAuthority } from "../account/auth/delete-account-endpoint";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { CustomerAccountContainerLayers } from "./customer-account-container-layers";
 import { makeWorkspaceCustomerApiLayer } from "./customer-api";
 import { CustomerApiGateway } from "./customer-api-gateway";
@@ -40,13 +42,24 @@ export const CustomerApiGatewayContainer = Layer.effect(
     const readers = yield* ContainerAccountReaders;
     if (auth === null || readers === null || Option.isNone(authentication))
       return null;
+    const processContext = yield* Effect.context<
+      | WorkspaceDatabase
+      | WorkspaceDatabaseAdvisoryLock
+      | ReviewAccounts
+      | ContainerAuthGateway
+    >();
+    // Effect.context also contains the outer router's middleware. The
+    // customer routes have their own request and authorization checks.
     const shared = Layer.succeedContext(
-      yield* Effect.context<
-        | WorkspaceDatabase
-        | WorkspaceDatabaseAdvisoryLock
-        | ReviewAccounts
-        | ContainerAuthGateway
-      >()
+      processContext.pipe(
+        Context.pick(
+          WorkspaceDatabase,
+          WorkspaceDatabaseAdvisoryLock,
+          ReviewAccounts,
+          ContainerAuthGateway,
+          AccountDeletionAuthority
+        )
+      )
     );
     const services = Layer.mergeAll(
       CustomerAccountContainerLayers.pipe(Layer.provide(readers)),
@@ -65,8 +78,7 @@ export const CustomerApiGatewayContainer = Layer.effect(
           Layer.provide(services)
         ),
         {
-          // Each routed request carries its own headers, so the host reads none.
-          layer: Layer.empty,
+          ...(yield* containerWebHandlerHost),
           memoMap: Layer.makeMemoMapUnsafe(),
         }
       )

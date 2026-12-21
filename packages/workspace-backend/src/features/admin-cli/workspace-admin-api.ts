@@ -1,4 +1,5 @@
 import {
+  AdminCliApi,
   AdministrationAuthentication,
   AdministrationInvoiceId,
   AdministrationReservationAccessGrant,
@@ -40,8 +41,9 @@ import {
   type ReservationAccessGrant,
 } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import { DateTime, Effect, Layer, Match, Redacted, Schema } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
-import { HttpApiBuilder } from "effect/http-api";
+import { HttpRouter } from "effect/http";
+import { HttpApi, HttpApiBuilder } from "effect/http-api";
+import { privateNoStoreResponses } from "../../shared/http-api-requests";
 import {
   StandaloneAccessCodeAdministration,
   type StandaloneAccessCodeCreationError,
@@ -106,50 +108,51 @@ import { makeCliDiscountRequestLedger } from "./cli-discount-request-ledger";
 import { AdminCliAutomationsApiHandlers } from "./email-automations-api";
 import { AdminCliCampaignsApiHandlers } from "./email-campaigns-api";
 
+const adminCliApiGroupHandlers = Effect.fn(function* (
+  handlers: HttpApiBuilder.Handlers.FromGroup<typeof AdminCliApi>
+) {
+  const authentication = yield* CliAuthentication;
+  const admission = yield* CliAuthenticationAdmission;
+  return handlers
+    .handle("getInfo", () =>
+      Effect.succeed({
+        apiVersion: "v1" as const,
+        service: "deskohub-workspace" as const,
+        minimumDhwVersions,
+      })
+    )
+    .handle(
+      "startAuthentication",
+      Effect.fn(function* ({ payload }) {
+        const allowed = yield* admission.isStartAllowed.pipe(mapServiceFailure);
+        if (!allowed) {
+          return yield* new CliAuthenticationRateLimited({
+            message:
+              "Too many CLI authentication requests were started. Try again shortly.",
+          });
+        }
+        return yield* authentication.start(payload).pipe(mapServiceFailure);
+      })
+    )
+    .handle("getAuthenticationStatus", ({ query }) =>
+      authentication.status(query.code).pipe(mapServiceFailure)
+    )
+    .handle("exchangeGrant", ({ payload }) =>
+      authentication
+        .exchange(payload)
+        .pipe(
+          mapAdministrationApiFailure((cause) =>
+            cause instanceof CliGrantRejected ? cause : makeServiceUnavailable()
+          )
+        )
+    )
+    .handle("getCurrentSession", () => CurrentCliSession);
+});
+
 export const AdminCliApiHandlers = HttpApiBuilder.group(
   WorkspaceAdminApi,
   "cli",
-  Effect.fn(function* (handlers) {
-    const authentication = yield* CliAuthentication;
-    const admission = yield* CliAuthenticationAdmission;
-    return handlers
-      .handle("getInfo", () =>
-        Effect.succeed({
-          apiVersion: "v1" as const,
-          service: "deskohub-workspace" as const,
-          minimumDhwVersions,
-        })
-      )
-      .handle(
-        "startAuthentication",
-        Effect.fn(function* ({ payload }) {
-          const allowed =
-            yield* admission.isStartAllowed.pipe(mapServiceFailure);
-          if (!allowed) {
-            return yield* new CliAuthenticationRateLimited({
-              message:
-                "Too many CLI authentication requests were started. Try again shortly.",
-            });
-          }
-          return yield* authentication.start(payload).pipe(mapServiceFailure);
-        })
-      )
-      .handle("getAuthenticationStatus", ({ query }) =>
-        authentication.status(query.code).pipe(mapServiceFailure)
-      )
-      .handle("exchangeGrant", ({ payload }) =>
-        authentication
-          .exchange(payload)
-          .pipe(
-            mapAdministrationApiFailure((cause) =>
-              cause instanceof CliGrantRejected
-                ? cause
-                : makeServiceUnavailable()
-            )
-          )
-      )
-      .handle("getCurrentSession", () => CurrentCliSession);
-  })
+  adminCliApiGroupHandlers
 );
 
 export const listAdministrationSessions = (
@@ -1127,17 +1130,39 @@ const toCliVoucherDetail = (detail: AdminVoucherDetail) => ({
   claims: detail.claims.flatMap(toCliReservationClaim),
 });
 
-const noStore = HttpRouter.middleware(
-  (effect) =>
-    Effect.map(effect, (response) =>
-      HttpServerResponse.setHeader(
-        response,
-        "Cache-Control",
-        "private, no-store"
-      )
-    ),
-  { global: true }
+const AdminCliOnlyApi = HttpApi.make("adminCliApi").add(AdminCliApi);
+
+const AdminCliOnlyApiHandlers = HttpApiBuilder.group(
+  AdminCliOnlyApi,
+  "cli",
+  adminCliApiGroupHandlers
 );
+
+/**
+ * The CLI group's own HTTP app, served from the `AdminCliApi` contract and
+ * shared handlers so CLI info, handshake, and session checks do not build the
+ * unrelated administration provider graph.
+ */
+export const makeAdminCliApiLayer = <R, E2 = never, R2 = never>({
+  sessionAuthentication,
+  requestContext = Layer.empty,
+}: {
+  readonly sessionAuthentication: Layer.Layer<
+    CliBearerAuthentication,
+    never,
+    R
+  >;
+  /** Provides each routed request's own context, where the host needs it. */
+  readonly requestContext?: Layer.Layer<never, E2, R2>;
+}) =>
+  Layer.mergeAll(
+    HttpApiBuilder.layer(AdminCliOnlyApi).pipe(
+      Layer.provide(Layer.fresh(AdminCliOnlyApiHandlers)),
+      Layer.provide(sessionAuthentication)
+    ),
+    Layer.fresh(requestContext),
+    Layer.fresh(privateNoStoreResponses)
+  ).pipe(Layer.provideMerge(Layer.fresh(HttpRouter.layer)));
 
 /**
  * The administration API's HTTP app, with the given authentication for its
@@ -1185,7 +1210,7 @@ export const makeWorkspaceAdminApiLayer = <R, R2, E3 = never, R3 = never>({
       )
     ),
     Layer.fresh(requestContext),
-    Layer.fresh(noStore)
+    Layer.fresh(privateNoStoreResponses)
   ).pipe(
     // Overrides the router `HttpRouter.toWebHandler` provides, which the
     // memo map would share between instances.
