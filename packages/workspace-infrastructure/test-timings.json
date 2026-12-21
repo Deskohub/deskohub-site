@@ -31,6 +31,8 @@
     "src/preview/first-preview-shutdown.test.ts": 47384,
     "src/preview/first-preview-update.test.ts": 22169,
     "src/preview/initial-build-record.test.ts": 3017,
+    "src/preview/inspect-cleanup-step.test.ts": 42416,
+    "src/preview/inspect-delivery-step.test.ts": 39438,
     "src/preview/install-preview-binding.test.ts": 6281,
     "src/preview/installed-preview-journey.test.ts": 64400,
     "src/preview/installed-publication.test.ts": 94514,

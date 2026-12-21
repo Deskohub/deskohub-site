@@ -10,7 +10,7 @@ import {
   reviewInitialPreviewBuild,
   reviewInitialPreviewProvision,
 } from "./plan-preview-request.mjs";
-import { reviewEnvKeys } from "./preview-review-input.mjs";
+import { reviewEnvKeys } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 
 const unconfigured = () => refuse("controller-unconfigured");
 const openReviewHandlers = new Map([

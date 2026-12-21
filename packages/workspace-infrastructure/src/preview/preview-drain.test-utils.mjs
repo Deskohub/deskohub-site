@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extendFixture, recordedRequests } from "./request-history.test-utils.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   previewEnvironmentState, previewQueueTopics,
@@ -23,7 +24,6 @@ export const drainStorageFixture = (run, pr, desired, dispatch, { recordCalls = 
   const confirmationKey = "preview-drain-confirmations/v1/" + desired.environment_id + ".json";
   const confirmationHooks = {};
   const confirmation = approvalStorage({ bucket, key: confirmationKey, hooks: confirmationHooks });
-  // An unrecorded history must not be mistaken for proof of zero calls.
   const calls = recordCalls ? [] : undefined;
   const capture = { retired: false, stopped: true, approvals: [], uploads: 0, confirmations: 0 };
   // By default a merge also removes the integration's database branch at
@@ -81,7 +81,10 @@ export const drainStorageFixture = (run, pr, desired, dispatch, { recordCalls = 
     },
     verifyPublishersStopped: async () => capture.stopped,
   };
-    return { run, pr, desired, options, key, record, hooks, calls, capture, close, confirmation, confirmationKey, confirmationHooks };
+  return {
+    run, pr, desired, options, key, record, hooks, capture, close, confirmation, confirmationKey, confirmationHooks,
+    get calls() { return recordedRequests(calls); },
+  };
 };
 
 export const drainFixture = ({ recordCalls = true } = {}) => {
@@ -101,7 +104,7 @@ export const drainFixture = ({ recordCalls = true } = {}) => {
         assert.deepEqual(await retirePreviewQueue(options), { state: "enqueue-revoked", topic });
       }
     };
-    return {...fixture,drain};
+    return extendFixture(fixture, { drain });
   };
   return { mock, suite, forPr };
 };

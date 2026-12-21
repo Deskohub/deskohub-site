@@ -6,25 +6,20 @@ import {
   previewQueueTopics,
   previewRecordStack,
 } from "../../../workspace-cloud-run/src/preview-environment.mjs";
-import { requireTrustedContext } from "../../../../.github/actions/workspace-e2e-flows/preview-request.mjs";
 import { readPreviewApprovalRecord } from "../../../../.github/actions/workspace-backend-preview/approval-record.mjs";
 import { verifyPreviewRun } from "../../../../.github/actions/workspace-backend-preview/build-authority.mjs";
-import { decimalPattern } from "../../../../.github/actions/workspace-backend-preview/build-record.mjs";
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { resolveClosureTarget } from "../../../../.github/actions/workspace-backend-preview/closure-target.mjs";
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";
 import { precedesClosure } from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
 import { readConfirmedDrain } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.mjs";
 import {
-  distinctAccessTokens,
   evidenceDigest,
-  hasStringFields,
   refuse,
 } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { checkLease } from "../../../../.github/actions/workspace-backend-preview/preview-state.mjs";
 import { currentBuildApproval } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
-import { repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
-import { closedReviewInput, reviewEnvKeys } from "./preview-review-input.mjs";
+import { closedReviewInput, hasDistinctClosureReaders, trustedReviewRun } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 
 const waitReasons = new Set(["build-owned", "queue-draining"]);
 const databaseStates = new Set(["present", "absent"]);
@@ -45,36 +40,6 @@ const knownSampleRefusals = new Set([
   "grant-state-changed",
   "drain-unverified",
 ]);
-
-function hasDistinctReaders(snapshot) {
-  const {
-    approvalAccessToken,
-    sandboxAccessToken,
-    receiptAccessToken,
-    credentials,
-  } = snapshot;
-  return distinctAccessTokens([
-    approvalAccessToken,
-    sandboxAccessToken,
-    receiptAccessToken,
-    credentials.GH_TOKEN,
-    credentials.NEON_API_KEY,
-  ]);
-}
-
-function isTrustedClosureEnv(env) {
-  if (!hasStringFields(env, reviewEnvKeys)) return false;
-  try {
-    requireTrustedContext(env);
-  } catch {
-    return false;
-  }
-  return (
-    env.GITHUB_REPOSITORY === repository &&
-    env.GITHUB_RUN_ATTEMPT === "1" &&
-    decimalPattern.test(env.GITHUB_RUN_ID)
-  );
-}
 
 function alertOutcome(sample) {
   return sample.reason === "database-retired-with-work"
@@ -238,8 +203,8 @@ async function plan(input) {
   if (snapshot.env.WORKSPACE_PREVIEW_MODE !== "on-demand") {
     return refuse("mode-off");
   }
-  if (!hasDistinctReaders(snapshot)) return refuse("controller-unconfigured");
-  if (!isTrustedClosureEnv(snapshot.env)) return refuse("controller-unverified");
+  if (!hasDistinctClosureReaders(snapshot)) return refuse("controller-unconfigured");
+  if (!trustedReviewRun(snapshot.env)) return refuse("controller-unverified");
   const readLease = createLeaseReader(snapshot.connectCoordinator);
   if (!readLease) return refuse("controller-unconfigured");
 
