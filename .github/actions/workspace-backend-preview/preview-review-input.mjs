@@ -104,19 +104,17 @@ export function trustedReviewRun(env) {
 
 // Updated approvals require both journals. Presence selects the required
 // reader fields even when one has an invalid value.
-function closedJournalReviewInput(input, required, checks = [], credentials = closureCredentials) {
+function journalReaders(input, { journals: required, checks, credentials = closureCredentials, phase }) {
   if (types.isProxy(input) || !isObject(input)) return;
   const journals = [...required];
   if (Object.hasOwn(input, "changeAccessToken") || Object.hasOwn(input, "progressAccessToken")) {
     journals.push("changeAccessToken", "progressAccessToken");
   }
   if (Object.hasOwn(input, "bindingJournalToken")) journals.push("bindingJournalToken");
-  const callbacks = ["verifyPublishersStopped", ...checks];
-  const fields = [...closureFields, ...journals, ...callbacks];
-  if (checks.length) fields.push("phase");
+  const fields = [...closureFields, ...journals, ...checks];
+  if (phase) fields.push("phase");
   const snapshot = copyReaders(input, fields, credentials);
-  if (!snapshot || !callbacks.every(key => callback(snapshot[key])) ||
-      !trustedReviewRun(snapshot.env) ||
+  if (!snapshot || !checks.every(key => callback(snapshot[key])) ||
       !hasDistinctClosureReaders(snapshot, journals.map(key => snapshot[key]))) return;
   return snapshot;
 }
@@ -124,23 +122,61 @@ function closedJournalReviewInput(input, required, checks = [], credentials = cl
 const queueJournals = ["journalAccessToken"];
 const deliveryJournals = [...queueJournals, "retirementAccessToken"];
 const deploymentJournals = [...deliveryJournals, "deploymentJournalAccessToken"];
-const deploymentChecks = ["verifyRegistryUnused", "verifyFrontendUnused"];
+const publisherChecks = Object.freeze(["verifyPublishersStopped"]);
+const registryChecks = Object.freeze([...publisherChecks, "verifyRegistryUnused"]);
+const deploymentChecks = Object.freeze([...registryChecks, "verifyFrontendUnused"]);
+const releaseChecks = Object.freeze([...deploymentChecks, "readBranchSettings", "verifyExternalCleanup"]);
 
-export const queueReviewInput = input => closedJournalReviewInput(input, queueJournals);
-export const deliveryReviewInput = input => closedJournalReviewInput(input, deliveryJournals);
+// Admission and drain still require the live deployment. Keep their provider
+// readers out of the closed-PR queue and delivery reviews.
+const shutdownStages = new Map([
+  ["admission", { journals: [], checks: Object.freeze([]), credentials: previewProviderCredentialKeys }],
+  ["drain", { journals: [], checks: publisherChecks, credentials: previewProviderCredentialKeys }],
+  ["queues", { journals: queueJournals, checks: publisherChecks }],
+  ["delivery", { journals: deliveryJournals, checks: publisherChecks }],
+  ["registry", { phase: true, journals: deliveryJournals, checks: registryChecks }],
+  ["deployments", { phase: true, journals: deploymentJournals, checks: deploymentChecks, credentials: previewProviderCredentialKeys }],
+  ["release", {
+    phase: true,
+    journals: [...deploymentJournals, "approvalReleaseAccessToken"],
+    checks: releaseChecks,
+    credentials: previewProviderCredentialKeys,
+  }],
+]);
 
-// Only a review of deployments or final release can read frontend metadata.
-// Pick the required fields without running a getter, then copy the entire
-// input (including phase) as one exact set of own data properties.
+export const shutdownReviewChecks = choice => shutdownStages.get(choice)?.checks;
+
+const distinctProviderReaders = ({ credentials }) =>
+  new Set(Object.values(credentials)).size === previewProviderCredentialKeys.length;
+
+export function openDrainReaders(input) {
+  const snapshot = journalReaders(input, shutdownStages.get("drain"));
+  if (snapshot && hasStringFields(snapshot.env, reviewEnvKeys) && distinctProviderReaders(snapshot)) return snapshot;
+}
+
+export function admissionReviewInput(input) {
+  const snapshot = shutdownReviewInput(input, "admission");
+  if (snapshot?.env.WORKSPACE_PREVIEW_MODE === "on-demand") return snapshot;
+}
+
+export function shutdownReviewInput(input, choice) {
+  const stage = shutdownStages.get(choice);
+  if (!stage) return;
+  const snapshot = journalReaders(input, stage);
+  if (!snapshot || !trustedReviewRun(snapshot.env)) return;
+  if ((choice === "admission" || choice === "drain") && !distinctProviderReaders(snapshot)) return;
+  if (stage.phase && snapshot.phase !== choice) return;
+  return snapshot;
+}
+
+export const queueReviewInput = input => shutdownReviewInput(input, "queues");
+export const deliveryReviewInput = input => shutdownReviewInput(input, "delivery");
+
+// After registry retirement, deployment and release reviews need frontend metadata.
 export function cleanupReviewInput(input) {
   if (types.isProxy(input) || !isObject(input)) return;
-  switch (Object.getOwnPropertyDescriptor(input, "phase")?.value) {
-    case "registry":
-      return closedJournalReviewInput(input, deliveryJournals, ["verifyRegistryUnused"]);
-    case "deployments":
-      return closedJournalReviewInput(input, deploymentJournals, deploymentChecks, previewProviderCredentialKeys);
-    case "release":
-      return closedJournalReviewInput(input, [...deploymentJournals, "approvalReleaseAccessToken"],
-        [...deploymentChecks, "readBranchSettings", "verifyExternalCleanup"], previewProviderCredentialKeys);
+  const phase = Object.getOwnPropertyDescriptor(input, "phase")?.value;
+  if (phase === "registry" || phase === "deployments" || phase === "release") {
+    return shutdownReviewInput(input, phase);
   }
 }

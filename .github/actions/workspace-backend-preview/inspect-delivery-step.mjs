@@ -9,7 +9,7 @@ import {
 import { sampleClosedDrain } from "./closure-controller.mjs";
 import { sameHistory, verifiedDelivery } from "./delivery-controller.mjs";
 import { recordDeliveryStep } from "./delivery-record.mjs";
-import { closureSummary, drainReviewOutcomes } from "./drain-review-outcomes.mjs";
+import { closureSummary, confirmDrainReview, drainReviewOutcomes } from "./drain-review-outcomes.mjs";
 import { deliveryReviewInput } from "./preview-review-input.mjs";
 import { imageRepositoryStepId, recordRetirementStepIds } from "./retirement-record.mjs";
 
@@ -70,21 +70,6 @@ function advisoryOutcome(verified) {
   return unverified();
 }
 
-async function verifyStable(context, snapshot) {
-  const before = await verifiedDelivery(context, snapshot);
-  const middle = await sampleClosedDrain(context);
-  if (!before || !isDeepStrictEqual(snapshot, middle)) return { failed: middle };
-  const again = await verifiedDelivery(context, middle);
-  const after = await sampleClosedDrain(context);
-  if (!sameVerified(before, again) || !isDeepStrictEqual(snapshot, after)) {
-    return { failed: after };
-  }
-  if (!(await again.scope.verify(again.target.expected, () => sameHistory(again)))) {
-    return { failed: await sampleClosedDrain(context) };
-  }
-  return { verified: again };
-}
-
 async function inspect(input) {
   const context = deliveryReviewInput(input);
   if (!context) return unverified();
@@ -92,7 +77,13 @@ async function inspect(input) {
   if (snapshot.state === "alert") return safeAlert(snapshot);
   if (snapshot.state === "wait") return safeWait(snapshot);
   if (snapshot.state !== "planned" || snapshot.plan?.remove?.length !== 0) return unverified();
-  const result = await verifyStable(context, snapshot);
+  const before = await verifiedDelivery(context, snapshot);
+  const result = await confirmDrainReview(snapshot, before, {
+    sample: () => sampleClosedDrain(context),
+    verify: middle => verifiedDelivery(context, middle),
+    matches: sameVerified,
+    current: again => again.scope.verify(again.target.expected, () => sameHistory(again)),
+  });
   if (!result.verified) return safeAlert(result.failed);
   return advisoryOutcome(result.verified);
 }

@@ -9,8 +9,7 @@ import { publishedScope } from "./completed-rollout.mjs";
 import { sameRetiringRecord } from "./retiring-record.mjs";
 import { readRemainingStage, liveDrainedStage } from "./retiring-stage.mjs";
 import { copyDrainDispatch } from "./drain-controller.mjs";
-import { distinctAccessTokens } from "./inventory-evidence.mjs";
-import { closureSummary, drainReviewOutcomes } from "./drain-review-outcomes.mjs";
+import { closureSummary, confirmDrainReview, drainReviewOutcomes } from "./drain-review-outcomes.mjs";
 import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controller.mjs";
 import {
   afterQueueRemoval, closedDrainTarget,
@@ -301,19 +300,14 @@ export async function inspectQueueRemoval(input) {
       if (interrupted && !(await previousRunFinished(context, verified))) return;
       return verified;
     };
-    const before = await verify(snapshot);
-    const middle = await sample(context);
-    if (!before || !isDeepStrictEqual(snapshot, middle)) return safeAlert(middle);
-    const again = await verify(middle);
-    const after = await sample(context);
-    if (!sameVerified(before, again) || !isDeepStrictEqual(snapshot, after)) return safeAlert(after);
-    if (
-      !(await again.scope.stillCurrent()) ||
-      (interrupted && !(await previousRunFinished(context, again)))
-    ) {
-      return safeAlert(await sample(context));
-    }
-    return advisoryOutcome(again, interrupted);
+    const result = await confirmDrainReview(snapshot, await verify(snapshot), {
+      sample: () => sample(context),
+      verify,
+      matches: sameVerified,
+      current: async again =>
+        await again.scope.stillCurrent() && (!interrupted || await previousRunFinished(context, again)),
+    });
+    return result.verified ? advisoryOutcome(result.verified, interrupted) : safeAlert(result.failed);
   } catch {
     return unverified();
   }

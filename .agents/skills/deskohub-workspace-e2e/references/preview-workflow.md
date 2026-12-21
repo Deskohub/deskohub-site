@@ -628,6 +628,18 @@ Use only simulated providers and a new protected dispatch. If the original delet
 - Under a fresh Alchemy lease, verify the marker, surviving rows, authority and provider evidence again. Reread every row at its pin, then recheck the original run, journal, live providers, cleanup permission and publisher stop under the same lease. Use separate access for the journal, approval ledger, receipt and sandbox. Delete only the original marker at its exact generation. Never write a new journal, change a policy or send a provider delete. Require `queue-marker-removed` only after a fresh inspection with the lease released. A subsequent queue needs a separate normal removal step.
 - A lost storage reply can leave no marker at all. In that case run the normal closed inspection first. A completed step needs the original journal, provider absence and the expected surviving stage. Never invent a marker, replay the delete or silently discard a mismatched row.
 
+#### Choose a preview shutdown review offline
+
+Exercise `reviewPreviewShutdownJob` with `review-preview-shutdown-job.test.ts`. While the approved PR is open, choose `admission` before stopping new requests. The review identifies whether to withdraw frontend access, close API admission or begin drain review. A queue can still contain work. Keep callbacks available on their pinned deployment.
+
+After closing admission, choose `drain` and supply the independent publisher stop check. Wait for running builds and queued tasks. Each quiet review can identify the next queue grant to retire, the need to record the drain or a matching confirmed receipt. Pause on an alert or refusal. Confirm the drain before merge or closure and run a fresh closure review afterwards.
+
+On the closed PR, select exactly one of `queues`, `delivery`, `registry`, `deployments` and `release`. Supply the protected closure context, the matching journal readers and the coordinator endpoint pin. Keep the installation reader for an installed preview. For an updated preview, include its change and progress readers together.
+
+The host supplies the database client, read transport and relevant checks for the chosen stage. Keep the publisher stop check through release and add the registry, frontend, branch and external checks as described below. The open reviews need frontend metadata. Among the closed reviews, only deployments and release need it. Shutdown reviews never launch the GitHub CLI or contact a frontend route. Do not copy a previous result into another job or pass any review to a writer.
+
+Repeat the selected review after a separately approved operation. A missing reply, interrupted removal or disagreement between reads requires a fresh inspection. Keep `database-retired-with-work` visible even if other evidence is incomplete.
+
 #### Check delivery removal plans offline
 
 After `inspectQueueRemoval` reports `review-delivery`, supply its readers and `retirementAccessToken` to `inspectPreviewDeliveryStep` from `.github/actions/workspace-backend-preview/inspect-delivery-step.mjs`. For `retire-delivery-step`, review the single named step, including any installed record retirement. The inspector compares the complete queue history and remaining delivery resources against the journal twice. Require `review-registry` before advancing to image review. Investigate any intent without a completion.

@@ -21,35 +21,58 @@ import {
 } from "./queue-retirement-inventory.mjs";
 
 const unverified = () => unknown("retirement-unverified");
+const readOnlyScope = Symbol("readOnlyScope");
 
-function retirementAuthority(input, snapshot, action, matchesPr) {
+function retirementFacts(input, snapshot, matchesPr) {
   const { env, request, credentials, workflowId, connectCoordinator, approvalAccessToken,
     sandboxAccessToken, neonProjectId } = input;
-  const authorize = action === "queue" ? input.verifyPublishersStopped : input.authorizeShutdown;
   const { record, claim } = snapshot;
   const desired = resolveClosureTarget({
     record, prNumber: env.PR_NUMBER, headSha: env.HEAD_SHA, neonProjectId,
   });
   const readLease = createLeaseReader(connectCoordinator);
-  if (!desired || !readLease || typeof authorize !== "function") return;
+  if (!desired || !readLease) return;
   const approval = currentBuildApproval(record.approvals, desired);
   if (!approval) return;
   const githubToken = credentials.GH_TOKEN;
   const reader = { desired, request, accessToken: sandboxAccessToken };
-  const stopTarget = Object.freeze({ ...(action === "queue" ? {} : { action }), environment_id: desired.environment_id,
-    head_sha: desired.version.head_sha, deployment_id: approval.vercel_deployment_id });
   // The approval record already binds the reviewed provider proposal.
   // As for a build, check the named reviewer of this dispatch separately.
-  const stillCurrent = async () =>
+  const sameApproval = async () =>
     await matchesPr({ desired, githubToken, request }) === true &&
-    isDeepStrictEqual(record, await readPreviewApprovalRecord({ request, accessToken: approvalAccessToken })) &&
-    await authorize(stopTarget) === true &&
-    isDeepStrictEqual(claim, await verifyBuildAuthority({
-      env, desired, workflowId, githubToken, request, readLease,
-    }));
-  const context = { approval, desired, stillCurrent };
-  return { reader, approval, stillCurrent, stopTarget, installation: retiringInstallation(input,record.generation),
-    sources: { context, workflowId, sandbox: reader } };
+    isDeepStrictEqual(record, await readPreviewApprovalRecord({ request, accessToken: approvalAccessToken }));
+  const sameRun = async () => isDeepStrictEqual(claim, await verifyBuildAuthority({
+    env, desired, workflowId, githubToken, request, readLease,
+  }));
+  const scope = stillCurrent => ({
+    reader, approval, stillCurrent, installation: retiringInstallation(input, record.generation),
+    sources: { context: { approval, desired, stillCurrent }, workflowId, sandbox: reader },
+  });
+  return { desired, approval, sameApproval, sameRun, scope };
+}
+
+function retirementAuthority(input, snapshot, action, matchesPr) {
+  const authorize = action === "queue" ? input.verifyPublishersStopped : input.authorizeShutdown;
+  if (typeof authorize !== "function") return;
+  const facts = retirementFacts(input, snapshot, matchesPr);
+  if (!facts) return;
+  const { desired, approval, sameApproval, sameRun } = facts;
+  const stopTarget = Object.freeze({ ...(action === "queue" ? {} : { action }), environment_id: desired.environment_id,
+    head_sha: desired.version.head_sha, deployment_id: approval.vercel_deployment_id });
+  const stillCurrent = async () =>
+    await sameApproval() && await authorize(stopTarget) === true && await sameRun();
+  return { ...facts.scope(stillCurrent), stopTarget };
+}
+
+// Read-only scope for open admission review. Carries no action, stop target
+// or shutdown authorizer, so it can never serve as authority to apply a change.
+export function openAdmissionReadScope(input, snapshot) {
+  const facts = retirementFacts(input, snapshot, readOpenPreviewPr);
+  const discover = previewDeploymentBindingReader(input);
+  if (!facts || !discover) return;
+  const scope = facts.scope(async () => await facts.sameApproval() && await facts.sameRun());
+  const verify = (expected) => verifyRolloutSources({ ...scope.sources, discover }, expected);
+  return Object.freeze({ ...scope, discover, verify, [readOnlyScope]: true });
 }
 
 export function retirementScope(input, snapshot, action) {
@@ -159,6 +182,7 @@ export async function prepareGrantRetirement(input, before, observe, action) {
 // while inventory and all Alchemy operations stay on the original one.
 export async function prepareScopedRetirement(scope, before, observe) {
   try {
+    if (!scope || scope[readOnlyScope] === true) return unverified();
     const { action } = scope;
     if (!["frontend", "api", "queue"].includes(action) || !await scope.stillCurrent()) return unverified();
     const target = await retirementTarget(scope, before.build);

@@ -1,3 +1,5 @@
+import { previewProviderCredentialKeys } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
+
 // The sandbox records all provider calls, including the read-only policy
 // lookups and Vercel credential exchange which use POST. Secret access is
 // never a metadata lookup, even when it uses GET.
@@ -108,6 +110,17 @@ export function closureReaderInput(source, overrides = {}) {
     }
   }
   return { ...picked, ...overrides };
+}
+
+// Admission and drain are the last two reviews while the PR is open.
+export function openShutdownReaderInput(source, overrides = {}) {
+  const picked = {
+    credentials: Object.fromEntries(previewProviderCredentialKeys.map(key => [key, source.credentials[key]])),
+  };
+  for (const field of ["changeAccessToken", "progressAccessToken", "bindingJournalToken"]) {
+    if (Object.hasOwn(source, field)) picked[field] = source[field];
+  }
+  return closureReaderInput(source, { ...picked, ...overrides });
 }
 
 // Closure has no Vercel reader. Treat even its usual metadata as unexpected.
