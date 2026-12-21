@@ -4,7 +4,7 @@ import type { ReleaseGateRunPolicy } from "../../../feature-flags/backend/releas
 /**
  * `qr_payments`: Fio QR bank transfer payments for eligible public
  * reservations. Next.js request code provides the request's one decision
- * (`QrPaymentsReleaseGateRequest` in `qr-payments-release-gate.server.ts`);
+ * (`QrPaymentsReleaseGateRequest` in `public-reservation-payment-account.ts`);
  * request code served outside Next.js provides `QrPaymentsReleaseGateForRun`
  * (`qr-payments-release-gate-run.ts`).
  */

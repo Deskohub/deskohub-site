@@ -3,7 +3,7 @@
 import { Effect, Layer } from "effect";
 import { SavedPaymentMethodsReleaseGateRequest } from "@/features/account/server/account-release-gates.server";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout";
-import { QrPaymentsReleaseGateRequest } from "@/features/checkout/backend/checkout/qr-payments-release-gate.server";
+import { QrPaymentsReleaseGateRequest } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { submitReservationRemotely } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import {

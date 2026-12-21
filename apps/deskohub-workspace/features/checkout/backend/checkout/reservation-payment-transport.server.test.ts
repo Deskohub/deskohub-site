@@ -143,7 +143,7 @@ const { CurrentWorkspaceRequestHeaders } = await import(
   "@/shared/backend/workspace-request-context"
 );
 const { QrPaymentsReleaseGate } = await import(
-  "@/features/checkout/backend/checkout/qr-payments-release-gate"
+  "@/features/checkout/backend/checkout/public-reservation-payment-account"
 );
 const { ReferralReleaseGate } = await import(
   "@/features/referrals/referral-release-gate"

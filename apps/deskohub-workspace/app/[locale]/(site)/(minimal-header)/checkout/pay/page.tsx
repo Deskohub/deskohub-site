@@ -26,9 +26,10 @@ import {
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
-import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
-import { QrPaymentsReleaseGateRequest } from "@/features/checkout/backend/checkout/qr-payments-release-gate.server";
-import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
+import {
+  getPublicReservationPaymentAccount,
+  publicReservationPaymentAccountServices,
+} from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import {
   checkoutReferralAppliedQueryParam,
@@ -251,9 +252,7 @@ async function CheckoutPayContent({
             )
           : Effect.succeed(false)
       ),
-      Effect.provide(
-        Layer.merge(FioAccounts.Default, QrPaymentsReleaseGateRequest)
-      ),
+      Effect.provide(publicReservationPaymentAccountServices),
       runWorkspaceEffect("checkout.pay.payment-methods")
     ));
 

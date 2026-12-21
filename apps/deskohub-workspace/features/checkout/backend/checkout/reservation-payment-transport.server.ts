@@ -9,7 +9,7 @@ import { Effect, Layer, Schema } from "effect";
 import { updateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
-import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/qr-payments-release-gate";
+import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { Locale } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";

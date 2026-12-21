@@ -3,8 +3,8 @@
 import { Effect, Layer } from "effect";
 import { CheckoutService } from "@/features/checkout/backend/checkout/checkout.service";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
+import { QrPaymentsReleaseGateRequest } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { publicReservationPaymentStatusServices } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
-import { QrPaymentsReleaseGateRequest } from "@/features/checkout/backend/checkout/qr-payments-release-gate.server";
 import { continueReservationPaymentRemotely } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { m } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";

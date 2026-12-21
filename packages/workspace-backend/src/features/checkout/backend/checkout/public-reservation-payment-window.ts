@@ -27,9 +27,16 @@ export const makePublicReservationPaymentAccount = (
     if (mockOnly()) return undefined;
     if (!(yield* QrPaymentsReleaseGate.isOpen)) return undefined;
     const accounts = yield* FioAccounts;
-    return accountKey === undefined
-      ? accounts.getDefaultReceivingAccount()
-      : accounts.getReceivingAccountDisplay(accountKey);
+    const account =
+      accountKey === undefined
+        ? accounts.getDefaultReceivingAccount()
+        : accounts.getReceivingAccountDisplay(accountKey);
+    if (accountKey === undefined && !account) {
+      yield* Effect.logWarning(
+        "QR payments gate is open, but no default Fio receiving account is configured."
+      );
+    }
+    return account;
   });
 
 /** Only the active author can pay using the commitment already recorded. */

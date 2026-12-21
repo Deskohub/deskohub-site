@@ -71,7 +71,7 @@ const runSubmitReservation = async (options?: {
     "@/features/checkout/backend/fio/fio-accounts.service"
   );
   const { QrPaymentsReleaseGate } = await import(
-    "@/features/checkout/backend/checkout/qr-payments-release-gate"
+    "@/features/checkout/backend/checkout/public-reservation-payment-account"
   );
   const { BotProtectionServiceMock } = await import(
     "@/shared/backend/bot-protection/bot-protection.service.mock"
@@ -136,7 +136,7 @@ const runSubmitReservation = async (options?: {
           options?.savedCardsEnabled ?? true
         ),
         QrPaymentsReleaseGate.fromDecision(
-          options?.qrGateOpen ?? options?.enableQr ?? true
+          options?.qrGateOpen ?? Boolean(options?.enableQr)
         ),
         BotProtectionServiceMock({ verifyHuman }),
         Layer.succeed(CheckoutService, {

@@ -16,13 +16,14 @@ import {
   isStatusViewerSignedOut,
 } from "@/features/checkout/backend/checkout/checkout-status-sign-in";
 import { loadCheckoutStatusRemotely } from "@/features/checkout/backend/checkout/checkout-status-transport.server";
-import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
+import {
+  getPublicReservationPaymentAccount,
+  publicReservationPaymentAccountServices,
+} from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import {
   publicReservationPaymentStatusServices,
   readAuthorPaymentStatus,
 } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
-import { QrPaymentsReleaseGateRequest } from "@/features/checkout/backend/checkout/qr-payments-release-gate.server";
-import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
 import { checkoutStatusTraits } from "@/features/checkout/checkout-status-kind";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
 import { CheckoutPaymentWindowCoordinator } from "@/features/checkout/components/checkout-payment-window";
@@ -284,9 +285,7 @@ async function renderReservationStatus({
                 )
               : Effect.succeed(undefined)
           ),
-          Effect.provide(
-            Layer.merge(FioAccounts.Default, QrPaymentsReleaseGateRequest)
-          ),
+          Effect.provide(publicReservationPaymentAccountServices),
           runWorkspaceEffectOrElse("checkout.status.payment-methods", {
             failureCode: "reservation_payment_methods_unavailable",
             orElse: () => undefined,
