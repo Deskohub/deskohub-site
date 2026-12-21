@@ -2,10 +2,7 @@ import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
-import {
-  previewRuntimeVariables,
-  verifyPreviewRuntime,
-} from "@deskohub/workspace-cloud-run/preview-environment-proof";
+import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import {
   Config,
@@ -15,12 +12,13 @@ import {
   Layer,
   Option,
   Predicate,
-  Schema,
 } from "effect";
 import { CalendarResourceConfig } from "./calendar-resource-config";
-
-/** The PR runtimes that use preview external providers. */
-export type PreviewExternalProviderRole = "api" | "tasks-worker";
+import {
+  isPreviewApplicationRole,
+  type PreviewApplicationRole,
+  previewRuntimeSettings,
+} from "./preview-application-runtime";
 
 const providerKeys = {
   dotypos: DotyposService,
@@ -40,12 +38,12 @@ export type PreviewExternalLayers = {
 /** A trusted host derives the identity from its installed record. */
 export interface PreviewExternalProvidersInput extends PreviewExternalLayers {
   readonly binding: Uint8Array;
-  readonly role: PreviewExternalProviderRole;
+  readonly role: PreviewApplicationRole;
 }
 
 /** Copy the provider dependencies without calling an accessor or accepting
  * a second source of identity alongside them. */
-export const previewExternalLayers = (
+const previewExternalLayers = (
   input: PreviewExternalLayers
 ): PreviewExternalLayers | undefined => {
   const layers = Predicate.isObject(input) && ownDataFields(input);
@@ -58,19 +56,6 @@ export const previewExternalLayers = (
     return;
   return Object.freeze(layers);
 };
-
-const runtimeSettings = Config.all({
-  env: Config.all(
-    Object.fromEntries(
-      previewRuntimeVariables.map((name) => [name, Config.String(name)])
-    )
-  ),
-  databaseUrl: Config.Redacted("DATABASE_URL"),
-});
-
-const isExternalProviderRole = Schema.is(
-  Schema.Literals(["api", "tasks-worker"])
-);
 
 const disabledProviderError = (
   provider: PreviewExternalProviderName
@@ -89,7 +74,7 @@ interface ExternalProviderServiceMap {
 
 interface ExternalProviderSettings {
   readonly expected: PreviewProofTarget;
-  readonly role: PreviewExternalProviderRole;
+  readonly role: PreviewApplicationRole;
   readonly providers: {
     readonly [Provider in PreviewExternalProviderName]:
       | Layer.Layer<ExternalProviderServiceMap[Provider], Config.ConfigError>
@@ -132,7 +117,7 @@ class PreviewExternalProviderTarget {
       | undefined = settings.providers[provider];
     if (!layer) return Effect.fail(refused);
     const { expected, role } = settings;
-    return runtimeSettings.pipe(
+    return previewRuntimeSettings.pipe(
       Effect.mapError(() => refused),
       Effect.flatMap(({ env, databaseUrl }) =>
         verifyPreviewRuntime({ expected, role, env, databaseUrl })
@@ -230,7 +215,7 @@ const snapshot = (
   const { binding, role, ...provided } = fields;
   const record = decodePreviewEnvironmentBinding(binding);
   const layers = previewExternalLayers(provided);
-  if (!record || !isExternalProviderRole(role) || !layers) return;
+  if (!record || !isPreviewApplicationRole(role) || !layers) return;
   const { dotypos, calendarResources, calendar } = layers;
   return Object.freeze({
     expected: record.expected,

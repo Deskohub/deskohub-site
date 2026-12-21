@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
   CliInputInvalid,
   dhwVersionHeader,
+  StartedCliAuthentication,
 } from "@deskohub/workspace-admin-api";
 import { NodeHttpServer } from "@effect/platform-node";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
@@ -18,6 +20,8 @@ import {
   WorkspaceDatabaseAdvisoryLock,
   type WorkspaceDatabaseAdvisoryLock as WorkspaceDatabaseAdvisoryLockService,
 } from "../../db/postgres-advisory-lock";
+import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { recordServerSpans } from "../../shared/recording-tracer.test-utils";
 import {
   ContainerAuthGateway,
   type ContainerAuthGateway as ContainerAuthGatewayService,
@@ -56,14 +60,15 @@ const processServices = Layer.mergeAll(
   Layer.mock(ReviewAccounts)({})
 );
 
-const buildGateway = (auth: Layer.Layer<ContainerAuthGatewayService>) =>
+const buildGateway = (
+  auth: Layer.Layer<ContainerAuthGatewayService>,
+  services = processServices
+) =>
   Effect.runPromise(
-    Effect.gen(function* () {
-      return yield* AdminApiGateway;
-    }).pipe(
+    AdminApiGateway.pipe(
       Effect.provide(
         AdminApiGatewayContainer.pipe(
-          Layer.provide(Layer.merge(auth, processServices))
+          Layer.provide(Layer.merge(auth, services))
         )
       )
     )
@@ -135,6 +140,61 @@ test("builds a request handler without any provider configuration", async () => 
   expect(handler).toBeInstanceOf(Function);
 });
 
+test("the CLI answers HEAD and runs its handshake without booking providers", async () => {
+  const database = await makeRecordingWorkspaceDatabase(() => []);
+  const spans = recordServerSpans();
+  const handler = await buildGateway(
+    configuredAuth,
+    Layer.mergeAll(
+      database.layer,
+      Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
+      Layer.mock(ReviewAccounts)({}),
+      ConfigProvider.layer(ConfigProvider.fromUnknown({})),
+      spans.layer
+    )
+  );
+  if (!handler) throw new Error("expected a configured CLI gateway");
+  const request = async (path: string, init?: RequestInit) => {
+    const response = await handler(
+      new Request(`https://workspace.example.test/api/v1/cli/${path}`, init)
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    return response;
+  };
+  const head = await request("info", { method: "HEAD" });
+  expect(head.status).toBe(200);
+  expect(await head.text()).toBe("");
+  const start = await request("auth", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      challenge: randomBytes(32).toString("base64url"),
+      clientName: "test client",
+      cliVersion: "1.0.0",
+      buildTarget: "development",
+    }),
+  });
+  expect(start.status).toBe(201);
+  const { code } = Schema.decodeUnknownSync(StartedCliAuthentication)(
+    await start.json()
+  );
+  // The recording database has no matching session or approval.
+  const status = await request(`status?code=${code}`);
+  expect(status.status).toBe(200);
+  expect(await status.json()).toEqual({ authStatus: "expired" });
+  const grant = await request("grant", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      code,
+      grantToken: randomBytes(32).toString("base64url"),
+      verifier: randomBytes(32).toString("base64url"),
+    }),
+  });
+  expect(grant.status).toBe(401);
+  expect(spans.requests).toEqual(["HEAD", "POST", "GET", "POST"]);
+});
+
 const makeParentMiddlewareHarness = (
   envRecord: Readonly<Record<string, string>>
 ) => {
@@ -142,6 +202,7 @@ const makeParentMiddlewareHarness = (
   const parentObservedPaths: string[] = [];
   const observedConfigKeys = new Set<string>();
   const nestedResponses: Response[] = [];
+  const spans = recordServerSpans();
 
   const parentMiddleware = HttpRouter.middleware((httpEffect) =>
     Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
@@ -203,6 +264,7 @@ const makeParentMiddlewareHarness = (
     parentRoute.pipe(
       Layer.provide(
         AdminApiGatewayContainer.pipe(
+          Layer.provide(spans.layer),
           Layer.provide(Layer.merge(configuredAuth, requestProcessServices))
         )
       ),
@@ -226,6 +288,7 @@ const makeParentMiddlewareHarness = (
     }
     const offset = parentObservedPaths.length;
     const received = nestedResponses.length;
+    const traced = spans.requests.length;
     const parentResponse = await parent.handler(
       new Request("https://workspace.example.test/parent/admin-forward", {
         headers,
@@ -237,6 +300,7 @@ const makeParentMiddlewareHarness = (
       "/parent/admin-forward",
     ]);
     expect(nestedResponses.length).toBe(received + 1);
+    expect(spans.requests.slice(traced)).toEqual(["GET"]);
     const nested = nestedResponses.at(-1);
     if (nested === undefined) throw new Error("expected a nested response");
     expect(nested.headers.get("cache-control")).toBe("private, no-store");

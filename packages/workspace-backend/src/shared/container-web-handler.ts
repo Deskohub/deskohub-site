@@ -5,6 +5,7 @@ import {
   Layer,
   Logger,
   References,
+  Tracer,
 } from "effect";
 import { PreviewTaskPublication } from "./backend/queue/preview-task-publication";
 import { PreviewExternalProviders } from "./preview-external-providers";
@@ -12,8 +13,8 @@ import type { WebHandlerHost } from "./web-handler";
 
 /**
  * A nested API owns its router and reads the forwarded request itself.
- * Share only the container's configuration, logging and optional PR
- * capabilities.
+ * Share the container's configuration, logging, tracer and optional PR
+ * services. Each request starts with its own caller and span context.
  */
 export const containerWebHandlerHost = Effect.gen(function* () {
   const configuration = yield* ConfigProvider.ConfigProvider;
@@ -23,6 +24,7 @@ export const containerWebHandlerHost = Effect.gen(function* () {
       Context.pick(
         Logger.CurrentLoggers,
         References.MinimumLogLevel,
+        Tracer.Tracer,
         PreviewTaskPublication,
         PreviewExternalProviders
       )

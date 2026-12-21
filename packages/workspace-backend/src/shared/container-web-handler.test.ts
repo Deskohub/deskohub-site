@@ -18,6 +18,7 @@ import {
   PreviewExternalProviders,
   previewExternalProviders,
 } from "./preview-external-providers";
+import { recordServerSpans } from "./recording-tracer.test-utils";
 import { toWebHandler } from "./web-handler";
 
 class OuterRequest extends Context.Service<OuterRequest, string>()(
@@ -25,8 +26,9 @@ class OuterRequest extends Context.Service<OuterRequest, string>()(
 ) {}
 
 for (const preview of [true, false]) {
-  test(`the nested ${preview ? "preview" : "ordinary"} API inherits the container configuration and logging without the outer request`, async () => {
+  test(`the nested ${preview ? "preview" : "ordinary"} API inherits configuration, logging and tracing without the outer request`, async () => {
     const configuration = ConfigProvider.fromUnknown({});
+    const spans = recordServerSpans();
     const loggers = new Set<Logger.Logger<unknown, unknown>>();
     const { host, publication, providers } = await Effect.runPromise(
       Effect.gen(function* () {
@@ -42,11 +44,12 @@ for (const preview of [true, false]) {
         Effect.provideService(References.MinimumLogLevel, "Warning"),
         Effect.provide(
           preview
-            ? Layer.merge(
+            ? Layer.mergeAll(
+                spans.layer,
                 previewTaskPublication(undefined),
                 previewExternalProviders(undefined)
               )
-            : Layer.empty
+            : spans.layer
         )
       )
     );
@@ -85,6 +88,7 @@ for (const preview of [true, false]) {
     const response = await handler(
       new Request("https://workspace.example.test/")
     );
+    expect(spans.requests).toEqual(["GET"]);
     expect(await response.json()).toEqual({
       parentRequest: false,
       configured: true,

@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
+import { recordServerSpans } from "../../shared/recording-tracer.test-utils";
 import { WorkspaceBackendLive } from "../../workspace-backend";
 import { ContainerAccountReaders } from "../account/auth/container-auth";
 import { CustomerAgentConnections } from "../account/backend/auth/customer-agent-connections.service";
 import { CustomerPasskeys } from "../account/backend/auth/customer-passkeys.service";
 import { CustomerAccountLayers } from "./customer-account-layers";
+import { CustomerApiGateway } from "./customer-api-gateway";
 
 test("the container's account Layers build nothing when imported", async () => {
   // No provider is configured here: importing must not read configuration,
@@ -19,7 +21,7 @@ test("the container's account Layers build nothing when imported", async () => {
 });
 
 const backend = WorkspaceBackendLive.pipe(
-  Layer.provide(
+  Layer.provideMerge(
     Layer.succeed(
       ConfigProvider.ConfigProvider,
       ConfigProvider.fromEnvRecord({
@@ -33,6 +35,38 @@ const backend = WorkspaceBackendLive.pipe(
     )
   )
 );
+
+test("the customer gateway traces a signed-out request with the container tracer", async () => {
+  const { CustomerApiGatewayContainer } = await import(
+    "./customer-api-container"
+  );
+  const spans = recordServerSpans();
+  const response = await Effect.runPromise(
+    Effect.gen(function* () {
+      const customer = yield* CustomerApiGateway;
+      if (!customer) throw new Error("expected a configured customer gateway");
+      return yield* Effect.promise(() =>
+        customer(
+          new Request("http://localhost:3000/api/customer/invoices", {
+            headers: {
+              origin: "http://localhost:3000",
+              "x-deskohub-client": "workspace-customer-api",
+            },
+          })
+        )
+      );
+    }).pipe(
+      Effect.provide(
+        CustomerApiGatewayContainer.pipe(
+          Layer.provide(backend),
+          Layer.provide(spans.layer)
+        )
+      )
+    )
+  );
+  expect(response.status).toBe(401);
+  expect(spans.requests).toEqual(["GET"]);
+});
 
 test("configured Better Auth supplies both account readers without opening a connection", async () => {
   const available = await Effect.runPromise(
