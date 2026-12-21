@@ -614,7 +614,6 @@ const matchesPreviewWorkerSettings = (
     role === "tasks-worker" ? target.cacheInvalidation : undefined;
   const cacheQueue = previewCacheInvalidationQueueEnvironment(target);
   return (
-    !env.has("FIO_QR_PAYMENTS_ENABLED") &&
     !env.has("FIO_RECEIVING_ACCOUNTS") &&
     env.get("WORKSPACE_TASKS_PROJECT_ID") ===
       (tasks ? previewProject : undefined) &&

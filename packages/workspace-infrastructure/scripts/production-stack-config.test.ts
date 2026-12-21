@@ -212,7 +212,6 @@ test("carries configured plain backend settings", async () => {
         ...inputs,
         optionalSecretVersions: { FIO_RECEIVING_ACCOUNTS: "2" },
         backendEnvironment: {
-          FIO_QR_PAYMENTS_ENABLED: "true",
           WORKSPACE_PAYMENT_PROVIDER: "nexi",
           DOTYPOS_API_TIMEOUT: "30000",
         },
@@ -220,28 +219,9 @@ test("carries configured plain backend settings", async () => {
     )
   );
   expect(config.backendEnvironment).toEqual({
-    FIO_QR_PAYMENTS_ENABLED: "true",
     WORKSPACE_PAYMENT_PROVIDER: "nexi",
     DOTYPOS_API_TIMEOUT: "30000",
   });
-});
-
-test("fails closed on enabled fio payments without receiving accounts", async () => {
-  await expect(
-    Effect.runPromise(
-      productionStackConfig({
-        ...inputs,
-        backendEnvironment: { FIO_QR_PAYMENTS_ENABLED: "true" },
-      })
-    )
-  ).rejects.toThrow();
-  // Disabled fio needs no accounts.
-  await Effect.runPromise(
-    productionStackConfig({
-      ...inputs,
-      backendEnvironment: { FIO_QR_PAYMENTS_ENABLED: "false" },
-    })
-  );
 });
 
 test("fails closed on Cloudinary credentials without the cloud name", async () => {
@@ -363,7 +343,6 @@ test("reads worker secret versions and plain settings from the deploy job", () =
     GCP_PRODUCTION_NEXI_API_KEY_VERSION: "3",
     GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION: "4",
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
-    FIO_QR_PAYMENTS_ENABLED: "true",
     NEXI_API_ORIGIN: "https://nexi.example.test",
     EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
     EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
@@ -384,7 +363,6 @@ test("reads worker secret versions and plain settings from the deploy job", () =
     "BETTER_AUTH_SECRETS",
   ]);
   expect(config.backendEnvironment).toEqual({
-    FIO_QR_PAYMENTS_ENABLED: "true",
     NEXI_API_ORIGIN: "https://nexi.example.test",
     EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
     EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),

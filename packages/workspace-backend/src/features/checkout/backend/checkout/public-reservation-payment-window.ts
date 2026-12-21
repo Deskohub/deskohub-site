@@ -10,22 +10,27 @@ import {
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { requirePayStateAuthor } from "./pay-state-author";
 import { isOrderBoundPayState } from "./pay-state-contract";
+import { QrPaymentsReleaseGate } from "./qr-payments-release-gate";
 
 export type PublicReservationPaymentAccount = (
   accountKey?: string
-) => Effect.Effect<FioReceivingAccountDisplay | undefined, never, FioAccounts>;
+) => Effect.Effect<
+  FioReceivingAccountDisplay | undefined,
+  never,
+  FioAccounts | QrPaymentsReleaseGate
+>;
 
-export const makePublicReservationPaymentAccount =
-  (mockOnly: () => boolean): PublicReservationPaymentAccount =>
-  (accountKey) =>
-    FioAccounts.pipe(
-      Effect.map((accounts) => {
-        if (mockOnly()) return undefined;
-        return accountKey === undefined
-          ? accounts.getDefaultReceivingAccount()
-          : accounts.getReceivingAccountDisplay(accountKey);
-      })
-    );
+export const makePublicReservationPaymentAccount = (
+  mockOnly: () => boolean
+): PublicReservationPaymentAccount =>
+  Effect.fnUntraced(function* (accountKey?: string) {
+    if (mockOnly()) return undefined;
+    if (!(yield* QrPaymentsReleaseGate.isOpen)) return undefined;
+    const accounts = yield* FioAccounts;
+    return accountKey === undefined
+      ? accounts.getDefaultReceivingAccount()
+      : accounts.getReceivingAccountDisplay(accountKey);
+  });
 
 /** Only the active author can pay using the commitment already recorded. */
 export const readAuthorPaymentWindow = Effect.fn(

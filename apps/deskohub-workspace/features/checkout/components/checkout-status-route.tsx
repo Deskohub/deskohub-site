@@ -21,6 +21,7 @@ import {
   publicReservationPaymentStatusServices,
   readAuthorPaymentStatus,
 } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
+import { QrPaymentsReleaseGateRequest } from "@/features/checkout/backend/checkout/qr-payments-release-gate.server";
 import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
 import { checkoutStatusTraits } from "@/features/checkout/checkout-status-kind";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
@@ -283,7 +284,9 @@ async function renderReservationStatus({
                 )
               : Effect.succeed(undefined)
           ),
-          Effect.provide(FioAccounts.Default),
+          Effect.provide(
+            Layer.merge(FioAccounts.Default, QrPaymentsReleaseGateRequest)
+          ),
           runWorkspaceEffectOrElse("checkout.status.payment-methods", {
             failureCode: "reservation_payment_methods_unavailable",
             orElse: () => undefined,

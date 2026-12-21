@@ -18,12 +18,14 @@ import { FioAccounts } from "../fio/fio-accounts.service";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { PublicReservationAuthor } from "./public-pay-state-author.server";
 import { getPublicReservationPaymentAccount } from "./public-reservation-payment-account";
+import { QrPaymentsReleaseGateRequest } from "./qr-payments-release-gate.server";
 
 export const publicReservationPaymentStatusServices = Layer.mergeAll(
   PublicReservationAuthor,
   WorkspaceReservationRepository.Live,
   QrPaymentRepository.Default.pipe(Layer.provide(WorkspaceDatabase.Default)),
-  FioAccounts.Default
+  FioAccounts.Default,
+  QrPaymentsReleaseGateRequest
 );
 
 export const readAuthorPaymentWindow = (orderId: WorkspaceReservationId) =>

@@ -249,7 +249,6 @@ const plainValue = Schema.String.check(Schema.isPattern(/^[^\s]{1,256}$/));
 const positiveInteger = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,5}$/)
 );
-const flag = Schema.Literals(["true", "false"]);
 // A bare address, as the backend's campaign settings accept it.
 const emailAddress = Schema.String.check(
   Schema.isPattern(/^[^\s@<>]{1,128}@[^\s@<>]{1,128}$/)
@@ -274,7 +273,6 @@ export const BackendPlainEnvironment = Schema.Struct({
   EMAIL_CAMPAIGN_ADMIN_INBOX: Schema.optionalKey(emailAddress),
   EMAIL_CAMPAIGN_FROM: Schema.optionalKey(emailAddress),
   EMAIL_CAMPAIGN_REPLY_TO: Schema.optionalKey(emailAddress),
-  FIO_QR_PAYMENTS_ENABLED: Schema.optionalKey(flag),
   GOOGLE_CALENDAR_SALES_ID: Schema.optionalKey(plainValue),
   GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: Schema.optionalKey(plainValue),
   GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: Schema.optionalKey(plainValue),
