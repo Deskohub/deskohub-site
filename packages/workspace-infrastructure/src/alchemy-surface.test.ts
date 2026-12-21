@@ -1173,7 +1173,6 @@ describe("Alchemy beta.87 surface", () => {
         ...productionConfig,
         backendEnvironment: {
           NEXI_API_ORIGIN: "https://nexi.example.test",
-          FIO_QR_PAYMENTS_ENABLED: "true",
           DOTYPOS_BRANCH_ID: "branch-1",
           EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
           EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
@@ -1185,7 +1184,7 @@ describe("Alchemy beta.87 surface", () => {
       env
         .flatMap(({ name }) => (name === undefined ? [] : [name]))
         .filter((name) =>
-          ["NEXI_", "FIO_", "DOTYPOS_", "EMAIL_CAMPAIGN_"].some((prefix) =>
+          ["NEXI_", "DOTYPOS_", "EMAIL_CAMPAIGN_"].some((prefix) =>
             name.startsWith(prefix)
           )
         );
@@ -1201,7 +1200,6 @@ describe("Alchemy beta.87 surface", () => {
         "EMAIL_CAMPAIGN_ADMIN_INBOX",
         "EMAIL_CAMPAIGN_FROM",
         "EMAIL_CAMPAIGN_REPLY_TO",
-        "FIO_QR_PAYMENTS_ENABLED",
         "NEXI_API_ORIGIN",
       ]
     );
@@ -1212,7 +1210,6 @@ describe("Alchemy beta.87 surface", () => {
       "EMAIL_CAMPAIGN_ADMIN_INBOX",
       "EMAIL_CAMPAIGN_FROM",
       "EMAIL_CAMPAIGN_REPLY_TO",
-      "FIO_QR_PAYMENTS_ENABLED",
       "NEXI_API_ORIGIN",
     ]);
     expect(
@@ -1222,7 +1219,6 @@ describe("Alchemy beta.87 surface", () => {
       "EMAIL_CAMPAIGN_ADMIN_INBOX",
       "EMAIL_CAMPAIGN_FROM",
       "EMAIL_CAMPAIGN_REPLY_TO",
-      "FIO_QR_PAYMENTS_ENABLED",
       "NEXI_API_ORIGIN",
     ]);
     expect(
@@ -1249,7 +1245,6 @@ describe("Alchemy beta.87 surface", () => {
   test("rejects plain backend settings production would misread", () => {
     for (const [name, value] of [
       ["WORKSPACE_PAYMENT_PROVIDER", "mock"],
-      ["FIO_QR_PAYMENTS_ENABLED", "yes"],
       ["NEXI_API_ORIGIN", "http://nexi.example.test"],
       ["DOTYPOS_API_TIMEOUT", "0"],
       ["EMAIL_CAMPAIGN_FROM", `Deskohub <${testEmailAddress("campaigns")}>`],

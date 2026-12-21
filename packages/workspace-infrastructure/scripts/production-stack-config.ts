@@ -31,10 +31,6 @@ class CapabilitySigningReferenceMissing extends Data.TaggedError(
   "CapabilitySigningReferenceMissing"
 )<Record<never, never>> {}
 
-class FioReceivingAccountsReferenceMissing extends Data.TaggedError(
-  "FioReceivingAccountsReferenceMissing"
-)<Record<never, never>> {}
-
 class CloudinaryCloudNameMissing extends Data.TaggedError(
   "CloudinaryCloudNameMissing"
 )<Record<never, never>> {}
@@ -194,7 +190,6 @@ export const backendPlainVariables = [
   "EMAIL_CAMPAIGN_ADMIN_INBOX",
   "EMAIL_CAMPAIGN_FROM",
   "EMAIL_CAMPAIGN_REPLY_TO",
-  "FIO_QR_PAYMENTS_ENABLED",
   "GOOGLE_CALENDAR_SALES_ID",
   "GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL",
   "GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID",
@@ -252,12 +247,6 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
       !inputs.reservationAccessVersion
     ) {
       return yield* new CapabilitySigningReferenceMissing();
-    }
-    if (
-      inputs.backendEnvironment?.FIO_QR_PAYMENTS_ENABLED === "true" &&
-      !inputs.optionalSecretVersions?.FIO_RECEIVING_ACCOUNTS
-    ) {
-      return yield* new FioReceivingAccountsReferenceMissing();
     }
     // Cloudinary credentials without the account they sign for fail every
     // gallery read at runtime, so the deploy stops instead.

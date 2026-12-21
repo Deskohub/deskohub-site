@@ -26,8 +26,10 @@ import {
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
-import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
-import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
+import {
+  getPublicReservationPaymentAccount,
+  publicReservationPaymentAccountServices,
+} from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import {
   checkoutReferralAppliedQueryParam,
@@ -53,7 +55,10 @@ import {
   getReservationStartPath,
 } from "@/features/reservation/routes";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import {
+  runWorkspaceEffect,
+  runWorkspaceEffectOrElse,
+} from "@/shared/backend/workspace-effect";
 import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
 import { Button } from "@/shared/components/ui/button";
 import { CardContent } from "@/shared/components/ui/card";
@@ -250,8 +255,11 @@ async function CheckoutPayContent({
             )
           : Effect.succeed(false)
       ),
-      Effect.provide(FioAccounts.Default),
-      runWorkspaceEffect("checkout.pay.payment-methods")
+      Effect.provide(publicReservationPaymentAccountServices),
+      runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
+        failureCode: "reservation_payment_methods_unavailable",
+        orElse: () => false,
+      })
     ));
 
   const savedCards =

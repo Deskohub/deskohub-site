@@ -1737,7 +1737,6 @@ test.each(previewRoles)(
   "manual %s retries and readback reject stray Fio settings",
   (role) => {
     for (const setting of [
-      { name: "FIO_QR_PAYMENTS_ENABLED", value: "true" },
       secret("FIO_RECEIVING_ACCOUNTS", "synthetic-unexpected-accounts", "1"),
     ]) {
       const drift = withEnvironment(readback(role, paymentTarget), (env) => [

@@ -34,7 +34,14 @@ const paidFulfillment = {
 
 const updateTag = mock((_tag: string) => {});
 const setCookie = mock(() => {});
+interface RecordedRpcInput {
+  readonly release?: { readonly qrPayments?: boolean };
+}
 const recordedAnalytics: string[] = [];
+const rpcRequests: Array<{
+  readonly method: string;
+  readonly input: RecordedRpcInput;
+}> = [];
 let queue = makeMemoryQueue();
 let reply: object = {};
 
@@ -90,7 +97,34 @@ mock.module("@/features/checkout/backend/analytics", () => ({
 }));
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   RequestCaller: { protectedReservation: () => ({}) },
-  withWorkspaceRpcClient: () => Effect.sync(() => reply),
+  withWorkspaceRpcClient: (
+    _caller: Record<string, never>,
+    _preview: string | undefined,
+    invoke: (client: {
+      submitReservation: (input: RecordedRpcInput) => Effect.Effect<object>;
+      continueReservationPayment: (
+        input: RecordedRpcInput
+      ) => Effect.Effect<object>;
+      preparePaymentRetry: (input: RecordedRpcInput) => Effect.Effect<object>;
+    }) => Effect.Effect<object>
+  ) =>
+    invoke({
+      submitReservation: (input) =>
+        Effect.sync(() => {
+          rpcRequests.push({ method: "submitReservation", input });
+          return reply;
+        }),
+      continueReservationPayment: (input) =>
+        Effect.sync(() => {
+          rpcRequests.push({ method: "continueReservationPayment", input });
+          return reply;
+        }),
+      preparePaymentRetry: (input) =>
+        Effect.sync(() => {
+          rpcRequests.push({ method: "preparePaymentRetry", input });
+          return reply;
+        }),
+    }),
 }));
 const workspaceBackendPreview = await import(
   "@/shared/rpc/workspace-backend-preview.server"
@@ -108,14 +142,23 @@ const { checkoutSubmissionError } = await import(
 const { CurrentWorkspaceRequestHeaders } = await import(
   "@/shared/backend/workspace-request-context"
 );
+const { QrPaymentsReleaseGate } = await import(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account"
+);
 const { ReferralReleaseGate } = await import(
   "@/features/referrals/referral-release-gate"
 );
 
-const withRequest = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+const withRequest = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  options?: { readonly qrPayments?: boolean }
+) =>
   effect.pipe(
     Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
-    Effect.provide(ReferralReleaseGate.fromDecision(true))
+    Effect.provide(ReferralReleaseGate.fromDecision(true)),
+    Effect.provide(
+      QrPaymentsReleaseGate.fromDecision(options?.qrPayments ?? true)
+    )
   );
 
 const submit = () =>
@@ -133,6 +176,7 @@ beforeEach(() => {
   updateTag.mockClear();
   setCookie.mockClear();
   recordedAnalytics.length = 0;
+  rpcRequests.length = 0;
 });
 
 test("applies every invalidated tag and captures the backend's analytics", async () => {
@@ -256,10 +300,43 @@ test("applies a resumed payment's tags and analytics", async () => {
     )
   );
   expect(result).toEqual({ status: "qr_pending" });
+  expect(rpcRequests).toContainEqual({
+    method: "continueReservationPayment",
+    input: expect.objectContaining({
+      release: expect.objectContaining({ qrPayments: true }),
+    }),
+  });
   expect(updateTag.mock.calls.flat()).toEqual([
     workspaceCacheTags.reservationRecords,
   ]);
   expect(recordedAnalytics).toEqual(["started"]);
+});
+
+test("forwards a closed qr_payments release decision to remote checkout calls", async () => {
+  reply = {
+    result: {
+      checkout: { status: "in_progress" },
+      analytics: [],
+      forgetReferral: false,
+    },
+    invalidated: [],
+  };
+  const exit = await Effect.runPromiseExit(
+    withRequest(
+      submitReservationRemotely(
+        { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
+        undefined
+      ),
+      { qrPayments: false }
+    )
+  );
+  expect(Exit.isSuccess(exit)).toBe(true);
+  expect(rpcRequests).toContainEqual({
+    method: "submitReservation",
+    input: expect.objectContaining({
+      release: expect.objectContaining({ qrPayments: false }),
+    }),
+  });
 });
 
 // The backend schedules the retried hold's cleanup itself; a schedule it

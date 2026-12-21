@@ -14,16 +14,18 @@ import { formatMoney } from "@/shared/money/money";
 import { formatInstantDateTime } from "@/shared/utils/date-time-format";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { currentPreciseInstant } from "@/shared/utils/temporal";
-import { FioAccounts } from "../fio/fio-accounts.service";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { PublicReservationAuthor } from "./public-pay-state-author.server";
-import { getPublicReservationPaymentAccount } from "./public-reservation-payment-account";
+import {
+  getPublicReservationPaymentAccount,
+  publicReservationPaymentAccountServices,
+} from "./public-reservation-payment-account";
 
 export const publicReservationPaymentStatusServices = Layer.mergeAll(
   PublicReservationAuthor,
   WorkspaceReservationRepository.Live,
   QrPaymentRepository.Default.pipe(Layer.provide(WorkspaceDatabase.Default)),
-  FioAccounts.Default
+  publicReservationPaymentAccountServices
 );
 
 export const readAuthorPaymentWindow = (orderId: WorkspaceReservationId) =>

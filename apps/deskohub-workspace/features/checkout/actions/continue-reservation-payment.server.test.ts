@@ -5,6 +5,7 @@ import { Clock, Effect, Layer } from "effect";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { CheckoutService } from "@/features/checkout/backend/checkout/checkout.service";
+import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { readAuthorPaymentStatus } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
 import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
 import { nexiWebhookAttemptFixture } from "@/features/checkout/backend/payment/nexi-webhook.test-utils";
@@ -27,6 +28,7 @@ const scenario = ({
   card,
   expired = false,
   paid = false,
+  qrEnabled = true,
   qrStarted = false,
   windowExpiresAt,
 }: {
@@ -34,6 +36,7 @@ const scenario = ({
   readonly card?: "private" | "reusable";
   readonly expired?: boolean;
   readonly paid?: boolean;
+  readonly qrEnabled?: boolean;
   readonly qrStarted?: boolean;
   readonly windowExpiresAt?: Temporal.Instant;
 } = {}) => {
@@ -107,6 +110,7 @@ const scenario = ({
           ? { accountKey, accountNumber: "123", bankCode: "0600" }
           : undefined,
     }),
+    QrPaymentsReleaseGate.fromDecision(qrEnabled),
     Layer.mock(CheckoutService, { resumeReservationPayment })
   );
   const effect = continueReservationPaymentForAuthor({
@@ -243,3 +247,13 @@ test.each([{ expired: true }, { paid: true }])(
     expect(resumeReservationPayment).not.toHaveBeenCalled();
   }
 );
+
+test("hides QR payment status and denies continuation when the qr_payments gate is closed", async () => {
+  const { effect, readStatus, resumeReservationPayment } = scenario({
+    qrEnabled: false,
+    qrStarted: true,
+  });
+  expect(await Effect.runPromise(readStatus)).toBeUndefined();
+  expect(await Effect.runPromise(effect)).toEqual({ status: "unavailable" });
+  expect(resumeReservationPayment).not.toHaveBeenCalled();
+});

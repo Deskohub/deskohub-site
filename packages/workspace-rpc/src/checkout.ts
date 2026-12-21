@@ -80,7 +80,10 @@ const PaymentRetryStart = Schema.Union([
 
 const paymentMethod = Schema.Literals(["card", "qr"]);
 const paymentProvider = Schema.Literals(["nexi", "mock", "fallback"]);
-const paymentRelease = PreparePayStateRequest.fields.release;
+const paymentRelease = Schema.Struct({
+  ...PreparePayStateRequest.fields.release.fields,
+  qrPayments: Schema.optionalKey(Schema.Boolean),
+});
 const paymentDocument = Schema.Struct({
   path: Schema.NonEmptyString,
   hash: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
