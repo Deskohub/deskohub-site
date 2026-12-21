@@ -99,7 +99,7 @@ export const initialServiceSandbox = (options) => {
       },
       after,
     );
-    const db = initialDatabaseFixture(run.desired, run.options.request);
+    const db = initialDatabaseFixture(run.desired, run.options.request, undefined, foundation.sandbox.secrets);
     const { project, region, services, pr_number } = run.desired.resources;
     const api = `projects/${project}/locations/${region}/services/${services.api}`;
     const probes = [];

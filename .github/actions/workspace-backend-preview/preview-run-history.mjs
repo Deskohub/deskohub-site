@@ -1,7 +1,7 @@
 // Offline, protected main only. Observe all dispatches since this preview
 // received its immutable database pin. Never select a run via commit status.
 import { isDeepStrictEqual } from "node:util";
-import { isSecretCreateTime } from "./database-version.mjs";
+import { isSecretCreateTime } from "./secret-version.mjs";
 import { protectedDispatchState, readGitHubEvidence } from "./github-evidence.mjs";
 import { accessTokenPattern, evidenceDigest, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { canonicalCoverageFlows, copyCoverageTarget } from "./preview-flow-coverage.mjs";

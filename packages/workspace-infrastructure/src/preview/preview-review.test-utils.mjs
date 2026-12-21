@@ -77,6 +77,44 @@ export function observeTransport(request, onCall, allowed = () => true) {
   return { request: wrapped, calls, writes };
 }
 
+// Installed probes and validation observe the same PR, session and metadata
+// reads. Each review gets a separate copy of the input and the same counters.
+export function observeInstalledReview(source, { bindingJournalToken, onCall, onProbe }) {
+  const transport = observeTransport(source.request, onCall);
+  const calls = { pull: 0, sessions: 0, requests: 0, probes: 0 };
+
+  const readPr = (...args) => {
+    calls.pull += 1;
+    return source.readPr(...args);
+  };
+  const connectCoordinator = (...args) => {
+    calls.sessions += 1;
+    return source.connectCoordinator(...args);
+  };
+  const request = (url, init) => {
+    calls.requests += 1;
+    return transport.request(url, init);
+  };
+  const sendFrontend = async (url, init) => {
+    calls.probes += 1;
+    const response = await source.sendFrontend(url, init);
+    return onProbe ? onProbe(response, url, init) : response;
+  };
+
+  const readersForReview = () => {
+    const readers = readerInput(source, { readPr, connectCoordinator, request });
+    if (
+      bindingJournalToken !== undefined &&
+      !Object.hasOwn(readers, "bindingJournalToken")
+    ) {
+      readers.bindingJournalToken = bindingJournalToken;
+    }
+    return { ...readers, sendFrontend };
+  };
+
+  return { readers: readersForReview, calls, transport };
+}
+
 const closureReaderFields = Object.freeze([
   "env",
   "credentials",

@@ -1,7 +1,8 @@
 import {
   previewAccountLogicalIds,
-  previewDatabaseSecretLogicalIds,
   previewEnvironmentResources,
+  previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewQueueLogicalIds,
   previewQueueTopics,
   previewServiceLogicalIds,
@@ -42,25 +43,39 @@ export const outputsFor = (prNumber: number): SimulatedOutputs => {
         },
       ])
     ),
-    PreviewEnvironmentDatabaseSecret: {
-      name: `projects/${env.project}/secrets/${env.environment_id}-database`,
-    },
+    ...Object.fromEntries(
+      Object.entries(previewFoundationSecrets).map(([purpose, { secret }]) => [
+        secret,
+        {
+          name: `projects/${env.project}/secrets/${previewEnvironmentSecretId(env.environment_id, purpose)}`,
+        },
+      ])
+    ),
   };
 };
 
-// The foundation's outputs plus the database grants and the services.
+// The foundation's outputs plus the secret grants and the services.
 export const serviceOutputsFor = (prNumber: number) => {
   const env = scope(prNumber);
-  const name = `projects/${env.project}/secrets/${env.environment_id}-database`;
-  const { accessors } = previewDatabaseSecretLogicalIds;
+  const databaseName = `projects/${env.project}/secrets/${previewEnvironmentSecretId(env.environment_id, "database")}`;
+  const settingsName = `projects/${env.project}/secrets/${previewEnvironmentSecretId(env.environment_id, "settings")}`;
+  const { database, settings } = previewFoundationSecrets;
   return {
     ...outputsFor(prNumber),
-    [accessors.api]: {
-      name,
+    [database.accessors.api]: {
+      name: databaseName,
       member: `serviceAccount:${env.service_accounts.api}`,
     },
-    [accessors.worker]: {
-      name,
+    [database.accessors.worker]: {
+      name: databaseName,
+      member: `serviceAccount:${env.service_accounts.worker}`,
+    },
+    [settings.accessors.api]: {
+      name: settingsName,
+      member: `serviceAccount:${env.service_accounts.api}`,
+    },
+    [settings.accessors.worker]: {
+      name: settingsName,
       member: `serviceAccount:${env.service_accounts.worker}`,
     },
     ...Object.fromEntries(

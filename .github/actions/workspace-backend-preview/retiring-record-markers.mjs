@@ -26,7 +26,7 @@
 import { types } from "node:util";
 import { previewRecordRemoval, previewRecordStack } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
-import { etagPattern, isSecretCreateTime } from "./database-version.mjs";
+import { etagPattern, isSecretCreateTime } from "./secret-version.mjs";
 import { deploymentReaderRows } from "./deployment-reader-state.mjs";
 import { checkSecretRow, markedDeploymentSecret, verifyLiveDeploymentAccess } from "./environment-secret.mjs";
 import { matchesGrant } from "./iam-member-state.mjs";

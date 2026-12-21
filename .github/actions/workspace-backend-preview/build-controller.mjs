@@ -15,8 +15,8 @@ import { readFoundationGrantState } from "./foundation-grants.mjs";
 import { readPublishedQueues } from "./published-queues.mjs";
 import { deploymentSource } from "./confirmed-deployment.mjs";
 import { foundationCheckpoint } from "./foundation-controller.mjs";
-import { readPreviewDatabaseSecret } from "./environment-secret.mjs";
-import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
+import { readPreviewDatabaseSecret, readPreviewSettingsSecret } from "./environment-secret.mjs";
+import { readInitialSettingsVersion, readPreviewDatabaseAccess, readPreviewDatabaseVersion, readPreviewSettingsAccess } from "./secret-version.mjs";
 import { readPreviewFrontendAccess, verifyPreviewFrontendFederation } from "./frontend-access.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
@@ -497,9 +497,19 @@ async function readServingIdentities(sandbox, services, pin, deploymentId) {
   if (!secret) return refuse("database-secret-unverified");
   const policyEtag = await readPreviewDatabaseAccess(sandbox);
   if (!policyEtag) return refuse("database-access-unverified");
+  const settings = await readPreviewSettingsSecret(sandbox);
+  if (!settings) return refuse("settings-secret-unverified");
+  const settingsAccess = await readPreviewSettingsAccess(sandbox);
+  if (!settingsAccess) return refuse("settings-access-unverified");
+  const settingsVersion = await readInitialSettingsVersion(sandbox);
+  if (!settingsVersion) return refuse("settings-version-unverified");
   const version = await readPreviewDatabaseVersion({ ...sandbox, version: pin.version });
   if (!version) return refuse("database-version-unverified");
-  return { serviceIdentities, accountIdentities, foundationGrants, publishedQueues, serviceGrants, frontendAccess, databaseSecretIdentity: { secret, policyEtag, version } };
+  return {
+    serviceIdentities, accountIdentities, foundationGrants, publishedQueues, serviceGrants, frontendAccess,
+    databaseSecretIdentity: { secret, policyEtag, version },
+    settingsSecretIdentity: { secret: settings, policyEtag: settingsAccess, version: settingsVersion },
+  };
 }
 
 // Called only between fresh controller observations. The prior image must

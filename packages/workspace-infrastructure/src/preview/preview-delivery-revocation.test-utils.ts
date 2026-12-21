@@ -21,6 +21,7 @@ export const deliveryTargets = [
   "tasks-worker",
   "scheduler-worker",
   "database",
+  "settings",
   "tasks-invoker",
 ] as const satisfies ReadonlyArray<PreviewDeliveryTarget>;
 
@@ -89,9 +90,10 @@ export const fixtureOf = (
         grants: [[roles.invoker, accountMember("scheduler-invoker", pr)]],
       };
     case "database":
+    case "settings":
       return {
         ...at(
-          `https://secretmanager.googleapis.com/v1/projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(r.environment_id, "database")}`
+          `https://secretmanager.googleapis.com/v1/projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(r.environment_id, target)}`
         ),
         readMethod: "GET",
         grants: [

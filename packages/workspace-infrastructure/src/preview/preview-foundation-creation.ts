@@ -1,5 +1,5 @@
 // The first environment apply is a create-only, draining declaration with
-// no services, database payload, frontend grant or queue publishers.
+// no services, secret payloads, frontend grant or queue publishers.
 import { Providers } from "@alchemy.run/gcp";
 import * as GcpRetry from "@distilled.cloud/gcp/Retry";
 import { apply } from "alchemy/Apply";

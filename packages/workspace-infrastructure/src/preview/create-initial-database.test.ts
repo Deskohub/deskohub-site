@@ -30,6 +30,7 @@ const scenario = (onEvent?: (event: string) => Response | undefined) => {
     suite,
     options,
     events: database.events,
+    settingsEvents: database.settingsEvents,
     deploy: () => createRequestedFoundationAndDatabase(options),
   };
 };
@@ -91,6 +92,10 @@ test("a protected first deployment uses the connection only after all creates an
     (event: string) => event === "connection" || event === "write"
   );
   expect(calls).toEqual(["connection", "write"]);
+  expect(
+    run.settingsEvents.filter((event: string) => event === "write")
+  ).toHaveLength(1);
+  expect(run.settingsEvents.slice(-2)).toEqual(["listed", "metadata"]);
   expect(run.events.slice(-4)).toEqual([
     "listed",
     "metadata",
@@ -103,6 +108,9 @@ test("a protected first deployment uses the connection only after all creates an
     ).toBe(false);
   }
   expect((await run.deploy()).state).toBe("refused");
+  expect(
+    run.settingsEvents.filter((event: string) => event === "write")
+  ).toHaveLength(1);
   expect(run.mock.writes).toHaveLength(previewFoundationLogicalIds.length);
   expect(run.events.filter((event: string) => calls.includes(event))).toEqual(
     calls

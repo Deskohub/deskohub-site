@@ -577,9 +577,9 @@ test.each(firstReviews)(
 
 test.each(
   firstReviews.flatMap(([choice, until, expected]) =>
-    (["database", "review", "lease"] as const).map(
-      (change) => [choice, change, until, expected] as const
-    )
+    (
+      ["origin", "deployment", "branch", "database", "review", "lease"] as const
+    ).map((change) => [choice, change, until, expected] as const)
   )
 )(
   "%s rechecks the %s after the last deployment history read",
@@ -615,8 +615,29 @@ test.each(
     expect(await review()).toEqual({ state: expected });
     observe = onLastRead(transport.calls, versionsOf(history), () => {
       expired = true;
-      if (change === "database") {
-        const branch = world.approvals().approvals[0].neon_branch_id;
+      const branch = world.approvals().approvals[0].neon_branch_id;
+      const integration = world.world;
+      const deployment = integration.deployments.get(world.deploymentId);
+      if (change === "origin") {
+        // Keep both providers in agreement on the new URL, with no change to the ID.
+        deployment.url = "workspace-pr1-replacement.vercel.app";
+        const record = integration.githubDeployments.at(-1);
+        integration.statuses.get(record.id)[0].environment_url =
+          `https://${deployment.url}`;
+      } else if (change === "deployment") {
+        integration.deployments.delete(world.deploymentId);
+        deployment.id = integrationDeploymentId(1, sha("b"));
+        integration.deployments.set(deployment.id, deployment);
+      } else if (change === "branch") {
+        const replacement = "br-pr-1-replaced";
+        const current = integration.branches.get(branch);
+        const endpoints = integration.endpoints.get(branch);
+        integration.branches.delete(branch);
+        integration.endpoints.delete(branch);
+        integration.branches.set(replacement, { ...current, id: replacement });
+        endpoints[0].branch_id = replacement;
+        integration.endpoints.set(replacement, endpoints);
+      } else if (change === "database") {
         Object.assign(world.world.endpoints.get(branch)[0], {
           id: "ep-replaced",
           host: "ep-replaced.eu-central-1.aws.neon.tech",

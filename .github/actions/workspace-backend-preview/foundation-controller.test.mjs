@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  previewAccountLogicalIds, previewDatabaseSecretLogicalIds,
+  previewAccountLogicalIds, previewDatabaseSecretLogicalIds, previewSettingsSecretLogicalIds,
   previewFoundationLogicalIds, previewQueueLogicalIds, previewFrontendGrantLogicalId, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { firstRollout, setup, concurrentPreviews } from "./provider-inventory.test-utils.mjs";
@@ -66,8 +66,11 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}, onDataba
   assert.equal(provision.action, "create", provision.reason);
   const deploy = () => {
     applied = true;
-    const { accounts, secret, receipt, accessPolicy } = sandbox.deploy(desired);
-    const identities = { [previewDatabaseSecretLogicalIds.secret]: secret.live.createTime };
+    const { accounts, secret, settings, settingsPolicy, receipt, accessPolicy } = sandbox.deploy(desired);
+    const identities = {
+      [previewDatabaseSecretLogicalIds.secret]: secret.live.createTime,
+      [previewSettingsSecretLogicalIds.secret]: settings.live.createTime,
+    };
     for (const [role, logicalId] of Object.entries(previewAccountLogicalIds)) {
       const account = desired.resources.service_accounts[role];
       const name = "projects/" + desired.resources.project + "/serviceAccounts/" + account;
@@ -76,7 +79,7 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}, onDataba
     for (const [topic, logicalId] of Object.entries(previewQueueLogicalIds)) {
       identities[logicalId] = queueName(desired, topic);
     }
-    return { generations: receipt, identities, access: accessPolicy.etag, invoker: "AgME" };
+    return { generations: receipt, identities, access: accessPolicy.etag, settingsAccess: settingsPolicy.etag, invoker: "AgME" };
   };
   return {
     ...run, controller, provision, deploy, sandbox, suite, database, loseImage() { missingImage = true; },
@@ -215,6 +218,8 @@ describe("fresh foundation authority", () => {
     ["queue", (_, receipt) => { delete receipt.identities[Object.values(previewQueueLogicalIds)[0]]; }],
     ["grant", (_, receipt) => { receipt.invoker = "AQI="; }],
     ["access", (_, receipt) => { receipt.access = "changed"; }],
+    ["settings policy", (_, receipt) => { receipt.settingsAccess = "changed"; }],
+    ["settings container", (_, receipt) => { delete receipt.identities[previewSettingsSecretLogicalIds.secret]; }],
     ["row", (_, receipt) => { receipt.generations[first] = "123456"; }],
     ["lease", (run) => { run.lease.acquired = false; }],
     ["deployment confirmation", (run) => run.damageProvenance("confirmation")],
@@ -397,6 +402,64 @@ describe("the first database pin is a continuation of one confirmed foundation",
       assert.ok(!run.database.events.includes("write"));
     });
   }
+
+  test("creates the database, then settings exactly once before registration", async () => {
+    const writes = [];
+    const { checkpoint, receipt } = await ready((kind) => {
+      if (kind === "write" || kind === "settings-write") writes.push(kind);
+    });
+    const pin = await checkpoint.prepareDatabase(receipt);
+    assert.equal(pin.state, "pinned");
+    assert.equal(await pin.recheck(), true);
+    assert.deepEqual(writes, ["write", "settings-write"]);
+  });
+
+  for (const [label, change] of [
+    ["the approval", ({run}) => { run.approvalRecord.generation = "992"; }],
+    ["the settings policy", ({receipt}) => { receipt.settingsAccess = "AQI="; }],
+    ["the closure evidence", ({run}) => run.damageProvenance("closure")],
+    ["the database version", (_, entry) => { entry.etag = '"another"'; }],
+  ]) {
+    test("checks " + label + " again between the database and settings writes", async () => {
+      let written = false;
+      let changed = false;
+      const attempt = await ready((kind, entry) => {
+        if (kind === "settings-write") written = true;
+        if (kind === "metadata" && !changed) {
+          changed = true;
+          change(attempt, entry);
+        }
+      });
+      const { checkpoint, receipt } = attempt;
+      assert.equal((await checkpoint.prepareDatabase(receipt)).state, "refused");
+      assert.equal(changed, true);
+      assert.equal(written, false);
+    });
+  }
+
+  test("a lost settings reply consumes the continuation and cannot start services", async () => {
+    let count = 0;
+    const { checkpoint, receipt } = await ready(kind => {
+      if (kind === "settings-write") {
+        count++;
+        throw new Error("transport lost");
+      }
+    });
+    assert.equal((await checkpoint.prepareDatabase(receipt)).state, "refused");
+    assert.equal((await checkpoint.prepareDatabase(receipt)).state, "refused");
+    assert.equal(count, 1);
+  });
+
+  test("a replaced settings version invalidates the pinned service handoff", async () => {
+    let changed = false;
+    const { checkpoint, receipt } = await ready((kind, entry) => {
+      if (changed && kind === "settings-listed") entry.etag = '"new-etag"';
+    });
+    const pin = await checkpoint.prepareDatabase(receipt);
+    assert.equal(pin.state, "pinned");
+    changed = true;
+    assert.equal((await pin.beginServices()).state, "refused");
+  });
 
   test("withholds the pin when only the pre-registration version check drifts", async () => {
     let reads = 0;

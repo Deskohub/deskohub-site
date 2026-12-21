@@ -1,7 +1,8 @@
 import { types } from "node:util";
+import { hasExactKeys } from "../../../packages/workspace-cloud-run/src/data-fields.mjs";
 import { accessTokenPattern, readBoundedBody } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 
-export { accessTokenPattern };
+export { accessTokenPattern, hasExactKeys };
 
 // Only start more provider reads while all completed checks agree. Always
 // settle the in-flight requests before returning control to the caller.
@@ -81,9 +82,17 @@ export const hasSingleJsonMember = (text) => {
   return member;
 };
 
-export const hasExactKeys = (value, keys) => {
-  const own = Object.keys(value);
-  return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+// Inspect a single own field on a transport without reading getters or
+// inheriting reader values. The transport itself need not be a plain record.
+export const ownEnumerableValue = (value, key) => {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  return descriptor?.enumerable && Object.hasOwn(descriptor, "value") ? descriptor.value : undefined;
+};
+
+// The secret version readers also require a plain record at this boundary.
+export const ownDataField = (value, key) => {
+  if (!isObject(value) || types.isProxy(value) || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
+  return ownEnumerableValue(value, key);
 };
 
 export const hasStringFields = (value, keys) =>

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   previewDeliverySteps,
   previewQueueTopics,
+  previewSandboxProjectNumber,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 
 import {
@@ -11,6 +12,12 @@ import {
   inspectReleaseReadOnly,
 } from "./preview-cleanup-review.test-utils";
 
+const { installedSettingsValue } = await import(
+  new URL(
+    "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs",
+    import.meta.url
+  ).href
+);
 const { firstPreviewClosure } = await import(
   new URL("./first-preview-shutdown.test-utils.mjs", import.meta.url).href
 );
@@ -111,6 +118,24 @@ test.each([
     expect(approval.vercel_deployment_id).toBe(deploymentId);
     const siblingProof = await sibling.observe();
     expect(siblingProof.state).toBe("observed");
+    const signerOf = (id: string) =>
+      mock.sandbox.secrets.get(
+        `projects/${previewSandboxProjectNumber}/secrets/${id}-settings`
+      );
+    const siblingSigner = signerOf(sibling.desired.environment_id);
+    const siblingAccount = sibling.desired.resources.service_accounts.api;
+    const originalSettings = installedSettingsValue(
+      siblingSigner,
+      siblingAccount
+    );
+    expect(Boolean(originalSettings)).toBe(true);
+    const settings = signerOf(environment);
+    const ownSettings = installedSettingsValue(
+      settings,
+      desired.resources.service_accounts.api
+    );
+    expect(Boolean(ownSettings)).toBe(true);
+    expect(ownSettings === originalSettings).toBe(false);
     const published = holdings(mock, environment);
     expect(published.services).toHaveLength(3);
     expect(published.queues).toHaveLength(previewQueueTopics.length);
@@ -246,6 +271,13 @@ test.each([
       "delivery-removed"
     );
     expect(cleanup.writes).toHaveLength(writes);
+    expect(signerOf(environment) === undefined).toBe(true);
+    expect(
+      installedSettingsValue(
+        settings,
+        desired.resources.service_accounts.api
+      ) === undefined
+    ).toBe(true);
     expect(holdings(mock, environment)).toEqual({
       services: [],
       state: [],
@@ -409,6 +441,12 @@ test.each([
     expect(cleanup.writes).toHaveLength(writes);
     expect(registryDeletes()).toBe(1);
     expect(frontend.deleted).toEqual(removal);
+    expect(signerOf(sibling.desired.environment_id) === siblingSigner).toBe(
+      true
+    );
+    expect(
+      installedSettingsValue(siblingSigner, siblingAccount) === originalSettings
+    ).toBe(true);
     expect(siblingState()).toEqual(before);
     expect(await sibling.observe()).toEqual(siblingProof);
     if (installed) {

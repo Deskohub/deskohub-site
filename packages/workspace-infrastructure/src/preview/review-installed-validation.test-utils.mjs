@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { previewReviewHost } from "./review-preview-job.test-utils.mjs";
 import { reviewInstalledPreviewJob } from "./review-installed-preview.mjs";
-import { observeTransport, readerInput } from "./preview-review.test-utils.mjs";
+import { observeInstalledReview } from "./preview-review.test-utils.mjs";
 
 const rawLeakPattern =
   /synthetic-|stub-|vercel\.app|postgres|projects\/|Bearer|dpl_|br-stub|authorization|private-cause/i;
@@ -36,26 +36,10 @@ export function validationHarness(
     onProbe,
   } = {}
 ) {
-  const transport = observeTransport(source.request, onCall);
-  const calls = { pull: 0, sessions: 0, requests: 0, probes: 0, schemaReads: 0 };
-
-  const readPr = (...args) => {
-    calls.pull += 1;
-    return source.readPr(...args);
-  };
-  const connectCoordinator = (...args) => {
-    calls.sessions += 1;
-    return source.connectCoordinator(...args);
-  };
-  const request = (url, init) => {
-    calls.requests += 1;
-    return transport.request(url, init);
-  };
-  const sendFrontend = async (url, init) => {
-    calls.probes += 1;
-    const response = await source.sendFrontend(url, init);
-    return onProbe ? onProbe(response, url, init) : response;
-  };
+  const { readers: base, calls, transport } = observeInstalledReview(source, {
+    bindingJournalToken, onCall, onProbe,
+  });
+  calls.schemaReads = 0;
 
   const trackedMigration = () => {
     if (!migrationSource) return undefined;
@@ -67,17 +51,6 @@ export function validationHarness(
         return reader.readSchema(permission);
       },
     };
-  };
-
-  const base = () => {
-    const readers = readerInput(source, { readPr, connectCoordinator, request });
-    if (
-      bindingJournalToken !== undefined &&
-      !Object.hasOwn(readers, "bindingJournalToken")
-    ) {
-      readers.bindingJournalToken = bindingJournalToken;
-    }
-    return { ...readers, sendFrontend };
   };
 
   const migrationTarget = (overrides = {}) => ({

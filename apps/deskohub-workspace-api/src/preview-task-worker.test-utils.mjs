@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
+import { previewApplicationSettingsVariable } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { Effect, Redacted } from "effect";
 import { host } from "../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
+import { installedSettingsValue } from "../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import {
   pilotCallbackOriginVariable, previewCallbackOriginFingerprint, previewCallbackOriginFingerprintVariable,
-  previewQueueTopics,
+  previewQueueTopics, previewServiceAccounts, previewEnvironmentSecretId, previewSandboxProjectNumber, sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewServiceHost } from "./preview-service-host.ts";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
@@ -22,6 +24,7 @@ import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cac
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { readPreviewRuntimeRecord } from "@deskohub/workspace-infrastructure/src/preview/preview-runtime-binding.mjs";
 import { revisionEnvironment } from "@deskohub/workspace-infrastructure/src/preview/preview-frontend.test-utils.ts";
+import { runtimeRecordSandboxMeta } from "@deskohub/workspace-infrastructure/src/preview/runtime-record-sandbox.test-utils.mjs";
 import { connectionsFor } from "@deskohub/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs";
 
 export const signTasks = makeGoogleSigner;
@@ -83,8 +86,38 @@ function publicationRoutes(generation) {
   );
 }
 
+// Resolve the same template setting as Cloud Run. Keep application keys
+// out of frontend settings and deployment records, including after a push.
+function installedApplicationSettings(mock, resources, revision, role) {
+  const variable = previewApplicationSettingsVariable;
+  const pins = revision.containers[0].env.filter(({name}) => name === variable);
+  if (role === "scheduler-worker") {
+    assert.equal(pins.length, 0);
+    return {};
+  }
+  assert.equal(pins.length, 1);
+  assert.equal(Object.hasOwn(pins[0], "value"), false);
+  const pin = pins[0].valueSource.secretKeyRef;
+  const secret = previewEnvironmentSecretId(resources.environment_id, "settings");
+  assert.equal(pin.version, "1");
+  assert.equal(pin.secret.includes("/") ? sandboxSecretIdFromName(pin.secret) : pin.secret, secret);
+  const account = resources.service_accounts[previewServiceAccounts[role].runtime];
+  assert.equal(revision.serviceAccount, account);
+  const container = mock.sandbox.secrets.get(`projects/${previewSandboxProjectNumber}/secrets/${secret}`);
+  const settings = installedSettingsValue(container, account);
+  if (!settings) throw new Error("Missing preview application settings");
+  return { [variable]: settings };
+}
+
 export async function publishedRuntime(mock,options,installation) {
-  const record = await readPreviewRuntimeRecord(options);
+  const probed = await readPreviewRuntimeRecord(options);
+  assert.ok(probed);
+  const installed = runtimeRecordSandboxMeta(installation);
+  const record = installed ? installation.runtime.frontend() : probed;
+  if (installed) {
+    assert.equal(installed.sandbox, mock);
+    assert.deepEqual(record, probed);
+  }
   const binding = decodePreviewEnvironmentBinding(record);
   assert.ok(binding);
   const { expected, deployment } = binding;
@@ -94,10 +127,23 @@ export async function publishedRuntime(mock,options,installation) {
   const origin = "https://" + host(prNumber,commitSha);
   assert.equal(deployment.origin, origin);
   const runtime = role => {
+    assert.ok(Object.hasOwn(previewServiceAccounts, role));
     const records = [...mock.running.values()].filter(({revision}) =>
       revision.service.endsWith("/" + resources.services[role]));
     assert.equal(records.length, 1);
-    return revisionEnvironment(records[0].revision, name=>{
+    const { revision } = records[0];
+    const env = revisionEnvironment(revision, name=>{
+      if (installed) {
+        const account = previewServiceAccounts[role].runtime;
+        const stored = account === "api"
+          ? installation.runtime.api(name)
+          : installation.runtime.worker(name);
+        if (!stored) return;
+        assert.equal(name, installation.identity.version);
+        assert.deepEqual(stored, record);
+        assert.deepEqual(stored, probed);
+        return stored;
+      }
       const stored=mock.recordVersions.get(name);
       assert.deepEqual(stored,record);
       if(!installation)return stored;
@@ -105,6 +151,7 @@ export async function publishedRuntime(mock,options,installation) {
       assert.deepEqual(installation.bytes,stored);
       return installation.bytes;
     });
+    return { ...env, ...installedApplicationSettings(mock, resources, revision, role) };
   };
   const fingerprint = runtime("tasks-worker")[previewCallbackOriginFingerprintVariable];
   assert.equal(fingerprint, previewCallbackOriginFingerprint(origin));
@@ -116,8 +163,8 @@ export async function publishedRuntime(mock,options,installation) {
   return {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime};
 }
 
-export async function taskWorker(mock, options, signer, startFrontend) {
-  const {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime}=await publishedRuntime(mock,options);
+export async function taskWorker(mock, options, signer, startFrontend, installation) {
+  const {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime}=await publishedRuntime(mock,options,installation);
   const events = recordingExpiry();
   const { submit, submitted, take } = simulatedTasks(resources);
   const tokens = [];

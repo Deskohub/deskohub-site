@@ -1,7 +1,7 @@
-// The create contracts of the service accounts and the empty database secret
-// in one PR's preview environment foundation, as Alchemy beta.87's IAM
-// ServiceAccount and SecretManager Secret providers create them on a first
-// deploy. Nothing here sends a request.
+// The create contracts of the service accounts and the empty database and
+// settings secrets in one PR's preview environment foundation, as Alchemy
+// beta.87's IAM ServiceAccount and SecretManager Secret providers create them
+// on a first deploy. Nothing here sends a request.
 //
 // Each descriptor comes from the real draining foundation declaration,
 // registered under the PR's own stack and stage, with the ownership labels
@@ -10,19 +10,19 @@
 // wire format. Each descriptor names the exact GET
 // the provider reads before it creates, the exact POST and its JSON body,
 // and an identity check for a 200 answer to either: the invariant ID of the
-// one active account or the creation time of the one secret container this
+// one active account or the creation time of each secret container this
 // PR's stack creates, or `undefined` for anything else. An answer passes only
 // when the provider would neither patch nor adopt it as somebody else's.
 //
-// The secret carries no version: Secret Manager metadata cannot show whether
+// Each secret carries no version: Secret Manager metadata cannot show whether
 // one was added, so emptiness is the caller's to prove.
 
 import { alchemyLabelKeys, createInternalLabels } from "@alchemy.run/gcp";
 import {
   previewAccountLogicalIds,
-  previewDatabaseSecretLogicalIds,
   previewEnvironmentResources,
   previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewSandboxProject,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
@@ -121,10 +121,9 @@ const foundationIdentities = Effect.fn("PreviewFoundationIdentities.derive")(
         resource.Type === "GCP.IAM.ServiceAccount" ||
         resource.Type === "GCP.SecretManager.Secret"
     );
-    const secretLogicalId = previewDatabaseSecretLogicalIds.secret;
     const logicalIds = new Set<string>([
       ...Object.values(previewAccountLogicalIds),
-      secretLogicalId,
+      ...Object.values(previewFoundationSecrets).map(({ secret }) => secret),
     ]);
     if (
       registered.length !== logicalIds.size ||
@@ -165,32 +164,39 @@ const foundationIdentities = Effect.fn("PreviewFoundationIdentities.derive")(
       )
     );
 
-    const secretId = previewEnvironmentSecretId(
-      resources.environment_id,
-      "database"
+    const secrets = yield* Effect.all(
+      Record.collect(
+        previewFoundationSecrets,
+        Effect.fn(function* (purpose, { secret: secretLogicalId }) {
+          const secretId = previewEnvironmentSecretId(
+            resources.environment_id,
+            purpose
+          );
+          const declaredSecret = Schema.Struct({
+            secretId: Schema.Literal(secretId),
+            replication: previewRegionalReplication,
+          });
+          const secretProps = Schema.decodeUnknownOption(declaredSecret)(
+            declaredProps(secretLogicalId),
+            exact
+          );
+          if (Option.isNone(secretProps)) return unexpected();
+          return previewSecretIdentity(
+            secretLogicalId,
+            secretId,
+            yield* ownershipOf(secretLogicalId)
+          );
+        })
+      )
     );
-    const declaredSecret = Schema.Struct({
-      secretId: Schema.Literal(secretId),
-      replication: previewRegionalReplication,
-    });
-    const secretProps = Schema.decodeUnknownOption(declaredSecret)(
-      declaredProps(secretLogicalId),
-      exact
-    );
-    if (Option.isNone(secretProps)) return unexpected();
-    const secret = previewSecretIdentity(
-      secretLogicalId,
-      secretId,
-      yield* ownershipOf(secretLogicalId)
-    );
-    return [...accounts, secret];
+    return [...accounts, ...secrets];
   }
 );
 
 /**
  * The create contracts of one PR's five service accounts and its empty
- * database secret, accounts first in role order. Throws for an invalid PR
- * number or a declaration that no longer matches these contracts.
+ * database and settings secrets, accounts first in role order. Throws for an
+ * invalid PR number or a declaration that no longer matches these contracts.
  */
 export const previewFoundationIdentities = (
   prNumber: number

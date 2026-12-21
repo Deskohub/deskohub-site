@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   previewAccountLogicalIds,
-  previewDatabaseSecretLogicalIds,
+  previewEnvironmentResources,
+  previewEnvironmentSecretId,
+  previewFoundationSecrets,
+  previewSandboxProjectNumber,
   previewSandboxProject as project,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Redacted from "effect/Redacted";
 import { previewFoundationIdentities } from "./preview-foundation-identities";
 import { previewFoundationProvider } from "./preview-foundation-provider";
@@ -11,9 +15,39 @@ import { previewFoundationQueues } from "./preview-foundation-queues";
 import { syntheticToken } from "./preview-registry-state.test-utils";
 
 const prNumber = 1878;
-const [api, worker] = previewFoundationIdentities(prNumber);
+const identities = previewFoundationIdentities(prNumber);
+const [api, worker] = identities;
+const databaseSecret = identities.find(
+  (entry) => entry.logicalId === previewFoundationSecrets.database.secret
+);
+const settingsSecret = identities.find(
+  (entry) => entry.logicalId === previewFoundationSecrets.settings.secret
+);
 const [queue] = previewFoundationQueues(prNumber);
-if (!api || !worker || !queue) throw new Error("Missing foundation fixture");
+if (!api || !worker || !databaseSecret || !settingsSecret || !queue)
+  throw new Error("Missing foundation fixture");
+const environmentId = previewEnvironmentResources({
+  repositoryId: deskohubRepositoryId,
+  prNumber,
+}).environment_id;
+const otherEnvironmentId = previewEnvironmentResources({
+  repositoryId: deskohubRepositoryId,
+  prNumber: prNumber + 1,
+}).environment_id;
+const secretAnswer = (
+  purpose: keyof typeof previewFoundationSecrets,
+  createTime: string
+) => {
+  const descriptor = purpose === "database" ? databaseSecret : settingsSecret;
+  return {
+    ...descriptor.body,
+    name: `projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(environmentId, purpose)}`,
+    createTime,
+    etag: `"${purpose}-etag"`,
+  };
+};
+const secretPolicyUrl = (purpose: keyof typeof previewFoundationSecrets) =>
+  `https://secretmanager.googleapis.com/v1/projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(environmentId, purpose)}:getIamPolicy?options.requestedPolicyVersion=3`;
 const absent = () =>
   Response.json(
     {
@@ -267,18 +301,85 @@ describe("preview foundation provider", () => {
       requestFor("https://storage.googleapis.com/storage/v1/b"),
       requestFor("https://run.googleapis.com/v2/projects"),
       requestFor(
-        "https://secretmanager.googleapis.com/v1/projects/" +
-          project +
-          "/secrets/" +
-          previewDatabaseSecretLogicalIds.secret +
-          ":addVersion",
+        `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${previewEnvironmentSecretId(environmentId, "database")}:addVersion`,
         {}
+      ),
+      requestFor(
+        `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${previewEnvironmentSecretId(environmentId, "settings")}:addVersion`,
+        {}
+      ),
+      requestFor(
+        `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${previewEnvironmentSecretId(environmentId, "settings")}/versions`
+      ),
+      requestFor(
+        `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${previewEnvironmentSecretId(environmentId, "settings")}/versions/1:access`
+      ),
+      requestFor(
+        `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${previewEnvironmentSecretId(otherEnvironmentId, "settings")}`
+      ),
+      requestFor(
+        `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${previewEnvironmentSecretId(environmentId, "other")}`
       ),
     ]) {
       const mock = controller();
       await denied(mock.send(call));
       await denied(mock.send(readApi()));
       expect(mock.calls).toBeEmpty();
+    }
+  });
+
+  test("verifies database and settings secrets independently, refuses swapped bodies and requires each secret before its policy", async () => {
+    for (const [purpose, otherPurpose] of [
+      ["database", "settings"],
+      ["settings", "database"],
+    ] as const) {
+      const target = purpose === "database" ? databaseSecret : settingsSecret;
+      const other =
+        otherPurpose === "database" ? databaseSecret : settingsSecret;
+      const created = secretAnswer(purpose, "2026-12-16T09:00:00Z");
+
+      // Swapping the sibling secret's body onto this createUrl is refused.
+      const swappedBody = controller({
+        reply: (n) => (n <= 2 ? absent() : Response.json(created)),
+      });
+      expect((await swappedBody.send(requestFor(target.readUrl))).status).toBe(
+        404
+      );
+      expect((await swappedBody.send(requestFor(target.readUrl))).status).toBe(
+        404
+      );
+      await denied(swappedBody.send(requestFor(target.createUrl, other.body)));
+      expect(swappedBody.asked).toBeEmpty();
+      expect(swappedBody.calls).toHaveLength(2);
+
+      // Verifying one secret allows its own policy read, but never the sibling secret's policy read.
+      const replyForSecret = (n: number) => {
+        if (n <= 2) return absent();
+        return n === 3
+          ? Response.json(created)
+          : Response.json({ etag: "ACAB" });
+      };
+      const mock = controller({ reply: replyForSecret });
+      await denied(mock.send(requestFor(secretPolicyUrl(purpose))));
+      expect(mock.calls).toBeEmpty();
+
+      const fresh = controller({ reply: replyForSecret });
+      expect((await fresh.send(requestFor(target.readUrl))).status).toBe(404);
+      expect((await fresh.send(requestFor(target.readUrl))).status).toBe(404);
+      expect(
+        (await fresh.send(requestFor(target.createUrl, target.body))).status
+      ).toBe(200);
+      expect(fresh.asked).toEqual([target.logicalId]);
+      // Own policy read is now permitted.
+      expect(
+        (await fresh.send(requestFor(secretPolicyUrl(purpose)))).status
+      ).toBe(200);
+      // Sibling secret's policy read is still refused because sibling parent is not verified.
+      await denied(fresh.send(requestFor(secretPolicyUrl(otherPurpose))));
+      expect(fresh.calls).toHaveLength(4);
+      // No post-create GET readback is permitted for a secret container.
+      await denied(fresh.send(requestFor(target.readUrl)));
+      expect(fresh.calls).toHaveLength(4);
     }
   });
 

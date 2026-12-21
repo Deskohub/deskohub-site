@@ -35,7 +35,7 @@
 // `{ version: "1", createTime, etag }` and never for an undefined or invalid
 // expected value.
 import { isDeepStrictEqual, types } from "node:util";
-import { accessTokenPattern, copyDataFields, hasExactKeys, isEmptyRecord, isObject, isPlainData, isString, isUtcTimestamp, parseJson, readBounded, sameDistinctValues, secretVersionPattern } from "./inventory-evidence.mjs";
+import { accessTokenPattern, copyDataFields, hasExactKeys, isEmptyRecord, isObject, isPlainData, isString, isUtcTimestamp, ownDataField, parseJson, readBounded, sameDistinctValues, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewDeploymentSecret,
@@ -79,12 +79,6 @@ const verified = (body, { secretId, version, region }) => {
     return undefined;
   }
   return { createTime: body.createTime, etag: body.etag };
-};
-
-const ownDataField = (value, key) => {
-  if (!isObject(value) || types.isProxy(value) || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
-  const descriptor = Object.getOwnPropertyDescriptor(value, key);
-  return descriptor && descriptor.enumerable && Object.hasOwn(descriptor, "value") ? descriptor.value : undefined;
 };
 
 const snapshotTransport = (options) => {

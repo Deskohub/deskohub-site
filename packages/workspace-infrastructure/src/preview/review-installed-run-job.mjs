@@ -15,20 +15,17 @@ import {
 } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { createPrReader } from "../../../../.github/actions/workspace-backend-preview/pr-reader.mjs";
 import { migrationReader } from "../../../../.github/actions/workspace-backend-preview/preview-migration-contract.mjs";
-import { previewJobProof } from "../../../../.github/actions/workspace-backend-preview/preview-run-jobs.mjs";
 import { previewProviderCredentialKeys } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
 import {
   isGitHubIdString,
   projectIdPattern,
 } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
-import { hasDistinctPublicationReaders } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
+import { hasDistinctPublicationReaders, isReviewCallback } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 import { copyRedactedConnection } from "./verify-preview-migration.mjs";
 import { verifyPreviewE2ERun } from "./verify-preview-e2e-run.mjs";
 
 const unconfigured = () => refuse("controller-unconfigured");
 const unverified = () => refuse("run-unverified");
-const isCallback = (value) =>
-  typeof value === "function" && !types.isProxy(value);
 
 const jobFields = Object.freeze([
   "coordinator",
@@ -90,11 +87,11 @@ function snapshotRunJob(input, drivers) {
     !migrationData ||
     !direct ||
     !pooled ||
-    !isCallback(host.Client) ||
-    !isCallback(host.request) ||
-    !isCallback(host.sendFrontend) ||
-    !isCallback(host.spawnSync) ||
-    !isCallback(host.readSchema) ||
+    !isReviewCallback(host.Client) ||
+    !isReviewCallback(host.request) ||
+    !isReviewCallback(host.sendFrontend) ||
+    !isReviewCallback(host.spawnSync) ||
+    !isReviewCallback(host.readSchema) ||
     !Object.values(credentials).every(
       (value) => isString(value) && value === value.trim()
     ) ||
@@ -166,19 +163,8 @@ export async function reviewInstalledRunJob(input, drivers) {
       isString(result.proof) &&
       hexDigestPattern.test(result.proof)
     ) {
-      const expectedProof = previewJobProof(
-        options.inputs.preview_target,
-        options.inputs.flows,
-        {
-          workflow_id: Number(options.e2eWorkflowId),
-          head_sha: options.env.GITHUB_WORKFLOW_SHA,
-          id: Number(options.env.GITHUB_RUN_ID),
-          run_attempt: Number(options.env.GITHUB_RUN_ATTEMPT),
-        }
-      );
-      if (result.proof === expectedProof) {
-        return { state: "verified", flows: result.flows, proof: result.proof };
-      }
+      // readPreviewRun binds the proof to the confirmed dispatch and this attempt.
+      return { state: "verified", flows: result.flows, proof: result.proof };
     }
   } catch {
     // Do not surface raw provider responses, connection details, or errors.

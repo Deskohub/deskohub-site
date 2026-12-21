@@ -219,8 +219,25 @@ const rowUploadsOnly = (storage: SyntheticStorage) =>
 describe("retiring one delivery step", () => {
   test("covers each stage size from every delivery row to the last one", () => {
     expect(previewDeliverySteps.map((step) => receiptIds(step).length)).toEqual(
-      [16, 15, 14, 13, 12, 11, 9, 8, 5, 4, 3, 2, 1]
+      [19, 18, 17, 16, 15, 14, 12, 11, 9, 8, 5, 4, 3, 2, 1]
     );
+    expect(previewDeliverySteps.map((step) => step.id)).toEqual([
+      "tasks-worker-invoker",
+      "scheduler-worker-invoker",
+      "tasks-worker-service",
+      "scheduler-worker-service",
+      "api-service",
+      "database-access",
+      "database-secret",
+      "settings-access",
+      "settings-secret",
+      "tasks-invocation",
+      "api-account",
+      "worker-account",
+      "tasks-invoker-account",
+      "scheduler-invoker-account",
+      "frontend-invoker-account",
+    ]);
     // No step retires a row another of its rows depends on.
     for (const step of previewDeliverySteps) {
       const retired = retiredOf(step);
@@ -546,6 +563,9 @@ const [serviceParent = "", accountParent = ""] = invoker.rows[0]?.parents ?? [];
 const access = stepOf("database-access");
 const [apiAccessor = "", workerAccessor = ""] = retiredOf(access);
 const secret = stepOf("database-secret").rows[0]?.logicalId ?? "";
+const settingsAccess = stepOf("settings-access");
+const [settingsApiAccessor = ""] = retiredOf(settingsAccess);
+const settingsSecret = stepOf("settings-secret").rows[0]?.logicalId ?? "";
 const invocation = stepOf("tasks-invocation");
 const tasksInvoker = previewAccountLogicalIds["tasks-invoker"];
 
@@ -627,6 +647,23 @@ describe("parent updates", () => {
       "a sibling of a later step as deleting",
       invoker.id,
       previewAccountLogicalIds["frontend-invoker"],
+      (row) => withStatus(row, "deleting"),
+    ],
+    [
+      "a shared settings parent dropping only one of the step's rows",
+      settingsAccess.id,
+      settingsSecret,
+      (row) => ({
+        ...row,
+        downstream: row.downstream.filter(
+          (edge) => edge !== settingsApiAccessor
+        ),
+      }),
+    ],
+    [
+      "a later settings secret row as deleting during settings-access",
+      settingsAccess.id,
+      settingsSecret,
       (row) => withStatus(row, "deleting"),
     ],
     [
@@ -827,7 +864,7 @@ describe("retired row markers", () => {
     ],
   ];
 
-  for (const step of [invoker, access, invocation]) {
+  for (const step of [invoker, access, settingsAccess, invocation]) {
     for (const [name, edit] of unremovable) {
       test(`refuse every marker of ${step.id} when one row has ${name}`, async () => {
         const retired = retiredOf(step);
@@ -1215,6 +1252,31 @@ describe("the removal checks", () => {
     expect(failureOf(value.plan).message).toBe(failures.foreign);
     expect(value.owns).toBe(false);
     expect(rowUploadsOnly(storage)).toEqual([]);
+  });
+
+  test("fail settings-access when database-secret is left over and settings-secret when settings-access is left over", async () => {
+    for (const [stepId, leftover] of [
+      ["settings-access", secret],
+      ["settings-secret", settingsApiAccessor],
+    ] as const) {
+      const storage = syntheticStorage(bucket);
+      const step = stepOf(stepId);
+      const receipt = seed(storage, step);
+      storage.put(rowKeyOf(leftover), JSON.stringify(rowValue(leftover, [])));
+      const exit = await run(
+        storage,
+        (state) =>
+          Effect.gen(function* () {
+            const plan = yield* Effect.exit(planRows(state, receiptIds(step)));
+            return { plan, owns: yield* state.ownsRemoval() };
+          }),
+        { generations: receipt, stepId }
+      );
+      const value = finished(exit);
+      expect(failureOf(value.plan).message).toBe(failures.foreign);
+      expect(value.owns).toBe(false);
+      expect(rowUploadsOnly(storage)).toEqual([]);
+    }
   });
 });
 

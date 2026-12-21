@@ -41,6 +41,7 @@ const { retirePreviewQueue } = await import(
 );
 const { recordPreviewDrain } = await previewAction("drain-controller");
 const { queueName } = await previewAction("queue.test-utils");
+const { evidenceDigest } = await previewAction("inventory-evidence");
 
 type PublisherCheck = (
   target: Record<string, string>
@@ -196,7 +197,7 @@ test.each([
 
 test("guides an updated preview through grant retirement, recording, and fresh dispatch agreement", async () => {
   const clean = await preparingShutdown();
-  const { options, progress, writes, capture } = clean();
+  const { options, progress, writes, capture, record, confirmation } = clean();
 
   expect(await withdrawPreviewFrontend(options)).toEqual({
     state: "frontend-withdrawn",
@@ -244,8 +245,41 @@ test("guides an updated preview through grant retirement, recording, and fresh d
     state: "drain-recorded",
   });
 
-  // Tampered publication history invalidates drain-recorded with zero writes.
+  // A valid confirmation must already exist at the time of review.
+  const confirmed = capture.confirmed;
+  capture.confirmed = new Date(Date.now() + 60_000).toISOString();
+  expect((await planReadOnly(options)).result.state).toBe("refused");
+  capture.confirmed = confirmed;
+
+  // Keep the receipt and its confirmation consistent. Draining the earlier
+  // publication cannot prove that the current one has stopped.
   const published = progress("publishing");
+  const publication = JSON.parse(
+    new TextDecoder().decode(published.live.bytes)
+  );
+  const receipt = record.live();
+  const proof = confirmation.live();
+  const originalReceipt = receipt.bytes;
+  const originalProof = proof.bytes;
+  const beforePublication = {
+    ...JSON.parse(originalReceipt),
+    observed_at: new Date(
+      Date.parse(publication.observed_at) - 1
+    ).toISOString(),
+  };
+  receipt.bytes = JSON.stringify(beforePublication);
+  proof.bytes = JSON.stringify({
+    ...JSON.parse(originalProof),
+    receipt_digest: evidenceDigest(beforePublication),
+  });
+  expect((await planReadOnly(options)).result.state).toBe("refused");
+  receipt.bytes = originalReceipt;
+  proof.bytes = originalProof;
+  expect((await planReadOnly(options)).result).toEqual({
+    state: "drain-recorded",
+  });
+
+  // Tampered publication history invalidates drain-recorded with zero writes.
   published.noncurrent.push("88123");
   expect((await planReadOnly(options)).result.state).toBe("refused");
   published.noncurrent.length = 0;

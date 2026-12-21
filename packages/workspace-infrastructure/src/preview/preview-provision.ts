@@ -23,8 +23,9 @@ export interface PreviewProvisionRegistration {
 }
 
 // A first rollout registers the empty foundation without publishers: the
-// accounts, queues, access grants and an empty database secret container.
-// An update registers the complete publishing stack at the new image.
+// accounts, queues, access grants and empty database and settings secret
+// containers. An update registers the complete publishing stack at the new
+// image.
 const provisionDeclaration = (
   target: Effect.Success<ReturnType<typeof previewProvisionTarget>>
 ) =>

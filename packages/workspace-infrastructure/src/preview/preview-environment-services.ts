@@ -69,6 +69,24 @@ type PreviewServiceTargets = Readonly<
   Record<PreviewRole, PreviewEnvironmentTarget>
 >;
 
+const checkSecretAccess = (
+  email: string | undefined,
+  serviceAccount: string,
+  name: string | undefined,
+  member: string | undefined,
+  secretId: string,
+  purpose: "database" | "settings"
+) => {
+  if (
+    !email ||
+    email !== serviceAccount ||
+    sandboxSecretIdFromName(name) !== secretId ||
+    member !== `serviceAccount:${email}`
+  ) {
+    throw new Error(`Unexpected preview ${purpose} access`);
+  }
+};
+
 const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
   function* (
     targets: PreviewServiceTargets,
@@ -82,10 +100,15 @@ const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
     const foundation = yield* declareFoundation(
       Number(target.desired.resources.pr_number)
     );
-    const { resources, accounts, databaseAccessors } = foundation;
-    const secretId = previewEnvironmentSecretId(
+    const { resources, accounts, databaseAccessors, settingsAccessors } =
+      foundation;
+    const databaseSecretId = previewEnvironmentSecretId(
       resources.environment_id,
       "database"
+    );
+    const settingsSecretId = previewEnvironmentSecretId(
+      resources.environment_id,
+      "settings"
     );
     const declared = yield* Effect.all(
       Record.map(
@@ -96,22 +119,59 @@ const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
         ) {
           const { runtime, invoker } = previewServiceAccounts[role];
           const props = previewEnvironmentServiceProps(role, targets[role]);
-          // The service must follow its own runtime's secret access grant.
-          const access = databaseAccessors[runtime];
-          const template = Output.map(
-            Output.all(accounts[runtime].email, access.name, access.member),
-            ([email, name, member]) => {
-              if (
-                !email ||
-                email !== props.template.serviceAccount ||
-                sandboxSecretIdFromName(name) !== secretId ||
-                member !== `serviceAccount:${email}`
-              ) {
-                throw new Error("Unexpected preview database access");
-              }
-              return props.template;
-            }
-          );
+          // The service must follow its own runtime's secret access grants.
+          const databaseAccess = databaseAccessors[runtime];
+          const settingsAccess =
+            role === "api" || role === "tasks-worker"
+              ? settingsAccessors[runtime]
+              : undefined;
+          const template = settingsAccess
+            ? Output.map(
+                Output.all(
+                  accounts[runtime].email,
+                  databaseAccess.name,
+                  databaseAccess.member,
+                  settingsAccess.name,
+                  settingsAccess.member
+                ),
+                ([email, dbName, dbMember, signName, signMember]) => {
+                  checkSecretAccess(
+                    email,
+                    props.template.serviceAccount,
+                    dbName,
+                    dbMember,
+                    databaseSecretId,
+                    "database"
+                  );
+                  checkSecretAccess(
+                    email,
+                    props.template.serviceAccount,
+                    signName,
+                    signMember,
+                    settingsSecretId,
+                    "settings"
+                  );
+                  return props.template;
+                }
+              )
+            : Output.map(
+                Output.all(
+                  accounts[runtime].email,
+                  databaseAccess.name,
+                  databaseAccess.member
+                ),
+                ([email, dbName, dbMember]) => {
+                  checkSecretAccess(
+                    email,
+                    props.template.serviceAccount,
+                    dbName,
+                    dbMember,
+                    databaseSecretId,
+                    "database"
+                  );
+                  return props.template;
+                }
+              );
           const service = yield* Service(id, { ...props, template });
           const grantId = previewServiceInvokerLogicalIds[role];
           if (closed.includes(grantId)) return { service, granted: [] };

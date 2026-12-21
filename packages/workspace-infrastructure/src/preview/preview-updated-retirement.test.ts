@@ -1,9 +1,12 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   previewAdmissionGrants,
   previewDeliverySteps,
+  previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewQueueLogicalIds,
   previewQueueTopics,
+  previewSandboxProjectNumber,
   previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
@@ -16,6 +19,10 @@ import {
   applyDeliveryRetirement,
   applyUpdatedDeliveryRetirement,
 } from "./preview-delivery-retirement";
+import {
+  createSecretDeliveryStage,
+  mutateRowJson,
+} from "./preview-delivery-retirement.test-utils";
 import {
   applyGrantRetirement,
   applyUpdatedGrantRetirement,
@@ -78,7 +85,7 @@ const approved = async () => {
 };
 
 test("only plans for updated services may take an approved second deployment through retirement", async () => {
-  const { stage, entry, stable, queueName, desired, base, now } =
+  const { stage, entry, stable, queueName, desired, base, now, prior } =
     await approved();
   let generations: Readonly<Record<string, string>> = stage.generations;
   stable();
@@ -159,6 +166,7 @@ test("only plans for updated services may take an approved second deployment thr
     remaining.shift();
   }
   const { grants } = stage.services;
+  const settingsSecretName = `projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(desired.environment_id, "settings")}`;
   const policies = new Map([
     ["tasks-worker", grants[previewServiceInvokerLogicalIds["tasks-worker"]]],
     [
@@ -166,6 +174,10 @@ test("only plans for updated services may take an approved second deployment thr
       grants[previewServiceInvokerLogicalIds["scheduler-worker"]],
     ],
     ["database", stage.foundation.access],
+    [
+      "settings",
+      prior.mock.sandbox.secrets.get(settingsSecretName)?.accessPolicy?.etag,
+    ],
     ["tasks-invoker", stage.foundation.accountPolicies["tasks-invoker"]],
   ]);
   for (const step of previewDeliverySteps) {
@@ -222,3 +234,66 @@ test("only plans for updated services may take an approved second deployment thr
   }
   expect(generations).toEqual({});
 }, 150000);
+
+describe("updated delivery retirement refusals for settings-access", () => {
+  const settingsSecretId = previewFoundationSecrets.settings.secret;
+  const settingsAccessors = previewFoundationSecrets.settings.accessors;
+
+  test("applyUpdatedDeliveryRetirement refuses settings-access when a settings row has status updated or step order is violated", async () => {
+    const stage = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    const secretEntry = stage.object(settingsSecretId);
+    const apiEntry = stage.object(settingsAccessors.api);
+    if (!secretEntry || !apiEntry) throw new Error("Missing settings rows");
+    const originalSecret = secretEntry.text;
+    const originalApi = apiEntry.text;
+
+    secretEntry.text = mutateRowJson(originalSecret, { status: "updated" });
+    expect(
+      await applyUpdatedDeliveryRetirement({
+        bindings: stage.bindings,
+        accessToken: stage.accessToken,
+        request: stage.request,
+        generations: stage.generations,
+        stepId: "settings-access",
+        policyEtag: stage.secrets.settings.policy.etag,
+        authorize: async () => true,
+      })
+    ).toBeUndefined();
+    secretEntry.text = originalSecret;
+
+    apiEntry.text = mutateRowJson(originalApi, { status: "updated" });
+    expect(
+      await applyUpdatedDeliveryRetirement({
+        bindings: stage.bindings,
+        accessToken: stage.accessToken,
+        request: stage.request,
+        generations: stage.generations,
+        stepId: "settings-access",
+        policyEtag: stage.secrets.settings.policy.etag,
+        authorize: async () => true,
+      })
+    ).toBeUndefined();
+    apiEntry.text = originalApi;
+    expect(stage.rowWrites()).toEqual([]);
+    expect(stage.gcpCalls).toEqual([]);
+
+    // Step order: settings-access refused while database-secret still remains.
+    const earlier = await createSecretDeliveryStage({
+      fromStepId: "database-secret",
+    });
+    expect(
+      await applyUpdatedDeliveryRetirement({
+        bindings: earlier.bindings,
+        accessToken: earlier.accessToken,
+        request: earlier.request,
+        generations: earlier.generations,
+        stepId: "settings-access",
+        policyEtag: earlier.secrets.settings.policy.etag,
+        authorize: async () => true,
+      })
+    ).toBeUndefined();
+    expect(earlier.gcpCalls).toEqual([]);
+  });
+});

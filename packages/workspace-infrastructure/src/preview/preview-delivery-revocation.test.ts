@@ -100,6 +100,16 @@ describe("revoke one delivery resource's grants", () => {
       roles.accessor,
       roles.accessor,
     ]);
+    expect(fixtureOf("settings").grants).toEqual([
+      [roles.accessor, accountMember("api")],
+      [roles.accessor, accountMember("worker")],
+    ]);
+    expect(fixtureOf("settings").resourceUrl).not.toBe(
+      fixtureOf("database").resourceUrl
+    );
+    expect(fixtureOf("settings").resourceUrl).toEndWith(
+      `/${r.environment_id}-settings`
+    );
     expect(fixtureOf("tasks-invoker").grants).toContainEqual([
       roles.tokenCreator,
       previewCloudTasksAgent,
@@ -160,8 +170,10 @@ describe("match the first create exactly", () => {
     const etags = etagCounter();
     const creation = previewFoundationPolicy(prNumber);
     const database = fixtureOf("database");
+    const settings = fixtureOf("settings");
     const invoker = fixtureOf("tasks-invoker");
     const secret = fresh();
+    const signer = fresh();
     const account = fresh();
     // Shuffled grant order: the policies only differ in member order.
     createGrants(
@@ -178,13 +190,23 @@ describe("match the first create exactly", () => {
       account,
       etags
     );
+    expect(creation.confirmed()).toBeUndefined();
+    createGrants(
+      creation,
+      settings,
+      [...settings.grants].reverse(),
+      signer,
+      etags
+    );
     expect(creation.confirmed()).toEqual({
       access: secret.etag,
+      settingsAccess: signer.etag,
       invoker: account.etag,
     });
 
     for (const [target, stored] of [
       ["database", secret],
+      ["settings", signer],
       ["tasks-invoker", account],
     ] as const) {
       const before = stored.etag;
@@ -241,6 +263,10 @@ describe("refuse input before any traffic", () => {
     ["an unsafe PR", { prNumber: 2 ** 53 }],
     ["an overlong PR", { prNumber: 1_000_000_000 }],
     ["an unknown target", { target: "api" }],
+    ["the settings secret step ID", { target: "settings-secret" }],
+    ["the settings access step ID", { target: "settings-access" }],
+    ["another secret purpose", { target: "dotypos-client-id" }],
+    ["a generic secret target", { target: "secret" }],
     ["the frontend invoker", { target: "frontend-invoker" }],
     ["the scheduler invoker", { target: "scheduler-invoker" }],
     ["an inherited target", { target: "toString" }],
@@ -310,6 +336,11 @@ describe("refuse a policy that is not exactly the resource's grants", () => {
   const cases: ReadonlyArray<readonly [string, PreviewDeliveryTarget, Answer]> =
     [
       ["a missing policy", "database", json(404, { error: { code: 404 } })],
+      [
+        "a missing settings policy",
+        "settings",
+        json(404, { error: { code: 404 } }),
+      ],
       ["a conflict", "tasks-invoker", json(409, { error: { code: 409 } })],
       ["a denied read", "tasks-worker", json(403, { error: { code: 403 } })],
       ["a server error", "scheduler-worker", text(500, "")],
@@ -319,13 +350,29 @@ describe("refuse a policy that is not exactly the resource's grants", () => {
         "database",
         json(200, { ...granted("database"), etag: "BAUG" }),
       ],
+      [
+        "a stale settings etag",
+        "settings",
+        json(200, { ...granted("settings"), etag: "BAUG" }),
+      ],
       ["an already empty policy", "tasks-worker", json(200, emptied)],
+      ["an already empty settings policy", "settings", json(200, emptied)],
       ["an empty bindings list", "tasks-invoker", bound()],
       // Missing grants.
       ["only the api accessor", "database", bound(b(roles.accessor, [api]))],
       [
         "only the worker accessor",
         "database",
+        bound(b(roles.accessor, [worker])),
+      ],
+      [
+        "only the api settings accessor",
+        "settings",
+        bound(b(roles.accessor, [api])),
+      ],
+      [
+        "only the worker settings accessor",
+        "settings",
         bound(b(roles.accessor, [worker])),
       ],
       [
@@ -400,8 +447,21 @@ describe("refuse a policy that is not exactly the resource's grants", () => {
         bound(b(roles.accessor, [api, worker, tasksInvoker])),
       ],
       [
+        "an extra settings accessor",
+        "settings",
+        bound(b(roles.accessor, [api, worker, tasksInvoker])),
+      ],
+      [
         "another role",
         "database",
+        bound(
+          b(roles.accessor, [api, worker]),
+          b("roles/secretmanager.viewer", [api])
+        ),
+      ],
+      [
+        "another settings role",
+        "settings",
         bound(
           b(roles.accessor, [api, worker]),
           b("roles/secretmanager.viewer", [api])
@@ -433,6 +493,11 @@ describe("refuse a policy that is not exactly the resource's grants", () => {
         json(200, granted("database", sibling)),
       ],
       [
+        "a sibling PR's exact settings accessors",
+        "settings",
+        json(200, granted("settings", sibling)),
+      ],
+      [
         "a sibling PR's worker invoker",
         "tasks-worker",
         json(200, granted("tasks-worker", sibling)),
@@ -445,6 +510,11 @@ describe("refuse a policy that is not exactly the resource's grants", () => {
       [
         "a sibling accessor as well",
         "database",
+        bound(b(roles.accessor, [api, worker, accountMember("api", sibling)])),
+      ],
+      [
+        "a sibling settings accessor as well",
+        "settings",
         bound(b(roles.accessor, [api, worker, accountMember("api", sibling)])),
       ],
       [
@@ -479,6 +549,11 @@ describe("refuse a policy that is not exactly the resource's grants", () => {
         bound(b(roles.accessor, [api, api])),
       ],
       [
+        "a duplicated settings runtime in place of the other",
+        "settings",
+        bound(b(roles.accessor, [worker, worker])),
+      ],
+      [
         "a duplicated binding",
         "tasks-worker",
         bound(
@@ -489,6 +564,11 @@ describe("refuse a policy that is not exactly the resource's grants", () => {
       [
         "a role split across two bindings",
         "database",
+        bound(b(roles.accessor, [api]), b(roles.accessor, [worker])),
+      ],
+      [
+        "a settings role split across two bindings",
+        "settings",
         bound(b(roles.accessor, [api]), b(roles.accessor, [worker])),
       ],
       [
@@ -706,6 +786,7 @@ describe("isolate resources", () => {
       "tasks-worker",
       "scheduler-worker",
       "database",
+      "settings",
     ] as const) {
       expect((await run(other, success(other))).result).toBe(next);
     }
@@ -722,5 +803,33 @@ describe("isolate resources", () => {
     expect((await run("tasks-invoker", success("tasks-invoker"))).result).toBe(
       next
     );
+  });
+
+  test("isolate in-flight settings revocation from database and sibling PR", async () => {
+    let release: (allowed: boolean) => void = () => undefined;
+    const first = run("settings", success("settings"), {
+      authorize: () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await Bun.sleep(10);
+    const second = await run("settings", success("settings"));
+    expect(second.result).toBeUndefined();
+    expect(second.calls).toEqual([]);
+
+    const db = await run("database", success("database"));
+    expect(db.result).toBe(next);
+    expect(db.calls[0]?.url).toBe(urlsOf("database").getUrl);
+
+    const otherPr = await run("settings", success("settings", sibling), {
+      prNumber: sibling,
+    });
+    expect(otherPr.result).toBe(next);
+    expect(otherPr.calls[0]?.url).toBe(urlsOf("settings", sibling).getUrl);
+
+    release(true);
+    expect((await first).result).toBe(next);
+    expect((await run("settings", success("settings"))).result).toBe(next);
   });
 });

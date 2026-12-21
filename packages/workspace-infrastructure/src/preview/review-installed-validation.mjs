@@ -4,18 +4,18 @@
 // without adding a second state machine, writer credentials, or mutations.
 import { types } from "node:util";
 import {
-  copyDataFields,
   hexDigestPattern,
   isObject,
   isString,
   refuse,
 } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
+import { canonicalCoverageFlows } from "../../../../.github/actions/workspace-backend-preview/preview-flow-coverage.mjs";
 import { migrationReader } from "../../../../.github/actions/workspace-backend-preview/preview-migration-contract.mjs";
 import {
   hasDistinctRequestReaders,
-  installedReaderFields,
+  installedReviewInput,
+  isReviewCallback,
   validationReviews,
-  openReviewInput,
   trustedReviewRun,
 } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 import {
@@ -38,7 +38,7 @@ function readReviewChoice(input) {
 
 function copyMigrationReader(value) {
   const reader = migrationReader(value);
-  if (!reader || types.isProxy(reader.readSchema)) return;
+  if (!reader || !isReviewCallback(reader.readSchema)) return;
   return reader;
 }
 
@@ -53,32 +53,26 @@ function snapshotValidationInput(input, choice) {
   const coverage = status || choice === "coverage";
   const hasMigration = status || choice === "migration-confirmation" ||
     (coverage && Object.hasOwn(input, "migration"));
-  const fields = [...installedReaderFields, status ? "statusJournalToken" : "review",
+  const fields = [status ? "statusJournalToken" : "review",
     ...(coverage ? ["dispatchJournalToken", "e2eWorkflowId"] : ["direct", "pooled"]),
   ];
   if (hasMigration) fields.push("migration");
 
-  const copy = copyDataFields(input, fields);
+  const copy = installedReviewInput(input, fields);
   if (!copy) return;
 
   const {
     review: _review,
-    sendFrontend,
     direct: rawDirect,
     pooled: rawPooled,
     migration: rawMigration,
     dispatchJournalToken,
     statusJournalToken,
     e2eWorkflowId,
-    ...readers
+    ...options
   } = copy;
 
-  if (typeof sendFrontend !== "function" || types.isProxy(sendFrontend)) return;
-  const trusted = openReviewInput(readers);
-  if (!trusted || !Object.hasOwn(trusted, "bindingJournalToken")) return;
-
   const extraTokens = [];
-  const options = { ...trusted, sendFrontend };
   if (coverage) {
     if (!isGitHubIdString(e2eWorkflowId)) return;
     extraTokens.push(dispatchJournalToken);
@@ -107,64 +101,61 @@ const isValidSha = (value) => isString(value) && shaPattern.test(value);
 const isValidGeneration = (value) =>
   isString(value) && hexDigestPattern.test(value);
 
-function fixedOutcome(choice, result) {
-  const fallback = failureReason(choice);
+function publicationIdentity(result) {
+  const { pr_number, head_sha, generation } = result;
+  if (isValidPrNumber(pr_number) && isValidSha(head_sha) && isValidGeneration(generation)) {
+    return { pr_number, head_sha, generation };
+  }
+}
+
+// Readiness and migration target checks report the same public fields.
+// Keep provider bindings, database details and other proof inside the job.
+export function reviewedPublication(result) {
+  const { state, flows, run_e2e } = result;
+  const identity = publicationIdentity(result);
+  if (identity && (state === "observed" || state === "verified") &&
+      isString(flows) && typeof run_e2e === "boolean") {
+    return { state, ...identity, flows, run_e2e };
+  }
+}
+
+// A pending decision is shared by coverage planning and verdict review.
+// An outstanding failure needs a verdict and cannot be reported as missing.
+export function pendingCoverage(result) {
   if (result?.state === "skipped" && result.reason === "no-demand") {
     return { state: "skipped", reason: "no-demand" };
   }
-  if (choice === "migration-target") {
-    if (
-      result?.state === "verified" &&
-      isValidPrNumber(result.pr_number) &&
-      isValidSha(result.head_sha) &&
-      isValidGeneration(result.generation) &&
-      isString(result.flows) &&
-      typeof result.run_e2e === "boolean"
-    ) {
-      return {
-        state: "verified",
-        pr_number: result.pr_number,
-        head_sha: result.head_sha,
-        generation: result.generation,
-        flows: result.flows,
-        run_e2e: result.run_e2e,
-      };
-    }
-    return refuse(fallback);
-  }
-  if (choice === "migration-confirmation") {
-    if (
-      result?.state === "confirmed" &&
-      isValidPrNumber(result.pr_number) &&
-      isValidSha(result.head_sha) &&
-      isValidGeneration(result.generation)
-    ) {
-      return {
-        state: "confirmed",
-        pr_number: result.pr_number,
-        head_sha: result.head_sha,
-        generation: result.generation,
-      };
-    }
-    return refuse(fallback);
-  }
-  if (
-    result?.state === "preview-only" ||
-    result?.state === "wait" ||
-    result?.state === "covered"
-  ) {
-    return { state: result.state };
-  }
+  if (result?.state === "wait") return { state: "wait" };
   if (result?.state === "blocked" && result.reason === "shared-head") {
     return { state: "blocked", reason: "shared-head" };
   }
-  if (
-    (result?.state === "missing" || result?.state === "rerun-required") &&
-    isString(result.flows)
-  ) {
-    return { state: result.state, flows: result.flows };
+  if (result?.state === "missing") {
+    const selection = canonicalCoverageFlows(result.flows);
+    if (selection && selection.kind !== "none") return { state: "missing", flows: result.flows };
   }
-  return refuse(fallback);
+}
+
+function validationOutcome(choice, result) {
+  const fallback = refuse(failureReason(choice));
+  if (result?.state === "skipped" || choice === "coverage") {
+    const pending = pendingCoverage(result);
+    if (pending) return pending;
+  }
+  if (choice === "migration-target") {
+    if (result?.state !== "verified") return fallback;
+    return reviewedPublication(result) ?? fallback;
+  }
+  if (choice === "migration-confirmation") {
+    const identity = result?.state === "confirmed" && publicationIdentity(result);
+    return identity ? { state: "confirmed", ...identity } : fallback;
+  }
+  if (result?.state === "preview-only" || result?.state === "covered") {
+    return { state: result.state };
+  }
+  if (result?.state === "rerun-required" && isString(result.flows)) {
+    return { state: "rerun-required", flows: result.flows };
+  }
+  return fallback;
 }
 
 // A verdict review uses the same installed coverage reader. It always
@@ -189,9 +180,9 @@ export function installedValidationReaders(input, choice) {
 async function review(input, choice) {
   const { options, refusal } = installedValidationReaders(input, choice);
   if (refusal) return refusal;
-  if (choice === "migration-target") return fixedOutcome(choice, await verifyPreviewMigration(options));
-  if (choice === "migration-confirmation") return fixedOutcome(choice, await inspectRequestedMigration(options));
-  return fixedOutcome(choice, await planRequestedPreviewE2E(options));
+  if (choice === "migration-target") return validationOutcome(choice, await verifyPreviewMigration(options));
+  if (choice === "migration-confirmation") return validationOutcome(choice, await inspectRequestedMigration(options));
+  return validationOutcome(choice, await planRequestedPreviewE2E(options));
 }
 
 /**

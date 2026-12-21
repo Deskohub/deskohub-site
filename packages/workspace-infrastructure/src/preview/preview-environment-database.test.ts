@@ -2,8 +2,14 @@ import { describe, expect, test } from "bun:test";
 import {
   previewAccountLogicalIds,
   previewDatabaseSecretLogicalIds,
+  previewDeliveryGrantProps,
+  previewEnvironmentSecretId,
   previewEnvironmentState,
   previewFoundationLogicalIds,
+  previewFoundationSecrets,
+  previewQueueTopics,
+  previewSandboxProjectNumber,
+  previewSettingsSecretLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
 import { adopt } from "alchemy/AdoptPolicy";
@@ -16,7 +22,10 @@ import {
   resolve,
   scope,
 } from "./preview-environment.test-utils";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import {
+  declarePreviewEnvironmentDatabase,
+  declarePreviewEnvironmentDatabaseAfterDrain,
+} from "./preview-environment-database";
 import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
@@ -56,26 +65,45 @@ const declare = (
 const secretId = previewDatabaseSecretLogicalIds.secret;
 const accessorIds = previewDatabaseSecretLogicalIds.accessors;
 const databaseIds = [secretId, accessorIds.api, accessorIds.worker];
+const settingsSecretId = previewSettingsSecretLogicalIds.secret;
+const settingsAccessorIds = previewSettingsSecretLogicalIds.accessors;
+const settingsIds = [
+  settingsSecretId,
+  settingsAccessorIds.api,
+  settingsAccessorIds.worker,
+];
+const foundationSecretIds = [...databaseIds, ...settingsIds];
 
-const expectedSecretId = (prNumber: number) =>
-  `${scope(prNumber).environment_id}-database`;
+const expectedSecretId = (
+  prNumber: number,
+  purpose: keyof typeof previewFoundationSecrets = "database"
+) => previewEnvironmentSecretId(scope(prNumber).environment_id, purpose);
 
-describe("per-PR preview environment database secret", () => {
+describe("per-PR preview environment database and settings secrets", () => {
   test("keeps the deployed state keys stable", () => {
     expect(databaseIds).toEqual([
       "PreviewEnvironmentDatabaseSecret",
       "PreviewEnvironmentDatabaseSecretAccessorApi",
       "PreviewEnvironmentDatabaseSecretAccessorWorker",
     ]);
+    expect(settingsIds).toEqual([
+      "PreviewEnvironmentSettingsSecret",
+      "PreviewEnvironmentSettingsSecretAccessorApi",
+      "PreviewEnvironmentSettingsSecretAccessorWorker",
+    ]);
+    expect(previewFoundationSecrets).toEqual({
+      database: previewDatabaseSecretLogicalIds,
+      settings: previewSettingsSecretLogicalIds,
+    });
   });
 
   for (const mode of ["publishing", "draining"] as const) {
-    test(`adds only the secret and its two accessors to the ${mode} queues`, async () => {
+    test(`adds only the database and settings secrets and their accessors to the ${mode} queues`, async () => {
       const foundation = await declareQueues(1878, mode);
       const { exit, resources } = await declare(1878, mode);
       expect(exit._tag).toBe("Success");
       expect(Object.keys(resources).sort()).toEqual(
-        [...Object.keys(foundation.resources), ...databaseIds].sort()
+        [...Object.keys(foundation.resources), ...foundationSecretIds].sort()
       );
       for (const [id, entry] of Object.entries(resources)) {
         expect(entry.LogicalId).toBe(id);
@@ -96,9 +124,15 @@ describe("per-PR preview environment database secret", () => {
             "databaseSecret",
             "queues",
             "resources",
+            "settingsAccessors",
+            "settingsSecret",
           ].sort()
         );
         expect(value.resources).toEqual(scope(1878));
+        expect(Object.keys(value.settingsAccessors).sort()).toEqual([
+          "api",
+          "worker",
+        ]);
       }
     });
   }
@@ -142,13 +176,26 @@ describe("per-PR preview environment database secret", () => {
       expect(Object.keys(resources).sort()).toEqual(
         [...previewFoundationLogicalIds].sort()
       );
+      const expectedGrants = previewDeliveryGrantProps(
+        desired.resources,
+        desired.resources.project
+      );
       const rows = foundationGrantRows(desired, {
         secretParent: desired.resources.project,
       });
       const grantIds = Object.keys(resources).filter(
         (id) => resources[id]?.Type === "GCP.IAM.Member"
       );
-      expect(rows).toHaveLength(grantIds.length);
+      expect(expectedGrants).toHaveLength(grantIds.length);
+      expect(rows.map(([id]: [string, unknown]) => id).sort()).toEqual(
+        [...grantIds].sort()
+      );
+      for (const { logicalId, props } of expectedGrants) {
+        expect(grantIds).toContain(logicalId);
+        expect(
+          await resolve(resources[logicalId]?.Props, outputsFor(pr))
+        ).toEqual(props);
+      }
       for (const [id, row] of rows) {
         expect(grantIds).toContain(id);
         expect(await resolve(resources[id]?.Props, outputsFor(pr))).toEqual(
@@ -159,16 +206,19 @@ describe("per-PR preview environment database secret", () => {
     }
   });
 
-  test("declares the secret container alone, replicated only in the region", async () => {
+  test("declares only the database and settings secret containers, replicated only in the region", async () => {
     const { resources } = await declare(1878, "publishing");
-    const secret = resources[secretId];
-    expect(secret?.Type).toBe("GCP.SecretManager.Secret");
-    expect(secret?.Props).toEqual({
-      secretId: expectedSecretId(1878),
-      replication: {
-        userManaged: { replicas: [{ location: "europe-west1" }] },
-      },
-    });
+    for (const purpose of ["database", "settings"] as const) {
+      const { secret: logicalId } = previewFoundationSecrets[purpose];
+      const secret = resources[logicalId];
+      expect(secret?.Type).toBe("GCP.SecretManager.Secret");
+      expect(secret?.Props).toEqual({
+        secretId: expectedSecretId(1878, purpose),
+        replication: {
+          userManaged: { replicas: [{ location: "europe-west1" }] },
+        },
+      });
+    }
     const types = new Set(Object.values(resources).map((entry) => entry.Type));
     for (const type of types) {
       expect(type).not.toMatch(/SecretVersion|ServiceAccountKey|Key$/);
@@ -177,10 +227,10 @@ describe("per-PR preview environment database secret", () => {
       Object.values(resources).filter((entry) =>
         entry.Type.startsWith("GCP.SecretManager.")
       )
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 
-  test("grants secret access to api and worker only, on this secret, after it and their accounts", async () => {
+  test("grants secret access to api and worker only, on each foundation secret, after it and their accounts", async () => {
     const env = scope(1878);
     for (const mode of ["publishing", "draining"] as const) {
       const { resources } = await declare(1878, mode);
@@ -191,53 +241,76 @@ describe("per-PR preview environment database secret", () => {
             String(entry.Props.role).startsWith("roles/secretmanager."))
       );
       expect(grants.map(([id]) => id).sort()).toEqual(
-        [accessorIds.api, accessorIds.worker].sort()
+        [
+          accessorIds.api,
+          accessorIds.worker,
+          settingsAccessorIds.api,
+          settingsAccessorIds.worker,
+        ].sort()
       );
-      for (const account of ["api", "worker"] as const) {
-        const props = resources[accessorIds[account]]?.Props;
-        expect(isOutput(props?.name)).toBe(true);
-        expect(Object.keys(upstream(props?.name))).toEqual([secretId]);
-        expect(Object.keys(upstream(props?.member))).toEqual([
-          previewAccountLogicalIds[account],
-        ]);
-        expect(await resolve(props)).toEqual({
-          kind: "secretmanager.secret",
-          name: `projects/deskohub-workspace-sandbox/secrets/${expectedSecretId(1878)}`,
-          role: "roles/secretmanager.secretAccessor",
-          member: `serviceAccount:${env.service_accounts[account]}`,
-        });
+      for (const purpose of ["database", "settings"] as const) {
+        const { secret: logicalSecretId, accessors } =
+          previewFoundationSecrets[purpose];
+        for (const account of ["api", "worker"] as const) {
+          const props = resources[accessors[account]]?.Props;
+          expect(isOutput(props?.name)).toBe(true);
+          expect(Object.keys(upstream(props?.name))).toEqual([logicalSecretId]);
+          expect(Object.keys(upstream(props?.member))).toEqual([
+            previewAccountLogicalIds[account],
+          ]);
+          expect(await resolve(props)).toEqual({
+            kind: "secretmanager.secret",
+            name: `projects/deskohub-workspace-sandbox/secrets/${expectedSecretId(1878, purpose)}`,
+            role: "roles/secretmanager.secretAccessor",
+            member: `serviceAccount:${env.service_accounts[account]}`,
+          });
+        }
       }
     }
   });
 
-  test("rejects a foreign secret or runtime account before granting access", async () => {
+  test("rejects a foreign secret, swapped foundation secret or foreign runtime account before granting access", async () => {
     const { resources } = await declare(1878, "publishing");
     const own = outputsFor(1878);
     const sibling = outputsFor(1879);
-    const foreignSecrets = [
-      sibling[secretId],
-      { name: expectedSecretId(1878) },
-      { name: `projects/759037106025/secrets/${expectedSecretId(1878)}` },
-      { name: `projects/another-project/secrets/${expectedSecretId(1878)}` },
-      {
-        name: `projects/deskohub-workspace-sandbox/secrets/${expectedSecretId(1878)}-x`,
-      },
-    ];
-    for (const account of ["api", "worker"] as const) {
-      const props = resources[accessorIds[account]]?.Props;
-      const numbered = `projects/759037106024/secrets/${expectedSecretId(1878)}`;
-      expect(
-        (await resolve(props, { ...own, [secretId]: { name: numbered } })).name
-      ).toBe(numbered);
-      for (const foreign of foreignSecrets) {
+    for (const purpose of ["database", "settings"] as const) {
+      const { secret: logicalSecretId, accessors } =
+        previewFoundationSecrets[purpose];
+      const otherPurpose = purpose === "database" ? "settings" : "database";
+      const otherLogicalSecretId =
+        previewFoundationSecrets[otherPurpose].secret;
+      const expectedId = expectedSecretId(1878, purpose);
+      const foreignSecrets = [
+        sibling[logicalSecretId],
+        own[otherLogicalSecretId],
+        { name: expectedId },
+        { name: `projects/759037106025/secrets/${expectedId}` },
+        { name: `projects/another-project/secrets/${expectedId}` },
+        {
+          name: `projects/deskohub-workspace-sandbox/secrets/${expectedId}-x`,
+        },
+      ];
+      for (const account of ["api", "worker"] as const) {
+        const props = resources[accessors[account]]?.Props;
+        const numbered = `projects/${previewSandboxProjectNumber}/secrets/${expectedId}`;
+        expect(
+          (
+            await resolve(props, {
+              ...own,
+              [logicalSecretId]: { name: numbered },
+            })
+          ).name
+        ).toBe(numbered);
+        for (const foreign of foreignSecrets) {
+          await expect(
+            resolve(props, { ...own, [logicalSecretId]: foreign })
+          ).rejects.toThrow("Unexpected preview");
+        }
+        const accountId = previewAccountLogicalIds[account];
         await expect(
-          resolve(props, { ...own, [secretId]: foreign })
+          resolve(props, { ...own, [accountId]: sibling[accountId] })
         ).rejects.toThrow("Unexpected preview");
       }
-      const accountId = previewAccountLogicalIds[account];
-      await expect(
-        resolve(props, { ...own, [accountId]: sibling[accountId] })
-      ).rejects.toThrow("Unexpected preview");
     }
   });
 
@@ -253,8 +326,14 @@ describe("per-PR preview environment database secret", () => {
       pr: number
     ): Promise<ReadonlyArray<unknown>> => [
       resources[secretId]?.Props.secretId,
+      resources[settingsSecretId]?.Props.secretId,
       ...(await resolve(
-        [accessorIds.api, accessorIds.worker].flatMap((id) => [
+        [
+          accessorIds.api,
+          accessorIds.worker,
+          settingsAccessorIds.api,
+          settingsAccessorIds.worker,
+        ].flatMap((id) => [
           resources[id]?.Props.name,
           resources[id]?.Props.member,
         ]),
@@ -266,11 +345,48 @@ describe("per-PR preview environment database secret", () => {
       expect(firstNames.has(name)).toBe(false);
     }
     expect(first.resources[secretId]?.Props.secretId).toBe(
-      expectedSecretId(1878)
+      expectedSecretId(1878, "database")
     );
     expect(second.resources[secretId]?.Props.secretId).toBe(
-      expectedSecretId(1879)
+      expectedSecretId(1879, "database")
     );
+    expect(first.resources[settingsSecretId]?.Props.secretId).toBe(
+      expectedSecretId(1878, "settings")
+    );
+    expect(second.resources[settingsSecretId]?.Props.secretId).toBe(
+      expectedSecretId(1879, "settings")
+    );
+  });
+
+  test("keeps both foundation secrets and their accessors after drain without adopting", async () => {
+    const { stage, stack } = ownStack(1878);
+    for (const remaining of [previewQueueTopics.slice(3), []] as const) {
+      const { exit, resources } = await evaluate(
+        declarePreviewEnvironmentDatabaseAfterDrain({
+          prNumber: 1878,
+          remaining,
+        }).pipe(adopt(true), Effect.provideService(Alchemy.Stage, stage)),
+        stack
+      );
+      expect(exit._tag).toBe("Success");
+      for (const id of foundationSecretIds) {
+        expect(resources[id]).toBeDefined();
+        expect(resources[id]?.Adopt).toBe(false);
+      }
+      if (exit._tag === "Success") {
+        expect(Object.keys(exit.value).sort()).toEqual(
+          [
+            "accounts",
+            "databaseAccessors",
+            "databaseSecret",
+            "queues",
+            "resources",
+            "settingsAccessors",
+            "settingsSecret",
+          ].sort()
+        );
+      }
+    }
   });
 
   test("declares nothing outside the PR's own stage or stack", async () => {

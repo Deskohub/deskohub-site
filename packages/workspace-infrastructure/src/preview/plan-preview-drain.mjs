@@ -6,17 +6,16 @@ import { sampleOpenDrain } from "../../../../.github/actions/workspace-backend-p
 import { publishedScope } from "../../../../.github/actions/workspace-backend-preview/completed-rollout.mjs";
 import { drainIdentity, drainStorage } from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
 import { readConfirmedDrain, unusedClosureDrain } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.mjs";
+import { strandedWorkAlert } from "../../../../.github/actions/workspace-backend-preview/drain-review-outcomes.mjs";
 import { evidenceDigest, refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
-import { openDrainReaders, trustedReviewRun } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
+import { copyOpenDrainReaders, trustedReviewRun } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 import { previewDeploymentBindingReader } from "../../../../.github/actions/workspace-backend-preview/provider-discovery.mjs";
 import { retirementScope } from "../../../../.github/actions/workspace-backend-preview/queue-retirement-controller.mjs";
 import { retirementTarget } from "../../../../.github/actions/workspace-backend-preview/queue-retirement-inventory.mjs";
 import { readRetiringStage } from "../../../../.github/actions/workspace-backend-preview/retiring-stage.mjs";
 
 function alertOrRefuse(sample, reason = "drain-plan-unverified") {
-  return sample?.state === "alert" && sample.reason === "database-retired-with-work"
-    ? { state: "alert", reason: "database-retired-with-work" }
-    : refuse(reason);
+  return strandedWorkAlert(sample) ?? refuse(reason);
 }
 
 function canonicalPublishing(sample, stage) {
@@ -177,7 +176,7 @@ async function inspect(snapshot) {
 
 export async function planPreviewDrain(input) {
   try {
-    const snapshot = openDrainReaders(input);
+    const snapshot = copyOpenDrainReaders(input);
     if (!snapshot) return refuse("controller-unconfigured");
     if (snapshot.env.WORKSPACE_PREVIEW_MODE !== "on-demand") return refuse("mode-off");
     if (!trustedReviewRun(snapshot.env) || !previewDeploymentBindingReader(snapshot)) {

@@ -15,8 +15,8 @@ import { hasExactKeys, hasStringFields, isObject } from "./inventory-evidence.mj
 import { readPreviewServiceGrants, verifyLiveClosedApiGrants, verifyLiveServiceGrants } from "./service-grants.mjs";
 import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-state.mjs";
 import { verifyLiveAccount } from "./account-inventory.mjs";
-import { verifyLiveDatabaseSecret } from "./environment-secret.mjs";
-import { confirmInitialDatabaseVersion, readPreviewDatabaseAccess } from "./database-version.mjs";
+import { verifyLiveDatabaseSecret, verifyLiveSettingsSecret } from "./environment-secret.mjs";
+import { confirmInitialDatabaseVersion, confirmInitialSettingsVersion, readPreviewDatabaseAccess, readPreviewSettingsAccess } from "./secret-version.mjs";
 import { readFoundationAccountPolicies, readInitialServiceAccountPolicies } from "./foundation-account-policies.mjs";
 import { verifyFoundationIdentities } from "./identity-residue.mjs";
 import { previewStageReader } from "./preview-state.mjs";
@@ -39,18 +39,22 @@ async function verifyLiveFoundation(options, foundation, created, phase) {
     const { desired, request, accessToken } = reader;
     const accounts = { desired, request, accessToken };
     const { expectedPolicies, readPolicies, verifyQueues, progress } = phase;
-    const [identities, policies, access, version, queues] = await Promise.all([
+    const [identities, policies, access, version, queues, settingsAccess, settingsVersion] = await Promise.all([
       verifyFoundationIdentities(reader, phase.recordDeployment),
       readPolicies(accounts),
       readPreviewDatabaseAccess(reader),
       confirmInitialDatabaseVersion(reader, created),
       verifyQueues(reader, progress),
+      readPreviewSettingsAccess(reader),
+      confirmInitialSettingsVersion(reader, foundation.settingsVersion),
       verifyLiveDatabaseSecret(reader, foundation.database),
+      verifyLiveSettingsSecret(reader, foundation.settings),
       ...Object.keys(previewAccountLogicalIds).map((role) =>
         verifyLiveAccount(reader, role, foundation.accounts[role].uniqueId)),
     ]);
     return identities && !!policies && isDeepStrictEqual(policies, expectedPolicies) &&
-      !!access && access === foundation.access && version && queues;
+      !!access && access === foundation.access && version && queues &&
+      !!settingsAccess && settingsAccess === foundation.settingsAccess && settingsVersion;
   } catch {
     return false;
   }

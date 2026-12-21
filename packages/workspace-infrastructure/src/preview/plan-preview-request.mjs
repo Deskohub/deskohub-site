@@ -1,7 +1,6 @@
 // Select the human review for a requested head using only reader identities.
 // A plan grants no authority and carries no handoff to a writer.
 import { isDeepStrictEqual } from "node:util";
-import { previewCallbackOriginFingerprint } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { prepareDiscoveredApproval } from "../../../../.github/actions/workspace-backend-preview/approval-controller.mjs";
 import { readApprovalHandoff } from "../../../../.github/actions/workspace-backend-preview/approval-handoff.mjs";
 import {
@@ -26,9 +25,6 @@ import {
 import { requestableRef } from "../../../../.github/actions/workspace-backend-preview/inventory-scope.mjs";
 import { previousPreview } from "../../../../.github/actions/workspace-backend-preview/preview-change-binding.mjs";
 import { observePreviewRecordStage } from "../../../../.github/actions/workspace-backend-preview/preview-state.mjs";
-import { isInitialProvisionPlan } from "../../../../.github/actions/workspace-backend-preview/initial-provision.mjs";
-import { checkProjectQueueAccess } from "../../../../.github/actions/workspace-backend-preview/project-grants.mjs";
-import { previewDeploymentBindingReader } from "../../../../.github/actions/workspace-backend-preview/provider-discovery.mjs";
 import { currentBuildApproval } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
 import { unusedRollout } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
 import {
@@ -40,11 +36,6 @@ import { requestedPreview } from "./requested-preview.mjs";
 import { openReviewInput, hasDistinctRequestReaders } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 
 const proposalKeys = Object.freeze(["state", "comment", "summary"]);
-const initialBuildStates = new Set([
-  "build-record-required",
-  "repository-required",
-  "image-required",
-]);
 
 async function readPinnedLedger(snapshot, desired) {
   const ledgerSource = { request: snapshot.request, accessToken: snapshot.approvalAccessToken };
@@ -280,7 +271,7 @@ async function isOriginalFirstDeployment(snapshot, desired, pair) {
   return unusedRollout(snapshot, desired);
 }
 
-async function prepareOriginalFirstDeployment(input) {
+export async function prepareOriginalFirstDeployment(input) {
   const prepared = await prepareOpenReview(input, { allowBindingReader: false });
   if (prepared.outcome) return { outcome: prepared.outcome };
   const { snapshot, desired, existingApproval, journal } = prepared.context;
@@ -317,119 +308,5 @@ async function plan(input) {
   return selectDeploymentPlan(prepared.context);
 }
 
-// Advisory only: positively verify an original first deployment's recorded
-// binding on this head, then delegate to the controller's live-reviewed check.
-async function inspectInitialBuild(input) {
-  const original = await prepareOriginalFirstDeployment(input);
-  if (original.outcome) return original.outcome;
-  const { demand, originalDeployment, stillPinned } = original.context;
-  const inspected = await demand.controller.inspectInitialBuild(() =>
-    stillPinned(originalDeployment)
-  );
-  if (inspected?.state === "refused" && isString(inspected.reason)) {
-    return refuse(inspected.reason);
-  }
-  if (!initialBuildStates.has(inspected?.state)) {
-    return refuse("initial-build-unverified");
-  }
-  return { state: inspected.state };
-}
-
-// Advisory only: verify a published first image on an empty stage ready for
-// initial creation, then recheck deployment history, binding, approval,
-// human review, lease and demand before returning.
-async function inspectInitialProvision(input) {
-  const original = await prepareOriginalFirstDeployment(input);
-  if (original.outcome) return original.outcome;
-  const { snapshot, demand, desired, existingApproval, samePair,
-    originalDeployment, stillPinned, stillReviewed } = original.context;
-  const { controller, scope } = demand;
-
-  const rollout = await controller.planRollout();
-  if (rollout?.state === "refused" && isString(rollout.reason)) {
-    return refuse(rollout.reason);
-  }
-  if (rollout?.state === "repository-required") {
-    return refuse("repository-required");
-  }
-  if (rollout?.state !== "planned") {
-    return refuse("initial-provision-unverified");
-  }
-  if (rollout.action !== "provision") {
-    return refuse("provision-not-required");
-  }
-  if (!isInitialProvisionPlan(rollout, desired)) {
-    return refuse("initial-provision-required");
-  }
-  if (
-    rollout.deployment_id !== existingApproval.vercel_deployment_id ||
-    rollout.database_branch_id !== existingApproval.neon_branch_id
-  ) {
-    return refuse("approval-unverified");
-  }
-
-  const blocked = await checkProjectQueueAccess(scope);
-  if (blocked) return blocked;
-
-  const prepared = await controller.prepareProvision(rollout);
-  if (prepared?.state === "refused" && isString(prepared.reason)) {
-    return refuse(prepared.reason);
-  }
-  if (prepared?.state !== "prepared") {
-    return refuse("initial-provision-unverified");
-  }
-  if (
-    prepared.action !== "create" ||
-    !isDeepStrictEqual(prepared.approval, existingApproval) ||
-    !isDeepStrictEqual(prepared.rollout, rollout)
-  ) {
-    return refuse("initial-provision-required");
-  }
-
-  const rechecked = await controller.recheckProvision(prepared);
-  if (rechecked?.state === "refused" && isString(rechecked.reason)) {
-    return refuse(rechecked.reason);
-  }
-  if (rechecked?.state !== "unchanged") {
-    return refuse("initial-provision-unverified");
-  }
-
-  const changed = await checkProjectQueueAccess(scope);
-  if (changed) return changed;
-
-  // Recheck the original deployment and request history before the final
-  // live binding, approval, human review, lease and demand checks.
-  if (!(await stillPinned(originalDeployment))) {
-    return refuse("plan-stale");
-  }
-
-  const discover = previewDeploymentBindingReader({
-    credentials: snapshot.credentials,
-    neonProjectId: snapshot.neonProjectId,
-    request: snapshot.request,
-  });
-  if (!discover) return refuse("checkpoint-stale");
-  const binding = await discover(desired);
-  if (
-    !binding ||
-    binding.vercel_deployment_id !== prepared.approval.vercel_deployment_id ||
-    binding.neon_branch_id !== prepared.approval.neon_branch_id ||
-    binding.neon_project_id !== snapshot.neonProjectId ||
-    binding.database_endpoint !== prepared.writerEndpoint ||
-    previewCallbackOriginFingerprint(binding.deployment_origin) !==
-      prepared.callback?.originDigest
-  ) {
-    return refuse("checkpoint-stale");
-  }
-  if (!(await stillReviewed(samePair))) return refuse("checkpoint-stale");
-  return { state: "initial-provision-required" };
-}
-
 export const planPreviewRequest = (input) =>
   plan(input).catch(() => refuse("request-plan-unverified"));
-
-export const reviewInitialPreviewBuild = (input) =>
-  inspectInitialBuild(input).catch(() => refuse("initial-build-unverified"));
-
-export const reviewInitialPreviewProvision = (input) =>
-  inspectInitialProvision(input).catch(() => refuse("initial-provision-unverified"));

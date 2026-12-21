@@ -347,9 +347,10 @@ test(
   timeout
 );
 
-test.each(["review", "publisher"])(
-  "%s checks for newer GitHub statuses after the final receipt read",
-  async (job) => {
+test.each(["status-confirmed", "review-status", "unchanged"] as const)(
+  "rechecks GitHub history before reporting %s after the final receipt read",
+  async (expected) => {
+    const reviewing = expected !== "unchanged";
     const { fixture } = await installedStatusFixture("label", {
       flows: "none",
     });
@@ -359,10 +360,18 @@ test.each(["review", "publisher"])(
       state: "published",
       ...outcome,
     });
+    const waiting = (id: number, at: string) =>
+      status(id, at, {
+        state: "pending",
+        description: "Waiting for Vercel preview to resolve E2E",
+      });
+    if (expected === "review-status") {
+      recorded.state.statuses.unshift(waiting(901, "2026-12-01T10:05:00Z"));
+    }
     const receipt = recorded.receipts()[0].url.searchParams.get("name");
     const listing = versionsOf(receipt.slice(0, receipt.lastIndexOf("/") + 1));
     const observe = (onCall?: (call: TransportCall) => undefined) => {
-      if (job === "review") {
+      if (reviewing) {
         const { input, transport } = statusReviewHarness(fixture, { onCall });
         return { transport, read: () => reviewInstalledStatus(input()) };
       }
@@ -375,25 +384,20 @@ test.each(["review", "publisher"])(
     };
     const baseline = observe();
     expect(await baseline.read()).toEqual({
-      state: job === "review" ? "status-confirmed" : "unchanged",
+      state: expected,
       ...outcome,
     });
     let updated = false;
     const late = observe(
       onLastRead(baseline.transport.calls, listing, () => {
         updated = true;
-        recorded.state.statuses.unshift(
-          status(901, "2026-12-01T10:05:00Z", {
-            state: "pending",
-            description: "Waiting for Vercel preview to resolve E2E",
-          })
-        );
+        recorded.state.statuses.unshift(waiting(902, "2026-12-01T10:06:00Z"));
       })
     );
     const result = await late.read();
     expect(updated).toBe(true);
     expect(result).toEqual({
-      state: job === "review" ? "refused" : "unknown",
+      state: reviewing ? "refused" : "unknown",
       reason: "status-unverified",
     });
     expect(late.transport.writes).toBeEmpty();
