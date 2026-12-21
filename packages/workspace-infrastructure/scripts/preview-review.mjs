@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { types } from "node:util";
 import { refuse } from "../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { previewProviderCredentialKeys } from "../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
-import { reviewEnvKeys, closureCredentials } from "../src/preview/preview-review-input.mjs";
+import { reviewEnvKeys, closureCredentials } from "../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 import { isOpenPreviewReview, reviewPreviewJob } from "../src/preview/review-preview-job.mjs";
 
 const fields = {

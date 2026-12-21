@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewAction } from "./preview-environment.test-utils";
 
+const { inspectQueueRemoval } = await previewAction("queue-removal-controller");
+const { closureReaderInput, observeClosureTransport } = await import(
+  new URL("./preview-review.test-utils.mjs", import.meta.url).href
+);
 const { installedShutdown } = await import(
   new URL("./installed-shutdown.test-utils.mjs", import.meta.url).href
 );
@@ -113,6 +117,14 @@ test("the confirmed drain pins the record for each queue after the provider inte
   await a.drain();
   const retire = await a.remove(true);
   const { options } = retire;
+  const audit = observeClosureTransport(options.request);
+  const review = closureReaderInput(options, {
+    request: audit.request,
+    bindingJournalToken: options.bindingJournalToken,
+    journalAccessToken: options.journalAccessToken,
+    verifyPublishersStopped: options.verifyPublishersStopped,
+  });
+  const closure = { merged: true, database: "absent" };
   expect(await verifyClosedPreviewDrain(options)).toEqual({
     state: "verified",
     merged: true,
@@ -123,6 +135,7 @@ test("the confirmed drain pins the record for each queue after the provider inte
   const etag = version.etag;
   version.etag = '"changed"';
   expect((await verifyClosedPreviewDrain(options)).state).toBe("unknown");
+  expect((await inspectQueueRemoval(review)).state).toBe("unknown");
   expect((await removeNextPreviewQueue(options)).state).toBe("unknown");
   expect(retire.removed).toBeEmpty();
   version.etag = etag;
@@ -131,11 +144,21 @@ test("the confirmed drain pins the record for each queue after the provider inte
   expect((await verifyClosedPreviewDrain(options)).state).toBe("unknown");
   secret.accessPolicy.etag = policy;
   for (const topic of previewQueueTopics) {
+    expect(await inspectQueueRemoval(review)).toEqual({
+      state: "remove-next-queue",
+      topic,
+      ...closure,
+    });
     expect(await removeNextPreviewQueue(options)).toEqual({
       state: "queue-removed",
       topic,
     });
   }
+  expect(await inspectQueueRemoval(review)).toEqual({
+    state: "review-delivery",
+    ...closure,
+  });
+  expect(audit.writes).toBeEmpty();
   expect(retire.removed).toEqual(previewQueueTopics);
   expect(a.secret()).toBe(secret);
 }, 240000);

@@ -7,6 +7,7 @@ import {
   previewEnvironmentState,
   previewSandboxProjectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { recordedRequests } from "../../../packages/workspace-infrastructure/src/preview/request-history.test-utils.mjs";
 import { repositoryId } from "./target.mjs";
 
 export const accessToken = "stub-access-token";
@@ -141,8 +142,7 @@ export const world = ({ objects = {}, hooks = {}, recordCalls = true } = {}) => 
   return {
     request,
     get calls() {
-      if (!recordCalls) throw new Error("Request history was not recorded");
-      return calls;
+      return recordedRequests(recordCalls ? calls : undefined);
     },
     at,
     write,

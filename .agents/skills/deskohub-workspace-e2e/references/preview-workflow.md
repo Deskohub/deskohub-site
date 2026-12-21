@@ -575,6 +575,12 @@ Use `recordPreviewDrain` and `verifyClosedPreviewDrain` in `drain-controller.mjs
 
 #### Remove a drained preview's queues offline
 
+After a protected drain check, use `inspectQueueRemoval` from `.github/actions/workspace-backend-preview/queue-removal-controller.mjs` to review the next queue. Supply the closed PR’s exact review context and readers, `journalAccessToken` and `verifyPublishersStopped`. Include both change and progress readers after a push and the binding journal reader for installed previews. Keep all write credentials and authorization callbacks out of this check.
+
+- At `remove-next-queue`, review the single named topic. At `finish-queue-marker`, follow the interrupted-removal procedure below. The earlier run must have ended and the provider queue must be absent.
+- Advance to delivery review only at `review-delivery`. The inspector requires the complete removal history and absence of every queue.
+- Wait for a busy build or pending tasks. Escalate `database-retired-with-work` immediately. Stop on `unknown`. Each controller still needs to check the original evidence and its own authority before writing.
+
 Exercise `removeNextPreviewQueue` in `packages/workspace-infrastructure/src/preview/remove-drained-queue.mjs` with synthetic providers only. No workflow or command calls it. Start with a closed or merged PR whose protected controller recorded a drain while the PR was open. The integration may still have the Neon branch. Leave it alone.
 
 1. Supply the original dispatch inputs, read access to both original drain records, a separate `journalAccessToken` for the create-once journal and a trusted `authorizeQueueRemoval` callback. Require explicit permission for the exact environment, head, deployment, closure and queue. Recheck the independent publisher stop, reviewer, coordinator lease, idle build, image, live resources and queue contents on every invocation.
@@ -595,6 +601,16 @@ Use only simulated providers and a new protected dispatch. If the original delet
 - A lost storage reply can leave no marker at all. In that case run the normal closed inspection first. A completed step needs the original journal, provider absence and the expected surviving stage. Never invent a marker, replay the delete or silently discard a mismatched row.
 
 #### Check delivery removal plans offline
+
+After `inspectQueueRemoval` reports `review-delivery`, supply its readers and `retirementAccessToken` to `inspectPreviewDeliveryStep` from `.github/actions/workspace-backend-preview/inspect-delivery-step.mjs`. For `retire-delivery-step`, review the single named step, including any installed record retirement. The inspector compares the complete queue history and remaining delivery resources against the journal twice. Require `review-registry` before advancing to image review. Investigate any intent without a completion.
+
+Use `inspectPreviewCleanupStep` from `.github/actions/workspace-backend-preview/inspect-cleanup-step.mjs` with the matching readers for each phase. Carry forward the closed PR, the installation and change readers when applicable, and the previous phase’s checks. Keep all writer credentials and permission callbacks out of these inspections.
+
+- For `registry`, add `verifyRegistryUnused` to the delivery readers. Review the registry only at `retire-registry`. Wait for `cloud-removed` before checking deployments.
+- For `deployments`, add the frontend metadata credentials, `deploymentJournalAccessToken` and `verifyFrontendUnused`. A `retire-deployment` review may seal the initial inventory, even when empty. Require `deployments-removed` before reviewing release.
+- For `release`, add `approvalReleaseAccessToken`, `readBranchSettings` and `verifyExternalCleanup`. Respect `integration-cleanup` while the integration still owns a branch. Review `release-approval` separately. Report `cleanup-verified` only after the release record and removed approval agree with current provider evidence.
+
+Wait on outstanding work. Stop on `unknown`, including an interrupted retirement. Escalate `database-retired-with-work` immediately. Leave branch removal to the Neon integration.
 
 Use only synthetic resources. The removal modules have no workflow, CLI or default provider transport. The planner, the state store and the provider tests exercise distinct checks. A successful test does not authorize removal of live resources.
 

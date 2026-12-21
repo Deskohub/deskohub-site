@@ -18,7 +18,6 @@ import {
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";
 import { unusedClosureDrain } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.mjs";
 import {
-  distinctAccessTokens,
   hasExactKeys,
   isObject,
   isString,
@@ -31,7 +30,6 @@ import { isInitialProvisionPlan } from "../../../../.github/actions/workspace-ba
 import { checkProjectQueueAccess } from "../../../../.github/actions/workspace-backend-preview/project-grants.mjs";
 import { previewDeploymentBindingReader } from "../../../../.github/actions/workspace-backend-preview/provider-discovery.mjs";
 import { currentBuildApproval } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
-import { publicationTokens } from "../../../../.github/actions/workspace-backend-preview/publication-readers.mjs";
 import { unusedRollout } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
 import {
   deploymentConfirmationVersions,
@@ -39,7 +37,7 @@ import {
 } from "../../../../.github/actions/workspace-backend-preview/record-storage-history.mjs";
 import { prepareFrontendRequest } from "./request-preview-deployment.mjs";
 import { requestedPreview } from "./requested-preview.mjs";
-import { openReviewInput } from "./preview-review-input.mjs";
+import { openReviewInput, hasDistinctRequestReaders } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 
 const proposalKeys = Object.freeze(["state", "comment", "summary"]);
 const initialBuildStates = new Set([
@@ -47,14 +45,6 @@ const initialBuildStates = new Set([
   "repository-required",
   "image-required",
 ]);
-
-function hasDistinctReaders(snapshot) {
-  const { credentials, receiptAccessToken, deploymentRequestToken } = snapshot;
-  const tokens = [...publicationTokens(snapshot), receiptAccessToken, deploymentRequestToken,
-    credentials.GH_TOKEN, credentials.NEON_API_KEY];
-  const vercel = [credentials.VERCEL_CLIENT_ID, credentials.VERCEL_CLIENT_SECRET, credentials.VERCEL_INSTALLATION_ID];
-  return distinctAccessTokens(tokens) && !tokens.some(token => vercel.includes(token));
-}
 
 async function readPinnedLedger(snapshot, desired) {
   const ledgerSource = { request: snapshot.request, accessToken: snapshot.approvalAccessToken };
@@ -236,7 +226,7 @@ async function prepareOpenReview(input, { allowBindingReader = true } = {}) {
     return { outcome: refuse("mode-off") };
   }
 
-  if (!hasDistinctReaders(snapshot)) {
+  if (!hasDistinctRequestReaders(snapshot)) {
     return { outcome: refuse("controller-unconfigured") };
   }
   const demand = await requestedPreview(snapshot);

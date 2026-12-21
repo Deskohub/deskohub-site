@@ -4,6 +4,13 @@ import {
   previewQueueTopics,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 
+import {
+  inspectDeliveryReadOnly,
+  inspectDeploymentsReadOnly,
+  inspectRegistryReadOnly,
+  inspectReleaseReadOnly,
+} from "./preview-cleanup-review.test-utils";
+
 const { firstPreviewClosure } = await import(
   new URL("./first-preview-shutdown.test-utils.mjs", import.meta.url).href
 );
@@ -198,6 +205,7 @@ test.each([
     expect(pins([...cleanup.owned.values()])).toEqual(
       pins(published.services.map(([, live]) => live))
     );
+    const present = { merged, database: "present" };
     const record = journey.publication.provisioned.record;
     const siblingRecord = sibling.publication.provisioned.record;
     const siblingBinding = installed
@@ -212,6 +220,11 @@ test.each([
       ).toEqual({ state: "delivery-retired", step });
     };
     if (installed) {
+      expect((await inspectDeliveryReadOnly(input)).result).toEqual({
+        state: "retire-delivery-step",
+        step: "record-frontend",
+        ...present,
+      });
       expect(record.runtime.frontend()).toBeInstanceOf(Uint8Array);
       await retireRecord("record-frontend");
       expect(() => record.runtime.frontend()).toThrow();
@@ -243,6 +256,16 @@ test.each([
     // The registry removes the repository the journey created and its
     // pushed image, then the Alchemy row it wrote.
     expect(cleanup.images).toEqual([{ tag: image, digest: pushed }]);
+    if (installed) {
+      expect((await inspectDeliveryReadOnly(input)).result).toEqual({
+        state: "review-registry",
+        ...present,
+      });
+      expect((await inspectRegistryReadOnly(input)).result).toEqual({
+        state: "retire-registry",
+        ...present,
+      });
+    }
     expect(await retirePreviewRegistry(input)).toEqual({
       state: "registry-retired",
     });
@@ -267,6 +290,10 @@ test.each([
       merged,
       database: "present",
     };
+    if (installed)
+      expect((await inspectRegistryReadOnly(input)).result).toEqual(
+        cloudRemoved
+      );
     expect(await verifyPreviewCloudRemoval(input)).toEqual(cloudRemoved);
     expect((await retirePreviewRegistry(input)).state).toBe("unknown");
     expect(registryDeletes()).toBe(1);
@@ -277,12 +304,20 @@ test.each([
     expect(frontend.approved).toBe(deploymentId);
     expect([...frontend.entries.keys()]).toEqual([deploymentId]);
     const removal = [deploymentId];
+    if (installed)
+      expect(
+        (await inspectDeploymentsReadOnly(frontend.options)).result
+      ).toEqual({ state: "retire-deployment", ...present });
     expect(await retireNextPreviewDeployment(frontend.options)).toEqual({
       state: "deployment-removed",
       deployment_id: deploymentId,
     });
     expect(frontend.deleted).toEqual(removal);
     expect(world.deployments.has(deploymentId)).toBe(false);
+    if (installed)
+      expect(
+        (await inspectDeploymentsReadOnly(frontend.options)).result
+      ).toEqual({ state: "deployments-removed", ...present });
     expect(await verifyPreviewDeploymentsRemoved(frontend.options)).toEqual({
       state: "deployments-removed",
       merged,
@@ -298,6 +333,12 @@ test.each([
     const release = releaseFixture(frontend, original);
     expect(release.ledger).toBe(ledger);
     expect(ledger.versions).toEqual(ledgerVersions);
+    if (installed)
+      expect((await inspectReleaseReadOnly(release.options)).result).toEqual({
+        state: "wait",
+        reason: "integration-cleanup",
+        ...present,
+      });
     expect(await releasePreviewApproval(release.options)).toEqual({
       state: "wait",
       reason: "integration-cleanup",
@@ -308,6 +349,11 @@ test.each([
     expect(world.branches.has(closure.branchId)).toBe(true);
     closure.removeIntegration();
     const terminal = { state: "cleanup-verified", merged, database: "absent" };
+    if (installed)
+      expect((await inspectReleaseReadOnly(release.options)).result).toEqual({
+        ...terminal,
+        state: "release-approval",
+      });
     expect(await releasePreviewApproval(release.options)).toEqual(terminal);
     expect(release.changes).toEqual(["seal", "approval"]);
     expect(
@@ -340,6 +386,8 @@ test.each([
       authorizeApprovalRelease: undefined,
       vercelRemovalAccessToken: undefined,
     };
+    if (installed)
+      expect((await inspectReleaseReadOnly(readonly)).result).toEqual(terminal);
     expect(await verifyReleasedPreview(readonly)).toEqual(terminal);
 
     // Nothing replays after success, and the sibling is untouched.

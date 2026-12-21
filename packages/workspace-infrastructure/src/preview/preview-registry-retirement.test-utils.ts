@@ -23,6 +23,7 @@ import {
   syntheticStorage,
   syntheticToken,
 } from "./preview-registry-state.test-utils";
+import { recordedRequests } from "./request-history.test-utils.mjs";
 
 export const project = "deskohub-workspace-sandbox";
 export const region = "europe-west1";
@@ -164,8 +165,7 @@ export const syntheticSandbox = (
   return {
     storage,
     get google() {
-      if (!google) throw new Error("Request history was not recorded");
-      return google;
+      return recordedRequests(google);
     },
     request,
     create,

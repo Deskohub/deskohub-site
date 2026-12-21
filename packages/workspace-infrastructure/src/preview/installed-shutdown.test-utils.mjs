@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extendFixture } from "./request-history.test-utils.mjs";
 import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { timedRecordWorld } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import { recordPreviewDrain } from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
@@ -36,14 +37,13 @@ export function installedShutdown() {
       await waitForPreviewClosure(pr);
       return removingQueues(current, sandbox, journals);
     };
-    return {
-      ...current,
+    return extendFixture(current, {
       stop,
       drain,
       remove,
       installation: run.record,
       secret: () => sandbox.sandbox.secrets.get(run.record.identity.name),
-    };
+    });
   };
   return { start, suite, sandbox, journals };
 }
