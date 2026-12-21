@@ -1,27 +1,43 @@
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { WorkspaceTransaction } from "../../../../db/database.service";
+import {
+  WorkspaceDatabase,
+  WorkspaceTransaction,
+} from "../../../../db/database.service";
 import { fioAccountPolls } from "../../../../db/schema/fio-account-polls";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 
 type AccountPoll = typeof fioAccountPolls.$inferSelect;
-type AccountPollChanges = Partial<
-  Omit<AccountPoll, "accountKey" | "firstDemandDate">
->;
+type AccountPollChanges = Partial<Omit<AccountPoll, "accountKey">>;
 type WithPollTransaction<A> = Effect.Effect<
   A,
   DatabaseQueryError,
   WorkspaceTransaction
 >;
 
+interface FioAccountHealthSnapshot {
+  readonly poll: AccountPoll | undefined;
+  readonly now: Temporal.Instant;
+}
+
 interface IFioAccountPollRepository {
   readonly initialize: (accountKey: string) => WithPollTransaction<boolean>;
   readonly lock: (
     accountKey: string
   ) => WithPollTransaction<AccountPoll | undefined>;
+  readonly lockIfAvailable: (
+    accountKey: string
+  ) => WithPollTransaction<AccountPoll | undefined>;
   readonly lockDelivery: (
     accountKey: string
   ) => WithPollTransaction<AccountPoll | undefined>;
+  readonly readHealthSnapshot: (
+    accountKey: string
+  ) => Effect.Effect<
+    FioAccountHealthSnapshot,
+    DatabaseQueryError,
+    WorkspaceDatabase
+  >;
   readonly currentTime: (
     accountKey: string
   ) => WithPollTransaction<Temporal.Instant>;
@@ -58,6 +74,41 @@ const lock = Effect.fn("FioAccountPollRepository.lock")(function* (
   return poll;
 });
 
+const lockIfAvailable = Effect.fn("FioAccountPollRepository.lockIfAvailable")(
+  function* (accountKey: string) {
+    const { db } = yield* WorkspaceTransaction;
+    const [poll] = yield* db
+      .select()
+      .from(fioAccountPolls)
+      .where(eq(fioAccountPolls.accountKey, accountKey))
+      .for("update", { skipLocked: true });
+    return poll;
+  }
+);
+
+const readHealthSnapshot = Effect.fn(
+  "FioAccountPollRepository.readHealthSnapshot"
+)(function* (accountKey: string) {
+  const { db } = yield* WorkspaceDatabase;
+  const [row] = yield* db
+    .select({
+      poll: fioAccountPolls,
+      epochMilliseconds: sql<number>`floor(extract(epoch from clock_timestamp()) * 1000)::double precision`,
+    })
+    .from(fioAccountPolls)
+    .where(eq(fioAccountPolls.accountKey, accountKey));
+  if (!row) {
+    return {
+      poll: undefined,
+      now: Temporal.Now.instant(),
+    };
+  }
+  return {
+    poll: row.poll,
+    now: Temporal.Instant.fromEpochMilliseconds(row.epochMilliseconds),
+  };
+});
+
 export class FioAccountPollRepository extends Context.Service<
   FioAccountPollRepository,
   IFioAccountPollRepository
@@ -65,6 +116,8 @@ export class FioAccountPollRepository extends Context.Service<
   static Default = Layer.succeed(this, {
     initialize,
     lock,
+    lockIfAvailable,
+    readHealthSnapshot,
     lockDelivery: Effect.fn("FioAccountPollRepository.lockDelivery")(
       function* (accountKey) {
         const poll = yield* lock(accountKey);

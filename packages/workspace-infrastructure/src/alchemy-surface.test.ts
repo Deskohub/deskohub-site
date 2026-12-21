@@ -314,7 +314,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.IAM.Member": 24,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
-      "GCP.Monitoring.AlertPolicy": 4,
+      "GCP.Monitoring.AlertPolicy": 5,
     });
     // The publisher and API reader grants name the declared bucket's output.
     for (const id of [
@@ -1465,6 +1465,7 @@ describe("Alchemy beta.87 surface", () => {
     ]);
     expect(alertPolicyDeclarations(sandboxConfig).map(({ id }) => id)).toEqual([
       "CacheInvalidationExhaustedAlert",
+      "FioApiFailureAlert",
       "QueueBacklogAlert",
       "ServerErrorRateAlert",
       "SchedulerFailureAlert",

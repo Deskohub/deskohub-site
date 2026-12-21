@@ -616,3 +616,30 @@ test("keeps token-bearing URLs, transport causes, and malformed response bodies 
     manager.disable();
   }
 });
+
+test("honours a shorter per-period timeout and aborts the hanging request", async () => {
+  let aborted = false;
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(
+          readPeriod(
+            (_url, init) =>
+              new Promise<Response>((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => {
+                  aborted = true;
+                  reject(new DOMException("Aborted", "AbortError"));
+                });
+              }),
+            { ...period, timeout: "4 seconds" }
+          )
+        )
+      );
+      yield* TestClock.adjust("4 seconds");
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  expect(result).toMatchObject({ _tag: "FioUnavailable", reason: "timeout" });
+  expect(aborted).toBe(true);
+});

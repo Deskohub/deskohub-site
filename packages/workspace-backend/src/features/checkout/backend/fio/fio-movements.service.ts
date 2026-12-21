@@ -5,6 +5,7 @@ import {
   BigDecimal,
   Context,
   Data,
+  type Duration,
   Effect,
   Layer,
   Option,
@@ -30,6 +31,7 @@ export interface FioPeriod {
   readonly readToken: Redacted.Redacted<string>;
   readonly from: string;
   readonly to: string;
+  readonly timeout?: Duration.Input;
 }
 
 export interface FioMovement {
@@ -49,7 +51,7 @@ export interface FioMovement {
     | { readonly _tag: "Invalid" };
 }
 
-class FioUnavailable extends Data.TaggedError("FioUnavailable")<{
+export class FioUnavailable extends Data.TaggedError("FioUnavailable")<{
   readonly reason:
     | "request-failed"
     | "timeout"
@@ -100,18 +102,26 @@ export class FioMovements extends Context.Service<
             return yield* new FioRejected({ reason: "invalid-request" });
           }
           const url = `https://fioapi.fio.cz/v1/rest/periods/${token}/${from}/${to}/transactions.json`;
-          const response = yield* http
-            .get(url)
-            .pipe(
-              Effect.mapError(
-                () => new FioUnavailable({ reason: "request-failed" })
-              )
-            );
-          if (response.status !== 200) {
-            return yield* periodStatusFailure(response.status);
-          }
-          const body = yield* readStatementBody(response);
-          return yield* decodePeriod(body, period);
+          return yield* Effect.gen(function* () {
+            const response = yield* http
+              .get(url)
+              .pipe(
+                Effect.mapError(
+                  () => new FioUnavailable({ reason: "request-failed" })
+                )
+              );
+            if (response.status !== 200) {
+              return yield* periodStatusFailure(response.status);
+            }
+            const body = yield* readStatementBody(response);
+            return yield* decodePeriod(body, period);
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: period.timeout ?? "10 seconds",
+              orElse: () =>
+                Effect.fail(new FioUnavailable({ reason: "timeout" })),
+            })
+          );
         },
         (effect) =>
           effect.pipe(
@@ -121,12 +131,7 @@ export class FioMovements extends Context.Service<
               cache: "no-store",
             }),
             Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-            Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-            Effect.timeoutOrElse({
-              duration: "10 seconds",
-              orElse: () =>
-                Effect.fail(new FioUnavailable({ reason: "timeout" })),
-            })
+            Effect.provideService(HttpClient.TracerPropagationEnabled, false)
           )
       );
       return { readPeriod };

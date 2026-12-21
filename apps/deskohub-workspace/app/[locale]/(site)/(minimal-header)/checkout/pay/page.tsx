@@ -27,7 +27,9 @@ import {
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
 import {
+  checkPublicFioAccountHealth,
   getPublicReservationPaymentAccount,
+  publicFioAccountHealthServices,
   publicReservationPaymentAccountServices,
 } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
@@ -249,7 +251,13 @@ async function CheckoutPayContent({
         account
           ? readPublicPayStatePayment({ payStateToken, locale }, account).pipe(
               Effect.provide(publicPayStateAuthorServices),
-              Effect.map((payment) => payment?.kind === "account"),
+              Effect.flatMap((payment) =>
+                payment?.kind === "account"
+                  ? checkPublicFioAccountHealth(payment.accountKey).pipe(
+                      Effect.provide(publicFioAccountHealthServices)
+                    )
+                  : Effect.succeed(false)
+              ),
               Effect.option,
               Effect.map(Option.getOrElse(() => false))
             )
