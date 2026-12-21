@@ -14,7 +14,7 @@ import {
   inspectDeploymentProgress,
   verifyPreviewDeploymentsRemoved,
 } from "./deployment-retirement-controller.mjs";
-import { closureSummary, drainReviewOutcomes } from "./drain-review-outcomes.mjs";
+import { closureSummary, confirmDrainReview, drainReviewOutcomes } from "./drain-review-outcomes.mjs";
 import { cleanupReviewInput } from "./preview-review-input.mjs";
 import {
   verifiedCloudRemoval,
@@ -66,40 +66,24 @@ const releaseJournal = ({ env, request, approvalReleaseAccessToken }) => ({
 
 async function verifyRegistryCandidate(context, snapshot, before, closure) {
   if (before.stage.record !== undefined) return unverified();
-  const middle = await sampleClosedDrain(context);
-  if (!isDeepStrictEqual(snapshot, middle)) return safeAlert(middle);
-  const again = await verifiedRegistryCandidate(context, middle);
-  const after = await sampleClosedDrain(context);
-  if (
-    !again ||
-    again.stage.record !== undefined ||
-    !isDeepStrictEqual(candidateObservation(before), candidateObservation(again)) ||
-    !isDeepStrictEqual(snapshot, after)
-  ) {
-    return safeAlert(after);
-  }
-  if (!(await again.scope.verify(again.target.expected, () => sameHistory(again)))) {
-    return safeAlert(await sampleClosedDrain(context));
-  }
-  return { state: "retire-registry", ...closure };
+  const result = await confirmDrainReview(snapshot, before, {
+    sample: () => sampleClosedDrain(context),
+    verify: middle => verifiedRegistryCandidate(context, middle),
+    matches: (first, again) => again.stage.record === undefined &&
+      isDeepStrictEqual(candidateObservation(first), candidateObservation(again)),
+    current: again => again.scope.verify(again.target.expected, () => sameHistory(again)),
+  });
+  return result.verified ? { state: "retire-registry", ...closure } : safeAlert(result.failed);
 }
 
 async function verifyCloudRemoval(context, snapshot, cloud, closure) {
-  const middle = await sampleClosedDrain(context);
-  if (!isDeepStrictEqual(snapshot, middle)) return safeAlert(middle);
-  const again = await verifiedCloudRemoval(context, middle);
-  const after = await sampleClosedDrain(context);
-  if (
-    !again ||
-    !isDeepStrictEqual(cloudObservation(cloud), cloudObservation(again)) ||
-    !isDeepStrictEqual(snapshot, after)
-  ) {
-    return safeAlert(after);
-  }
-  if (!(await again.scope.stillCurrent())) {
-    return safeAlert(await sampleClosedDrain(context));
-  }
-  return { state: "cloud-removed", ...closure };
+  const result = await confirmDrainReview(snapshot, cloud, {
+    sample: () => sampleClosedDrain(context),
+    verify: middle => verifiedCloudRemoval(context, middle),
+    matches: (first, again) => isDeepStrictEqual(cloudObservation(first), cloudObservation(again)),
+    current: again => again.scope.stillCurrent(),
+  });
+  return result.verified ? { state: "cloud-removed", ...closure } : safeAlert(result.failed);
 }
 
 async function inspectRegistry(context) {
@@ -115,23 +99,19 @@ async function inspectRegistry(context) {
   return safeAlert(await sampleClosedDrain(context));
 }
 
+async function deploymentProgress(context, snapshot) {
+  const cloud = await verifiedCloudRemoval(context, snapshot);
+  return cloud && inspectDeploymentProgress(cloud);
+}
+
 async function verifyNextDeployment(context, snapshot, before, closure) {
-  const middle = await sampleClosedDrain(context);
-  if (!isDeepStrictEqual(snapshot, middle)) return safeAlert(middle);
-  const cloud = await verifiedCloudRemoval(context, middle);
-  const again = cloud && (await inspectDeploymentProgress(cloud));
-  const after = await sampleClosedDrain(context);
-  if (
-    !again ||
-    !isDeepStrictEqual(deploymentObservation(before), deploymentObservation(again)) ||
-    !isDeepStrictEqual(snapshot, after)
-  ) {
-    return safeAlert(after);
-  }
-  if (!(await again.cloud.scope.stillCurrent())) {
-    return safeAlert(await sampleClosedDrain(context));
-  }
-  return { state: "retire-deployment", ...closure };
+  const result = await confirmDrainReview(snapshot, before, {
+    sample: () => sampleClosedDrain(context),
+    verify: middle => deploymentProgress(context, middle),
+    matches: (first, again) => isDeepStrictEqual(deploymentObservation(first), deploymentObservation(again)),
+    current: again => again.cloud.scope.stillCurrent(),
+  });
+  return result.verified ? { state: "retire-deployment", ...closure } : safeAlert(result.failed);
 }
 
 async function verifyDeploymentsRemoved(context, snapshot, closure) {
@@ -155,8 +135,7 @@ async function inspectDeployments(context) {
   if (snapshot.state === "wait") return safeWait(snapshot);
   const closure = closureOf(snapshot);
   if (!closure) return unverified();
-  const cloud = await verifiedCloudRemoval(context, snapshot);
-  const before = cloud && (await inspectDeploymentProgress(cloud));
+  const before = await deploymentProgress(context, snapshot);
   if (!before) return safeAlert(await sampleClosedDrain(context));
   if (before.progress.plan && before.progress.deployments.length === 0) {
     return verifyDeploymentsRemoved(context, snapshot, closure);

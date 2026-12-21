@@ -1,5 +1,6 @@
 // Keep decisions about a drain free of raw requests, timestamps and receipts.
 // An observed loss of a database with unfinished work always takes precedence.
+import { isDeepStrictEqual } from "node:util";
 import { unknown } from "./inventory-evidence.mjs";
 
 export const closureSummary = sample =>
@@ -25,4 +26,18 @@ export function drainReviewOutcomes(reason) {
     safeWait: sample => wait(sample, ["build-owned", "queue-draining"]),
     integrationWait: sample => wait(sample, ["integration-cleanup"]),
   };
+}
+
+// Compare two observations of the same closed preview. Even when a review
+// fails, sample the drain again so a newly stranded task still raises an alert.
+export async function confirmDrainReview(snapshot, before, { sample, verify, matches, current }) {
+  const middle = await sample();
+  if (!before || !isDeepStrictEqual(snapshot, middle)) return { failed: middle };
+  const again = await verify(middle);
+  const after = await sample();
+  if (!again || !matches(before, again) || !isDeepStrictEqual(snapshot, after)) {
+    return { failed: after };
+  }
+  if (!(await current(again))) return { failed: await sample() };
+  return { verified: again };
 }
