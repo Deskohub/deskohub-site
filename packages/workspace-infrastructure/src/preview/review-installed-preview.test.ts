@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
+import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import { previewAction } from "./preview-environment.test-utils";
 import type { TransportCall } from "./preview-review-observations.test-utils";
 
@@ -602,7 +604,7 @@ test(
           {
             role: "roles/cloudtasks.enqueuer",
             members: [
-              "serviceAccount:shared@deskohub-workspace-sandbox.iam.gserviceaccount.com",
+              `serviceAccount:${sandboxServiceAccount("shared", previewSandboxProject)}`,
             ],
           },
         ],
