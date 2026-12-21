@@ -261,8 +261,9 @@ describe.skipIf(!database)(
           "@/features/reservation/backend/reservation-booking.test-utils"
         );
       const operation = prepareWorkspacePayState(input).pipe(
-        Effect.provide(makeRecordingAdvisoryLock().layer),
-        Effect.provide(services),
+        Effect.provide(
+          Layer.merge(services, makeRecordingAdvisoryLock().layer)
+        ),
         // A consenting visitor, so every outcome the booking captures reaches
         // PostHog.
         Effect.provideService(
