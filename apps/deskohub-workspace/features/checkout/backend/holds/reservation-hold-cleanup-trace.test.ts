@@ -7,8 +7,8 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { Cause, Effect, Exit, Layer, Predicate } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";

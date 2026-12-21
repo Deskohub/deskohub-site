@@ -12,6 +12,7 @@ import {
   type IDotyposService,
   makeDotyposRuntimeConfigLayer,
 } from "@deskohub/dotypos";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import {
   type IWorkspaceReservationRepository,
   type WorkspaceReservation,
@@ -23,7 +24,6 @@ import { Cause, Effect, Exit, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import type {
   LatePaymentRecovery,
   LatePaymentRecoveryState,

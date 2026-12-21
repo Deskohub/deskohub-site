@@ -19,6 +19,7 @@ import {
 } from "@deskohub/dotypos";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import type {
   CreateWorkspaceReservationDraftInput,
   WorkspaceReservation,
@@ -46,6 +47,8 @@ import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/cons
 import { eq } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
+  Config,
+  ConfigProvider,
   Duration,
   Effect,
   Exit,
@@ -642,7 +645,7 @@ const loadReservationFormPreparation = async (
       return options.holds === "provided"
         ? yield* prepareOverProvidedHolds(input)
         : yield* prepareOverProvidedServices(input);
-    });
+    }).pipe(Effect.provide(makeRecordingAdvisoryLock().layer));
     return verifyReservationFormHuman(input.locale).pipe(
       Effect.andThen(
         booking.pipe(Effect.mapError(toReservationFormError(input)))
@@ -1026,7 +1029,7 @@ const runReusableReservationScenario = async (input: {
         return holdsProvided
           ? yield* prepareOverProvidedHolds(bookingInput)
           : yield* prepareOverProvidedServices(bookingInput);
-      });
+      }).pipe(Effect.provide(makeRecordingAdvisoryLock().layer));
       if (bookingAgent) {
         return yield* Effect.provideService(booking, BookingAgent, {
           clientId: customerAgentClientIdSchema.make(bookingAgent.clientId),
@@ -1340,6 +1343,18 @@ const requireHeldBooking = (
 };
 
 describe("prepareWorkspacePayState", () => {
+  test("a booking provider setup failure shows only the localized reservation error", async () => {
+    const { m } = await import("@/features/i18n");
+    const { toReservationFormError } = await import("./prepare-pay-state-form");
+    const setupFailure = new Config.ConfigError(
+      new ConfigProvider.SourceError({ message: "Synthetic provider detail" })
+    );
+    const input = { locale: "en-US" } as const;
+    const failure = toReservationFormError(input)(setupFailure);
+    expect(failure.message).toBe(m.reservationErrorMessage({}, input));
+    expect(failure.cause).toBe(setupFailure);
+  });
+
   describe.each([
     // Both Calendar loads (sales affirmation, then the availability check's
     // limitations) succeed only on their retry, and the customer, table, and
