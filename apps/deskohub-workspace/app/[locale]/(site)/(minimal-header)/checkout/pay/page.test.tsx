@@ -51,6 +51,29 @@ mock.module("@/features/account/backend/saved-card.service", () => ({
   ...savedCards,
   loadCheckoutCards,
 }));
+let qrPaymentsEnabled = false;
+const paymentAccountModule = await import(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account"
+);
+const { FioAccounts } = await import(
+  "@/features/checkout/backend/fio/fio-accounts.service"
+);
+mock.module(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account",
+  () => ({
+    ...paymentAccountModule,
+    publicReservationPaymentAccountServices: Layer.unwrap(
+      Effect.sync(() =>
+        Layer.merge(
+          FioAccounts.Default,
+          paymentAccountModule.QrPaymentsReleaseGate.fromDecision(
+            qrPaymentsEnabled
+          )
+        )
+      )
+    ),
+  })
+);
 
 /** Configures the page's key ring as a value that doesn't parse. */
 let keyRingMalformed = false;
@@ -207,6 +230,7 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     freshPayUrl,
     payStateToken,
     people,
+    startPaymentAction,
     variant,
   }: {
     readonly discountCodeForm: ReactNode;
@@ -214,11 +238,13 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     readonly freshPayUrl?: string;
     readonly payStateToken?: string;
     readonly people?: OfficeCheckoutPeople;
+    readonly startPaymentAction?: object;
     readonly variant: string;
   }) => (
     <article
       data-early-performance={String(earlyPerformanceRequestRequired)}
       data-fresh-pay-url={freshPayUrl}
+      data-offers-qr={String(Boolean(startPaymentAction))}
       data-pay-state-token={payStateToken}
       data-booker-email={people?.contact.email}
       data-booker-name={people?.contact.name}
@@ -384,10 +410,12 @@ describe("LocalizedCheckoutPayPage", () => {
   test("lets a customer pay for a held reservation", async () => {
     reservationPayable = true;
     discountCodeEntryEnabled = true;
+    qrPaymentsEnabled = false;
     const token = await sealCoworkPayState({ date: distantDate });
     const markup = await renderPayPage({ [payStateTokenQueryParam]: token });
 
     expect(attributeOf(markup, "data-variant")).toBe("pay");
+    expect(attributeOf(markup, "data-offers-qr")).toBe("false");
     expect(attributeOf(markup, "data-pay-state-token")).toBe(token);
     expect(attributeOf(markup, "data-fresh-pay-url")).toBeUndefined();
     expect(attributeOf(markup, "data-enabled")).toBe("true");

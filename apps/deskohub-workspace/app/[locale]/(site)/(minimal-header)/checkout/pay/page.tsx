@@ -55,7 +55,10 @@ import {
   getReservationStartPath,
 } from "@/features/reservation/routes";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import {
+  runWorkspaceEffect,
+  runWorkspaceEffectOrElse,
+} from "@/shared/backend/workspace-effect";
 import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
 import { Button } from "@/shared/components/ui/button";
 import { CardContent } from "@/shared/components/ui/card";
@@ -253,7 +256,10 @@ async function CheckoutPayContent({
           : Effect.succeed(false)
       ),
       Effect.provide(publicReservationPaymentAccountServices),
-      runWorkspaceEffect("checkout.pay.payment-methods")
+      runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
+        failureCode: "reservation_payment_methods_unavailable",
+        orElse: () => false,
+      })
     ));
 
   const savedCards =
