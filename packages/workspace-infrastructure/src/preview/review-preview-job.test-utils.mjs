@@ -5,9 +5,7 @@ import { previewDatabaseEndpoint } from "../../../workspace-cloud-run/src/previe
 import {
   coordinatorDatabase, coordinatorRole, sessionCheckQuery,
 } from "../../../../.github/actions/workspace-backend-preview/coordinator-connector.mjs";
-import { reviewPreviewJob } from "./review-preview-job.mjs";
-
-const openReviews = new Set(["request", "initial-build", "initial-provision"]);
+import { isOpenPreviewReview, reviewPreviewJob } from "./review-preview-job.mjs";
 
 // Exercise the complete job at the driver boundary. The session check runs
 // before the existing ordered transaction fixture for every lease sample.
@@ -24,6 +22,7 @@ export function previewReviewHost(review, options) {
   };
   const calls = { sessions: 0, closed: 0, pull: 0, requests: 0 };
   const endpoint = config.env.PR_NUMBER;
+  const githubToken = config.credentials.GH_TOKEN;
   class Client extends EventEmitter {
     async connect() {
       calls.sessions++;
@@ -49,7 +48,7 @@ export function previewReviewHost(review, options) {
       await this.leases.end();
     }
   }
-  const open = openReviews.has(review);
+  const open = isOpenPreviewReview(review);
   const drivers = {
     Client,
     request: (...args) => { calls.requests++; return request(...args); },
@@ -57,7 +56,7 @@ export function previewReviewHost(review, options) {
   if (open) {
     drivers.spawnSync = (_, args, { env }) => {
       calls.pull++;
-      assert.ok(env.GH_TOKEN === options.credentials.GH_TOKEN);
+      assert.ok(env.GH_TOKEN === githubToken);
       assert.equal(args.at(-1), "repos/Deskohub/deskohub-site/pulls/" + endpoint);
       return { status: 0, signal: null, stdout: Buffer.from(JSON.stringify(readPr(endpoint))) };
     };

@@ -10,7 +10,7 @@ import {
   reviewInitialPreviewBuild,
   reviewInitialPreviewProvision,
 } from "./plan-preview-request.mjs";
-import { reviewEnvKeys } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
+import { reviewEnvKeys, validationReviews } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 
 const unconfigured = () => refuse("controller-unconfigured");
 const openReviewHandlers = new Map([
@@ -20,6 +20,57 @@ const openReviewHandlers = new Map([
 ]);
 export const isOpenPreviewReview = (choice) => openReviewHandlers.has(choice);
 
+// The protected host owns every driver. Only the Bun inspection can use the
+// dedicated frontend transport. The Node runner never loads the probe graph.
+export function previewJobReaders(input, drivers) {
+  if (!isPlainData(input) || !isObject(input) || types.isProxy(drivers)) return { refusal: unconfigured() };
+  const { review, coordinator, ...settings } = input;
+  const validation = validationReviews.includes(review);
+  const installed = review === "installed" || validation;
+  const connections = validation && review !== "coverage";
+  const schema = review === "migration-confirmation" ||
+    (review === "coverage" && Object.hasOwn(settings, "migration"));
+  const open = installed || isOpenPreviewReview(review);
+  if (!open && review !== "closure") return { refusal: unconfigured() };
+  const required = ["Client", "request"];
+  if (open) required.push("spawnSync");
+  if (installed) required.push("sendFrontend");
+  if (connections) required.push("direct", "pooled");
+  if (schema) required.push("readSchema");
+  const host = copyDataFields(drivers, required);
+  const connection = copyDataFields(coordinator, ["connectionString", "expectedEndpoint"]);
+  const env = copyDataFields(settings.env, reviewEnvKeys);
+  if (!host || !connection || !env || !reviewEnvKeys.every(key => typeof env[key] === "string")) {
+    return { refusal: unconfigured() };
+  }
+  if (env.WORKSPACE_PREVIEW_MODE !== "on-demand") return { refusal: refuse("mode-off") };
+  const reserved = ["readPr", "request", "connectCoordinator", "sendFrontend", "direct", "pooled", "readSchema"];
+  if (reserved.some(key => Object.hasOwn(settings, key))) {
+    return { refusal: unconfigured() };
+  }
+  if (!installed && review !== "request" && Object.hasOwn(settings, "bindingJournalToken")) {
+    return { refusal: unconfigured() };
+  }
+  const connectCoordinator = createCoordinatorConnector({ ...connection, Client: host.Client });
+  if (!connectCoordinator) return { refusal: unconfigured() };
+  const readers = { ...settings, env, request: host.request, connectCoordinator };
+  if (!open) return { review, readers };
+  // Only a trusted driver can supply a writer connection pair or inspect the
+  // schema. A coverage job never receives the connection pair.
+  if (connections) Object.assign(readers, { direct: host.direct, pooled: host.pooled });
+  if (schema) {
+    const evidence = copyDataFields(settings.migration, ["plan", "accessToken"]);
+    if (!evidence) return { refusal: unconfigured() };
+    readers.migration = { ...evidence, readSchema: host.readSchema };
+  }
+  const readPr = createPrReader({ githubToken: settings.credentials?.GH_TOKEN, spawnSync: host.spawnSync });
+  if (!readPr) return { refusal: unconfigured() };
+  return {
+    review,
+    readers: { ...readers, readPr, ...(installed && { sendFrontend: host.sendFrontend }) },
+  };
+}
+
 /**
  * Run one read-only inspection. The host supplies the exact job fields,
  * node-postgres Client, bounded provider transport and (open PR only) the
@@ -27,31 +78,11 @@ export const isOpenPreviewReview = (choice) => openReviewHandlers.has(choice);
  */
 export async function reviewPreviewJob(input, drivers) {
   try {
-    if (!isPlainData(input) || !isObject(input) || types.isProxy(drivers)) return unconfigured();
-    const { review, coordinator, ...settings } = input;
-    const open = isOpenPreviewReview(review);
-    if (!open && review !== "closure") return unconfigured();
-    const host = copyDataFields(drivers, open ? ["Client", "request", "spawnSync"] : ["Client", "request"]);
-    const connection = copyDataFields(coordinator, ["connectionString", "expectedEndpoint"]);
-    const env = copyDataFields(settings.env, reviewEnvKeys);
-    if (!host || !connection || !env || !reviewEnvKeys.every(key => typeof env[key] === "string")) {
-      return unconfigured();
-    }
-    if (env.WORKSPACE_PREVIEW_MODE !== "on-demand") return refuse("mode-off");
-    if (["readPr", "request", "connectCoordinator"].some(key => Object.hasOwn(settings, key))) {
-      return unconfigured();
-    }
-    if (review !== "request" && Object.hasOwn(settings, "bindingJournalToken")) {
-      return unconfigured();
-    }
-    const connectCoordinator = createCoordinatorConnector({ ...connection, Client: host.Client });
-    if (!connectCoordinator) return unconfigured();
-    const readers = { ...settings, env, request: host.request, connectCoordinator };
-    if (!open) return await planPreviewClosure(readers);
-    const readPr = createPrReader({ githubToken: settings.credentials?.GH_TOKEN, spawnSync: host.spawnSync });
-    if (!readPr) return unconfigured();
+    const { refusal, review, readers } = previewJobReaders(input, drivers);
+    if (refusal) return refusal;
+    if (review === "closure") return await planPreviewClosure(readers);
     const inspect = openReviewHandlers.get(review);
-    return await inspect({ ...readers, readPr });
+    return inspect ? await inspect(readers) : unconfigured();
   } catch {
     return unconfigured();
   }

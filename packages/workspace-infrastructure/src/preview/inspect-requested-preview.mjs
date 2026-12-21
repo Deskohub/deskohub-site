@@ -16,17 +16,25 @@ const recordRefusal = (stillRequested) =>
     ? refuse("deployment-binding-unverified")
     : refuse("request-stale");
 
-async function inspectReuse({ trusted, current, plan, database, sendFrontend }) {
+export async function observeReusePreview({
+  trusted,
+  current,
+  plan,
+  bindDatabase,
+  sendFrontend,
+}) {
   const { controller, requested, stillRequested } = current;
-  if (!database || typeof sendFrontend !== "function") {
+  if (typeof bindDatabase !== "function" || typeof sendFrontend !== "function") {
     return refuse("probe-unconfigured");
   }
   const prepared = await controller.prepareProbe(plan);
   if (prepared.state !== "prepared") return prepared;
   const record = await verifyReuseRecord({ trusted, current, prepared });
   if (!record) return recordRefusal(stillRequested);
+  const pin = bindDatabase(prepared);
+  if (!pin) return refuse("probe-unconfigured");
   const generation = await probePreparedPreview(
-    { ...prepared, database },
+    { ...prepared, database: pin },
     sendFrontend
   );
   if (!generation) return refuse("probe-unverified");
@@ -71,11 +79,11 @@ async function inspect(input) {
     if (changed) return changed;
     result = { state: "provision-required", action: stack.action };
   } else {
-    result = await inspectReuse({
+    result = await observeReusePreview({
       trusted,
       current,
       plan,
-      database,
+      bindDatabase: database ? () => database : undefined,
       sendFrontend,
     });
     if (result.state !== "observed") return result;

@@ -395,6 +395,24 @@ Repeat the installation check around the environment inventory and the frontend 
 
 Standalone phase tests without an installer require an empty record stack and no runtime secret. Never omit a broken reader to recover an installation. No workflow invokes this simulation.
 
+#### Observe a published installation before migration
+
+Use `reviewInstalledPreviewJob` from `review-installed-preview.mjs` under Bun. Keep it separate from the metadata-only Node command. Exercise the job with the synthetic drivers in `review-installed-preview.test.ts`.
+
+- Select `review: "installed"` explicitly. Supply the open request readers and the binding journal reader, plus an independent `database` pin containing only `secretId`, `version` and the endpoint digest `endpoint`. Supply `sendFrontend` with the trusted drivers. The job obtains the project and branch from the verified approval. Never give it SQL credentials or a writer.
+- With no demand, stop before a coordinator or provider call. Otherwise require a complete published installation for this head. Check the original runtime version, the serving generation and live request around a single GET to the verified frontend. A partial rollout, standalone preview, changed request or uncertain response needs a fresh review.
+- Keep the `observed` result inside the job. A label-only request returns `run_e2e: false`. No observation proves a migration or E2E verdict. The next operation must obtain current evidence again.
+
+#### Review migration and coverage for an installed preview
+
+Run `review-installed-validation.test.ts` with synthetic connections. Use `reviewInstalledPreviewJob` under Bun. Keep the installation reader, the protected coordinator and PR readers, and the trusted frontend transport for each choice. Leave out the earlier `database` pin. The migration choices obtain their own evidence about the current writer.
+
+- Choose `migration-target` before reviewing a migration. Supply the direct and pooled connections as separate redacted driver inputs. Require `verified` for the expected PR, head and serving generation.
+- Choose `migration-confirmation` after the separate migration operation. Supply the same connection pair, the reviewed plan digests and an independent journal reader in `migration`. Provide `readSchema` only through the host drivers. Require `confirmed` on the same publication.
+- Choose `coverage` with the E2E workflow ID and dispatch journal reader. Withhold both database connections. Include the migration reader and trusted schema check to credit previous tests. A running attempt waits. A shared head blocks a commit-wide verdict. Respect the exact missing selection or the requirement for an explicit rerun.
+
+The job returns advice. It cannot run migrations, dispatch workflows or post statuses. Check the live evidence again before each operation and keep the workflow disconnected until rollout approval.
+
 #### Check the migration target offline
 
 Use `verifyPreviewMigration` only with synthetic connections and injected readers in a protected main simulation. It verifies the current deployment before a separate migration decision. No workflow calls it. It runs no SQL and grants no permission to migrate, start E2E or set a status.
