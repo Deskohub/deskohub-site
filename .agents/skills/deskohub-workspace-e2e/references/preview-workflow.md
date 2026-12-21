@@ -485,6 +485,10 @@ No workflow invokes this operation. Before activation, verify the dispatch respo
 
 #### Verify the E2E run that GitHub started offline
 
+Exercise `reviewInstalledRunJob` with `review-installed-run-job.test.ts` under Bun. Use the E2E workflow’s own job environment, without `PR_NUMBER` or `HEAD_SHA`, and the original dispatch inputs. Supply the two workflow IDs, the pinned coordinator endpoint, read-only publication, installation and dispatch credentials, and the confirmed migration plan and journal reader. Only the trusted host supplies the database connections, schema reader, coordinator client, provider and frontend transports, and PR reader process.
+
+Require `verified` for the selected flows and the same attempt proof in both protected jobs surrounding the test job. Do not copy the host configuration into the job that checks out PR code. A different attempt needs a new proof on both sides. A successful check alone cannot publish coverage or a commit status. The adapter has no live workflow entry point.
+
 Only the controller that just received and verified GitHub’s run ID may record that start. Under `preview-e2e-starts/v1/<environment>/<head>/<generation>/<run-id>.json`, bind the run to the original intent generation and digest and to the preceding history. Recheck the operation before and after the write. A missing, conflicting or uncertain reply stops the operation. Never reconstruct a missing start from a title or a later listing.
 
 Before migration, check that `verifyPreviewE2ERun` refuses the synthetic run. After confirming the migration and its live schema, verify the run immediately before and after the test job. The controller must have completed successfully with the original first-attempt approval. The E2E run must hold the branch lease under its own ID and current attempt. A retry needs a new lease and produces a different proof.
@@ -497,6 +501,12 @@ Before migration, check that `verifyPreviewE2ERun` refuses the synthetic run. Af
 The adapters have no workflow caller. Before rollout, verify GitHub’s run metadata and timing, the transfer of the branch lease, job isolation, actual migrations, Vercel routing and delivery to the intended generation. Check both simultaneous PRs and an update to only one.
 
 #### Check a preview verdict offline
+
+Use `reviewInstalledPreviewJob` with `review: "status"` for a read-only inspection. Supply the installed coverage readers, the confirmed migration plan and its separate reader, and a distinct `statusJournalToken`. Supply the schema reader and frontend transport from the trusted host. Withhold database URLs, status writers and authorizers from this job.
+
+- A `review-status` result identifies a verdict that still needs a publication decision. A `status-confirmed` result requires agreement with the current request, provider history and confirmed publication. Both report the kind and affected flows. Keep failed selections visible.
+- Respect a shared head, pending work or missing flows before considering a verdict. A preview requested by label alone still needs its own readiness proof. A skipped request with no demand belongs to PR sync.
+- Do not interpret a previous GitHub status as evidence that tests passed. Recheck the current installed deployment, the selected coverage and the history of the runs that produced it. A missing receipt or unreadable history stops the inspection. If the failed subset still looks the same after a selection change, the old receipt cannot confirm the new selection. Check the original request, run history, publication and outcome evidence. Recheck the latest GitHub status after reading the receipt.
 
 Exercise `publishPreviewE2EStatus` with an injected transport in a fresh protected controller attempt. Use separate credentials for provider reads, the dispatch journal, the status journal (`statusJournalToken`) and the GitHub status writer. Leave status writes disabled in the live workflow.
 

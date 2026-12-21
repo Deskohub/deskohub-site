@@ -3,8 +3,6 @@
 // existing migration-target, migration-confirmation, and E2E coverage checks
 // without adding a second state machine, writer credentials, or mutations.
 import { types } from "node:util";
-import * as Redacted from "effect/Redacted";
-import { maxPreviewConnectionBytes } from "../../../../.github/actions/workspace-backend-preview/database-connection.mjs";
 import {
   copyDataFields,
   hexDigestPattern,
@@ -26,7 +24,7 @@ import {
 } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
 import { inspectRequestedMigration } from "./migrate-requested-preview.mjs";
 import { planRequestedPreviewE2E } from "./plan-preview-e2e.mjs";
-import { verifyPreviewMigration } from "./verify-preview-migration.mjs";
+import { copyRedactedConnection, verifyPreviewMigration } from "./verify-preview-migration.mjs";
 
 const failureReason = (choice) =>
   choice === "coverage" ? "coverage-unverified" : "migration-unverified";
@@ -36,19 +34,6 @@ function readReviewChoice(input) {
   const field = Object.getOwnPropertyDescriptor(input, "review");
   if (!field || !field.enumerable || !Object.hasOwn(field, "value")) return;
   if (validationReviews.includes(field.value)) return field.value;
-}
-
-function copyRedactedConnection(value) {
-  if (types.isProxy(value) || !Redacted.isRedacted(value)) return;
-  const raw = Redacted.value(value);
-  if (
-    typeof raw !== "string" ||
-    raw.length === 0 ||
-    Buffer.byteLength(raw) > maxPreviewConnectionBytes
-  ) {
-    return;
-  }
-  return Redacted.make(raw);
 }
 
 function copyMigrationReader(value) {
@@ -63,10 +48,12 @@ function copyMigrationReader(value) {
  * writer fields, dynamic accessors, and Proxies.
  */
 function snapshotValidationInput(input, choice) {
-  const coverage = choice === "coverage";
-  const hasMigration = choice === "migration-confirmation" ||
+  if (types.isProxy(input) || !isObject(input)) return;
+  const status = choice === "status";
+  const coverage = status || choice === "coverage";
+  const hasMigration = status || choice === "migration-confirmation" ||
     (coverage && Object.hasOwn(input, "migration"));
-  const fields = [...installedReaderFields, "review",
+  const fields = [...installedReaderFields, status ? "statusJournalToken" : "review",
     ...(coverage ? ["dispatchJournalToken", "e2eWorkflowId"] : ["direct", "pooled"]),
   ];
   if (hasMigration) fields.push("migration");
@@ -81,6 +68,7 @@ function snapshotValidationInput(input, choice) {
     pooled: rawPooled,
     migration: rawMigration,
     dispatchJournalToken,
+    statusJournalToken,
     e2eWorkflowId,
     ...readers
   } = copy;
@@ -95,6 +83,10 @@ function snapshotValidationInput(input, choice) {
     if (!isGitHubIdString(e2eWorkflowId)) return;
     extraTokens.push(dispatchJournalToken);
     Object.assign(options, { dispatchJournalToken, e2eWorkflowId });
+    if (status) {
+      extraTokens.push(statusJournalToken);
+      options.statusJournalToken = statusJournalToken;
+    }
   } else {
     const direct = copyRedactedConnection(rawDirect);
     const pooled = copyRedactedConnection(rawPooled);
@@ -175,17 +167,28 @@ function fixedOutcome(choice, result) {
   return refuse(fallback);
 }
 
-async function review(input, choice) {
+// A verdict review uses the same installed coverage reader. It always
+// requires evidence of the migration and its own read-only status ledger.
+export function installedValidationReaders(input, choice) {
   const snapshot = snapshotValidationInput(input, choice);
-  if (!snapshot) return refuse(failureReason(choice));
-  const { options, extraTokens } = snapshot;
-  if (options.env.WORKSPACE_PREVIEW_MODE !== "on-demand") return refuse("mode-off");
-  if (!hasDistinctRequestReaders(options, extraTokens) ||
-      (choice === "coverage" && options.e2eWorkflowId === options.workflowId)) {
-    return refuse("controller-unconfigured");
+  if (!snapshot) {
+    return { refusal: refuse(choice === "status" ? "status-unverified" : failureReason(choice)) };
   }
-  if (!trustedReviewRun(options.env)) return refuse("request-unverified");
+  const { options, extraTokens } = snapshot;
+  const { env } = options;
+  if (env.WORKSPACE_PREVIEW_MODE !== "on-demand") return { refusal: refuse("mode-off") };
+  if (!hasDistinctRequestReaders(options, extraTokens) || options.e2eWorkflowId === options.workflowId) {
+    return { refusal: refuse("controller-unconfigured") };
+  }
+  if (!trustedReviewRun(env) || (choice === "status" && env.GITHUB_WORKFLOW_SHA === env.HEAD_SHA)) {
+    return { refusal: refuse("request-unverified") };
+  }
+  return { options };
+}
 
+async function review(input, choice) {
+  const { options, refusal } = installedValidationReaders(input, choice);
+  if (refusal) return refusal;
   if (choice === "migration-target") return fixedOutcome(choice, await verifyPreviewMigration(options));
   if (choice === "migration-confirmation") return fixedOutcome(choice, await inspectRequestedMigration(options));
   return fixedOutcome(choice, await planRequestedPreviewE2E(options));

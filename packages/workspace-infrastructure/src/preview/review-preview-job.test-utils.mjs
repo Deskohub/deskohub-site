@@ -7,22 +7,17 @@ import {
 } from "../../../../.github/actions/workspace-backend-preview/coordinator-connector.mjs";
 import { isOpenPreviewReview, reviewPreviewJob } from "./review-preview-job.mjs";
 
-// Exercise the complete job at the driver boundary. The session check runs
-// before the existing ordered transaction fixture for every lease sample.
-export function previewReviewHost(review, options) {
-  const { connectCoordinator, readPr, request, ...config } = options;
+// Use the pinned session and PR readers for both request and E2E jobs.
+export function previewReaderDrivers(options, endpoint, sessionRow) {
+  const { connectCoordinator, readPr, request } = options;
   const endpointUrl = new URL(`postgresql://ep-synthetic-coord-1.c-2.eu-central-1.aws.neon.tech/${coordinatorDatabase}`);
   endpointUrl.username = coordinatorRole;
   endpointUrl.password = "synthetic";
   endpointUrl.searchParams.set("sslmode", "verify-full");
   const connectionString = endpointUrl.href;
-  const job = {
-    ...config, review,
-    coordinator: { connectionString, expectedEndpoint: previewDatabaseEndpoint(connectionString) },
-  };
+  const coordinator = { connectionString, expectedEndpoint: previewDatabaseEndpoint(connectionString) };
   const calls = { sessions: 0, closed: 0, pull: 0, requests: 0 };
-  const endpoint = config.env.PR_NUMBER;
-  const githubToken = config.credentials.GH_TOKEN;
+  const githubToken = options.credentials.GH_TOKEN;
   class Client extends EventEmitter {
     async connect() {
       calls.sessions++;
@@ -31,7 +26,7 @@ export function previewReviewHost(review, options) {
     async query(sql, values) {
       if (sql === sessionCheckQuery && !this.verified) {
         this.verified = true;
-        return { rows: [{
+        return { rows: [sessionRow ? sessionRow() : {
           current_database: coordinatorDatabase,
           session_role: coordinatorRole,
           effective_role: coordinatorRole,
@@ -45,28 +40,36 @@ export function previewReviewHost(review, options) {
     }
     async end() {
       calls.closed++;
-      await this.leases.end();
+      if (this.leases) await this.leases.end();
     }
   }
-  const open = isOpenPreviewReview(review);
   const drivers = {
     Client,
     request: (...args) => { calls.requests++; return request(...args); },
   };
-  if (open) {
-    drivers.spawnSync = (_, args, { env }) => {
+  if (endpoint !== undefined) {
+    drivers.spawnSync = (file, args, { env }) => {
+      assert.equal(file, "/usr/bin/gh");
       calls.pull++;
       assert.ok(env.GH_TOKEN === githubToken);
       assert.equal(args.at(-1), "repos/Deskohub/deskohub-site/pulls/" + endpoint);
       return { status: 0, signal: null, stdout: Buffer.from(JSON.stringify(readPr(endpoint))) };
     };
   }
+  return { calls, coordinator, drivers };
+}
+
+export function previewReviewHost(review, options) {
+  const open = isOpenPreviewReview(review);
+  const { connectCoordinator: _connection, readPr: _read, request: _request, ...config } = options;
+  const { calls, drivers, coordinator } = previewReaderDrivers(options, open ? config.env.PR_NUMBER : undefined);
+  const job = { ...config, review, coordinator };
   const settings = {
     ...config.env,
     ...config.credentials,
     WORKSPACE_PREVIEW_WORKFLOW_ID: config.workflowId,
     WORKSPACE_PREVIEW_NEON_PROJECT_ID: config.neonProjectId,
-    WORKSPACE_PREVIEW_COORDINATOR_URL: connectionString,
+    WORKSPACE_PREVIEW_COORDINATOR_URL: coordinator.connectionString,
     WORKSPACE_PREVIEW_COORDINATOR_ENDPOINT: job.coordinator.expectedEndpoint,
     WORKSPACE_PREVIEW_APPROVAL_READER: config.approvalAccessToken,
     WORKSPACE_PREVIEW_SANDBOX_READER: config.sandboxAccessToken,
