@@ -34,7 +34,7 @@ import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { unboundProviders } from "../stack-registration";
 import { previewAccountIds } from "./preview-environment-accounts";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import {
   type PreviewCreateContract,
   type PreviewOwnership,
@@ -111,7 +111,7 @@ const unexpected = () => {
  */
 const foundationIdentities = Effect.fn("PreviewFoundationIdentities.derive")(
   function* (prNumber: number) {
-    const { resources } = yield* declarePreviewEnvironmentDatabase({
+    const { resources } = yield* declarePreviewEnvironmentSecrets({
       prNumber,
       mode: "draining",
     });

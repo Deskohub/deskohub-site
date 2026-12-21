@@ -23,13 +23,13 @@ import {
   scope,
 } from "./preview-environment.test-utils";
 import {
-  declarePreviewEnvironmentDatabase,
-  declarePreviewEnvironmentDatabaseAfterDrain,
-} from "./preview-environment-database";
-import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
 } from "./preview-environment-queues";
+import {
+  declarePreviewEnvironmentSecrets,
+  declarePreviewEnvironmentSecretsAfterDrain,
+} from "./preview-environment-secrets";
 
 const ownStack = (
   prNumber: number,
@@ -56,7 +56,7 @@ const declare = (
   stack = ownStack(prNumber, stage).stack
 ) =>
   evaluate(
-    declarePreviewEnvironmentDatabase({ prNumber, mode }).pipe(
+    declarePreviewEnvironmentSecrets({ prNumber, mode }).pipe(
       Effect.provideService(Alchemy.Stage, stage)
     ),
     stack
@@ -141,7 +141,7 @@ describe("per-PR preview environment database and settings secrets", () => {
     test(`never adopts the ${mode} secret, its grants or its foundation, even under an ambient adopt policy`, async () => {
       const { stage, stack } = ownStack(1878);
       const { exit, resources } = await evaluate(
-        declarePreviewEnvironmentDatabase({ prNumber: 1878, mode }).pipe(
+        declarePreviewEnvironmentSecrets({ prNumber: 1878, mode }).pipe(
           adopt(true),
           Effect.provideService(Alchemy.Stage, stage)
         ),
@@ -362,7 +362,7 @@ describe("per-PR preview environment database and settings secrets", () => {
     const { stage, stack } = ownStack(1878);
     for (const remaining of [previewQueueTopics.slice(3), []] as const) {
       const { exit, resources } = await evaluate(
-        declarePreviewEnvironmentDatabaseAfterDrain({
+        declarePreviewEnvironmentSecretsAfterDrain({
           prNumber: 1878,
           remaining,
         }).pipe(adopt(true), Effect.provideService(Alchemy.Stage, stage)),

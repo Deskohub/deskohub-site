@@ -85,7 +85,7 @@ const matches = (desired, receipt, evidence) => {
 export function foundationCheckpoint(input, expected, intact) {
   const current = async () => intact() && await verifyRolloutSources(input, expected) && intact();
   const permissions = firstWritePermissions(previewFoundationLogicalIds, current);
-  // Finishing with an empty secret and initializing it are mutually
+  // Finishing with empty secrets and initializing them are mutually
   // exclusive. Never reconstruct this capability from a serialized pin.
   const finish = async (result) => {
     if (!permissions.finish()) return;
@@ -108,11 +108,11 @@ export function foundationCheckpoint(input, expected, intact) {
     async confirm(result) {
       return !!await finish(result);
     },
-    async prepareDatabase(result) {
+    async prepareFoundationSecrets(result) {
       const completed = await finish(result);
       if (!completed) return refuse("foundation-unconfirmed");
       return pinFoundationVersions(input, expected, completed)
-        .catch(() => refuse("database-unconfirmed"));
+        .catch(() => refuse("foundation-unconfirmed"));
     },
   });
 }
@@ -144,11 +144,14 @@ async function pinFoundationVersions({ context, approvalGeneration }, expected, 
     authorize: async () =>
       isDeepStrictEqual(foundation, await readFoundationBeforeSettings(reader, created)) && await unchanged(),
   });
-  if (settings.state !== "created") return refuse("database-unconfirmed");
+  if (settings.state !== "created") {
+    // Authorization rereads the entire foundation before the settings write.
+    return refuse(settings.reason === "unauthorized" ? "foundation-unconfirmed" : "settings-unconfirmed");
+  }
   const pinned = { ...foundation, settingsVersion: settings.value };
   const current = async () =>
     isDeepStrictEqual(pinned, await readPinnedPreviewFoundation(reader, created)) && await unchanged();
-  if (!await current()) return refuse("database-unconfirmed");
+  if (!await current()) return refuse("foundation-unconfirmed");
   let spent = false;
   return Object.freeze({
     state: "pinned",
@@ -162,14 +165,14 @@ async function pinFoundationVersions({ context, approvalGeneration }, expected, 
     async beginRecord() {
       if (spent) return refuse("database-consumed");
       spent = true;
-      if (!await current().catch(() => false)) return refuse("database-unconfirmed");
+      if (!await current().catch(() => false)) return refuse("foundation-unconfirmed");
       return initialRecordCheckpoint({ ...completed, foundation: pinned, expected, created }, context.claim, approvalGeneration)
         .catch(() => refuse("deployment-binding-unverified"));
     },
     async beginServices() {
       if (spent) return refuse("database-consumed");
       spent = true;
-      if (!await current().catch(() => false)) return refuse("database-unconfirmed");
+      if (!await current().catch(() => false)) return refuse("foundation-unconfirmed");
       return initialServiceCheckpoint({ reader, foundation: pinned, unchanged, expected, created });
     },
     async recheck() {

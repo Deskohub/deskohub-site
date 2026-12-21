@@ -37,7 +37,7 @@ type PreviewFoundationSecretPurpose = keyof typeof previewFoundationSecrets;
 
 /** Declares one foundation secret container and its runtime accessors. */
 const declareFoundationSecret = Effect.fn(
-  "PreviewEnvironmentDatabase.declareSecret"
+  "PreviewEnvironmentSecrets.declareSecret"
 )(function* (
   foundation: PreviewQueueFoundation,
   purpose: PreviewFoundationSecretPurpose
@@ -78,7 +78,7 @@ const declareFoundationSecret = Effect.fn(
 }, adopt(false));
 
 /** Declares the database and settings secrets and their accessors on declared queues. */
-const declareSecrets = Effect.fn("PreviewEnvironmentDatabase.declareSecrets")(
+const declareSecrets = Effect.fn("PreviewEnvironmentSecrets.declareSecrets")(
   function* (foundation: PreviewQueueFoundation) {
     const { secret: databaseSecret, accessors: databaseAccessors } =
       yield* declareFoundationSecret(foundation, "database");
@@ -103,8 +103,8 @@ const declareSecrets = Effect.fn("PreviewEnvironmentDatabase.declareSecrets")(
  * their grants are never adopted, even under an ambient adopt policy such as
  * `--adopt`.
  */
-export const declarePreviewEnvironmentDatabase = Effect.fn(
-  "PreviewEnvironmentDatabase.declare"
+export const declarePreviewEnvironmentSecrets = Effect.fn(
+  "PreviewEnvironmentSecrets.declare"
 )(function* ({
   prNumber,
   mode,
@@ -119,12 +119,12 @@ export const declarePreviewEnvironmentDatabase = Effect.fn(
 
 /**
  * Declares the same database and settings secrets and accessors as
- * `declarePreviewEnvironmentDatabase` while draining, on top of
+ * `declarePreviewEnvironmentSecrets` while draining, on top of
  * `declarePreviewEnvironmentQueuesAfterDrain`: only the `remaining` suffix of
  * the queues stays. An invalid suffix refuses before any declaration.
  */
-export const declarePreviewEnvironmentDatabaseAfterDrain = Effect.fn(
-  "PreviewEnvironmentDatabase.declareAfterDrain"
+export const declarePreviewEnvironmentSecretsAfterDrain = Effect.fn(
+  "PreviewEnvironmentSecrets.declareAfterDrain"
 )(function* ({
   prNumber,
   remaining,

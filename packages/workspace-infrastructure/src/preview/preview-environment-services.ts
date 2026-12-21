@@ -3,6 +3,7 @@
 import * as IAM from "@alchemy.run/gcp/IAM";
 import { Service } from "@alchemy.run/gcp/Run/Service";
 import {
+  previewApplicationSettingsRoles,
   previewEnvironmentSecretId,
   previewFrontendGrantLogicalId,
   previewFrontendPrincipal,
@@ -18,14 +19,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import {
-  declarePreviewEnvironmentDatabase,
-  declarePreviewEnvironmentDatabaseAfterDrain,
-} from "./preview-environment-database";
-import {
   type PreviewQueueMode,
   type PreviewQueueTopic,
   remainingQueueTopics,
 } from "./preview-environment-queues";
+import {
+  declarePreviewEnvironmentSecrets,
+  declarePreviewEnvironmentSecretsAfterDrain,
+} from "./preview-environment-secrets";
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
 import {
   type PreviewEnvironmentTarget,
@@ -58,10 +59,10 @@ const closedGrantsByAdmission: ReadonlyMap<
   ["api-closed", apiClosedGrants],
 ]);
 
-/** Declares one PR's database, queues and accounts under the services. */
+/** Declares one PR's foundation secrets, queues and accounts under the services. */
 type DeclareFoundation = (
   prNumber: number
-) => ReturnType<typeof declarePreviewEnvironmentDatabase>;
+) => ReturnType<typeof declarePreviewEnvironmentSecrets>;
 
 // The checked target each role's service and invocation grant follow. The
 // foundation and the frontend grant follow the API's target.
@@ -121,57 +122,47 @@ const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
           const props = previewEnvironmentServiceProps(role, targets[role]);
           // The service must follow its own runtime's secret access grants.
           const databaseAccess = databaseAccessors[runtime];
-          const settingsAccess =
-            role === "api" || role === "tasks-worker"
-              ? settingsAccessors[runtime]
-              : undefined;
-          const template = settingsAccess
-            ? Output.map(
-                Output.all(
-                  accounts[runtime].email,
-                  databaseAccess.name,
-                  databaseAccess.member,
-                  settingsAccess.name,
-                  settingsAccess.member
-                ),
-                ([email, dbName, dbMember, signName, signMember]) => {
-                  checkSecretAccess(
-                    email,
-                    props.template.serviceAccount,
-                    dbName,
-                    dbMember,
-                    databaseSecretId,
-                    "database"
-                  );
-                  checkSecretAccess(
-                    email,
-                    props.template.serviceAccount,
-                    signName,
-                    signMember,
-                    settingsSecretId,
-                    "settings"
-                  );
-                  return props.template;
-                }
-              )
-            : Output.map(
-                Output.all(
-                  accounts[runtime].email,
-                  databaseAccess.name,
-                  databaseAccess.member
-                ),
-                ([email, dbName, dbMember]) => {
-                  checkSecretAccess(
-                    email,
-                    props.template.serviceAccount,
-                    dbName,
-                    dbMember,
-                    databaseSecretId,
-                    "database"
-                  );
-                  return props.template;
-                }
+          const needsSettings = previewApplicationSettingsRoles.includes(role);
+          const template = Output.map(
+            Output.all(
+              accounts[runtime].email,
+              databaseAccess.name,
+              databaseAccess.member,
+              ...(needsSettings
+                ? [
+                    settingsAccessors[runtime].name,
+                    settingsAccessors[runtime].member,
+                  ]
+                : [])
+            ),
+            ([
+              email,
+              databaseName,
+              databaseMember,
+              settingsName,
+              settingsMember,
+            ]) => {
+              checkSecretAccess(
+                email,
+                props.template.serviceAccount,
+                databaseName,
+                databaseMember,
+                databaseSecretId,
+                "database"
               );
+              if (needsSettings) {
+                checkSecretAccess(
+                  email,
+                  props.template.serviceAccount,
+                  settingsName,
+                  settingsMember,
+                  settingsSecretId,
+                  "settings"
+                );
+              }
+              return props.template;
+            }
+          );
           const service = yield* Service(id, { ...props, template });
           const grantId = previewServiceInvokerLogicalIds[role];
           if (closed.includes(grantId)) return { service, granted: [] };
@@ -251,13 +242,13 @@ const declareHead = (
   Effect.flatMap(previewEnvironmentTarget(input), (target) =>
     declarePreviewServices(
       Record.map(previewServiceLogicalIds, () => target),
-      (prNumber) => declarePreviewEnvironmentDatabase({ prNumber, mode }),
+      (prNumber) => declarePreviewEnvironmentSecrets({ prNumber, mode }),
       closed
     )
   );
 
 /**
- * Declares one PR's services and their grants on top of its database,
+ * Declares one PR's services and their grants on top of its foundation secrets,
  * queues and accounts. No resource is ever adopted, even under an ambient
  * adopt policy such as `--adopt`.
  */
@@ -307,7 +298,7 @@ export const declareAfterPreviewDrain = Effect.fn(
   return yield* declarePreviewServices(
     Record.map(previewServiceLogicalIds, () => target),
     (prNumber) =>
-      declarePreviewEnvironmentDatabaseAfterDrain({
+      declarePreviewEnvironmentSecretsAfterDrain({
         prNumber,
         remaining: retained,
       }),
@@ -333,7 +324,7 @@ export const declarePreviewServiceChange = Effect.fn(
       moved.includes(role) ? next : previous
     ),
     (prNumber) =>
-      declarePreviewEnvironmentDatabase({ prNumber, mode: "draining" }),
+      declarePreviewEnvironmentSecrets({ prNumber, mode: "draining" }),
     apiClosedGrants
   );
 }, adopt(false));

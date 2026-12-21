@@ -16,7 +16,7 @@ import {
   scope,
   serviceOutputsFor,
 } from "./preview-environment.test-utils";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 import {
   registerInitialPreviewServices,
@@ -120,7 +120,7 @@ describe("first rollout registration", () => {
     expect(result.action).toBe("create");
     const { stage, stack } = ownStack(1878);
     const foundation = await evaluate(
-      declarePreviewEnvironmentDatabase({
+      declarePreviewEnvironmentSecrets({
         prNumber: 1878,
         mode: "draining",
       }).pipe(Effect.provideService(Alchemy.Stage, stage)),

@@ -619,7 +619,7 @@ async function appliedServices() {
     authorize: foundation.beforeWrite,
   });
   if (!receipt) throw new Error("Missing foundation receipt");
-  const pin = await foundation.prepareDatabase(receipt);
+  const pin = await foundation.prepareFoundationSecrets(receipt);
   const stage = await pin.beginServices();
   const deployed = await createInitialPreviewServices({
     ...transport,

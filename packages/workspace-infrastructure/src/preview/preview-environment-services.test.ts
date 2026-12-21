@@ -68,12 +68,11 @@ const { desiredFor, sandbox, digest, accessToken, putServiceRow } =
   await action("cloud-run.test-utils");
 
 import { evaluate } from "../stack-evaluation.test-utils";
-
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import type {
   PreviewQueueMode,
   PreviewQueueTopic,
 } from "./preview-environment-queues";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import {
   declareAfterPreviewDrain,
   declareClosingPreviewServices,
@@ -1566,7 +1565,7 @@ test("no other declaration deletes a queue through an untyped extra argument", a
       );
       expect(Object.keys(opened.resources).sort()).toEqual(expected);
       const database = await registerPreview(
-        untyped(declarePreviewEnvironmentDatabase)(
+        untyped(declarePreviewEnvironmentSecrets)(
           { prNumber: 1878, mode, remaining: extra },
           extra
         ),

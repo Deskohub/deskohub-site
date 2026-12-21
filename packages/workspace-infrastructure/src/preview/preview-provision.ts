@@ -8,7 +8,7 @@ import {
   registerStackDeclaration,
   type StackRegistration,
 } from "../stack-registration";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 import {
   type PreviewDatabasePin,
@@ -30,7 +30,7 @@ const provisionDeclaration = (
   target: Effect.Success<ReturnType<typeof previewProvisionTarget>>
 ) =>
   target.action === "create"
-    ? declarePreviewEnvironmentDatabase({
+    ? declarePreviewEnvironmentSecrets({
         prNumber: Number(target.desired.resources.pr_number),
         mode: "draining",
       })

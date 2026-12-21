@@ -24,6 +24,7 @@
 import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
 import { previewApplicationSettingsVariable } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import {
+  previewApplicationSettingsRoles,
   previewCallbackOriginFingerprintVariable,
   previewDeploymentSecret,
   previewEnvironmentLabels,
@@ -146,7 +147,7 @@ export const previewEnvironmentServiceProps = (
                 },
               },
             },
-            ...(role === "api" || role === "tasks-worker"
+            ...(previewApplicationSettingsRoles.includes(role)
               ? [
                   {
                     name: previewApplicationSettingsVariable,

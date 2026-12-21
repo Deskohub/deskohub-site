@@ -232,6 +232,12 @@ export const previewServiceAccounts = /** @type {const} */ ({
   "scheduler-worker": { runtime: "worker", invoker: "scheduler-invoker" },
 });
 
+/**
+ * The scheduler shares the worker account but never mounts the application settings.
+ * @type {ReadonlyArray<keyof typeof previewServiceAccounts>}
+ */
+export const previewApplicationSettingsRoles = Object.freeze(["api", "tasks-worker"]);
+
 const accountSuffixes = {
   api: "api",
   worker: "worker",
@@ -341,7 +347,7 @@ function serviceFoundationParents(role) {
     previewAccountLogicalIds[runtime],
     previewDatabaseSecretLogicalIds.accessors[runtime],
   ];
-  if (role === "api" || role === "tasks-worker") parents.push(previewSettingsSecretLogicalIds.accessors[runtime]);
+  if (previewApplicationSettingsRoles.includes(role)) parents.push(previewSettingsSecretLogicalIds.accessors[runtime]);
   return parents;
 }
 

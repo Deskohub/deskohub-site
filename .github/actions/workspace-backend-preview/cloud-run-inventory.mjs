@@ -34,6 +34,7 @@
 import { isPreviewApplicationSetting, previewApplicationSettingsVariable as applicationSettingsVariable } from "../../../packages/workspace-cloud-run/src/preview-application-settings.mjs";
 import {
   pilotCallbackOriginVariable,
+  previewApplicationSettingsRoles,
   previewCallbackOriginFingerprintVariable,
   previewDeploymentSecret,
   previewRuntimeBindingVariable,
@@ -73,7 +74,6 @@ const branchTagPattern = /^b-[0-9a-f]{12}$/;
 const generationPattern = /^[0-9]{1,19}$/;
 const sandboxAccount = /^serviceAccount:([a-z][a-z0-9-]{4,28}[a-z0-9])@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/;
 const ownedLabelKeys = Object.values(previewEnvironmentLabels);
-const applicationSettingsRoles = new Set(["api", "tasks-worker"]);
 const settingsSecretIdOf = (desired) =>
   previewEnvironmentSecretId(desired.environment_id, "settings");
 const isForbiddenOverrideVariable = (name) =>
@@ -175,7 +175,7 @@ const bindingsOf = (container, desired, role) => {
     if (
       item.name === pilotCallbackOriginVariable ||
       (item.name === previewCallbackOriginFingerprintVariable && role !== "tasks-worker") ||
-      (item.name === applicationSettingsVariable && !applicationSettingsRoles.has(role)) ||
+      (item.name === applicationSettingsVariable && !previewApplicationSettingsRoles.includes(role)) ||
       isForbiddenOverrideVariable(item.name)
     ) {
       return fail("service-conflicting");
@@ -267,7 +267,7 @@ const checkRuntimeBinding = (reference, desired, deployment) => {
  * shares with tasks-worker) or reference that secret.
  */
 const checkApplicationSettings = (reference, desired, role) => {
-  if (!applicationSettingsRoles.has(role)) return;
+  if (!previewApplicationSettingsRoles.includes(role)) return;
   // A missing or plain variable names no secret at all.
   if (reference === undefined) return fail("service-unscoped");
   if (!Object.hasOwn(reference, "secret") || !Object.hasOwn(reference, "version")) {

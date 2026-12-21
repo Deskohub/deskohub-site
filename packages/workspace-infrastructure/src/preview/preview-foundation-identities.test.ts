@@ -22,7 +22,7 @@ import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import { evaluate } from "../stack-evaluation.test-utils";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import { previewFoundationIdentities } from "./preview-foundation-identities";
 
 const prNumber = 1878;
@@ -226,7 +226,7 @@ const postedBody = (fake: ReturnType<typeof fakeGoogle>) => {
 /** The resources the real draining declaration registers, by logical ID. */
 const declared = async () => {
   const { exit, resources: registered } = await evaluate(
-    declarePreviewEnvironmentDatabase({ prNumber, mode: "draining" }).pipe(
+    declarePreviewEnvironmentSecrets({ prNumber, mode: "draining" }).pipe(
       Effect.provideService(Stage, stage)
     ),
     { name: previewEnvironmentState.stack, stage }
