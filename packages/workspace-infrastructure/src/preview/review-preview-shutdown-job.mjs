@@ -10,6 +10,7 @@ import {
   refuse,
 } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import {
+  isReviewCallback,
   shutdownReviewChecks,
   shutdownReviewInput,
 } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
@@ -35,7 +36,7 @@ export async function reviewPreviewShutdownJob(input, drivers) {
       return unconfigured();
     }
     const host = copyDataFields(drivers, ["Client", "request", ...checks]);
-    if (!host || Object.values(host).some(value => typeof value !== "function" || types.isProxy(value))) {
+    if (!host || !Object.values(host).every(isReviewCallback)) {
       return unconfigured();
     }
 

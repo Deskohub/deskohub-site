@@ -1,7 +1,7 @@
 // Synthetic-only integration boundary. No workflow loads these operations.
 import { Redacted } from "effect";
 import { deleteRetiredPreviewAccount } from "../../../../.github/actions/workspace-backend-preview/account-deletion.mjs";
-import { deleteDrainedDatabaseSecret } from "../../../../.github/actions/workspace-backend-preview/secret-deletion.mjs";
+import { deleteDrainedDatabaseSecret, deleteDrainedSettingsSecret } from "../../../../.github/actions/workspace-backend-preview/secret-deletion.mjs";
 import { retireDelivery } from "../../../../.github/actions/workspace-backend-preview/delivery-controller.mjs";
 import { deletingRow } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
 import { deleteChangedPreviewService, deleteDrainedPreviewService } from "../../../../.github/actions/workspace-backend-preview/service-deletion.mjs";
@@ -26,8 +26,10 @@ const apply = (input) => {
     }
     if (step.kind === "secret") {
       const marker = await deletingRow(reader, step.rows[0].logicalId);
-      return !!marker && deleteDrainedDatabaseSecret({
-        ...reader, policyEtag, secret: { ...input.database, generation: marker.generation },
+      const retire = step.target === "database" ? deleteDrainedDatabaseSecret
+        : step.target === "settings" ? deleteDrainedSettingsSecret : undefined;
+      return !!marker && !!retire && retire({
+        ...reader, policyEtag, secret: { ...input.secret, generation: marker.generation },
         version: input.version, authorize: permission,
       });
     }

@@ -21,7 +21,7 @@ export function recordStageWorld(deployments, pr = 17) {
   const records = [];
   const policies = new Map();
   const accounts = new Map();
-  const secretNames = new Set([desired.environment_id + "-database"]);
+  const secretNames = new Set([desired.environment_id + "-database", desired.environment_id + "-settings"]);
   const prefix =
     "DeskohubWorkspacePreviewRecord/" + desired.environment_id + "/";
   const env = environmentStack + "/" + desired.environment_id + "/";

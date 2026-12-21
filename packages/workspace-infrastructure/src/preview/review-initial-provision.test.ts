@@ -526,7 +526,7 @@ test(
     assertSafeInitialProvisionOutcome(partialServicesResult);
     expect(partialServicesResult).toEqual({
       state: "refused",
-      reason: "initial-provision-required",
+      reason: "stage-not-initial",
     });
     expect(partialServicesTransport.writes).toBeEmpty();
 

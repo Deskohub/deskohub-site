@@ -5,11 +5,11 @@ import { createCoordinatorConnector } from "../../../../.github/actions/workspac
 import { copyDataFields, isObject, isPlainData, refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { createPrReader } from "../../../../.github/actions/workspace-backend-preview/pr-reader.mjs";
 import { planPreviewClosure } from "./plan-preview-closure.mjs";
+import { planPreviewRequest } from "./plan-preview-request.mjs";
 import {
-  planPreviewRequest,
   reviewInitialPreviewBuild,
   reviewInitialPreviewProvision,
-} from "./plan-preview-request.mjs";
+} from "./review-initial-deployment.mjs";
 import { reviewEnvKeys, validationReviews } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 
 const unconfigured = () => refuse("controller-unconfigured");

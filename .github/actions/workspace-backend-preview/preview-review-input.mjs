@@ -33,15 +33,14 @@ const requestFields = [
   ...closureFields, "readPr", "deploymentRequestToken", "changeAccessToken", "progressAccessToken",
 ];
 const installedFields = [...requestFields, "bindingJournalToken"];
-export const installedReaderFields = Object.freeze([...installedFields, "sendFrontend"]);
-export const installedReviewFields = Object.freeze([...installedReaderFields, "database"]);
+const installedReaderFields = [...installedFields, "sendFrontend"];
 export const validationReviews = Object.freeze(["migration-target", "migration-confirmation", "coverage"]);
-const callback = value => typeof value === "function" && !types.isProxy(value);
+export const isReviewCallback = value => typeof value === "function" && !types.isProxy(value);
 
 function copyReaders(input, fields, keys) {
   const copy = copyDataFields(input, fields);
   if (!copy || !isObject(copy.env) || !isPlainData(copy.env) ||
-      !callback(copy.request) || !callback(copy.connectCoordinator) ||
+      !isReviewCallback(copy.request) || !isReviewCallback(copy.connectCoordinator) ||
       !isString(copy.workflowId) || !decimalPattern.test(copy.workflowId) ||
       !isString(copy.neonProjectId) || !projectIdPattern.test(copy.neonProjectId) ||
       types.isProxy(copy.credentials)) return;
@@ -50,12 +49,23 @@ function copyReaders(input, fields, keys) {
   return { ...copy, env: structuredClone(copy.env), credentials };
 }
 
+function copyOpenReaders(input, fields) {
+  const copy = copyReaders(input, fields, previewProviderCredentialKeys);
+  if (copy && hasStringFields(copy.env, reviewEnvKeys) && isReviewCallback(copy.readPr)) return copy;
+}
+
 // A supplied installation reader must never be treated as absent.
 export function openReviewInput(input) {
   if (types.isProxy(input) || !isObject(input)) return;
-  const fields = Object.hasOwn(input, "bindingJournalToken") ? installedFields : requestFields;
-  const copy = copyReaders(input, fields, previewProviderCredentialKeys);
-  if (copy && hasStringFields(copy.env, reviewEnvKeys) && callback(copy.readPr)) return copy;
+  return copyOpenReaders(input, Object.hasOwn(input, "bindingJournalToken") ? installedFields : requestFields);
+}
+
+// Each installed review requires the journal reader and the trusted probe,
+// together with just the evidence fields for the selected operation.
+export function installedReviewInput(input, evidenceFields) {
+  if (types.isProxy(input) || !isObject(input)) return;
+  const copy = copyOpenReaders(input, [...installedReaderFields, ...evidenceFields]);
+  if (copy && isReviewCallback(copy.sendFrontend)) return copy;
 }
 
 export function closedReviewInput(input) {
@@ -114,7 +124,7 @@ function journalReaders(input, { journals: required, checks, credentials = closu
   const fields = [...closureFields, ...journals, ...checks];
   if (phase) fields.push("phase");
   const snapshot = copyReaders(input, fields, credentials);
-  if (!snapshot || !checks.every(key => callback(snapshot[key])) ||
+  if (!snapshot || !checks.every(key => isReviewCallback(snapshot[key])) ||
       !hasDistinctClosureReaders(snapshot, journals.map(key => snapshot[key]))) return;
   return snapshot;
 }
@@ -149,7 +159,9 @@ export const shutdownReviewChecks = choice => shutdownStages.get(choice)?.checks
 const distinctProviderReaders = ({ credentials }) =>
   new Set(Object.values(credentials)).size === previewProviderCredentialKeys.length;
 
-export function openDrainReaders(input) {
+// Copy only. The drain planner reports mode-off separately before checking
+// the trusted run and the deployment binding.
+export function copyOpenDrainReaders(input) {
   const snapshot = journalReaders(input, shutdownStages.get("drain"));
   if (snapshot && hasStringFields(snapshot.env, reviewEnvKeys) && distinctProviderReaders(snapshot)) return snapshot;
 }

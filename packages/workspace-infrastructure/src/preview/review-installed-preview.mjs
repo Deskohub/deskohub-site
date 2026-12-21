@@ -3,11 +3,10 @@
 // journal reader, an independent plain database pin and the trusted frontend
 // transport. Never registers, provisions, migrates, dispatches or writes.
 import { types } from "node:util";
-import { environmentIdPattern } from "../../../workspace-cloud-run/src/preview-environment.mjs";
+import { previewDatabaseSecretIdPattern } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
   copyDataFields,
   databaseEndpointPattern,
-  isObject,
   isString,
   refuse,
   secretVersionPattern,
@@ -15,15 +14,14 @@ import {
 import { checkProjectQueueAccess } from "../../../../.github/actions/workspace-backend-preview/project-grants.mjs";
 import { observeReusePreview } from "./inspect-requested-preview.mjs";
 import {
-  installedReviewFields, openReviewInput, hasDistinctRequestReaders, trustedReviewRun, validationReviews,
+  hasDistinctRequestReaders, installedReviewInput, trustedReviewRun, validationReviews,
 } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
 import { reviewInstalledStatus } from "./review-installed-status.mjs";
-import { reviewInstalledValidation } from "./review-installed-validation.mjs";
+import { reviewInstalledValidation, reviewedPublication } from "./review-installed-validation.mjs";
 import { previewJobReaders } from "./review-preview-job.mjs";
 import { requestedPreview } from "./requested-preview.mjs";
 
 const databasePinFields = Object.freeze(["secretId", "version", "endpoint"]);
-const databaseSecretSuffix = "-database";
 
 function copyDatabasePin(value) {
   if (types.isProxy(value)) return;
@@ -32,8 +30,7 @@ function copyDatabasePin(value) {
   const { secretId, version, endpoint } = pin;
   if (
     typeof secretId !== "string" ||
-    !secretId.endsWith(databaseSecretSuffix) ||
-    !environmentIdPattern.test(secretId.slice(0, -databaseSecretSuffix.length)) ||
+    !previewDatabaseSecretIdPattern.test(secretId) ||
     typeof version !== "string" ||
     !secretVersionPattern.test(version) ||
     typeof endpoint !== "string" ||
@@ -44,36 +41,9 @@ function copyDatabasePin(value) {
   return pin;
 }
 
-/**
- * Snapshot all strict installed-review fields before the first await.
- * Rejects malformed records, writers, overrides and dynamic accessors.
- */
-function snapshotInstalledReviewInput(input) {
-  if (types.isProxy(input) || !isObject(input)) return;
-  const copy = copyDataFields(input, installedReviewFields);
-  if (!copy) return;
-  const { database: rawDatabase, sendFrontend, ...readers } = copy;
-  if (typeof sendFrontend !== "function" || types.isProxy(sendFrontend)) return;
-  const database = copyDatabasePin(rawDatabase);
-  if (!database) return;
-  const trusted = openReviewInput(readers);
-  if (!trusted || !Object.hasOwn(trusted, "bindingJournalToken")) return;
-  return { trusted, database, sendFrontend };
-}
-
-function fixedOutcome(result) {
+function readinessOutcome(result) {
   if (result?.state === "observed") {
-    const { pr_number, head_sha, generation, flows, run_e2e } = result;
-    if (
-      typeof pr_number === "number" &&
-      isString(head_sha) &&
-      isString(generation) &&
-      isString(flows) &&
-      typeof run_e2e === "boolean"
-    ) {
-      return { state: "observed", pr_number, head_sha, generation, flows, run_e2e };
-    }
-    return refuse("readiness-unverified");
+    return reviewedPublication(result) ?? refuse("readiness-unverified");
   }
   if (result?.state === "skipped" && result.reason === "no-demand") {
     return { state: "skipped", reason: "no-demand" };
@@ -84,9 +54,11 @@ function fixedOutcome(result) {
 }
 
 async function review(input) {
-  const snapshot = snapshotInstalledReviewInput(input);
+  const snapshot = installedReviewInput(input, ["database"]);
   if (!snapshot) return refuse("readiness-unverified");
-  const { trusted, database, sendFrontend } = snapshot;
+  const { database: pin, sendFrontend, ...trusted } = snapshot;
+  const database = copyDatabasePin(pin);
+  if (!database) return refuse("readiness-unverified");
   if (trusted.env.WORKSPACE_PREVIEW_MODE !== "on-demand") {
     return refuse("mode-off");
   }
@@ -98,16 +70,16 @@ async function review(input) {
   }
 
   const current = await requestedPreview(trusted);
-  if (current.state !== "requested") return fixedOutcome(current);
+  if (current.state !== "requested") return readinessOutcome(current);
   const { controller, scope, stillRequested } = current;
 
   const plan = await controller.planRollout();
   if (plan.state === "repository-required") return refuse("rollout-required");
-  if (plan.state !== "planned") return fixedOutcome(plan);
+  if (plan.state !== "planned") return readinessOutcome(plan);
   if (plan.action !== "reuse") return refuse("rollout-required");
 
   const blocked = await checkProjectQueueAccess(scope);
-  if (blocked) return fixedOutcome(blocked);
+  if (blocked) return readinessOutcome(blocked);
 
   const result = await observeReusePreview({
     trusted,
@@ -120,8 +92,8 @@ async function review(input) {
     }),
     sendFrontend,
   });
-  if (result.state !== "observed") return fixedOutcome(result);
-  return stillRequested() ? fixedOutcome(result) : refuse("request-stale");
+  if (result.state !== "observed") return readinessOutcome(result);
+  return stillRequested() ? readinessOutcome(result) : refuse("request-stale");
 }
 
 /**

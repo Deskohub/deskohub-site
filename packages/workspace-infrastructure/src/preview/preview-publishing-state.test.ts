@@ -344,7 +344,14 @@ describe("the publishing declaration", () => {
       "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerWorker",
       "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerApi",
     ]);
-    expect(settledIds).toHaveLength(23);
+    expect(settledIds).toHaveLength(26);
+    expect(settledIds).toEqual(
+      expect.arrayContaining([
+        "PreviewEnvironmentSettingsSecret",
+        "PreviewEnvironmentSettingsSecretAccessorApi",
+        "PreviewEnvironmentSettingsSecretAccessorWorker",
+      ])
+    );
     expect(Object.keys(draining.resources).sort()).toEqual(
       [...settledIds].sort()
     );

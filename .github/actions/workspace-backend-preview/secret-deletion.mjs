@@ -1,12 +1,12 @@
-// Delete only a PR's database secret under the environment stage or
+// Delete a PR's database or settings secret under the environment stage or
 // a named deployment's runtime secret under the record stage. The
 // operation derives both the provider resource and the marker reader.
 // Never accept a caller-selected URL, marker or version reader.
 import { isDeepStrictEqual, types } from "node:util";
 import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
-import { markedDatabaseSecret, markedDeploymentSecret } from "./environment-secret.mjs";
+import { markedDatabaseSecret, markedDeploymentSecret, markedSettingsSecret } from "./environment-secret.mjs";
 import { emptyPolicyEtag } from "./iam-policy.mjs";
-import { confirmInitialDatabaseVersion, confirmInitialDeploymentVersion, databaseSecretScope, deploymentSecretScope, etagPattern, initialVersion, isSecretCreateTime } from "./database-version.mjs";
+import { confirmInitialDatabaseVersion, confirmInitialDeploymentVersion, confirmInitialSettingsVersion, databaseSecretScope, deploymentSecretScope, settingsSecretScope, etagPattern, initialVersion, isSecretCreateTime } from "./secret-version.mjs";
 import { accessTokenPattern, copyDataFields, isString } from "./inventory-evidence.mjs";
 import { canonicalPreviewStage, generationPattern } from "./preview-state.mjs";
 import { deleteExpectingEmpty, readResource } from "./provider-read.mjs";
@@ -47,6 +47,14 @@ const databaseTarget = Object.freeze({
     scope: databaseSecretScope(canonical),
     marker: markedDatabaseSecret,
     confirm: confirmInitialDatabaseVersion,
+  }),
+});
+const settingsTarget = Object.freeze({
+  fields: [],
+  target: (canonical) => ({
+    scope: settingsSecretScope(canonical),
+    marker: markedSettingsSecret,
+    confirm: confirmInitialSettingsVersion,
   }),
 });
 const deploymentTarget = Object.freeze({
@@ -133,6 +141,9 @@ const deleteDrainedSecret = async (input, target) => {
  * @returns {Promise<boolean>}
  */
 export const deleteDrainedDatabaseSecret = (input) => deleteDrainedSecret(input, databaseTarget);
+
+/** @type {typeof deleteDrainedDatabaseSecret} */
+export const deleteDrainedSettingsSecret = (input) => deleteDrainedSecret(input, settingsTarget);
 
 /**
  * Deletes one retired deployment's drained runtime secret container under

@@ -20,7 +20,9 @@ export function publishedIdentity(target, stage, pins) {
   const invokers = ["tasks-worker", "scheduler-worker"].map(role => services.grants[previewServiceInvokerLogicalIds[role]]);
   return evidenceDigest({
     approval: expected.approval, rollout: expected.rollout, repository: expected.repository, writer: expected.writerEndpoint, callback: expected.callbackOriginDigest,
-    created, database: foundation.database, access: foundation.access, accounts, invokers, pins,
+    created, database: foundation.database, access: foundation.access,
+    settings: foundation.settings, settingsAccess: foundation.settingsAccess, settingsVersion: foundation.settingsVersion,
+    accounts, invokers, pins,
   });
 }
 

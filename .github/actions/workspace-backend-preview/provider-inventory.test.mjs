@@ -1719,6 +1719,9 @@ describe("per-PR build ownership across sandbox reads", () => {
     }],
     ["changed database policy", "database-access-unverified", (own) => { own.accessPolicy.bindings = []; }],
     ["disabled database version", "database-version-unverified", (own) => { own.metadata.state = "DISABLED"; }],
+    ["a missing settings container", "settings-secret-unverified", (own) => { own.settings.live.name = "missing"; }],
+    ["a changed settings policy", "settings-access-unverified", (own) => { own.settingsPolicy.bindings = []; }],
+    ["a disabled settings version", "settings-version-unverified", (own) => { own.settingsVersion.state = "DISABLED"; }],
   ]) {
     test("update inspection refuses " + name, async () => {
       const { runs: [own], suite } = concurrentPreviews(undefined, true);
@@ -1746,6 +1749,8 @@ describe("per-PR build ownership across sandbox reads", () => {
       queues.putObject(frontend.key, frontend.row);
     }],
     ["policy etag", "rollout-changed", (own) => { own.accessPolicy.etag = "changed"; }],
+    ["settings policy etag", "rollout-changed", (own) => { own.settingsPolicy.etag = "AQID"; }],
+    ["settings version etag", "rollout-changed", (own) => { own.settingsVersion.etag = '"another"'; }],
     ["new tasks", "queue-draining", (own, queues) => {
       queues.tasks.set(queueName(own.desired, "workspace-cache-invalidation"), { tasks: [{}] });
     }],

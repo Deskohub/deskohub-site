@@ -8,12 +8,14 @@ export const closureSummary = sample =>
     ? { merged: sample.merged, database: sample.database }
     : undefined;
 
+export const strandedWorkAlert = sample =>
+  sample?.state === "alert" && sample.reason === "database-retired-with-work"
+    ? { state: "alert", reason: "database-retired-with-work" }
+    : undefined;
+
 export function drainReviewOutcomes(reason) {
   const unverified = () => unknown(reason);
-  const safeAlert = sample =>
-    sample?.state === "alert" && sample.reason === "database-retired-with-work"
-      ? { state: "alert", reason: "database-retired-with-work" }
-      : unverified();
+  const safeAlert = sample => strandedWorkAlert(sample) ?? unverified();
 
   const wait = (sample, expected) => {
     const closure = closureSummary(sample);
@@ -30,6 +32,9 @@ export function drainReviewOutcomes(reason) {
 
 // Compare two observations of the same closed preview. Even when a review
 // fails, sample the drain again so a newly stranded task still raises an alert.
+// Closed reviews must recheck the cleanup journals after the last queue read.
+// While the PR is open, admission and drain review finish with a queue read
+// so work arriving during the final stage or publisher check is visible.
 export async function confirmDrainReview(snapshot, before, { sample, verify, matches, current }) {
   const middle = await sample();
   if (!before || !isDeepStrictEqual(snapshot, middle)) return { failed: middle };

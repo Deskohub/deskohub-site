@@ -2,7 +2,6 @@
 // Every token, record and provider response is synthetic; nothing reaches a
 // real cloud provider or the network.
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 import {
   previewQueueEnqueuers,
   previewQueueLogicalIds,
@@ -28,7 +27,6 @@ import { finishQueueMarker, removeNextQueue } from "./queue-removal-controller.m
 import { queueName } from "./queue.test-utils.mjs";
 import { closedServicePolicy } from "./service-grants.test-utils.mjs";
 import { setupResponse } from "./sandbox-setup.test-utils.mjs";
-import { repository } from "./target.mjs";
 
 const isWriteCall = (url, method) => {
   if (method === "GET") return false;
@@ -351,7 +349,7 @@ export async function standaloneQueueRemovalFixture({
       if (url.hostname === "secretmanager.googleapis.com") {
         if (method === "GET" && url.pathname.endsWith("/secrets")) {
           return Response.json({
-            secrets: runs.map((entry) => ({ name: entry.secret.live.name })),
+            secrets: runs.flatMap((entry) => [{ name: entry.secret.live.name }, { name: entry.settings.live.name }]),
           });
         }
         const dbPath = `/v1/projects/${desired.resources.project}/secrets/${desired.environment_id}-database`;

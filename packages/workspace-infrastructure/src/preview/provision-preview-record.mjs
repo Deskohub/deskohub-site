@@ -5,7 +5,6 @@ import { isDeepStrictEqual, types } from "node:util";
 import * as Redacted from "effect/Redacted";
 import {
   previewAccountLogicalIds,
-  previewEnvironmentSecretId,
   previewRecordPlan,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
@@ -16,7 +15,7 @@ import {
   heldPreviewDeploymentSecret,
   verifyLiveDeploymentContainer,
 } from "../../../../.github/actions/workspace-backend-preview/environment-secret.mjs";
-import { verifyRemainingIdentities } from "../../../../.github/actions/workspace-backend-preview/identity-residue.mjs";
+import { foundationSecretIds, verifyRemainingIdentities } from "../../../../.github/actions/workspace-backend-preview/identity-residue.mjs";
 import {
   accountUniqueIdPattern,
   copyDataFields,
@@ -144,7 +143,7 @@ async function matchingInventory(scope, stage, creating, owned, policy) {
   const { reader, previous, identity, deploymentId } = scope;
   const { desired } = reader;
   const secrets = [
-    previewEnvironmentSecretId(desired.environment_id, "database"),
+    ...foundationSecretIds(desired),
     ...previewRecordPlan(scope.prNumber, previous).records.map((record) => record.identity.secretId),
   ];
   if (!creating) secrets.push(identity.secretId);

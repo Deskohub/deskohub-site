@@ -11,10 +11,10 @@ import { readPreviewApprovalRecord } from "../../../../.github/actions/workspace
 import { verifyBuildAuthority } from "../../../../.github/actions/workspace-backend-preview/build-authority.mjs";
 import { copyClosureDispatch } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";
-import { isObject, isPlainData } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
+import { isObject, isPlainData, ownEnumerableValue } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { observePreviewRecordStage } from "../../../../.github/actions/workspace-backend-preview/preview-state.mjs";
 import { currentBuildApproval } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.mjs";
-import { separateRecordReader } from "../../../../.github/actions/workspace-backend-preview/publication-readers.mjs";
+import { bindingReaders, optionalPublicationReader, separateRecordReader } from "../../../../.github/actions/workspace-backend-preview/publication-readers.mjs";
 import { observePublishedPreview } from "../../../../.github/actions/workspace-backend-preview/published-preview.mjs";
 import { approvedRollout } from "../../../../.github/actions/workspace-backend-preview/queue-retirement-inventory.mjs";
 import { verifyPublishedRecord } from "./verify-published-record.mjs";
@@ -34,18 +34,6 @@ const trustedFields = Object.freeze([
   "retirementAccessToken",
 ]);
 
-const ownField = (input, name) => {
-  const field = Object.getOwnPropertyDescriptor(input, name);
-  return field?.enumerable && Object.hasOwn(field, "value")
-    ? field.value
-    : undefined;
-};
-
-// Retain key presence even when inherited, non-enumerable or accessor-backed
-// so a malformed reader can never fall back to standalone absence.
-const optionalReader = (input, name) =>
-  name in input ? { [name]: ownField(input, name) } : {};
-
 /**
  * Capture an immutable copy of trusted reader fields before the first await.
  * Caller-supplied overrides (`requested`, `readLease`, `verifyRecord`, etc.)
@@ -53,24 +41,24 @@ const optionalReader = (input, name) =>
  */
 export function snapshotInspectInput(input) {
   if (types.isProxy(input) || !isObject(input)) return;
-  const env = ownField(input, "env");
-  const credentials = ownField(input, "credentials");
-  const database = ownField(input, "database");
+  const env = ownEnumerableValue(input, "env");
+  const credentials = ownEnumerableValue(input, "credentials");
+  const database = ownEnumerableValue(input, "database");
   if (!isPlainData(env) || !isPlainData(credentials) || !isPlainData(database)) return;
   const trusted = {
     env: structuredClone(env),
     credentials: structuredClone(credentials),
     ...Object.fromEntries(
-      trustedFields.map((name) => [name, ownField(input, name)])
+      trustedFields.map((name) => [name, ownEnumerableValue(input, name)])
     ),
-    ...optionalReader(input, "changeAccessToken"),
-    ...optionalReader(input, "progressAccessToken"),
-    ...optionalReader(input, "bindingJournalToken"),
+    ...optionalPublicationReader(input, "changeAccessToken"),
+    ...optionalPublicationReader(input, "progressAccessToken"),
+    ...bindingReaders(input),
   };
   return {
     trusted,
     database: structuredClone(database),
-    sendFrontend: ownField(input, "sendFrontend"),
+    sendFrontend: ownEnumerableValue(input, "sendFrontend"),
   };
 }
 

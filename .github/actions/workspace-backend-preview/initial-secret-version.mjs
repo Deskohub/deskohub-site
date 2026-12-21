@@ -10,7 +10,7 @@
 // global fetch, never logs and never throws.
 import { Buffer } from "node:buffer";
 import { crc32c } from "../../../packages/workspace-cloud-run/src/crc32c.mjs";
-import { verifiedInitialVersion } from "./database-version.mjs";
+import { verifiedInitialVersion } from "./secret-version.mjs";
 import { parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { authorizeRecordWrite } from "./record-storage-write.mjs";
 
@@ -53,7 +53,7 @@ const addVersion = async ({ scope, accessToken, request, body, state }) => {
  * Executes a validated version-1 Secret Manager write once, erasing every
  * registered mutable buffer on every exit.
  * @param {(state: { erase: Uint8Array[], posted: boolean }) => {
- *   scope: NonNullable<ReturnType<typeof import("./database-version.mjs").databaseSecretScope>>,
+ *   scope: NonNullable<ReturnType<typeof import("./secret-version.mjs").databaseSecretScope>>,
  *   accessToken: string,
  *   request: typeof fetch,
  *   authorize: () => Promise<boolean>,

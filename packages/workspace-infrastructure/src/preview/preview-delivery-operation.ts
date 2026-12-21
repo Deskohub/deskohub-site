@@ -5,9 +5,9 @@ import { Service } from "@alchemy.run/gcp/Run/Service";
 import {
   type PreviewDeliveryStep,
   previewAccountLogicalIds,
-  previewDatabaseSecretLogicalIds,
   previewDeliveryStep,
   previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewServiceGrantProps,
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
@@ -137,6 +137,20 @@ const accountContract = (
   };
 };
 
+const secretContract = (
+  target: PreviewEnvironmentTarget,
+  purpose: string,
+  identity: string
+) => {
+  if (purpose !== "database" && purpose !== "settings") return;
+  return previewSecretRemoval(
+    target.desired.resources,
+    previewFoundationSecrets[purpose].secret,
+    previewEnvironmentSecretId(target.desired.environment_id, purpose),
+    identity
+  );
+};
+
 const removalContract = (
   step: PreviewDeliveryStep,
   target: PreviewEnvironmentTarget,
@@ -149,12 +163,7 @@ const removalContract = (
     case "account":
       return accountContract(target, step.target, identity);
     case "secret":
-      return previewSecretRemoval(
-        target.desired.resources,
-        previewDatabaseSecretLogicalIds.secret,
-        previewEnvironmentSecretId(target.desired.environment_id, "database"),
-        identity
-      );
+      return secretContract(target, step.target, identity);
     case "grant":
       return undefined;
   }

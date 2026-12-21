@@ -8,10 +8,12 @@ const project = "deskohub-workspace-sandbox";
 const projectNumber = "759037106024";
 const tasksAgent = `serviceAccount:service-${projectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`;
 
-/** The five foundation grant logical IDs, in the reader's order. */
+/** The foundation grant logical IDs, in the reader's order. */
 export const foundationGrantLogicalIds = Object.freeze({
   accessorApi: "PreviewEnvironmentDatabaseSecretAccessorApi",
   accessorWorker: "PreviewEnvironmentDatabaseSecretAccessorWorker",
+  settingsApi: "PreviewEnvironmentSettingsSecretAccessorApi",
+  settingsWorker: "PreviewEnvironmentSettingsSecretAccessorWorker",
   tokenCreator: "PreviewEnvironmentTasksInvokerTokenCreator",
   actAsApi: "PreviewEnvironmentTasksInvokerActAsApi",
   actAsWorker: "PreviewEnvironmentTasksInvokerActAsWorker",
@@ -27,9 +29,10 @@ const member = (desired, account) => `serviceAccount:${desired.resources.service
 const grantsFor = (desired, secretParent) => {
   const secret = `projects/${secretParent}/secrets/${desired.environment_id}-database`;
   const invoker = `projects/${project}/serviceAccounts/${desired.resources.service_accounts["tasks-invoker"]}`;
-  const accessor = (account) => ({
+  const settings = `projects/${secretParent}/secrets/${desired.environment_id}-settings`;
+  const accessor = (name, account) => ({
     kind: "secretmanager.secret",
-    name: secret,
+    name,
     role: "roles/secretmanager.secretAccessor",
     member: member(desired, account),
   });
@@ -40,8 +43,10 @@ const grantsFor = (desired, secretParent) => {
     member: member(desired, account),
   });
   return [
-    [foundationGrantLogicalIds.accessorApi, accessor("api")],
-    [foundationGrantLogicalIds.accessorWorker, accessor("worker")],
+    [foundationGrantLogicalIds.accessorApi, accessor(secret, "api")],
+    [foundationGrantLogicalIds.accessorWorker, accessor(secret, "worker")],
+    [foundationGrantLogicalIds.settingsApi, accessor(settings, "api")],
+    [foundationGrantLogicalIds.settingsWorker, accessor(settings, "worker")],
     [
       foundationGrantLogicalIds.tokenCreator,
       {

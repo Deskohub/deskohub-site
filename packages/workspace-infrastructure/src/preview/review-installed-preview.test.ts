@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
+import {
+  previewEnvironmentSecretId,
+  previewSandboxProject,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import { previewAction } from "./preview-environment.test-utils";
 import type { TransportCall } from "./preview-review-observations.test-utils";
@@ -321,12 +324,14 @@ test(
   async () => {
     const world = firstPublicationWorld(1, { installed: true });
 
-    const assertPrepublicationRefused = async (stage: string) => {
+    const assertPrepublicationRefused = async (
+      stage: string,
+      fixture = installedReviewFixture(world)
+    ) => {
       const writesBefore = world.sandbox.writes.length;
       const registryBefore = [...world.registryWrites];
       const slotBefore = world.slot.writes.length;
       const postsBefore = world.transport.posts.length;
-      const fixture = installedReviewFixture(world);
       const result = await reviewInstalledPreview(fixture.input);
       expectRefusedShape(result);
       expect(fixture.calls.probes, stage).toBe(0);
@@ -367,8 +372,19 @@ test(
 
     expect((await world.publish()).state).toBe("published");
     // At this point inspectRequestedPreview would prepare/register provision; reviewInstalledPreview must refuse.
-    const beforeProvision = await assertPrepublicationRefused("after-publish");
+    const awaitingProvision = installedReviewFixture(world);
+    const beforeProvision = await assertPrepublicationRefused(
+      "after-publish",
+      awaitingProvision
+    );
     expect(beforeProvision.reason).toBe("rollout-required");
+    // A new image alone cannot be reused. Stop before asking for the project policy.
+    expect(
+      awaitingProvision.transport.calls.some(
+        (call: TransportCall) =>
+          call.host === "cloudresourcemanager.googleapis.com"
+      )
+    ).toBe(false);
     expect(world.sandbox.writes).toBeEmpty();
 
     // Only after installed provisioning completes does reviewInstalledPreview observe it.
@@ -900,6 +916,16 @@ test(
       ],
       ["missing version", ({ version: _v, ...rest }) => rest],
       ["empty secretId", (pin) => ({ ...pin, secretId: "" })],
+      [
+        "settings in place of database",
+        (pin) => ({
+          ...pin,
+          secretId: previewEnvironmentSecretId(
+            world.desired.environment_id,
+            "settings"
+          ),
+        }),
+      ],
       [
         "non-preview secretId",
         (pin) => ({ ...pin, secretId: "workspace-database" }),

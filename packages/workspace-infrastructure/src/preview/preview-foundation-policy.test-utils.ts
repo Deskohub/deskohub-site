@@ -1,9 +1,12 @@
 import { Credentials, GcpEnvironment } from "@alchemy.run/gcp";
 import * as IAM from "@alchemy.run/gcp/IAM";
 import {
+  previewAccountLogicalIds,
   previewCloudTasksAgent,
   previewEnvironmentResources,
   previewEnvironmentSecretId,
+  previewFoundationSecrets,
+  previewQueueInvokerGrantLogicalIds,
   previewSandboxProject,
   previewSandboxProjectNumber,
   previewSandboxRegion,
@@ -29,23 +32,36 @@ const resources = previewEnvironmentResources({
   repositoryId: deskohubRepositoryId,
   prNumber,
 });
+const otherResources = previewEnvironmentResources({
+  repositoryId: deskohubRepositoryId,
+  prNumber: prNumber + 1,
+});
 export const accounts = resources.service_accounts;
+export const otherAccounts = otherResources.service_accounts;
 export const secretId = previewEnvironmentSecretId(
   resources.environment_id,
   "database"
 );
+export const settingsSecretId = previewEnvironmentSecretId(
+  resources.environment_id,
+  "settings"
+);
 
 /** Resource names exactly as the provider receives them. */
 export const secretName = `projects/${previewSandboxProjectNumber}/secrets/${secretId}`;
+export const settingsSecretName = `projects/${previewSandboxProjectNumber}/secrets/${settingsSecretId}`;
 export const invokerName = `projects/${previewSandboxProject}/serviceAccounts/${accounts["tasks-invoker"]}`;
 
 const secretBase = `https://secretmanager.googleapis.com/v1/${secretName}`;
+const settingsSecretBase = `https://secretmanager.googleapis.com/v1/${settingsSecretName}`;
 const invokerBase = `https://iam.googleapis.com/v1/${invokerName}`;
 const versionQuery = "?options.requestedPolicyVersion=3";
 
 export const urls = {
   secretGet: `${secretBase}:getIamPolicy${versionQuery}`,
   secretSet: `${secretBase}:setIamPolicy`,
+  settingsSecretGet: `${settingsSecretBase}:getIamPolicy${versionQuery}`,
+  settingsSecretSet: `${settingsSecretBase}:setIamPolicy`,
   invokerGet: `${invokerBase}:getIamPolicy${versionQuery}`,
   invokerSet: `${invokerBase}:setIamPolicy`,
 } as const;
@@ -63,37 +79,50 @@ export const roles = {
 } as const;
 
 export const parents = {
-  secret: "PreviewEnvironmentDatabaseSecret",
-  invoker: "PreviewEnvironmentAccountTasksInvoker",
+  secret: previewFoundationSecrets.database.secret,
+  settingsSecret: previewFoundationSecrets.settings.secret,
+  invoker: previewAccountLogicalIds["tasks-invoker"],
 } as const;
 
-/** The five direct grants, as the foundation declares them. */
+/** The seven direct grants, as the foundation declares them. */
 export const grants = {
-  PreviewEnvironmentDatabaseSecretAccessorApi: {
+  [previewFoundationSecrets.database.accessors.api]: {
     kind: "secretmanager.secret",
     name: secretName,
     role: roles.accessor,
     member: members.api,
   },
-  PreviewEnvironmentDatabaseSecretAccessorWorker: {
+  [previewFoundationSecrets.database.accessors.worker]: {
     kind: "secretmanager.secret",
     name: secretName,
     role: roles.accessor,
     member: members.worker,
   },
-  PreviewEnvironmentTasksInvokerActAsApi: {
+  [previewFoundationSecrets.settings.accessors.api]: {
+    kind: "secretmanager.secret",
+    name: settingsSecretName,
+    role: roles.accessor,
+    member: members.api,
+  },
+  [previewFoundationSecrets.settings.accessors.worker]: {
+    kind: "secretmanager.secret",
+    name: settingsSecretName,
+    role: roles.accessor,
+    member: members.worker,
+  },
+  [previewQueueInvokerGrantLogicalIds.actAs.api]: {
     kind: "iam.serviceAccount",
     name: invokerName,
     role: roles.actAs,
     member: members.api,
   },
-  PreviewEnvironmentTasksInvokerActAsWorker: {
+  [previewQueueInvokerGrantLogicalIds.actAs.worker]: {
     kind: "iam.serviceAccount",
     name: invokerName,
     role: roles.actAs,
     member: members.worker,
   },
-  PreviewEnvironmentTasksInvokerTokenCreator: {
+  [previewQueueInvokerGrantLogicalIds.tokenCreator]: {
     kind: "iam.serviceAccount",
     name: invokerName,
     role: roles.tokenCreator,
@@ -106,10 +135,20 @@ export type GrantId = keyof typeof grants;
 export const grantIds = [
   "PreviewEnvironmentDatabaseSecretAccessorApi",
   "PreviewEnvironmentDatabaseSecretAccessorWorker",
+  "PreviewEnvironmentSettingsSecretAccessorApi",
+  "PreviewEnvironmentSettingsSecretAccessorWorker",
   "PreviewEnvironmentTasksInvokerActAsApi",
   "PreviewEnvironmentTasksInvokerActAsWorker",
   "PreviewEnvironmentTasksInvokerTokenCreator",
 ] as const satisfies ReadonlyArray<GrantId>;
+
+export const parentOfGrant = (id: GrantId) => {
+  const target = grants[id];
+  if (target.kind === "iam.serviceAccount") return parents.invoker;
+  return target.name === settingsSecretName
+    ? parents.settingsSecret
+    : parents.secret;
+};
 
 export interface Binding {
   readonly role: string;
@@ -133,7 +172,7 @@ export const etagOf = (seed: string) =>
 export const freshEtag = "ACAB";
 
 interface GoogleCall {
-  readonly resource: "secret" | "invoker";
+  readonly resource: "secret" | "settingsSecret" | "invoker";
   readonly kind: "get" | "set";
   /** The calls of this resource and kind before this one. */
   readonly index: number;
@@ -145,7 +184,7 @@ interface GoogleAnswer {
 }
 
 /**
- * Synthetic Google IAM for the two resources: each policy starts as given,
+ * Synthetic Google IAM for the three resources: each policy starts as given,
  * every accepted set moves it to a fresh etag at version 1, and `answer`
  * may replace any response.
  */
@@ -161,12 +200,13 @@ const syntheticGoogle = (
   const fresh: PolicyBody = { etag: freshEtag };
   const policies = {
     secret: options.initial?.secret ?? fresh,
+    settingsSecret: options.initial?.settingsSecret ?? fresh,
     invoker: options.initial?.invoker ?? fresh,
   };
   const counts = new Map<string, number>();
   let writes = 0;
   /** The etag each resource's last accepted write moved it to. */
-  const written = { secret: "", invoker: "" };
+  const written = { secret: "", settingsSecret: "", invoker: "" };
   const log: Array<{ method: string; url: string; body: string }> = [];
 
   const handle = (request: {
@@ -179,6 +219,8 @@ const syntheticGoogle = (
       [
         ["secret", "get", urls.secretGet],
         ["secret", "set", urls.secretSet],
+        ["settingsSecret", "get", urls.settingsSecretGet],
+        ["settingsSecret", "set", urls.settingsSecretSet],
         ["invoker", "get", urls.invokerGet],
         ["invoker", "set", urls.invokerSet],
       ] as const

@@ -2,7 +2,7 @@
 // The action runs without installed packages or application configuration.
 import { Buffer } from "node:buffer";
 import { randomBytes } from "node:crypto";
-import { ownDataFields } from "./data-fields.mjs";
+import { hasExactKeys, ownDataFields } from "./data-fields.mjs";
 import {
   deskohubRepositoryId,
   environmentIdPattern,
@@ -81,20 +81,6 @@ const isCanonicalRandomSecret = (value) => {
   } finally {
     decoded.fill(0);
   }
-};
-
-/**
- * @param {Record<string, unknown> | undefined} fields
- * @param {readonly string[]} expected
- * @returns {boolean}
- */
-const hasExactKeys = (fields, expected) => {
-  if (!fields) return false;
-  const keys = Object.keys(fields);
-  return (
-    keys.length === expected.length &&
-    expected.every((key) => Object.hasOwn(fields, key))
-  );
 };
 
 // Construct the setting fields in the same order at both call sites.
