@@ -1,3 +1,4 @@
+import { temporalInstantToPlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Duration, Effect, Layer, Result } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { FioAccountHealthStatus } from "../../../../db/schema/fio-account-polls";
@@ -12,14 +13,23 @@ export const fioHealthProbeTimeout = Duration.seconds(4);
 export const fioHealthReadCooldownSeconds = 35;
 
 interface CachedHealthInput {
+  readonly deliveryId: string | null;
   readonly healthStatus: FioAccountHealthStatus | null;
   readonly healthCheckedAt: Date | null;
+  readonly consecutivePollFailures: number;
 }
+
+const isActivePollerDegraded = (poll: CachedHealthInput | undefined): boolean =>
+  poll !== undefined &&
+  poll.deliveryId !== null &&
+  poll.healthStatus === "unhealthy" &&
+  poll.consecutivePollFailures > 0;
 
 const cachedHealthDecision = (
   poll: CachedHealthInput | undefined,
   now: Temporal.Instant
 ): boolean | undefined => {
+  if (isActivePollerDegraded(poll)) return false;
   if (!poll?.healthStatus || !poll.healthCheckedAt) return undefined;
   const ageMs = now.epochMilliseconds - poll.healthCheckedAt.getTime();
   if (poll.healthStatus === "healthy") {
@@ -77,10 +87,10 @@ export class FioAccountHealth extends Context.Service<
               return { _tag: "Skip" as const, healthy: false };
             }
 
-            const today = now
-              .toZonedDateTimeISO("Europe/Prague")
-              .toPlainDate()
-              .toString();
+            const today = temporalInstantToPlainDate({
+              instant: now,
+              timeZone: "Europe/Prague",
+            }).toString();
             const refreshFirstDemandDate =
               poll.coveredThrough === null &&
               poll.deliveryId === null &&
@@ -95,30 +105,39 @@ export class FioAccountHealth extends Context.Service<
               ),
             });
 
-            return { _tag: "Probe" as const, today };
+            return { _tag: "Probe" as const, today, claimedAt: now };
           })
         );
       });
 
       const recordProbeOutcome = Effect.fn(
         "FioAccountHealth.recordProbeOutcome"
-      )(function* (accountKey: string, status: FioAccountHealthStatus) {
-        yield* transaction(
+      )(function* (
+        accountKey: string,
+        status: FioAccountHealthStatus,
+        claimedAt: Temporal.Instant
+      ) {
+        return yield* transaction(
           Effect.gen(function* () {
             const poll = yield* polls.lock(accountKey);
-            if (!poll) return;
-            const now = yield* polls.currentTime(accountKey);
+            if (!poll) return false;
             if (
               poll.healthCheckedAt &&
-              poll.healthCheckedAt.getTime() > now.epochMilliseconds
+              poll.healthCheckedAt.getTime() > claimedAt.epochMilliseconds
             ) {
-              return;
+              return (
+                poll.healthStatus === "healthy" && !isActivePollerDegraded(poll)
+              );
             }
+            if (status === "healthy" && isActivePollerDegraded(poll)) {
+              return false;
+            }
+            const now = yield* polls.currentTime(accountKey);
             yield* polls.update(accountKey, {
               healthStatus: status,
               healthCheckedAt: new Date(now.epochMilliseconds),
-              ...(status === "healthy" && { consecutivePollFailures: 0 }),
             });
+            return status === "healthy";
           })
         );
       });
@@ -148,8 +167,11 @@ export class FioAccountHealth extends Context.Service<
             .pipe(Effect.result);
 
           if (Result.isSuccess(outcome)) {
-            yield* recordProbeOutcome(accountKey, "healthy");
-            return true;
+            return yield* recordProbeOutcome(
+              accountKey,
+              "healthy",
+              claim.claimedAt
+            );
           }
 
           const failure = outcome.failure;
@@ -166,7 +188,7 @@ export class FioAccountHealth extends Context.Service<
                 }),
             })
           );
-          yield* recordProbeOutcome(accountKey, "unhealthy");
+          yield* recordProbeOutcome(accountKey, "unhealthy", claim.claimedAt);
           return false;
         }
       );

@@ -95,6 +95,7 @@ import type {
   ApplyCheckoutDiscountCodeRequest,
   ClearCheckoutDiscountCodeRequest,
   ContinueReservationPaymentRequest,
+  FioAccountHealthRequest,
   MockPaymentCapability,
   MockPaymentDecision,
   NexiWebhookRequest,
@@ -865,6 +866,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Checkout.refreshReservationStatus", payload)
         ),
+      checkFioAccountHealth: (payload: typeof FioAccountHealthRequest.Type) =>
+        withBackendFailures(client("Checkout.checkFioAccountHealth", payload)),
       paymentReturnDestination: (
         payload: typeof PaymentReturnDestinationRequest.Type
       ) =>

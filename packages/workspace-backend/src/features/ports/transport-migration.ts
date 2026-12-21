@@ -105,6 +105,7 @@ type Migrated = Bind<
 // These operations run automatically, in the mock provider or between services.
 type Infrastructure =
   | "Checkout.authorizeMockPayment"
+  | "Checkout.checkFioAccountHealth"
   | "Checkout.decideMockPayment"
   | `AnalyticsWarehouse.${"dotyposCustomers"}`
   | `Capabilities.${"exchange"}`

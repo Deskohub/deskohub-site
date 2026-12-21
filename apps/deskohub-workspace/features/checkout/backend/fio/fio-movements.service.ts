@@ -6,4 +6,5 @@ export {
   FioMovements,
   type FioPeriod,
   FioRejected,
+  FioUnavailable,
 } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-movements.service";

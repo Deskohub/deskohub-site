@@ -253,9 +253,10 @@ async function CheckoutPayContent({
               Effect.provide(publicPayStateAuthorServices),
               Effect.flatMap((payment) =>
                 payment?.kind === "account"
-                  ? checkPublicFioAccountHealth(payment.accountKey).pipe(
-                      Effect.provide(publicFioAccountHealthServices)
-                    )
+                  ? checkPublicFioAccountHealth(
+                      payment.accountKey,
+                      locale
+                    ).pipe(Effect.provide(publicFioAccountHealthServices))
                   : Effect.succeed(false)
               ),
               Effect.option,

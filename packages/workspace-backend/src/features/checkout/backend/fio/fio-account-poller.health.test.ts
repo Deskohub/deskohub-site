@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cloudLoggingRecord } from "@deskohub/workspace-telemetry/cloud-logging";
 import {
   Effect,
   Layer,
@@ -61,6 +62,7 @@ const makePollerHarness = async (options?: {
     readonly level: LogLevel.LogLevel;
     readonly message: unknown;
     readonly event: unknown;
+    readonly cloudRecord: ReturnType<typeof cloudLoggingRecord>;
   }> = [];
 
   const logger = Logger.make((entry) => {
@@ -69,6 +71,15 @@ const makePollerHarness = async (options?: {
       level: entry.logLevel,
       message: entry.message,
       event: annotations.event,
+      cloudRecord: cloudLoggingRecord(
+        {
+          deploymentStage: "production",
+          serviceRole: "tasks-worker",
+          revisionSha: "synthetic-rev",
+          deploymentId: "synthetic-deploy",
+        },
+        entry
+      ),
     });
   });
 
@@ -174,7 +185,10 @@ describe("FioAccountPoller health tracking and failure escalation", () => {
     expect(
       harness.logs.filter(
         (entry) =>
-          entry.level === "Error" && entry.event === "fio_poll_degraded"
+          entry.level === "Error" &&
+          entry.event === "fio_poll_degraded" &&
+          entry.cloudRecord.severity === "ERROR" &&
+          entry.cloudRecord.event === "fio_poll_degraded"
       )
     ).toHaveLength(1);
 

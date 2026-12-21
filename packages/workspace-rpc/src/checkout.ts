@@ -8,6 +8,10 @@ const PayStateToken = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){3}$/)
 ).pipe(Schema.brand("PayStateToken"));
 
+export const FioAccountHealthRequest = Schema.Struct({
+  accountKey: Schema.NonEmptyString,
+});
+
 export const OpenPayStateRequest = Schema.Struct({
   payState: PayStateToken,
   reservationKind: Schema.optionalKey(
@@ -419,6 +423,13 @@ export class CheckoutRpcs extends RpcGroup.make(
     payload: ClearCheckoutDiscountCodeRequest,
     success: Mutation(Schema.JsonObject),
     error: PayStateRejected,
+  }),
+  Rpc.make("Checkout.checkFioAccountHealth", {
+    payload: FioAccountHealthRequest,
+    success: Schema.Struct({
+      healthy: Schema.Boolean,
+    }),
+    error: CheckoutStatusUnavailable,
   }),
   Rpc.make("Checkout.paymentReturnDestination", {
     payload: PaymentReturnDestinationRequest,

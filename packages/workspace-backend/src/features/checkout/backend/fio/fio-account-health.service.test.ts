@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { cloudLoggingRecord } from "@deskohub/workspace-telemetry/cloud-logging";
 import {
   Duration,
   Effect,
@@ -69,6 +70,7 @@ const makeHarness = async (options?: {
     readonly level: LogLevel.LogLevel;
     readonly message: unknown;
     readonly event: unknown;
+    readonly cloudRecord: ReturnType<typeof cloudLoggingRecord>;
   }> = [];
 
   const logger = Logger.make((entry) => {
@@ -77,6 +79,15 @@ const makeHarness = async (options?: {
       level: entry.logLevel,
       message: entry.message,
       event: annotations.event,
+      cloudRecord: cloudLoggingRecord(
+        {
+          deploymentStage: "production",
+          serviceRole: "api",
+          revisionSha: "synthetic-rev",
+          deploymentId: "synthetic-deploy",
+        },
+        entry
+      ),
     });
   });
 
@@ -179,6 +190,10 @@ const makeHarness = async (options?: {
     setReadPeriod: (impl: FioMovements["Service"]["readPeriod"]) => {
       readPeriodImpl = impl;
     },
+    mutateRow: (mutate: (row: PollRow) => PollRow) => {
+      const current = rows.get(accountKey);
+      if (current) rows.set(accountKey, mutate(current));
+    },
   };
 };
 
@@ -219,7 +234,10 @@ describe("FioAccountHealth", () => {
     expect(
       harness.logs.some(
         (entry) =>
-          entry.level === "Error" && entry.event === "fio_health_check_failed"
+          entry.level === "Error" &&
+          entry.event === "fio_health_check_failed" &&
+          entry.cloudRecord.severity === "ERROR" &&
+          entry.cloudRecord.event === "fio_health_check_failed"
       )
     ).toBe(true);
 
@@ -306,5 +324,68 @@ describe("FioAccountHealth", () => {
 
   test("uses a short 4-second timeout constant", () => {
     expect(Duration.toMillis(fioHealthProbeTimeout)).toBe(4_000);
+  });
+
+  test("preserves consecutivePollFailures on a successful probe", async () => {
+    const harness = await makeHarness({
+      initialRow: {
+        healthStatus: "healthy",
+        healthCheckedAt: new Date("2026-12-21T09:00:00Z"),
+        consecutivePollFailures: 2,
+      },
+    });
+
+    expect(await harness.check()).toBe(true);
+    expect(harness.row()?.healthStatus).toBe("healthy");
+    expect(harness.row()?.consecutivePollFailures).toBe(2);
+  });
+
+  test("does not re-offer QR while an active poller delivery is degraded, but recovers once idle", async () => {
+    const harness = await makeHarness({
+      initialRow: {
+        deliveryId: "01a29856-47dc-71a6-853d-3585593ed870",
+        healthStatus: "unhealthy",
+        healthCheckedAt: new Date("2026-12-21T09:00:00Z"),
+        consecutivePollFailures: 1,
+      },
+    });
+
+    // Even past the 5-minute unhealthy TTL, an active degraded poller keeps QR hidden without probing.
+    expect(await harness.check()).toBe(false);
+    expect(harness.probes).toHaveLength(0);
+
+    // Once the poller retires (deliveryId cleared), a fresh probe can recover health.
+    harness.mutateRow((row) => ({ ...row, deliveryId: null }));
+    expect(await harness.check()).toBe(true);
+    expect(harness.probes).toHaveLength(1);
+    expect(harness.row()?.healthStatus).toBe("healthy");
+    expect(harness.row()?.consecutivePollFailures).toBe(1);
+  });
+
+  test("does not let an in-flight probe overwrite a newer poller escalation", async () => {
+    const harness = await makeHarness({
+      initialRow: {
+        healthStatus: "healthy",
+        healthCheckedAt: new Date("2026-12-21T09:00:00Z"),
+        consecutivePollFailures: 2,
+      },
+    });
+    harness.setReadPeriod(() =>
+      Effect.sync(() => {
+        harness.advanceMs(1_000);
+        harness.mutateRow((row) => ({
+          ...row,
+          deliveryId: "01a29856-47dc-71a6-853d-3585593ed870",
+          healthStatus: "unhealthy",
+          healthCheckedAt: new Date("2026-12-21T10:00:01Z"),
+          consecutivePollFailures: 3,
+        }));
+        return [];
+      })
+    );
+
+    expect(await harness.check()).toBe(false);
+    expect(harness.row()?.healthStatus).toBe("unhealthy");
+    expect(harness.row()?.consecutivePollFailures).toBe(3);
   });
 });

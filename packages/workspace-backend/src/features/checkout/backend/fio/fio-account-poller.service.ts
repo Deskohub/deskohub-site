@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  currentInstant,
+  temporalInstantToPlainDate,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Data, Duration, Effect, Layer, Result } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
@@ -131,10 +134,10 @@ export class FioAccountPoller extends Context.Service<
               });
             }
 
-            const today = now
-              .toZonedDateTimeISO("Europe/Prague")
-              .toPlainDate()
-              .toString();
+            const today = temporalInstantToPlainDate({
+              instant: now,
+              timeZone: "Europe/Prague",
+            }).toString();
             // An inclusive start on the last successful date replays the boundary
             // day. On the first read, retain the initial demand date across retries.
             const previous = poll.coveredThrough ?? poll.firstDemandDate;
@@ -311,7 +314,19 @@ export class FioAccountPoller extends Context.Service<
               });
               return { consecutivePollFailures, escalated };
             })
-          ).pipe(Effect.catch(() => Effect.succeed(undefined)));
+          ).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(
+                "Could not record Fio poll failure state."
+              ).pipe(
+                Effect.annotateLogs({
+                  event: "fio_poll_failure_record_failed",
+                  errorTag: error._tag,
+                }),
+                Effect.as(undefined)
+              )
+            )
+          );
         }
       );
 
