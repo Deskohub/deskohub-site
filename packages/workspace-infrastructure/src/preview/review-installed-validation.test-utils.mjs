@@ -160,7 +160,7 @@ export function validationHost(input) {
     fields.migration = evidence;
     host.readSchema = readSchema;
   }
-  if (review !== "coverage") Object.assign(host, { direct, pooled });
+  if (review === "migration-target" || review === "migration-confirmation") Object.assign(host, { direct, pooled });
   return { job: fields, drivers: host, calls };
 }
 

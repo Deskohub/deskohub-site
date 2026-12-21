@@ -17,6 +17,7 @@ import { observeReusePreview } from "./inspect-requested-preview.mjs";
 import {
   installedReviewFields, openReviewInput, hasDistinctRequestReaders, trustedReviewRun, validationReviews,
 } from "../../../../.github/actions/workspace-backend-preview/preview-review-input.mjs";
+import { reviewInstalledStatus } from "./review-installed-status.mjs";
 import { reviewInstalledValidation } from "./review-installed-validation.mjs";
 import { previewJobReaders } from "./review-preview-job.mjs";
 import { requestedPreview } from "./requested-preview.mjs";
@@ -138,6 +139,7 @@ export async function reviewInstalledPreviewJob(input, drivers) {
     const { refusal, review, readers } = previewJobReaders(input, drivers);
     if (refusal) return refusal;
     if (review === "installed") return await reviewInstalledPreview(readers);
+    if (review === "status") return await reviewInstalledStatus(readers);
     if (validationReviews.includes(review)) return await reviewInstalledValidation({ review, ...readers });
   } catch {
     return refuse("controller-unconfigured");

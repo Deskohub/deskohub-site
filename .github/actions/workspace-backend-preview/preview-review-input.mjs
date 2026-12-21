@@ -68,12 +68,16 @@ function distinctReaders(credentials, tokens) {
   return distinctAccessTokens(tokens) && !tokens.some(token => vercel.includes(token));
 }
 
-export function hasDistinctRequestReaders(snapshot, additional = []) {
-  const { credentials, receiptAccessToken, deploymentRequestToken } = snapshot;
+export function hasDistinctPublicationReaders(snapshot, additional = []) {
+  const { credentials, receiptAccessToken } = snapshot;
   return distinctReaders(credentials, [
-    ...publicationTokens(snapshot), receiptAccessToken, deploymentRequestToken,
+    ...publicationTokens(snapshot), receiptAccessToken,
     credentials.GH_TOKEN, credentials.NEON_API_KEY, ...additional,
   ]);
+}
+
+export function hasDistinctRequestReaders(snapshot, additional = []) {
+  return hasDistinctPublicationReaders(snapshot, [snapshot.deploymentRequestToken, ...additional]);
 }
 
 export function hasDistinctClosureReaders(snapshot, additional = []) {

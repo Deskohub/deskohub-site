@@ -26,9 +26,9 @@ export function previewJobReaders(input, drivers) {
   if (!isPlainData(input) || !isObject(input) || types.isProxy(drivers)) return { refusal: unconfigured() };
   const { review, coordinator, ...settings } = input;
   const validation = validationReviews.includes(review);
-  const installed = review === "installed" || validation;
+  const installed = review === "installed" || review === "status" || validation;
   const connections = validation && review !== "coverage";
-  const schema = review === "migration-confirmation" ||
+  const schema = review === "migration-confirmation" || review === "status" ||
     (review === "coverage" && Object.hasOwn(settings, "migration"));
   const open = installed || isOpenPreviewReview(review);
   if (!open && review !== "closure") return { refusal: unconfigured() };
@@ -56,7 +56,7 @@ export function previewJobReaders(input, drivers) {
   const readers = { ...settings, env, request: host.request, connectCoordinator };
   if (!open) return { review, readers };
   // Only a trusted driver can supply a writer connection pair or inspect the
-  // schema. A coverage job never receives the connection pair.
+  // schema. Coverage and status reviews never receive the connection pair.
   if (connections) Object.assign(readers, { direct: host.direct, pooled: host.pooled });
   if (schema) {
     const evidence = copyDataFields(settings.migration, ["plan", "accessToken"]);

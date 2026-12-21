@@ -31,12 +31,27 @@ function coverageReader(proof, workflowId) {
   return { proof, target, workflowId, owner, history, sample, stillPublished };
 }
 
-async function verifyCoverageOutcome(reader, history, plan, accessToken, write, status) {
-  const permission = previewRunPermission(reader, history, plan.flows ?? reader.proof.demand.requested.flows);
-  if (write && !previewRunAuthority(reader.proof, permission,
-      write.dispatchJournalToken, write.dispatchToken, write.authorizeDispatch)) return false;
-  if (status && !previewRunAuthority(reader.proof, permission,
-      status.dispatchJournalToken, status.statusToken, status.authorizeStatus, status.statusJournalToken)) return false;
+export async function observePreviewCoverage(input, { previewOnlyEarly = false } = {}) {
+  const { e2eWorkflowId } = input;
+  const proof = await readProbedPreview(input);
+  if (!proof || proof.state === "skipped") return proof ? { state: "done", result: proof } : undefined;
+  const { requested } = proof.demand;
+  if (!requested.run_e2e && previewOnlyEarly) return { state: "done", result: { state: "preview-only" } };
+  const reader = coverageReader(proof, e2eWorkflowId);
+  const owner = await reader.owner();
+  if (!proof.demand.stillRequested()) return;
+  if (owner === "shared") return { state: "done", result: { state: "blocked", reason: "shared-head" } };
+  if (owner !== "unique") return;
+  const history = await reader.history();
+  if (!history || !await reader.stillPublished() ||
+      !isDeepStrictEqual(history, await reader.sample()) || !await reader.stillPublished()) return;
+  const plan = planPreviewCoverage({ target: reader.target, flows: requested.flows, runs: history.runs });
+  if (plan.state === "unknown") return;
+  if (plan.state === "wait") return { state: "done", result: plan };
+  return { state: "ready", proof, reader, history, plan };
+}
+
+export async function verifyOutcomeEvidence(reader, history, permission, accessToken) {
   const evidence = () => outcomeEvidence(reader, history, permission, accessToken);
   const digest = await evidence();
   if (!digest) return false;
@@ -51,28 +66,25 @@ async function verifyCoverageOutcome(reader, history, plan, accessToken, write, 
   return true;
 }
 
+async function verifyCoverageOutcome(reader, history, plan, accessToken, write, status) {
+  const permission = previewRunPermission(reader, history, plan.flows ?? reader.proof.demand.requested.flows);
+  if (write && !previewRunAuthority(reader.proof, permission,
+      write.dispatchJournalToken, write.dispatchToken, write.authorizeDispatch)) return false;
+  if (status && !previewRunAuthority(reader.proof, permission,
+      status.dispatchJournalToken, status.statusToken, status.authorizeStatus, status.statusJournalToken)) return false;
+  return verifyOutcomeEvidence(reader, history, permission, accessToken);
+}
+
 async function coverage(input, write, status) {
   try {
-    const { e2eWorkflowId } = input;
     const access = migrationAccess(input);
     const journalToken = write ? write.dispatchJournalToken : status ? status.dispatchJournalToken : input.dispatchJournalToken;
-    const proof = await readProbedPreview(input);
-    if (!proof || proof.state === "skipped") return proof;
-    const { requested } = proof.demand;
-    if (!requested.run_e2e && !status) return { state: "preview-only" };
-    const reader = coverageReader(proof, e2eWorkflowId);
-    const owner = await reader.owner();
-    if (!proof.demand.stillRequested()) return;
-    if (owner === "shared") return { state:"blocked", reason:"shared-head" };
-    if (owner !== "unique") return;
-    const history = await reader.history();
-    if (!history || !await reader.stillPublished() ||
-        !isDeepStrictEqual(history, await reader.sample()) || !await reader.stillPublished()) return;
-    const plan = planPreviewCoverage({ target:reader.target, flows:requested.flows, runs:history.runs });
-    if (plan.state === "unknown") return;
+    const observed = await observePreviewCoverage(input, { previewOnlyEarly: !status });
+    if (!observed) return;
+    if (observed.state === "done") return observed.result;
+    const { proof, reader, history, plan } = observed;
     const verdict = status && ["covered", "rerun-required", "preview-only"].includes(plan.state);
     const dispatch = write && plan.state === "missing";
-    if (plan.state === "wait") return plan;
     const { demand, context, publication, generation } = proof;
     // Before the first dispatch, planning an uncovered selection needs no
     // database access. A completed outcome must prove its migration.

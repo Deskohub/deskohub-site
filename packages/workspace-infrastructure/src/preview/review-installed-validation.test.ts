@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import * as Redacted from "effect/Redacted";
 
+const { attachStatusPublisher } = await import(
+  new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
+);
+const { publishPreviewE2EStatus } = await import(
+  new URL("./plan-preview-e2e.mjs", import.meta.url).href
+);
 const { reviewInstalledPreviewJob } = await import(
   new URL("./review-installed-preview.mjs", import.meta.url).href
 );
@@ -222,13 +228,81 @@ test(
     expectCleanResult(missingOnly, ["flows", "state"]);
 
     // A confirmed failure on payments asks for rerun of payments.
-    await completeConfirmedRun(dispatch, { state: "failed" });
+    const { nextController } = await completeConfirmedRun(dispatch, {
+      state: "failed",
+    });
     const dispatchPostsAfterSecond = dispatch.posts.length;
     const rerun = await inspectValidation(
       coverageHarness.coverage({ includeMigration: true })
     );
     expect(rerun).toEqual({ state: "rerun-required", flows: "payments" });
     expectCleanResult(rerun, ["flows", "state"]);
+
+    // A verdict for the added flow needs its own review. The previous
+    // successful admin run remains credited across the selection change.
+    const { writer, status } = attachStatusPublisher(dispatch, nextController);
+    const audit = validationHarness(writer, {
+      migrationSource: writer.migration,
+    });
+    const input = audit.coverage({
+      includeMigration: true,
+      overrides: {
+        review: "status",
+        statusJournalToken: writer.statusJournalToken,
+      },
+    });
+    const verdict = validationHost(input);
+    expectRefusedResult(await reviewPreviewJob(verdict.job, verdict.drivers));
+    for (const settings of [
+      { ...verdict.job, migration: undefined },
+      { ...verdict.job, statusJournalToken: verdict.job.dispatchJournalToken },
+      { ...verdict.job, statusToken: writer.statusToken },
+      { ...verdict.job, review: "coverage" },
+    ]) {
+      expectRefusedResult(
+        await reviewInstalledPreviewJob(settings, verdict.drivers)
+      );
+    }
+    expectRefusedResult(
+      await reviewInstalledPreviewJob(verdict.job, {
+        ...verdict.drivers,
+        authorizeStatus: writer.authorizeStatus,
+      })
+    );
+    expect(verdict.calls).toEqual({
+      sessions: 0,
+      closed: 0,
+      pull: 0,
+      requests: 0,
+    });
+    expectZeroValidationIo(audit.calls);
+    const outcome = { kind: "failed", flows: "payments" };
+    expect(
+      await reviewInstalledPreviewJob(verdict.job, verdict.drivers)
+    ).toEqual({
+      state: "review-status",
+      ...outcome,
+    });
+    expect(status.posts).toBeEmpty();
+    expect(status.decisions).toBeEmpty();
+    expect(status.intents()).toBeEmpty();
+
+    // Only the separate publisher can record the result.
+    expect(await publishPreviewE2EStatus(writer)).toEqual({
+      state: "published",
+      ...outcome,
+    });
+    const decisions = status.decisions.length;
+    expect(await inspectValidation(input)).toEqual({
+      state: "status-confirmed",
+      ...outcome,
+    });
+    expect(status.posts).toHaveLength(1);
+    expect(status.intents()).toHaveLength(1);
+    expect(status.receipts()).toHaveLength(1);
+    expect(status.decisions).toHaveLength(decisions);
+    expect(verdict.calls.closed).toBe(verdict.calls.sessions);
+    expect(audit.transport.writes).toBeEmpty();
 
     // An active run pauses coverage with wait.
     dispatch.history.make({ state: "running", flows: "payments" });
