@@ -246,7 +246,9 @@ The version (`image_tag`, `revision_tag`) depends on the environment and head SH
 
 When exercising the API and tasks worker offline, supply the synthetic Dotypos, Calendar and calendar resource layers through `previewExternalProviders`. Derive the target from the installed record and the host’s service role. The container checks the active configuration and database against that target when acquiring a provider. Missing or inconsistent dependencies must stop the operation. Only hosts without the preview service use the ordinary provider configuration.
 
-Use `containerWebHandlerHost` when a nested admin, customer or agent handler starts a separate runtime. It carries the host’s configuration, loggers, tracer and optional preview services. The receiving handler creates its own request span and authenticates the forwarded request. Keep caller identity and permissions scoped to the request.
+Use `containerWebHandlerHost` when a nested admin, customer or agent handler starts a separate runtime. It carries the host’s configuration, loggers, tracer and optional preview services. Provide those services when building the API as well as when serving requests. The admin API selects its calendar and booking providers during initialization. The receiving handler creates its own request span and authenticates the forwarded request. Keep caller identity and permissions scoped to the request.
+
+Supply `WorkspaceDatabase` and `WorkspaceDatabaseAdvisoryLock` together from the same host pool. Nested account and campaign services inherit them even when their standard composition calls for a default database or lock. Without a supplied service the default uses the ordinary process pool. The shared Dotypos adapter follows the verified preview provider whenever the host installs one, even if an ordinary request has already populated the process cache.
 
 #### Check the shared sandbox setup
 

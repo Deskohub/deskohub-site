@@ -21,6 +21,14 @@ import {
   type WorkspaceDatabaseAdvisoryLock as WorkspaceDatabaseAdvisoryLockService,
 } from "../../db/postgres-advisory-lock";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { previewExternalProviders } from "../../shared/preview-external-providers";
+import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import {
+  bindingFor,
+  runtimeFor,
+  runtimeSettingsFor,
+  type Settings,
+} from "../../shared/preview-runtime.test-utils";
 import { recordServerSpans } from "../../shared/recording-tracer.test-utils";
 import {
   ContainerAuthGateway,
@@ -94,11 +102,16 @@ const configuredAuth = Layer.succeed(ContainerAuthGateway, {
  * Synthetic provider config supplied only through the enclosing ConfigProvider,
  * enough for the nested admin API router to build offline without live calls.
  */
-const syntheticProviderConfig: Readonly<Record<string, string>> = {
+const syntheticAdministrationSettings = {
   WORKSPACE_DEPLOYMENT_STAGE: "preview",
   CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32, 1).toString("base64url")}`,
-  DATABASE_URL: "postgres://user:pass@127.0.0.1:1/db",
   IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "device",
+  NEXI_API_ORIGIN: "https://nexi.example.test",
+  NEXI_API_KEY: "synthetic-nexi-key",
+};
+
+const syntheticProviderConfig: Readonly<Record<string, string>> = {
+  ...syntheticAdministrationSettings,
   DOTYPOS_API_URL: "https://dotypos.example.test",
   DOTYPOS_BRANCH_ID: "branch",
   DOTYPOS_CLIENT_ID: "client",
@@ -110,8 +123,6 @@ const syntheticProviderConfig: Readonly<Record<string, string>> = {
   GOOGLE_CALENDAR_SALES_ID: "sales",
   GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: "service-account",
   GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "limitations",
-  NEXI_API_ORIGIN: "https://nexi.example.test",
-  NEXI_API_KEY: "synthetic-nexi-key",
 };
 
 /**
@@ -125,7 +136,7 @@ const requestProcessServices = Layer.mergeAll(
   ).pipe(
     Layer.provide(
       databasePostgresLayer({
-        connectionString: "postgres://127.0.0.1:1/synthetic",
+        connectionString: "postgres://synthetic@127.0.0.1:1/synthetic",
         maxConnections: 1,
         applicationName: "admin-api-container-test",
       })
@@ -196,7 +207,8 @@ test("the CLI answers HEAD and runs its handshake without booking providers", as
 });
 
 const makeParentMiddlewareHarness = (
-  envRecord: Readonly<Record<string, string>>
+  envRecord: Readonly<Settings>,
+  providers: Layer.Layer<never> = Layer.empty
 ) => {
   const parentOnlyHeader = "x-parent-router-only";
   const parentObservedPaths: string[] = [];
@@ -264,7 +276,7 @@ const makeParentMiddlewareHarness = (
     parentRoute.pipe(
       Layer.provide(
         AdminApiGatewayContainer.pipe(
-          Layer.provide(spans.layer),
+          Layer.provide(Layer.merge(spans.layer, providers)),
           Layer.provide(Layer.merge(configuredAuth, requestProcessServices))
         )
       ),
@@ -312,6 +324,43 @@ const makeParentMiddlewareHarness = (
   return { parent, observedConfigKeys, forwardThroughParent };
 };
 
+test("the full admin API starts on installed booking providers without reading ordinary credentials", async () => {
+  const runtime = runtimeFor(1878);
+  const preview = makePreviewHarness("admin");
+  const { parent, observedConfigKeys, forwardThroughParent } =
+    makeParentMiddlewareHarness(
+      { ...syntheticAdministrationSettings, ...runtimeSettingsFor(runtime) },
+      previewExternalProviders({
+        binding: bindingFor(runtime),
+        role: "api",
+        dotypos: preview.dotypos,
+        calendar: preview.calendar,
+        calendarResources: preview.calendarResources,
+      })
+    );
+  try {
+    const audiences = "/api/v1/cli/campaign-audiences";
+    expect((await forwardThroughParent(audiences)).status).toBe(400);
+    const signedOut = await forwardThroughParent(
+      audiences,
+      minimumDhwVersions["campaigns.listCampaignAudiences"]
+    );
+    expect(signedOut.status).toBe(401);
+    expect(preview.builds).toEqual({
+      calendar: 1,
+      calendarResources: 1,
+      dotypos: 1,
+    });
+    expect(
+      [...observedConfigKeys].filter((key) =>
+        /^(DOTYPOS_|GOOGLE_CALENDAR_)/.test(key)
+      )
+    ).toEqual([]);
+  } finally {
+    await parent.dispose();
+  }
+});
+
 for (const configured of [false, true]) {
   const name = configured
     ? "uses the enclosing configuration only when a full administration route needs it"
@@ -356,6 +405,7 @@ for (const configured of [false, true]) {
         supportedVersion
       );
       expect(missingIdentity.status).toBe(401);
+      expect(observedConfigKeys.has("DATABASE_URL")).toBe(false);
       for (const key of [
         "WORKSPACE_DEPLOYMENT_STAGE",
         "DOTYPOS_API_URL",

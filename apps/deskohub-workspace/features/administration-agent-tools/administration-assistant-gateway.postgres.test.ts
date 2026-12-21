@@ -10,6 +10,7 @@ import { AgentToolViewDocuments } from "@deskohub/workspace-backend/features/age
 import { AgentToolsGatewayContainer } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-container";
 import { AgentToolsGateway } from "@deskohub/workspace-backend/features/agent-tools/agent-tools-gateway";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { recordServerSpans } from "@deskohub/workspace-backend/shared/recording-tracer.test-utils";
 import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
 import { Config, ConfigProvider, Effect, Layer, Logger, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -159,10 +160,12 @@ test.skipIf(!testDatabase)(
           : Effect.succeed(HttpServerResponse.empty({ status: 503 }))
       )
     ).layer;
+    const spans = recordServerSpans();
     const handlerFor = async (env: Record<string, string | undefined>) => {
       const handler = await Effect.runPromise(
         AgentToolsGateway.pipe(
           Effect.provide(gateway.pipe(Layer.provide(previewGeneration))),
+          Effect.provide(spans.layer),
           Effect.provide(
             Logger.layer([
               Logger.make(({ message }) => {
@@ -209,6 +212,7 @@ test.skipIf(!testDatabase)(
     };
 
     await expectSessions();
+    expect(spans.requests).toEqual(["GET"]);
 
     clientLookupAvailable = false;
     const unavailable = await adminHandler(toolCall("admin_list_sessions"));

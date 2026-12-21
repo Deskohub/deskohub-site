@@ -25,7 +25,7 @@ const backend = WorkspaceBackendLive.pipe(
     Layer.succeed(
       ConfigProvider.ConfigProvider,
       ConfigProvider.fromEnvRecord({
-        DATABASE_URL: "postgres://127.0.0.1:1/synthetic",
+        DATABASE_URL: "postgres://synthetic@127.0.0.1:1/synthetic",
         BETTER_AUTH_SECRETS: `1:${randomBytes(32).toString("base64url")}`,
         WORKSPACE_DEPLOYMENT_STAGE: "development",
         WORKSPACE_PUBLIC_ORIGIN: "http://localhost:3000",

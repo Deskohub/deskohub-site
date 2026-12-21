@@ -17,8 +17,8 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { ConfigProvider, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { runtimeFor } from "../../preview-runtime.test-utils";
 import { ConfiguredCloudTasksPublisher } from "./configured-cloud-tasks-publisher";
-import { runtimeFor } from "./preview-task.test-utils";
 import { QueuePublisher } from "./queue-publisher";
 import { workspaceQueueTopics } from "./workspace-queue-topics";
 

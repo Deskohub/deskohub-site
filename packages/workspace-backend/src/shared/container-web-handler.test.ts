@@ -38,6 +38,7 @@ for (const preview of [true, false]) {
           providers: yield* Effect.serviceOption(PreviewExternalProviders),
         };
       }).pipe(
+        Effect.withSpan("outer"),
         Effect.provideService(ConfigProvider.ConfigProvider, configuration),
         Effect.provideService(OuterRequest, "outer"),
         Effect.provideService(Logger.CurrentLoggers, loggers),
@@ -89,6 +90,7 @@ for (const preview of [true, false]) {
       new Request("https://workspace.example.test/")
     );
     expect(spans.requests).toEqual(["GET"]);
+    expect(spans.hasParent).toEqual([false]);
     expect(await response.json()).toEqual({
       parentRequest: false,
       configured: true,

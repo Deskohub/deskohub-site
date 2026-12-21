@@ -1,32 +1,20 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
-  DotyposCloudIdSchema,
   DotyposCustomerIdSchema,
   DotyposService,
   DotyposTableIdSchema,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
-import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { GoogleCalendarServiceMock } from "@deskohub/google-calendar/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
-import { encodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
-import {
-  ConfigProvider,
-  Context,
-  Data,
-  Effect,
-  Exit,
-  Layer,
-  Redacted,
-} from "effect";
+import { Context, Data, Effect, Exit, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { AdvisoryAvailabilityInventory } from "../features/reservation/backend/availability-inventory";
-import { runtimeFor } from "./backend/queue/preview-task.test-utils";
 import { CacheInvalidation } from "./cache-invalidation";
 import {
   CalendarResourceConfig,
@@ -46,10 +34,16 @@ import {
   PreviewExternalProviders,
   previewExternalProviders,
 } from "./preview-external-providers";
+import { makePreviewHarness } from "./preview-external-providers.test-utils";
+import {
+  bindingFor,
+  configured,
+  type Runtime,
+  runtimeFor,
+  runtimeSettingsFor,
+  type Settings,
+} from "./preview-runtime.test-utils";
 import { toWebHandler } from "./web-handler";
-
-type Runtime = ReturnType<typeof runtimeFor>;
-type Settings = Record<string, string | undefined>;
 
 const ordinaryProviderSettings: Settings = {
   DOTYPOS_API_URL: "https://dotypos.invalid",
@@ -73,111 +67,10 @@ const disabledFailureFor = (provider: PreviewExternalProviderName) => ({
   },
 });
 
-const bindingFor = ({ input }: Runtime) => {
-  const bytes = encodePreviewEnvironmentBinding({
-    expected: { ...input.expected },
-    deployment: {
-      id: input.expected.deploymentId,
-      origin: `https://deskohub-synthetic-${input.expected.prNumber}.vercel.app`,
-    },
-  });
-  if (!bytes) throw new Error("the synthetic binding must encode");
-  return bytes;
-};
-
-const settingsFor = ({ input }: Runtime): Settings => ({
+const settingsFor = (runtime: Runtime): Settings => ({
   ...ordinaryProviderSettings,
-  ...input.env,
-  DATABASE_URL: Redacted.value(input.databaseUrl),
+  ...runtimeSettingsFor(runtime),
 });
-
-const configured = (settings: Settings) =>
-  ConfigProvider.layer(
-    ConfigProvider.fromUnknown(
-      Object.fromEntries(
-        Object.entries(settings).filter(([, value]) => value !== undefined)
-      )
-    )
-  );
-
-const makePreviewHarness = (label: string) => {
-  const builds = { dotypos: 0, calendarResources: 0, calendar: 0 };
-  const releases = { dotypos: 0, calendarResources: 0, calendar: 0 };
-  const calendarQueries: string[] = [];
-  const inMemory = makeInMemoryDotypos({
-    tables: [
-      {
-        id: DotyposTableIdSchema.make(`table-${label}`),
-        _cloudId: DotyposCloudIdSchema.make("synthetic-cloud"),
-        name: `Table ${label}`,
-        seats: "4",
-      },
-    ],
-  });
-
-  const dotypos = Layer.effect(
-    DotyposService,
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        builds.dotypos++;
-        return inMemory.service;
-      }),
-      () =>
-        Effect.sync(() => {
-          releases.dotypos++;
-        })
-    )
-  );
-
-  const calendarResources = Layer.effect(
-    CalendarResourceConfig,
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        builds.calendarResources++;
-        return {
-          workspaceLimitationsCalendarId:
-            workspaceLimitationsCalendarIdSchema.make(`${label}-limitations`),
-          salesCalendarId: salesCalendarIdSchema.make(`${label}-sales`),
-        };
-      }),
-      () =>
-        Effect.sync(() => {
-          releases.calendarResources++;
-        })
-    )
-  );
-
-  const calendar = Layer.effect(
-    GoogleCalendarService,
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        builds.calendar++;
-        return {
-          listEvents: ({ calendarId }) =>
-            Effect.sync(() => {
-              calendarQueries.push(`${label}:${calendarId}`);
-              return [];
-            }),
-          watchEvents: () => Effect.die("watchEvents is unused in test"),
-        };
-      }),
-      () =>
-        Effect.sync(() => {
-          releases.calendar++;
-        })
-    )
-  );
-
-  return {
-    inMemory,
-    dotypos,
-    calendarResources,
-    calendar,
-    builds,
-    releases,
-    calendarQueries,
-  };
-};
 
 const untypedProviders = (
   ...args: unknown[]
@@ -485,8 +378,11 @@ test("two concurrent same-commit preview contexts remain isolated across Effect 
         )
       )
     );
-    return toWebHandler(
-      HttpRouter.add(
+    // The full admin API selects its providers when the router builds.
+    // Customer checkout also resolves providers while serving a request.
+    const api = Effect.gen(function* () {
+      const calendar = yield* CalendarResourceConfig;
+      return HttpRouter.add(
         "GET",
         "/",
         Effect.gen(function* () {
@@ -494,6 +390,7 @@ test("two concurrent same-commit preview contexts remain isolated across Effect 
           const resources = yield* CalendarResourceConfig;
           const tables = yield* dotypos.getTables();
           return HttpServerResponse.jsonUnsafe({
+            configuredSales: calendar.salesCalendarId,
             table: tables[0]?.name,
             limitations: resources.workspaceLimitationsCalendarId,
           });
@@ -503,7 +400,10 @@ test("two concurrent same-commit preview contexts remain isolated across Effect 
           ),
           Effect.orDie
         )
-      ),
+      );
+    });
+    return toWebHandler(
+      Layer.unwrap(api).pipe(Layer.provide(ContainerCalendarResources)),
       { ...host, memoMap: Layer.makeMemoMapUnsafe() }
     );
   };
@@ -523,10 +423,12 @@ test("two concurrent same-commit preview contexts remain isolated across Effect 
     handlerB(new Request("https://workspace.example.test/")),
   ]);
   expect(await resA.json()).toEqual({
+    configuredSales: "web-1878-sales",
     table: "Table web-1878",
     limitations: "web-1878-limitations",
   });
   expect(await resB.json()).toEqual({
+    configuredSales: "web-18780-sales",
     table: "Table web-18780",
     limitations: "web-18780-limitations",
   });

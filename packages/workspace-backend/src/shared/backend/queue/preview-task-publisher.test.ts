@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Effect, Schema } from "effect";
+import { runtimeFor } from "../../preview-runtime.test-utils";
 import { GoogleAccessToken } from "../google-cloud/google-access-token";
 import { taskId } from "./cloud-tasks-queue-publisher";
-import { runtimeFor } from "./preview-task.test-utils";
 import { previewTaskDelivery } from "./preview-task-delivery";
 import { PreviewTaskPublisher } from "./preview-task-publisher";
 import { QueuePublisher } from "./queue-publisher";
