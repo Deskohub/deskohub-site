@@ -1192,6 +1192,9 @@ test("the manual preview tasks worker's Fio poller stops before the bank without
     deliveryExpiresAt: null,
     readId: null,
     readNotBefore: null,
+    healthStatus: null,
+    healthCheckedAt: null,
+    consecutivePollFailures: 0,
   };
   const poller = FioAccountPoller.Default.pipe(
     Layer.provide(
@@ -1199,6 +1202,7 @@ test("the manual preview tasks worker's Fio poller stops before the bank without
         database.layer,
         FioAccounts.Default,
         Layer.mock(FioAccountPollRepository, {
+          lock: () => Effect.succeed(poll),
           lockDelivery: () => Effect.succeed(poll),
           currentTime: () => Effect.succeed(Temporal.Now.instant()),
           update: (_key, changes) =>
@@ -1254,6 +1258,12 @@ test("the manual preview tasks worker's Fio poller stops before the bank without
     },
   });
   expect(reads).toEqual([]);
-  expect(updates).toEqual([]);
+  expect(updates).toEqual([
+    {
+      consecutivePollFailures: 1,
+      healthStatus: "unhealthy",
+      healthCheckedAt: expect.any(Date),
+    },
+  ]);
   expect(published).toEqual([]);
 });

@@ -20,11 +20,7 @@ import {
 } from "./backend/checkout/pay-state-discount-code";
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { FioAccountHealth } from "./backend/fio/fio-account-health.service";
-import { FioAccountPollRepository } from "./backend/fio/fio-account-poll.repository";
-import { FioAccounts } from "./backend/fio/fio-accounts.service";
-import { FioMovements } from "./backend/fio/fio-movements.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
-import { QrPaymentRepository } from "./backend/repositories/qr-payment.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
 import {
   authorizeMockPaymentRpc,
@@ -44,17 +40,6 @@ import {
   submitReservationRpc,
 } from "./reservation-payment-rpc";
 import { refreshReservationStatusRpc } from "./reservation-status-rpc";
-
-const fioAccountHealth = FioAccountHealth.Default.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      FioAccounts.Default,
-      FioAccountPollRepository.Default,
-      QrPaymentRepository.Default,
-      FioMovements.Live
-    )
-  )
-);
 
 const payableCheckout = PayableCheckout.Default.pipe(
   Layer.provide(
@@ -114,7 +99,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
         health.isAccountHealthy(accountKey)
       ).pipe(
         Effect.map((healthy) => ({ healthy })),
-        Effect.provide(fioAccountHealth)
+        Effect.provide(FioAccountHealth.ForDatabase)
       ),
     "Checkout.paymentReturnDestination": paymentReturnDestinationRpc,
     "Checkout.preparePayState": Effect.fnUntraced(function* (input) {

@@ -212,17 +212,16 @@ export class FioAccountHealth extends Context.Service<
     })
   );
 
-  static Live = this.Default.pipe(
+  static ForDatabase = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        WorkspaceDatabase.Default,
         FioAccounts.Default,
         FioAccountPollRepository.Default,
-        QrPaymentRepository.Default.pipe(
-          Layer.provide(WorkspaceDatabase.Default)
-        ),
+        QrPaymentRepository.Default,
         FioMovements.Live
       )
     )
   );
+
+  static Live = this.ForDatabase.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
