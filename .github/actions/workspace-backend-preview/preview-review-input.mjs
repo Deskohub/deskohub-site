@@ -33,6 +33,9 @@ const requestFields = [
   ...closureFields, "readPr", "deploymentRequestToken", "changeAccessToken", "progressAccessToken",
 ];
 const installedFields = [...requestFields, "bindingJournalToken"];
+export const installedReaderFields = Object.freeze([...installedFields, "sendFrontend"]);
+export const installedReviewFields = Object.freeze([...installedReaderFields, "database"]);
+export const validationReviews = Object.freeze(["migration-target", "migration-confirmation", "coverage"]);
 const callback = value => typeof value === "function" && !types.isProxy(value);
 
 function copyReaders(input, fields, keys) {
@@ -65,11 +68,11 @@ function distinctReaders(credentials, tokens) {
   return distinctAccessTokens(tokens) && !tokens.some(token => vercel.includes(token));
 }
 
-export function hasDistinctRequestReaders(snapshot) {
+export function hasDistinctRequestReaders(snapshot, additional = []) {
   const { credentials, receiptAccessToken, deploymentRequestToken } = snapshot;
   return distinctReaders(credentials, [
     ...publicationTokens(snapshot), receiptAccessToken, deploymentRequestToken,
-    credentials.GH_TOKEN, credentials.NEON_API_KEY,
+    credentials.GH_TOKEN, credentials.NEON_API_KEY, ...additional,
   ]);
 }
 

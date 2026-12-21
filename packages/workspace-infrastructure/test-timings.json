@@ -126,6 +126,8 @@
     "src/preview/retire-preview-registry.test.ts": 166884,
     "src/preview/review-initial-build.test.ts": 12975,
     "src/preview/review-initial-provision.test.ts": 9008,
+    "src/preview/review-installed-preview.test.ts": 19845,
+    "src/preview/review-installed-validation.test.ts": 30190,
     "src/preview/runtime-record-sandbox-retirement.test.ts": 41703,
     "src/preview/runtime-record-sandbox.test.ts": 8541,
     "src/preview/stop-preview-admission.test.ts": 28914,
