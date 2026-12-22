@@ -31,17 +31,14 @@ mock.module("@/features/account/server/auth.server", () => {
 });
 
 const anonymisedAccounts: string[] = [];
-mock.module(
-  "@/features/account/backend/deleted-person-anonymisation.server",
-  () => ({
-    anonymiseDeletedPerson: ({ accountId }: { readonly accountId: string }) =>
-      accountId === "synthetic-unanonymisable-account"
-        ? Effect.die(new Error("Synthetic anonymisation failure"))
-        : Effect.sync(() => {
-            anonymisedAccounts.push(accountId);
-          }),
-  })
-);
+mock.module("@/features/account/backend/person-anonymisation.server", () => ({
+  anonymisePerson: ({ accountId }: { readonly accountId: string }) =>
+    accountId === "synthetic-unanonymisable-account"
+      ? Effect.die(new Error("Synthetic anonymisation failure"))
+      : Effect.sync(() => {
+          anonymisedAccounts.push(accountId);
+        }),
+}));
 
 let rpcMode: "local" | "rpc" | "preview-rpc" = "local";
 let previewSignInEmail:
