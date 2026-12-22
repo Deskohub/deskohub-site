@@ -101,6 +101,7 @@ const capacityLayer = (input: {
     Layer.mock(WorkspaceReservationRepository, {
       selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
       selectLocalTableCapacity: () => Effect.succeed([]),
+      selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
       selectPendingPassDayCapacity: () => Effect.succeed(input.intents ?? []),
     }),
     Layer.succeed(GoogleCalendarWorkspaceLimitationsService, {

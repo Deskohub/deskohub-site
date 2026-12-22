@@ -9,7 +9,12 @@ import {
   test,
 } from "bun:test";
 import assert from "node:assert/strict";
-import { DotyposRejected, DotyposService } from "@deskohub/dotypos";
+import {
+  DotyposRejected,
+  type DotyposReservation,
+  DotyposService,
+  DotyposTableIdSchema,
+} from "@deskohub/dotypos";
 import {
   AlgoPinSchema,
   IgloohomePinIdSchema,
@@ -153,7 +158,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       readonly reads?: string[];
       readonly onRead?: () => void;
       readonly readReservation?: DotyposService["Service"]["getReservationWithoutCustomer"];
-      readonly intervalEndsEarly?: boolean;
+      readonly staffEdit?: Partial<DotyposReservation>;
       readonly isSignedIn?: () => boolean;
       readonly accessCookie?: string;
     };
@@ -212,16 +217,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                         _tableId: "14",
                         status: "CONFIRMED",
                         startDate: startsAt,
-                        endDate: provider.intervalEndsEarly
-                          ? Temporal.Instant.from(endsAt)
-                              .subtract({ minutes: 1 })
-                              .toString()
-                          : endsAt,
+                        endDate: endsAt,
                         seats: 1,
+                        ...provider.staffEdit,
                       };
                     })),
                 getTables: () =>
-                  Effect.succeed([{ id: "14", name: "Desk 14" }]),
+                  Effect.succeed([
+                    { id: "14", name: "Desk 14" },
+                    { id: "15", name: "Desk 15" },
+                  ]),
               })
             )
           ),
@@ -943,13 +948,60 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         code: syntheticPin,
       });
       expect(reads).toEqual([firstDay]);
-      const access = await load(orderId, "open-space", buyer, during, {
-        issue,
-        intervalEndsEarly: true,
-      });
-      expect(access.state).toBe("retry");
-      expect(access).not.toHaveProperty("code");
     });
+
+    test("opens for a day staff moved and names the desk they moved it to", async () => {
+      const { orderId } = await seedPass("reserved-desk");
+      expect(
+        await load(orderId, "reserved-desk", buyer, during, { issue })
+      ).toMatchObject({ state: "available", deskLabel: "Desk 14" });
+      expect(
+        await load(orderId, "reserved-desk", buyer, during, {
+          issue,
+          staffEdit: { _tableId: DotyposTableIdSchema.make("15") },
+        })
+      ).toMatchObject({
+        state: "available",
+        code: syntheticPin,
+        deskLabel: "Desk 15",
+      });
+    });
+
+    test("opens for the whole pass day after staff change its hours", async () => {
+      const { orderId } = await seedPass("open-space");
+      expect(
+        await load(orderId, "open-space", buyer, during, {
+          issue,
+          staffEdit: { endDate: "2030-03-31T14:00:00Z" },
+        })
+      ).toMatchObject({
+        state: "available",
+        code: syntheticPin,
+        endsAt: nextMidnight,
+      });
+    });
+
+    test.each([
+      ["cancelled it", { status: "CANCELLED" }],
+      [
+        "moved it to another date",
+        {
+          startDate: "2030-06-10T08:00:00Z",
+          endDate: "2030-06-10T16:00:00Z",
+        },
+      ],
+    ] as const)(
+      "withholds the code of a day after staff %s",
+      async (_label, staffEdit) => {
+        const { orderId } = await seedPass("open-space");
+        const access = await load(orderId, "open-space", buyer, during, {
+          issue,
+          staffEdit,
+        });
+        expect(access.state).toBe("retry");
+        expect(access).not.toHaveProperty("code");
+      }
+    );
 
     test("shows ended when the venue read fails at the final Open Space midnight", async () => {
       const { orderId } = await seedPass("open-space", false, {

@@ -411,13 +411,8 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
     const date = Temporal.PlainDate.from(move.serviceDate);
     const { tables, records, expired, claims, pendingTargets } =
       yield* Effect.all({
-        tables: dotypos.getTables(),
-        records: dotypos.listActiveReservationsOverlapping(
-          getOccupancyWindowDates(window)
-        ),
-        expired: reservations.selectExpiredHoldDotyposReservationIds({
-          now: yield* currentInstant,
-        }),
+        // Read local claims before the provider list so a booking attached in
+        // between stays visible on at least one side.
         claims: reservations.selectPendingPassDayCapacity({
           first: date,
           last: date,
@@ -425,6 +420,13 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
         pendingTargets: reservations.selectLocalTableCapacity({
           first: date,
           last: date,
+        }),
+        tables: dotypos.getTables(),
+        records: dotypos.listActiveReservationsOverlapping(
+          getOccupancyWindowDates(window)
+        ),
+        expired: reservations.selectExpiredHoldDotyposReservationIds({
+          now: yield* currentInstant,
         }),
       });
     const table = tables.find(({ id }) => id === move.targetTableId);
@@ -456,6 +458,13 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
       passDayIntents: claims,
       localTableClaims: pendingTargets.filter(
         ({ generation }) => generation !== move.generation
+      ),
+      teamTableReservationIds: new Set(
+        observed.length > 0
+          ? yield* reservations.selectTeamTableDotyposReservationIds(
+              observed.map(({ id }) => id)
+            )
+          : []
       ),
     });
     if (

@@ -84,7 +84,7 @@ import { excludeDotyposReservationsById } from "../../checkout/backend/reservati
 import type { InvalidDotyposTableSeats } from "../../checkout/backend/reservation/workspace-table-selection";
 import {
   getBookingsWithCapacityClaims,
-  observePassDayInventory,
+  observeCapacityInventory,
 } from "../../passes/backend/pass-day-capacity-bookings";
 import { findMovablePassDays } from "../../passes/backend/pass-day-move-plan";
 import {
@@ -323,7 +323,7 @@ const implementation = Effect.gen(function* () {
           Effect.all(
             [
               inventory.tables,
-              observePassDayInventory(
+              observeCapacityInventory(
                 workspaceReservations,
                 readReservations,
                 passDayIntents
@@ -383,15 +383,8 @@ const implementation = Effect.gen(function* () {
 
       const capacityClaims = {
         passDayIntents: observations.passDayIntents,
-        localTableClaims:
-          pendingExclusions.size > 0
-            ? localTableClaims.filter(
-                (claim) =>
-                  !isTeamTableCapacityClaim(claim) ||
-                  !claim.reservationId ||
-                  !pendingExclusions.has(claim.reservationId)
-              )
-            : localTableClaims,
+        localTableClaims,
+        teamTableReservationIds: observations.teamTableReservationIds,
       };
       const teamTableBookings =
         input.loadTeamTableBookings && Option.isSome(teamTableInventory)

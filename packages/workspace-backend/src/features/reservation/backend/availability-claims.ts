@@ -18,6 +18,7 @@ import {
   WorkspaceDatabase,
   type WorkspaceDatabaseClient,
 } from "../../../db/database.service";
+import { retryDatabaseRead } from "../../../db/retry-database-read";
 import {
   openSpaceTableMoves,
   orders,
@@ -33,6 +34,7 @@ import {
 import type { PendingPassDayCapacity } from "../../passes/backend/pending-pass-day-capacity";
 import { loadTeamTableHoldCapacity } from "../../team-table/backend/team-table-hold-capacity";
 import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
+import { storedReservationKind } from "./stored-reservation-details";
 
 type CapacityDates = {
   readonly first: Temporal.PlainDate;
@@ -55,6 +57,9 @@ interface AvailabilityClaimsReader {
     readonly PendingPassDayCapacity[],
     EffectDrizzleQueryError
   >;
+  readonly selectTeamTableDotyposReservationIds: (
+    ids: readonly DotyposReservationId[]
+  ) => Effect.Effect<readonly DotyposReservationId[], EffectDrizzleQueryError>;
   readonly recordAmbiguousPassDayHolds: (
     holds: readonly UnboundPassDayHold[]
   ) => Effect.Effect<void, EffectDrizzleQueryError>;
@@ -268,6 +273,21 @@ export const makeAvailabilityClaims = (
             ]
           : []
     );
+  }),
+  selectTeamTableDotyposReservationIds: Effect.fn(
+    "workspaceReservations.selectTeamTableDotyposReservationIds"
+  )(function* (ids) {
+    const rows = yield* db
+      .select({ id: workspaceReservations.dotyposReservationId })
+      .from(workspaceReservations)
+      .where(
+        and(
+          inArray(workspaceReservations.dotyposReservationId, ids),
+          eq(storedReservationKind, "table")
+        )
+      )
+      .pipe(retryDatabaseRead);
+    return rows.flatMap(({ id }) => (id ? [id] : []));
   }),
   recordAmbiguousPassDayHolds: (holds: readonly UnboundPassDayHold[]) =>
     recordAmbiguousPassDayHolds(db, holds),

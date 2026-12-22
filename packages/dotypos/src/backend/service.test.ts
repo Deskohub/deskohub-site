@@ -3550,19 +3550,12 @@ describe("DotyposService marked reservation transitions", () => {
 describe("DotyposService reservation customer reassignment", () => {
   const input = {
     reservationId: dotyposReservationId("reservation-id"),
-    expectedBooking: {
-      customerId: dotyposCustomerId("customer-id"),
-      tableId: dotyposTableId("table-id"),
-      startDate: new Date("2026-06-20T10:00:00.000Z"),
-      endDate: new Date("2026-06-20T12:00:00.000Z"),
-      seats: 2,
-    },
-    expectedNoteLine: "Unlimited booking marker",
+    expectedCustomerId: dotyposCustomerId("customer-id"),
     customerId: dotyposCustomerId("-200000000000000001"),
   };
   const held = reservation({
     status: "CONFIRMED",
-    note: `Internal note\n${input.expectedNoteLine}`,
+    note: "Internal note\nUnlimited booking marker",
     versionDate: "2026-06-19T08:00:00.000100Z",
   });
   const assigned = {
@@ -3592,30 +3585,6 @@ describe("DotyposService reservation customer reassignment", () => {
       "DotyposVersionConflict",
     ],
     [
-      "different table",
-      { ...held, _tableId: "other" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "different seats",
-      { ...held, seats: "3" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "different start in the same millisecond",
-      { ...held, startDate: "2026-06-20T10:00:00.000100Z" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "different end",
-      { ...held, endDate: "2026-06-20T13:00:00.000Z" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
       "NEW booking",
       { ...held, status: "NEW" },
       '"v1"',
@@ -3625,12 +3594,6 @@ describe("DotyposService reservation customer reassignment", () => {
       "cancelled replay",
       { ...assigned, status: "CANCELLED" },
       '"v2"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "marker substring",
-      { ...held, note: `prefix ${input.expectedNoteLine}` },
-      '"v1"',
       "DotyposVersionConflict",
     ],
     ["missing ETag", held, undefined, "DotyposRejected"],
@@ -3707,7 +3670,13 @@ describe("DotyposService reservation customer reassignment", () => {
     {
       label: "unrelated note change",
       receipt: "ok",
-      readback: { ...assigned, note: input.expectedNoteLine },
+      readback: { ...assigned, note: "Unlimited booking marker" },
+      expected: "DotyposUncertain",
+    },
+    {
+      label: "table change after PATCH",
+      receipt: "ok",
+      readback: { ...assigned, _tableId: "other" },
       expected: "DotyposUncertain",
     },
     {

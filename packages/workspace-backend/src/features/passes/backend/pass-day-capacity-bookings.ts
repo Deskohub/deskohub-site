@@ -1,4 +1,7 @@
-import type { DotyposReservation } from "@deskohub/dotypos";
+import type {
+  DotyposReservation,
+  DotyposReservationId,
+} from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { readPassDayMarkers } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
@@ -15,7 +18,10 @@ import {
   isTeamTableCapacityClaim,
   type LocalTableCapacityClaim,
 } from "../../reservation/backend/open-space-move-capacity";
-import { matchesUnlimitedPassDayHold } from "./match-unlimited-pass-day-hold";
+import {
+  isAttachedPassDayBooking,
+  matchesUnlimitedPassDayHold,
+} from "./match-unlimited-pass-day-hold";
 import type {
   recordAmbiguousPassDayHolds,
   UnboundPassDayHold,
@@ -25,11 +31,18 @@ import type { PendingPassDayCapacity } from "./pending-pass-day-capacity";
 type CapacityReservation = ReservationRecord &
   Pick<DotyposReservation, "_customerId" | "note">;
 
+/**
+ * Dotypos says where an attached booking sits. A local claim only stands in
+ * for a booking that isn't attached yet. Read the claims before the records: an
+ * attached booking missing from the records counts as moved away by staff.
+ */
 export const getCapacityInventory = (
   records: readonly CapacityReservation[],
   claims: {
     readonly passDayIntents: readonly PendingPassDayCapacity[];
     readonly localTableClaims: readonly LocalTableCapacityClaim[];
+    /** Which of the records are attached Team Tables. */
+    readonly teamTableReservationIds: ReadonlySet<DotyposReservationId>;
   },
   supersedeOrderId?: OrderId
 ) => {
@@ -40,7 +53,12 @@ export const getCapacityInventory = (
   );
   return {
     records: passDays.records,
-    exclusiveBookings: claims.localTableClaims.filter(isTeamTableCapacityClaim),
+    exclusiveBookings: [
+      ...claims.localTableClaims.filter(isTeamTableCapacityClaim),
+      ...toTableBookings(
+        records.filter(({ id }) => claims.teamTableReservationIds.has(id))
+      ).map((booking) => ({ ...booking, exclusive: true as const })),
+    ],
     unobservedBookings: [
       ...passDays.unobservedBookings,
       ...getUnobservedOpenSpaceMoveBookings(
@@ -94,21 +112,31 @@ const matchingProviderHolds = (
   EffectArray.dedupeWith(
     reservations.filter(
       (record) =>
-        (intent.providerReservationId === null ||
-          intent.providerReservationId === record.id) &&
         (record.status === "NEW" || record.status === "CONFIRMED") &&
-        matchesUnlimitedPassDayHold(record, hold)
+        (intent.providerReservationId === null
+          ? matchesUnlimitedPassDayHold(record, hold)
+          : isAttachedPassDayBooking(record, {
+              reservationId: intent.providerReservationId,
+              customerId: intent.customerId,
+            }))
     ),
     (left, right) => left.id === right.id
   );
 
-/** Preserve an observed ambiguity even if a sibling lookup fails. */
-export const observePassDayInventory = <
+/**
+ * Reads the bookings and which of them are attached pass days and Team Tables.
+ * Preserves an observed ambiguity even if a sibling lookup fails.
+ */
+export const observeCapacityInventory = <
   Reservation extends CapacityReservation,
   E,
   R,
+  TeamTableError,
 >(
   repository: {
+    readonly selectTeamTableDotyposReservationIds: (
+      ids: readonly DotyposReservationId[]
+    ) => Effect.Effect<readonly DotyposReservationId[], TeamTableError>;
     readonly recordAmbiguousPassDayHolds: (
       holds: readonly UnboundPassDayHold[]
     ) => ReturnType<typeof recordAmbiguousPassDayHolds>;
@@ -143,7 +171,16 @@ export const observePassDayInventory = <
       if (ambiguous.length > 0) {
         yield* repository.recordAmbiguousPassDayHolds(ambiguous);
       }
-      return { reservations, passDayIntents };
+      const teamTableReservationIds = new Set(
+        reservations.length > 0
+          ? yield* restore(
+              repository.selectTeamTableDotyposReservationIds(
+                reservations.map(({ id }) => id)
+              )
+            )
+          : []
+      );
+      return { reservations, passDayIntents, teamTableReservationIds };
     })
   );
 
@@ -153,9 +190,14 @@ const getPassDayCapacityInventory = (
   intents: readonly PendingPassDayCapacity[],
   supersedeOrderId?: OrderId
 ) => {
+  const attachedIds = new Set(
+    intents.map(({ providerReservationId }) => providerReservationId)
+  );
   const passDayIds = new Set(
     reservations.flatMap((record) =>
-      record.unlimitedPassDay || readPassDayMarkers(record.note).length > 0
+      record.unlimitedPassDay ||
+      attachedIds.has(record.id) ||
+      readPassDayMarkers(record.note).length > 0
         ? [record.id]
         : []
     )
@@ -177,8 +219,15 @@ const getPassDayCapacityInventory = (
       !intent.holdAmbiguous && requested
         ? matchingProviderHolds(activeReservations, intent, hold)
         : [];
+    // Staff cancelled an attached day or moved it out of this window. A move
+    // keeps its seat until it settles.
+    const left =
+      !intent.moveClaim &&
+      intent.providerReservationId !== null &&
+      !activeReservations.some(({ id }) => id === intent.providerReservationId);
     return {
       passId: intent.passId,
+      left,
       canSupersede:
         !intent.moveClaim &&
         !intent.holdAmbiguous &&
@@ -199,7 +248,9 @@ const getPassDayCapacityInventory = (
     )
   );
   const localBookings = claims.flatMap((claim) =>
-    claim.visible || (claim.passId === supersedeOrderId && claim.canSupersede)
+    claim.visible ||
+    claim.left ||
+    (claim.passId === supersedeOrderId && claim.canSupersede)
       ? []
       : [claim.booking]
   );

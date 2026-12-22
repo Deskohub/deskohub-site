@@ -35,7 +35,7 @@ import { workspaceStatementConcurrency } from "../../../../db/database.service";
 import { CoworkPassesReleaseGate } from "../../../passes/backend/cowork-passes-release-gate";
 import {
   getBookingsWithCapacityClaims,
-  observePassDayInventory,
+  observeCapacityInventory,
 } from "../../../passes/backend/pass-day-capacity-bookings";
 import {
   findMovablePassDays,
@@ -43,7 +43,6 @@ import {
 } from "../../../passes/backend/pass-day-move-plan";
 import { PassDayMoves } from "../../../passes/backend/unlimited-pass-day-moves";
 import { decodeBookedReservation } from "../../../reservation/backend/booked-reservation";
-import { isTeamTableCapacityClaim } from "../../../reservation/backend/open-space-move-capacity";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import { getUnclassifiedTeamTableBookings } from "../../../team-table/backend/team-table-inventory";
 import { planTeamTable } from "../../../team-table/backend/team-table-plan";
@@ -262,7 +261,7 @@ export class WorkspaceTableAssignmentService extends Context.Service<
         const reads = yield* Effect.all(
           {
             tables: dotypos.getTables(),
-            observations: observePassDayInventory(
+            observations: observeCapacityInventory(
               workspaceReservations,
               dotypos.listActiveReservationsOverlapping(
                 getOccupancyWindowDates(window)
@@ -581,14 +580,10 @@ export class WorkspaceTableAssignmentService extends Context.Service<
             const plan = yield* Effect.fromResult(
               planTeamTable({
                 tables: [table],
-                bookings: getUnclassifiedTeamTableBookings(otherReservations, {
-                  ...inventory,
-                  localTableClaims: inventory.localTableClaims.filter(
-                    (claim) =>
-                      !isTeamTableCapacityClaim(claim) ||
-                      claim.reservationId !== input.reservation.id
-                  ),
-                }),
+                bookings: getUnclassifiedTeamTableBookings(
+                  otherReservations,
+                  inventory
+                ),
                 window: {
                   startsAt: Temporal.Instant.fromEpochMilliseconds(
                     booking.value.startsAt

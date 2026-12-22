@@ -62,6 +62,7 @@ The [Team Table product specification](../../../../apps/deskohub-workspace/docs/
 - Store the purchased `seats` and `durationMinutes` as optional identity fields in `StoredTableReservationDetails`. Read live booked bounds from Dotypos.
 - Size discovery and exact-capacity assignment use enabled, visible tables with both `reservation:table` and `cowork:open-space` tags. Advertise distinct positive integer capacities in ascending order. Omit the offer when no tables qualify or a qualifying table has an invalid capacity.
 - Share one planner between advisory availability and live assignment. Execute reassignment under the affected Prague dates' capacity locks and verify the target against live inventory before holding it. Preserve each moved Workspace booking and its provider state with the [repacking journal](https://github.com/Deskohub/deskohub-site/issues/1556#issuecomment-7205860164).
+- Once a Workspace reservation stores its Dotypos reservation number, Dotypos decides its table, time, and seats, because staff edit bookings there. Recognise the booking by number and customer (`isAttachedPassDayBooking`, `selectTeamTableDotyposReservationIds`), never by the stored table or note. The stored copy counts toward capacity only until the number is stored. Match the marker, table, interval, and seats exactly (`matchesUnlimitedPassDayHold`) only to find a booking whose number is not stored yet and to decide whether an automatic move may touch it.
 
 ## Cowork Reserved Desk stay
 

@@ -22,6 +22,7 @@ import {
   workspaceReservations,
 } from "../../../db/schema";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
+import { isAttachedPassDayBooking } from "./match-unlimited-pass-day-hold";
 import { recordAmbiguousPassDayHolds } from "./pass-day-hold-ownership";
 import { passDayMoveJournal } from "./pass-day-move-journal";
 import {
@@ -33,7 +34,6 @@ import {
   createUnlimitedPassDayHold,
   listUnlimitedPassDayHolds,
   matchesUnlimitedPassDayHold,
-  setUnlimitedPassDayHoldStatus,
 } from "./unlimited-pass-dotypos-holds";
 
 export class UnlimitedPassHoldsUnavailable extends Data.TaggedError(
@@ -76,7 +76,7 @@ const providerDay = (row: PassDay, tier: PassTier) => ({
   ),
 });
 
-export const passDayHold = (
+const passDayHold = (
   purchase: Pick<Purchase, "id" | "tier">,
   row: PassDay
 ) => ({
@@ -174,7 +174,10 @@ export const reconfirmUnlimitedPassHolds = Effect.fn(
     if (
       reservation &&
       (reservation.status !== "NEW" ||
-        !matchesUnlimitedPassDayHold(reservation, passDayHold(purchase, hold)))
+        !isAttachedPassDayBooking(reservation, {
+          reservationId: hold.dotyposReservationId,
+          customerId: hold.dotyposCustomerId,
+        }))
     ) {
       return yield* new UnlimitedPassHoldsUnavailable({ reason: "changed" });
     }
@@ -418,6 +421,30 @@ export const createUnlimitedPassHolds = Effect.fn("createUnlimitedPassHolds")(
   }
 );
 
+/** Cancels the booking a pass day is attached to, wherever staff moved it. */
+const cancelAttachedPassDay = Effect.fnUntraced(function* (
+  attached: Parameters<typeof isAttachedPassDayBooking>[1],
+  observed: DotyposReservation | undefined
+) {
+  const dotypos = yield* DotyposService;
+  const record =
+    observed ??
+    (yield* dotypos
+      .getReservationWithoutCustomer(attached.reservationId)
+      .pipe(
+        Effect.catchTag("DotyposRejected", (error) =>
+          error.reason === "not-found"
+            ? Effect.succeed(undefined)
+            : Effect.fail(error)
+        )
+      ));
+  if (!record || record.status === "CANCELLED") return;
+  if (!isAttachedPassDayBooking(record, attached)) {
+    return yield* new UnlimitedPassHoldsUnavailable({ reason: "changed" });
+  }
+  yield* dotypos.cancelReservation(attached.reservationId);
+});
+
 /** Under the pass fulfillment section, keeps uncertain POST claims allocated until observed. */
 export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
   function* (purchase: Purchase, range?: PassDayRange) {
@@ -428,7 +455,6 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
       return yield* new UnlimitedPassHoldsUnavailable({ reason: "changed" });
     }
     const { db } = yield* WorkspaceDatabase;
-    const dotypos = yield* DotyposService;
     const rows = (yield* readUnlimitedPassDays(purchase.id)).filter(
       (day) =>
         day.reservationState !== "cancelled" &&
@@ -512,26 +538,11 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
                   reason: "changed",
                   blockingDates: [row.serviceDate],
                 });
-              yield* setUnlimitedPassDayHoldStatus(
-                releasedId,
-                passDayHold(purchase, row),
-                "CANCELLED"
-              ).pipe(
-                Effect.catchTag("DotyposRejected", (error) =>
-                  error.reason === "not-found"
-                    ? Effect.void
-                    : Effect.fail(error)
-                )
-              );
-            } else if (range && released?.status !== "CANCELLED") {
-              yield* setUnlimitedPassDayHoldStatus(
-                releasedId,
-                passDayHold(purchase, row),
-                "CANCELLED"
-              );
-            } else if (released?.status !== "CANCELLED") {
-              yield* dotypos.cancelReservation(releasedId);
             }
+            yield* cancelAttachedPassDay(
+              { reservationId: releasedId, customerId: row.dotyposCustomerId },
+              released
+            );
           }
           yield* endReleasedPassDay(attempt, releasedId, now);
         },
@@ -579,16 +590,15 @@ export const confirmUnlimitedPassDays = Effect.fn("confirmUnlimitedPassDays")(
             reason: "unfinished",
           });
         }
-        const confirmed = range
-          ? yield* setUnlimitedPassDayHoldStatus(
-              row.dotyposReservationId,
-              passDayHold(purchase, row),
-              "CONFIRMED"
-            )
-          : yield* dotypos.confirmReservation(row.dotyposReservationId);
+        const confirmed = yield* dotypos.confirmReservation(
+          row.dotyposReservationId
+        );
         if (
           confirmed.status !== "CONFIRMED" ||
-          !matchesUnlimitedPassDayHold(confirmed, passDayHold(purchase, row))
+          !isAttachedPassDayBooking(confirmed, {
+            reservationId: row.dotyposReservationId,
+            customerId: row.dotyposCustomerId,
+          })
         ) {
           return yield* new UnlimitedPassHoldsUnavailable({
             reason: "changed",

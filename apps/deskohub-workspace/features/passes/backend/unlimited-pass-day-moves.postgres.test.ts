@@ -685,26 +685,20 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
     expect((await day.getRecord(day.original.id)).status).toBe("CONFIRMED");
   });
 
-  test("withdrawal never cancels a changed moved hold and releases it after exact ownership is restored", async () => {
+  test("withdrawal never cancels another customer's booking but cancels a moved hold staff edited", async () => {
     const day = await fixture();
     await Effect.runPromise(day.reserve().pipe(Effect.provide(day.runtime())));
     const [audit] = await day.moves();
     const target = await day.getRecord(audit.target_reservation_id);
     provider.reservations.set(target.id, {
       ...target,
-      note: "Different booking marker",
+      _customerId: DotyposCustomerIdSchema.make("999999"),
     });
     await pool.query(
       "update pass_purchases set status = 'withdrawn', access_ends_on = valid_from where id = $1",
       [day.passId]
     );
-    let unconditionalCancellations = 0;
-    const layer = day.runtime({
-      cancelReservation: (id) => {
-        unconditionalCancellations++;
-        return provider.service.cancelReservation(id);
-      },
-    });
+    const layer = day.runtime();
     const release = Effect.gen(function* () {
       const { db } = yield* WorkspaceDatabase;
       const [purchase] = yield* db
@@ -718,11 +712,14 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
     expect((await day.readDay()).reservation_state).toBe("cancelling");
     expect((await day.getRecord(target.id)).status).toBe("CONFIRMED");
 
-    provider.reservations.set(target.id, target);
+    provider.reservations.set(target.id, {
+      ...target,
+      _tableId: day.source.id,
+      note: "Synthetic staff note",
+    });
     await Effect.runPromise(release.pipe(Effect.provide(layer)));
     expect((await day.readDay()).reservation_state).toBe("cancelled");
     expect((await day.getRecord(target.id)).status).toBe("CANCELLED");
-    expect(unconditionalCancellations).toBe(0);
   });
 
   test("a competing allocation waits for the move and sees the ordinary claim", async () => {

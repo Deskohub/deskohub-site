@@ -36,7 +36,7 @@ import {
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import {
   getBookingsWithCapacityClaims,
-  observePassDayInventory,
+  observeCapacityInventory,
 } from "./pass-day-capacity-bookings";
 
 export type UnlimitedPassCapacitySelection =
@@ -101,7 +101,7 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
   const reads = yield* Effect.all(
     {
       tables: inventory.tables,
-      observations: observePassDayInventory(
+      observations: observeCapacityInventory(
         workspaceReservations,
         inventory.listActiveReservationsOverlapping({
           startDate: new Date(
@@ -137,7 +137,11 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
     ),
     bookings: getBookingsWithCapacityClaims(
       excludeDotyposReservationsById(observations.reservations, expiredIds),
-      { passDayIntents: observations.passDayIntents, localTableClaims },
+      {
+        passDayIntents: observations.passDayIntents,
+        localTableClaims,
+        teamTableReservationIds: observations.teamTableReservationIds,
+      },
       supersedeOrderId
     ),
   };

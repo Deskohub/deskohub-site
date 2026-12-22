@@ -5,7 +5,6 @@ import type { UnlimitedAccessView } from "@deskohub/workspace-domain/features/pa
 import { isUnlimitedPassRenewalEligible } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import { getUnlimitedPassAccessDay } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
-import { holdsOpenSpaceDay } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   currentInstant,
@@ -94,7 +93,6 @@ const readPassDay = Effect.fn("passes.unlimitedAccess.readDay")(function* (
       reservation: {
         id: workspaceReservations.id,
         dotyposId: workspaceReservations.dotyposReservationId,
-        tableId: workspaceReservations.passDayTableId,
       },
     })
     .from(passPurchases)
@@ -216,7 +214,6 @@ const readPassAccess = Effect.fn("passes.unlimitedAccess.read")(function* (
     passId: access.id,
     reservationId: reservation.id,
     dotyposId: reservation.dotyposId,
-    tableId: reservation.tableId,
     holderAccountId: access.holderAccountId,
   } as const;
 });
@@ -232,7 +229,6 @@ const isSamePassDay = (expected: OpenAccessDay, actual: OpenAccessDay) =>
   expected.view.date.equals(actual.view.date) &&
   expected.reservationId === actual.reservationId &&
   expected.dotyposId === actual.dotyposId &&
-  expected.tableId === actual.tableId &&
   expected.bounds.startsAt.equals(actual.bounds.startsAt) &&
   expected.bounds.endsAt.equals(actual.bounds.endsAt);
 
@@ -310,19 +306,21 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
       );
     const booked =
       record && Option.getOrUndefined(decodeBookedReservation(record).interval);
-    const matchesBooking =
+    // Staff may give the day another table or other hours in Dotypos. The pass
+    // still grants its whole day, unless they moved the booking off that day.
+    const isBookedToday =
       record?.status === "CONFIRMED" &&
       record.id === access.dotyposId &&
-      record._tableId === access.tableId &&
       booked !== undefined &&
-      holdsOpenSpaceDayOrExact(access.view.tier, access.bounds, booked);
+      Temporal.Instant.compare(booked.startsAt, access.bounds.endsAt) < 0 &&
+      Temporal.Instant.compare(booked.endsAt, access.bounds.startsAt) > 0;
 
     const deskLabel =
-      !matchesBooking || access.view.tier === "open-space"
+      !isBookedToday || access.view.tier === "open-space"
         ? undefined
         : yield* dotypos.getTables().pipe(
             Effect.map((tables) =>
-              tables.find((table) => table.id === access.tableId)?.name?.trim()
+              tables.find((table) => table.id === record._tableId)?.name?.trim()
             ),
             Effect.timeout("3 seconds"),
             Effect.orElseSucceed(() => undefined)
@@ -331,7 +329,7 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     // Time and entitlement can change while the venue reads are in flight.
     const latest = yield* recheckAccess;
     if (latest.state !== "open") return latest;
-    if (!matchesBooking || !isSamePassDay(access, latest)) {
+    if (!isBookedToday || !isSamePassDay(access, latest)) {
       return { ...latest.view, state: "retry" };
     }
 
@@ -364,17 +362,6 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     };
   }
 );
-
-/** Whether a booked day holds the expected bounds, legacy Open Space days included. */
-const holdsOpenSpaceDayOrExact = (
-  tier: string,
-  expected: Parameters<typeof holdsOpenSpaceDay>[0],
-  booked: Parameters<typeof holdsOpenSpaceDay>[1]
-) =>
-  tier === "open-space"
-    ? holdsOpenSpaceDay(expected, booked)
-    : booked.startsAt.equals(expected.startsAt) &&
-      booked.endsAt.equals(expected.endsAt);
 
 export const loadCurrentCustomerUnlimitedAccess = (
   orderId: OrderId,

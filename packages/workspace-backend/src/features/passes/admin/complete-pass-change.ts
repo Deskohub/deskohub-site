@@ -1,12 +1,10 @@
 import { DotyposService } from "@deskohub/dotypos";
 import { passValidityEnd } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
-import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   currentInstant,
   type PlainDate,
   plainDateStringSchema,
-  temporalInstantToDate,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, asc, eq, gt, gte, isNull, lt, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
@@ -23,7 +21,6 @@ import {
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
-import { workspaceBookingSeatCount } from "../../checkout/backend/reservation/workspace-table-occupancy";
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { pendingPassChange } from "../backend/pass-administration-pending";
 import { passDayMoveJournal } from "../backend/pass-day-move-journal";
@@ -31,7 +28,6 @@ import { syncPassUnlimitedAutoRenewalDate } from "../backend/unlimited-auto-rene
 import {
   attemptUnlimitedPassHolds,
   confirmUnlimitedPassDays,
-  passDayHold,
   readUnlimitedPassDays,
   releaseUnlimitedPassDays,
 } from "../backend/unlimited-pass-holds";
@@ -224,26 +220,10 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
     if (!rollback && !progress.attempted.includes(day)) {
       yield* save({ ...progress, attempted: [...progress.attempted, day] });
     }
-    const hold = passDayHold(purchase, row);
     const outcome = yield* Effect.result(
       dotypos.reassignReservationCustomerIfMatches({
         reservationId: row.dotyposReservationId,
-        expectedBooking: {
-          customerId: rollback ? newCustomerId : row.dotyposCustomerId,
-          tableId: hold.day.tableId,
-          seats: workspaceBookingSeatCount,
-          startDate: temporalInstantToDate(
-            Temporal.Instant.from(hold.day.interval.startsAt)
-          ),
-          endDate: temporalInstantToDate(
-            Temporal.Instant.from(hold.day.interval.endsAt)
-          ),
-        },
-        expectedNoteLine: formatPassDayMarker(
-          hold.passId,
-          hold.day.serviceDate,
-          hold.generation
-        ),
+        expectedCustomerId: rollback ? newCustomerId : row.dotyposCustomerId,
         customerId: rollback ? row.dotyposCustomerId : newCustomerId,
       })
     );

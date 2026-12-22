@@ -744,7 +744,7 @@ const matchesReservationBooking = (
     expectedBooking,
     expectedNoteLine,
   }: Pick<
-    ReassignDotyposReservationCustomerInput,
+    SetMatchingDotyposReservationStatusInput,
     "reservationId" | "expectedBooking" | "expectedNoteLine"
   >
 ) =>
@@ -814,9 +814,11 @@ export const normalizeReservationCustomerReassignment = (
         reassignReservationCustomerOperation
       )
     ),
-    Effect.bind("booking", ({ expectedBooking }) =>
-      normalizeReservationBooking(
-        expectedBooking,
+    Effect.bind("sourceCustomerId", ({ expectedCustomerId }) =>
+      normalizeInputIdentifier(
+        DotyposCustomerIdSchema,
+        expectedCustomerId,
+        "Expected customer ID",
         reassignReservationCustomerOperation
       )
     ),
@@ -828,15 +830,21 @@ export const normalizeReservationCustomerReassignment = (
         reassignReservationCustomerOperation
       )
     ),
-    Effect.map(
-      ({ normalizedId, booking, targetCustomerId, expectedNoteLine }) => ({
-        reservationId: normalizedId,
-        expectedBooking: booking,
-        expectedNoteLine,
-        customerId: targetCustomerId,
-      })
-    )
+    Effect.map(({ normalizedId, sourceCustomerId, targetCustomerId }) => ({
+      reservationId: normalizedId,
+      expectedCustomerId: sourceCustomerId,
+      customerId: targetCustomerId,
+    }))
   );
+
+/** What a customer reassignment must leave as it was. */
+const unchangedByReassignment = [
+  "_tableId",
+  "startDate",
+  "endDate",
+  "seats",
+  "note",
+] as const;
 
 /** Some is a completed replay; none allows reassignment from the expected holder. */
 export const verifyReservationCustomerReassignment = (
@@ -844,18 +852,16 @@ export const verifyReservationCustomerReassignment = (
   input: ReassignDotyposReservationCustomerInput
 ): Effect.Effect<Option.Option<DotyposReservation>, DotyposVersionConflict> => {
   const alreadyAssigned = reservation._customerId === input.customerId;
-  const expectedBooking = alreadyAssigned
-    ? { ...input.expectedBooking, customerId: input.customerId }
-    : input.expectedBooking;
   if (
+    reservation.id !== input.reservationId ||
     reservation.status !== "CONFIRMED" ||
-    !matchesReservationBooking(reservation, { ...input, expectedBooking })
+    (!alreadyAssigned && reservation._customerId !== input.expectedCustomerId)
   ) {
     return Effect.fail(
       new DotyposVersionConflict({
         operation: reassignReservationCustomerOperation,
         message:
-          "The Dotypos reservation no longer matches the confirmed booking.",
+          "The Dotypos reservation is no longer confirmed for the expected customer.",
       })
     );
   }
@@ -1195,7 +1201,7 @@ export interface IDotyposService {
   readonly setReservationStatusIfMatches: (
     input: SetMatchingDotyposReservationStatusInput
   ) => Effect.Effect<DotyposReservation, DotyposConditionalWriteFailure>;
-  /** Patches only the holder of a matching CONFIRMED booking and verifies it with a separate read. */
+  /** Patches only the holder of a CONFIRMED booking the expected customer holds, and verifies it with a separate read. */
   readonly reassignReservationCustomerIfMatches: (
     input: ReassignDotyposReservationCustomerInput
   ) => Effect.Effect<DotyposReservation, DotyposConditionalWriteFailure>;
@@ -2022,8 +2028,6 @@ const makeDotyposService: Effect.Effect<
     current,
     reservationId,
     customerId,
-    expectedBooking,
-    expectedNoteLine,
   }: ReassignDotyposReservationCustomerInput & {
     readonly current: ReservationWithEtag;
   }): Effect.Effect<DotyposReservation, DotyposConditionalWriteFailure> => {
@@ -2070,12 +2074,11 @@ const makeDotyposService: Effect.Effect<
               etag !== originalEtag &&
               etag === patchedEtag &&
               reservation.status === "CONFIRMED" &&
-              reservation.note === current.reservation.note &&
-              matchesReservationBooking(reservation, {
-                reservationId,
-                expectedBooking: { ...expectedBooking, customerId },
-                expectedNoteLine,
-              }),
+              reservation.id === reservationId &&
+              reservation._customerId === customerId &&
+              unchangedByReassignment.every(
+                (field) => reservation[field] === current.reservation[field]
+              ),
             () => unverified
           ),
           Effect.map(({ reservation }) => reservation)

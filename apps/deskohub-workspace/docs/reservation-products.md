@@ -144,6 +144,10 @@ To make room on a future Prague date, Workspace can reassign unseated Open Space
 
 Availability includes a Team Table slot only when a table is clear or every blocker can be moved. Checkout checks live availability again and places the Team Table hold only after the moves have cleared its table. Reassignment preserves the Open Space booking, payment, and door code.
 
+Staff can change a held or confirmed booking directly in Dotypos. Workspace then follows the table, time, and seats shown there: a moved Team Table or Unlimited day blocks only its new table, and a cancelled booking frees its table. Automatic reassignment leaves alone any Unlimited day whose table, hours, or seats staff changed, or whose Workspace reference staff removed from the note.
+
+A member whose Unlimited day staff moved to another table keeps access for that day. If staff move the day to another date or cancel it, access for the original day stops. Cancelling the membership cancels its remaining days in Dotypos, including those staff changed. Workspace never cancels a booking that staff gave to another customer.
+
 ## Cross-family rules
 
 - The customer confirmation email contains a protected link to the dedicated reservation access page, never the door PIN itself. Once an authorized paid, locally and live-confirmed reservation has an issued PIN, the access page displays it together with the exact reservation access span, including any selected early setup. Igloohome's programmed AlgoPIN bounds alone determine when the lock accepts the code; there is no local display time gate, and display never extends the reserved use of the space. Payment redirects and fulfillment recovery remain on the separate reservation status page.

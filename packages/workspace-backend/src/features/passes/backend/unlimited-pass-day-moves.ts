@@ -326,6 +326,13 @@ const makePassDayMoves = Effect.gen(function* () {
     const capacity = decodeTableSeatCapacity(table);
     if (Result.isFailure(capacity)) return "taken" as const;
     const excluded = new Set([...expired, move.targetReservationId]);
+    const teamTableReservationIds = new Set(
+      records.length > 0
+        ? yield* reservations.selectTeamTableDotyposReservationIds(
+            records.map(({ id }) => id)
+          )
+        : []
+    );
     const bookings = getBookingsWithCapacityClaims(
       records.filter(({ id }) => !excluded.has(id)),
       {
@@ -338,6 +345,7 @@ const makePassDayMoves = Effect.gen(function* () {
             )
         ),
         localTableClaims,
+        teamTableReservationIds,
       }
     );
     return hasCandidateCapacity(
