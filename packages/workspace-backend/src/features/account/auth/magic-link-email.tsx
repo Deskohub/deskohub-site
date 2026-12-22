@@ -1,16 +1,17 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { Effect } from "effect";
 import { Link, Section, Text } from "react-email";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
   WorkspaceEmailNote,
-} from "@/emails/_components/workspace-email-content";
-import { WorkspaceEmailLayout } from "@/emails/_components/workspace-email-layout";
-import { type Locale, m } from "@/features/i18n";
-import { renderWorkspaceEmail } from "@/shared/backend/email/render-react-email";
+} from "../../../emails/_components/workspace-email-content";
+import { WorkspaceEmailLayout } from "../../../emails/_components/workspace-email-layout";
+import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
 import type { MagicLinkDeliveryRequest } from "./send-magic-link-email";
 
-export type MagicLinkEmailProps = {
+type MagicLinkEmailProps = {
   readonly locale: Locale;
   readonly url: string;
   /** The sign-in code; alone on its own line in the text body. */
