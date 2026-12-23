@@ -6,7 +6,10 @@ import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { claimEntryPackGifts } from "../../passes/backend/claim-entry-pack-gifts";
 import { revokeUnconsentedAgentTokens } from "../backend/auth/administration-agent-access";
-import { ensureCustomerAccount } from "../backend/ensure-customer-account";
+import {
+  dateAccountFromLogin,
+  ensureCustomerAccount,
+} from "../backend/ensure-customer-account";
 import { captureAccountLocalePreference } from "./customer-locale-preference";
 
 interface ILoginLifecycleRecords {
@@ -25,6 +28,15 @@ interface ILoginLifecycleRecords {
   readonly captureLocalePreference: (
     accountId: CustomerAccountId,
     locale: Locale
+  ) => Effect.Effect<void, EffectDrizzleQueryError>;
+  /**
+   * Dates the account from its login's creation instant, which the first
+   * verified sign-in sets. A login provisioned for a gift recipient exists
+   * before its owner ever signs in, and that isn't a sign-up. An existing
+   * customer's account keeps its date.
+   */
+  readonly dateAccountFromLogin: (
+    accountId: CustomerAccountId
   ) => Effect.Effect<void, EffectDrizzleQueryError>;
   /** Claims pending gifts issued before this account's verified sign-in. */
   readonly recordEntryPackGiftSignIn: (
@@ -59,6 +71,8 @@ export class LoginLifecycleRecords extends Context.Service<
           ensureCustomerAccount(accountId).pipe(onDatabase),
         captureLocalePreference: (accountId, locale) =>
           captureAccountLocalePreference(accountId, locale).pipe(onDatabase),
+        dateAccountFromLogin: (accountId) =>
+          dateAccountFromLogin(accountId).pipe(onDatabase),
         recordEntryPackGiftSignIn: (accountId, signedInAt) =>
           claimEntryPackGifts(accountId, signedInAt).pipe(onDatabase),
         revokeUnconsentedAgentTokens: (input) =>
