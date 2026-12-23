@@ -144,7 +144,7 @@ export function WithdrawalConfirmDialog({
             ? undefined
             : "withdrawal-dialog-description"
         }
-        className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col"
+        className="max-w-2xl"
         locale={locale}
         // Open on the close button: focusing the name input would select a
         // typed name, one keystroke from erasing it.
@@ -160,18 +160,15 @@ export function WithdrawalConfirmDialog({
           closeButton.focus();
         }}
       >
-        {/* The body scrolls inside the dialog; the inset keeps focus rings visible. */}
-        <div className="-m-1 min-h-0 overflow-y-auto p-1">
-          <WithdrawalDialogBody
-            isPass={contractKind !== "reservation"}
-            locale={locale}
-            onClose={close}
-            onConfirm={onConfirm}
-            onRetry={onRetry}
-            reference={reference}
-            view={view}
-          />
-        </div>
+        <WithdrawalDialogBody
+          isPass={contractKind !== "reservation"}
+          locale={locale}
+          onClose={close}
+          onConfirm={onConfirm}
+          onRetry={onRetry}
+          reference={reference}
+          view={view}
+        />
       </DialogContent>
     </Dialog>
   );

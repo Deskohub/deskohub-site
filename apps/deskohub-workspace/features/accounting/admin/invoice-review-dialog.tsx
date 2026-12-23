@@ -43,7 +43,10 @@ export function InvoiceReviewDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] max-w-5xl flex-col"
+        // The preview gives up its height first; the dialog scrolls only on a
+        // screen too short for the rest.
+        bodyClassName="flex min-h-130 shrink flex-col"
+        className="max-w-5xl"
         locale={locale}
       >
         <DialogHeader>
@@ -105,7 +108,7 @@ function InvoiceReviewPreview({
   readonly previewUrl: string | null;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-navy-blue/10 bg-navy-blue/5">
+    <div className="min-h-48 flex-1 overflow-y-auto rounded-xl border border-navy-blue/10 bg-navy-blue/5">
       {isPreviewing && (
         <div
           aria-live="polite"

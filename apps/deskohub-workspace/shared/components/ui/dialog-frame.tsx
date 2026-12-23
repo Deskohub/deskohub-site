@@ -37,15 +37,51 @@ function OverlayBackdrop(
   );
 }
 
-const overlayCloseVariants = cva("absolute", {
+/**
+ * The panel of a dialog or sheet. It scrolls as a whole when it's taller than
+ * the room it has, so all of it stays within reach. The close button sits
+ * inside it, so the arrow keys scroll the panel even while that button has
+ * focus. Spread it on the Radix content, around `OverlayBody` and then
+ * `OverlayClose`.
+ */
+const overlayPanelClassName = cn(
+  // The scroll padding keeps a focused control clear of the close button.
+  "group/overlay flex scroll-pt-13 flex-col overflow-y-auto overscroll-contain",
+  overlayMotion
+);
+
+/** Marks a scrolled panel, for the close button to stand out from the content. */
+const markScrolled = ({ currentTarget }: React.UIEvent<HTMLElement>) => {
+  currentTarget.toggleAttribute("data-scrolled", currentTarget.scrollTop > 0);
+};
+
+/** What a dialog or sheet holds. `className` sets its padding and layout. */
+function OverlayBody({
+  children,
+  className,
+}: {
+  readonly children: React.ReactNode;
+  readonly className?: string;
+}) {
+  return <div className={cn("shrink-0", className)}>{children}</div>;
+}
+
+/**
+ * The close button stays in the panel's top corner while the content scrolls
+ * under it. It follows the content in the document, for the Tab order, and its
+ * margins add up to no height, so the content starts at the panel's top.
+ */
+const overlayCloseVariants = cva("sticky z-10 -order-1 shrink-0 self-end", {
   variants: {
     placement: {
-      corner: "right-3 top-3",
+      corner: "top-3 mt-3 mr-3 -mb-11",
       /** Further in, to line up with a card's own padding. */
-      inset: "right-4 top-4",
+      inset: "top-4 mt-4 mr-4 -mb-12",
     },
     surface: {
-      plain: "",
+      /** Raised only while content is scrolled under it. */
+      plain:
+        "group-data-scrolled/overlay:bg-white group-data-scrolled/overlay:text-navy-blue group-data-scrolled/overlay:shadow-md",
       /** White and raised, to stay legible over imagery. */
       raised:
         "bg-white text-navy-blue shadow-md hover:bg-white/90 hover:text-navy-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sunset-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-navy-blue",
@@ -76,11 +112,13 @@ function OverlayClose({ label, placement, surface }: OverlayCloseProps) {
 
 /**
  * The frame every dialog shares: the backdrop, the centred panel and the close
- * button. A dialog's own file sets its size, surface, padding and scrolling
- * with `className`. The close button is the panel's only direct `<button>`
- * child, rendered after `children`.
+ * button. The panel is never taller than the screen; longer content scrolls
+ * inside it. A dialog's own file sets its size and surface with `className`,
+ * and its padding and layout with `bodyClassName`. The close button is the
+ * panel's only direct `<button>` child, rendered after the body.
  */
 function DialogFrame({
+  bodyClassName,
   children,
   className,
   closeLabel,
@@ -88,6 +126,7 @@ function DialogFrame({
   closeSurface,
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  readonly bodyClassName?: string;
   readonly closeLabel: OverlayCloseProps["label"];
   readonly closePlacement?: OverlayCloseProps["placement"];
   readonly closeSurface?: OverlayCloseProps["surface"];
@@ -97,14 +136,15 @@ function DialogFrame({
       <OverlayBackdrop />
       <DialogPrimitive.Content
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 outline-none data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
-          overlayMotion,
+          "fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 outline-none data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+          overlayPanelClassName,
           overlayFade,
           className
         )}
+        onScroll={markScrolled}
         {...props}
       >
-        {children}
+        <OverlayBody className={bodyClassName}>{children}</OverlayBody>
         <OverlayClose
           label={closeLabel}
           placement={closePlacement}
@@ -115,4 +155,11 @@ function DialogFrame({
   );
 }
 
-export { DialogFrame, OverlayBackdrop, OverlayClose, overlayMotion };
+export {
+  DialogFrame,
+  markScrolled,
+  OverlayBackdrop,
+  OverlayBody,
+  OverlayClose,
+  overlayPanelClassName,
+};

@@ -13,16 +13,20 @@ const DialogTrigger = withButtonLoading(DialogPrimitive.Trigger);
 const DialogClose = withButtonLoading(DialogPrimitive.Close);
 
 function DialogContent({
+  bodyClassName,
   className,
   locale = baseLocale,
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  /** Overrides the 24px padding, or lays out the content. */
+  readonly bodyClassName?: string;
   readonly locale?: Locale;
 }) {
   return (
     <DialogFrame
+      bodyClassName={cn("p-6", bodyClassName)}
       className={cn(
-        "max-w-md rounded-2xl border border-navy-blue/10 bg-white p-6 shadow-xl",
+        "max-w-md rounded-2xl border border-navy-blue/10 bg-white shadow-xl",
         className
       )}
       closeLabel={m.closeDialogLabel({}, { locale })}

@@ -107,6 +107,73 @@ test
   }
 );
 
+const smallScreens = [
+  { name: "a phone held sideways", width: 667, height: 375 },
+  { name: "a very small phone", width: 320, height: 480 },
+  { name: "200% text", width: 375, height: 667, rootFontSize: "200%" },
+];
+
+test
+  .skipIf(!chromiumAvailable)
+  .each([
+    "dialog",
+    "flush",
+    "card",
+    "compact",
+    "wide",
+    "left sheet",
+    "right sheet",
+    "top sheet",
+    "bottom sheet",
+  ])(
+  "a tall %s keeps its close button and its last action within reach on small screens",
+  async (surface) => {
+    for (const { name, width, height, rootFontSize } of smallScreens) {
+      await withPage(async (page) => {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        if (rootFontSize)
+          await page.addStyleTag({
+            content: `html { font-size: ${rootFontSize} }`,
+          });
+        await page
+          .getByRole("button", { name: `Open tall ${surface}`, exact: true })
+          .click();
+        const panel = page.getByRole("dialog", { name: `Tall ${surface}` });
+        await panel.evaluate((node) =>
+          Promise.all(node.getAnimations().map(({ finished }) => finished))
+        );
+        const close = panel.getByRole("button", { name: "Close", exact: true });
+        const lastAction = panel.getByRole("button", { name: "Last action" });
+        const pageScroll = await page.evaluate(() => window.scrollY);
+
+        const expectWithinReach = async (control: typeof close) => {
+          await expectInBrowser(control, name).toBeInViewport({ ratio: 1 });
+          // Fails when something covers the control.
+          await control.click({ timeout: 2000, trial: true });
+        };
+        await expectWithinReach(close);
+        // The arrow keys and End scroll the panel even from the close button.
+        await close.focus();
+        await page.keyboard.press("End");
+        await expectWithinReach(lastAction);
+        await expectWithinReach(close);
+
+        // Scrolling on past the panel's end leaves the page where it was.
+        await lastAction.hover();
+        await page.mouse.wheel(0, 2000);
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(resolve))
+        );
+        expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll);
+
+        await close.click();
+        await expectInBrowser(panel).toHaveCount(0);
+      });
+    }
+  }
+);
+
 test.skipIf(!chromiumAvailable)(
   "dialog and sheet close controls are muted round icons",
   async () => {
