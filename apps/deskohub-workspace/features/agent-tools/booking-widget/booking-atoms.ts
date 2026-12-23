@@ -24,7 +24,7 @@ export const bookingStartAtom = bookingRuntime
   .atom(Effect.service(BookingHost).pipe(Effect.flatMap((host) => host.start)))
   .pipe(Atom.keepAlive);
 
-/** Finds the available starts and ends for a date and exact table size. */
+/** Finds the available starts and ends for a date and number of people. */
 export const bookingTableSlotsAtom = bookingRuntime.fn(
   ({
     selection,

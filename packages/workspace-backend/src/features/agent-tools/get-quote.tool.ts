@@ -21,7 +21,7 @@ const quoteToolDefinition = {
   name: discoveryTools.quote,
   title: "Quote a Deskohub Workspace booking",
   description:
-    "Prices a complete selection anonymously. A Team Table quote checks the date, offered seat count, and exact start and end times before pricing. The total includes any public sale, and the reservation link opens the booking page with the selection filled in. Use check_availability to find free dates and times.",
+    "Prices a complete selection anonymously. A Team Table is priced per person: pass the number of people as seats, not a table size, with the exact start and end times. The quote fails with invalid_input for seats when the group is larger than every table, and with selection_unavailable when no table that fits is free at that time. The total includes any public sale, and the reservation link opens the booking page with the selection filled in. Use check_availability to find free dates and times.",
   readOnly: true,
   unavailableCode: "quote_unavailable",
   input: quoteInputSchema,

@@ -599,6 +599,8 @@
   "profile_fix_one_field": "1 Feld korrigieren, um zu speichern",
   "profile_fix_fields": "{count} Felder korrigieren, um zu speichern",
   "profile_save_failed": "Profil nicht gespeichert. Versuch es erneut.",
+  "profile_save_not_saved": "Deine Daten sind noch nicht gespeichert. Deine Eingaben bleiben erhalten. Versuch es erneut.",
+  "profile_save_unknown": "Wir konnten nicht prüfen, ob deine Daten gespeichert wurden. Deine Eingaben bleiben erhalten. Versuch es erneut.",
   "profile_link_required": "Speichern ging nicht, weil dein Konto Aufmerksamkeit braucht. Wir haben es neu geladen.",
   "profile_unsaved_title": "Verwerfen?",
   "profile_unsaved_discard": "Änderungen verwerfen",

@@ -63,6 +63,9 @@ jobs:
       - name: Lint packages
         run: bun biome check packages
 
+      - name: Lint the GitHub actions
+        run: bun biome check .github/actions
+
       - name: Lint the Workspace infrastructure
         run: bun turbo lint --filter=@deskohub/workspace-infrastructure
 
@@ -106,6 +109,11 @@ jobs:
 
       - name: Report TypeScript compiler versions
         run: bun tsc --version && bun tsc6 --version
+
+      # The workflows run these scripts with Node before any packages are
+      # installed, so they stay JavaScript with JSDoc types.
+      - name: Typecheck the GitHub actions
+        run: bun tsc --project .github/actions/tsconfig.json
 
       # A cached shard replays its pass while its inputs are unchanged, so
       # the checks that its inputs cover every file the tests read run here,
