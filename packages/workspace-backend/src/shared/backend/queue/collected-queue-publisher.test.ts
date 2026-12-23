@@ -72,7 +72,7 @@ test("sends a message at once and tries again while the queue refuses it", async
                   new QueueMessageSendError({ topic: message.topic })
                 );
               published.push(message);
-              return Effect.void;
+              return Effect.succeed("published" as const);
             }),
         })
       )
