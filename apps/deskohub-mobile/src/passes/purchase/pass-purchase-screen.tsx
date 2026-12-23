@@ -178,12 +178,12 @@ const entryPackSummaryTitle = (
 
 // At large text sizes, leave the action fixed and let the summary scroll
 // with the choices. A four-digit total can otherwise crowd out the entire form.
-function useScrollingSummary(kind: PurchaseKind) {
+function useScrollingSummary() {
   const { availableWidth, fontScale } = useViewport();
-  return kind === "entry-pack" && availableWidth / fontScale < 280;
+  return availableWidth / fontScale < 280;
 }
 
-function PackSummary({
+function PurchaseSummary({
   summary,
   locale,
 }: {
@@ -209,7 +209,7 @@ function PackSummary({
 
 export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
   const locale = useAppLocale();
-  const scrollSummary = useScrollingSummary(kind);
+  const scrollSummary = useScrollingSummary();
   const router = useRouter();
   const params = useLocalSearchParams();
   const prefill = readPassPurchasePrefill(kind, params);
@@ -282,7 +282,9 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
             locale={locale}
             selection={prefill}
           />
-          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
+          {scrollSummary && (
+            <PurchaseSummary summary={summary} locale={locale} />
+          )}
         </ScrollScreen>
         <BookingBar
           locale={locale}
@@ -344,7 +346,7 @@ function PassPurchaseFlow({
   readonly locale: AppLocale;
 }) {
   const country = useDeviceCountry();
-  const scrollSummary = useScrollingSummary(kind);
+  const scrollSummary = useScrollingSummary();
   const priorDetails = useAtomValue(detailsDraftAtom);
   const [details, setDetails] = useState<PurchaseDetails>(() => {
     const invoice = initialDetailsDraft(profile.saved, country);
@@ -853,7 +855,9 @@ function PassPurchaseFlow({
               locale={locale}
             />
           )}
-          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
+          {scrollSummary && (
+            <PurchaseSummary summary={summary} locale={locale} />
+          )}
         </View>
       </ScrollScreen>
       <BookingBar

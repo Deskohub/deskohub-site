@@ -562,6 +562,11 @@ for (const { language, kind } of [
         formatMoney(money(309000), language)
       );
       await renderCheckout();
+    } else {
+      expect(summaries.at(-1)).toBeDefined();
+      await renderCheckout(2);
+      expect(summaries.at(-1)).toBeUndefined();
+      await renderCheckout();
     }
     await press("continue");
     await press("gift");
