@@ -310,13 +310,22 @@ const readWebSession = call("confirm-account", (signal) =>
 );
 
 /**
- * Has the page read its own session again and waits for the answer, for a few
- * seconds at most. The read decides nothing; the screen that opens next only
- * finds the new session with it.
+ * Has the page read its own session again and waits until it has settled, for
+ * a few seconds at most. Better Auth starts a read of its own shortly after a
+ * sign-in, which cancels this one and settles in its place. The read decides
+ * nothing; the screen that opens next only finds the new session with it.
  */
-const refreshPageSession = Effect.promise(async () =>
-  authClient.$store.atoms.session?.get().refetch()
-).pipe(Effect.timeoutOption("5 seconds"), Effect.asVoid);
+const refreshPageSession = Effect.callback<void>((resume) => {
+  const page = authClient.$store.atoms.session;
+  if (page === undefined) return resume(Effect.void);
+  const stopListening = page.listen(({ isRefetching }) => {
+    if (isRefetching) return;
+    stopListening();
+    resume(Effect.void);
+  });
+  void page.get().refetch();
+  return Effect.sync(stopListening);
+}).pipe(Effect.timeoutOption("5 seconds"), Effect.asVoid);
 
 const notConfirmed = (
   reason: "account-switch" | "reauthentication-unconfirmed",
@@ -393,7 +402,7 @@ export const confirmWebAccount = (
     Effect.flatMap((current) => {
       if (current === null) return refuseUnknownAccount;
       return current.user.id === expectation.userId
-        ? refreshPageSession
+        ? Effect.void
         : refuseAnotherAccount(current);
     }),
     Effect.withSpan("WebSignIn.confirmWebAccount")
@@ -499,6 +508,20 @@ export const magicLinkExpectation = ({
 };
 
 /**
+ * {@link confirmWebAccount} for a page that opens the next screen at once, so
+ * its session is read first. The link's page waits for its session itself.
+ */
+const confirmBeforeOpening = (
+  expectation: WebAccountExpectation,
+  answered: Option.Option<SignedInAs>
+) =>
+  confirmWebAccount(expectation, answered).pipe(
+    Effect.tap(() =>
+      expectation.kind === "none" ? Effect.void : refreshPageSession
+    )
+  );
+
+/**
  * The stored reauthentication is cleared only once a sign-in is confirmed as
  * its account. A refused or failed attempt keeps it, so the email's other
  * still-valid links are checked against it too.
@@ -538,7 +561,7 @@ export const completeWebPasskeySignIn = (
   expectation: WebAccountExpectation,
   answered: Option.Option<SignedInAs>
 ) =>
-  confirmWebAccount(expectation, answered).pipe(
+  confirmBeforeOpening(expectation, answered).pipe(
     Effect.tap(() => clearOnceConfirmed),
     Effect.withSpan("WebSignIn.completeWebPasskeySignIn")
   );
@@ -551,7 +574,7 @@ export const completeWebCodeSignIn = (
   locale: AppLocale
 ) =>
   verifySignInCode(email, code, locale).pipe(
-    Effect.flatMap((answered) => confirmWebAccount(expectation, answered)),
+    Effect.flatMap((answered) => confirmBeforeOpening(expectation, answered)),
     Effect.tap(() => clearOnceConfirmed),
     Effect.withSpan("WebSignIn.completeWebCodeSignIn")
   );

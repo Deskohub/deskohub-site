@@ -32,6 +32,8 @@ let signOuts = 0;
 let pageReads = 0;
 /** How the page's own read goes on once started. */
 let pageRead: () => Promise<void> = async () => undefined;
+type PageListener = (page: { readonly isRefetching: boolean }) => void;
+const pageListeners = new Set<PageListener>();
 /** How many sign-outs fail before the server answers one. */
 let failingSignOuts = 0;
 /** A session read's answer for the account's session. */
@@ -104,8 +106,15 @@ mock.module("./auth-client.web", () => ({
             refetch: async () => {
               pageReads += 1;
               await pageRead();
+              for (const settled of pageListeners) {
+                settled({ isRefetching: false });
+              }
             },
           }),
+          listen: (listener: PageListener) => {
+            pageListeners.add(listener);
+            return () => pageListeners.delete(listener);
+          },
         },
       },
     },
@@ -414,7 +423,8 @@ describe("a reauthentication's sign-in", () => {
       linkAccount = "ada";
       expect(await signIn(method)).toBeUndefined();
       expect(signOuts).toBe(0);
-      expect(pageReads).toBe(1);
+      // The link's page waits for its session itself.
+      expect(pageReads).toBe(method === "link" ? 0 : 1);
       expect(await opened()).toBe("signed-in");
     }
   );
