@@ -444,10 +444,13 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
         reservationHoldExpiresAt: holdExpiresAt,
       });
     },
-    Effect.tapError((cause) =>
-      Effect.logError("Unconfirmed hold creation marker failed", { cause })
-    ),
-    Effect.ignore
+    (effect) =>
+      effect.pipe(
+        Effect.tapError((cause) =>
+          Effect.logError("Unconfirmed hold creation marker failed", { cause })
+        ),
+        Effect.ignore
+      )
   );
 
   /**
@@ -1052,7 +1055,7 @@ type ReservationDraftRequest = {
   readonly draft: Omit<
     CreateWorkspaceReservationInput,
     "checkoutSessionKey" | "checkoutAttemptKey"
-  >;
+  > & { readonly reservationHoldExpiresAt: Temporal.Instant };
 };
 
 type ReservationDraftServices = {

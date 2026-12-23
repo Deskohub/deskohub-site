@@ -536,20 +536,20 @@ function makeReservationHoldCleanupServiceLayer(
           yield* Effect.logInfo("Reservation hold cancellation started");
 
           const checkedAt = input.checkedAt ?? Temporal.Now.instant();
-          let active = yield* loadOrder(input.orderId);
-          if (
-            active &&
-            isUnconfirmedHoldCreation(active, checkedAt) &&
-            Temporal.Instant.compare(input.holdExpiresAt, checkedAt) <= 0
-          ) {
+          const loaded = yield* loadOrder(input.orderId);
+          const unconfirmed =
+            loaded &&
+            isUnconfirmedHoldCreation(loaded, checkedAt) &&
+            Temporal.Instant.compare(input.holdExpiresAt, checkedAt) <= 0;
+          if (unconfirmed) {
             const outcome = yield* settleUnconfirmedCreation(
-              active,
+              loaded,
               input.holdExpiresAt,
               checkedAt
             );
             if (outcome) return outcome;
-            active = yield* loadOrder(input.orderId);
           }
+          const active = unconfirmed ? yield* loadOrder(input.orderId) : loaded;
           yield* Effect.annotateLogsScoped(reservationLogFields(active));
           yield* Effect.logDebug(
             "Reservation hold cancellation active reservation loaded"
