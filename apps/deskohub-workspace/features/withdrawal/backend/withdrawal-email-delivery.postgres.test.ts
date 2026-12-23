@@ -48,6 +48,22 @@ type SendOutcome =
   | "stops after"
   | "slow";
 
+const onRepository = <A, E>(
+  operation: (
+    repository: typeof WithdrawalRepository.Service
+  ) => Effect.Effect<A, E>
+) =>
+  Effect.gen(function* () {
+    return yield* operation(yield* WithdrawalRepository);
+  });
+
+const onService = <A, E>(
+  operation: (service: typeof WithdrawalService.Service) => Effect.Effect<A, E>
+) =>
+  Effect.gen(function* () {
+    return yield* operation(yield* WithdrawalService);
+  });
+
 /** Settles one recorded withdrawal over the real ledger, service and emails. */
 const setUp = async () => {
   const { layer, db, pool } = requireTestDatabase(database);
@@ -144,7 +160,7 @@ const setUp = async () => {
   const contract = { kind: "reservation", id } as const;
   const submittedAt = Temporal.Now.instant().round("millisecond");
   await runtime.runPromise(
-    WithdrawalRepository.use((repository) =>
+    onRepository((repository) =>
       repository.record({
         contract,
         accountId,
@@ -162,7 +178,7 @@ const setUp = async () => {
 
   return {
     /** The run the customer's request starts. */
-    firstRun: WithdrawalService.use((service) =>
+    firstRun: onService((service) =>
       service.settleRecorded({
         contract,
         receiptEmail: customerEmail,
@@ -170,7 +186,7 @@ const setUp = async () => {
       })
     ),
     /** A scheduled retry, by whichever worker claims the withdrawal. */
-    retry: WithdrawalService.use((service) => service.settleDue({ limit: 5 })),
+    retry: onService((service) => service.settleDue({ limit: 5 })),
     run: runtime.runPromise,
     fork: runtime.runFork,
     onSend: (next: typeof outcomeOf) => {
@@ -210,9 +226,7 @@ const setUp = async () => {
     progress: async () => {
       const withdrawal = Option.getOrThrow(
         await runtime.runPromise(
-          WithdrawalRepository.use((repository) =>
-            repository.findByContract(contract)
-          )
+          onRepository((repository) => repository.findByContract(contract))
         )
       );
       return {
