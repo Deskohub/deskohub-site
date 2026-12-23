@@ -167,10 +167,6 @@ const feedbackMessage = (
         role: "alert" as const,
         message: m.legal_marketing_stale({}, { locale }),
       }),
-      unconfirmed: () => ({
-        role: "alert" as const,
-        message: m.account_save_unconfirmed({}, { locale }),
-      }),
       // An unexpected failure gets this screen's own sentence.
       failed: ({ error }) => ({
         role: "alert" as const,
@@ -257,10 +253,6 @@ const analyticsFeedbackMessage = (
       saved: () => ({
         role: "status" as const,
         message: m.legal_analytics_saved({}, { locale }),
-      }),
-      unconfirmed: () => ({
-        role: "alert" as const,
-        message: m.account_save_unconfirmed({}, { locale }),
       }),
       failed: ({ error }) => ({
         role: "alert" as const,

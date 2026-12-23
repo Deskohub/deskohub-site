@@ -28,17 +28,19 @@ describe("avatarFeedbackNotice for a failed action", () => {
     }
   });
 
-  test("an unconfirmed change is a warning, worded as every screen words it", () => {
-    const error = CustomerViewError.Unconfirmed();
-    for (const locale of locales) {
-      expect(
-        avatarFeedbackNotice(AvatarFeedback.Failed({ error }), locale)
-      ).toEqual({
-        tone: "warning",
-        message: sharedViewErrorMessage(error, locale),
-      });
+  test.each([CustomerViewError.NotSaved(), CustomerViewError.SaveUnknown()])(
+    "an unclear change is a warning, worded as every screen words it",
+    (error) => {
+      for (const locale of locales) {
+        expect(
+          avatarFeedbackNotice(AvatarFeedback.Failed({ error }), locale)
+        ).toEqual({
+          tone: "warning",
+          message: sharedViewErrorMessage(error, locale),
+        });
+      }
     }
-  });
+  );
 
   test("a failure no shared sentence covers falls back to the avatar's own", () => {
     const error = CustomerViewError.NotFound();

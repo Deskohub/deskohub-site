@@ -23,7 +23,7 @@ const campaignSaveFailureCopy: CampaignOperationFailureCopy = {
     "content-invalid": (locale) =>
       m.emailCampaignsComposerSaveContentInvalid({}, { locale }),
     "published-email-invalid": (locale) =>
-      m.emailCampaignsComposerPublishedEmailInvalid({}, { locale }),
+      m.emailCampaignsComposerSavePublishedEmailInvalid({}, { locale }),
     "content-markdown-invalid": (locale) =>
       m.emailCampaignsComposerSaveContentInvalid({}, { locale }),
     "content-document-invalid": (locale) =>
