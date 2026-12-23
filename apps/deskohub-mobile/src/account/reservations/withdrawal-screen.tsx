@@ -9,7 +9,7 @@ import { Option } from "effect";
 import { useRouter } from "expo-router";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import CircleCheck from "lucide-react-native/icons/circle-check";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { reservationsHref } from "../../booking/booking-routes";
 import {
@@ -34,7 +34,8 @@ import { ScrollScreen } from "../../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
-import { useFontScale } from "../../ui/viewport";
+import { useOpenWithdrawal } from "./withdrawal-cut-off";
+import { useWithdrawalEmail } from "./withdrawal-email";
 import {
   WithdrawalConfirmationFailure,
   type WithdrawalNameField,
@@ -76,6 +77,8 @@ export function WithdrawalScreen({
     typedName,
     nameAttempted,
   });
+
+  useOpenWithdrawal(orderId, locale, state);
 
   return WithdrawalScreenState.$match(state, {
     Loading: () => <WithdrawalLoading />,
@@ -163,7 +166,7 @@ function WithdrawalStatement({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const emailInstead = useContactCopy(m.withdrawal_email_instead);
+  const email = useWithdrawalEmail();
   const basis = quote.refundBasis;
   return (
     <View style={styles.screen}>
@@ -180,14 +183,10 @@ function WithdrawalStatement({
           {/* Kept mounted so assistive tech announces a failed confirmation. */}
           <Notice
             tone="error"
+            email={email}
             message={Option.getOrUndefined(
               Option.map(failure, (current) =>
-                confirmationFailureMessage(
-                  current,
-                  quote.receiptEmail,
-                  emailInstead,
-                  locale
-                )
+                confirmationFailureMessage(current, quote.receiptEmail, locale)
               )
             )}
           />
@@ -308,12 +307,11 @@ function WithdrawalStatement({
 const confirmationFailureMessage = (
   failure: WithdrawalConfirmationFailure,
   receiptEmail: string,
-  emailInstead: string,
   locale: AppLocale
 ) =>
   WithdrawalConfirmationFailure.$match(failure, {
     Failed: ({ error }) =>
-      `${withdrawalErrorMessage(error, locale)} ${emailInstead}`,
+      `${withdrawalErrorMessage(error, locale)} ${m.withdrawal_email_instead({}, { locale })}`,
     NotReceived: () => m.withdrawal_not_received({}, { locale }),
     Unconfirmed: ({ reason }) => {
       const email = emailWithBreak(receiptEmail);
@@ -347,24 +345,15 @@ function DetailRow({
   );
 }
 
-/**
- * Where to email the withdrawal, in the sentence `copy` gives. The address
- * keeps to one line, so nobody reads a space into it, and breaks before its @
- * only at text sizes too large for a phone's line.
- */
-const useContactCopy = (copy: typeof m.withdrawal_email_instead) => {
-  const locale = useAppLocale();
-  const sentence = copy({}, { locale });
-  return useFontScale() >= 1.5 ? emailWithBreak(sentence) : sentence;
-};
-
 const withdrawalErrorMessage = (error: CustomerViewError, locale: AppLocale) =>
   sharedViewErrorMessage(error, locale) ??
   m.account_error_unexpected({}, { locale });
 
 /**
  * The quote didn't load: the shared failure copy, with a retry when it can
- * help, and where to email the withdrawal instead.
+ * help, and where to email the withdrawal instead. Its alert mounts empty and
+ * takes the message right after, as `ErrorState`'s does: screen readers often
+ * skip a region inserted together with its text.
  */
 function WithdrawalUnavailable({
   error,
@@ -377,7 +366,11 @@ function WithdrawalUnavailable({
 }) {
   const locale = useAppLocale();
   const message = withdrawalErrorMessage(error, locale);
-  const emailInstead = useContactCopy(m.withdrawal_email_instead);
+  const emailInstead = m.withdrawal_email_instead({}, { locale });
+  const email = useWithdrawalEmail();
+  const [announced, setAnnounced] = useState<string>();
+  const alert = `${message} ${emailInstead}`;
+  useEffect(() => setAnnounced(alert), [alert]);
   return (
     <View style={styles.screen}>
       <ScrollScreen>
@@ -385,12 +378,13 @@ function WithdrawalUnavailable({
           <ErrorState
             title={message}
             message={emailInstead}
+            email={email}
             retryLabel={m.account_retry({}, { locale })}
             onRetry={onRetry}
             retrying={retrying}
           />
         ) : (
-          <Notice tone="error" message={`${message} ${emailInstead}`} />
+          <Notice tone="error" message={announced} email={email} />
         )}
       </ScrollScreen>
     </View>
@@ -466,9 +460,10 @@ function WithdrawalRefused({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const contact = useContactCopy(
+  const email = useWithdrawalEmail();
+  const contact = (
     notReceived ? m.withdrawal_not_received_refused : m.withdrawal_refused_email
-  );
+  )({}, { locale });
   const body = [
     refusalMessages[reason]?.({}, { locale }),
     reason !== "already_withdrawn" && contact,
@@ -482,6 +477,7 @@ function WithdrawalRefused({
           icon={CircleAlert}
           title={m.withdrawalUnavailableTitle({}, { locale })}
           body={body}
+          email={email}
           live="polite"
         />
       </ScrollScreen>

@@ -1,11 +1,12 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import {
   type CustomerWithdrawalQuote,
   CustomerWithdrawalRefusedReason,
 } from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { act, createElement, type ReactNode } from "react";
+import { Clipboard } from "../../customer-api/device-capabilities";
 import { makeFakeCustomerData } from "../../customer-api/testing/customer-data-test-registry";
 import { FakeWorkspace } from "../../customer-api/testing/fake-workspace";
 import { sampleOrderIds } from "../../customer-api/testing/sample-fixtures";
@@ -21,11 +22,22 @@ mock.module("expo-router", () => expoRouterStandIn());
 mock.module("../../auth/auth-client", () => ({
   apiOrigin: "https://workspace.test",
 }));
+const copied: string[] = [];
+mock.module("../../customer-api/device-capabilities-layer", () => ({
+  deviceCapabilitiesLayer: Layer.succeed(Clipboard, {
+    copy: (text: string) =>
+      Effect.sync(() => {
+        copied.push(text);
+      }),
+  }),
+}));
+const openURL = mock(async (_url: string) => undefined);
 interface HostProps {
   readonly children?: ReactNode;
 }
 mock.module("react-native", () => ({
   ...reactNative,
+  Linking: { ...reactNative.Linking, openURL },
   Pressable: ({
     children,
     disabled,
@@ -40,15 +52,25 @@ mock.module("react-native", () => ({
       children
     ),
   ScrollView: ({ children }: HostProps) => createElement("div", null, children),
-  Text: ({ children }: HostProps) => createElement("span", null, children),
+  Text: ({
+    children,
+    role,
+    onPress,
+  }: HostProps & { readonly role?: string; readonly onPress?: () => void }) =>
+    createElement("span", { role, onClick: onPress }, children),
   View: ({ children }: HostProps) => createElement("div", null, children),
 }));
+afterEach(() => {
+  openURL.mockClear();
+  copied.length = 0;
+});
 afterAll(() => {
   mock.module("react-native", () => reactNative);
 });
 
 const { ToastProvider } = await import("../../ui/toast");
 const { WithdrawalScreen } = await import("./withdrawal-screen");
+const { withdrawalEmailAddress } = await import("./withdrawal-email");
 const { render, container } = clientRoot({ keepFetch: true });
 
 const orderId = sampleOrderIds.fulfilled;
@@ -67,8 +89,12 @@ const quote: CustomerWithdrawalQuote = {
 
 const shownText = () =>
   (container().textContent ?? "").replaceAll("\u200b", "");
-/** The screen shows no address but the one that takes a withdrawal by email. */
-const showsEmailAddress = () => /[\w.]+@[\w-]+\.\w+/.test(shownText());
+/** The address of the withdrawal's email, which the copy shows as a link. */
+const emailLink = () =>
+  [...container().querySelectorAll<HTMLElement>("[role=link]")].find(
+    (link) => link.textContent === withdrawalEmailAddress
+  );
+const showsEmailAddress = () => emailLink() !== undefined;
 const button = (label: string) =>
   [...container().querySelectorAll("button")].find(
     (candidate) => candidate.textContent?.trim() === label
@@ -205,6 +231,36 @@ test.each([
         arrange(workspace);
         act(() => button(confirm)?.click());
         await until(showsEmailAddress);
+      }
+    );
+  }
+);
+
+test.each([
+  ["a mail app", undefined, []],
+  ["no mail app", new Error("No Activity found"), [withdrawalEmailAddress]],
+] as const)(
+  "pressing the address on a phone with %s gets the customer to it",
+  async (_, refusal, copies) => {
+    if (refusal) openURL.mockRejectedValueOnce(refusal);
+    await withScreen(
+      (workspace) => {
+        workspace.withdrawal = "period_ended";
+      },
+      async () => {
+        await until(showsEmailAddress);
+        await act(async () => emailLink()?.click());
+        const notice = m.reservations_access_address_copied(
+          {},
+          { locale: "en-US" }
+        );
+        await until(() => openURL.mock.calls.length === 1);
+        if (refusal) await until(() => shownText().includes(notice));
+        else expect(shownText()).not.toContain(notice);
+        expect(openURL).toHaveBeenCalledWith(
+          `mailto:${withdrawalEmailAddress}`
+        );
+        expect(copied).toEqual([...copies]);
       }
     );
   }
