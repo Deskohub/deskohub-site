@@ -366,7 +366,7 @@ FailedReleaseNeverBecomesBaseline ==
   (NextMayStart /\ phase \in {"restored", "recoveryNeeded", "lost"}) =>
     /\ live[GCP] = recorded
     /\ \/ recorded = Baseline(GCP)
-       \/ checked /\ (unreached /\ undo = "byHand" \/ phase = "lost")
+       \/ checked /\ ((unreached /\ undo = "byHand") \/ phase = "lost")
 
 \* Nothing rolls back by itself a release that passed every check and serves.
 CheckedReleaseStaysLive ==
