@@ -163,9 +163,10 @@ omits the table block and never falls back to an assigned table ID. Reserved
 Desk, other reservation families, and historical cowork tiers retain assigned-
 table email behavior.
 
-Open Space confirmation and preview emails omit tables held by active Team Table bookings that overlap the Open Space booking's
-usable interval. Active bookings include unexpired holds and confirmed bookings.
-A retried confirmation repeats the list of its first attempt. If the overlap
-check fails, fulfillment retries the confirmation. Status and on-site views omit
-the list while the check is unavailable. Team Table confirmation emails, status
-pages, and access pages name the assigned table.
+Open Space confirmation and preview emails omit tables held by active Team Table
+bookings that overlap the Open Space booking's usable interval. Active bookings
+include unexpired holds and confirmed bookings. A retried confirmation repeats
+the list of its first attempt. If the overlap check fails, fulfillment retries
+the confirmation. Status and on-site views omit the list while the check is
+unavailable. Team Table confirmation emails, status pages, and access pages name
+the assigned table.
