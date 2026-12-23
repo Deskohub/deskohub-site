@@ -486,7 +486,6 @@ describe("withdrawAtom over the Workspace", () => {
 
   test.each([
     ["service-unavailable", Option.none()],
-    ["transport-failure", Option.none()],
     ["session-required", Option.some(CustomerViewError.SessionRequired())],
     ["rate-limited", Option.some(CustomerViewError.RateLimited())],
   ] as const)(

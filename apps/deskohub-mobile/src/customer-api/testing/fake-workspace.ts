@@ -963,6 +963,9 @@ const serverLayer = (workspace: FakeWorkspace) => {
               orders: new Map(data.orders).set(params.orderId, {
                 ...found,
                 state: { ...found.state, people },
+                ...(found.teamTable !== undefined && {
+                  teamTable: { ...found.teamTable, people },
+                }),
               }),
             }));
             return sent;

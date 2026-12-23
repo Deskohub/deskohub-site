@@ -42,6 +42,16 @@ const openScreen = async (data: ReturnType<typeof makeFakeCustomerData>) => {
   };
 };
 
+/** A linked account that never gave marketing consent. */
+const withoutConsent = () => {
+  const data = makeFakeCustomerData("linked");
+  data.workspace.data = {
+    ...data.workspace.data,
+    marketing: { status: "absent", context: "sample-context" },
+  };
+  return data;
+};
+
 const save = async (
   data: ReturnType<typeof makeFakeCustomerData>,
   choice: Omit<MarketingPreferenceChoice, "locale">
@@ -201,7 +211,7 @@ describe("saveMarketingPreferenceAtom", () => {
   ] as const)(
     "a choice saved although the answer was %s counts as saved",
     async (answer) => {
-      const data = makeFakeCustomerData("linked");
+      const data = withoutConsent();
       const screen = await openScreen(data);
       data.workspace.fail("saveMarketingPreferences", answer);
 
@@ -217,7 +227,7 @@ describe("saveMarketingPreferenceAtom", () => {
   );
 
   test("an unclear answer over an unchanged preference means it isn't saved yet", async () => {
-    const data = makeFakeCustomerData("linked");
+    const data = withoutConsent();
     const screen = await openScreen(data);
     data.workspace.fail("saveMarketingPreferences", "service-unavailable");
 
@@ -240,7 +250,7 @@ describe("saveMarketingPreferenceAtom", () => {
   });
 
   test("an unclear answer claims nothing and keeps the switch when the preference can't be read", async () => {
-    const data = makeFakeCustomerData("linked");
+    const data = withoutConsent();
     const screen = await openScreen(data);
     data.workspace.fail("saveMarketingPreferences", "unavailable-once-applied");
     data.workspace.fail("getMarketingPreferences", "service-unavailable", 3);

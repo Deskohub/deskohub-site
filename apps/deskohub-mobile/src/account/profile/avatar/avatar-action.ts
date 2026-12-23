@@ -94,24 +94,23 @@ const writeAvatar = <A, E, R>({
     now: AvatarPhoto,
     shown: Option.Option<AvatarPhoto>
   ) => boolean;
-}) => {
-  const account = AsyncResult.value(get.registry.get(accountAtom));
-  return write.pipe(
+}) =>
+  write.pipe(
     customerWrite,
     Effect.asVoid,
     Effect.catchTags(
       settleChange(
-        Effect.map(readAccount, (now) =>
-          Option.map(photoOf(now), (photo) =>
-            saved(photo, Option.flatMap(account, photoOf))
-          )
-        )
+        Effect.map(readAccount, (now) => {
+          const shown = AsyncResult.value(get.registry.get(accountAtom));
+          return Option.map(photoOf(now), (photo) =>
+            saved(photo, Option.flatMap(shown, photoOf))
+          );
+        })
       )
     ),
     refreshAfterWrite(get, [accountAtom]),
     refreshWhenLinkRequired(get)
   );
-};
 
 // The image the customer picked, checked against the upload contract; none
 // when they cancelled.

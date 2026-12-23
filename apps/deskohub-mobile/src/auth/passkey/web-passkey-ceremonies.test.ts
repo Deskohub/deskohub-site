@@ -92,7 +92,6 @@ describe("web passkey ceremonies", () => {
     ["ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY", "PasskeyCancelled"],
     ["ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED", "PasskeyAlreadyRegistered"],
     ["ERROR_INVALID_DOMAIN", "PasskeyCeremonyFailed"],
-    ["UNKNOWN_ERROR", "PasskeyCeremonyFailed"],
   ])("maps the browser outcome %s to %s", async (code, tag) => {
     const ceremonies = setup({
       signIn: async () => failed(code),
@@ -148,6 +147,13 @@ describe("web passkey ceremonies", () => {
       _tag: "PasskeyCeremonyFailed",
       step: "request",
     });
+  });
+
+  test("reports an unknown error of a sign-in as a failed ceremony", async () => {
+    const ceremonies = setup({ signIn: async () => failed("UNKNOWN_ERROR") });
+    expect((await failureOf(ceremonies.signIn))._tag).toBe(
+      "PasskeyCeremonyFailed"
+    );
   });
 
   // The plugin answers a lost connection to the server as UNKNOWN_ERROR.

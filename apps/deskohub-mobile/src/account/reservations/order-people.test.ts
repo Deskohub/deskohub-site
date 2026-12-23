@@ -6,6 +6,7 @@ import {
   settle,
 } from "../../customer-api/testing/customer-data-test-registry";
 import type { FakeWorkspace } from "../../customer-api/testing/fake-workspace";
+import { sampleOrderIds } from "../../customer-api/testing/sample-fixtures";
 import {
   inviteeResend,
   OrderContact,
@@ -84,23 +85,17 @@ describe("orderContactOf", () => {
 });
 
 describe("resendInvitationAtom", () => {
-  const officeOrder = (workspace: FakeWorkspace) => {
-    for (const [orderId, { state }] of workspace.data.orders) {
-      const invitee = state.people?.invitees[0];
-      if (state.people?.resendable === true && invitee !== undefined)
-        return { orderId, kind: state.kind, invitee };
-    }
-    throw new Error("no sample order with an invited person");
-  };
-
   /** Sends the invitation again while the Workspace is arranged to fail. */
   const resend = async (arrange: (workspace: FakeWorkspace) => void) => {
     const { registry, workspace } = makeFakeCustomerData("linked");
-    const { orderId, kind, invitee } = officeOrder(workspace);
+    const orderId = sampleOrderIds.officePeople;
+    const invitee = workspace.data.orders.get(orderId)?.state.people
+      ?.invitees[0];
+    if (invitee === undefined) throw new Error("nobody is invited");
     arrange(workspace);
     const atom = resendInvitationAtom(orderId);
     const unmount = registry.mount(atom);
-    registry.set(atom, { invitee, kind });
+    registry.set(atom, { invitee, kind: "office" });
     const outcome = await settle(registry, atom);
     unmount();
     expect(
