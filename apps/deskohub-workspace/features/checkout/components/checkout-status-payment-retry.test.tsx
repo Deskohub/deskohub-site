@@ -148,9 +148,6 @@ describe("CheckoutStatusPaymentRetry", () => {
     { state: "spot_unavailable" },
     // A backend that doesn't send the reason yet.
     { state: "refused" },
-    { state: "refused", reason: "paid" },
-    { state: "refused", reason: "payment_in_progress" },
-    { state: "refused", reason: "late_payment" },
     { state: "refused", reason: "superseded" },
     { state: "refused", reason: "reservation_cancelled" },
     { state: "refused", reason: "reservation_ended" },
@@ -173,22 +170,30 @@ describe("CheckoutStatusPaymentRetry", () => {
     }
   );
 
-  test("says the earlier payment may still settle and keeps the button", () => {
-    const { button, fallback, options, requiredButton, view } = renderRetry();
-    fireEvent.click(requiredButton());
+  test.each<PaymentRetryRefusal>([
+    { state: "payment_settling" },
+    { state: "refused", reason: "paid" },
+    { state: "refused", reason: "payment_in_progress" },
+    { state: "refused", reason: "late_payment" },
+  ])(
+    "never offers a new booking while the order has a payment (%o)",
+    (data) => {
+      const { button, fallback, options, requiredButton, view } = renderRetry();
+      fireEvent.click(requiredButton());
 
-    act(() => {
-      options.onSuccess({ data: { state: "payment_settling" } });
-    });
+      act(() => {
+        options.onSuccess({ data });
+      });
 
-    expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
-    expect(button()).not.toBeNull();
-    expect(fallback()).toBeNull();
-    expect(refusalNotice(view)).not.toBe("");
+      expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
+      expect(button()).not.toBeNull();
+      expect(fallback()).toBeNull();
+      expect(refusalNotice(view)).not.toBe("");
 
-    fireEvent.click(requiredButton());
-    expect(refusalNotice(view)).toBe("");
-  });
+      fireEvent.click(requiredButton());
+      expect(refusalNotice(view)).toBe("");
+    }
+  );
 
   test("shows a failure in its alert region", () => {
     const { options, requiredButton, view } = renderRetry();

@@ -27,24 +27,33 @@ const refusalReasonMessage = {
 };
 
 const getRefusalMessage = (refusal: Refusal) => {
-  if (refusal.state === "spot_unavailable") {
-    return m.reservationPaymentRetrySpotUnavailable;
+  if (refusal.state === "refused") {
+    return refusal.reason
+      ? refusalReasonMessage[refusal.reason]
+      : m.reservationPaymentRetryUnavailable;
   }
-  if (refusal.state === "payment_settling") {
-    return m.reservationPaymentRetrySettling;
-  }
-  return refusal.reason
-    ? refusalReasonMessage[refusal.reason]
-    : m.reservationPaymentRetryUnavailable;
+  return refusal.state === "spot_unavailable"
+    ? m.reservationPaymentRetrySpotUnavailable
+    : m.reservationPaymentRetrySettling;
 };
+
+/** Whether the order has a payment, or may still get one: never book anew. */
+const hasPayment = (refusal: Refusal) =>
+  refusal.state === "payment_settling" ||
+  (refusal.state === "refused" &&
+    (refusal.reason === "paid" ||
+      refusal.reason === "payment_in_progress" ||
+      refusal.reason === "late_payment"));
 
 /**
  * The status page's action row led by a button that pays the same order
  * again on its Pay page. When the order can't be paid again in place,
  * `fallback`, the link that books the selection again, takes the button's
  * place, taking the button's focus, after a notice that says why, and the
- * status refreshes. A payment that may still settle keeps the button beside
- * its notice. A failure shows in an alert region that stays mounted.
+ * status refreshes. An order that has a payment, or may still get one, never
+ * offers a new booking: it keeps the button beside its notice until the
+ * refreshed status replaces both. A failure shows in an alert region that
+ * stays mounted.
  */
 export function CheckoutStatusPaymentRetry({
   children,
@@ -77,28 +86,23 @@ export function CheckoutStatusPaymentRetry({
         showError();
         return;
       }
-      switch (data.state) {
-        case "ready":
-          // A new document: the router would revive the Pay page this tab
-          // submitted before, still pending its first payment.
-          if (leaveDocument(data.payUrl)) setLeaving(true);
-          else showError();
-          return;
-        case "payment_settling":
-          setRefusal(data);
-          router.refresh();
-          return;
-        default:
-          // The refusal may come from a status that changed since the page
-          // rendered, such as a payment that arrived meanwhile.
-          refusedWithFocus.current =
-            askedWithFocus.current &&
-            (document.activeElement === null ||
-              document.activeElement === document.body ||
-              document.activeElement === buttonRef.current);
-          setRefusal(data);
-          router.refresh();
+      if (data.state === "ready") {
+        // A new document: the router would revive the Pay page this tab
+        // submitted before, still pending its first payment.
+        if (leaveDocument(data.payUrl)) setLeaving(true);
+        else showError();
+        return;
       }
+      refusedWithFocus.current =
+        !hasPayment(data) &&
+        askedWithFocus.current &&
+        (document.activeElement === null ||
+          document.activeElement === document.body ||
+          document.activeElement === buttonRef.current);
+      setRefusal(data);
+      // The refusal may come from a status that changed since the page
+      // rendered, such as a payment that arrived meanwhile.
+      router.refresh();
     },
     onError: ({ error }) => {
       setErrorMessage(
@@ -108,8 +112,7 @@ export function CheckoutStatusPaymentRetry({
     onTransportError: showError,
   });
   const pending = isExecuting || leaving;
-  const showsFallback =
-    refusal !== null && refusal.state !== "payment_settling";
+  const showsFallback = refusal !== null && !hasPayment(refusal);
 
   useEffect(() => {
     if (!showsFallback || !refusedWithFocus.current) return;

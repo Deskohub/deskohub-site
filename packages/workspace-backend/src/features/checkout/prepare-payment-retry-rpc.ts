@@ -36,6 +36,7 @@ import { UnpaidHoldRelease } from "./backend/holds/unpaid-hold-release.service";
 import { AttemptPromotionCodesRepository } from "./backend/repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
+import { QrPaymentRepository } from "./backend/repositories/qr-payment.repository";
 import { WorkspaceTableAssignmentService } from "./backend/reservation/workspace-table-assignment.service";
 import {
   checkoutAccountAuthentication,
@@ -127,6 +128,7 @@ export const paymentRetryServices = <
             .pipe(Effect.catch(() => Effect.succeed(false)))
         ),
         AttemptPromotionCodesRepository.Default,
+        QrPaymentRepository.Default,
         CustomerAccountLinkRepository.Default,
         ReservationInvitees.OverDatabaseAndKeys.pipe(
           Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)

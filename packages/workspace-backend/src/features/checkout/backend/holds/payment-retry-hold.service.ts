@@ -11,7 +11,7 @@ import { CoworkPassesReleaseGate } from "../../../passes/backend/cowork-passes-r
 import { enqueueReservationHoldCleanup } from "../../../reservation/backend/reservation-holds.service";
 import { WorkspaceAvailabilityService } from "../../../reservation/backend/workspace-availability.service";
 import {
-  retryReacquirableCancellationCauses,
+  isRetryReacquirableCancellation,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "../../../reservation/backend/workspace-reservation.repository";
@@ -121,9 +121,7 @@ const releasableHoldStates: ReadonlySet<string> = new Set([
 
 const isReacquirable = (order: WorkspaceReservation) =>
   order.reservationState === "cancelled" &&
-  retryReacquirableCancellationCauses.some(
-    (cause) => cause === order.cancellationCause
-  );
+  isRetryReacquirableCancellation(order.cancellationCause);
 
 const keepLiveHold = Effect.fnUntraced(function* (input: {
   readonly order: WorkspaceReservation;

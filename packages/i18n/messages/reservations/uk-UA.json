@@ -56,7 +56,7 @@
   "reservationPaymentRetrySpotUnavailable": "Ваше місце вже недоступне. Щоб забронювати знову, виберіть інший час.",
   "reservationPaymentRetryPaid": "Це бронювання вже оплачено. Платити ще раз не потрібно.",
   "reservationPaymentRetryInProgress": "Оплата цього бронювання вже триває. Перш ніж платити знову, перевірте її стан.",
-  "reservationPaymentRetryLatePayment": "Попередня оплата цього бронювання надійшла із запізненням, і ми її перевіряємо. Не платіть ще раз.",
+  "reservationPaymentRetryLatePayment": "Попередня оплата цього бронювання надійшла із запізненням. Не платіть ще раз: що буде далі, видно у статусі бронювання.",
   "reservationPaymentRetrySuperseded": "Це бронювання замінено новішим, тому його вже не можна оплатити.",
   "reservationPaymentRetryCancelled": "Це бронювання скасовано, тому його вже не можна оплатити.",
   "reservationPaymentRetryEnded": "Час цього бронювання вже минув. Щоб забронювати знову, виберіть інший час.",

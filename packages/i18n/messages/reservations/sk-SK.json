@@ -56,7 +56,7 @@
   "reservationPaymentRetrySpotUnavailable": "Tvoje miesto už nie je voľné. Pre novú rezerváciu vyber iný termín.",
   "reservationPaymentRetryPaid": "Táto rezervácia je už zaplatená. Znova platiť nemusíš.",
   "reservationPaymentRetryInProgress": "Platba za túto rezerváciu už prebieha. Skôr než zaplatíš znova, skontroluj jej stav.",
-  "reservationPaymentRetryLatePayment": "Skoršia platba za túto rezerváciu prišla neskoro a riešime ju. Znova, prosím, neplať.",
+  "reservationPaymentRetryLatePayment": "Skoršia platba za túto rezerváciu prišla neskoro. Znova, prosím, neplať: čo bude ďalej, nájdeš v stave rezervácie.",
   "reservationPaymentRetrySuperseded": "Túto rezerváciu nahradila novšia, takže sa už nedá zaplatiť.",
   "reservationPaymentRetryCancelled": "Táto rezervácia bola zrušená, takže sa už nedá zaplatiť.",
   "reservationPaymentRetryEnded": "Termín tejto rezervácie už uplynul. Pre novú rezerváciu vyber iný termín.",

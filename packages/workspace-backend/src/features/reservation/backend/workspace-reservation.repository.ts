@@ -129,10 +129,15 @@ export {
  * An operator's cancellation, a superseded checkout or one of unknown origin
  * never is.
  */
-export const retryReacquirableCancellationCauses = [
+const retryReacquirableCancellationCauses = [
   "hold_expired",
   "payment_retry",
 ] as const satisfies readonly ReservationCancellationCause[];
+
+/** Whether a payment retry may book a reservation cancelled for `cause` again. */
+export const isRetryReacquirableCancellation = (
+  cause: ReservationCancellationCause | null
+) => retryReacquirableCancellationCauses.some((own) => own === cause);
 
 /**
  * The order's active attempt is still `retriedAttemptId`, its payment ended

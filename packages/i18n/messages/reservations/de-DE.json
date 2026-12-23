@@ -54,7 +54,7 @@
   "reservationPaymentRetrySpotUnavailable": "Dein Platz ist nicht mehr frei. Wähl für eine neue Buchung einen anderen Termin.",
   "reservationPaymentRetryPaid": "Diese Reservierung ist bereits bezahlt. Du musst nicht noch einmal zahlen.",
   "reservationPaymentRetryInProgress": "Für diese Reservierung läuft bereits eine Zahlung. Prüf ihren Stand, bevor du erneut zahlst.",
-  "reservationPaymentRetryLatePayment": "Eine frühere Zahlung für diese Reservierung ist verspätet eingegangen und wird von uns geprüft. Bitte zahl nicht noch einmal.",
+  "reservationPaymentRetryLatePayment": "Eine frühere Zahlung für diese Reservierung ist verspätet eingegangen. Bitte zahl nicht noch einmal: Wie es weitergeht, siehst du im Status der Reservierung.",
   "reservationPaymentRetrySuperseded": "Diese Reservierung wurde durch eine neuere ersetzt und kann nicht mehr bezahlt werden.",
   "reservationPaymentRetryCancelled": "Diese Reservierung wurde storniert und kann nicht mehr bezahlt werden.",
   "reservationPaymentRetryEnded": "Der Termin dieser Reservierung ist bereits vorbei. Wähl für eine neue Buchung einen anderen Termin.",

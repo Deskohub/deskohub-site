@@ -15,6 +15,7 @@ import { PaymentRetryHoldService } from "../holds/payment-retry-hold.service";
 import { AttemptPromotionCodesRepository } from "../repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "../repositories/payment-attempt.repository";
+import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { CheckoutPricingService } from "./checkout-pricing.service";
 import { PaymentRetryProviderCheck } from "./payment-retry-provider-check";
 
@@ -55,6 +56,7 @@ export class CheckoutPaymentRetryService extends RetryService {
             PaymentAttemptRepository.Default,
             LatePaymentRecoveryRepository.Default,
             AttemptPromotionCodesRepository.Default,
+            QrPaymentRepository.Default,
             CustomerAccountLinkRepository.Default,
             ReservationInvitees.Default
           ).pipe(Layer.provide(WorkspaceDatabase.Default))
