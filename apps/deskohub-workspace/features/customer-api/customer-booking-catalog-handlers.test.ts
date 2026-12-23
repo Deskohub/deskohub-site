@@ -4,7 +4,10 @@ import { describe, expect, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { DotyposTableSchema, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { customerAvailabilityReplacementHeader } from "@deskohub/workspace-customer-api";
+import {
+  CustomerAvailability,
+  customerAvailabilityReplacementHeader,
+} from "@deskohub/workspace-customer-api";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Layer, Schema } from "effect";
@@ -528,11 +531,34 @@ const testAvailability: WorkspaceAvailability = {
   notices: [
     {
       date: "2026-11-10",
+      startsAt: "09:00",
+      endsAt: "13:00",
+    },
+  ],
+};
+
+/** How the customer API sends {@link testAvailability}. */
+const sentAvailability = {
+  ...testAvailability,
+  notices: [
+    {
+      date: "2026-11-10",
       startsAt: "2026-11-10T08:00:00Z",
       endsAt: "2026-11-10T12:00:00Z",
     },
   ],
 };
+
+/**
+ * A copy of how every app released from 0.1.0 through 0.2.9 reads a notice's
+ * time. Installed apps before 0.2.9 never change it, so keep it as it is.
+ */
+const releasedAppTime = (time: string, locale: string) =>
+  new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Prague",
+  }).format(new Date(time));
 
 /** A signed cowork pay state, as a client changing that booking sends it. */
 const coworkReplacementToken = Effect.runPromise(
@@ -599,7 +625,7 @@ describe("getAvailability", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(testAvailability);
+    expect(await response.json()).toEqual(sentAvailability);
     expect(queries).toEqual([
       {
         query: {
@@ -636,9 +662,74 @@ describe("getAvailability", () => {
     );
 
     expect(response.status).toBe(200);
-    const { date: _date, ...range } = testAvailability;
+    const { date: _date, ...range } = sentAvailability;
     expect(await response.json()).toEqual(range);
   });
+
+  test.each([
+    {
+      name: "within a winter day",
+      notice: { date: "2026-12-24", startsAt: "14:00", endsAt: "17:30" },
+      instants: ["2026-12-24T13:00:00Z", "2026-12-24T16:30:00Z"],
+      shown: ["14:00", "17:30"],
+    },
+    {
+      name: "within a summer day",
+      notice: { date: "2026-07-01", startsAt: "14:00", endsAt: "17:30" },
+      instants: ["2026-07-01T12:00:00Z", "2026-07-01T15:30:00Z"],
+      shown: ["14:00", "17:30"],
+    },
+    {
+      name: "until a winter midnight, over the year end",
+      notice: { date: "2026-12-31", startsAt: "20:00", endsAt: "24:00" },
+      instants: ["2026-12-31T19:00:00Z", "2026-12-31T23:00:00Z"],
+      shown: ["20:00", "00:00"],
+    },
+    {
+      name: "from a summer midnight",
+      notice: { date: "2026-07-01", startsAt: "00:00", endsAt: "12:00" },
+      instants: ["2026-06-30T22:00:00Z", "2026-07-01T10:00:00Z"],
+      shown: ["00:00", "12:00"],
+    },
+    {
+      name: "over the day the clocks go forward",
+      notice: { date: "2027-03-28", startsAt: "00:00", endsAt: "24:00" },
+      instants: ["2027-03-27T23:00:00Z", "2027-03-28T22:00:00Z"],
+      shown: ["00:00", "00:00"],
+    },
+    {
+      name: "over the day the clocks go back",
+      notice: { date: "2026-10-25", startsAt: "00:00", endsAt: "24:00" },
+      instants: ["2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z"],
+      shown: ["00:00", "00:00"],
+    },
+  ])(
+    "sends notice times released apps can read, $name",
+    async ({ notice, instants, shown }) => {
+      const api = makeCustomerApiTestServer({
+        bookingCatalog: {
+          availability: availabilityWith({
+            getAvailability: () =>
+              Effect.succeed({ ...testAvailability, notices: [notice] }),
+          }),
+        },
+      });
+
+      const response = await api.handle(customerApiRequest(getAvailability));
+      const { notices } = Schema.decodeUnknownSync(CustomerAvailability)(
+        await response.json()
+      );
+
+      expect(
+        notices.map(({ startsAt, endsAt }) =>
+          [startsAt, endsAt].map((time) => releasedAppTime(time, "cs-CZ"))
+        )
+      ).toEqual([shown]);
+      expect(notices).toEqual([
+        { date: notice.date, startsAt: instants[0], endsAt: instants[1] },
+      ]);
+    }
+  );
 
   test("ignores the hold of the pay state the client replaces", async () => {
     const queries: AvailabilityRequest[] = [];

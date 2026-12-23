@@ -19,6 +19,7 @@ test("maps each operation's Better Auth errors to a reason", () => {
       { status: 429, code: "SIGN_IN_EMAIL_LIMIT_REACHED" },
       "address-limit",
     ],
+    ["send-email", { status: 400, code: "VALIDATION_ERROR" }, "invalid-email"],
     ["send-email", { status: 429 }, "rate-limited"],
     ["send-email", { status: 400, code: "INVALID_EMAIL" }, "failed"],
     ["verify-code", { status: 403, code: "BOT_DETECTED" }, "automated"],

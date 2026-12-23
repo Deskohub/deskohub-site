@@ -9,6 +9,8 @@ import {
   type EmailTranslation,
   type EmailTriggerEvent,
   type EmailValueDefinition,
+  type EmailValueFormat,
+  type EmailValueFormats,
   EmailValueName,
   type EmailValueReference,
   type EmailValueSnapshot,
@@ -36,6 +38,7 @@ import {
   EmailValueMissing,
 } from "@deskohub/workspace-domain/features/emails/body/email-render-failure";
 import { formatInstantDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
+import { CampaignBodyContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-body-content";
 import {
   EmailBodyImage,
   EmailCtaButton,
@@ -45,6 +48,7 @@ import {
 import { Array as Arr, Match, Option, Predicate, Result, Schema } from "effect";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import { Column, Row, Section } from "react-email";
+import { formattedEmailValue } from "./formatted-email-value";
 
 /** Snapshots of the values an email shows, by value name. */
 export type EmailValueSnapshots = Readonly<Record<string, EmailValueSnapshot>>;
@@ -135,9 +139,12 @@ const expiryDate = (discount: DiscountSnapshotValue, locale: Locale) =>
 /** A scalar as its text; a missing or null scalar is empty. */
 const scalarText = (
   value: Schema.Json | undefined,
-  locale: Locale
+  locale: Locale,
+  format?: EmailValueFormat
 ): Option.Option<string> => {
   if (value === undefined || value === null) return Option.some("");
+  if (format && (Predicate.isString(value) || Predicate.isNumber(value)))
+    return formattedEmailValue(value, format, locale);
   if (Predicate.isString(value)) return Option.some(value);
   if (Predicate.isNumber(value))
     return Option.some(new Intl.NumberFormat(locale).format(value));
@@ -153,9 +160,10 @@ const scalarText = (
 const scalarOf = (
   name: EmailValueName,
   value: Schema.Json | undefined,
-  locale: Locale
+  locale: Locale,
+  format?: EmailValueFormat
 ): Result.Result<string, EmailValueMismatch> =>
-  Option.match(scalarText(value, locale), {
+  Option.match(scalarText(value, locale, format), {
     onNone: () => Result.fail(new EmailValueMismatch({ name })),
     onSome: Result.succeed,
   });
@@ -172,10 +180,16 @@ const recordFieldText = (
   name: EmailValueName,
   value: Schema.Json,
   field: readonly string[],
-  locale: Locale
+  locale: Locale,
+  formats: EmailValueFormats | undefined
 ) =>
   isJsonRecord(value)
-    ? scalarOf(name, valueAtPath(value, field), locale)
+    ? scalarOf(
+        name,
+        valueAtPath(value, field),
+        locale,
+        formats?.[field.join(".")]
+      )
     : Result.fail(new EmailValueMismatch({ name }));
 
 const triggerFieldText = (
@@ -263,7 +277,7 @@ const valueText = (
     const { definition, snapshot } = yield* resolvedValue(rendering, part.name);
     return yield* Match.valueTags(snapshot, {
       Fallback: ({ text }) => Result.succeed(text),
-      Resolved: ({ value }) =>
+      Resolved: ({ value, formats }) =>
         Match.value(definition.source).pipe(
           Match.discriminatorsExhaustive("kind")({
             discount: () =>
@@ -294,9 +308,10 @@ const valueText = (
                     part.name,
                     value,
                     part.field,
-                    rendering.locale
+                    rendering.locale,
+                    formats
                   )
-                : scalarOf(part.name, value, rendering.locale),
+                : scalarOf(part.name, value, rendering.locale, formats?.[""]),
           })
         ),
     });
@@ -431,13 +446,20 @@ const recordRows = (
   rendering: Rendering,
   name: EmailValueName,
   value: Schema.Json,
-  fields: ComponentFields
+  fields: ComponentFields,
+  formats: EmailValueFormats | undefined
 ) =>
   Result.all(
     fields.map((field) =>
       Result.all({
         label: plainText(rendering, textOf(rendering, field.labelKey)),
-        value: recordFieldText(name, value, field.field, rendering.locale),
+        value: recordFieldText(
+          name,
+          value,
+          field.field,
+          rendering.locale,
+          formats
+        ),
       }).pipe(Result.map((row) => ({ ...row, key: field.labelKey })))
     )
   );
@@ -451,7 +473,8 @@ const valueComponent = (
   name: EmailValueName,
   render: (
     value: Schema.Json,
-    definition: EmailValueDefinition
+    definition: EmailValueDefinition,
+    formats: EmailValueFormats | undefined
   ) => Result.Result<ReactNode, ValueFailure>
 ): Result.Result<ReactNode, ValueFailure> =>
   resolvedValue(rendering, name).pipe(
@@ -459,7 +482,7 @@ const valueComponent = (
       Match.valueTags(snapshot, {
         Fallback: ({ text }) =>
           Result.succeed(fallbackParagraph(rendering.locale, text)),
-        Resolved: ({ value }) => render(value, definition),
+        Resolved: ({ value, formats }) => render(value, definition, formats),
       })
     )
   );
@@ -508,7 +531,7 @@ const listComponent = (
   valueComponent(
     rendering,
     component.value,
-    (value): Result.Result<ReactNode, ValueFailure> => {
+    (value, _definition, formats): Result.Result<ReactNode, ValueFailure> => {
       const name = component.value;
       if (!Arr.isArray<Schema.Json>(value))
         return Result.fail(new EmailValueMismatch({ name }));
@@ -518,7 +541,9 @@ const listComponent = (
           (items): Result.Result<ReactNode, ValueFailure> =>
             fields
               ? Result.all(
-                  items.map((item) => recordRows(rendering, name, item, fields))
+                  items.map((item) =>
+                    recordRows(rendering, name, item, fields, formats)
+                  )
                 ).pipe(
                   Result.map((records) => (
                     <>
@@ -535,7 +560,9 @@ const listComponent = (
                   ))
                 )
               : Result.all(
-                  items.map((item) => scalarOf(name, item, rendering.locale))
+                  items.map((item) =>
+                    scalarOf(name, item, rendering.locale, formats?.[""])
+                  )
                 ).pipe(
                   Result.map((texts) =>
                     richText(rendering.locale, {
@@ -613,7 +640,10 @@ const offerComponent = (
 const componentElement = (
   rendering: Rendering,
   component: EmailBodyComponent
-): Result.Result<ReactNode, ValueFailure | EmailOfferBookingLinkInvalid> =>
+): Result.Result<
+  ReactNode,
+  ValueFailure | EmailOfferBookingLinkInvalid | EmailLanguageMissing
+> =>
   Match.valueTags(component, {
     Paragraph: ({ textKey, links }) =>
       richTextNodes(rendering, textOf(rendering, textKey), links).pipe(
@@ -667,19 +697,27 @@ const componentElement = (
         return <EmailCtaButton href={resolvedHref} label={label} />;
       }),
     Record: (record) =>
-      valueComponent(rendering, record.value, (value) =>
+      valueComponent(rendering, record.value, (value, _definition, formats) =>
         Result.gen(function* () {
           const rows = yield* recordRows(
             rendering,
             record.value,
             value,
-            record.fields
+            record.fields,
+            formats
           );
           return <EmailValueRows rows={rows} />;
         })
       ),
     List: (list) => listComponent(rendering, list),
     Offer: (offer) => offerComponent(rendering, offer),
+    WrittenBody: ({ bodies }) => {
+      const { locale } = rendering;
+      const body = Object.hasOwn(bodies, locale) ? bodies[locale] : undefined;
+      return body
+        ? Result.succeed(<CampaignBodyContent body={body} locale={locale} />)
+        : Result.fail(new EmailLanguageMissing({ locale }));
+    },
   });
 
 /**

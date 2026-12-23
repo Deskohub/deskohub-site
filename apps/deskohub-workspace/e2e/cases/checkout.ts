@@ -690,6 +690,7 @@ const restartSandboxRejectedPayment = (
       });
     }
     yield* retryPaymentInPlace({
+      afterSandboxRejection: true,
       label: "sandbox-rejected payment",
       orderId,
       session: browser,

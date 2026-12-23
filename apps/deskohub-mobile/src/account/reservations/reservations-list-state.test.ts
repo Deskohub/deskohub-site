@@ -116,6 +116,7 @@ const setup = async ({
         scope: "account",
         accountId: workspace.data.accountId,
         sessionStartedAt: 0,
+        sessionId: "0",
       }).pipe(
         Effect.provide(
           Layer.merge(

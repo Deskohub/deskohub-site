@@ -46,7 +46,7 @@ export interface PublicPageMarkdownReleases {
   /** The public pages production serves now. */
   readonly publishedPathnames: ReadonlyArray<PublicPagePathname>;
   readonly discountReleaseGates: DiscountReleaseGates;
-  readonly pricingPasses?: PublicPageMarkdownSources["pricingPasses"];
+  readonly passes?: PublicPageMarkdownSources["passes"];
   readonly unlimitedAutoRenewalEnabled?: boolean;
 }
 
@@ -219,7 +219,7 @@ export const renderFromMarkdownSources = <A>(
         loadMarkdownTeamTablePrices(locale, releases)
       ),
       saleBanner: yield* read(loadMarkdownSaleBanner(locale, releases)),
-      pricingPasses: releases.pricingPasses,
+      passes: releases.passes,
       unlimitedAutoRenewalEnabled: releases.unlimitedAutoRenewalEnabled,
     });
     return { value, complete: yield* Ref.get(complete) };

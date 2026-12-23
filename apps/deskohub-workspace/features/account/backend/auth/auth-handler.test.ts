@@ -1,7 +1,11 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
-import { DotyposCustomerSchema, DotyposUncertain } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposCustomerSchema,
+  DotyposUncertain,
+} from "@deskohub/dotypos";
 import { betterAuthMagicLinkOptions } from "@deskohub/workspace-backend/features/account/auth/auth-options";
 import {
   CustomerAvatarAssets,
@@ -812,6 +816,97 @@ describe.skipIf(!testDatabase)(
       const logs = JSON.stringify(workspaceLogs.records());
       expect(logs).toContain("account-locale-preference.capture-failed");
       expect(logs).not.toContain("synthetic constraint violation");
+      expect(logs).not.toContain(email);
+    });
+
+    test.each([
+      ["a gift recipient's account from their first sign-in", false],
+      ["an existing customer's account as before", true],
+    ])("dates %s", async (_label, legacy) => {
+      const provisionedAt = Temporal.Instant.from("2026-01-02T03:04:05Z");
+      const sentLinks: CapturedMagicLink[] = [];
+      const auth = makeTestAuth({ sentLinks });
+      const email = uniqueEmail("provisioned-login");
+      const { accountId } = await Effect.runPromise(
+        workspaceFixtures(database().db).account("provisioned", {
+          email,
+          verified: false,
+          legacy,
+          createdAt: provisionedAt,
+        })
+      );
+      const createdAt = async () => {
+        const { rows } = await database().pool.query<{ created_at: string }>(
+          "select created_at::text from customer_accounts where id = $1",
+          [accountId]
+        );
+        return new Date(
+          requireValue(rows[0], "customer account").created_at
+        ).getTime();
+      };
+
+      const signInFrom = Date.now();
+      await signInForMagicLink(auth, email);
+      expect(await createdAt()).toBe(provisionedAt.epochMilliseconds);
+      const first = await verifyMagicLink(auth, sentMagicLink(sentLinks));
+      expect(getSessionCookie(first)).toBeTruthy();
+      const dated = await createdAt();
+      if (legacy) {
+        expect(dated).toBe(provisionedAt.epochMilliseconds);
+      } else {
+        expect(dated).toBeGreaterThanOrEqual(signInFrom);
+        expect(dated).toBeLessThanOrEqual(Date.now());
+      }
+
+      // Completing the profile records the sign-up at that instant.
+      await Effect.runPromise(
+        Effect.flatMap(CustomerAccountLinkRepository, (links) =>
+          links.claim(
+            accountId,
+            DotyposCustomerIdSchema.make(uniqueDotyposCustomerId())
+          )
+        ).pipe(
+          Effect.provide(
+            CustomerAccountLinkRepository.Default.pipe(
+              Layer.provide(database().layer)
+            )
+          )
+        )
+      );
+      const events = await database().pool.query<{ occurred_at: string }>(
+        "select occurred_at::text from customer_events where customer_account_id = $1",
+        [accountId]
+      );
+      expect(
+        events.rows.map(({ occurred_at }) => new Date(occurred_at).getTime())
+      ).toEqual(legacy ? [] : [dated]);
+
+      await signInForMagicLink(auth, email);
+      await verifyMagicLink(auth, sentMagicLink(sentLinks, 1));
+      expect(await createdAt()).toBe(dated);
+    });
+
+    test("signs a gift recipient in when dating the account fails", async () => {
+      const sentLinks: CapturedMagicLink[] = [];
+      const auth = makeTestAuth({
+        sentLinks,
+        dateAccountFromLogin: () => Effect.fail(captureFailure()),
+      });
+      const email = uniqueEmail("provisioned-dating-failure");
+      await Effect.runPromise(
+        workspaceFixtures(database().db).account("provisioned", {
+          email,
+          verified: false,
+        })
+      );
+
+      workspaceLogs.reset();
+      await signInForMagicLink(auth, email);
+      const verified = await verifyMagicLink(auth, sentMagicLink(sentLinks));
+
+      expect(getSessionCookie(verified)).toBeTruthy();
+      const logs = JSON.stringify(workspaceLogs.records());
+      expect(logs).toContain("account.customer-account.date-failed");
       expect(logs).not.toContain(email);
     });
 

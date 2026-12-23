@@ -221,7 +221,7 @@
   "administrationCustomerSearchUnavailable": "Пошук клієнтів тимчасово недоступний.",
   "administrationCustomerSearching": "Пошук…",
   "administrationCustomerListDateFilterUnavailable": "Дати бронювань тимчасово недоступні, тому клієнтів не можна фільтрувати за датою бронювання. Спробуйте ще раз трохи згодом.",
-  "administrationCustomerListEmpty": "Ще жоден клієнт не має бронювання.",
+  "administrationCustomerListEmpty": "Ще жоден клієнт не має бронювання чи абонемента.",
   "administrationCustomerListEmptyFiltered": "Жоден клієнт не відповідає цим фільтрам.",
   "administrationCustomerListItemSummary": [
     {
@@ -317,7 +317,7 @@
   "administrationOperationColumnOperation": "Операція",
   "administrationOperationColumnOrder": "Замовлення",
   "administrationOperationColumnOrigin": "Походження",
-  "administrationOperationColumnReservation": "Бронювання",
+  "administrationOperationColumnReservation": "Бронювання або абонемент",
   "administrationOperationColumnResult": "Результат",
   "administrationOperationColumnType": "Тип",
   "administrationOperationCount": [
@@ -362,7 +362,7 @@
   "administrationOrderColumnLastOperation": "Остання операція",
   "administrationOrderColumnOrder": "Замовлення",
   "administrationOrderColumnReconciliation": "Звірка",
-  "administrationOrderColumnReservation": "Бронювання",
+  "administrationOrderColumnReservation": "Бронювання або абонемент",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -477,6 +477,7 @@
   "administrationPaymentAttemptStatePending": "Очікує оплати",
   "administrationPaymentInvalidProviderTime": "Недійсна позначка часу від платіжного сервісу",
   "administrationPaymentNeedsRefund": "Потрібне повернення коштів",
+  "administrationPaymentNoRefundRecorded": "Повернення коштів не зафіксовано",
   "administrationPaymentNexiOrder": "Замовлення Nexi",
   "administrationPaymentNoLocalAttempt": "Без локальної спроби оплати",
   "administrationPaymentNotReported": "Не вказано",
@@ -510,6 +511,7 @@
   "administrationProviderResultThreeDSecureFailed": "Перевірка 3-D Secure не вдалася",
   "administrationProviderResultThreeDSecureValidated": "Підтверджено через 3-D Secure",
   "administrationProviderResultVoided": "Анульовано",
+  "administrationPaymentRelatedPass": "Абонемент",
   "administrationPaymentReservationOrdersEmpty": "До цього бронювання не привʼязано жодного замовлення Nexi.",
   "administrationPaymentStateAbandoned": "Не завершено",
   "administrationPaymentStatePaid": "Оплачено",
@@ -539,6 +541,7 @@
   "administrationPaymentTimelineStartedDescription": "Спроба оплати {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Оплату розпочато",
   "administrationPaymentTimelineUnsuccessfulTitle": "Оплата не вдалася",
+  "administrationPaymentViewPass": "Переглянути абонемент",
   "administrationRefundAttentionDescription": "Оплату за них отримано, але бронювання не вдалося надати або його скасовано. Кошти не повертаються автоматично. Поверніть їх у Nexi; бронювання зникне зі списку, щойно Nexi повідомить про повернення коштів.",
   "administrationRefundAttentionReview": "Перевірити повернення коштів",
   "administrationRefundAttentionTitle": [

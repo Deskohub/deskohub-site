@@ -53,7 +53,7 @@ export const avatarFeedbackNotice = (
       // avatar alone explains falls back to its own copy.
       Failed: ({ error }) => ({
         tone:
-          error._tag === "Unconfirmed"
+          error._tag === "NotSaved" || error._tag === "SaveUnknown"
             ? ("warning" as const)
             : ("error" as const),
         message:

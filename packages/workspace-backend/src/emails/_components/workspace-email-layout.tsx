@@ -26,7 +26,6 @@ type WorkspaceEmailLayoutProps = {
   readonly footer?: ReactNode;
   readonly locale: Locale;
   readonly preview: string;
-  readonly showHeaderArtwork?: boolean | undefined;
 };
 
 export function WorkspaceEmailLayout({
@@ -34,7 +33,6 @@ export function WorkspaceEmailLayout({
   footer,
   locale,
   preview,
-  showHeaderArtwork = true,
 }: WorkspaceEmailLayoutProps) {
   return (
     <Html lang={locale}>
@@ -96,18 +94,14 @@ export function WorkspaceEmailLayout({
         >
           <Container className="mx-auto w-full max-w-[600px]">
             <Section
-              bgcolor={showHeaderArtwork ? "#00024f" : undefined}
+              bgcolor="#00024f"
               className="rounded-t-[24px] bg-navy px-5 py-6 sm:px-8 sm:py-7"
-              style={
-                showHeaderArtwork
-                  ? {
-                      backgroundImage: `url('${headerDieMarkUrl}')`,
-                      backgroundPosition: "right center",
-                      backgroundRepeat: "no-repeat",
-                      backgroundSize: "43% auto",
-                    }
-                  : undefined
-              }
+              style={{
+                backgroundImage: `url('${headerDieMarkUrl}')`,
+                backgroundPosition: "right center",
+                backgroundRepeat: "no-repeat",
+                backgroundSize: "43% auto",
+              }}
             >
               <Text className="m-0 text-[12px] font-bold leading-[16px] tracking-[2.6px] text-aquamarine uppercase">
                 Deskohub

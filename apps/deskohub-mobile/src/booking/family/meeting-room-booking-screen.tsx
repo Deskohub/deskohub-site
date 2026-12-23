@@ -58,7 +58,7 @@ import { advertisedPriceOn, selectionRate } from "./advertised-price";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import {
-  availabilityNoticeMessage,
+  availabilityNoticesMessage,
   bookingQueryMessage,
 } from "./booking-family-copy";
 import {
@@ -553,13 +553,10 @@ function MeetingRoomSelection({
                 <View style={styles.after}>
                   <Notice
                     tone="info"
-                    message={
-                      enablement.notices
-                        .map((notice) =>
-                          availabilityNoticeMessage(notice, locale)
-                        )
-                        .join(" ") || undefined
-                    }
+                    message={availabilityNoticesMessage(
+                      enablement.notices,
+                      locale
+                    )}
                   />
                 </View>
               </View>

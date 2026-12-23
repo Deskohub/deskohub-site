@@ -1,12 +1,12 @@
 import Info from "lucide-react-native/icons/info";
-import { type ComponentRef, type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import type { tierArtwork } from "../../../booking/family/cowork-tier-cards";
-import { choiceIndexForKey, tabStopIndex } from "../../../ui/choice-group-keys";
 import { Icon, type IconComponent } from "../../../ui/icon";
 import { RadioMark, radioCardStyle } from "../../../ui/radio-card";
 import { Text } from "../../../ui/text";
 import { color, radius, space } from "../../../ui/tokens";
+import { useChoiceGroup } from "../../../ui/use-choice-group";
 
 type Choice<Value> = {
   readonly value: Value;
@@ -24,21 +24,29 @@ export function ChooseCards<Value extends string | number>({
   label,
   options,
   selected,
+  disabled: groupDisabled = false,
   onSelect,
   direction = "column",
 }: {
   readonly label: string;
   readonly options: ReadonlyArray<Choice<Value>>;
   readonly selected: Value | undefined;
+  /** Turns every option off, whatever its own state. */
+  readonly disabled?: boolean;
   readonly onSelect: (value: Value) => void;
   /** `row` sets short options side by side, each an equal share. */
   readonly direction?: "column" | "row";
 }) {
-  const refs = useRef(new Map<Value, ComponentRef<typeof Pressable>>());
-  const enabled = options
-    .filter(({ disabled }) => !disabled)
-    .map(({ value }) => value);
-  const tabStop = enabled[tabStopIndex(enabled, selected)];
+  const option = useChoiceGroup({
+    options: options.map(({ value, disabled = false }) => ({
+      value,
+      disabled: groupDisabled || disabled,
+    })),
+    selected,
+    onSelect: (value) => {
+      if (value !== selected) onSelect(value);
+    },
+  });
 
   return (
     <View
@@ -50,41 +58,17 @@ export function ChooseCards<Value extends string | number>({
         ({
           value,
           label: title,
-          disabled = false,
+          disabled: optionDisabled = false,
           artwork,
           thumbnail,
           content,
         }) => {
           const checked = value === selected;
-          const select = (next: Value) => {
-            if (next !== selected) onSelect(next);
-          };
+          const disabled = groupDisabled || optionDisabled;
           return (
             <Pressable
               key={value}
-              ref={(node) => {
-                if (node) refs.current.set(value, node);
-                else refs.current.delete(value);
-              }}
-              role="radio"
-              aria-checked={checked}
-              aria-disabled={disabled}
-              disabled={disabled}
-              tabIndex={value === tabStop ? 0 : -1}
-              onPress={disabled ? undefined : () => select(value)}
-              onKeyDown={(event) => {
-                if (disabled) return;
-                const index = choiceIndexForKey(
-                  event.nativeEvent.key,
-                  enabled.indexOf(value),
-                  enabled.length
-                );
-                const next = index === undefined ? undefined : enabled[index];
-                if (next === undefined) return;
-                event.preventDefault();
-                refs.current.get(next)?.focus();
-                select(next);
-              }}
+              {...option(value)}
               style={({ pressed }) => [
                 radioCardStyle({ checked, disabled, pressed }),
                 styles.card,

@@ -1,6 +1,7 @@
 import { DefaultTheme, SplashScreen, Stack, ThemeProvider } from "expo-router";
 import { useState } from "react";
 import { AnalyticsRoot } from "../src/analytics/analytics-root";
+import { useAccountScreensOpen } from "../src/auth/account-screens-guard";
 import { initializeBotProtection } from "../src/auth/bot-protection";
 import { SignedInToast } from "../src/auth/signed-in-toast";
 import { useAuthSession } from "../src/auth/use-auth-session";
@@ -44,15 +45,13 @@ export default function RootLayout() {
   // replaced by the guard's redirect. Later session re-checks never unmount it.
   const [restored, setRestored] = useState(false);
   if (!restored && !restoring) setRestored(true);
+  const accountScreensOpen = useAccountScreensOpen(session);
   if (!brandFontReady) return null;
 
   return (
     <AppLocaleProvider locale={locale} choose={choose}>
       <ToastProvider>
-        <UpdateOfferProvider
-          initialReadyUpdate={launchUpdate.lateReadyUpdate}
-          settled={launchUpdate.settled}
-        >
+        <UpdateOfferProvider settled={launchUpdate.settled}>
           <LaunchHost restored={restored} phase={launchUpdate.phase}>
             <SignedInToast />
             <AnalyticsRoot>
@@ -60,7 +59,7 @@ export default function RootLayout() {
                 <ThemeProvider value={navigationTheme}>
                   <Stack screenOptions={{ headerShown: false }}>
                     <Stack.Screen name="sign-in" />
-                    <Stack.Protected guard={session.status === "signed-in"}>
+                    <Stack.Protected guard={accountScreensOpen}>
                       <Stack.Screen name="(account)" />
                     </Stack.Protected>
                     {/* Navy under the "Signing you in…" screen, so no light

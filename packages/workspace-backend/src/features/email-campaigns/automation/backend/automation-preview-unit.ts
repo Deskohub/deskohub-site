@@ -87,6 +87,7 @@ import {
   type AutomationPreviewOutcomeRow,
   type AutomationPreviewRow,
   closePreview,
+  previewUnitKey,
   type ReplayEvent,
   recordPreviewUnit,
   replayEventScope,
@@ -106,6 +107,7 @@ import {
 import {
   AutomationUnitFetchFailure,
   type AutomationUnitHandler,
+  automationUnitDeadlineMissLimit,
   type ClaimedAutomationUnit,
   type PlannedAutomationUnit,
   registerAutomationUnitHandler,
@@ -118,9 +120,6 @@ const previewUnitSubjectSchema = Schema.Struct({
 });
 type PreviewUnitSubject = typeof previewUnitSubjectSchema.Type;
 
-/** After this many deadline misses a solo unit's customers are `unavailable` (§5.3). */
-const unavailableAfterDeadlineMisses = 3;
-
 /** The `preview` unit that evaluates one packed chunk of a dry run's customers. */
 export const plannedPreviewUnit = (input: {
   readonly previewId: AutomationPreviewId;
@@ -131,7 +130,7 @@ export const plannedPreviewUnit = (input: {
   readonly requestCost: number;
 }): PlannedAutomationUnit => ({
   kind: "preview",
-  key: `preview:${input.previewId}:${input.index}`,
+  key: previewUnitKey(input.previewId, input.index),
   campaignId: input.campaignId,
   subject: Schema.encodeSync(previewUnitSubjectSchema)({
     previewId: input.previewId,
@@ -1000,7 +999,7 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
     job: PreviewJob,
     unit: ClaimedAutomationUnit<PreviewUnitSubject>
   ) =>
-    unit.deadlineMisses >= unavailableAfterDeadlineMisses
+    unit.deadlineMisses >= automationUnitDeadlineMissLimit
       ? // The unit can't read visits in time: payment and the stored tiers
         // still exclude what they can; a Reserved Desk visit stays unavailable.
         qualifiedJob(job, "tiers").pipe(

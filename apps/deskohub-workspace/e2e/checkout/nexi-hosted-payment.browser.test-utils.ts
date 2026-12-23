@@ -22,6 +22,10 @@ export type HostedScenario = {
   readonly popup?: boolean;
   readonly keepPopup?: boolean;
   readonly disabledChallenge?: boolean;
+  /** Where the challenge leaves the customer, on a page without controls. */
+  readonly stuckAfterChallenge?: "nexi-page" | "own-page";
+  /** When Nexi answers one of its page's calls with a 503. */
+  readonly serverError?: "before-payment" | "during-payment";
 };
 
 type HostedState = {
@@ -34,6 +38,9 @@ type HostedState = {
   >;
   gaps: number;
 };
+
+const ownBrokenReturnUrl =
+  "https://workspace.example.test/en-US/checkout/pay/return/synthetic";
 
 const fieldNames = [
   ["card_number", "Card number"],
@@ -86,6 +93,12 @@ export const hostedPaymentServer = Bun.serve({
     if (url.pathname === "/fe/build/text") {
       return new Response("{}", {
         status: 400,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/fe/build/state") {
+      return new Response("{}", {
+        status: 503,
         headers: { "content-type": "application/json" },
       });
     }
@@ -146,6 +159,7 @@ export const hostedPaymentServer = Bun.serve({
         `<h1>Visa ending in 5006</h1>${savedCardCvvFrame}<button data-action="${state.options.savedCardCvv ? "continue" : "pay"}">${state.options.savedCardCvv ? "Continue" : "Pay"}</button>`,
       ],
       ["pay", '<button data-action="pay">Pay</button>'],
+      ["stuck", "<p>Please wait</p>"],
       [
         "challenge",
         `<button data-action="challenge" ${state.options.disabledChallenge ? "disabled" : ""}>Authentication successful</button><button data-action="challenge_failure" ${state.options.disabledChallenge ? "disabled" : ""}>Authentication failed</button>`,
@@ -170,9 +184,12 @@ export const hostedPaymentServer = Bun.serve({
           if (outcome === 'stall') return;
           location.href = '/hpp/nexi/' + outcome + '${query}';
         } else if (action === 'pay') {
+          if (${state.options.serverError === "during-payment"}) await fetch('/fe/build/state${query}');
           location.href = '${state.options.snapshotGap ? "/gap" : "/hpp/nexi/challenge"}${query}';
         } else if (action === 'challenge_failure') {
           location.href = '/hpp/nexi/error${query}';
+        } else if (${state.options.stuckAfterChallenge !== undefined}) {
+          location.href = '${state.options.stuckAfterChallenge === "own-page" ? ownBrokenReturnUrl : `/hpp/nexi/stuck${query}`}';
         } else if (action === 'challenge' && !${state.options.directReturn === true}) {
           location.href = '/hpp/nexi/return${query}';
         } else if (${state.options.returnActivation !== "reject"}) {
@@ -211,6 +228,13 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           body: await response.text(),
         });
       });
+      await context.route(ownBrokenReturnUrl, (route) =>
+        route.fulfill({
+          body: "<h1>Internal Server Error</h1>",
+          contentType: "text/html",
+          status: 500,
+        })
+      );
       const query = `?scenario=${id}`;
       const checkoutPageUrl = `${hostedOrigin}/checkout${query}`;
       let page: Page = checkoutPage;
@@ -244,6 +268,12 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
         await response;
         // A real completed response enters the session log before the driver baselines it.
         await page.waitForLoadState("load");
+      }
+      if (options.serverError === "before-payment") {
+        await page.evaluate(async (query) => {
+          const response = await fetch(`/fe/build/state${query}`);
+          await response.text();
+        }, query);
       }
       if (options.returnActivation) {
         // Inject a transport error after the real keyboard activation, on the

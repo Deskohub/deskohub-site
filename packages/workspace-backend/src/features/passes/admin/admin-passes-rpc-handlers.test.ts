@@ -14,6 +14,12 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  expectFailureLogged,
+} from "../../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -46,9 +52,9 @@ const run = (
   // Any database read dies, as a broken connection would.
   const database = Layer.succeed(WorkspaceDatabase, {
     get db(): never {
-      throw new Error("Synthetic database outage");
+      throw crash();
     },
-    transaction: () => Effect.die(new Error("Synthetic database outage")),
+    transaction: () => Effect.die(crash()),
   });
   const sources = Layer.merge(
     Layer.mock(AdministrationCustomerDirectory)({}),
@@ -62,6 +68,7 @@ const run = (
     Layer.mock(WorkspaceReservationRepository)({}),
     Layer.mock(PassReservationCanceller)({})
   );
+  const log = capturedCloudLog();
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
       user: {
@@ -106,9 +113,9 @@ const run = (
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(call(client))),
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result }));
+  ).then((result) => ({ result, lines: log.lines }));
 };
 
 test("reads no reservation links for no reservations", async () => {
@@ -119,24 +126,39 @@ test("reads no reservation links for no reservations", async () => {
 });
 
 test("reads storage failures as the passes being unavailable", async () => {
-  for (const call of [
-    (client: Effect.Success<ReturnType<typeof makeClient>>) =>
-      client("AdminPasses.listPasses", { query: "synthetic" }),
-    (client: Effect.Success<ReturnType<typeof makeClient>>) =>
-      client("AdminPasses.getPass", { passId }),
-    (client: Effect.Success<ReturnType<typeof makeClient>>) =>
-      client("AdminPasses.listCustomerPasses", {
-        customerId,
-      }),
-    (client: Effect.Success<ReturnType<typeof makeClient>>) =>
-      client("AdminPasses.listReservationPassLinks", {
-        reservationIds: [reservationId],
-      }),
-  ]) {
-    const { result } = await run("administrator", call);
+  type Client = Effect.Success<ReturnType<typeof makeClient>>;
+  for (const [rpc, call] of [
+    [
+      "AdminPasses.listPasses",
+      (client: Client) =>
+        client("AdminPasses.listPasses", { query: "synthetic" }),
+    ],
+    [
+      "AdminPasses.getPass",
+      (client: Client) => client("AdminPasses.getPass", { passId }),
+    ],
+    [
+      "AdminPasses.listCustomerPasses",
+      (client: Client) =>
+        client("AdminPasses.listCustomerPasses", { customerId }),
+    ],
+    [
+      "AdminPasses.listReservationPassLinks",
+      (client: Client) =>
+        client("AdminPasses.listReservationPassLinks", {
+          reservationIds: [reservationId],
+        }),
+    ],
+  ] as const) {
+    const { result, lines } = await run("administrator", call);
     expect(result).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "AdminPassesUnavailable" },
+    });
+    expectFailureLogged(lines, {
+      rpc,
+      answer: "AdminPassesUnavailable",
+      causes: crashCauses,
     });
   }
 });
@@ -170,7 +192,7 @@ test("refuses a pass change while passes are unreleased, as a missing pass", asy
 });
 
 test("reads a pass change storage failure as the passes being unavailable", async () => {
-  const { result } = await run("administrator", (client) =>
+  const { result, lines } = await run("administrator", (client) =>
     Schema.decodeUnknownEffect(AdminPassChangeRequest)(cancellation).pipe(
       Effect.flatMap((payload) => client("AdminPasses.changePass", payload))
     )
@@ -178,6 +200,11 @@ test("reads a pass change storage failure as the passes being unavailable", asyn
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "AdminPassesUnavailable" },
+  });
+  expectFailureLogged(lines, {
+    rpc: "AdminPasses.changePass",
+    answer: "AdminPassesUnavailable",
+    causes: crashCauses,
   });
 });
 

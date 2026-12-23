@@ -51,7 +51,6 @@
     "./features/withdrawal/backend/withdrawal-emails.service": "./src/features/withdrawal/backend/withdrawal-emails.service.tsx",
     "./features/reservation-invitees/backend/reservation-invitations.service": "./src/features/reservation-invitees/backend/reservation-invitations.service.tsx",
     "./features/*": "./src/features/*.ts",
-    "./sandbox": "./src/sandbox.ts",
     "./shared/backend/email/render-react-email": "./src/shared/backend/email/render-react-email.tsx",
     "./shared/*": "./src/shared/*.ts",
     "./workers/*": "./src/workers/*.ts"
@@ -59,7 +58,7 @@
   "scripts": {
     "lint": "biome check .",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "bun test"
+    "test": "bun test --parallel=3"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.2",

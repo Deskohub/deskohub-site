@@ -33,9 +33,9 @@ import {
   type WorkspaceAvailability,
   type WorkspaceAvailabilityQuery,
 } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Effect, Layer, Match, Option, Struct } from "effect";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerings";
@@ -87,7 +87,7 @@ export type CustomerBookingCatalogEndpointName =
  * from `CustomerBookingCatalogLayers` and answers a read that fails as
  * unavailable; offerings and availability read the same shared snapshots
  * the booking pages read. The offerings and the quote read release gates,
- * so they build their Layers per request with `providePerRequest`;
+ * so they provide their Layers inside the handler, built per request;
  * availability's Layers keep nothing for a request.
  *
  * The offerings list the meeting room only while its release gate is open,
@@ -166,7 +166,7 @@ export const handleCustomerBookingCatalog = <R>(
                 .map((offering) => toCustomerOffering(offering, listing)),
             })
           ),
-          providePerRequest(offerings),
+          Effect.provide(offerings),
           answerSessionApiFailure("customerApi.listOfferings")
         )
       )
@@ -236,7 +236,7 @@ export const handleCustomerBookingCatalog = <R>(
           query,
           entryPackQuote.pipe(Layer.provide(authentication))
         ).pipe(
-          providePerRequest(quoting),
+          Effect.provide(quoting),
           answerBookingSelectionFailure("customerApi.getQuote")
         )
       )
@@ -278,7 +278,7 @@ const quoteSelection = Effect.fn("customerApi.quoteSelection")(function* (
         reservation,
         passId: orderIdSchema.make(passId),
         locale,
-      }).pipe(providePerRequest(entryPackQuote))
+      }).pipe(Effect.provide(entryPackQuote))
     : yield* buildAdvertisedPrice(selection.request).pipe(
         Effect.filterOrFail(
           ({ discountsComplete }) => discountsComplete,
@@ -343,7 +343,7 @@ const ensureAvailabilityStayOffered =
             () => new CustomerBookingSelectionInvalid({ field: "stay" })
           ),
           Effect.asVoid,
-          providePerRequest(overnightStayRelease)
+          Effect.provide(overnightStayRelease)
         )
       : Effect.void;
 
@@ -395,7 +395,8 @@ const definedEntries = (
 /**
  * The availability the booking pages read, without the date a range query
  * names none for or a summary an untitled calendar event lacks: the contract
- * omits both rather than send them empty.
+ * omits both rather than send them empty. Notice times go out as instants,
+ * the only form that app versions 0.1.0 to 0.2.9 can read.
  */
 const toCustomerAvailability = ({
   date,
@@ -404,11 +405,24 @@ const toCustomerAvailability = ({
 }: WorkspaceAvailability): CustomerAvailability => ({
   ...availability,
   ...(date !== undefined && { date }),
-  notices: notices.map(({ summary, ...notice }) => ({
-    ...notice,
+  notices: notices.map(({ date: noticeDate, startsAt, endsAt, summary }) => ({
+    date: noticeDate,
+    startsAt: toWorkspaceInstant(noticeDate, startsAt),
+    endsAt: toWorkspaceInstant(noticeDate, endsAt),
     ...(summary !== undefined && { summary }),
   })),
 });
+
+/** The instant of a Prague `HH:mm` time on a date; 24:00 is the midnight that ends it. */
+const toWorkspaceInstant = (date: string, time: string) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  return Temporal.PlainDate.from(date)
+    .toPlainDateTime()
+    .add({ hours, minutes })
+    .toZonedDateTime(workspaceSiteConstants.location.timeZone)
+    .toInstant()
+    .toString();
+};
 
 const toCustomerOffering = (
   offering: PublicOffering,

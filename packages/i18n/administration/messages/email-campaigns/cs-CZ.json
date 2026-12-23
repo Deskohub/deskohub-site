@@ -327,8 +327,6 @@
   "emailCampaignsAudienceProductChoose": "Vybrat",
   "emailCampaignsAudienceProductChooseValueError": "Vyberte alespoň jednu hodnotu.",
   "emailCampaignsAudienceProductFamilyCowork": "Cowork",
-  "emailCampaignsAudienceProductFamilyMeetingRoom": "Zasedací místnost",
-  "emailCampaignsAudienceProductFamilyOffice": "Kancelář",
   "emailCampaignsAudienceProductLabel": "Produkt",
   "emailCampaignsAudienceProductPropertyCoffee": "Káva",
   "emailCampaignsAudienceProductPropertyDays": "Počet dní",
@@ -1022,6 +1020,7 @@
   "emailCampaignsComposerSaveContentInvalid": "Obsah obsahuje chyby. Opravte uvedené problémy a pak kampaň uložte.",
   "emailCampaignsComposerSaveDraft": "Uložit koncept",
   "emailCampaignsComposerSaveFailed": "Kampaň se nepodařilo uložit. Zkuste to znovu.",
+  "emailCampaignsComposerSavePublishedEmailInvalid": "Vyberte dostupný publikovaný e-mail. Pokud jste to právě udělali, načtěte stránku znovu a vyberte ho ještě jednou.",
   "emailCampaignsComposerSaveReadOnly": "Tato kampaň už není koncept a nelze ji upravovat.",
   "emailCampaignsComposerSaving": "Ukládání…",
   "emailCampaignsComposerSingleLocaleAudienceCzech": "Okruh příjemců zahrnuje jen česky mluvící zákazníky.",
@@ -1040,7 +1039,7 @@
   "emailCampaignsComposerTitleHint": "Název vidí jen administrátoři.",
   "emailCampaignsComposerPublishedEmailLabel": "Obsah e-mailu",
   "emailCampaignsComposerInlineEmail": "Napsat v kampani",
-  "emailCampaignsComposerPublishedEmailInvalid": "Vyberte dostupný publikovaný marketingový e-mail.",
+  "emailCampaignsComposerPublishedEmailInvalid": "Vyberte dostupný publikovaný e-mail.",
   "emailCampaignsComposerPublishedEmailConsent": "E-mail dostanou pouze příjemci se souhlasem s marketingem.",
   "emailCampaignsComposerTitleLabel": "Název",
   "emailCampaignsComposerTitlePlaceholder": "Jarní otevírací doba",
@@ -1343,5 +1342,6 @@
   "emailCampaignsSendingFailureRecipientsUnavailable": "Příjemce se nepodařilo určit, protože Dotypos nebo databáze není dostupná. Nic nebylo odesláno a kód stále platí; zkuste to za chvíli znovu.",
   "emailCampaignsSendingFailureEmailSetupMissing": "E-maily kampaní nejsou v tomto nasazení nastavené. Požádejte vývojáře, aby zkontroloval proměnné prostředí pro e-maily kampaní.",
   "emailCampaignsComposerEditPublishedEmail": "Upravit e-mail v knihovně",
+  "emailCampaignsComposerPublishedEmailPurposeMismatch": "Účel tohoto e-mailu už neodpovídá účelu kampaně. Účel určuje, jestli příjemci musí mít souhlas s marketingem. Vyberte jiný e-mail, nebo přepněte na „Napsat v kampani“, uložte a e-mail vyberte znovu.",
   "emailCampaignsComposerPublishedEmailTriggerMismatch": "Tento e-mail používá hodnoty spouštěče, které neodpovídají spouštěči této automatizace. Vyberte odpovídající e-mail nebo upravte tok."
 }

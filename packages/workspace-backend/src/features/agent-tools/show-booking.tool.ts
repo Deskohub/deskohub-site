@@ -20,7 +20,8 @@ import { startReservationTool } from "./start-reservation.tool";
 
 /** The booking view: offerings, availability, a quote, and the handoff. */
 export const bookingView: AgentToolView = {
-  uri: "ui://dh-workspace/booking-v3.html",
+  uri: "ui://dh-workspace/booking-v4.html",
+  replacedUris: ["ui://dh-workspace/booking-v3.html"],
   name: "booking",
   title: "Deskohub Workspace booking",
   description:
@@ -57,7 +58,7 @@ export const makeShowBookingTool = ({
     name: "show_booking",
     title: "Show the Deskohub Workspace booking view",
     description:
-      "Shows an interactive view where the customer chooses a Workspace offering, a date and options, checks availability and the price, and continues on the website. Prefill any choices the customer already made, including seats and times for a Team Table. The result lists the offerings and the booking_mode, so where no view is shown, continue with check_availability and get_quote.",
+      "Shows an interactive view where the customer chooses a Workspace offering, a date and options, checks availability and the price, and continues on the website. Prefill any choices the customer already made, including the number of people as seats and the times for a Team Table. The result lists the offerings and the booking_mode, so where no view is shown, continue with check_availability and get_quote.",
     access: "public",
     readOnly: true,
     unavailableCode: "offerings_unavailable",
