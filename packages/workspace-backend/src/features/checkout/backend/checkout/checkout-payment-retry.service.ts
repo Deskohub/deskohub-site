@@ -143,13 +143,22 @@ export interface ICheckoutPaymentRetryService {
   ) => Effect.Effect<PaymentRetryPreparation, PaymentRetryError>;
 }
 
+type PaymentRetryStart =
+  | { readonly state: "ready"; readonly payUrl: string }
+  | {
+      readonly state: "spot_unavailable" | "payment_settling" | "refused";
+      readonly reason?: PaymentRetryRefusalReason;
+    };
+
 /**
  * What the status page does next: open the Pay page of the same order, say
  * its spot was taken, say a payment may still settle, or say why the order
  * can't be paid again and offer booking the selection again. An order that
  * isn't found is refused without a reason.
  */
-export const toPaymentRetryStart = (preparation: PaymentRetryPreparation) =>
+export const toPaymentRetryStart = (
+  preparation: PaymentRetryPreparation
+): PaymentRetryStart =>
   Match.value(preparation).pipe(
     Match.discriminatorsExhaustive("state")({
       ready: ({ payState }) => ({

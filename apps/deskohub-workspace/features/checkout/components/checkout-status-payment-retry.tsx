@@ -14,9 +14,6 @@ type PaymentRetryStart = NonNullable<
   Awaited<ReturnType<typeof preparePaymentRetry>>["data"]
 >;
 type Refusal = Exclude<PaymentRetryStart, { readonly state: "ready" }>;
-type RefusalReason = NonNullable<
-  Extract<Refusal, { readonly state: "refused" }>["reason"]
->;
 
 const refusalReasonMessage = {
   paid: m.reservationPaymentRetryPaid,
