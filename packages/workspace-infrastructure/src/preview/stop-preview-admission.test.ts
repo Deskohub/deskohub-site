@@ -235,6 +235,35 @@ for (const step of stages) {
         )
     ).toBe(false);
   }, 20000);
+  test(step.grant +
+    " admission stops when a stage reply takes just under its limit", async () => {
+    const mock = initialServiceSandbox();
+    const suite = setup();
+    let draining = false;
+    let replies = 0;
+    const run = mock.forPr(suite, 1, undefined, (call: Call) => {
+      if (
+        draining &&
+        call.url.hostname === "storage.googleapis.com" &&
+        call.method === "POST" &&
+        call.url.searchParams.get("name") === run.prefix + step.id + ".json"
+      ) {
+        jest.advanceTimersByTime(14_999);
+        replies += 1;
+      }
+    });
+    await publishForDrain(run);
+    const options = closingOptions(run);
+    if (step.grant === "api")
+      expect(await withdrawPreviewFrontend(options)).toEqual({
+        state: "frontend-withdrawn",
+      });
+    const start = mock.writes.length;
+    draining = true;
+    expect(await step.operation(options)).toEqual({ state: step.result });
+    expect(replies).toBeGreaterThan(0);
+    expect(mock.writes).toHaveLength(start + 1);
+  }, 20000);
   for (const fault of [
     "revoked",
     "lease",
@@ -279,8 +308,8 @@ for (const step of stages) {
             }
             // A stage request may take 15 seconds, reply included.
             if (fault === "slow reply") {
-              trigger = true;
               jest.advanceTimersByTime(15_000);
+              trigger = true;
             }
             if (fault === "lease") {
               trigger = true;
