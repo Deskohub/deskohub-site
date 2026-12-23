@@ -4,7 +4,6 @@ import { RegistryContext } from "@effect/atom-react";
 import { Effect, Layer } from "effect";
 import { act } from "react";
 import type { StoredConsent } from "../consent/analytics-consent";
-import { consentAnalyticsGate } from "../consent/analytics-gate";
 import { makeFakeDeviceConsent } from "../consent/testing/fake-device-consent";
 import { readNativeAnalyticsConsent } from "../customer-api/analytics-consent-header";
 import {
@@ -258,7 +257,6 @@ describe("useAccountRelease", () => {
           device: makeFakeDevice(),
           readAnalyticsConsent: readNativeAnalyticsConsent({
             consent: () => device.consent,
-            gate: () => consentAnalyticsGate(device.consent),
             accountCheck: () => device.check,
             readSession: () => ({
               data: { user: { id: accountId } },
