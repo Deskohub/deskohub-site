@@ -28,9 +28,18 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CustomerEmailLocaleService } from "@/features/account/backend/customer-email-locale.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
+import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
+import { ManualInvoiceCreationRequests } from "@/features/accounting/admin/manual-invoice-creation-requests.service";
+import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
+import { InvoiceArchiveRepository } from "@/features/accounting/backend/invoice-archive.repository";
+import { InvoiceCancellationRepository } from "@/features/accounting/backend/invoice-cancellation.repository";
 import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
 import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/invoice-cancellation.test-utils";
+import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
+import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { formatInvoiceNumber } from "@/features/accounting/invoice";
+import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { WorkspaceCheckoutNetworkDetailsService } from "@/features/checkout/backend/fulfillment/network-details.service";
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
@@ -338,6 +347,72 @@ const setUp = async ({
           })
         )
       ),
+    /** Staff cancel the booking through the invoice that bills it. */
+    cancelInvoice: () => {
+      const invoiceId = invoiceIdSchema.make(randomUUID());
+      const alone = Effect.succeed({
+        outcome: "cancelled" as const,
+        cancellation: {
+          invoiceId,
+          cancelledAt: Temporal.Now.instant(),
+          cause: "invoice_cancellation" as const,
+          correctiveDocumentNumber: "WS-OD-2026-000001",
+          correctiveDocumentIssuedAt: Temporal.Now.instant(),
+          source: actor.source,
+          actor: actor.administrator,
+          notices: {
+            customer: "not_owed" as const,
+            internal: "accepted" as const,
+            needsAttention: false,
+          },
+        },
+      });
+      return runtime.runPromise(
+        Effect.flatMap(InvoiceAdministrationService, (invoices) =>
+          invoices.cancel({
+            invoiceId,
+            actor,
+            confirmedCustomerNotice: false,
+            reservation: { sendCancellationEmail: true },
+          })
+        ).pipe(
+          Effect.provide(
+            InvoiceAdministrationService.Default.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.mock(DotyposService, {}),
+                  Layer.mock(InvoiceRepository, {}),
+                  Layer.mock(InvoiceEmailDeliveryRepository, {}),
+                  Layer.mock(InvoiceEmailDeliveryService, {}),
+                  Layer.mock(ManualInvoiceCreationRequests, {}),
+                  Layer.mock(InvoiceArchiveRepository, {}),
+                  Layer.mock(InvoiceCancellationRepository, {
+                    find: () => Effect.succeed(null),
+                  }),
+                  Layer.mock(InvoiceCancellationService, {
+                    plan: () =>
+                      Effect.succeed({
+                        invoice: {
+                          id: invoiceId,
+                          invoiceNumber: formatInvoiceNumber({
+                            year: 2026,
+                            sequence: 1,
+                          }),
+                          reservationId: reservation.id,
+                          cancelled: false,
+                        },
+                        customerNotice: "not_owed" as const,
+                        reservation: "cancels_reservation" as const,
+                      }),
+                    cancelStandalone: () => alone,
+                  })
+                )
+              )
+            )
+          )
+        )
+      );
+    },
     /** Staff change the booking in Dotypos, without Workspace. */
     changeInDotypos,
     dotyposVersion: () => version.toString(),
@@ -530,7 +605,26 @@ describe.skipIf(!testDatabase)(
         })
     );
 
-    test("forgets a cancellation undone in Dotypos or restored by staff", () =>
+    test("forgets the sighting once staff restore the booking", () =>
+      withBooking({}, async (booking) => {
+        booking.changeInDotypos("CANCELLED");
+        await booking.see(Temporal.Now.instant());
+        await booking.cancel();
+        await booking.restore();
+
+        expect(await booking.readState()).toEqual({
+          workspace: "confirmed",
+          dotypos: "CONFIRMED",
+        });
+        expect(
+          await booking.query(
+            "select dotypos_cancellation_seen_at as seen from workspace_reservations where id = $1",
+            [booking.reservationId]
+          )
+        ).toEqual([{ seen: null }]);
+      }));
+
+    test("forgets a cancellation undone in Dotypos", () =>
       withBooking({ day: yesterday }, async (booking) => {
         booking.changeInDotypos("CANCELLED");
         await booking.see(morningOf(yesterday));
@@ -719,6 +813,15 @@ describe.skipIf(!testDatabase)(
 
         expect(await booking.readClaim()).toBe("consumed");
         expect((await booking.readPack()).status).toBe("cancelled");
+      }));
+
+    test("returns the entry when staff cancel through the booking's invoice", () =>
+      withBooking({}, async (booking) => {
+        await booking.cancelInvoice();
+
+        expect((await booking.readPack()).entriesLeft).toBe(5);
+        expect((await booking.readState()).workspace).toBe("cancelled");
+        expect(booking.mailed()[0]).toContain(lastUsableDay);
       }));
 
     test("returns one entry when two staff cancel at once", () =>

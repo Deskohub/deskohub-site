@@ -106,6 +106,10 @@ import { loadEarlySetupDetails } from "../reservation/backend/early-setup-detail
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "../reservation/backend/workspace-reservation.service";
+import {
+  asksCancelledInTime,
+  isWorkspaceCancelling,
+} from "../reservation/backend/dotypos-cancellation";
 import { canCancelReservation } from "../reservation/reservation-cancellation-policy";
 import { toContractWithdrawal } from "../withdrawal/backend/withdrawal.repository";
 import { toAdministrationWithdrawal } from "./administration-withdrawal";

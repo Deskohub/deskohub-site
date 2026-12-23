@@ -1044,7 +1044,7 @@
   "reservationCancellationEmailSubject": "Ваше бронювання в Deskohub Workspace скасовано",
   "reservationCancellationEmailHeading": "Ваше бронювання в коворкінгу скасовано",
   "reservationCancellationEmailBody": "Наведене нижче бронювання скасовано. Якщо його вже оплачено, цей лист не підтверджує повернення коштів; з оплатою ми радо допоможемо.",
-  "reservationCancellationEmailEntryReturned": "Ми повернули відвідування до вашого пакета відвідувань. Скористатися ним можна до {date}.",
+  "reservationCancellationEmailEntryReturned": "Ми повернули відвідування до вашого пакета відвідувань. Ним можна скористатися до {date} включно.",
   "withdrawalReceiptEmailBody": "Підтверджуємо, що ми отримали вашу заяву про відмову від договору, зазначеного нижче. Договір цим припиняється.",
   "withdrawalStatementText": "Я відмовляюся від договору: {contract}.",
   "withdrawalEmailStatementLabel": "Заява",

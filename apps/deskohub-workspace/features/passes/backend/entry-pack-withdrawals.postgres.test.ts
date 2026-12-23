@@ -37,7 +37,10 @@ import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-l
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { applyPackAdjustment } from "../admin/apply-pass-adjustment";
-import { consumeEntryPackClaim } from "./entry-pack-redemption";
+import {
+  consumeEntryPackClaim,
+  returnSpentEntryPackClaim,
+} from "./entry-pack-redemption";
 
 const database = await createWorkspacePostgresSuiteDatabase(
   "entry_pack_withdrawals"
@@ -489,6 +492,26 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     expect(input.refundBasis).toEqual({ kind: "full" });
     expect(input.refundAmount).toEqual(currencyCZK(100_119));
     await run(recordEffect(input));
+  });
+
+  test("refunds more once a cancelled booking gave its entry back", async () => {
+    const pack = await seed();
+    const reservationId = await addClaim(pack, "2027-03-26", "consumed");
+    const spent = await statement(pack);
+    expect(spent.refundBasis).toMatchObject({ unstarted: 4, total: 5 });
+
+    await run(
+      Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+        transaction(returnSpentEntryPackClaim(reservationId))
+      )
+    );
+
+    const returned = await statement(pack);
+    expect(returned.refundBasis).toEqual({ kind: "full" });
+    expect(returned.refundAmount.value).toBeGreaterThan(
+      spent.refundAmount.value
+    );
+    await run(recordEffect(returned));
   });
 
   test("can record a zero refund before the final booked service ends", async () => {
