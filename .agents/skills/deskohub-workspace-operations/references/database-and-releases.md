@@ -25,6 +25,18 @@ Every push to `main` that touches Workspace inputs deploys production, so mergin
 
 After the canonical smoke check passes, the last step submits the production sitemap's canonical URLs to IndexNow with `apps/deskohub-workspace/scripts/submit-indexnow.ts`. It runs after the rollback and failure steps, with `continue-on-error`, so a failed or cancelled submission never fails or rolls back the release. A failure shows up as a `::warning` annotation on the run. The step log records only the HTTP status, host, and URL count, never the key. IndexNow verifies the key at `/<key>.txt`, which only production serves. Rotating the key means renaming the `app/<key>.txt` route folder along with `features/public-pages/indexnow-key.ts`.
 
+### Backend settings the release requires
+
+`productionBackendSettings` (`packages/workspace-infrastructure/src/config/production-backend-settings.ts`) lists every setting the Cloud Run backend reads and how production supplies it: from the deploy job, the stack, the image or Cloud Run, or deliberately not at all, with the reason. The first step of `gcp-baseline` runs `scripts/production-stack-config.ts`, which stops the release before anything is built, migrated or deployed when a required one is missing. Its error names the setting, the `workspace-gcp-production` GitHub variable to set, and what breaks without it. Restores build the same config, so keep those variables set while a rollback may be needed.
+
+`apps/deskohub-workspace-api/src/production-settings.test.ts` compares the list with the settings read by the code the production image runs, in both directions. When it fails on a new setting:
+
+1. Classify the setting in the list. Mark it `optional` only when production works as intended without it, and say what is lost.
+2. When the deploy job supplies it, bind it in `scripts/production-stack-config.ts` (a secret with its consumers, or a plain variable), add the plain variable to `BackendPlainEnvironment`, and pass it in the deploy workflow's `gcp-env`.
+3. Have the owner create the secret and set the GitHub variable before merging. Merging a required setting without its variable stops the next release.
+
+The test doesn't check which service gets a secret: `consumers` must cover every service whose routes read it.
+
 Don't add database branch swapping unless the user asks for it. Don't put migrations in the Vercel build.
 
 Old and new functions overlap during a rollout. When a schema change would break queries, mutations, constraints, or decoded data in the previous deployment, ship an expand, backfill, and compatibility release that keeps both representations in sync. Rename or drop the old representation only in a later release, after the compatibility version is fully deployed.
