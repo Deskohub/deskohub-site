@@ -248,8 +248,8 @@ describe.skipIf(!testDatabase)(
       ).toEqual(["customer", "internal"]);
     });
 
-    // Far enough from today that the run's time zone can't matter.
-    const today = Temporal.Now.plainDateISO();
+    const today = Temporal.Now.plainDateISO("Europe/Prague");
+    const tomorrow = today.add({ days: 1 }).toString();
     const past = today.subtract({ days: 5 }).toString();
     const future = today.add({ days: 5 }).toString();
     const later = today.add({ days: 40 }).toString();
@@ -269,7 +269,15 @@ describe.skipIf(!testDatabase)(
         validUntil: later,
         stays: true,
       },
-      // Its status stays active after its last day.
+      // `validUntil` is the day after the last day: today is the last day.
+      {
+        product: "unlimited",
+        validFrom: past,
+        validUntil: tomorrow,
+        stays: true,
+      },
+      // Its status stays active after its last day, which was yesterday.
+      { product: "unlimited", validFrom: past, validUntil: today.toString() },
       { product: "unlimited", validFrom: "2026-01-01", validUntil: past },
       { product: "unlimited", status: "withdrawn" },
       { product: "unlimited", status: "cancelled" },
