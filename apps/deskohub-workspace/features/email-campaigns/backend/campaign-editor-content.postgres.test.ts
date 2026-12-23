@@ -19,6 +19,11 @@ import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-util
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { richCampaignBodies } from "../body/campaign-body-document.test-utils";
 import { markdownCampaignBody } from "../body/campaign-content-codec.test-utils";
+import {
+  seedAutomatedCampaign,
+  seedAutomation,
+  seedAutomationVersion,
+} from "./email-campaigns.test-utils";
 
 const testDatabase = await createWorkspacePostgresSuiteDatabase(
   "campaign_editor_content"
@@ -102,6 +107,18 @@ const createDraft = () =>
     },
   });
 
+/** Moves every campaign's own text to the library, as a release does. */
+const moveTextsToLibrary = async () => {
+  if (!testDatabase) return;
+  await Effect.runPromise(
+    Effect.flatMap(CampaignTextMove, ({ run }) => run).pipe(
+      Effect.provide(
+        CampaignTextMove.Default.pipe(Layer.provide(testDatabase.layer))
+      )
+    )
+  );
+};
+
 describe.skipIf(!testDatabase)("campaign editor content", () => {
   beforeAll(async () => {
     if (!testDatabase) return;
@@ -183,14 +200,7 @@ describe.skipIf(!testDatabase)("campaign editor content", () => {
   test("a client still reads and edits the text of a campaign moved to the library", async () => {
     const { id } = await createDraft();
     const before = await invoke("getCampaign", { campaignId: id });
-    if (!testDatabase) return;
-    await Effect.runPromise(
-      Effect.flatMap(CampaignTextMove, ({ run }) => run).pipe(
-        Effect.provide(
-          CampaignTextMove.Default.pipe(Layer.provide(testDatabase.layer))
-        )
-      )
-    );
+    await moveTextsToLibrary();
     const { emailId, ...moved } = await invoke("getCampaign", {
       campaignId: id,
     });
@@ -203,6 +213,51 @@ describe.skipIf(!testDatabase)("campaign editor content", () => {
     });
     expect(edited.content["cs-CZ"]).toEqual(before.content["cs-CZ"]);
     expect(edited.content["en-US"]?.bodyMarkdown).toBe("Plain **news**");
+  });
+
+  test("the editor reads the same documents once a campaign is moved to the library", async () => {
+    const { id } = await createDraft();
+    const before = await invoke("getCampaignEditorContent", { campaignId: id });
+    await moveTextsToLibrary();
+    const { emailId, ...moved } = await invoke("getCampaignEditorContent", {
+      campaignId: id,
+    });
+    expect(emailId).toBeDefined();
+    expect(moved).toEqual(before);
+  });
+
+  test("each automation version keeps its own text once moved to the library", async () => {
+    if (!testDatabase) return;
+    const { db } = testDatabase;
+    const campaignId = await seedAutomatedCampaign(db, {
+      purpose: "marketing",
+    });
+    const flow = {
+      trigger: { _tag: "ReservationBooked" },
+      steps: [{ _tag: "Send", id: "send" }],
+    };
+    const version = (versionNumber: number, text: string) =>
+      seedAutomationVersion(db, {
+        campaignId,
+        purpose: "marketing",
+        versionNumber,
+        text,
+        flow,
+      });
+    await version(1, "První verze");
+    const activeVersionId = await version(2, "Druhá verze");
+    await seedAutomation(db, { campaignId, activeVersionId });
+
+    const versions = () =>
+      Promise.all(
+        [1, 2].map((versionNumber) =>
+          invoke("getAutomationVersion", { campaignId, versionNumber })
+        )
+      );
+    const before = await versions();
+    expect(before[0]?.content).not.toEqual(before[1]?.content);
+    await moveTextsToLibrary();
+    expect(await versions()).toEqual(before);
   });
 
   test("still takes a Markdown body next to document ones", async () => {

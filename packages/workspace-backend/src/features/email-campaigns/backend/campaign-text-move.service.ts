@@ -102,7 +102,8 @@ export class CampaignTextMove extends Context.Service<
             schedule: Schedule.exponential("250 millis"),
           }),
           Effect.as(Option.none<CampaignId>()),
-          Effect.catch((cause) =>
+          // A broken stored text can throw; it mustn't stop the others.
+          Effect.catchCause((cause) =>
             Effect.logError(
               "A campaign's text stayed where it was",
               cause

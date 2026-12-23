@@ -662,7 +662,8 @@ jobs:
   # and shows as a red job, which "Re-run failed jobs" starts again.
   move-campaign-texts:
     needs: cutover
-    if: needs.cutover.result == 'success'
+    # Runs also when a release skips the Cloud Run jobs the cutover follows.
+    if: ${{ !cancelled() && needs.cutover.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: Production – deskohub-workspace-site
@@ -670,6 +671,12 @@ jobs:
       - *checkout
       - *setup-bun
       - *install
+
+      # Gitignored, and the move imports them. Workspace CI runs the same
+      # steps from a clean install.
+      - name: Generate the translations the move needs
+        timeout-minutes: 5
+        run: bun turbo i18n:compile --filter=deskohub-workspace
 
       - name: Move campaign texts to the Email Library
         timeout-minutes: 10

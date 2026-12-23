@@ -6,6 +6,7 @@ import {
   type AutomationVersionDetailType as AutomationVersionDetail,
   type AutomationVersionSummaryType as AutomationVersionSummary,
   AutomationFlow as automationFlowContractSchema,
+  type EmailVersionId,
   requiredEmailLocale,
 } from "@deskohub/workspace-admin-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
@@ -81,8 +82,10 @@ import { authUser } from "../../../../db/schema/auth";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { WorkspaceLocks } from "../../../../db/workspace-locks";
 import {
+  getCampaignEmailVersion,
   hashPublishedCampaignEmail,
   lockCampaignEmailPublication,
+  readableCampaignContent,
   validatePublishedEmailForAutomationTrigger,
   writtenCampaignContent,
 } from "../../backend/campaign-published-email";
@@ -302,7 +305,7 @@ export class AutomationLifecycle extends Context.Service<
               Effect.flatMap(([version]) =>
                 version === undefined
                   ? Effect.fail(new AutomationVersionNotFound(input))
-                  : Effect.succeed(toVersionDetail(version))
+                  : loadVersionDetail(version)
               )
             )
           );
@@ -1326,6 +1329,8 @@ const selectVersions = (input: {
         purpose: emailCampaignAutomationVersions.purpose,
         templateKey: emailCampaignAutomationVersions.templateKey,
         content: emailCampaignAutomationVersions.content,
+        frozenEmailVersionId:
+          emailCampaignAutomationVersions.frozenEmailVersionId,
         audienceFilter: emailCampaignAutomationVersions.audienceFilter,
         draftHash: emailCampaignAutomationVersions.draftHash,
         activatedAt: emailCampaignAutomationVersions.activatedAt,
@@ -1389,6 +1394,7 @@ type VersionRow = {
   readonly purpose: CampaignPurpose;
   readonly templateKey: CampaignTemplateKey;
   readonly content: CampaignLocalizedContent;
+  readonly frozenEmailVersionId: EmailVersionId | null;
   readonly audienceFilter: AudienceFilter;
   readonly draftHash: string;
   readonly activatedAt: Temporal.Instant;
@@ -1412,11 +1418,24 @@ const toVersionSummary = (version: VersionRow): AutomationVersionSummary => ({
   active: version.active,
 });
 
-const toVersionDetail = (version: VersionRow): AutomationVersionDetail => ({
-  ...toVersionSummary(version),
-  flow: version.flow,
-  purpose: version.purpose,
-  templateKey: version.templateKey,
-  content: writeCampaignContent(version.content, "markdown"),
-  audienceFilter: version.audienceFilter,
-});
+/** The version with the texts it sends, from its frozen email if it has one. */
+const loadVersionDetail = Effect.fn("AutomationLifecycle.loadVersionDetail")(
+  function* (version: VersionRow) {
+    const { db } = yield* WorkspaceTransaction;
+    const frozen =
+      version.frozenEmailVersionId === null
+        ? undefined
+        : yield* getCampaignEmailVersion(db, version.frozenEmailVersionId);
+    return {
+      ...toVersionSummary(version),
+      flow: version.flow,
+      purpose: version.purpose,
+      templateKey: version.templateKey,
+      content: writeCampaignContent(
+        readableCampaignContent(version.content, frozen),
+        "markdown"
+      ),
+      audienceFilter: version.audienceFilter,
+    } satisfies AutomationVersionDetail;
+  }
+);

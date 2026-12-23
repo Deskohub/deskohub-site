@@ -21,7 +21,7 @@ import {
   toOperationError,
 } from "@deskohub/workspace-domain/features/email-campaigns/backend/campaign-operation-errors";
 import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
-import { Context, Effect, Layer, Match, Option, Schema } from "effect";
+import { Context, Effect, Layer, Match, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { CampaignRow } from "../../../db/schema";
 import {
@@ -62,8 +62,8 @@ import {
   toAdministrationSendStatus,
 } from "./campaign-operation-projections";
 import {
+  readableCampaignContent,
   sampleCampaignEmailContent,
-  writtenCampaignContent,
 } from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendService } from "./campaign-send.service";
@@ -249,19 +249,6 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     });
   });
 
-  const withLinkedLocales = <T extends { readonly locales: readonly Locale[] }>(
-    campaign: CampaignRow,
-    projected: T
-  ) =>
-    campaign.emailId
-      ? campaigns.getLinkedEmail(campaign).pipe(
-          Effect.map((publication) => ({
-            ...projected,
-            locales: linkedLocales(publication),
-          }))
-        )
-      : Effect.succeed(projected);
-
   const linkedLocales = (
     publication: Effect.Success<ReturnType<typeof campaigns.getLinkedEmail>>
   ) =>
@@ -271,24 +258,28 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         )
       : [];
 
-  /** With the texts of a written library email, as a campaign's own. */
-  const campaignDetail = (campaign: CampaignRow) =>
-    campaign.emailId
-      ? campaigns.getLinkedEmail(campaign).pipe(
-          Effect.map((linked) => ({
-            ...toAdministrationCampaignDetail({
-              ...campaign,
-              content: Option.fromUndefinedOr(linked).pipe(
-                Option.flatMap(({ document }) =>
-                  writtenCampaignContent(document)
-                ),
-                Option.getOrElse(() => campaign.content)
-              ),
-            }),
-            locales: linkedLocales(linked),
-          }))
-        )
-      : Effect.succeed(toAdministrationCampaignDetail(campaign));
+  /** Projects a campaign with the texts and languages of its linked email. */
+  const projectWithLinkedEmail =
+    <T extends { readonly locales: readonly Locale[] }>(
+      project: (campaign: CampaignRow) => T
+    ) =>
+    (campaign: CampaignRow) =>
+      campaign.emailId
+        ? campaigns.getLinkedEmail(campaign).pipe(
+            Effect.map((linked) => ({
+              ...project({
+                ...campaign,
+                content: readableCampaignContent(campaign.content, linked),
+              }),
+              locales: linkedLocales(linked),
+            }))
+          )
+        : Effect.succeed(project(campaign));
+
+  const campaignDetail = projectWithLinkedEmail(toAdministrationCampaignDetail);
+  const campaignEditorContent = projectWithLinkedEmail(
+    toAdministrationCampaignEditorContent
+  );
 
   /** Who the campaign's audience reaches now, as the real send would. */
   const previewCampaignRecipients = Effect.fn(
@@ -388,16 +379,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     getCampaign: ({ campaignId }) =>
       campaigns.get(campaignId).pipe(Effect.flatMap(campaignDetail)),
     getCampaignEditorContent: ({ campaignId }) =>
-      campaigns
-        .get(campaignId)
-        .pipe(
-          Effect.flatMap((campaign) =>
-            withLinkedLocales(
-              campaign,
-              toAdministrationCampaignEditorContent(campaign)
-            )
-          )
-        ),
+      campaigns.get(campaignId).pipe(Effect.flatMap(campaignEditorContent)),
     createCampaign: ({ campaign }) =>
       readCampaignContent(campaign.content).pipe(
         Effect.flatMap((content) =>

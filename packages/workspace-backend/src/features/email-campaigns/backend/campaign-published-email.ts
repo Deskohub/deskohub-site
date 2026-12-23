@@ -232,6 +232,19 @@ export const writtenCampaignContent = (
 };
 
 /**
+ * The texts a campaign, or a version of one, reads as: those of its linked
+ * email when that is written text, otherwise the ones it holds itself.
+ */
+export const readableCampaignContent = (
+  own: CampaignLocalizedContent,
+  linked: { readonly document: EmailDocument } | undefined
+): CampaignLocalizedContent =>
+  Option.fromUndefinedOr(linked).pipe(
+    Option.flatMap(({ document }) => writtenCampaignContent(document)),
+    Option.getOrElse(() => own)
+  );
+
+/**
  * A campaign's own texts as the library document that says the same: what
  * `writtenCampaignContent` reads back.
  */

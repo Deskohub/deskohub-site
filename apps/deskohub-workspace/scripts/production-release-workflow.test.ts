@@ -292,13 +292,42 @@ describe("deploy-workspace-production workflow", () => {
   test("moves campaign texts only after a committed cutover, and can't undo or hide it", () => {
     const move = doc.jobs["move-campaign-texts"];
     expect(move.needs).toBe("cutover");
-    expect(move.if).toBe("needs.cutover.result == 'success'");
+    // A skipped Cloud Run job must not skip the move silently.
+    expect(move.if).toBe(
+      "$" + "{{ !cancelled() && needs.cutover.result == 'success' }}"
+    );
     const step = stepByName("Move campaign texts to the Email Library");
     expect(move.steps).toContainEqual(step);
     expect(step["continue-on-error"]).toBeUndefined();
     expect(step["timeout-minutes"]).toBeGreaterThan(0);
     for (const job of Object.values(doc.jobs))
       expect([job.needs].flat()).not.toContain("move-campaign-texts");
+  });
+
+  test("Workspace CI runs the campaign text move from a clean install, as the release does", () => {
+    const install = "bun install --frozen-lockfile";
+    const afterInstall = (steps: readonly WorkflowStep[] = []) =>
+      steps.slice(steps.findIndex(({ run }) => run === install) + 1);
+    const [generate, move] = afterInstall(
+      doc.jobs["move-campaign-texts"].steps
+    );
+    expect(move).toBe(stepByName("Move campaign texts to the Email Library"));
+
+    const ci = parseWorkflow(
+      resolve(import.meta.dir, "../../../.github/workflows/workspace-tests.yml")
+    );
+    // Any step between them could generate what the release job lacks.
+    const [ciGenerate, ciMove] = afterInstall(
+      ci.jobs["validate-workspace"]?.steps
+    );
+    expect(ciGenerate?.run).toBeDefined();
+    expect(ciGenerate?.run).toBe(generate?.run);
+    expect(ciMove?.["working-directory"]).toBe(move?.["working-directory"]);
+    const script = "bun scripts/move-campaign-texts.ts";
+    for (const step of [move, ciMove]) {
+      expect(step?.run?.trim()).toEndWith(script);
+      expect(step?.["continue-on-error"]).toBeUndefined();
+    }
   });
 
   test("exposes the Neon API key only to the steps that write the production database", () => {

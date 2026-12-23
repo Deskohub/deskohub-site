@@ -334,6 +334,19 @@ describe.skipIf(!database)("moving campaign texts to the library", () => {
     await pool.query("delete from email_campaigns where id = $1", [id]);
   });
 
+  test("moves the others when one campaign's stored text is broken", async () => {
+    const { rows: broken } = await pool.query(
+      `insert into email_campaigns (title, purpose, template_key, content)
+       values ('Broken', 'marketing', 'workspace', '{"en-US":null}')
+       returning id`
+    );
+    await insertDraft("After the broken one", "marketing", bilingual);
+    const [{ id }] = broken;
+    expect(await move()).toEqual({ moved: 1, failed: [id], remaining: 1 });
+    expect(await ownTexts()).toEqual(["Broken"]);
+    await pool.query("delete from email_campaigns where id = $1", [id]);
+  });
+
   test("lets a delivery that holds the send finish first", async () => {
     const { campaignId, sendId } = await seedCampaignSend(db, {
       purpose: "operational",
