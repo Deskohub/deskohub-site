@@ -353,6 +353,20 @@ describe("removing the avatar", () => {
   });
 });
 
+// No photo on screen may be a failed lookup, so a photo after the upload may
+// be an older one.
+test("an unclear upload stays unknown when no photo showed before it", async () => {
+  const { registry, workspace, device } = makeFakeCustomerData("linked");
+  device.pickedImage = Option.some(pickedPng());
+  registry.mount(accountAtom);
+  await settle(registry, accountAtom);
+  workspace.fail("uploadAvatar", "unavailable-once-applied");
+
+  expect(await act(registry, "change")).toEqual(
+    AvatarFeedback.Failed({ error: CustomerViewError.SaveUnknown() })
+  );
+});
+
 describe("while an action runs", () => {
   test("the controls wait and the upload announces itself", async () => {
     const { registry, workspace, device } = makeFakeCustomerData("linked");

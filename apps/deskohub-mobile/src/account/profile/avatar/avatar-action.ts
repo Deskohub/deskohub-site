@@ -80,16 +80,19 @@ type AvatarPhoto = Option.Option.Value<ReturnType<typeof photoOf>>;
 
 /**
  * Settles an avatar write's unclear answer by the photo the account has now:
- * `saved` tells it from the one on screen before the write.
+ * `saved` tells it from the one on screen before the write, or can't tell.
  */
 const settleAvatar = (
   get: Atom.FnContext,
-  saved: (now: AvatarPhoto, shown: Option.Option<AvatarPhoto>) => boolean
+  saved: (
+    now: AvatarPhoto,
+    shown: Option.Option<AvatarPhoto>
+  ) => Option.Option<boolean>
 ) =>
   settleChange(
     Effect.map(readAccount, (now) => {
       const shown = AsyncResult.value(get.registry.get(accountAtom));
-      return Option.map(photoOf(now), (photo) =>
+      return Option.flatMap(photoOf(now), (photo) =>
         saved(photo, Option.flatMap(shown, photoOf))
       );
     })
@@ -132,11 +135,10 @@ const uploadAvatar = ({
       customerWrite,
       Effect.asVoid,
       Effect.catchTags(
-        // Every upload gets a version of its own.
-        settleAvatar(
-          get,
-          ({ version }, shown) =>
-            !Option.exists(shown, (photo) => photo.version === version)
+        // Every upload gets a version of its own. With no photo on screen
+        // to compare, the one there now may be older than this upload.
+        settleAvatar(get, ({ version }, shown) =>
+          Option.map(shown, (photo) => photo.version !== version)
         )
       ),
       refreshAvatar(get)
@@ -174,7 +176,7 @@ const removeAvatar = (get: Atom.FnContext) =>
       ).pipe(
         customerWrite,
         Effect.asVoid,
-        Effect.catchTags(settleAvatar(get, () => false)),
+        Effect.catchTags(settleAvatar(get, () => Option.some(false))),
         refreshAvatar(get),
         Effect.as<AvatarStep>("removed")
       )
