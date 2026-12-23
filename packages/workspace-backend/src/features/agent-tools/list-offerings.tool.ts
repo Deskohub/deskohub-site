@@ -12,6 +12,7 @@ import {
   getPublicOpeningHours,
   type PublicOffering,
 } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getTableBaseAmount } from "@deskohub/workspace-domain/features/checkout/table-product-catalog";
 import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { discoveryTools } from "@deskohub/workspace-ports";
@@ -176,6 +177,7 @@ const loadAgentTeamTableOfferings = ({
                 price: toAgentToolMoney(price),
                 price_unit: "booking",
                 ...getAdvertisedPrice({ advertisedPrice }),
+                seat_price: toAgentToolMoney(getTableBaseAmount(1)),
                 following_hour_price: toAgentToolMoney(followingHourPrice),
                 add_ons: [],
                 reservation_url: reservationUrl,

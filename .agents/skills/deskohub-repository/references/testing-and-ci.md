@@ -85,6 +85,8 @@ The same nested tick sleeps through Playwright replies that have already arrived
 
 ## GitHub Actions
 
+- Workflows run the `.mjs` files in `.github/actions` with Node before any packages are installed. Keep them dependency-free `.mjs` and give them JSDoc types, not a hand-written `.d.mts`, which TypeScript trusts without comparing it to the code.
+- Workspace CI lints and strictly type-checks the script folders that `biome.json` (`files.includes`) and `.github/actions/tsconfig.json` (`include`) list. To add a folder, list it in both, start each file with `// @ts-check` (after any shebang), then fix what `bun biome check .github/actions` and `bun tsc --project .github/actions/tsconfig.json` report. `checkJs` stays off because it would also report every unannotated module the scripts import; `type-checked-scripts.repository-wide.test.ts` fails on a listed script without the comment.
 - Pin every third-party action to a full commit SHA, not an annotated tag object, with a `# vX.Y.Z` comment.
 - Set `persist-credentials: false` on checkouts that never push.
 - Give each secret, and each GitHub App token's `permission-*` inputs, to the narrowest step or job that uses it.
