@@ -28,7 +28,10 @@ import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { instantStringSchema } from "@/shared/utils/temporal";
+import {
+  instantStringSchema,
+  plainDateStringSchema,
+} from "@/shared/utils/temporal";
 import {
   type Invoice,
   InvoiceRepository,
@@ -171,6 +174,19 @@ describe("InvoiceAdministrationService", () => {
             findById: (id) =>
               Effect.succeed(id === packInvoice.id ? packInvoice : invoice),
             list: () => Effect.succeed([manualInvoice, invoice, packInvoice]),
+            findInvoicedPasses: () =>
+              Effect.succeed(
+                new Map([
+                  [
+                    packInvoice.document.orderId,
+                    {
+                      product: "unlimited",
+                      status: "active",
+                      validUntil: plainDateStringSchema.make("2099-01-01"),
+                    },
+                  ],
+                ])
+              ),
           }),
           deliveryLedger((id) =>
             id === invoice.id ? failedInternally : deliveredEverywhere
@@ -210,9 +226,14 @@ describe("InvoiceAdministrationService", () => {
       result[0].items.find(({ id }) => id === packInvoice.id)
     ).toMatchObject({
       source: "pass-purchase",
+      passProduct: "unlimited",
       reservationId: null,
     });
-    expect(result[2]).toMatchObject({ source: "pass-purchase" });
+    expect(result[2]).toMatchObject({
+      source: "pass-purchase",
+      passProduct: "unlimited",
+    });
+    expect(result[1].passProduct).toBeNull();
   });
 
   const dotyposCustomer = (
@@ -551,6 +572,7 @@ const item = (
   currency: "CZK",
   paymentStatus: "paid",
   source: "legacy",
+  passProduct: null,
   actor: null,
   delivery: { customer: "accepted", internal: "accepted" },
   needsAttention: false,
@@ -729,6 +751,7 @@ describe("InvoiceAdministrationService cancellation", () => {
                   null
               ),
             list: () => Effect.succeed([...(options.invoices ?? [])]),
+            findInvoicedPasses: () => Effect.succeed(new Map()),
             findManualIssuerProfileLinks: () => Effect.succeed([]),
             listWithUnreadable: () =>
               Effect.succeed({

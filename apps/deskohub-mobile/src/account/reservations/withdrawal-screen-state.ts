@@ -16,11 +16,13 @@ import {
   customerRead,
   customerWrite,
   refreshAfterWrite,
+  whenUnclear,
 } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
   CustomerViewError,
   toCustomerViewError,
+  uncheckedReasonOf,
 } from "../../customer-api/customer-view-error";
 import type { AppLocale } from "../../i18n/app-locale";
 import { reservationHistoryAtom } from "./reservations-list-state";
@@ -34,23 +36,68 @@ export const withdrawalQuoteAtom = Atom.family((key: string) => {
     CustomerReservationOrderId,
     AppLocale,
   ];
-  return customerDataRuntime.atom(
-    Effect.service(CustomerApi).pipe(
-      Effect.flatMap((api) =>
-        api.reservations.getWithdrawalQuote({
-          params: { orderId },
-          query: { locale },
-        })
-      ),
-      customerRead({ accountRead: false })
-    )
-  );
+  return customerDataRuntime.atom(readWithdrawalQuote(orderId, locale));
 });
+
+const readWithdrawalQuote = (
+  orderId: CustomerReservationOrderId,
+  locale: AppLocale
+) =>
+  Effect.service(CustomerApi).pipe(
+    Effect.flatMap((api) =>
+      api.reservations.getWithdrawalQuote({
+        params: { orderId },
+        query: { locale },
+      })
+    ),
+    customerRead({ accountRead: false })
+  );
 
 export const withdrawalQuoteKey = (
   orderId: CustomerReservationOrderId,
   locale: AppLocale
 ) => `${orderId} ${locale}`;
+
+/** What confirming a withdrawal came to, as far as anyone knows. */
+export type WithdrawalOutcome = Data.TaggedEnum<{
+  /** The server answered with the receipt. */
+  Received: { readonly receipt: CustomerWithdrawalReceipt };
+  /** The answer was unclear, but the order is withdrawn from: no receipt. */
+  Recorded: Record<never, never>;
+  /** The answer was unclear; the order can still be withdrawn from. */
+  NotReceived: Record<never, never>;
+  /** The answer was unclear; the order can't be withdrawn from, for `reason`. */
+  NotReceivedRefused: { readonly reason: CustomerWithdrawalRefusedReason };
+  /** The answer was unclear and so was the check, maybe for a `reason`. */
+  Unconfirmed: { readonly reason: Option.Option<CustomerViewError> };
+}>;
+export const WithdrawalOutcome = Data.taggedEnum<WithdrawalOutcome>();
+
+/**
+ * A withdrawal with an unclear answer, settled by the quote the order gives
+ * now: the server quotes only an order nobody withdrew from. It is never sent
+ * again on its own, but the customer may: the server answers a repeat with
+ * the withdrawal it holds.
+ */
+const settleWithdrawal = (
+  orderId: CustomerReservationOrderId,
+  locale: AppLocale
+) =>
+  readWithdrawalQuote(orderId, locale).pipe(
+    Effect.as(WithdrawalOutcome.NotReceived()),
+    Effect.catchTag("CustomerWithdrawalRefused", ({ reason }) =>
+      Effect.succeed(
+        reason === "already_withdrawn"
+          ? WithdrawalOutcome.Recorded()
+          : WithdrawalOutcome.NotReceivedRefused({ reason })
+      )
+    ),
+    Effect.catch((failure) =>
+      Effect.succeed(
+        WithdrawalOutcome.Unconfirmed({ reason: uncheckedReasonOf(failure) })
+      )
+    )
+  );
 
 /**
  * POST /reservations/:orderId/withdrawal, the "Confirm withdrawal", one per
@@ -68,6 +115,10 @@ export const withdrawAtom = Atom.family((orderId: CustomerReservationOrderId) =>
           })
         ),
         customerWrite,
+        Effect.map((receipt) => WithdrawalOutcome.Received({ receipt })),
+        Effect.catchTags(
+          whenUnclear(() => settleWithdrawal(orderId, payload.locale))
+        ),
         refreshAfterWrite(get, [reservationHistoryAtom])
       )
   )
@@ -91,7 +142,21 @@ export type WithdrawalNameField =
 export type WithdrawalStatementQuote = {
   readonly quote: CustomerWithdrawalQuote;
   readonly refundChanged: boolean;
+  /** The server asked for a name the quote doesn't lack; it keeps asking. */
+  readonly nameRequired: boolean;
 };
+
+/** Why the statement is still open after a confirmation. */
+export type WithdrawalConfirmationFailure = Data.TaggedEnum<{
+  /** The request was refused or never left: nothing was recorded. */
+  Failed: { readonly error: CustomerViewError };
+  /** The answer was unclear, and the server holds no withdrawal. */
+  NotReceived: Record<never, never>;
+  /** Nobody knows whether it was recorded, maybe for a `reason`. */
+  Unconfirmed: { readonly reason: Option.Option<CustomerViewError> };
+}>;
+export const WithdrawalConfirmationFailure =
+  Data.taggedEnum<WithdrawalConfirmationFailure>();
 
 /** What the withdrawal screen shows. */
 export type WithdrawalScreenState = Data.TaggedEnum<{
@@ -101,19 +166,23 @@ export type WithdrawalScreenState = Data.TaggedEnum<{
   QuoteFailed: { readonly error: CustomerViewError };
   /** The customer can't withdraw from the order online, for `reason`. */
   Refused: { readonly reason: CustomerWithdrawalRefusedReason };
+  /** The answer was unclear; none was received and none can be, for `reason`. */
+  NotReceived: { readonly reason: CustomerWithdrawalRefusedReason };
   /** The statement to confirm. */
   Statement: WithdrawalStatementQuote & {
     readonly name: WithdrawalNameField;
     /** The confirmation is on its way. */
     readonly pending: boolean;
-    /** Why the last confirmation failed, when it did and can be retried. */
-    readonly failure: Option.Option<CustomerViewError>;
+    /** What came of the last confirmation, when it can be sent again. */
+    readonly failure: Option.Option<WithdrawalConfirmationFailure>;
   };
   /** The withdrawal is recorded: its receipt replaces the statement. */
   Received: {
     readonly quote: CustomerWithdrawalQuote;
     readonly receipt: CustomerWithdrawalReceipt;
   };
+  /** The withdrawal is recorded, but its receipt was lost on the way. */
+  Recorded: { readonly quote: CustomerWithdrawalQuote };
 }>;
 export const WithdrawalScreenState = Data.taggedEnum<WithdrawalScreenState>();
 
@@ -167,7 +236,7 @@ export const withdrawalScreenState = ({
   >;
   readonly statementQuote: WithdrawalStatementQuote | undefined;
   readonly submission: AsyncResult.AsyncResult<
-    CustomerWithdrawalReceipt,
+    WithdrawalOutcome,
     WithdrawalFailure
   >;
   readonly typedName: string;
@@ -176,7 +245,7 @@ export const withdrawalScreenState = ({
   const originalQuote =
     statementQuote ??
     (AsyncResult.isSuccess(quote)
-      ? { quote: quote.value, refundChanged: false }
+      ? { quote: quote.value, refundChanged: false, nameRequired: false }
       : undefined);
   if (!originalQuote && AsyncResult.isFailure(quote)) {
     const failed = failureOf(quote.cause);
@@ -201,32 +270,51 @@ export const withdrawalScreenState = ({
   const current =
     failure?.kind === "refund_changed"
       ? {
+          ...originalQuote,
           quote: { ...originalQuote.quote, ...failure.quote },
           refundChanged: true,
         }
       : originalQuote;
-  if (AsyncResult.isSuccess(submission))
-    return WithdrawalScreenState.Received({
-      quote: current.quote,
-      receipt: submission.value,
-    });
 
   const failed = submission.waiting ? undefined : failure;
   if (failed?.kind === "refused")
     return WithdrawalScreenState.Refused({ reason: failed.reason });
+  const nameRequired = current.nameRequired || failed?.kind === "name_required";
   const name: WithdrawalNameField =
-    current.quote.customerName !== null && failed?.kind !== "name_required"
+    current.quote.customerName !== null && !nameRequired
       ? { kind: "known", name: current.quote.customerName }
       : // A name the server asked for follows a confirmation, so the empty
         // input shows its error at once.
         { kind: "input", missing: nameAttempted && typedName.trim() === "" };
-  return WithdrawalScreenState.Statement({
-    ...current,
-    name,
-    pending: submission.waiting,
-    failure:
-      failed?.kind === "failed" ? Option.some(failed.error) : Option.none(),
-  });
+  const statement = (failure: Option.Option<WithdrawalConfirmationFailure>) =>
+    WithdrawalScreenState.Statement({
+      ...current,
+      nameRequired,
+      name,
+      pending: submission.waiting,
+      failure,
+    });
+  if (AsyncResult.isSuccess(submission) && !submission.waiting)
+    return WithdrawalOutcome.$match(submission.value, {
+      Received: ({ receipt }) =>
+        WithdrawalScreenState.Received({ quote: current.quote, receipt }),
+      Recorded: () => WithdrawalScreenState.Recorded({ quote: current.quote }),
+      NotReceived: () =>
+        statement(Option.some(WithdrawalConfirmationFailure.NotReceived())),
+      NotReceivedRefused: ({ reason }) =>
+        WithdrawalScreenState.NotReceived({ reason }),
+      Unconfirmed: ({ reason }) =>
+        statement(
+          Option.some(WithdrawalConfirmationFailure.Unconfirmed({ reason }))
+        ),
+    });
+  return statement(
+    failed?.kind === "failed"
+      ? Option.some(
+          WithdrawalConfirmationFailure.Failed({ error: failed.error })
+        )
+      : Option.none()
+  );
 };
 
 /**

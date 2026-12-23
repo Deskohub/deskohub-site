@@ -638,6 +638,14 @@ describe("administration contract", () => {
     expect(
       Schema.decodeUnknownSync(AdministrationInvoiceListItem)(rest)
     ).toMatchObject({ customerId: null, reservationId: null });
+    expect(invoice.passProduct).toBeNull();
+    expect(
+      Schema.decodeUnknownSync(AdministrationInvoiceListItem)({
+        ...invoice,
+        source: "legacy",
+        passProduct: "unlimited",
+      })
+    ).toMatchObject({ source: "legacy", passProduct: "unlimited" });
   });
 
   test("validates discount mutations at the shared HTTP boundary", () => {
