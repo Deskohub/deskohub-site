@@ -16,11 +16,13 @@ const testDatabase = await createWorkspacePostgresSuiteDatabase("status_plans");
 const bookingCount = 5000;
 
 /**
- * From this estimated cost on, Postgres compiles a query on every call, its
- * default `jit_above_cost`. The estimate depends on the query's shape and the
- * table sizes alone, not on how fast or busy the machine is.
+ * Postgres compiles a query on every call once its estimated cost passes
+ * `jit_above_cost`, 100,000 by default, which takes seconds for these. This is
+ * low enough to catch one subquery priced per booking, and about ten times
+ * what the queries cost. The estimate depends on the query and the table
+ * sizes, not on how fast or busy the machine is.
  */
-const compilationCost = 100_000;
+const costLimit = 20_000;
 
 describe.skipIf(!testDatabase)(
   "cost of the reservation status queries on disposable Postgres",
@@ -34,11 +36,11 @@ describe.skipIf(!testDatabase)(
           (id, checkout_attempt_key, dotypos_customer_id, author_account_id,
            dotypos_reservation_id, reservation_state, payment_state,
            fulfillment_state, reservation_details, locale, paid_at, fulfilled_at)
-        select n, n, 'customer-' || n % 500, $1, 'booking-' || n, 'confirmed',
+        select id, id, 'synthetic-customer', $1, id, 'confirmed',
           'paid', 'fulfilled',
           '{"kind":"cowork","entryTier":"open-space","coffee":false}', 'en-US',
           now(), now()
-        from (select 'booking-' || generate_series(1, $2::int) as n) as numbers`,
+        from (select 'booking-' || generate_series(1, $2::int) as id) as ids`,
         [fixtureReservationAuthorId, bookingCount]
       );
       await pool.query(
@@ -72,7 +74,7 @@ describe.skipIf(!testDatabase)(
       "needs_attention",
       "needs_refund",
     ] as const)(
-      "Postgres need not compile the list and count of filter: %s",
+      "stays far below the cost Postgres compiles at, by filter: %s",
       async (status) => {
         const where = status && reservationStatusCondition(status);
         const list = db
@@ -84,8 +86,8 @@ describe.skipIf(!testDatabase)(
           .select({ value: count() })
           .from(workspaceReservations)
           .where(where);
-        expect(await estimatedCost(list)).toBeLessThan(compilationCost);
-        expect(await estimatedCost(total)).toBeLessThan(compilationCost);
+        expect(await estimatedCost(list)).toBeLessThan(costLimit);
+        expect(await estimatedCost(total)).toBeLessThan(costLimit);
       }
     );
   }

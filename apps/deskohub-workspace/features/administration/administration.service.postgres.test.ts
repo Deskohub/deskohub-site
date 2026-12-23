@@ -1526,7 +1526,7 @@ describe.skipIf(!testDatabase)(
             refundAmount: { value: 0 },
             settlement: "needs_attention",
           },
-          status: { code: "withdrawn" },
+          status: { code: "cancellation_issue", group: "attention" },
           statusNoteCode: null,
         });
         expect(item(settled)).toMatchObject({
