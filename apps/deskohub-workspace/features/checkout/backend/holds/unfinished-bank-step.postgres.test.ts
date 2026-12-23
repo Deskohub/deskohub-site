@@ -163,6 +163,7 @@ describe.skipIf(!testDatabase)(
             orderId,
             workspaceReservationId: reservation.id,
             provider: "fio",
+            providerOrderId: `reference-${qrAttemptId}`,
             state: "pending",
             amountValue: 35_000,
             amountExponent: 2,
