@@ -108,8 +108,12 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
   clearing and never affects another session, a signed-out answer or a failed
   read. The rest of the site shares the cookie and doesn't read this record.
 
-A refused session that could be neither read nor signed out can't be recorded.
-Only the page that refused it asks for the sign-out, until a read answers.
+A failed read never signs anyone out. `confirmWebAccount` signs out only a
+session a read named as another account's, or any when the expected account is
+unknown. Until a read answers, it holds a question open (`session-question.ts`):
+`useAuthSession` then confirms no session, and `RefusedSessionStep` offers the
+read again or a sign-out. The question lasts as long as the page, so after a
+reload the app opens whichever account the browser holds.
 
 ## Google sign-in
 

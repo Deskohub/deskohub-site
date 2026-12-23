@@ -10,10 +10,7 @@ import { LoadingIndicator } from "../ui/loading-indicator";
 import { type AuthCallback, withSignInMethod } from "./auth-callback";
 import { capturedAuthCallback } from "./auth-location.web";
 import type { NativeHandoffRequest } from "./native-handoff-request";
-import {
-  RefusedSessionStep,
-  refusedSessionStanding,
-} from "./refused-session-step";
+import { RefusedSessionStep, useAsksToSignOut } from "./refused-session-step";
 import { webSignInFailureMessage } from "./sign-in-failure-message";
 import { useAuthSession } from "./use-auth-session";
 import {
@@ -149,14 +146,13 @@ export function AuthCallbackScreen() {
     globalThis.location.assign(appUrl);
   }, [appUrl]);
 
-  const refusal = refusedSessionStanding(
-    session.status,
-    firstFailure(handoff.state, verify.state)
+  const failure = firstFailure(handoff.state, verify.state);
+  const asksToSignOut = useAsksToSignOut(
+    session,
+    verify.state.status !== "failed",
+    failure
   );
-  // The link signed in to a refused account and signing out failed.
-  if (refusal.asksToSignOut && verify.state.status === "failed") {
-    return <RefusedSessionStep />;
-  }
+  if (asksToSignOut) return <RefusedSessionStep />;
 
   const verifying =
     verify.state.status === "idle" ||
@@ -202,9 +198,7 @@ export function AuthCallbackScreen() {
       <LiveMessage role="status" message={status} />
       <LiveMessage
         role="alert"
-        message={
-          refusal.reason && webSignInFailureMessage(refusal.reason, locale)
-        }
+        message={failure && webSignInFailureMessage(failure.reason, locale)}
       />
     </Screen>
   );

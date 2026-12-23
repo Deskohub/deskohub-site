@@ -25,6 +25,8 @@ type SessionRead = () => Promise<{
 
 let readSession: SessionRead = async () => ({ data: null, error: null });
 let signOuts = 0;
+/** How often the page was made to read its own session again. */
+let pageReads = 0;
 /** How many sign-outs fail before the server answers one. */
 let failingSignOuts = 0;
 /** A session read's answer for the account's session. */
@@ -87,6 +89,17 @@ mock.module("./auth-client.web", () => ({
       };
     },
     getSession: () => readSession(),
+    $store: {
+      atoms: {
+        session: {
+          get: () => ({
+            refetch: async () => {
+              pageReads += 1;
+            },
+          }),
+        },
+      },
+    },
     signIn: {
       magicLink: async () => {
         emailRequested();
@@ -160,6 +173,8 @@ const {
   takeCompletedReauthentication,
 } = await import("./web-reauthentication-store");
 const { refusedSession } = await import("./refused-session");
+const { answerSessionQuestion } = await import("./web-sign-in");
+const { openSessionQuestion } = await import("./session-question");
 
 /** A browser `localStorage`, or one that refuses access. */
 const useStorage = (available: boolean) => {
@@ -197,6 +212,7 @@ beforeEach(() => {
   statusAnswer = { data: { completed: false }, error: null };
   namedLocales = [];
   signOuts = 0;
+  pageReads = 0;
   failingSignOuts = 0;
   linkAccount = "bob";
   emailSent = { status: true, signInCode: true };
@@ -227,22 +243,12 @@ describe("confirmWebAccount", () => {
     expect(signOuts).toBe(1);
   });
 
-  test("signs out and refuses when the session can't be read", async () => {
-    readSession = async () => {
-      throw new TypeError("Network request failed");
-    };
-    expect(await reasonOf({ kind: "account", userId: "ada" })).toBe(
-      "reauthentication-unconfirmed"
-    );
-    readSession = async () => ({ data: null, error: { status: 500 } });
-    expect(await reasonOf({ kind: "account", userId: "ada" })).toBe(
-      "reauthentication-unconfirmed"
-    );
+  test("refuses a sign-in that left no session, with nothing to sign out", async () => {
     readSession = async () => ({ data: null, error: null });
     expect(await reasonOf({ kind: "account", userId: "ada" })).toBe(
       "reauthentication-unconfirmed"
     );
-    expect(signOuts).toBe(3);
+    expect(signOuts).toBe(0);
   });
 
   test("signs out and refuses when the expected account is unknown", async () => {
@@ -323,46 +329,84 @@ describe("a session the account check couldn't read", () => {
     kind: "account",
     userId: "ada",
   };
-  /** The check's reads in turn; the last one repeats. */
-  const reads = (
-    ...answers: ReadonlyArray<Awaited<ReturnType<SessionRead>>>
-  ) => {
-    let at = 0;
-    readSession = async () =>
-      answers[Math.min(at++, answers.length - 1)] ?? answers[0]!;
+  /** The server's failure, then `next` once it answers again. */
+  const failing = async () => ({ data: null, error: { status: 503 } });
+  const failsOnce = (next: SessionRead) => {
+    readSession = async () => {
+      readSession = next;
+      return failing();
+    };
   };
-  const failedRead = { data: null, error: { status: 503 } };
+  /** Runs the check, with no read answering, until it asks. */
+  const asks = async (expectation = ada) => {
+    readSession = failing;
+    const outcome = reasonOf(expectation);
+    await Effect.runPromise(
+      Effect.sleep("20 millis").pipe(
+        Effect.repeat({ until: () => openSessionQuestion() !== null })
+      )
+    );
+    const question = openSessionQuestion();
+    if (question === null) throw new Error("The check didn't ask.");
+    return { outcome, question };
+  };
+  const readAgain = ({ question }: Awaited<ReturnType<typeof asks>>) =>
+    Effect.runPromiseExit(answerSessionQuestion(question));
   beforeEach(() => useStorage(true));
 
-  test("leaves no record once it is signed out", async () => {
-    reads(failedRead);
-    expect(await reasonOf(ada)).toBe("reauthentication-unconfirmed");
-    expect(refusedSession()).toBeNull();
+  // Whether a sign-out would have worked makes no difference.
+  test.each([0, 1])(
+    "keeps the customer's own session when the server is back a second later (%d failing sign-outs)",
+    async (failures) => {
+      failingSignOuts = failures;
+      failsOnce(async () => sessionOf("ada"));
+      expect(await reasonOf(ada)).toBeUndefined();
+      expect(signOuts).toBe(0);
+      expect(pageReads).toBe(1);
+    }
+  );
+
+  test("asks while nothing answers, and keeps the customer's own session once it does", async () => {
+    const asked = await asks();
+    await readAgain(asked);
+    expect(openSessionQuestion()).toBe(asked.question);
+    expect(signOuts).toBe(0);
+
+    readSession = async () => sessionOf("ada");
+    await readAgain(asked);
+    expect(await asked.outcome).toBeUndefined();
+    expect(signOuts).toBe(0);
+    expect(openSessionQuestion()).toBeNull();
   });
 
-  test("leaves no record while nothing answers, and says it isn't signed out", async () => {
+  test("refuses another account once a read names it", async () => {
+    const asked = await asks();
     failingSignOuts = Number.POSITIVE_INFINITY;
-    reads(failedRead);
-    expect(await reasonOf(ada)).toBe("reauthentication-not-signed-out");
-    expect(refusedSession()).toBeNull();
-  });
-
-  test("is settled by a later read when it can't be signed out", async () => {
-    failingSignOuts = Number.POSITIVE_INFINITY;
-    reads(failedRead, sessionOf("bob"));
-    expect(await reasonOf(ada)).toBe("account-switch");
+    readSession = async () => sessionOf("bob");
+    await readAgain(asked);
+    expect(await asked.outcome).toBe("account-switch");
     expect(refusedSession()).toBe("session-bob");
-    reads(failedRead, sessionOf("ada"));
-    expect(await reasonOf(ada)).toBeUndefined();
+    expect(openSessionQuestion()).toBeNull();
   });
 
-  test("is refused when the answer is no session", async () => {
+  test("ends unconfirmed when the customer signs out instead", async () => {
+    const { outcome, question } = await asks();
+    question.answer(null);
+    expect(await outcome).toBe("reauthentication-unconfirmed");
+    expect(refusedSession()).toBeNull();
+  });
+
+  test("an answer that is no session says nothing about it", async () => {
     // What a Wi-Fi login page, or a broken proxy, answers with.
     for (const answer of ["<html></html>", {}]) {
-      signOuts = 0;
-      readSession = async () => ({ data: answer as never, error: null });
-      expect(await reasonOf(ada)).toBe("reauthentication-unconfirmed");
-      expect(signOuts).toBe(1);
+      failsOnce(async () => sessionOf("ada"));
+      const next = readSession;
+      readSession = async () => {
+        readSession = next;
+        return { data: answer as never, error: null };
+      };
+      expect(await reasonOf(ada)).toBeUndefined();
+      expect(signOuts).toBe(0);
     }
   });
 });

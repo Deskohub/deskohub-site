@@ -56,9 +56,6 @@ export const webSignInFailureMessage = (
     Match.when("reauthentication-unconfirmed", () =>
       m.signin_error_reauth_unconfirmed({}, { locale })
     ),
-    Match.when("reauthentication-not-signed-out", () =>
-      m.signin_refused_session_body({}, { locale })
-    ),
     Match.when("reauthentication-unavailable", () =>
       m.signin_error_reauth_storage({}, { locale })
     ),

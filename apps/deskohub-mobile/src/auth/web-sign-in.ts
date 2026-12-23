@@ -6,6 +6,11 @@ import { authClient } from "./auth-client.web";
 import { type AuthUser, namesSession } from "./auth-session-state";
 import type { NativeHandoffRequest } from "./native-handoff-request";
 import { refuseSession } from "./refused-session";
+import {
+  askWhoseSession,
+  type BrowserSession,
+  type SessionQuestion,
+} from "./session-question";
 import { withSessionWriteLock } from "./session-write-lock";
 import { signInLocaleHeaders } from "./sign-in-locale";
 import { signOutOf } from "./sign-out-request";
@@ -18,7 +23,6 @@ import {
   decodeNextSignInEmailAt,
   type WebSignInErrorAnswer,
   WebSignInFailure,
-  type WebSignInFailureReason,
   type WebSignInOperation,
 } from "./web-sign-in-failure";
 
@@ -305,18 +309,28 @@ const readWebSession = call("confirm-account", (signal) =>
   )
 );
 
+/**
+ * Has the page read its own session again. Better Auth does that by itself
+ * after a sign-in, but while the server wasn't answering.
+ */
+const refreshPageSession = Effect.promise(async () =>
+  authClient.$store.atoms.session?.get().refetch()
+);
+
+/** Reads the browser's session once more to answer the open question. */
+export const answerSessionQuestion = (question: SessionQuestion) =>
+  readWebSession.pipe(
+    Effect.tap(() => refreshPageSession),
+    Effect.map(question.answer)
+  );
+
 /** Signs the browser out of a refused account, once more after a failure. */
 export const endRefusedSession = signOutOf(authClient).pipe(
   Effect.retry({ times: 1, schedule: Schedule.spaced("1 second") })
 );
 
 const notConfirmed = (
-  reason: Extract<
-    WebSignInFailureReason,
-    | "account-switch"
-    | "reauthentication-unconfirmed"
-    | "reauthentication-not-signed-out"
-  >,
+  reason: "account-switch" | "reauthentication-unconfirmed",
   signedOut: boolean
 ) =>
   Effect.fail(
@@ -329,18 +343,17 @@ const notConfirmed = (
  * sign-out fails too, the record keeps it from opening, also after a reload.
  */
 const settleWebAccount =
-  (expectedUserId: string | undefined) =>
-  (current: Effect.Success<typeof readWebSession>) => {
-    if (current !== null && current.user.id === expectedUserId) {
-      return Effect.void;
+  (expectedUserId: string | undefined) => (current: BrowserSession) => {
+    if (current === null) {
+      return notConfirmed("reauthentication-unconfirmed", true);
     }
-    return Effect.sync(() => {
-      if (current !== null) refuseSession(current.session.id);
-    }).pipe(
+    if (current.user.id === expectedUserId) return Effect.void;
+    return Effect.sync(() => refuseSession(current.session.id)).pipe(
       Effect.andThen(Effect.isSuccess(endRefusedSession)),
+      Effect.tap((signedOut) => (signedOut ? Effect.void : refreshPageSession)),
       Effect.flatMap((signedOut) =>
         notConfirmed(
-          expectedUserId === undefined || current === null
+          expectedUserId === undefined
             ? "reauthentication-unconfirmed"
             : "account-switch",
           signedOut
@@ -351,11 +364,10 @@ const settleWebAccount =
 
 /**
  * After a reauthentication's sign-in, the browser must be signed in to the
- * account it started from. Another account's session, or one whose account
- * can't be read or was never known, is signed out and refused, so the page
- * never carries on as someone else. A session that can't be read can't be
- * recorded either; when it can't be signed out, one more read settles it,
- * and if that fails too, only this page knows of the refusal.
+ * account it started from. Another account's session, or any when the account
+ * was never known, is refused and signed out, so the page never carries on as
+ * someone else. A failed read says nothing about whose session it is, so it
+ * signs nobody out: it is tried for two more seconds, then the page asks.
  */
 export const confirmWebAccount = (expectation: WebAccountExpectation) => {
   if (expectation.kind === "none") return Effect.void;
@@ -363,22 +375,16 @@ export const confirmWebAccount = (expectation: WebAccountExpectation) => {
     expectation.kind === "account" ? expectation.userId : undefined
   );
   return readWebSession.pipe(
+    Effect.catch(() =>
+      readWebSession.pipe(
+        Effect.delay("1 second"),
+        Effect.retry({ times: 1 }),
+        Effect.tap(() => refreshPageSession)
+      )
+    ),
     Effect.matchEffect({
       onSuccess: settle,
-      onFailure: () =>
-        endRefusedSession.pipe(
-          Effect.matchEffect({
-            onSuccess: () => notConfirmed("reauthentication-unconfirmed", true),
-            onFailure: () =>
-              readWebSession.pipe(
-                Effect.matchEffect({
-                  onSuccess: settle,
-                  onFailure: () =>
-                    notConfirmed("reauthentication-not-signed-out", false),
-                })
-              ),
-          })
-        ),
+      onFailure: () => askWhoseSession(settle),
     }),
     Effect.withSpan("WebSignIn.confirmWebAccount")
   );

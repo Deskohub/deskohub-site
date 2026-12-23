@@ -40,10 +40,7 @@ import {
 import { startWebGoogleSignIn } from "./google/web-google-sign-in";
 import type { NativeHandoffRequest } from "./native-handoff-request";
 import { ReauthenticationShield } from "./reauthentication-shield";
-import {
-  RefusedSessionStep,
-  refusedSessionStanding,
-} from "./refused-session-step";
+import { RefusedSessionStep, useAsksToSignOut } from "./refused-session-step";
 import {
   signInEmailLinkLifetime,
   watchSignInElsewhere,
@@ -387,6 +384,20 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     };
   }, [watchUntil, attempts]);
 
+  const failure = firstFailure(
+    handoff.state,
+    passkey.state,
+    google.state,
+    leaveForGoogle.state,
+    verify.state,
+    send.state
+  );
+  const asksToSignOut = useAsksToSignOut(
+    session,
+    verify.state.status === "running" || finishingPasskey,
+    failure
+  );
+
   if (
     session.status === "signed-in" &&
     Option.isNone(nativeRequest) &&
@@ -398,31 +409,9 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     return <Redirect href={returnPath} />;
   }
 
-  const failure = firstFailure(
-    handoff.state,
-    passkey.state,
-    google.state,
-    leaveForGoogle.state,
-    verify.state,
-    send.state
-  );
-  const refusal = refusedSessionStanding(
-    session.status,
-    failure ??
-      (googleReturnFailure === undefined
-        ? undefined
-        : { reason: googleReturnFailure })
-  );
-  // Signing out of the refused account failed. While the refusal still
-  // tries, the page keeps showing the sign-in it checks.
-  if (
-    refusal.asksToSignOut &&
-    verify.state.status !== "running" &&
-    !finishingPasskey
-  ) {
-    return <RefusedSessionStep />;
-  }
-  const failureReason = refusal.reason;
+  if (asksToSignOut) return <RefusedSessionStep />;
+
+  const failureReason = failure?.reason ?? googleReturnFailure;
   const alert = invalidEmail
     ? m.signin_error_invalid_email({}, { locale })
     : failureReason && webSignInFailureMessage(failureReason, locale);
