@@ -45,7 +45,10 @@ export const workspaceE2EPlaywrightDefaults = {
 // Traces are sanitized before any other reporter reads their paths.
 export const workspaceE2EPlaywrightReporter = (
   title: string,
-  suite?: WorkspaceE2ESuiteName
+  runReport?: {
+    readonly independentProjects: readonly string[];
+    readonly suite: WorkspaceE2ESuiteName;
+  }
 ): PlaywrightTestConfig["reporter"] => [
   [
     "./e2e/playwright-trace-reporter.ts",
@@ -56,8 +59,8 @@ export const workspaceE2EPlaywrightReporter = (
     "./e2e/playwright-github-summary.ts",
     { outputFile: env.GITHUB_STEP_SUMMARY, title },
   ],
-  ...(suite
-    ? ([["./e2e/playwright-run-report.ts", { suite }]] satisfies [
+  ...(runReport
+    ? ([["./e2e/playwright-run-report.ts", runReport]] satisfies [
         [string, unknown],
       ])
     : []),

@@ -1484,16 +1484,23 @@ test.skipIf(!chromiumAvailable)(
               )
             );
           yield* post(`/payment-click?scenario=${scenario}&handler=other`);
-          const afterOtherRequest = observation.answeredAfterMs;
+          const afterOtherRequest = observation.answeredAt;
+          const startedAt = Temporal.Now.instant();
           yield* post(`/checkout/pay?scenario=${scenario}`);
           yield* Effect.sleep("100 millis");
-          return { afterOtherRequest, answered: observation.answeredAfterMs };
+          return {
+            afterOtherRequest,
+            answeredAfterMs:
+              observation.answeredAt &&
+              observation.answeredAt.epochMilliseconds -
+                startedAt.epochMilliseconds,
+          };
         }),
     });
 
     expectSucceeded(result);
     expect(result.value?.afterOtherRequest).toBeUndefined();
-    expect(result.value?.answered).toBeGreaterThanOrEqual(
+    expect(result.value?.answeredAfterMs).toBeGreaterThanOrEqual(
       slowPayResponseMs - 50
     );
   }
@@ -1502,6 +1509,7 @@ test.skipIf(!chromiumAvailable)(
 const attemptId = Schema.decodeUnknownSync(paymentAttemptIdSchema);
 const unansweredAttempt = {
   payment_attempt_id: attemptId("019f7082-1bec-7ab4-8fcd-2f0fdfd9dd72"),
+  payment_attempt_created_at: Temporal.Instant.from("2026-11-02T10:00:00Z"),
   payment_attempt_state: "created",
   provider: "nexi",
   provider_redirect_url: null,
@@ -1509,25 +1517,40 @@ const unansweredAttempt = {
 } as const;
 const nexiLimitMs = getNexiRequestTimeoutMilliseconds("preview");
 
-test("blames Nexi for a payment start only when it used up the request limit", () => {
-  const observation = { answeredAfterMs: nexiLimitMs + 1_800 };
-  expect(
-    isNexiPaymentSessionUnanswered(observation, null, unansweredAttempt)
-  ).toBe(true);
+const answeredAfter = (milliseconds: number) => ({
+  answeredAt: unansweredAttempt.payment_attempt_created_at.add({
+    milliseconds,
+  }),
+});
 
-  for (const answeredAfterMs of [undefined, 900, nexiLimitMs - 1]) {
+test("blames Nexi for a payment start only when Nexi itself used up the request limit", () => {
+  for (const elapsedMs of [nexiLimitMs - 200, nexiLimitMs + 800]) {
     expect(
       isNexiPaymentSessionUnanswered(
-        { answeredAfterMs },
+        answeredAfter(elapsedMs),
+        null,
+        unansweredAttempt
+      )
+    ).toBe(true);
+  }
+
+  // The app was slow before it stored the attempt, or after Nexi's limit.
+  for (const elapsedMs of [900, nexiLimitMs - 5000, nexiLimitMs + 5000]) {
+    expect(
+      isNexiPaymentSessionUnanswered(
+        answeredAfter(elapsedMs),
         null,
         unansweredAttempt
       )
     ).toBe(false);
   }
+  expect(isNexiPaymentSessionUnanswered({}, null, unansweredAttempt)).toBe(
+    false
+  );
 });
 
 test("keeps a slow payment start as the app's own failure without an unanswered new attempt", () => {
-  const observation = { answeredAfterMs: nexiLimitMs + 1_800 };
+  const observation = answeredAfter(nexiLimitMs + 800);
   expect(isNexiPaymentSessionUnanswered(observation, null, undefined)).toBe(
     false
   );
@@ -1541,6 +1564,7 @@ test("keeps a slow payment start as the app's own failure without an unanswered 
   ).toBe(false);
   for (const change of [
     { payment_attempt_id: null },
+    { payment_attempt_created_at: null },
     { provider: "mock" },
     { payment_attempt_state: "failed" },
     { provider_redirect_url: "https://hosted.example/session" },

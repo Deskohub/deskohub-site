@@ -882,12 +882,11 @@ jobs:
       - name: Restore passed tests of the previous attempt
         id: restore-progress
         if: needs.resolve-target.outputs.nightly != 'true' && needs.resolve-target.outputs.recover_unlimited_run == ''
-        env: &workspace-e2e-progress-env
+        env:
           BACKEND_PREVIEW_GENERATION: ${{ needs.resolve-backend-preview.outputs.generation }}
           BACKEND_PREVIEW_REVISION: ${{ needs.resolve-backend-preview.outputs.revision }}
           GH_TOKEN: ${{ github.token }}
           RESOLVED_ATTEMPT: ${{ needs.resolve-target.outputs.resolved_attempt }}
-          RUN_OUTCOME: ${{ steps.run-e2e.outcome || 'skipped' }}
           TARGET_FLOWS: ${{ needs.resolve-target.outputs.flows }}
           WORKSPACE_E2E_PROGRESS_DIR: ${{ runner.temp }}/workspace-e2e-progress
         run: node .workspace-e2e-coordinator/.github/actions/workspace-e2e-progress/index.mjs restore
@@ -1347,7 +1346,12 @@ jobs:
       # this commit and preview, counting the attempts restored above.
       - name: Record which tests have passed
         if: always() && steps.restore-progress.outcome == 'success'
-        env: *workspace-e2e-progress-env
+        env:
+          BACKEND_PREVIEW_GENERATION: ${{ needs.resolve-backend-preview.outputs.generation }}
+          BACKEND_PREVIEW_REVISION: ${{ needs.resolve-backend-preview.outputs.revision }}
+          RUN_OUTCOME: ${{ steps.run-e2e.outcome || 'skipped' }}
+          TARGET_FLOWS: ${{ needs.resolve-target.outputs.flows }}
+          WORKSPACE_E2E_PROGRESS_DIR: ${{ runner.temp }}/workspace-e2e-progress
         run: node .workspace-e2e-coordinator/.github/actions/workspace-e2e-progress/index.mjs record
 
       - name: Keep passed tests for the next attempt

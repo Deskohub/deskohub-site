@@ -678,43 +678,56 @@ export const getOrderStatusPageUrl = (
     ).toString();
   });
 
-// What the runner knows about the Pay page's own request to start a payment.
-type PayRequestObservation = { answeredAfterMs?: number };
+// The runner's and the database's clocks may differ slightly, and the app needs
+// a moment before and after its request to Nexi.
+const nexiRequestLimitTolerance = { earlyMs: 1000, lateMs: 3000 };
 
-/** Times the Pay page's own POST until its answer begins. */
+const isNexiRequestLimit = (elapsedMs: number) => {
+  const limitMs = getNexiRequestTimeoutMilliseconds("preview");
+  return (
+    elapsedMs >= limitMs - nexiRequestLimitTolerance.earlyMs &&
+    elapsedMs <= limitMs + nexiRequestLimitTolerance.lateMs
+  );
+};
+
+// What the runner knows about the Pay page's own request to start a payment.
+type PayRequestObservation = { answeredAt?: Temporal.Instant };
+
+/** Records when the answer to the Pay page's own POST begins. */
 export const observePayRequest = (session: E2EBrowserSession) =>
   session.use("observe checkout payment request", async (page) => {
     const observation: PayRequestObservation = {};
     const payPath = new URL(page.url()).pathname;
-    const startedAt = new Map<Request, number>();
+    const payRequests = new Set<Request>();
     page.on("request", (request) => {
       if (
         request.method() === "POST" &&
         new URL(request.url()).pathname === payPath
       ) {
-        startedAt.set(request, Date.now());
+        payRequests.add(request);
       }
     });
     page.on("response", (response) => {
-      const started = startedAt.get(response.request());
-      if (started !== undefined)
-        observation.answeredAfterMs = Date.now() - started;
+      if (payRequests.has(response.request()))
+        observation.answeredAt = Temporal.Now.instant();
     });
     return observation;
   });
 
 /**
- * Whether the app gave up on Nexi's payment session: its Pay request used up
- * the whole Nexi request limit, and the new attempt it had stored just before
- * asking Nexi still has no session. A quicker failure, a failure before the
- * attempt exists, or one after Nexi answered is the app's own.
+ * Whether the app gave up on Nexi's payment session. The app stores a new
+ * attempt just before it asks Nexi, and answers the Pay request once Nexi's
+ * request limit is over. So the attempt has no session, and the time from its
+ * creation to that answer is the limit itself. Less or more time means that
+ * the app failed on its own, before, after or instead of waiting for Nexi.
  */
 export const isNexiPaymentSessionUnanswered = (
-  { answeredAfterMs }: PayRequestObservation,
+  { answeredAt }: PayRequestObservation,
   previousAttemptId: CheckoutRow["payment_attempt_id"] | undefined,
   row:
     | Pick<
         CheckoutRow,
+        | "payment_attempt_created_at"
         | "payment_attempt_id"
         | "payment_attempt_state"
         | "provider"
@@ -723,9 +736,13 @@ export const isNexiPaymentSessionUnanswered = (
       >
     | undefined
 ): boolean =>
-  answeredAfterMs !== undefined &&
-  answeredAfterMs >= getNexiRequestTimeoutMilliseconds("preview") &&
+  answeredAt !== undefined &&
   row !== undefined &&
+  row.payment_attempt_created_at !== null &&
+  isNexiRequestLimit(
+    answeredAt.epochMilliseconds -
+      row.payment_attempt_created_at.epochMilliseconds
+  ) &&
   row.payment_attempt_id !== null &&
   row.payment_attempt_id !== previousAttemptId &&
   row.provider === "nexi" &&
@@ -749,7 +766,7 @@ const failOnUnansweredNexiSession = <A, R>(
     const observation = yield* observePayRequest(session);
     const unanswered = pollUntil(
       Effect.suspend(() =>
-        observation.answeredAfterMs === undefined
+        observation.answeredAt === undefined
           ? Effect.undefined
           : readCheckoutRow(orderId).pipe(
               Effect.map((row) =>

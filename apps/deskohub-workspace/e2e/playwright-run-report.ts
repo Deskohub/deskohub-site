@@ -13,7 +13,14 @@ import {
   writeWorkspaceE2ESuiteReport,
 } from "./run-report";
 
-type RunReportReporterOptions = { readonly suite: WorkspaceE2ESuiteName };
+type RunReportReporterOptions = {
+  /**
+   * Projects whose tests don't depend on each other. In any other project, the
+   * tests of one file count as ordered and only ever run again together.
+   */
+  readonly independentProjects?: readonly string[];
+  readonly suite: WorkspaceE2ESuiteName;
+};
 
 /**
  * Records what every selected test did. Setup and teardown projects run in
@@ -34,6 +41,7 @@ export default class RunReportReporter implements Reporter {
   async onEnd(result: FullResult) {
     if (!this.config || !this.suite) return;
     const { projects, rootDir } = this.config;
+    const independentProjects = new Set(this.options.independentProjects);
     const lifecycleProjects = new Set(
       projects.flatMap(({ dependencies, teardown }) => [
         ...dependencies,
@@ -45,7 +53,7 @@ export default class RunReportReporter implements Reporter {
       .filter(
         (test) => !lifecycleProjects.has(test.parent.project()?.name ?? "")
       )
-      .map((test) => toReportedTest(rootDir, test));
+      .map((test) => toReportedTest(rootDir, independentProjects, test));
     // The cleanup-only recovery run must not replace the suite's own report.
     if (tests.length === 0) return;
     await writeWorkspaceE2ESuiteReport(this.options.suite, {
@@ -61,11 +69,13 @@ export default class RunReportReporter implements Reporter {
 
 const toReportedTest = (
   rootDir: string,
+  independentProjects: ReadonlySet<string>,
   test: TestCase
 ): WorkspaceE2ESuiteReport["tests"][number] => {
-  const [, project, , ...titles] = test.titlePath();
+  const [, project = "", , ...titles] = test.titlePath();
   const file = relative(rootDir, test.location.file).split(sep).join("/");
-  const id = [`[${project}]`, file, ...titles].join(" › ");
+  const group = [`[${project}]`, file].join(" › ");
+  const id = [group, ...titles].join(" › ");
   const nexiFailure = test.annotations.find(
     ({ type }) => type === nexiSandboxFailureAnnotation
   );
@@ -74,6 +84,7 @@ const toReportedTest = (
     ...(outcome === "nexi-sandbox" && nexiFailure?.description
       ? { code: nexiFailure.description }
       : {}),
+    ...(independentProjects.has(project) ? {} : { group }),
     id,
     outcome,
   };

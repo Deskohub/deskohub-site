@@ -19,10 +19,10 @@ import { join } from "node:path";
 
 /**
  * @typedef {"failed" | "nexi-sandbox" | "not-run" | "passed" | "skipped"} Outcome
- * @typedef {{ code?: string, id: string, outcome: Outcome }} ReportedTest
+ * @typedef {{ code?: string, group?: string, id: string, outcome: Outcome }} ReportedTest
  * @typedef {{ status: string, tests: ReportedTest[] }} ReportedSuite
  * @typedef {{ suites: Record<string, ReportedSuite>, version: 1 }} Report
- * @typedef {{ passed: Record<string, number>, selected: string[], skipped: Record<string, number> }} SuiteProgress
+ * @typedef {{ passed: Record<string, number>, selected: string[], skipped: string[] }} SuiteProgress
  * @typedef {{ attempt: number, code?: string, kind: "failed" | "nexi-sandbox", test: string }} Incident
  * @typedef {{
  *   attempt: number,
@@ -105,6 +105,7 @@ const parseReport = (value) => {
         ...(typeof test.code === "string" && /^[a-z_]{1,100}$/.test(test.code)
           ? { code: test.code }
           : {}),
+        ...(isTestId(test.group) ? { group: test.group } : {}),
         id: test.id,
         outcome: /** @type {Outcome} */ (test.outcome),
       });
@@ -115,12 +116,60 @@ const parseReport = (value) => {
 };
 
 /** @param {SuiteProgress} suite @param {string} id */
-const isSettled = (suite, id) =>
-  Object.hasOwn(suite.passed, id) || Object.hasOwn(suite.skipped, id);
+const hasPassed = (suite, id) => Object.hasOwn(suite.passed, id);
 
-/** @param {SuiteProgress} suite */
+/**
+ * Whether nothing is left to run. A skipped test decides again in every
+ * attempt, because its reason, such as a release flag, can change in between.
+ *
+ * @param {SuiteProgress} suite
+ */
 const isSuiteComplete = (suite) =>
-  suite.selected.every((id) => isSettled(suite, id));
+  suite.selected.every((id) => hasPassed(suite, id));
+
+/**
+ * The tests that neither passed in any attempt nor skipped in this one.
+ *
+ * @param {SuiteProgress} suite
+ */
+const pendingTests = (suite) =>
+  suite.selected.filter(
+    (id) => !(hasPassed(suite, id) || suite.skipped.includes(id))
+  );
+
+/**
+ * What the next attempt may leave out: passed tests only. Tests of one group
+ * depend on their order, so a group with any other outcome runs again whole.
+ *
+ * @param {Progress} progress @param {Report} report
+ * @returns {Progress["suites"]}
+ */
+const keepPassedTests = (progress, report) =>
+  Object.fromEntries(
+    Object.entries(progress.suites).map(([name, suite]) => {
+      const tests = report.suites[name]?.tests ?? [];
+      const unfinished = new Set(
+        tests.flatMap(({ group, outcome }) =>
+          group && outcome !== "passed" ? [group] : []
+        )
+      );
+      const again = new Set(
+        tests.flatMap(({ group, id }) =>
+          group && unfinished.has(group) ? [id] : []
+        )
+      );
+      return [
+        name,
+        {
+          ...suite,
+          passed: Object.fromEntries(
+            Object.entries(suite.passed).filter(([id]) => !again.has(id))
+          ),
+          skipped: [],
+        },
+      ];
+    })
+  );
 
 /** @returns {Progress} */
 const emptyProgress = () => ({
@@ -164,13 +213,13 @@ const addAttempt = (earlier, report) => {
       reasons.push(`${name} ended as ${reported.status}`);
 
     const passed = { ...before?.passed };
-    const skipped = { ...before?.skipped };
+    /** @type {string[]} */
+    const skipped = [];
     for (const { code, id, outcome } of reported.tests) {
       if (outcome === "passed") {
-        delete skipped[id];
         passed[id] ??= attempt;
       } else if (outcome === "skipped") {
-        if (!Object.hasOwn(passed, id)) skipped[id] ??= attempt;
+        skipped.push(id);
       } else if (outcome === "nexi-sandbox") {
         incidents.push({
           attempt,
@@ -192,7 +241,6 @@ const addAttempt = (earlier, report) => {
     const selected = [
       ...new Set([
         ...Object.keys(before?.passed ?? {}),
-        ...Object.keys(before?.skipped ?? {}),
         ...reported.tests.map(({ id }) => id),
       ]),
     ].sort();
@@ -211,12 +259,10 @@ const addAttempt = (earlier, report) => {
 const code = (id) => `\`${id.replaceAll("`", "'").replaceAll("|", "\\|")}\``;
 
 /** @param {Progress} progress @param {string} verdict */
-const formatSummary = ({ incidents, suites }, verdict) => {
-  const settled = Object.values(suites);
+const formatSummary = ({ attempt, incidents, suites }, verdict) => {
+  const recorded = Object.values(suites);
   const lines = ["## Workspace E2E progress", "", verdict, ""];
-  const pending = settled.flatMap((suite) =>
-    suite.selected.filter((id) => !isSettled(suite, id))
-  );
+  const pending = recorded.flatMap(pendingTests);
   if (pending.length > 0) {
     lines.push(
       "**Not passed yet**",
@@ -227,35 +273,40 @@ const formatSummary = ({ incidents, suites }, verdict) => {
   }
   if (incidents.length > 0) {
     lines.push("| Attempt | Failure | Test |", "| --- | --- | --- |");
-    for (const { attempt, code: diagnostic, kind, test } of incidents) {
+    for (const {
+      attempt: failedIn,
+      code: diagnostic,
+      kind,
+      test,
+    } of incidents) {
       const failure =
         kind === "failed"
           ? "**Not Nexi's**"
           : `Nexi sandbox${diagnostic ? ` (${code(diagnostic)})` : ""}`;
-      lines.push(`| ${attempt} | ${failure} | ${code(test)} |`);
+      lines.push(`| ${failedIn} | ${failure} | ${code(test)} |`);
     }
     lines.push("");
   }
-  for (const [label, key] of /** @type {const} */ ([
-    ["Passed", "passed"],
-    ["Skipped by its own rule", "skipped"],
-  ])) {
-    /** @type {Map<number, string[]>} */
-    const byAttempt = new Map();
-    for (const suite of settled)
-      for (const [id, attempt] of Object.entries(suite[key]))
-        byAttempt.set(attempt, [...(byAttempt.get(attempt) ?? []), id]);
-    for (const [attempt, ids] of [...byAttempt].sort(([a], [b]) => a - b)) {
-      lines.push(
-        `<details><summary>${label} in attempt ${attempt} (${ids.length})</summary>`,
-        "",
-        ...ids.sort().map((id) => `- ${code(id)}`),
-        "",
-        "</details>",
-        ""
-      );
-    }
-  }
+  /** @param {string} title @param {string[]} ids */
+  const list = (title, ids) =>
+    lines.push(
+      `<details><summary>${title} (${ids.length})</summary>`,
+      "",
+      ...ids.sort().map((id) => `- ${code(id)}`),
+      "",
+      "</details>",
+      ""
+    );
+  /** @type {Map<number, string[]>} */
+  const byAttempt = new Map();
+  for (const suite of recorded)
+    for (const [id, passedIn] of Object.entries(suite.passed))
+      byAttempt.set(passedIn, [...(byAttempt.get(passedIn) ?? []), id]);
+  for (const [passedIn, ids] of [...byAttempt].sort(([a], [b]) => a - b))
+    list(`Passed in attempt ${passedIn}`, ids);
+  const skipped = recorded.flatMap((suite) => suite.skipped);
+  if (skipped.length > 0)
+    list(`Skipped by its own rule in attempt ${attempt}`, skipped);
   return `${lines.join("\n")}\n`;
 };
 
@@ -324,7 +375,7 @@ const restore = () => {
         name,
         {
           complete: isSuiteComplete(suite),
-          tests: suite.selected.filter((id) => isSettled(suite, id)),
+          tests: suite.selected.filter((id) => hasPassed(suite, id)),
         },
       ])
     ),
@@ -370,14 +421,17 @@ const record = () => {
       ? { progress: earlier, reason: "the attempt did not finish" }
       : addAttempt(earlier, report);
   const complete =
-    !reason && Object.values(progress.suites).every(isSuiteComplete);
+    !reason &&
+    Object.values(progress.suites).every(
+      (suite) => pendingTests(suite).length === 0
+    );
 
   if (outcome === "success") {
     summarize(
       formatSummary(
         progress,
         complete
-          ? "Every selected test passed on this commit and preview."
+          ? "Every selected test passed on this commit and preview, except those listed as skipped."
           : "The run passed, but its tests do not add up to a complete pass."
       )
     );
@@ -392,10 +446,13 @@ const record = () => {
   const failure = reason ?? (complete ? "the runner failed" : undefined);
   // Without suites the next attempt starts from zero, but its summary still
   // shows the failures so far.
-  writeJson(output, failure ? { ...progress, suites: {} } : progress);
+  writeJson(output, {
+    ...progress,
+    suites: failure || !report ? {} : keepPassedTests(progress, report),
+  });
   const verdict = failure
     ? `This attempt failed for a reason other than the Nexi sandbox (${code(failure)}). The next attempt runs every test again.`
-    : "Only the Nexi sandbox stopped this attempt. **Re-run failed jobs** runs just the tests that have not passed yet.";
+    : "Only the Nexi sandbox stopped this attempt. **Re-run failed jobs** runs the tests that have not passed yet. Skipped tests decide again, and a group of ordered tests runs again whole unless all of it passed.";
   summarize(formatSummary(progress, verdict));
   printLine(
     failure

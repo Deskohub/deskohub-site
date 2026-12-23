@@ -18,6 +18,7 @@ import {
 import { hasWorkspaceE2ERunContext } from "../e2e/playwright-checkout/run-context";
 import {
   runWorkspacePlaywrightSuites,
+  type WorkspacePlaywrightSuitesResult,
   workspacePlaywrightProcessEnvironment,
 } from "../e2e/playwright-runner";
 import {
@@ -25,6 +26,7 @@ import {
   readWorkspaceE2ESettledSuites,
   readWorkspaceE2ESuiteReport,
   type WorkspaceE2ESuiteName,
+  type WorkspaceE2ESuiteReport,
   writeWorkspaceE2ERunReport,
 } from "../e2e/run-report";
 import { workspaceDir } from "../e2e/runtime";
@@ -61,7 +63,7 @@ const runInstantNavigationSuite =
   (instantNavigationPlan.projects === undefined ||
     instantNavigationPlan.projects.length > 0);
 await clearWorkspaceE2ESuiteReports();
-// Leaves out the tests an earlier attempt of this run already settled.
+// Leaves out the tests that passed in an earlier attempt of this run.
 const settledTestFlags = async (suite: WorkspaceE2ESuiteName) => {
   const tests = settledSuites[suite]?.tests ?? [];
   if (!progressDirectory || tests.length === 0) return [];
@@ -72,33 +74,52 @@ const settledTestFlags = async (suite: WorkspaceE2ESuiteName) => {
 const [checkoutSettledFlags, instantNavigationSettledFlags] = await Promise.all(
   [settledTestFlags("checkout"), settledTestFlags("instant-navigation")]
 );
+// Every suite that started gets a report, so that one which broke before it ran
+// a test, or failed after its last one, can't go unnoticed beside a Nexi
+// failure in the other.
+const readStartedSuite = async (
+  suite: WorkspaceE2ESuiteName,
+  exitedCleanly: boolean
+): Promise<WorkspaceE2ESuiteReport> => {
+  const report = await readWorkspaceE2ESuiteReport(suite);
+  if (!report) return { status: "missing", tests: [] };
+  return exitedCleanly || report.status !== "passed"
+    ? report
+    : { ...report, status: "failed" };
+};
 // Playwright passes a suite whose only failures are the Nexi sandbox's, so
 // the run fails here for them, and for a suite that reported nothing.
-const reportRun = Effect.gen(function* () {
-  const [checkout, instantNavigation] = yield* Effect.promise(async () => {
-    const reports = await Promise.all([
-      runCheckoutSuite ? readWorkspaceE2ESuiteReport("checkout") : undefined,
-      runInstantNavigationSuite
-        ? readWorkspaceE2ESuiteReport("instant-navigation")
-        : undefined,
-    ]);
+const reportRun = ({
+  checkout,
+  instantNavigation,
+}: WorkspacePlaywrightSuitesResult) =>
+  Effect.promise(async () => {
+    const suites = {
+      ...(runCheckoutSuite && {
+        checkout: await readStartedSuite(
+          "checkout",
+          checkout.status === "fulfilled" && checkout.value.suiteExitCode === 0
+        ),
+      }),
+      ...(runInstantNavigationSuite && {
+        "instant-navigation": await readStartedSuite(
+          "instant-navigation",
+          instantNavigation.status === "fulfilled" &&
+            instantNavigation.value === 0
+        ),
+      }),
+    };
     if (progressDirectory) {
-      await writeWorkspaceE2ERunReport(progressDirectory, {
-        ...(reports[0] && { checkout: reports[0] }),
-        ...(reports[1] && { "instant-navigation": reports[1] }),
-      });
+      await writeWorkspaceE2ERunReport(progressDirectory, suites);
     }
-    return reports;
+    const reports = Object.values(suites);
+    return {
+      missingReport: reports.some(({ status }) => status === "missing"),
+      nexiFailures: reports.flatMap(({ tests }) =>
+        tests.filter(({ outcome }) => outcome === "nexi-sandbox")
+      ),
+    };
   });
-  return {
-    missingReport:
-      (runCheckoutSuite && !checkout) ||
-      (runInstantNavigationSuite && !instantNavigation),
-    nexiFailures: (checkout?.tests ?? []).filter(
-      ({ outcome }) => outcome === "nexi-sandbox"
-    ),
-  };
-});
 const projectFlags = (projects: readonly string[] | undefined) =>
   projects ? projects.flatMap((project) => ["--project", project]) : [];
 const toInstantNavigationError = (
@@ -150,7 +171,7 @@ const runPlaywright = Effect.gen(function* () {
       if (!runCheckoutSuite && !runInstantNavigationSuite) {
         return;
       }
-      const { checkout, instantNavigation } = yield* Effect.promise(() =>
+      const suites = yield* Effect.promise(() =>
         runWorkspacePlaywrightSuites({
           checkout: (invocation) => {
             if (!runCheckoutSuite) return Promise.resolve(0);
@@ -177,7 +198,8 @@ const runPlaywright = Effect.gen(function* () {
               : Promise.resolve(0),
         })
       );
-      const { missingReport, nexiFailures } = yield* reportRun;
+      const { checkout, instantNavigation } = suites;
+      const { missingReport, nexiFailures } = yield* reportRun(suites);
       const instantNavigationError =
         toInstantNavigationError(instantNavigation);
       // The checkout outcome is reported first; an instant navigation

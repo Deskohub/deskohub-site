@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { validE2ERuntimeEnvironment } from "../e2e/e2e-env.test-fixture";
 import {
   clearWorkspaceE2ESuiteReports,
   readWorkspaceE2ESettledSuites,
@@ -46,6 +47,8 @@ type Tests = Readonly<
   Record<string, WorkspaceE2ESuiteReport["tests"][number]["outcome"]>
 >;
 type Attempt = {
+  /** Checkout tests that depend on their order. */
+  readonly ordered?: readonly string[];
   readonly attempt: number;
   readonly checkout?: Tests;
   readonly env?: Readonly<Record<string, string>>;
@@ -54,20 +57,26 @@ type Attempt = {
   readonly resolvedAttempt?: number;
   readonly runId?: string;
   readonly status?: string;
+  /** A report the launcher wrote, in place of the synthetic suites. */
+  readonly suites?: Parameters<typeof writeWorkspaceE2ERunReport>[1];
 };
 
 const suiteReport = (
   tests: Tests,
   status = Object.values(tests).some((outcome) => outcome === "failed")
     ? "failed"
-    : "passed"
+    : "passed",
+  ordered: readonly string[] = []
 ): WorkspaceE2ESuiteReport => ({
   status,
-  tests: Object.entries(tests).map(([id, outcome]) =>
-    outcome === "nexi-sandbox"
-      ? { code: "nexi_hosted_continue_provider_error_page", id, outcome }
-      : { id, outcome }
-  ),
+  tests: Object.entries(tests).map(([id, outcome]) => ({
+    ...(outcome === "nexi-sandbox" && {
+      code: "nexi_hosted_continue_provider_error_page",
+    }),
+    ...(ordered.includes(id) && { group: "ordered" }),
+    id,
+    outcome,
+  })),
 });
 
 const runAttempt = async ({
@@ -75,10 +84,12 @@ const runAttempt = async ({
   checkout,
   env = {},
   navigation,
+  ordered,
   outcome,
   resolvedAttempt = 1,
   runId = "900",
   status,
+  suites,
 }: Attempt) => {
   const directory = await mkdtemp(join(root, "attempt-"));
   const summaryPath = join(directory, "summary.md");
@@ -112,10 +123,11 @@ const runAttempt = async ({
   const settled = await readWorkspaceE2ESettledSuites(directory);
   if (checkout || navigation) {
     await writeWorkspaceE2ERunReport(directory, {
-      ...(checkout && { checkout: suiteReport(checkout, status) }),
+      ...(checkout && { checkout: suiteReport(checkout, status, ordered) }),
       ...(navigation && { "instant-navigation": suiteReport(navigation) }),
     });
   }
+  if (suites) await writeWorkspaceE2ERunReport(directory, suites);
   const recorded = await command("record");
   const kept = join(directory, "progress.json");
   if (await Bun.file(kept).exists()) {
@@ -156,17 +168,17 @@ describe("passed tests across attempts of one run", () => {
 
     const second = await runAttempt({
       attempt: 2,
-      checkout: { b: "nexi-sandbox" },
+      checkout: { b: "nexi-sandbox", c: "skipped" },
       outcome: "failure",
     });
     expect(second.settled).toEqual({
-      checkout: { complete: false, tests: ["a", "c"] },
+      checkout: { complete: false, tests: ["a"] },
       "instant-navigation": { complete: true, tests: ["n"] },
     });
 
     const third = await runAttempt({
       attempt: 3,
-      checkout: { b: "passed" },
+      checkout: { b: "passed", c: "skipped" },
       outcome: "success",
     });
     expect(third.exitCode).toBe(0);
@@ -177,6 +189,50 @@ describe("passed tests across attempts of one run", () => {
     expect(third.summary).toContain("| 2 | Nexi sandbox");
     expect(third.summary).toContain("Passed in attempt 1 (2)");
     expect(third.summary).toContain("Passed in attempt 3 (1)");
+  });
+
+  test("leave a skipped test to run once its reason is gone", async () => {
+    await runAttempt(onlyNexiStopped);
+    const broken = await runAttempt({
+      attempt: 2,
+      checkout: { b: "passed", c: "failed" },
+      outcome: "failure",
+    });
+    expect(settledTests(broken)).not.toContain("c");
+    expect(broken.output).toContain("NOT RESUMABLE");
+  });
+
+  test("do not stand in for a skipped test that the next attempt leaves out", async () => {
+    await runAttempt(onlyNexiStopped);
+    const second = await runAttempt({
+      attempt: 2,
+      checkout: { b: "passed" },
+      outcome: "success",
+    });
+    expect(second.exitCode).not.toBe(0);
+  });
+
+  test("count for ordered tests only when the whole group passed", async () => {
+    const attempt = {
+      attempt: 1,
+      checkout: { a: "passed", b: "nexi-sandbox", o1: "passed", o2: "skipped" },
+      ordered: ["o1", "o2"],
+      outcome: "failure",
+    } as const satisfies Attempt;
+    await runAttempt(attempt);
+    expect(settledTests(await runAttempt({ ...attempt, attempt: 2 }))).toEqual([
+      "a",
+    ]);
+
+    await runAttempt({
+      ...attempt,
+      checkout: { ...attempt.checkout, o2: "passed" },
+    });
+    expect(settledTests(await runAttempt({ ...attempt, attempt: 2 }))).toEqual([
+      "a",
+      "o1",
+      "o2",
+    ]);
   });
 
   test("start from zero after a failure that is not Nexi's, which stays visible", async () => {
@@ -270,11 +326,11 @@ describe("passed tests across attempts of one run", () => {
       settledTests(
         await runAttempt({
           attempt: 3,
-          checkout: { b: "passed" },
+          checkout: { b: "passed", c: "skipped" },
           outcome: "success",
         })
       )
-    ).toEqual(["a", "c", "n"]);
+    ).toEqual(["a", "n"]);
   });
 });
 
@@ -344,16 +400,28 @@ test("lifecycle", () => {});
 `
   );
   await writeFile(
+    join(directory, "ordered.pw.ts"),
+    `import { test } from "@playwright/test";
+test("one", () => {});
+test("two", () => {});
+`
+  );
+  await writeFile(
     join(directory, "playwright.config.ts"),
     `import { defineConfig } from "@playwright/test";
 export default defineConfig({
   fullyParallel: true,
   maxFailures: 1,
   outputDir: "./output",
-  reporter: [["line"], [${JSON.stringify(resolve(appDir, "e2e/playwright-run-report.ts"))}, { suite: "checkout" }]],
+  reporter: [
+    ["line"],
+    [${JSON.stringify(resolve(appDir, "e2e/playwright-run-report.ts"))}, { independentProjects: ["cases"], suite: "checkout" }],
+    [${JSON.stringify(resolve(appDir, "e2e/playwright-github-summary.ts"))}, { outputFile: process.env.SYNTHETIC_SUMMARY, title: "Synthetic" }],
+  ],
   projects: [
     { name: "setup", teardown: "cleanup", testMatch: "lifecycle.pw.ts" },
     { name: "cases", dependencies: ["setup"], testMatch: "cases.pw.ts" },
+    { name: "ordered", dependencies: ["setup"], testMatch: "ordered.pw.ts" },
     { name: "cleanup", testMatch: "lifecycle.pw.ts" },
   ],
   workers: 1,
@@ -365,6 +433,8 @@ export default defineConfig({
   const run = async (mode: string, settled: readonly string[] = []) => {
     await clearWorkspaceE2ESuiteReports();
     const list = join(directory, "settled.txt");
+    const summaryPath = join(directory, "summary.md");
+    await writeFile(summaryPath, "");
     await writeFile(list, `${settled.join("\n")}\n`);
     const result = await runCommand(
       [
@@ -377,17 +447,27 @@ export default defineConfig({
       ],
       {
         cwd: appDir,
-        env: { ...playwrightEnv, SYNTHETIC_MODE: mode },
+        env: {
+          ...playwrightEnv,
+          SYNTHETIC_MODE: mode,
+          SYNTHETIC_SUMMARY: summaryPath,
+        },
         timeoutMs: 60_000,
       }
     );
     const report = await readWorkspaceE2ESuiteReport("checkout");
     return {
       exitCode: result.exitCode,
+      groups: [
+        ...new Set((report?.tests ?? []).flatMap(({ group }) => group ?? [])),
+      ],
       outcomes: Object.fromEntries(
         (report?.tests ?? []).map(({ id, outcome }) => [id, outcome])
       ),
       status: report?.status,
+      summarySaysPassed: /\*\*Status:\*\* passed/.test(
+        await readFile(summaryPath, "utf8")
+      ),
     };
   };
   const id = (title: string) => `[cases] › cases.pw.ts › pool › ${title}`;
@@ -396,14 +476,18 @@ export default defineConfig({
     const blocked = await run("blocked");
     expect(blocked).toEqual({
       exitCode: 0,
+      groups: ["[ordered] › ordered.pw.ts"],
       outcomes: {
         [id("first")]: "passed",
         [id("nexi")]: "nexi-sandbox",
         [id("after nexi")]: "passed",
         [id("off here")]: "skipped",
         [id("last")]: "passed",
+        "[ordered] › ordered.pw.ts › one": "passed",
+        "[ordered] › ordered.pw.ts › two": "passed",
       },
       status: "passed",
+      summarySaysPassed: false,
     });
 
     const recovered = await run(
@@ -413,6 +497,7 @@ export default defineConfig({
         .map(([test]) => test)
     );
     expect(recovered.outcomes).toEqual({ [id("nexi")]: "passed" });
+    expect(recovered.summarySaysPassed).toBe(true);
 
     const broken = await run("broken");
     expect(broken.exitCode).not.toBe(0);
@@ -424,3 +509,129 @@ export default defineConfig({
     await clearWorkspaceE2ESuiteReports();
   }
 }, 120_000);
+
+describe("the launcher", () => {
+  const passed = suiteReport({ a: "passed" });
+  const nexiStopped = suiteReport({ a: "passed", b: "nexi-sandbox" });
+
+  // `bunx playwright` stands in for both suites: it leaves the given report,
+  // as the reporter would, and exits with the given code.
+  const launch = async (
+    suites: Readonly<
+      Record<
+        "checkout" | "instant-navigation",
+        {
+          readonly exitCode: number;
+          readonly report?: WorkspaceE2ESuiteReport;
+        }
+      >
+    >
+  ) => {
+    const directory = await mkdtemp(join(root, "launcher-"));
+    const fakeBin = join(directory, "bin");
+    await mkdir(fakeBin);
+    const reports = join(appDir, "e2e-artifacts", "run-report");
+    const branch = (suite: keyof typeof suites) => {
+      const { exitCode, report } = suites[suite];
+      return `${report ? `mkdir -p '${reports}'; cp '${join(directory, `${suite}.json`)}' '${reports}/${suite}.json'; ` : ""}exit ${exitCode}`;
+    };
+    for (const suite of ["checkout", "instant-navigation"] as const) {
+      const { report } = suites[suite];
+      if (report)
+        await writeFile(
+          join(directory, `${suite}.json`),
+          JSON.stringify(report)
+        );
+    }
+    await writeFile(
+      join(fakeBin, "bunx"),
+      `#!/usr/bin/env bash
+case "$*" in
+  *playwright.e2e.config.ts*) ${branch("checkout")} ;;
+  *playwright.instant-navigation.config.ts*) ${branch("instant-navigation")} ;;
+esac
+exit 9
+`
+    );
+    await chmod(join(fakeBin, "bunx"), 0o755);
+    await writeFile(
+      join(directory, "settled.json"),
+      JSON.stringify({ suites: {}, version: 1 })
+    );
+    try {
+      const result = await runCommand(
+        [
+          process.execPath,
+          "--no-env-file",
+          join(appDir, "scripts/workspace-e2e.ts"),
+        ],
+        {
+          cwd: appDir,
+          env: {
+            ...validE2ERuntimeEnvironment,
+            HOME: directory,
+            PATH: `${fakeBin}:${process.env.PATH}`,
+            TMPDIR: directory,
+            WORKSPACE_E2E_PROGRESS_DIR: directory,
+          },
+          timeoutMs: 60_000,
+        }
+      );
+      const reportFile = Bun.file(join(directory, "report.json"));
+      expect(await reportFile.exists(), result.stderr).toBe(true);
+      const { suites: reported } = await reportFile.json();
+      return { exitCode: result.exitCode, reported };
+    } finally {
+      await clearWorkspaceE2ESuiteReports();
+    }
+  };
+
+  test("fails for a case Nexi stopped although Playwright passed", async () => {
+    const run = await launch({
+      checkout: { exitCode: 0, report: nexiStopped },
+      "instant-navigation": { exitCode: 0, report: passed },
+    });
+    expect(run.exitCode).not.toBe(0);
+    expect(run.reported).toEqual({
+      checkout: nexiStopped,
+      "instant-navigation": passed,
+    });
+  }, 90_000);
+
+  test("passes when both suites passed", async () => {
+    const run = await launch({
+      checkout: { exitCode: 0, report: passed },
+      "instant-navigation": { exitCode: 0, report: passed },
+    });
+    expect(run.exitCode).toBe(0);
+  }, 90_000);
+
+  const brokenSuites = {
+    "never started a test": { exitCode: 1 },
+    "left no report although it exited cleanly": { exitCode: 0 },
+    "exited with an error after its tests passed": {
+      exitCode: 1,
+      report: passed,
+    },
+  } as const;
+  for (const [name, navigation] of Object.entries(brokenSuites)) {
+    test(`does not blame Nexi alone when the other suite ${name}`, async () => {
+      const { exitCode, reported } = await launch({
+        checkout: { exitCode: 0, report: nexiStopped },
+        "instant-navigation": navigation,
+      });
+      expect(exitCode).not.toBe(0);
+      expect(reported["instant-navigation"].status).not.toBe("passed");
+
+      const recorded = await runAttempt({
+        attempt: 1,
+        outcome: "failure",
+        suites: reported,
+      });
+      expect(recorded.output).toContain("NOT RESUMABLE");
+      expect(
+        settledTests(await runAttempt({ ...onlyNexiStopped, attempt: 2 }))
+      ).toEqual([]);
+    }, 90_000);
+  }
+});

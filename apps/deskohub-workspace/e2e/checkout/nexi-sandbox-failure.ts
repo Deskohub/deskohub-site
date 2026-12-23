@@ -10,10 +10,11 @@ export const nexiSandboxFailureAnnotation = "nexi-sandbox-failure";
 
 /**
  * The diagnostic code of a case failure the Nexi sandbox itself showed: its
- * own error page, its rejected card save, a 5xx from its hosted page, a
- * payment session it never answered for, or a payment it rejected on its page
- * but still reports as under way. Everything else, including any other
- * timeout, is `undefined`. The case still has not passed; the code only lets
+ * own error page, its rejected card save, its hosted page stuck
+ * after a 5xx from Nexi during this payment, a payment session it never
+ * answered for, or a payment it rejected on its page but still reports as
+ * under way. Everything else, including a timeout without such proof, is
+ * `undefined`. The case still has not passed; the code only lets
  * the run go on to its other cases.
  */
 export const findNexiSandboxFailure = (error: unknown): string | undefined => {

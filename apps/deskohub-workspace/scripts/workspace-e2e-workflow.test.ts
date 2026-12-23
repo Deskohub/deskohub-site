@@ -628,7 +628,14 @@ describe("workspace E2E workflow", () => {
     const script = `node ${coordinator.with?.path}/.github/actions/workspace-e2e-progress/index.mjs`;
     expect(restore.run).toBe(`${script} restore`);
     expect(record.run).toBe(`${script} record`);
-    expect(record.env).toEqual(restore.env);
+    // Both bind the results to the same facts. Only the download needs a token.
+    const { GH_TOKEN, RESOLVED_ATTEMPT, ...binding } = restore.env ?? {};
+    expect(GH_TOKEN).toBeDefined();
+    expect(RESOLVED_ATTEMPT).toBeDefined();
+    expect(record.env).toEqual({
+      ...binding,
+      RUN_OUTCOME: `\${{ steps.run-e2e.outcome || 'skipped' }}`,
+    });
     expect(String(coordinator.with?.["sparse-checkout"])).toContain(
       ".github/actions/workspace-e2e-progress"
     );

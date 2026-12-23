@@ -9,11 +9,16 @@ export type WorkspaceE2ESuiteName = "checkout" | "instant-navigation";
 const formatVersion = 1;
 
 const suiteReportSchema = Schema.Struct({
-  /** Playwright's own verdict; a Nexi sandbox failure does not fail it. */
+  /**
+   * Playwright's own verdict, which a Nexi sandbox failure does not fail. The
+   * launcher replaces it when the process failed or left no report.
+   */
   status: Schema.String,
   tests: Schema.Array(
     Schema.Struct({
       code: Schema.optionalKey(Schema.String),
+      /** Tests that depend on their order share a group and run together. */
+      group: Schema.optionalKey(Schema.String),
       /** The test's line in a Playwright `--test-list` file. */
       id: Schema.String,
       outcome: Schema.Literals([
@@ -73,7 +78,7 @@ export const readWorkspaceE2ESuiteReport = async (
 };
 
 /**
- * The tests earlier attempts of this workflow run settled for this exact
+ * The tests that passed in earlier attempts of this workflow run for this exact
  * commit and preview. `.github/actions/workspace-e2e-progress` writes them;
  * a run without a progress directory runs everything.
  */
