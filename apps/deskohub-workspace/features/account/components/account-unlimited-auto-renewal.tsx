@@ -60,9 +60,9 @@ type SettledCancellation =
 
 const settleCancellation = async ({
   orderId,
-}: {
-  readonly orderId: OrderId;
-}): Promise<SettledCancellation> => {
+}: Parameters<
+  typeof readAccountUnlimitedAutoRenewal
+>[0]): Promise<SettledCancellation> => {
   const { data, serverError } = await readAccountUnlimitedAutoRenewal({
     orderId,
   });
