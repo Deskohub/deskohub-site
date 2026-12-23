@@ -141,10 +141,8 @@ export const CustomerAccountContainerLayers = Layer.effect(
         analyticsConsentLedger: AnalyticsConsentLedger.Default.pipe(
           Layer.provide(container)
         ),
-        // The container holds no PostHog person privacy key: the website
-        // anonymises the person once the forwarded request answers.
         analyticsPersonAnonymisation:
-          AnalyticsPersonAnonymisation.DeferredToWebsite,
+          AnalyticsPersonAnonymisation.RequestedFromWebsite,
         invoices: CustomerInvoiceService.FromRecords.pipe(
           Layer.provide(CustomerInvoiceRecords.Default),
           Layer.provide(
