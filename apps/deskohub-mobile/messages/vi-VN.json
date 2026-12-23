@@ -1194,6 +1194,8 @@
   "reservations_table_invitee_closed": "Bạn chỉ có thể thêm khách mời vào đặt bàn nhóm đã xác nhận và chưa kết thúc.",
   "reservations_table_invitee_capacity": "Tất cả chỗ ngồi đã có người.",
   "reservations_table_invitee_duplicate": "Địa chỉ email này đã có trong lượt đặt chỗ.",
+  "reservations_table_invitee_not_added": "Khách mời chưa được thêm. Địa chỉ email bạn nhập vẫn còn. Hãy thử lại.",
+  "reservations_table_invitee_unknown": "Không thể kiểm tra xem khách mời đã được thêm chưa. Địa chỉ email bạn nhập vẫn còn. Hãy thử lại.",
   "booking_team_table_date_unavailable": "Ngày này không còn bàn trống cỡ này.",
   "booking_team_table_no_times": "Ngày này không còn khung giờ trống.",
   "booking_team_table_people_over_capacity": "Bàn không đủ chỗ cho tất cả mọi người. Hãy bỏ bớt một người khỏi danh sách để tiếp tục.",

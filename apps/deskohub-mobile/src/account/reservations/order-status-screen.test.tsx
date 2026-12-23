@@ -47,6 +47,7 @@ mock.module("../../auth/auth-client", () => ({
 const { OrderStatusScreen } = await import("./order-status-screen");
 const { BookingTicketSkeleton } = await import("./booking-ticket");
 const { OrderPeopleSection } = await import("./order-people-section");
+const { ScrollScreen } = await import("../../ui/scroll-screen");
 const { ToastProvider } = await import("../../ui/toast");
 
 /**
@@ -264,6 +265,29 @@ test.each(["pending", "paid"] as const)(
   }
 );
 
+test.each([true, false])(
+  "keeps the scroll view's refresh control so a read never rebuilds the form (reading: %s)",
+  (reading) => {
+    const order = sampleWorkspaceData("linked", new Date()).orders.get(
+      sampleOrderIds.teamTable
+    )?.teamTable;
+    if (order === undefined) throw new Error("Expected the sample Team Table");
+    const state: StatusRefreshState = {
+      order,
+      reading,
+      automatic: AutomaticRefresh.Stopped({ reason: "settled" }),
+      attempt: 0,
+      failure: Option.none(),
+    };
+    const tree = elementTree(
+      OrderStatusScreen,
+      { orderId: order.orderId, visit: "normal" },
+      (screen) => withCustomerData(screen, state)
+    );
+    expect(find(tree, ScrollScreen)?.props.onRefresh).toBeFunction();
+  }
+);
+
 test("offers payment retry for a Team Table without a legacy booked selection", () => {
   const state: StatusRefreshState = {
     order: {
@@ -288,35 +312,6 @@ test("offers payment retry for a Team Table without a legacy booked selection", 
   expect(findAll(tree, "Text").map(textOf)).toContain(
     m.booking_checkout_retry_pay({}, { locale: "cs-CZ" })
   );
-});
-
-// Android and web wrap the scrolled content in the pull-to-refresh control, so
-// dropping it during a read remounted the ticket, and a payment action's
-// answer was lost with it.
-test("keeps the pull-to-refresh control mounted while a read is under way", () => {
-  const order = sampleWorkspaceData("linked", new Date()).orders.get(
-    sampleOrderIds.paymentFailed
-  )?.state;
-  if (!order) throw new Error("Expected an order whose payment failed");
-  const refreshControl = (reading: boolean) => {
-    const state: StatusRefreshState = {
-      order,
-      reading,
-      automatic: AutomaticRefresh.Stopped({ reason: "settled" }),
-      attempt: 0,
-      failure: Option.none(),
-    };
-    const tree = hostTree(
-      <OrderStatusScreen orderId={order.orderId} visit="normal" />,
-      (screen) => withCustomerData(screen, state)
-    );
-    const control = find(tree, "ScrollView")?.props.refreshControl;
-    return isValidElement<{ enabled?: boolean }>(control)
-      ? control.props.enabled
-      : "missing";
-  };
-  expect(refreshControl(false)).toBe(true);
-  expect(refreshControl(true)).toBe(false);
 });
 
 test.each([

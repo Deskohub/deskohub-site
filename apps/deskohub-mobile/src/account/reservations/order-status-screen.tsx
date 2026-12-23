@@ -27,12 +27,7 @@ import {
 } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { teamTableBookAgainHref } from "../../booking/booking-preselection";
-import {
-  bookAgainHref,
-  bookFamilyHref,
-  reservationsHref,
-} from "../../booking/booking-routes";
+import { bookAgainHref, reservationsHref } from "../../booking/booking-routes";
 import { AsyncView, viewErrorOf } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import {
@@ -86,7 +81,11 @@ import {
   orderStatusAtoms,
   restartStatusVisit,
 } from "./order-status-state";
-import { orderTicketView, reservationOfOrderAtom } from "./order-ticket-view";
+import {
+  orderTicketView,
+  reservationOfOrderAtom,
+  teamTableSeatsOf,
+} from "./order-ticket-view";
 import { bookedSelectionOf } from "./payment-recovery";
 import { PostOrderInvoiceAction } from "./post-order-invoice-action";
 import {
@@ -95,7 +94,10 @@ import {
   type StatusRefreshState,
 } from "./status-refresh";
 import { AutomaticRefresh, type StatusVisit } from "./status-refresh-rules";
-import { teamTableSelectionOfReservation } from "./team-table-rebooking";
+import {
+  teamTableRebookingHref,
+  teamTableSelectionOfReservation,
+} from "./team-table-rebooking";
 import { usePaymentRecovery } from "./use-payment-recovery";
 import { WhenWithdrawable } from "./withdrawal-offer";
 
@@ -389,16 +391,19 @@ function OrderTicket({
     order.kind !== "table" || row?.party?.kind !== "booked-for";
   const booked =
     order.kind === "table" ? undefined : bookedSelectionOf(order, reservation);
-  const tableSelection =
+  const bookedTable =
     order.kind === "table"
-      ? teamTableSelectionOfReservation({
+      ? {
           product:
             order.product ??
             (row?.product.kind === "other" ? row.product.teamTable : undefined),
+          seats: teamTableSeatsOf(order, reservation),
           startsAt: order.startsAt ?? row?.startsAt,
           endsAt: order.endsAt ?? row?.endsAt,
-        })
+        }
       : undefined;
+  const tableSelection =
+    bookedTable && teamTableSelectionOfReservation(bookedTable);
   const recovery = usePaymentRecovery(
     order,
     tableSelection === undefined ? booked : { selection: tableSelection },
@@ -407,13 +412,9 @@ function OrderTicket({
       onPaymentPageLeft,
     }
   );
-  let rebookingHref: Href = bookAgainHref(booked);
-  if (order.kind === "table") {
-    rebookingHref =
-      tableSelection === undefined
-        ? bookFamilyHref("table")
-        : teamTableBookAgainHref(tableSelection);
-  }
+  const rebookingHref: Href = bookedTable
+    ? teamTableRebookingHref(bookedTable)
+    : bookAgainHref(booked);
   const model = orderTicketModel(
     order,
     orderCheckingOf(state.automatic),
@@ -671,8 +672,11 @@ export function OrderStatusScreen({
       {heading}
       <ScrollScreen
         refreshing={pulled && !AsyncResult.isInitial(result)}
-        onRefresh={refresh}
-        refreshEnabled={refreshable}
+        // Always set: the scroll view rebuilds its content, losing a typed
+        // invitee, when the refresh control comes or goes.
+        onRefresh={() => {
+          if (refreshable) refresh();
+        }}
       >
         {isNotFound(result) ? (
           <OrderNotFound onReturn={onMissingReturn} />

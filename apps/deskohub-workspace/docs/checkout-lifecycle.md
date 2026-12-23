@@ -38,7 +38,7 @@ For a private office, each person coming takes one seat. The booking contact can
 
 Invited people receive a personal link to the office's access page. They share the reservation's door code and never receive it in the email. The invitation grants access to the office's information and door code. Staff cancellation or restoration sends each invited person an update.
 
-For the planned Team Table family, the booking contact can attend and invite people by email. The attending contact and invitees together can use up to the selected table's seat count. The party can leave seats unused. Each invitee receives a personal link to the access page, which names the assigned table and shows the shared door code and exact access span. Staff cancellation or restoration sends each invitee an update. [Team Table reservation product](reservation-products.md#team-table-planned)
+For a Team Table, the booking contact says whether they attend and lists everyone else who is coming. Each person takes one paid seat, and a party is at least two people. A guest is listed either with an email address, which sends them an invitation, or without one. Each invitee receives a personal link to the access page, which names the assigned table and shows the shared door code and exact access span. Staff cancellation or restoration sends each invitee an update. [Team Table reservation product](reservation-products.md#team-table)
 
 ## Price acceptance
 
@@ -171,7 +171,7 @@ The status page offers a new reservation only when the checkout holds no live pa
 
 The status page authorizes a reservation's author signed in to their account, a signed-in account whose own customer the reservation is for, and the holder of the customer's emailed protected link. Submitting a reservation grants the browser no access of its own; the author's sign-in covers it. The protected access page, which shows the door PIN, authorizes the same visitors except the author: an author who booked for someone else sees the status but not the PIN. A signed-out visitor opening a status link is asked to sign in to see the reservation and returns to the status page afterwards. Anyone else not authorized sees the reservation as not found.
 
-The planned Team Table status page will accept new invitees until the booking's exclusive end. The attending contact and all invitees must fit within the table's seat count. Adding an invitee sends their invitation email. Invitees already have access to the shared door code once the reservation is paid and confirmed, so the status page disables removal at that point.
+The Team Table status page accepts new invitees until the booking's exclusive end. The attending contact and all invitees must fit within the booked seats, not the assigned table's. Adding an invitee sends their invitation email. Invitees already have access to the shared door code once the reservation is paid and confirmed, so the status page offers no removal.
 
 The protected access page resolves the current PIN on each authorized request for a paid reservation that is confirmed both locally and by the reservation provider. It shows the exact reservation access span, including any selected early setup, and does not impose a separate display window. Igloohome rounds the programmed PIN window to whole hours. Those programmed AlgoPIN bounds determine when the lock accepts the code, while the reservation access span determines when the customer may use the space.
 

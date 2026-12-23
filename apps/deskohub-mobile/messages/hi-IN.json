@@ -1205,6 +1205,8 @@
   "reservations_table_invitee_closed": "पुष्ट टीम टेबल बुकिंग में ही मेहमान जोड़ सकते हैं, और वह भी बुकिंग खत्म होने से पहले।",
   "reservations_table_invitee_capacity": "सभी सीटें भर गई हैं।",
   "reservations_table_invitee_duplicate": "यह ईमेल पता पहले से बुकिंग में है।",
+  "reservations_table_invitee_not_added": "मेहमान अभी जोड़ा नहीं गया है। आपका भरा हुआ ईमेल पता बना हुआ है। फिर से कोशिश करें।",
+  "reservations_table_invitee_unknown": "हम जाँच नहीं सके कि मेहमान जोड़ा गया या नहीं। आपका भरा हुआ ईमेल पता बना हुआ है। फिर से कोशिश करें।",
   "booking_team_table_date_unavailable": "इस तारीख़ को इस आकार की कोई टेबल खाली नहीं है।",
   "booking_team_table_no_times": "इस तारीख़ को कोई समय खाली नहीं है।",
   "booking_team_table_people_over_capacity": "टेबल पर सभी के लिए जगह नहीं है। आगे बढ़ने के लिए सूची से किसी को हटाएँ।",
