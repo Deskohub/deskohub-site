@@ -1,6 +1,7 @@
 import type {
   CustomerEstablishment,
   CustomerReservationOrderId,
+  CustomerTeamTableStatus,
 } from "@deskohub/workspace-customer-api";
 import { Array as Arr, type DateTime, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -112,15 +113,30 @@ const orderTitle = (
         },
       });
 
+/**
+ * A Team Table's seats: the order's, else its list entry's. An order moved off
+ * a quarter hour names no product, while the list keeps the seats.
+ */
+export const teamTableSeatsOf = (
+  order: CustomerTeamTableStatus,
+  reservation: Option.Option<ReservationListRow>
+) =>
+  order.product?.seats ??
+  Option.getOrUndefined(reservation)?.seats ??
+  undefined;
+
 /** The booking's extras: early setup, a monitor workstation, office seats. */
 const extras = (
   order: ReservationOrder,
+  reservation: Option.Option<ReservationListRow>,
   locale: AppLocale
 ): ReadonlyArray<TicketMetaLine> => {
   const selection =
     order.kind === "table" ? undefined : order.bookedSelection?.selection;
   const seats =
-    order.kind === "table" ? order.product?.seats : selection?.seats;
+    order.kind === "table"
+      ? teamTableSeatsOf(order, reservation)
+      : selection?.seats;
   return [
     ...Option.toArray(
       Option.map(instantOf(order.setupStartsAt), (setup) => ({
@@ -232,7 +248,7 @@ export const orderTicketView = ({
           text: establishmentPlace(place),
         }))
       ),
-      ...extras(order, locale),
+      ...extras(order, reservation, locale),
       ...(order.total === undefined
         ? []
         : [

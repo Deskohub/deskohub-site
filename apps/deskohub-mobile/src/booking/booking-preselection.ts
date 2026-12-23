@@ -32,6 +32,10 @@ export const teamTableBookingHref = (date?: PragueDate) =>
     ? ("/book/table" as const)
     : selectionHref("table", { date });
 
+/** The Team Table screen opened on only a number of seats. */
+export const teamTableSeatsHref = (seats: number) =>
+  selectionHref("table", { seats });
+
 const selectionHref = (
   family: CustomerReservationFamily | "table",
   fields: Readonly<Record<string, unknown>>
@@ -53,17 +57,27 @@ const decodeTeamTableSelection = Schema.decodeUnknownOption(
 );
 const decodePragueDate = Schema.decodeUnknownOption(CustomerPlainDate);
 
-export const teamTablePreselectionOf = (params: RouteParams) => {
+const seatsParamOf = (params: RouteParams) => {
   const seats = single(params.seats);
-  return decodeTeamTableSelection({
+  return seats !== undefined && /^\d+$/.test(seats) ? Number(seats) : undefined;
+};
+
+const decodeTeamTableSeats = Schema.decodeUnknownOption(
+  CustomerTeamTableSelection.fields.seats
+);
+
+/** The seats the Team Table screen was opened with, with or without a slot. */
+export const teamTableSeatsPreselectionOf = (params: RouteParams) =>
+  decodeTeamTableSeats(seatsParamOf(params));
+
+export const teamTablePreselectionOf = (params: RouteParams) =>
+  decodeTeamTableSelection({
     family: "table",
     date: single(params.date),
-    seats:
-      seats !== undefined && /^\d+$/.test(seats) ? Number(seats) : undefined,
+    seats: seatsParamOf(params),
     startTime: single(params.startTime),
     endTime: single(params.endTime),
   });
-};
 
 export const bookingDatePreselectionOf = (
   params: RouteParams
