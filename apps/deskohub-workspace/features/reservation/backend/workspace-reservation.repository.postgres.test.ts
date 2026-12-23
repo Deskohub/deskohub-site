@@ -1410,6 +1410,7 @@ describe.skipIf(!testDatabase)(
               return yield* Effect.die("Expected a cancellation claim.");
             yield* repository.markAdministrationCancelled({
               audit,
+              bookedDay: Temporal.PlainDate.from("2099-01-01"),
               id,
               cancelledAt: Temporal.Now.instant(),
               claimedAt: claimed.updatedAt,
@@ -1579,6 +1580,7 @@ describe.skipIf(!testDatabase)(
         await run((repository) =>
           repository.markAdministrationCancelled({
             audit,
+            bookedDay: Temporal.PlainDate.from("2099-01-01"),
             id,
             cancelledAt: cancelledAgainAt,
             claimedAt: claimed.updatedAt,

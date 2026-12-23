@@ -614,7 +614,11 @@ export const readReservationPassLinks = Effect.fn(
       passEntryClaims,
       and(
         eq(passEntryClaims.reservationId, workspaceReservations.id),
-        activeClaims
+        // A cancelled booking still names the pack its entry went back to.
+        or(
+          activeClaims,
+          isNotNull(workspaceReservations.reservationConfirmedAt)
+        )
       )
     )
     .where(inArray(workspaceReservations.id, ids));

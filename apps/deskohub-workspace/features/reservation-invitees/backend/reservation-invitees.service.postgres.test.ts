@@ -415,6 +415,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         if (!claimed) throw new Error("expected a cancellation claim");
         yield* reservations.markAdministrationCancelled({
           audit,
+          bookedDay: Temporal.PlainDate.from("2099-01-01"),
           id,
           cancelledAt,
           claimedAt: claimed.updatedAt,
@@ -1119,6 +1120,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await repository((orders) =>
       orders.markAdministrationCancelled({
         audit,
+        bookedDay: Temporal.PlainDate.from("2099-01-01"),
         id,
         cancelledAt: tick(2),
         claimedAt: claim.updatedAt,
@@ -1214,6 +1216,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
           if (!claimed) throw new Error("expected a cancellation claim");
           yield* reservations.markAdministrationCancelled({
             audit,
+            bookedDay: Temporal.PlainDate.from("2099-01-01"),
             id,
             cancelledAt,
             claimedAt: claimed.updatedAt,

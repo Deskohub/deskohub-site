@@ -757,6 +757,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Část platby byla vrácena ({amount}). Obnovte stránku a potvrďte vrácení, abyste mohli rezervaci znovu aktivovat.",
   "administrationReservationRestorationErrorSuperseded": "Tuto rezervaci nahradila novější rezervace, proto ji nelze znovu aktivovat.",
   "administrationReservationRestorationErrorTableUnavailable": "Původní stůl už v tomto čase není volný, proto rezervaci nelze znovu aktivovat.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Balíčkem vstupů už tento den nelze uhradit, například protože v něm nezbývá vstup nebo si zákazník stejný den zarezervoval znovu. Rezervaci proto nelze znovu aktivovat.",
   "administrationReservationRestorationFailed": "Rezervaci se nepodařilo znovu aktivovat.",
   "administrationReservationRestorationFormLabel": "Znovu aktivovat tuto rezervaci",
   "administrationReservationRestorationInterrupted": "Odpověď na opětovnou aktivaci byla přerušena. Před dalším pokusem obnovte stránku.",

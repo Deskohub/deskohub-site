@@ -2641,7 +2641,7 @@ describe("customer and reservation administration endpoints", () => {
           findById: (id) => Effect.succeed(stored(id)),
           claimAdministrationCancellation: ({ id }) =>
             Effect.succeed(stored(id)),
-          markAdministrationCancelled: () => Effect.void,
+          markAdministrationCancelled: () => Effect.succeed(null),
           markAdministrationCancellationFailed: () => Effect.void,
           recordCancellationEmailSent: () => Effect.succeed(true),
         })

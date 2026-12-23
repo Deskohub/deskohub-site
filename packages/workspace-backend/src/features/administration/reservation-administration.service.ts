@@ -4,6 +4,7 @@ import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/a
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { Context, Effect, Layer, Match, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
@@ -35,6 +36,7 @@ import { PaymentRefundService } from "../checkout/backend/payment/payment-refund
 import { administrationForcedPaymentCancellationFailureCode } from "../checkout/backend/repositories/payment-lifecycle.repository";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
+import type { ReturnedPackEntry } from "../passes/backend/entry-pack-redemption";
 import {
   type ReservationAuditAttempt,
   startReservationAudit,
@@ -272,31 +274,36 @@ export class ReservationAdministrationService extends Context.Service<
        * Records the completed cancellation and cancels the reservation's live
        * invoice in one transaction, so both happen or neither does. When that
        * fails, the claim is marked failed. Returns when the reservation was
-       * cancelled and the invoice recording.
+       * cancelled, the Entry pack entry it gave back and the invoice recording.
        */
       const recordCancellation = Effect.fnUntraced(function* (
         claimed: WorkspaceReservation,
+        details: WorkspaceReservationDetails,
         administrationForceCancellation: boolean,
         actor: AdministrationActor,
         audit: ReservationAuditAttempt
       ) {
         const cancelledAt = Temporal.Now.instant();
-        const invoiceRecording = yield* transaction(
+        const recorded = yield* transaction(
           Effect.gen(function* () {
-            yield* reservations.markAdministrationCancelled({
-              audit,
-              id: claimed.id,
-              cancelledAt,
-              claimedAt: claimed.updatedAt,
-              failureCode: getCancellationFailureCode(
-                administrationForceCancellation,
-                null
-              ),
-            });
-            return yield* invoiceCancellation.recordForReservation({
-              reservationId: claimed.id,
-              actor,
-            });
+            const returnedEntry =
+              yield* reservations.markAdministrationCancelled({
+                audit,
+                id: claimed.id,
+                bookedDay: getWorkspaceDate(details.reservedFrom),
+                cancelledAt,
+                claimedAt: claimed.updatedAt,
+                failureCode: getCancellationFailureCode(
+                  administrationForceCancellation,
+                  null
+                ),
+              });
+            const invoiceRecording =
+              yield* invoiceCancellation.recordForReservation({
+                reservationId: claimed.id,
+                actor,
+              });
+            return { returnedEntry, invoiceRecording };
           })
         ).pipe(
           Effect.tapError(() =>
@@ -321,7 +328,7 @@ export class ReservationAdministrationService extends Context.Service<
             )
           )
         );
-        return { cancelledAt, invoiceRecording };
+        return { cancelledAt, ...recorded };
       });
 
       /**
@@ -672,18 +679,21 @@ export class ReservationAdministrationService extends Context.Service<
               );
             }
 
-            const { cancelledAt, invoiceRecording } = yield* recordCancellation(
-              claimed,
-              administrationForceCancellation,
-              input.actor,
-              audit
-            );
+            const { cancelledAt, invoiceRecording, returnedEntry } =
+              yield* recordCancellation(
+                claimed,
+                details,
+                administrationForceCancellation,
+                input.actor,
+                audit
+              );
 
             const email = yield* sendLoadedCancellationEmail({
               send: input.sendCancellationEmail,
               cancelledAt,
               details,
               emails,
+              returnedEntry,
             });
             if (email === "sent") {
               yield* recordCancellationEmail({ id: claimed.id, cancelledAt });
@@ -809,6 +819,7 @@ const sendLoadedCancellationEmail = ({
   cancelledAt,
   details,
   emails,
+  returnedEntry,
   send,
 }: {
   readonly cancelledAt: Temporal.Instant;
@@ -816,14 +827,17 @@ const sendLoadedCancellationEmail = ({
     IWorkspaceReservationEmailService["sendCancellationEmail"]
   >[0]["reservation"];
   readonly emails: IWorkspaceReservationEmailService;
+  readonly returnedEntry: ReturnedPackEntry | null;
   readonly send: boolean;
 }) =>
-  emails.sendCancellationEmail({ reservation: details, cancelledAt }).pipe(
-    Effect.as("sent" as const),
-    Effect.orElseSucceed(() => "failed" as const),
-    Effect.when(Effect.succeed(send)),
-    Effect.map(Option.getOrElse(() => "not_requested" as const))
-  );
+  emails
+    .sendCancellationEmail({ reservation: details, cancelledAt, returnedEntry })
+    .pipe(
+      Effect.as("sent" as const),
+      Effect.orElseSucceed(() => "failed" as const),
+      Effect.when(Effect.succeed(send)),
+      Effect.map(Option.getOrElse(() => "not_requested" as const))
+    );
 
 const cancellationFailed = (
   reason: ReservationCancellationFailureReason,

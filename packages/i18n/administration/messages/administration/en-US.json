@@ -744,6 +744,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Part of the payment was refunded ({amount}). Refresh the page and confirm the refund to restore the reservation.",
   "administrationReservationRestorationErrorSuperseded": "A newer reservation replaced this one, so it cannot be restored.",
   "administrationReservationRestorationErrorTableUnavailable": "The original table is no longer free at this time, so the reservation cannot be restored.",
+  "administrationReservationRestorationErrorEntryUnavailable": "The booking's Entry pack can no longer pay for its day, for example because no entry is left or the customer booked that day again. The reservation cannot be restored.",
   "administrationReservationRestorationFailed": "The reservation could not be restored.",
   "administrationReservationRestorationFormLabel": "Restore this reservation",
   "administrationReservationRestorationInterrupted": "The restoration response was interrupted. Refresh before trying again.",

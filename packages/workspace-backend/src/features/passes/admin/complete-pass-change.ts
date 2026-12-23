@@ -111,6 +111,7 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
       )
     )
     .orderBy(asc(passEntryClaims.date));
+  // Each cancellation releases the entry it used.
   for (const { id } of futureClaims) {
     yield* reservations.cancel({
       reservationId: id,
@@ -123,15 +124,6 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
         },
       },
     });
-    yield* db
-      .update(passEntryClaims)
-      .set({ status: "released" })
-      .where(
-        and(
-          eq(passEntryClaims.reservationId, id),
-          eq(passEntryClaims.status, "consumed")
-        )
-      );
   }
   return yield* transaction(finishPassChange(record, "completed"));
 });

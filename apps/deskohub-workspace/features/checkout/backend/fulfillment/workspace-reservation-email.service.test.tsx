@@ -570,7 +570,11 @@ describe("workspace reservation email details", () => {
           reservation,
           customerEmailLocale: "en-US",
         });
-        yield* service.sendCancellationEmail({ reservation, cancelledAt });
+        yield* service.sendCancellationEmail({
+          reservation,
+          cancelledAt,
+          returnedEntry: null,
+        });
       }).pipe(
         Effect.provide(
           WorkspaceReservationEmailService.Default.pipe(
@@ -1795,7 +1799,12 @@ describe("reservation customer email language", () => {
 
     const { exit, sentMessages, reads } = await runCustomerNoticeScenario(
       { kind: "account", locale: "cs-CZ" },
-      (service) => service.sendCancellationEmail({ reservation, cancelledAt })
+      (service) =>
+        service.sendCancellationEmail({
+          reservation,
+          cancelledAt,
+          returnedEntry: null,
+        })
     );
 
     expect(exit._tag).toBe("Success");
@@ -1818,6 +1827,7 @@ describe("sendRestorationEmail", () => {
           reservation,
           cancelledAt,
           accessReissued: true,
+          entryRetaken: false,
         })
     );
 
@@ -1851,6 +1861,7 @@ describe("sendRestorationEmail", () => {
           reservation,
           cancelledAt,
           accessReissued: false,
+          entryRetaken: false,
         })
     );
 
@@ -1871,6 +1882,7 @@ describe("sendRestorationEmail", () => {
           reservation,
           cancelledAt,
           accessReissued: true,
+          entryRetaken: false,
         })
     );
 
@@ -1895,6 +1907,7 @@ describe("sendRestorationEmail", () => {
           reservation,
           cancelledAt,
           accessReissued: true,
+          entryRetaken: false,
         })
     );
 
@@ -1912,6 +1925,7 @@ describe("sendRestorationEmail", () => {
           reservation,
           cancelledAt,
           accessReissued: false,
+          entryRetaken: false,
         })
     );
 

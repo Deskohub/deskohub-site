@@ -744,6 +744,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Ein Teil der Zahlung wurde erstattet ({amount}). Laden Sie die Seite neu und bestätigen Sie die Erstattung, um die Reservierung zu reaktivieren.",
   "administrationReservationRestorationErrorSuperseded": "Diese Reservierung wurde durch eine neuere Reservierung ersetzt und kann daher nicht reaktiviert werden.",
   "administrationReservationRestorationErrorTableUnavailable": "Der ursprüngliche Tisch ist zu dieser Zeit nicht mehr frei, daher kann die Reservierung nicht reaktiviert werden.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Das Eintrittspaket kann diesen Tag nicht mehr abdecken, zum Beispiel weil kein Eintritt übrig ist oder der Kunde den Tag erneut gebucht hat. Die Reservierung kann daher nicht reaktiviert werden.",
   "administrationReservationRestorationFailed": "Die Reservierung konnte nicht reaktiviert werden.",
   "administrationReservationRestorationFormLabel": "Diese Reservierung reaktivieren",
   "administrationReservationRestorationInterrupted": "Die Antwort auf die Reaktivierung wurde unterbrochen. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",

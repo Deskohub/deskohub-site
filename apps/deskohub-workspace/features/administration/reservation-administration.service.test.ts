@@ -23,7 +23,9 @@ import {
   workspaceReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 
 const testActor = {
   source: "admin-ui",
@@ -112,8 +114,12 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
   });
   const cancelReservation = mock(() => Effect.void);
   const claimAdministrationCancellation = mock(() => Effect.succeed(current));
+  const returnedEntry = {
+    validUntil: plainDateStringSchema.make("2099-02-01"),
+  };
   const markAdministrationCancelled = mock(
-    (_input: { readonly cancelledAt: Temporal.Instant }) => Effect.void
+    (_input: { readonly cancelledAt: Temporal.Instant }) =>
+      Effect.succeed(returnedEntry)
   );
   const sendCancellationEmail = mock(() => Effect.void);
   const recordCancellationEmailSent = mock(() => Effect.succeed(true));
@@ -160,6 +166,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
   });
   expect(cancelReservation).toHaveBeenCalledWith("dotypos-test");
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
+    bookedDay: getWorkspaceDate(details.reservedFrom),
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,
@@ -181,6 +188,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
   expect(sendCancellationEmail).toHaveBeenCalledWith({
     reservation: details,
     cancelledAt: markAdministrationCancelled.mock.calls[0]?.[0].cancelledAt,
+    returnedEntry,
   });
   expect(recordCancellationEmailSent).toHaveBeenCalledWith({
     id,
@@ -262,7 +270,7 @@ const cancelAndEmail = async ({
               claimAdministrationCancellation: () => Effect.succeed(current),
               findById: () => Effect.succeed(current),
               markAdministrationCancellationFailed: () => Effect.void,
-              markAdministrationCancelled: () => Effect.void,
+              markAdministrationCancelled: () => Effect.succeed(null),
               recordCancellationEmailSent: stamp,
             }),
             Layer.mock(WorkspaceReservationService, {
@@ -344,7 +352,7 @@ test("forced operator cancellation terminalizes a pending payment before cancell
     providerStatus: "NEW",
   });
   const cancelReservation = mock(() => Effect.void);
-  const markAdministrationCancelled = mock(() => Effect.void);
+  const markAdministrationCancelled = mock(() => Effect.succeed(null));
   const claimAdministrationCancellation = mock(() => Effect.succeed(current));
 
   const result = await Effect.gen(function* () {
@@ -400,6 +408,7 @@ test("forced operator cancellation terminalizes a pending payment before cancell
   });
   expect(cancelReservation).toHaveBeenCalledWith("dotypos-pending");
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
+    bookedDay: getWorkspaceDate(details.reservedFrom),
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,
@@ -674,7 +683,7 @@ test("resumes a stale cancellation after an interrupted request", async () => {
     providerStatus: "CANCELLED",
   });
   const claimAdministrationCancellation = mock(() => Effect.succeed(current));
-  const markAdministrationCancelled = mock(() => Effect.void);
+  const markAdministrationCancelled = mock(() => Effect.succeed(null));
 
   const result = await Effect.gen(function* () {
     const service = yield* ReservationAdministrationService;
@@ -725,6 +734,7 @@ test("resumes a stale cancellation after an interrupted request", async () => {
     staleCancellingBefore: expect.any(Temporal.Instant),
   });
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
+    bookedDay: getWorkspaceDate(details.reservedFrom),
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,
@@ -782,7 +792,7 @@ test("reconciles a duplicate provider failure after another worker cancelled", a
     )
   );
   const markAdministrationCancellationFailed = mock(() => Effect.void);
-  const markAdministrationCancelled = mock(() => Effect.void);
+  const markAdministrationCancelled = mock(() => Effect.succeed(null));
 
   const result = await Effect.gen(function* () {
     const service = yield* ReservationAdministrationService;
@@ -841,7 +851,7 @@ const cancelWith = async ({
     ),
   claimAdministrationCancellation = () => Effect.succeed(current),
   cancelReservation = () => Effect.void,
-  markAdministrationCancelled = () => Effect.void,
+  markAdministrationCancelled = () => Effect.succeed(null),
   markAdministrationCancellationFailed = () => Effect.void,
   force,
 }: {
@@ -861,7 +871,7 @@ const cancelWith = async ({
   >;
   readonly cancelReservation?: () => Effect.Effect<void, DotyposUnavailable>;
   readonly markAdministrationCancelled?: () => Effect.Effect<
-    void,
+    null,
     EffectDrizzleQueryError
   >;
   readonly markAdministrationCancellationFailed?: () => Effect.Effect<
@@ -1005,7 +1015,7 @@ test("stops without cancelling in Dotypos when the claim fails or loses a race",
 });
 
 test("marks the claim failed when Dotypos or the local record fails", async () => {
-  const markAdministrationCancelled = mock(() => Effect.void);
+  const markAdministrationCancelled = mock(() => Effect.succeed(null));
   const markAdministrationCancellationFailed = mock(() => Effect.void);
   const dotyposRefused = dotyposError();
   const writeConflict = queryError("write conflict");

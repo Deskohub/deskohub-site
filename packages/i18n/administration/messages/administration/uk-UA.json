@@ -770,6 +770,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Частину платежу повернено ({amount}). Оновіть сторінку й підтвердьте повернення коштів, щоб поновити бронювання.",
   "administrationReservationRestorationErrorSuperseded": "Це бронювання замінено новішим, тому його не можна поновити.",
   "administrationReservationRestorationErrorTableUnavailable": "Початковий стіл на цей час уже зайнятий, тому бронювання не можна поновити.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Пакетом відвідувань уже не можна оплатити цей день, наприклад тому, що в ньому не залишилося відвідувань або клієнт знову забронював цей день. Тому бронювання не можна поновити.",
   "administrationReservationRestorationFailed": "Не вдалося поновити бронювання.",
   "administrationReservationRestorationFormLabel": "Поновити це бронювання",
   "administrationReservationRestorationInterrupted": "Відповідь на поновлення перервано. Перш ніж спробувати ще раз, оновіть сторінку.",
