@@ -49,7 +49,7 @@ import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal
 import type { CampaignLocalizedContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { and, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
-import { Effect, Option, Result, Schema } from "effect";
+import { Context, Effect, Option, Result, Schema } from "effect";
 import {
   hashCampaignContent,
   hashCampaignEmailVersion,
@@ -63,6 +63,22 @@ export type CampaignEmailPublication = {
   readonly versionId: EmailVersionId;
   readonly document: EmailDocument;
 };
+
+/**
+ * Whether campaigns may link and freeze a published email. A campaign is
+ * only given an email the release before this one can also send: that one
+ * reads neither an operational email nor a written body as sendable, and
+ * after a rollback a single such automation would hold the delivery slot
+ * every automated campaign shares. Emails already frozen are sent whatever
+ * this answers. Remove it once no rollback returns to such a release.
+ */
+export const LinkableCampaignEmail = Context.Reference<
+  (document: EmailDocument) => boolean
+>("@deskohub-workspace/email-campaigns/LinkableCampaignEmail", {
+  defaultValue: () => (document) =>
+    document.purpose === "marketing" &&
+    document.structure.every(({ _tag }) => _tag !== "WrittenBody"),
+});
 
 /** Whether the document's referenced values read customer data. */
 const emailDocumentUsesCustomerValues = (document: EmailDocument): boolean => {
@@ -315,7 +331,7 @@ export const sampleCampaignEmailContent = Effect.fn(
   );
 });
 
-/** Lists selectable publications without reading customer data. */
+/** Lists the publications campaigns may link, without reading customer data. */
 export const listCampaignEmailPublications = (db: WorkspaceDatabaseClient) =>
   db
     .selectDistinctOn([emails.id], {
@@ -329,16 +345,20 @@ export const listCampaignEmailPublications = (db: WorkspaceDatabaseClient) =>
     .where(isNull(emails.archivedAt))
     .orderBy(emails.id, desc(emailVersions.versionNumber))
     .pipe(
-      Effect.map((rows) =>
+      Effect.zipWith(LinkableCampaignEmail, (rows, isLinkable) =>
         rows.flatMap((row) =>
-          Option.match(decodePublishedDocument(row.document), {
-            onNone: () => [],
-            onSome: (document) => [{ ...row, document }],
-          })
+          Option.match(
+            Option.filter(decodePublishedDocument(row.document), isLinkable),
+            {
+              onNone: () => [],
+              onSome: (document) => [{ ...row, document }],
+            }
+          )
         )
       )
     );
 
+/** The email's latest publication, if campaigns may link it. */
 export const getCampaignEmailPublication = Effect.fn(
   "getCampaignEmailPublication"
 )(function* (db: WorkspaceDatabaseClient, emailId: EmailId) {
@@ -356,7 +376,10 @@ export const getCampaignEmailPublication = Effect.fn(
     .orderBy(desc(emailVersions.versionNumber))
     .limit(1);
   if (!row || row.archivedAt !== null) return undefined;
-  const document = decodePublishedDocument(row.document);
+  const document = Option.filter(
+    decodePublishedDocument(row.document),
+    yield* LinkableCampaignEmail
+  );
   if (Option.isNone(document)) return undefined;
   return { ...row, document: document.value };
 });
@@ -397,8 +420,8 @@ export const lockCampaignEmailPublication = Effect.fn(
  * Editable campaigns (one-off drafts and non-archived automations) follow the
  * latest publication; confirmed one-off sends and archived automations use
  * their frozen version. An email republished with another purpose no longer
- * matches its campaigns until an administrator selects it again, since the
- * purpose decides whether consent is required.
+ * matches its campaigns until an administrator unlinks it and links it again,
+ * since the purpose decides whether consent is required.
  */
 export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
   function* (db: WorkspaceDatabaseClient, campaigns: readonly CampaignRow[]) {

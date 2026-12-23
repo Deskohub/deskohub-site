@@ -1,6 +1,7 @@
 "use client";
 
 import { EmailId } from "@deskohub/workspace-admin-api";
+import { useController } from "react-hook-form";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
@@ -342,6 +343,10 @@ function PublishedEmailField({
   readonly locale: Locale;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
 }) {
+  const { field: campaignPurpose } = useController({
+    control,
+    name: "purpose",
+  });
   const purposeOf = (selected: string | undefined) =>
     publishedEmails.find(({ emailId }) => emailId === selected)?.purpose;
   return (
@@ -354,9 +359,12 @@ function PublishedEmailField({
             {m.emailCampaignsComposerPublishedEmailLabel({}, { locale })}
           </FormLabel>
           <Select
-            onValueChange={(value) =>
-              field.onChange(value === "inline" ? "" : EmailId.make(value))
-            }
+            onValueChange={(value) => {
+              field.onChange(value === "inline" ? "" : EmailId.make(value));
+              // The email decides who may be mailed.
+              const purpose = purposeOf(value);
+              if (purpose) campaignPurpose.onChange(purpose);
+            }}
             value={field.value || "inline"}
           >
             <FormControl>
@@ -419,6 +427,7 @@ export function CampaignSettingsFields({
   onDeliveryChange,
   template,
   publishedEmails,
+  purposeMismatch = false,
   templates,
   triggerMismatch = false,
 }: {
@@ -434,6 +443,8 @@ export function CampaignSettingsFields({
   readonly template: CampaignComposerTemplate | undefined;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
   readonly templates: readonly CampaignComposerTemplate[];
+  /** The linked email's purpose isn't the campaign's, so saving is refused. */
+  readonly purposeMismatch?: boolean;
   readonly triggerMismatch?: boolean;
 }) {
   return (
@@ -452,6 +463,17 @@ export function CampaignSettingsFields({
           locale={locale}
           publishedEmails={publishedEmails}
         />
+      )}
+      {purposeMismatch && (
+        <p
+          className="rounded-lg border border-burned-orange/25 bg-burned-orange/5 px-3 py-2 text-burned-orange-ink text-xs"
+          role="alert"
+        >
+          {m.emailCampaignsComposerPublishedEmailPurposeMismatch(
+            {},
+            { locale }
+          )}
+        </p>
       )}
       {triggerMismatch && (
         <p

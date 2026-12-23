@@ -11,7 +11,9 @@ import { withPostgresAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   campaignContentFixture,
   discountEmailDocumentFixture,
+  linkEveryEmail,
   passReminderEmailDocumentFixture,
+  publishEmailVersion,
   seedAutomatedSend,
   seedCampaignDiscount,
   seedPublishedEmail,
@@ -877,113 +879,136 @@ describe.skipIf(!testDatabase)(
         expect(frozen?.frozen_email_version_id).toBe(email.versionId);
       });
 
-      test("an operational automation activates with an operational email", async () => {
-        const discountId = await seedCampaignDiscount(db);
-        const email = await seedPublishedEmail(db, {
-          title: "Synthetic operational email",
-          document: {
-            ...discountEmailDocumentFixture(discountId),
-            purpose: "operational",
-          },
+      describe("emails only a later release links", () => {
+        const later = automationLifecycleTestKit(testDatabase, {
+          now,
+          references: linkEveryEmail,
         });
-        const { campaignId } = await seedDraft({ flow: mondayFlow });
-        await pool.query(
-          "update email_campaigns set purpose = 'operational' where id = $1",
-          [campaignId]
-        );
-        const previewId = await linkEmail(campaignId, email.emailId);
+        afterAll(later.cleanup);
 
-        await run(
+        /** A draft of `document`'s purpose that already holds it, with a dry run. */
+        const seedLinked = async (
+          document: Parameters<typeof seedPublishedEmail>[1]["document"]
+        ) => {
+          const email = await seedPublishedEmail(db, { document });
+          const { campaignId } = await later.seedDraft({ flow: mondayFlow });
+          await pool.query(
+            "update email_campaigns set purpose = $2, email_id = $3, content = '{}'::jsonb where id = $1",
+            [campaignId, document.purpose, email.emailId]
+          );
+          const previewId = await later.seedPreview(campaignId, {
+            status: "completed",
+          });
+          return { campaignId, email, previewId };
+        };
+        const activate = (
+          campaignId: CampaignId,
+          previewId: AutomationPreviewId
+        ) =>
           lifecycle((l) =>
             l.activate({ campaignId, previewId, activatedBy: null })
-          )
-        );
-
-        const versions = await pool.query(
-          "select purpose, content, frozen_email_version_id from email_campaign_automation_versions where campaign_id = $1",
-          [campaignId]
-        );
-        expect(versions.rows).toEqual([
-          {
-            purpose: "operational",
-            content: {},
-            frozen_email_version_id: email.versionId,
-          },
-        ]);
-      });
-
-      test("a dry run stays valid when the campaign's texts move to a written library email", async () => {
-        const { campaignId } = await seedDraft({ flow: mondayFlow });
-        const previewId = await seedPreview(campaignId, {
-          status: "completed",
+          );
+        const operationalDocument = async () => ({
+          ...discountEmailDocumentFixture(await seedCampaignDiscount(db)),
+          purpose: "operational" as const,
         });
-        const {
-          rows: [own],
-        } = await pool.query<{ content: CampaignLocalizedContent }>(
-          "select content from email_campaigns where id = $1",
-          [campaignId]
-        );
-        const content = requireValue(own, "campaign").content;
-        const email = await seedPublishedEmail(db, {
-          document: writtenEmailDocumentFixture({
-            purpose: "marketing",
-            content,
-          }),
-        });
-        await pool.query(
-          "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
-          [campaignId, email.emailId]
-        );
 
-        await run(
-          lifecycle((l) =>
-            l.activate({ campaignId, previewId, activatedBy: null })
-          )
-        );
-
-        const versions = await pool.query(
-          "select content, content_hash, email_id, frozen_email_version_id from email_campaign_automation_versions where campaign_id = $1",
-          [campaignId]
-        );
-        expect(versions.rows).toEqual([
-          {
-            content: {},
-            content_hash: hashCampaignContent({
+        test("aren't activated by this one", async () => {
+          for (const document of [
+            await operationalDocument(),
+            writtenEmailDocumentFixture({
               purpose: "marketing",
-              templateKey: "workspace",
-              locales: content,
+              content: campaignContentFixture(),
             }),
-            email_id: email.emailId,
-            frozen_email_version_id: email.versionId,
-          },
-        ]);
-      });
-
-      test("an email republished with another purpose stops being publishable", async () => {
-        const discountId = await seedCampaignDiscount(db);
-        const document = discountEmailDocumentFixture(discountId);
-        const email = await seedPublishedEmail(db, {
-          title: "Synthetic marketing email",
-          document,
+          ]) {
+            const { campaignId, previewId } = await seedLinked(document);
+            await failure(activate(campaignId, previewId));
+            await expect(draftHash(campaignId)).rejects.toThrow();
+            expect(await versionRows(campaignId)).toHaveLength(0);
+          }
         });
-        const { campaignId } = await seedDraft({ flow: mondayFlow });
-        await pool.query(
-          "update email_campaigns set purpose = 'marketing' where id = $1",
-          [campaignId]
-        );
-        const previewId = await linkEmail(campaignId, email.emailId);
-        await pool.query(
-          `insert into email_versions (email_id, version_number, document, required_value_names)
-           values ($1, 2, $2, array['offer'])`,
-          [email.emailId, { ...document, purpose: "operational" }]
-        );
 
-        await activationFailure(campaignId, previewId);
+        test("activate operational ones as operational", async () => {
+          const { campaignId, email, previewId } = await seedLinked(
+            await operationalDocument()
+          );
+          await later.run(activate(campaignId, previewId));
 
-        // Without a publishable draft, no new dry run can approve it either.
-        await expect(draftHash(campaignId)).rejects.toThrow();
-        expect(await versionRows(campaignId)).toHaveLength(0);
-        expect((await automationRow(campaignId)).status).toBe("draft");
+          const versions = await pool.query(
+            "select purpose, content, frozen_email_version_id from email_campaign_automation_versions where campaign_id = $1",
+            [campaignId]
+          );
+          expect(versions.rows).toEqual([
+            {
+              purpose: "operational",
+              content: {},
+              frozen_email_version_id: email.versionId,
+            },
+          ]);
+        });
+
+        test("a dry run stays valid when the campaign's texts move to a written library email", async () => {
+          const { campaignId } = await later.seedDraft({ flow: mondayFlow });
+          const previewId = await later.seedPreview(campaignId, {
+            status: "completed",
+          });
+          const {
+            rows: [own],
+          } = await pool.query<{ content: CampaignLocalizedContent }>(
+            "select content from email_campaigns where id = $1",
+            [campaignId]
+          );
+          const content = requireValue(own, "campaign").content;
+          const email = await seedPublishedEmail(db, {
+            document: writtenEmailDocumentFixture({
+              purpose: "marketing",
+              content,
+            }),
+          });
+          await pool.query(
+            "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
+            [campaignId, email.emailId]
+          );
+
+          await later.run(activate(campaignId, previewId));
+
+          const versions = await pool.query(
+            "select content, content_hash, email_id, frozen_email_version_id from email_campaign_automation_versions where campaign_id = $1",
+            [campaignId]
+          );
+          expect(versions.rows).toEqual([
+            {
+              content: {},
+              content_hash: hashCampaignContent({
+                purpose: "marketing",
+                templateKey: "workspace",
+                locales: content,
+              }),
+              email_id: email.emailId,
+              frozen_email_version_id: email.versionId,
+            },
+          ]);
+        });
+
+        test("an email republished with another purpose stops being publishable", async () => {
+          const document = discountEmailDocumentFixture(
+            await seedCampaignDiscount(db)
+          );
+          const { campaignId, email, previewId } = await seedLinked(document);
+          await publishEmailVersion(
+            db,
+            email.emailId,
+            { ...document, purpose: "operational" },
+            2
+          );
+
+          await later.failure(activate(campaignId, previewId));
+
+          // Without a publishable draft, no new dry run can approve it either.
+          await expect(later.draftHash(campaignId)).rejects.toThrow();
+          expect(await versionRows(campaignId)).toHaveLength(0);
+          expect((await automationRow(campaignId)).status).toBe("draft");
+        });
       });
 
       test("activation share-locks the email's discounts and fails once one is deleted", async () => {

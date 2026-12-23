@@ -88,7 +88,7 @@ import {
 } from "./campaign-send-queue.service";
 import { processCampaignSendMessage } from "./campaign-send-queue-consumer";
 import { CampaignSendStatusService } from "./campaign-send-status.service";
-import { everyoneFilter } from "./email-campaigns.test-utils";
+import { everyoneFilter, linkEveryEmail } from "./email-campaigns.test-utils";
 import { OnceCampaignLifecycle } from "./once-campaign-lifecycle";
 import { OperationRequestLedger } from "./operation-request-ledger.service";
 
@@ -378,7 +378,9 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
       )
     ).pipe(
       Layer.provideMerge(Logger.layer([])),
-      Layer.provideMerge(database.layer)
+      Layer.provideMerge(database.layer),
+      // Only a later release links operational emails.
+      Layer.merge(purpose === "operational" ? linkEveryEmail : Layer.empty)
     );
     const operations = CampaignOperations.Default.pipe(
       Layer.provide(calendarExpressionPhrasingLayer),

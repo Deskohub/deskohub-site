@@ -138,6 +138,14 @@ export function CampaignComposer({
       )
   );
 
+  // A saved campaign keeps its purpose while it keeps its email, so an email
+  // republished with another one has to be unlinked before it's used again.
+  const purposeMismatch =
+    publishedEmail !== undefined &&
+    (publishedEmail.purpose !== purpose ||
+      (publishedEmail.emailId === initialFields.emailId &&
+        publishedEmail.purpose !== initialFields.purpose));
+
   const audience = audiences.find((option) => option.id === audienceId);
   const template = templates.find((option) => option.key === templateKey);
   const localeView = contentLocaleView(audience, selectedLocale, localeFields);
@@ -230,6 +238,7 @@ export function CampaignComposer({
                 onDeliveryChange={setNewDelivery}
                 template={template}
                 publishedEmails={selectablePublishedEmails}
+                purposeMismatch={purposeMismatch}
                 templates={templates}
                 triggerMismatch={triggerMismatch}
               />

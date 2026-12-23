@@ -13,8 +13,9 @@ import {
   EmailDocumentForPublication,
   requiredEmailValueNames,
 } from "@deskohub/workspace-admin-api";
+import { LinkableCampaignEmail } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-published-email";
 import { inArray, sql } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import {
   WorkspaceDatabase,
   type WorkspaceDatabaseClient,
@@ -115,6 +116,12 @@ type SeededRecipient = {
   readonly providerMessageId?: string;
   readonly failureCode?: string;
 };
+
+/**
+ * Lets campaigns link every published email, as a later release will, to
+ * test how this one sends those it doesn't link yet.
+ */
+export const linkEveryEmail = Layer.succeed(LinkableCampaignEmail, () => true);
 
 /**
  * `content` as the Email Library document that says the same: one written
@@ -386,9 +393,6 @@ export const seedPublishedEmail = async (
   readonly emailId: EmailId;
   readonly versionId: EmailVersionId;
 }> => {
-  const published = Schema.decodeUnknownSync(EmailDocumentForPublication)(
-    input.document
-  );
   const [email] = await Effect.runPromise(
     db
       .insert(emails)
@@ -399,19 +403,33 @@ export const seedPublishedEmail = async (
       .returning({ id: emails.id })
   );
   assert(email, "Expected an inserted email");
+  const versionId = await publishEmailVersion(db, email.id, input.document);
+  return { emailId: email.id, versionId };
+};
+
+/** Publishes `document` as version `versionNumber` of the email. */
+export const publishEmailVersion = async (
+  db: WorkspaceDatabaseClient,
+  emailId: EmailId,
+  document: typeof EmailDocument.Encoded,
+  versionNumber = 1
+): Promise<EmailVersionId> => {
+  const published = Schema.decodeUnknownSync(EmailDocumentForPublication)(
+    document
+  );
   const [version] = await Effect.runPromise(
     db
       .insert(emailVersions)
       .values({
-        emailId: email.id,
-        versionNumber: 1,
+        emailId,
+        versionNumber,
         document: published,
         requiredValueNames: [...requiredEmailValueNames(published)],
       })
       .returning({ id: emailVersions.id })
   );
   assert(version, "Expected an inserted email version");
-  return { emailId: email.id, versionId: version.id };
+  return version.id;
 };
 
 /** Inserts a synthetic cowork discount that Email Library values can issue codes from. */

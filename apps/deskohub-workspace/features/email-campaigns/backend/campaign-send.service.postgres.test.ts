@@ -37,6 +37,7 @@ import {
   campaignContentFixture,
   deleteAutomatedCampaigns,
   everyoneFilter,
+  linkEveryEmail,
   seedAutomatedCampaign,
   seedAutomatedSend,
   seedAutomationVersion,
@@ -175,7 +176,7 @@ describe.skipIf(!testDatabase)(
           )
         )
       )
-    ).pipe(Layer.provide(testDatabase.layer));
+    ).pipe(Layer.provide(testDatabase.layer), Layer.merge(linkEveryEmail));
 
     const runExit = <A, E>(
       effect: Effect.Effect<
