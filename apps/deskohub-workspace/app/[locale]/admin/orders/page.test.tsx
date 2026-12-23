@@ -46,6 +46,7 @@ const listedResult: ListResult = {
     providerAvailable: true,
     providerStatus: "not_returned" as const,
     link: null,
+    passLink: null,
   })),
   providerAvailable: true,
   truncated: false,

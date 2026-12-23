@@ -130,6 +130,7 @@ import {
   planRestorationInvoiceConsequence,
 } from "./invoice-output";
 import {
+  formatLinkedRecord,
   formatProviderListSummary,
   formatProviderOperationRow,
   formatProviderOrderRow,
@@ -1454,7 +1455,7 @@ const operationsGetCommand = Command.make(
             detail.operation?.operationType ?? "Unknown type",
             detail.operation?.operationResult ?? "Unknown result",
             detail.operation?.orderId ?? "No order",
-            detail.linkedReservationId ?? "No reservation",
+            formatLinkedRecord(detail.linkedReservationId, detail.linkedPassId),
           ].join("\t")
         );
       })
@@ -1498,7 +1499,9 @@ const customersListCommand = Command.make(
         }
       })
     )
-).pipe(Command.withDescription("List customers with reservations"));
+).pipe(
+  Command.withDescription("List customers with a reservation or a paid pass")
+);
 
 const customersSearchCommand = Command.make(
   "search",

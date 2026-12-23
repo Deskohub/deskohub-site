@@ -36,7 +36,17 @@ import type {
   CampaignTemplateKey,
 } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { campaignContentForRecipient } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
-import { and, asc, eq, exists, gt, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import {
   Array as Arr,
   Context,
@@ -244,6 +254,20 @@ export type PreparedBatch = Data.TaggedEnum<{
 
 export const PreparedBatch = Data.taggedEnum<PreparedBatch>();
 
+/**
+ * The rendered messages of the recipients `batch` carries, in its order.
+ * Persisting can leave out a reachable recipient whose pinned payload
+ * changed.
+ */
+export const renderedMessagesOf = (
+  prepared: Extract<PreparedBatch, { _tag: "Rendered" }>,
+  batch: PersistedBatch
+): readonly EmailMessage[] =>
+  Arr.zip(prepared.reachable, prepared.messages).flatMap(
+    ([{ dotyposCustomerId }, message]) =>
+      batch.dotyposCustomerIds.includes(dotyposCustomerId) ? [message] : []
+  );
+
 export type PersonalizedBatchRequest = {
   readonly send: DeliveredAttempt;
   readonly withLease: WithCampaignDeliveryLease;
@@ -347,6 +371,27 @@ class UnreplayableBatch extends Data.TaggedError("UnreplayableBatch")<{
 }> {}
 
 export interface ICampaignBatchDelivery {
+  /**
+   * The attempt's recipients still `pending` that none of its batches
+   * carries, in customer ID order.
+   */
+  readonly listUnbatched: (
+    attempt: CampaignDeliveryAttempt,
+    options?: { readonly limit: number }
+  ) => Effect.Effect<readonly BatchRecipient[], DatabaseQueryError>;
+  /**
+   * Fails with `CampaignDeliveryIncomplete` unless every given recipient is
+   * still `pending` and carried by no batch of the attempt. Runs in the
+   * transaction that persists their batch.
+   */
+  readonly ensureUnbatched: (
+    attempt: CampaignDeliveryAttempt,
+    recipients: readonly BatchRecipient[]
+  ) => Effect.Effect<
+    void,
+    CampaignDeliveryIncomplete | DatabaseQueryError,
+    WorkspaceTransaction
+  >;
   /**
    * Re-checks a batch's recipients for delivery and renders their
    * messages. Each recipient's email (and, for marketing, consent) must
@@ -573,7 +618,6 @@ export class CampaignBatchDelivery extends Context.Service<
       const renderMessage = (input: {
         readonly send: DeliveredAttempt;
         readonly recipient: ReachableRecipient;
-        readonly showHeaderArtwork?: boolean | undefined;
         readonly personalizedContent?: RenderedEmailContent;
       }) =>
         Effect.succeed(input).pipe(
@@ -624,14 +668,7 @@ export class CampaignBatchDelivery extends Context.Service<
             }
           ),
           Effect.flatMap(
-            ({
-              send,
-              recipient,
-              recipientTags,
-              audience,
-              localized,
-              showHeaderArtwork,
-            }) =>
+            ({ send, recipient, recipientTags, audience, localized }) =>
               campaignEmailMessage({
                 templateKey: send.campaign.templateKey,
                 locale: localized.locale,
@@ -640,7 +677,6 @@ export class CampaignBatchDelivery extends Context.Service<
                   to: recipient.to,
                   recipient: recipientTags,
                   audience,
-                  showHeaderArtwork,
                 }),
                 sender: config,
                 deploymentEnvironment: config.deploymentEnvironment,
@@ -658,7 +694,6 @@ export class CampaignBatchDelivery extends Context.Service<
       const renderMessages = (input: {
         readonly send: DeliveredAttempt;
         readonly recipients: readonly ReachableRecipient[];
-        readonly showHeaderArtwork?: boolean | undefined;
       }) =>
         Effect.forEach(input.recipients, (recipient) =>
           renderMessage({ ...input, recipient })
@@ -679,7 +714,7 @@ export class CampaignBatchDelivery extends Context.Service<
         if (
           !version ||
           version.emailId !== publication.emailId ||
-          version.document.purpose !== "marketing" ||
+          version.document.purpose !== send.campaign.purpose ||
           version.document.templateKey !== send.campaign.templateKey
         )
           return yield* incomplete(send);
@@ -726,7 +761,7 @@ export class CampaignBatchDelivery extends Context.Service<
           if (
             version.id !== publication.versionId ||
             version.emailId !== publication.emailId ||
-            version.document.purpose !== "marketing" ||
+            version.document.purpose !== send.campaign.purpose ||
             version.document.templateKey !== send.campaign.templateKey ||
             (preparation.deliveryOutcome !== "pending" &&
               // A known unrequested batch may have been removed by admission.
@@ -1068,6 +1103,71 @@ export class CampaignBatchDelivery extends Context.Service<
           yield* settlePendingRecipients({ ...input, status: "failed" });
         });
 
+      const unbatchedRecipients = (attempt: CampaignDeliveryAttempt) =>
+        and(
+          eq(emailCampaignRecipients.sendId, attempt.sendId),
+          eq(emailCampaignRecipients.deliveryAttempt, attempt.deliveryAttempt),
+          eq(emailCampaignRecipients.status, "pending"),
+          notExists(
+            db
+              .select({ batchIndex: emailCampaignDeliveryBatches.batchIndex })
+              .from(emailCampaignDeliveryBatches)
+              .where(
+                and(
+                  eq(
+                    emailCampaignDeliveryBatches.sendId,
+                    emailCampaignRecipients.sendId
+                  ),
+                  eq(
+                    emailCampaignDeliveryBatches.deliveryAttempt,
+                    emailCampaignRecipients.deliveryAttempt
+                  ),
+                  sql`${emailCampaignRecipients.dotyposCustomerId} = any(${emailCampaignDeliveryBatches.dotyposCustomerIds})`
+                )
+              )
+          )
+        );
+
+      const listUnbatched: ICampaignBatchDelivery["listUnbatched"] = (
+        attempt,
+        options
+      ) => {
+        const unbatched = db
+          .select({
+            dotyposCustomerId: emailCampaignRecipients.dotyposCustomerId,
+            locale: emailCampaignRecipients.locale,
+          })
+          .from(emailCampaignRecipients)
+          .where(unbatchedRecipients(attempt))
+          .orderBy(asc(emailCampaignRecipients.dotyposCustomerId));
+        return options ? unbatched.limit(options.limit) : unbatched;
+      };
+
+      const ensureUnbatched: ICampaignBatchDelivery["ensureUnbatched"] = (
+        attempt,
+        recipients
+      ) =>
+        Effect.flatMap(WorkspaceTransaction, ({ db }) =>
+          db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(emailCampaignRecipients)
+            .where(
+              and(
+                unbatchedRecipients(attempt),
+                inArray(
+                  emailCampaignRecipients.dotyposCustomerId,
+                  recipients.map(({ dotyposCustomerId }) => dotyposCustomerId)
+                )
+              )
+            )
+        ).pipe(
+          Effect.filterOrElse(
+            ([row]) => row?.count === recipients.length,
+            () => incomplete(attempt)
+          ),
+          Effect.asVoid
+        );
+
       const listRequested: ICampaignBatchDelivery["listRequested"] = (
         attempt
       ) =>
@@ -1396,6 +1496,7 @@ export class CampaignBatchDelivery extends Context.Service<
                 yield* analyticsIdentity.forRecipients(customerIds);
               const eligibility = readCampaignOfferEligibility(db, {
                 sendId: batch.sendId,
+                purpose: personalized.send.campaign.purpose,
                 versionId: publication.versionId,
                 customerIds,
               });
@@ -1483,6 +1584,7 @@ export class CampaignBatchDelivery extends Context.Service<
             ...publication,
             sendId: send.sendId,
             ...recipient,
+            purpose: send.campaign.purpose,
             templateKey: send.campaign.templateKey,
           }).pipe(
             Effect.provideService(EmailPersistence, emailPersistence),
@@ -1552,28 +1654,17 @@ export class CampaignBatchDelivery extends Context.Service<
             )
           ),
           Effect.flatMap((recipients) => {
-            const rendering = { send: input.send, recipients };
-            const matches = (messages: readonly EmailMessage[]) =>
-              campaignDeliveryPayloadHash(messages) === input.payloadHash;
             if (input.send.campaign.publication)
               return renderPersonalizedReplay(
                 input.send,
                 input.send.campaign.publication,
                 recipients
               );
-            return renderMessages(rendering).pipe(
-              Effect.filterOrFail(matches, payloadChanged),
-              Effect.catchTag("UnreplayableBatch", (error) =>
-                Option.match(input.profiles, {
-                  // A batch requested before the header gained artwork may
-                  // still match when rendered with the original plain header.
-                  onNone: () =>
-                    renderMessages({
-                      ...rendering,
-                      showHeaderArtwork: false,
-                    }).pipe(Effect.filterOrFail(matches, payloadChanged)),
-                  onSome: () => Effect.fail(error),
-                })
+            return renderMessages({ send: input.send, recipients }).pipe(
+              Effect.filterOrFail(
+                (messages) =>
+                  campaignDeliveryPayloadHash(messages) === input.payloadHash,
+                payloadChanged
               )
             );
           }),
@@ -2107,6 +2198,8 @@ export class CampaignBatchDelivery extends Context.Service<
       return {
         prepare,
         persist,
+        listUnbatched,
+        ensureUnbatched,
         failUnrequested,
         listRequested,
         request,

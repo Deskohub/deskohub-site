@@ -8,7 +8,7 @@ import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proo
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
-
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   etagOf,
   type PolicyBody,
@@ -20,6 +20,8 @@ import {
   type PreviewReopeningRequest,
   previewReopeningProvider,
 } from "./preview-reopening-provider";
+
+runOnRealClock();
 
 const prNumber = 1878;
 const deploymentId = "dpl_Synthetic1878";

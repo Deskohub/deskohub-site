@@ -201,8 +201,6 @@
   "discountsVoucherCreditHint": "Das Guthaben wird in der kleinsten Währungseinheit angegeben: 10000 = 100,00. Wenn Sie das ausgestellte Guthaben später erhöhen, bleiben bisherige Einlösungen im Verlauf erhalten.",
   "discountsProductAllCoworkTiers": "Alle Coworking-Tarife",
   "discountsProductCoworkTierOnly": "Nur {product}",
-  "discountsProductMeetingRoom": "Meetingraum",
-  "discountsProductPrivateOffice": "Privatbüro",
   "discountsValidationMinorUnitsRequired": "Geben Sie einen Wert in der kleinsten Währungseinheit ein.",
   "discountsValidationMinorUnitsWhole": "Geben Sie eine ganze Zahl von mindestens 1 in der kleinsten Währungseinheit ein.",
   "discountsValidationUsesWhole": "Geben Sie die Anzahl der Nutzungen als ganze Zahl ein.",

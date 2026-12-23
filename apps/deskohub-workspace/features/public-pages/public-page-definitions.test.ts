@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { type Locale, locales } from "@/features/i18n";
+import { getCanonicalLegalDocument } from "@/features/legal/canonical-document";
 import {
   getLegalDocument,
   type LegalDocumentKey,
@@ -53,6 +54,46 @@ const longDate = (isoDate: string, locale: Locale) =>
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(`${isoDate}T12:00:00Z`));
+
+const formatUtcDate = (
+  isoDate: string,
+  locale: Locale,
+  options: Intl.DateTimeFormatOptions
+) =>
+  new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(
+    new Date(`${isoDate}T12:00:00Z`)
+  );
+
+const fullDate = (isoDate: string, locale: Locale) =>
+  formatUtcDate(isoDate, locale, { dateStyle: "long" });
+
+const numericDate = (isoDate: string, locale: Locale) =>
+  formatUtcDate(isoDate, locale, {
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+  });
+
+// A clause spells its date inside a sentence, so some locales write it
+// differently from the "last updated" line.
+const clauseDate = {
+  "en-US": (isoDate) => fullDate(isoDate, "en-US"),
+  "cs-CZ": (isoDate) => numericDate(isoDate, "cs-CZ"),
+  "de-DE": (isoDate) => fullDate(isoDate, "de-DE"),
+  "uk-UA": (isoDate) => fullDate(isoDate, "uk-UA").replace("р.", "року"),
+  "sk-SK": (isoDate) => numericDate(isoDate, "sk-SK"),
+  "vi-VN": (isoDate) => {
+    const { year, month, day } = Temporal.PlainDate.from(isoDate);
+    return `ngày ${day} tháng ${month} năm ${year}`;
+  },
+  "hi-IN": (isoDate) => fullDate(isoDate, "hi-IN"),
+} satisfies Record<Locale, (isoDate: string) => string>;
+
+/** The clause that states when a legal document takes effect. */
+const effectiveDateClauses = [
+  ["terms-and-conditions", "15.3"],
+  ["operating-rules", "9.2"],
+] as const satisfies ReadonlyArray<readonly [LegalDocumentKey, string]>;
 
 describe("public page content dates", () => {
   test("dates the Open Space seating policy update on each page that presents it", () => {
@@ -112,6 +153,28 @@ describe("public page content dates", () => {
       }
     }
   });
+
+  describe.each(effectiveDateClauses)(
+    "the effective date in %s clause %s",
+    (documentKey, clauseNumber) => {
+      test.each(locales)("matches the page's date in %s", (locale) => {
+        const { sections }: { sections: { body: string[] }[] } = JSON.parse(
+          getCanonicalLegalDocument(getLegalDocument(locale, documentKey))
+        );
+        const clauses = sections
+          .flatMap(({ body }) => body)
+          .filter((paragraph) => paragraph.startsWith(`${clauseNumber} `))
+          .map((paragraph) => paragraph.slice(clauseNumber.length));
+        const date = clauseDate[locale](
+          publicPageDefinitions[`/${documentKey}`].contentDate
+        );
+
+        expect(clauses).toEqual([expect.stringContaining(date)]);
+        // No digit is left over, so 17 December doesn't pass for 7 December.
+        expect(clauses.join("").replace(date, "")).not.toMatch(/\d/);
+      });
+    }
+  );
 
   test("date the cookie policy sitemap entries by the 2026-11-19 republication", () => {
     const page = publicPageDefinitions["/cookie-policy"];

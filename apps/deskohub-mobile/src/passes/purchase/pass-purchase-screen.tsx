@@ -1,3 +1,4 @@
+import { getLocaleDefinition } from "@deskohub/i18n/locale-registry";
 import type {
   BeginCustomerPassPurchase,
   CustomerAccountState,
@@ -118,6 +119,8 @@ type Attempt = {
   readonly input: BeginCustomerPassPurchase;
   readonly billing: PurchaseBilling;
   readonly unconfirmed: boolean;
+  /** Why the server last refused the unconfirmed order. */
+  readonly refusal?: unknown;
 };
 
 const errorOf = <A, E>(exit: Exit.Exit<A, E>) =>
@@ -178,12 +181,12 @@ const entryPackSummaryTitle = (
 
 // At large text sizes, leave the action fixed and let the summary scroll
 // with the choices. A four-digit total can otherwise crowd out the entire form.
-function useScrollingSummary(kind: PurchaseKind) {
+function useScrollingSummary() {
   const { availableWidth, fontScale } = useViewport();
-  return kind === "entry-pack" && availableWidth / fontScale < 280;
+  return availableWidth / fontScale < 280;
 }
 
-function PackSummary({
+function PurchaseSummary({
   summary,
   locale,
 }: {
@@ -209,7 +212,7 @@ function PackSummary({
 
 export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
   const locale = useAppLocale();
-  const scrollSummary = useScrollingSummary(kind);
+  const scrollSummary = useScrollingSummary();
   const router = useRouter();
   const params = useLocalSearchParams();
   const prefill = readPassPurchasePrefill(kind, params);
@@ -282,7 +285,9 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
             locale={locale}
             selection={prefill}
           />
-          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
+          {scrollSummary && (
+            <PurchaseSummary summary={summary} locale={locale} />
+          )}
         </ScrollScreen>
         <BookingBar
           locale={locale}
@@ -344,7 +349,7 @@ function PassPurchaseFlow({
   readonly locale: AppLocale;
 }) {
   const country = useDeviceCountry();
-  const scrollSummary = useScrollingSummary(kind);
+  const scrollSummary = useScrollingSummary();
   const priorDetails = useAtomValue(detailsDraftAtom);
   const [details, setDetails] = useState<PurchaseDetails>(() => {
     const invoice = initialDetailsDraft(profile.saved, country);
@@ -498,7 +503,8 @@ function PassPurchaseFlow({
       kind,
       details,
       profile,
-      needsProfile
+      needsProfile,
+      getLocaleDefinition(locale).phoneRegion
     );
     if (!validated.ok) {
       setProblems(validated.problems);
@@ -550,13 +556,17 @@ function PassPurchaseFlow({
       ambiguousHold ||
       reason === "payment-in-progress"
     ) {
-      attempt.current = { ...pending, unconfirmed: true };
+      attempt.current = { ...pending, unconfirmed: true, refusal: undefined };
     } else if (
       holdsUnavailable ||
       reason === "quote-expired" ||
       reason === "invalid-selection"
     ) {
       attempt.current = undefined;
+    } else if (pending.unconfirmed) {
+      // This answer doesn't prove that no order exists: the first request may
+      // still arrive and create it. The order stays as it was sent.
+      attempt.current = { ...pending, refusal: reason };
     }
 
     if (!ownsView()) return;
@@ -587,7 +597,10 @@ function PassPurchaseFlow({
       setStage("choose");
       refreshDates();
     }
-    setNotice(purchaseErrorMessage(error, locale));
+    setNotice(
+      lockedRefusalMessage(attempt.current?.refusal, locale) ??
+        purchaseErrorMessage(error, locale)
+    );
   };
 
   const changeCode = async (submittedCode: string | undefined) => {
@@ -690,6 +703,9 @@ function PassPurchaseFlow({
 
   const title = passTitle(kind, locale);
   const tier = passTierTitle(choice.tier, locale);
+  // The server may hold this order: until it answers the same request again,
+  // nothing in it can change.
+  const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
   const total =
     currentQuote?.price.total ?? advertisedPassPrice(kind, choice, catalog);
@@ -736,7 +752,7 @@ function PassPurchaseFlow({
   const action = {
     choose: {
       label: m.booking_continue({}, { locale }),
-      disabled: product === undefined && !attempt.current?.unconfirmed,
+      disabled: product === undefined && !unconfirmed,
       onPress: () => {
         setEdited(choice);
         setStage("details");
@@ -783,8 +799,9 @@ function PassPurchaseFlow({
             tone="warning"
             message={
               notice ??
-              (step === "details" && attempt.current?.unconfirmed
-                ? m.booking_checkout_unconfirmed({}, { locale })
+              (unconfirmed
+                ? (lockedRefusalMessage(attempt.current?.refusal, locale) ??
+                  m.booking_checkout_unconfirmed({}, { locale }))
                 : undefined)
             }
           />
@@ -798,6 +815,7 @@ function PassPurchaseFlow({
                 {...(openSpaceDayHours && { openSpaceDayHours })}
                 {...(dates && { dates })}
                 locale={locale}
+                disabled={unconfirmed}
                 onChange={updateSelection}
               />
               {AsyncResult.isFailure(datesResult) && (
@@ -823,7 +841,7 @@ function PassPurchaseFlow({
               details={details}
               onChange={updateDetails}
               problems={problems}
-              busy={busy || attempt.current?.unconfirmed === true}
+              busy={busy || unconfirmed}
               locale={locale}
             />
           )}
@@ -849,7 +867,9 @@ function PassPurchaseFlow({
               locale={locale}
             />
           )}
-          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
+          {scrollSummary && (
+            <PurchaseSummary summary={summary} locale={locale} />
+          )}
         </View>
       </ScrollScreen>
       <BookingBar
@@ -871,6 +891,23 @@ const purchaseInputContent = ({
   supersedeOrderId: _supersedeOrderId,
   ...content
 }: BeginCustomerPassPurchase) => content;
+
+/**
+ * What to do when the server refuses an order that can't be edited: the same
+ * request can be refused every time, so only a new purchase helps.
+ */
+const lockedRefusalMessage = (reason: unknown, locale: AppLocale) => {
+  switch (reason) {
+    case "holder-unavailable":
+      return m.pass_purchase_locked_holder({}, { locale });
+    case "buyer-profile-required":
+      return m.pass_purchase_locked_profile({}, { locale });
+    case "purchase-conflict":
+      return m.pass_purchase_locked_refused({}, { locale });
+    default:
+      return undefined;
+  }
+};
 
 const purchaseErrorMessage = (error: unknown, locale: AppLocale) => {
   if (Predicate.isTagged(error, "CustomerWriteUnconfirmed")) {

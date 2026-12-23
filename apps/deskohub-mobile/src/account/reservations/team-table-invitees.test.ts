@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   CustomerReservationInviteeId,
@@ -66,6 +66,89 @@ test("invitee addition requires live confirmation and a paid reservation", () =>
       paymentStatus: "pending",
     })
   ).toBeUndefined();
+});
+
+test("the server's end decides, whatever the app can tell from the booking", () => {
+  // Staff moved the end off a quarter hour, so the status names no product.
+  const { product: _product, ...shortened } = order;
+  expect(
+    teamTableInviteeAdditionEndsAt({
+      ...shortened,
+      inviteeAdditionEndsAt: "2026-11-30T13:20:00Z",
+    })
+  ).toBe(Date.parse("2026-11-30T13:20:00Z"));
+  expect(
+    teamTableInviteeAdditionEndsAt({ ...order, inviteeAdditionEndsAt: null })
+  ).toBeUndefined();
+});
+
+describe("an unclear answer to adding an invitee", () => {
+  const email = testEmailAddress("new-guest");
+  const addWith = (
+    prepare: (workspace: FakeWorkspace) => void
+  ): Promise<string> => {
+    const workspace = FakeWorkspace.forKind("linked");
+    prepare(workspace);
+    return addTeamTableInvitee(
+      sampleOrderIds.teamTable,
+      "en-US",
+      ` ${email.toUpperCase()} `
+    ).pipe(
+      Effect.provide(
+        fakeCustomerDataLayer({ workspace, device: makeFakeDevice() })
+      ),
+      Effect.runPromise
+    );
+  };
+
+  test.each([
+    "unavailable-once-applied",
+    "transport-failure",
+    "unreadable-answer",
+  ] as const)(
+    "counts as added once the booking holds them (%s)",
+    async (outcome) => {
+      expect(
+        await addWith((workspace) => workspace.fail("addInvitees", outcome))
+      ).toBe("added");
+    }
+  );
+
+  test("says they aren't added while the booking doesn't hold them", async () => {
+    expect(
+      await addWith((workspace) =>
+        workspace.fail("addInvitees", "service-unavailable")
+      )
+    ).toBe("not-added");
+  });
+
+  test("stays unknown when the booking can't be read", async () => {
+    expect(
+      await addWith((workspace) => {
+        workspace.fail("addInvitees", "unavailable-once-applied");
+        workspace.fail("getStatus", "service-unavailable", 3);
+      })
+    ).toBe("unknown");
+  });
+
+  test("stays unknown when the booking is read without its people", async () => {
+    expect(
+      await addWith((workspace) => {
+        workspace.fail("addInvitees", "service-unavailable");
+        const listed = workspace.data.orders.get(sampleOrderIds.teamTable);
+        if (listed?.teamTable === undefined)
+          throw new Error("Expected the sample Team Table");
+        const { people: _people, ...teamTable } = listed.teamTable;
+        workspace.data = {
+          ...workspace.data,
+          orders: new Map(workspace.data.orders).set(sampleOrderIds.teamTable, {
+            ...listed,
+            teamTable,
+          }),
+        };
+      })
+    ).toBe("unknown");
+  });
 });
 
 test("the dedicated Team Table status reflects one successful invite and typed rejections", async () => {

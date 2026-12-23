@@ -1,10 +1,9 @@
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronUp from "lucide-react-native/icons/chevron-up";
-import { type ComponentRef, useRef, useState } from "react";
+import { useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
-import { choiceIndexForKey, tabStopIndex } from "../../ui/choice-group-keys";
 import { Icon } from "../../ui/icon";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
@@ -15,6 +14,7 @@ import {
   space,
   typeScale,
 } from "../../ui/tokens";
+import { useChoiceGroup } from "../../ui/use-choice-group";
 import type { MeetingRoomStartChoice } from "../selection/meeting-room-selection";
 
 const gap = space.sm;
@@ -70,20 +70,20 @@ export function MeetingRoomStartTimes({
         first.startTime.localeCompare(second.startTime)
       )
     : daytime;
-  const chipRefs = useRef<Array<ComponentRef<typeof Pressable> | null>>([]);
-  const free = shown.flatMap((choice, index) => (choice.taken ? [] : [index]));
-  const tabStop =
-    free[
-      tabStopIndex(
-        free.map((index) => shown[index]?.startTime),
-        selected
-      )
-    ];
-  const moveFrom = (index: number, key: string) => {
-    const at = free.indexOf(index);
-    const next = choiceIndexForKey(key, at, free.length);
-    return next === undefined ? undefined : free[next];
-  };
+  // A chosen start taken meanwhile is no longer the chosen one.
+  const chosen = shown.find(
+    ({ startTime, taken }) => !taken && startTime === selected
+  )?.startTime;
+  const option = useChoiceGroup({
+    options: shown.map(({ startTime, taken }) => ({
+      value: startTime,
+      disabled: taken,
+    })),
+    selected: chosen,
+    onSelect: (startTime) => {
+      if (startTime !== selected) onSelect(startTime);
+    },
+  });
 
   return (
     <View style={styles.stack}>
@@ -93,17 +93,12 @@ export function MeetingRoomStartTimes({
         style={styles.grid}
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       >
-        {shown.map((choice, index) => {
-          const checked = !choice.taken && choice.startTime === selected;
+        {shown.map((choice) => {
+          const checked = choice.startTime === chosen;
           return (
             <Pressable
               key={choice.startTime}
-              ref={(node) => {
-                chipRefs.current[index] = node;
-              }}
-              role="radio"
-              aria-checked={checked}
-              aria-disabled={choice.taken}
+              {...option(choice.startTime)}
               aria-label={
                 choice.taken
                   ? m.booking_meeting_room_taken_start(
@@ -112,21 +107,6 @@ export function MeetingRoomStartTimes({
                     )
                   : undefined
               }
-              disabled={choice.taken}
-              tabIndex={index === tabStop ? 0 : -1}
-              onPress={() => {
-                if (!checked) onSelect(choice.startTime);
-              }}
-              onKeyDown={(event) => {
-                const next = moveFrom(index, event.nativeEvent.key);
-                if (next === undefined) return;
-                event.preventDefault();
-                chipRefs.current[next]?.focus();
-                const target = shown[next];
-                if (target !== undefined && target.startTime !== selected) {
-                  onSelect(target.startTime);
-                }
-              }}
               style={({ pressed }) => [
                 styles.chip,
                 maxColumns === 2 && styles.tallChip,

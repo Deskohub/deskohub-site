@@ -109,6 +109,11 @@ export type FakeRequestOutcome =
    * sees a transport failure although a write was applied.
    */
   | "transport-failure"
+  /**
+   * The server handles the request, then a later step fails: it answers
+   * "unavailable" although a write was applied.
+   */
+  | "unavailable-once-applied"
   /** No answer ever comes; the client's timeout decides. */
   | "hang"
   /** The server handles the request, then answers a body nobody can read. */
@@ -133,6 +138,8 @@ type EndpointName =
       | HttpApiGroup.Endpoints<typeof CustomerAuthEndpoints>
     >
   | "listPassOffers"
+  | "listPasses"
+  | "getPassPurchaseStatus"
   | "getUnlimitedAutoRenewals"
   | "cancelUnlimitedAutoRenewal";
 
@@ -141,6 +148,7 @@ const requestOutcomes: ReadonlyArray<FakeRequestOutcome> = [
   "rate-limited",
   "service-unavailable",
   "transport-failure",
+  "unavailable-once-applied",
   "hang",
   "unreadable-answer",
   "session-not-fresh",
@@ -173,6 +181,13 @@ export const sampleRequestOutcomes = (
 export class FakeWorkspace {
   data: FakeWorkspaceData;
   signedIn = true;
+  /**
+   * Whether the Workspace can read the customer's profile. While it can't,
+   * the account answers `authenticated-unavailable`, not a failure.
+   */
+  profileReadable = true;
+  /** How many more account reads find the profile readable. */
+  profileReadableTimes = Number.POSITIVE_INFINITY;
   /** Whether the Workspace offers Google sign-in; off, as an unconfigured one. */
   googleSignInEnabled = false;
   /**
@@ -482,33 +497,32 @@ const savedLocaleOf = ({ locale }: CustomerAccountState) =>
   locale !== null && isSupportedLocale(locale) ? locale : null;
 
 // Dotypos stores a cleared phone as blank, which reads back as no phone.
+// As the Workspace stores it: billing without a single value is no billing.
+const storedBilling = (
+  billing: CustomerProfileSave["billing"]
+): CustomerProfile["billing"] => {
+  if (billing === undefined) return null;
+  const business = billing.kind === "business" ? billing : undefined;
+  const values = {
+    addressLine1: billing.addressLine1 || null,
+    addressLine2: billing.addressLine2 || null,
+    city: billing.city || null,
+    zip: billing.zip || null,
+    country: billing.country || null,
+    companyName: business?.companyName || null,
+    companyId: business?.companyId || null,
+    vatId: business?.vatId || null,
+  };
+  return Object.values(values).every((value) => value === null)
+    ? null
+    : { kind: billing.kind, ...values };
+};
+
 const storedProfile = (input: CustomerProfileSave): CustomerProfile => ({
   firstName: input.firstName,
-  lastName: input.lastName ?? null,
+  lastName: input.lastName || null,
   phone: input.phone || null,
-  billing:
-    input.billing === undefined
-      ? null
-      : {
-          kind: input.billing.kind,
-          addressLine1: input.billing.addressLine1 ?? null,
-          addressLine2: input.billing.addressLine2 ?? null,
-          city: input.billing.city ?? null,
-          zip: input.billing.zip ?? null,
-          country: input.billing.country ?? null,
-          companyName:
-            input.billing.kind === "business"
-              ? input.billing.companyName
-              : null,
-          companyId:
-            input.billing.kind === "business"
-              ? (input.billing.companyId ?? null)
-              : null,
-          vatId:
-            input.billing.kind === "business"
-              ? (input.billing.vatId ?? null)
-              : null,
-        },
+  billing: storedBilling(input.billing),
 });
 
 const linkRequiredReason = (
@@ -521,6 +535,22 @@ const linkRequiredReason = (
 // The account carries the session settings as the Workspace reads them now:
 // `passkeys` and `assistants` reflect the standalone lists, present only
 // where the account state carries them.
+// The signed-in account whose profile the Workspace couldn't read.
+const withoutProfile = ({
+  email,
+  deletion,
+  passkeys,
+  assistants,
+  locale,
+}: CustomerAccountState): CustomerAccountState => ({
+  kind: "authenticated-unavailable",
+  email,
+  deletion,
+  passkeys,
+  assistants,
+  locale,
+});
+
 const accountView = (data: FakeWorkspaceData): CustomerAccountState => ({
   ...data.account,
   ...(data.account.passkeys === undefined
@@ -633,7 +663,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
             : savedCardsUnavailable()
         )
         .handle("getAccount", () =>
-          Effect.sync(() => accountView(workspace.data))
+          Effect.sync(() =>
+            workspace.profileReadable && workspace.profileReadableTimes-- > 0
+              ? accountView(workspace.data)
+              : withoutProfile(workspace.data.account)
+          )
         )
         .handle("updateProfile", ({ payload }) =>
           Effect.all([linkedAccount, profileUpdateSaveOf(payload)]).pipe(
@@ -674,6 +708,13 @@ const serverLayer = (workspace: FakeWorkspace) => {
                 CustomerAccountLinkRequired
               > => {
                 const current = workspace.data.account;
+                // A linked account just saves: its referral code no longer
+                // counts.
+                if (current.kind === "linked")
+                  return update((data) => ({
+                    ...data,
+                    account: { ...current, profile: storedProfile(save) },
+                  })).pipe(Effect.as({ status: "completed" as const }));
                 if (current.kind !== "completion-required") {
                   return Effect.fail(
                     new CustomerAccountLinkRequired({
@@ -1312,6 +1353,9 @@ const serverLayer = (workspace: FakeWorkspace) => {
           }
         );
         if (outcome === "transport-failure") return brokenConnection();
+        if (outcome === "unavailable-once-applied") {
+          return yield* new CustomerServiceUnavailable();
+        }
         if (outcome === "unreadable-answer") {
           return HttpServerResponse.text("<html>gateway</html>", {
             status: 200,

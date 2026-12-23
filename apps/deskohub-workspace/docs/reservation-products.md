@@ -1,6 +1,6 @@
 # Workspace reservation products
 
-Workspace offers cowork, meeting room, and office reservations. Team Table is a planned reservation family. Each family has its own selection rules, availability, customer summary, and product identity. Checkout applies the rules of the selected family.
+Workspace offers cowork, meeting room, office, and Team Table reservations. Each family has its own selection rules, availability, customer summary, and product identity. Checkout applies the rules of the selected family.
 
 ## Opening hours
 
@@ -120,25 +120,25 @@ Office price is calculated per selected day from the daily office access price p
 
 The office is exclusive for the complete selected date range. Any existing occupancy makes it unavailable, regardless of unused seat capacity.
 
-## Team Table (planned)
+## Team Table
 
-A Team Table reservation gives one group exclusive use of a table for the booked interval. The group chooses a table size from the seat capacities of enabled, visible Team Tables configured in Dotypos. Workspace checks availability and assigns a table of exactly the selected size.
+A Team Table reservation gives one group exclusive use of a table for the booked interval. The customer says how many people are coming and never chooses a table. A party is at least two people and at most the seats of the largest enabled, visible Team Table configured in Dotypos. Workspace assigns the smallest available table that fits the party, so the table can have more seats than the party booked.
 
 Starts and ends fall on Prague-local 15-minute boundaries. A booking lasts 15 minutes to 24 elapsed hours and must fit within the same usable hours as Open Space. Open Space is available around the clock, so a booking may cross midnight as long as the full interval fits the applicable hours.
 
 The booking calendar covers six months. A customer can book for today, and can submit and pay after the start, while the exclusive end is still in the future and a table is available. The table is held from the booked start until the exclusive end. Team Table checkout offers neither early setup nor a coffee add-on.
 
-Team Table costs CZK 100 per seat in the selected table size for the entire reservation. The booking charge is discountable and independent of duration. The reservation form, checkout, and invoice show the booking charge. Existing paid reservations retain their original price breakdown.
+Team Table costs CZK 100 per person coming for the entire reservation, whatever the size of the assigned table. The booking contact counts only when they attend. The booking charge is discountable and independent of duration. The reservation form, checkout, and invoice show the booking charge. Existing paid reservations retain their original price breakdown.
 
 Within 14 days of concluding the contract, a consumer can withdraw from the entire Team Table booking before its booked start and receive a full refund. The booking counts as one unit. Once it starts, the rest of the booking is ineligible for partial withdrawal.
 
-Team Table becomes bookable when its reservation flow is complete and its release switch is on. While the switch is off, booking surfaces hide the offer and refuse new Team Table selections and bookings.
+Team Table is bookable while its release switch is on. While the switch is off, booking surfaces hide the offer and refuse new Team Table selections and bookings.
 
 ### Shared tables and reassignment
 
 Workspace assigns Open Space bookings to tables outside the Team Table pool first. Within the Team Table pool, it fills tables already in use before assigning an empty table. An active Team Table hold or confirmed booking blocks all Open Space and Team Table use of its table for the booked interval.
 
-For Team Table, Workspace chooses a table that needs the fewest moves. When tables need the same number of moves, it prefers one with a non-overlapping Team Table booking on a Prague date the request touches.
+For Team Table, Workspace takes the smallest table that fits the party and is free for the whole interval. Between free tables of the same size, it prefers one with a non-overlapping Team Table booking on a Prague date the request touches. Only when no table that fits is free does it move Open Space bookings. It then tries the smallest table first and, between tables of the same size, the one that needs the fewest moves.
 
 To make room on a future Prague date, Workspace can reassign unseated Open Space holds for paid single-day bookings, Entry pack visits, and Open Space Unlimited membership days. Each hold needs room at a different Open Space table for its entire reserved interval. Workspace can move several holds to free one table. Today's bookings, Reserved Desk bookings, and bookings without a matching Workspace record stay in place.
 
@@ -173,9 +173,10 @@ omits the table block and never falls back to an assigned table ID. Reserved
 Desk, other reservation families, and historical cowork tiers retain assigned-
 table email behavior.
 
-With Team Table, Open Space confirmation, preview, and retry emails will omit
-tables held by active Team Table bookings that overlap the Open Space booking's
-usable interval. Active bookings include unexpired holds and confirmed bookings.
-If the overlap check fails, fulfillment will retry the confirmation. Status and
-on-site views will omit the list while the check is unavailable. Team Table
-confirmation emails, status pages, and access pages will name the assigned table.
+Open Space confirmation and preview emails omit tables held by active Team Table
+bookings that overlap the Open Space booking's usable interval. Active bookings
+include unexpired holds and confirmed bookings. A retried confirmation repeats
+the list of its first attempt. If the overlap check fails, fulfillment retries
+the confirmation. Status and on-site views omit the list while the check is
+unavailable. Team Table confirmation emails, status pages, and access pages name
+the assigned table.

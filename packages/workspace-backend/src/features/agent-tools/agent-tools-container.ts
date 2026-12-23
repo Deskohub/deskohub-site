@@ -1,6 +1,5 @@
 import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
 import {
-  ConfigProvider,
   Context,
   Effect,
   Layer,
@@ -17,6 +16,7 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { inheritedConfiguration } from "../../shared/env/inherited-configuration";
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -151,7 +151,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
   AgentToolsGateway,
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
-    const configuration = yield* ConfigProvider.ConfigProvider;
+    const configuration = yield* inheritedConfiguration;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
     const processContext = yield* Effect.context<
@@ -307,7 +307,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
             })
           ),
           withWorkspaceRequestContext(request.headers),
-          Effect.provideService(ConfigProvider.ConfigProvider, configuration),
+          Effect.provide(configuration),
           Effect.catchCause((cause) =>
             Effect.logError("Agent tool MCP request failed", { cause }).pipe(
               Effect.as(new Response(null, { status: 500 }))

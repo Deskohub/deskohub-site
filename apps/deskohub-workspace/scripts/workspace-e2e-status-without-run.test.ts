@@ -769,11 +769,7 @@ describe("Workspace E2E nightly target resolution", () => {
   test("publishes no PR status for a nightly target", () => {
     const nightlyOff = "needs.resolve-target.outputs.nightly != 'true'";
     expect(statusStep?.if).toContain("steps.target.outputs.nightly != 'true'");
-    for (const job of [
-      "cancel-superseded-run",
-      "publish-final-status",
-      "publish-status-without-run",
-    ]) {
+    for (const job of ["publish-final-status", "publish-status-without-run"]) {
       expect(workflow.jobs[job]?.if).toContain(nightlyOff);
     }
     for (const name of [

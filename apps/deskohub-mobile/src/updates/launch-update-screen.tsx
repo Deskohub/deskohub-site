@@ -159,20 +159,30 @@ function RequiredUpdate({ offer }: { readonly offer: UpdateOffer }) {
   useLiveRegionAnnouncement(message ?? heading, "polite");
   return (
     <View style={styles.content}>
-      <Text variant="title" role="heading" tone="inverse" style={styles.status}>
-        {heading}
-      </Text>
-      {message && (
+      <View>
         <Text
+          variant="title"
+          role="heading"
           tone="inverse"
-          variant="body"
-          role="status"
-          aria-live="polite"
           style={styles.status}
         >
-          {message}
+          {heading}
         </Text>
-      )}
+        {/* Stays mounted, so the first message is announced too; Android
+            would drop a view that draws nothing. */}
+        <View
+          collapsable={false}
+          role="status"
+          aria-live="polite"
+          style={message !== undefined && styles.message}
+        >
+          {message !== undefined && (
+            <Text tone="inverse" variant="body" style={styles.status}>
+              {message}
+            </Text>
+          )}
+        </View>
+      </View>
       {activity.kind === "downloading" && (
         <UpdateProgress
           fraction={activity.fraction}
@@ -209,6 +219,7 @@ const styles = StyleSheet.create({
     right: 0,
   },
   content: { alignItems: "center", gap: space.xl },
+  message: { marginTop: space.xl },
   actions: { alignSelf: "stretch", gap: space.sm },
   fallback: { minHeight: 48, justifyContent: "center" },
   status: { textAlign: "center" },

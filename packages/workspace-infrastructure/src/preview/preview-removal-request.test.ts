@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
+import { previewAction } from "./preview-environment.test-utils";
 
 const { previewRemovalRequest } = await import(
   new URL("./preview-removal-request.mjs", import.meta.url).href
 );
+const { deleteExpectingEmpty } = await previewAction("provider-read");
 
 const removal = (
   recheck: () => Promise<unknown>,
@@ -88,4 +90,34 @@ test("a concurrent request cannot share the same deletion approval", async () =>
   );
   await attempt();
   expect(calls).toEqual(["DELETE"]);
+});
+
+test("a deletion is sent only when its rechecks finish within the 15-second request limit", async () => {
+  for (const waitMs of [14_999, 15_000]) {
+    const calls: string[] = [];
+    const request = previewRemovalRequest(
+      async (_url: string, { method }: RequestInit) => {
+        if (method) calls.push(method);
+        return Response.json({});
+      },
+      async () => true,
+      async () => {
+        jest.advanceTimersByTime(waitMs);
+        return true;
+      }
+    );
+    const deletion = deleteExpectingEmpty(
+      request,
+      "synthetic-token",
+      "https://test.invalid/resource",
+      "uncertain"
+    );
+    if (waitMs < 15_000) {
+      expect(await deletion).toBe(true);
+      expect(calls).toEqual(["DELETE"]);
+    } else {
+      await expect(deletion).rejects.toThrow();
+      expect(calls).toEqual([]);
+    }
+  }
 });

@@ -211,7 +211,7 @@
   "administrationCustomerSearchUnavailable": "Customer search is temporarily unavailable.",
   "administrationCustomerSearching": "Searching…",
   "administrationCustomerListDateFilterUnavailable": "Booking dates are temporarily unavailable, so customers can't be filtered by reservation date. Try again shortly.",
-  "administrationCustomerListEmpty": "No customers have reservations yet.",
+  "administrationCustomerListEmpty": "No customers have a reservation or a pass yet.",
   "administrationCustomerListEmptyFiltered": "No customers match these filters.",
   "administrationCustomerListItemSummary": [
     {
@@ -303,7 +303,7 @@
   "administrationOperationColumnOperation": "Operation",
   "administrationOperationColumnOrder": "Order",
   "administrationOperationColumnOrigin": "Origin",
-  "administrationOperationColumnReservation": "Reservation",
+  "administrationOperationColumnReservation": "Reservation or pass",
   "administrationOperationColumnResult": "Result",
   "administrationOperationColumnType": "Type",
   "administrationOperationCount": [
@@ -346,7 +346,7 @@
   "administrationOrderColumnLastOperation": "Last operation",
   "administrationOrderColumnOrder": "Order",
   "administrationOrderColumnReconciliation": "Reconciliation",
-  "administrationOrderColumnReservation": "Reservation",
+  "administrationOrderColumnReservation": "Reservation or pass",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -488,6 +488,7 @@
   "administrationProviderResultThreeDSecureFailed": "3-D Secure failed",
   "administrationProviderResultThreeDSecureValidated": "3-D Secure validated",
   "administrationProviderResultVoided": "Voided",
+  "administrationPaymentRelatedPass": "Pass",
   "administrationPaymentReservationOrdersEmpty": "No Nexi order is linked to this reservation.",
   "administrationPaymentStateAbandoned": "Abandoned",
   "administrationPaymentStatePaid": "Paid",
@@ -517,6 +518,7 @@
   "administrationPaymentTimelineStartedDescription": "{provider} attempt {attemptId}.",
   "administrationPaymentTimelineStartedTitle": "Payment started",
   "administrationPaymentTimelineUnsuccessfulTitle": "Payment unsuccessful",
+  "administrationPaymentViewPass": "View pass",
   "administrationRefundAttentionDescription": "Their payment was received, but the reservation could not be provided or was cancelled. Refunds are not issued automatically; refund them in Nexi and they leave this list once Nexi reports the refund.",
   "administrationRefundAttentionReview": "Review refunds",
   "administrationRefundAttentionTitle": [

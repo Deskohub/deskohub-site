@@ -19,6 +19,7 @@ import { m } from "@/features/administration/i18n";
 import type { loadAdministrationOrder } from "@/features/administration/page-data.server";
 import { getProviderValueLabel } from "@/features/administration/payment-presentation";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
@@ -78,6 +79,7 @@ const fullOrder: Order = {
     providerOrderCreatedAtEstimated: true,
     updatedAt: "2026-08-12T08:05:00.000Z",
   },
+  passLink: null,
 };
 
 let order: Order = fullOrder;
@@ -219,6 +221,26 @@ describe("OrderAdministrationDetail", () => {
     expect(
       view.queryByText(m.administrationOrderDetailUnavailable({}, { locale }))
     ).toBeNull();
+  });
+
+  test("links a pass order and its operations to the pass, with its local attempt", async () => {
+    assert(fullOrder.link);
+    const passId = orderIdSchema.make("01980000-0000-7000-8000-0000000000bb");
+    const { reservationId: _, stateLabel, ...payment } = fullOrder.link;
+    order = {
+      ...fullOrder,
+      link: null,
+      passLink: { ...payment, passId, statusLabel: stateLabel },
+    };
+    const container = await prerenderOrderDetail();
+
+    // The related-record card and each operation row.
+    expect(linksTo(container, `/admin/passes/${passId}`)).toHaveLength(3);
+    expect(container.querySelectorAll("a[href*=reservations]")).toHaveLength(0);
+    expect(within(container).getByText(paymentAttemptId)).toBeDefined();
+    expect(facts(container).map(({ label }) => label)).toContain(
+      m.administrationOrderFactCreatedEstimated({}, { locale })
+    );
   });
 
   test("labels an exactly recorded creation time without the estimate", async () => {
