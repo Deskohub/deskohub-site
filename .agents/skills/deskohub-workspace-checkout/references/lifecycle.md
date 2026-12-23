@@ -275,14 +275,20 @@ A create whose reply was lost can leave a booking in Dotypos that Workspace does
 
 | Dotypos shows | Customer tries again | Hold cleanup, after the deadline |
 | --- | --- | --- |
-| One untouched `NEW` booking (`created` equals `versionDate`) | Attached and reused | Attached, then released like any expired hold |
+| One untouched `NEW` booking (`versionDate` within a second of `created`; Dotypos stamps them about ten microseconds apart) | Attached and reused | Attached, then released like any expired hold |
 | Nothing | Books under a new reservation | Looks again later, `hold_expired` after 24 hours |
 | Several active bookings, or a `NEW` one staff changed | Books under a new reservation | `cancellation_failed`, left for staff |
 | `CONFIRMED` | Books under a new reservation | Attached, refused by the release, left for staff |
 | `CANCELLED` | Books under a new reservation | Row becomes `cancelled`, no Dotypos write |
-| Lookup fails | The error is returned, nothing changes | Fails and is redelivered; the nightly sweep stops at the first failure |
+| Lookup fails | The error is returned, nothing changes | Fails and is redelivered; the nightly sweep passes over it, and stops looking bookings up only on `DotyposUnavailable` |
 
-Never send a second create for an order number whose first create is unresolved. The first booking may still arrive, and two bookings with one number can't be told apart. That is why a retry that finds nothing rotates to a new reservation, and the old row stays as the record that lets cleanup cancel a late booking.
+Never send a second create for an order number whose first create is unresolved. The first booking may still arrive, and two bookings with one number can't be told apart. That is why a retry that finds nothing moves to a new reservation, and the old row stays as the record that lets cleanup cancel a late booking.
+
+Three rules keep concurrent tries and cleanup apart:
+
+- **A request records an outcome only for its own claim.** `claimHoldCreation` returns the claim's stamp (`updated_at`), and release, marker, attach and cancellation recovery all require it. Whoever settles an unconfirmed row requires the stamp it read. When a creator's attach fails, it reads the row first and never cancels a booking the row already carries.
+- **Adopting and giving up exclude each other.** Before a try books elsewhere it writes `dotypos_create_unconfirmed_replaced` under the stamp it read (`settleUnconfirmedHold`). A marked row is never adopted, only cleaned up, so one order never ends with two live bookings.
+- **An unconfirmed row doesn't use up the attempt's rotation.** `rotateCheckoutSession` allows one rotation per attempt, because the attempt has one session of its own. Past an unconfirmed row the walk goes to a session named after that row (`after-<reservation id>`), any number of times, and later tries follow the same path even once cleanup has settled the row (`leaveReservationSession`). Agent requests keep the ordinary rotation: each repeat derives a new attempt.
 
 Nexi's card HPP documents no expiry, so queued cleanup applies a 30-minute abandonment window (`features/checkout/provider-order-abandonment.ts`):
 
