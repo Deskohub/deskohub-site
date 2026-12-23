@@ -283,7 +283,10 @@ rows older than the longest configured window, and expired agent access
 tokens, refresh tokens, and client-assertion records, and clears agent
 refresh replay copies whose reuse window has passed, using plain set-based
 SQL. It also tombstones customer accounts whose login is gone and that are
-more than a day old. It only cleans its own deployment's database.
+more than a day old, and removes a bounded batch of the never-used logins
+that unpaid gifts left (see [Durable customer
+account](account-domain-and-routes.md)). The same job deletes replaced marketing consents past
+their retention through `MarketingConsentLedger`. It only cleans its own deployment's database.
 
 ## Secrets and release
 

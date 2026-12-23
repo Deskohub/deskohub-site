@@ -870,6 +870,8 @@
   "booking_availability_loading": "Перевіряємо наявність вільних місць…",
   "booking_calendar_notice": "Зверніть увагу: цього дня діє обмеження з {start} до {end}.",
   "booking_calendar_notice_with_summary": "Зверніть увагу: {summary}, з {start} до {end}.",
+  "booking_calendar_notice_without_hours": "Зверніть увагу: цього дня діє обмеження.",
+  "booking_calendar_notice_with_summary_without_hours": "Зверніть увагу: {summary}.",
   "booking_quote_loading": "Розраховуємо ціну…",
   "booking_quote_total": "Ціна: {total}",
   "booking_continue": "Продовжити",

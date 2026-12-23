@@ -6,6 +6,7 @@ import { revalidateTag, updateTag } from "next/cache";
 import { after } from "next/server";
 import { AnalyticsPersonAnonymisation } from "@/features/account/backend/analytics-person-anonymisation";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
+import { anonymisePerson } from "@/features/account/backend/person-anonymisation.server";
 import {
   CustomerAccountAccessError,
   customerAccountIdSchema,
@@ -32,7 +33,6 @@ import {
 } from "./analytics-consent-mirror";
 import {
   readAnalyticsPreference,
-  requestWithdrawnAccountAnonymisation,
   saveAnalyticsPreference,
 } from "./analytics-consent-preference";
 import { MarketingManagementCookies } from "./marketing-management-cookies.service";
@@ -309,9 +309,7 @@ export const saveAccountAnalyticsPreference = Effect.fnUntraced(
       result.accountId
     );
     if (result.personAnonymisation !== null) {
-      yield* requestWithdrawnAccountAnonymisation(accountId).pipe(
-        Effect.provide(AnalyticsPersonAnonymisation.Live)
-      );
+      yield* anonymisePerson({ ...result.personAnonymisation, accountId });
     }
     return Option.some({
       accountId,

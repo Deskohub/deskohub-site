@@ -42,7 +42,12 @@ interface IWithdrawalEmails {
   }) => Effect.Effect<void, WithdrawalEmailError>;
 }
 
-/** The emails a withdrawal sends: the customer's receipt and the staff notice. */
+/**
+ * The emails a withdrawal sends: the customer's receipt and the staff notice.
+ * Each has one idempotency key per withdrawal, so a retry after a lost answer
+ * is not delivered twice. The provider refuses a key whose content changed, so
+ * both must render only what stays the same between attempts.
+ */
 export class WithdrawalEmails extends Context.Service<
   WithdrawalEmails,
   IWithdrawalEmails
@@ -92,6 +97,7 @@ export class WithdrawalEmails extends Context.Service<
             subject: contractWithdrawalReceiptEmailSubject(props),
             html: rendered.html,
             text: rendered.text,
+            idempotencyKey: `contract-withdrawal-receipt:${withdrawal.id}`,
             tags: ["workspace-withdrawal-receipt"],
             metadata: metadataOf(withdrawal),
           };
@@ -131,7 +137,6 @@ export class WithdrawalEmails extends Context.Service<
                   `/admin/reservations/${encodeURIComponent(withdrawal.contract.id)}`
                 ),
               }),
-              cancelledAt: withdrawal.contractCancelledAt,
             };
             const rendered = yield* renderWorkspaceEmail(
               <ContractWithdrawalNoticeEmail {...props} />
@@ -144,6 +149,7 @@ export class WithdrawalEmails extends Context.Service<
               ),
               html: rendered.html,
               text: rendered.text,
+              idempotencyKey: `contract-withdrawal-notice:${withdrawal.id}`,
               tags: ["workspace-withdrawal-notice"],
               metadata: metadataOf(withdrawal),
             };
