@@ -117,7 +117,7 @@ export function PassChoose({
         ),
         content: (
           <>
-            <View style={styles.pricePanel}>
+            <View style={[styles.pricePanel, disabled && styles.onDisabled]}>
               <Text variant="hint" tone="muted">
                 <Text variant="dialogTitle" tone="positive" numeric>
                   {formatMoney(unlimited.price, locale)}
@@ -130,7 +130,14 @@ export function PassChoose({
               tone="muted"
               style={styles.tierDescription}
             >
-              <Text style={styles.descriptionHighlight}>{description}</Text>
+              <Text
+                style={[
+                  styles.descriptionHighlight,
+                  disabled && styles.onDisabled,
+                ]}
+              >
+                {description}
+              </Text>
             </Text>
           </>
         ),
@@ -193,4 +200,6 @@ const styles = StyleSheet.create({
   },
   tierDescription: { alignSelf: "flex-start", maxWidth: "62%" },
   descriptionHighlight: { backgroundColor: color.surface },
+  // The text covers the artwork with the disabled card's own colour.
+  onDisabled: { backgroundColor: color.disabledField },
 });
