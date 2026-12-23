@@ -206,7 +206,7 @@
   "administrationCustomerSearchUnavailable": "Tìm kiếm khách hàng tạm thời không khả dụng.",
   "administrationCustomerSearching": "Đang tìm…",
   "administrationCustomerListDateFilterUnavailable": "Ngày đặt chỗ tạm thời không khả dụng nên không thể lọc khách hàng theo ngày đặt chỗ. Vui lòng thử lại sau ít phút.",
-  "administrationCustomerListEmpty": "Chưa có khách hàng nào có đặt chỗ.",
+  "administrationCustomerListEmpty": "Chưa có khách hàng nào có đặt chỗ hoặc thẻ coworking.",
   "administrationCustomerListEmptyFiltered": "Không có khách hàng nào khớp với các bộ lọc này.",
   "administrationCustomerListItemSummary": [
     {
