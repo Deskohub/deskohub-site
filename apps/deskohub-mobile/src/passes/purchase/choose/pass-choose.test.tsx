@@ -252,4 +252,32 @@ describe("PassChoose", () => {
       )
     ).toBe(false);
   });
+
+  test.each([
+    ["entry-pack", "open-space"],
+    ["unlimited", "open-space"],
+    ["unlimited", "reserved-desk-workstation"],
+  ] as const)("locks every %s option for %s while disabled", (kind, tier) => {
+    const controls = (disabled: boolean) =>
+      findAll<PressableProps>(
+        hostTree(
+          render({
+            kind,
+            disabled,
+            selection: {
+              tier,
+              size: 5,
+              startDate: dates.today,
+              coffee: false,
+            },
+          }).tree
+        ),
+        "Pressable"
+      )
+        // The folded rules stay readable.
+        .filter(({ props }) => props["aria-expanded"] === undefined)
+        .map(({ props }) => props.disabled === true);
+    expect(controls(false)).toContain(false);
+    expect(controls(true)).not.toContain(false);
+  });
 });
