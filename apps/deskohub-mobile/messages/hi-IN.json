@@ -856,6 +856,8 @@
   "booking_availability_loading": "जगह की उपलब्धता जाँची जा रही है…",
   "booking_calendar_notice": "ध्यान दें: इस दिन {start} से {end} तक कुछ प्रतिबंध लागू हैं।",
   "booking_calendar_notice_with_summary": "ध्यान दें: {summary}, {start} से {end} तक।",
+  "booking_calendar_notice_without_hours": "ध्यान दें: इस दिन कुछ प्रतिबंध लागू हैं।",
+  "booking_calendar_notice_with_summary_without_hours": "ध्यान दें: {summary}।",
   "booking_quote_loading": "कीमत की गणना हो रही है…",
   "booking_quote_total": "कीमत: {total}",
   "booking_continue": "जारी रखें",

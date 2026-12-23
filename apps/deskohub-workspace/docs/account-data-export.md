@@ -52,10 +52,12 @@ note that cancelled one of those invoices. Nothing else is included.
    each was cancelled with the number of the credit note that cancelled it,
    whether the administration hid it from its own invoice list, and the
    delivery status of each customer invoice email.
-10. **Consents**: the customer's marketing communication consent record, the
-    customer's analytics cookie consent decisions with where and when each was
-    made, and the legal-acceptance evidence recorded for the customer's own
-    reservations, with the document version each acceptance was given under.
+10. **Consents**: the customer's current marketing communication consent
+    record, the earlier ones it replaced with when each was given and
+    withdrawn, the customer's analytics cookie consent decisions with where
+    and when each was made, and the legal-acceptance evidence recorded for the
+    customer's own reservations, with the document version each acceptance was
+    given under.
 11. **Access grants**: door-access grants for the customer's own reservations:
     grant state and the access interval. No access codes, PINs, or
     credentials.

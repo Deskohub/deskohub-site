@@ -30,6 +30,7 @@ import {
   requireUnlimitedPassWindow,
 } from "../backend/unlimited-pass-orders";
 import type { PassChangeRequest } from "./pass-change";
+import { hasPassSuccessor } from "./pass-change-availability";
 import {
   insertPassChange,
   lockPassForChange,
@@ -61,18 +62,8 @@ const ensureActiveUnlimited = Effect.fn("ensureActiveUnlimited")(function* (
 const requireNoPassSuccessor = Effect.fn("requireNoPassSuccessor")(function* (
   passId: Adjustment["passId"]
 ) {
-  const { db } = yield* WorkspaceTransaction;
-  const [successor] = yield* db
-    .select({ id: passPurchases.id })
-    .from(passPurchases)
-    .where(
-      and(
-        eq(passPurchases.renewsPassId, passId),
-        inArray(passPurchases.status, ["active", "pending_payment"])
-      )
-    )
-    .limit(1);
-  if (successor)
+  const { db } = yield* WorkspaceDatabase;
+  if (yield* hasPassSuccessor(db, passId))
     return yield* new PassChangeRefused({ reason: "successor-present" });
 });
 
@@ -100,6 +91,9 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
     change.refundValue !== 0
   )
     return yield* new PassChangeRefused({ reason: "invalid-validity" });
+  // A renewal takes the added days, so it would otherwise read as an overlap
+  // or as missing capacity.
+  yield* requireNoPassSuccessor(passId);
   const desk = yield* readUnlimitedPassDesk(passId);
   if (selection.tier !== "open-space" && !desk) {
     return yield* new PassChangeRefused({ reason: "capacity" });

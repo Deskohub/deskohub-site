@@ -146,6 +146,9 @@ The app's client and data layer are in the `deskohub-mobile` skill
   `CustomerAuthentication`; the handler group provides the authentication
   the session middleware read (account skill,
   `account-domain-and-routes.md#authentication-supply`).
+- `getAvailability` sends a notice's `startsAt` and `endsAt` as instants, though
+  the availability service keeps them as Prague `HH:mm`. App versions 0.1.0 to
+  0.2.9 read only instants and crash on a time of day.
 - Don't validate an upload from the endpoint's multipart part stream: Effect
   lets the body's end overwrite a parser failure from the same chunk, and its
   part limit counts the part's headers. Parse the handler's `request` body as
