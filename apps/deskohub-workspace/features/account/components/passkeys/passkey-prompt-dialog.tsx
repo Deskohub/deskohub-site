@@ -102,6 +102,7 @@ export function PasskeyPromptDialog({
               id="passkey-prompt-create"
               onClick={create}
               type="button"
+              wrap
             >
               {creating && (
                 <Loader2 aria-hidden className="size-4 animate-spin" />
@@ -115,6 +116,7 @@ export function PasskeyPromptDialog({
               onClick={onDismiss}
               type="button"
               variant="ghost"
+              wrap
             >
               {m.accountPasskeyPromptDismiss({}, { locale })}
             </Button>

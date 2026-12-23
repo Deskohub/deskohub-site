@@ -326,7 +326,7 @@ function WithdrawalNotice({
       </DialogHeader>
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         {onRetry && (
-          <Button onClick={onRetry} size="lg" type="button">
+          <Button onClick={onRetry} size="lg" type="button" wrap>
             {m.withdrawalRetry({}, { locale })}
           </Button>
         )}
@@ -334,6 +334,7 @@ function WithdrawalNotice({
           onClick={onClose}
           size="lg"
           type="button"
+          wrap
           variant={onRetry ? "secondary" : "primary"}
         >
           {m.withdrawalClose({}, { locale })}
