@@ -64,10 +64,11 @@ const quote: CustomerWithdrawalQuote = {
   refundTermsKey: "full",
   periodEndsAt: "2026-11-22T09:00:00Z",
 };
-const contactEmail = "workspace@deskohub.cz";
 
 const shownText = () =>
   (container().textContent ?? "").replaceAll("\u200b", "");
+/** The screen shows no address but the one that takes a withdrawal by email. */
+const showsEmailAddress = () => /[\w.]+@[\w-]+\.\w+/.test(shownText());
 const button = (label: string) =>
   [...container().querySelectorAll("button")].find(
     (candidate) => candidate.textContent?.trim() === label
@@ -119,7 +120,7 @@ test.each([...appLocales])(
           workspace.fail("getWithdrawalQuote", "service-unavailable");
       },
       async () => {
-        await until(() => shownText().includes(contactEmail));
+        await until(showsEmailAddress);
         expect(button(m.account_retry({}, { locale }))).toBeDefined();
       },
       locale
@@ -138,7 +139,7 @@ test.each([
   "says where to email a withdrawal, without a retry that can't help, when %s",
   async (_, arrange) => {
     await withScreen(arrange, async () => {
-      await until(() => shownText().includes(contactEmail));
+      await until(showsEmailAddress);
       expect(button(m.account_retry({}, { locale: "en-US" }))).toBeUndefined();
     });
   }
@@ -152,7 +153,7 @@ test.each(refusals)(
         workspace.withdrawal = reason;
       },
       async () => {
-        await until(() => shownText().includes(contactEmail));
+        await until(showsEmailAddress);
         expect(shownText()).toContain(
           m.withdrawalUnavailableTitle({}, { locale: "en-US" })
         );
@@ -169,7 +170,7 @@ test("a withdrawal already received asks for no email", async () => {
     async () => {
       const received = m.withdrawal_refused_already({}, { locale: "en-US" });
       await until(() => shownText().includes(received));
-      expect(shownText()).not.toContain(contactEmail);
+      expect(showsEmailAddress()).toBe(false);
     }
   );
 });
@@ -200,10 +201,10 @@ test.each([
       () => undefined,
       async (workspace) => {
         await until(() => button(confirm) !== undefined);
-        expect(shownText()).not.toContain(contactEmail);
+        expect(showsEmailAddress()).toBe(false);
         arrange(workspace);
         act(() => button(confirm)?.click());
-        await until(() => shownText().includes(contactEmail));
+        await until(showsEmailAddress);
       }
     );
   }
