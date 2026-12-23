@@ -13,7 +13,6 @@ import {
 import { randomBytes } from "node:crypto";
 import { format } from "node:util";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
-import { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import { testEmailAddress } from "@deskohub/test-email";
 import { magicLinkDevelopmentLogCode } from "@deskohub/workspace-backend/features/account/auth/magic-link-policy";
 import { AdminApiGateway } from "@deskohub/workspace-backend/features/admin-cli/admin-api-gateway";
@@ -73,11 +72,15 @@ const cloudinaryModule = await import(
 );
 mock.module("@deskohub/workspace-backend/shared/cloudinary", () => ({
   ...cloudinaryModule,
-  WorkspaceCloudinaryFromConfig: Layer.mock(CloudinaryService)({
-    destroyAsset: () =>
-      Effect.suspend(() => whileDeleting).pipe(Effect.as("not-found" as const)),
-    deleteResourcesByPublicIdPrefix: () => Effect.void,
-  }),
+  WorkspaceCloudinaryFromConfig: Layer.mock(cloudinaryModule.CloudinaryService)(
+    {
+      destroyAsset: () =>
+        Effect.suspend(() => whileDeleting).pipe(
+          Effect.as("not-found" as const)
+        ),
+      deleteResourcesByPublicIdPrefix: () => Effect.void,
+    }
+  ),
 }));
 
 const {
