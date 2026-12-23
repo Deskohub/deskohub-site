@@ -444,6 +444,7 @@
   "administrationPaymentAttemptStatePending": "Chờ thanh toán",
   "administrationPaymentInvalidProviderTime": "Thời gian từ nhà cung cấp không hợp lệ",
   "administrationPaymentNeedsRefund": "Cần hoàn tiền",
+  "administrationPaymentNoRefundNeeded": "Không cần hoàn tiền",
   "administrationPaymentNexiOrder": "Đơn hàng Nexi",
   "administrationPaymentNoLocalAttempt": "Không có lần thanh toán nội bộ",
   "administrationPaymentNotReported": "Không có thông tin",

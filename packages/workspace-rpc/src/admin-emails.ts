@@ -64,9 +64,11 @@ const EmailValueSnapshot = Schema.Union([
           "instant",
           "date",
           "reservation-family",
+          "reservation-purpose",
           "reservation-status-group",
           "withdrawal-settlement",
           "payment-state",
+          "refund-state",
           "promotion-claim-state",
         ])
       )

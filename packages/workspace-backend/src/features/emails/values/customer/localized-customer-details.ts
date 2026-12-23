@@ -13,6 +13,7 @@ import {
   getAdministrationReservationStatusNoteLabel,
 } from "@deskohub/workspace-domain/features/administration/reservation-presentation";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
+import { getClaimReleaseReasonLabel } from "@deskohub/workspace-domain/features/discounts/admin/claim-release-reason";
 import { discountLabelFor } from "@deskohub/workspace-domain/features/discounts/discount-label";
 
 type PaymentAttempt = AdministrationCustomerTransaction["attempt"];
@@ -87,7 +88,21 @@ export const customerActivityIn = (
   };
 };
 
-/** The profile with each code's discount named in the email's language. */
+const claimIn = <Claim extends { readonly releaseReason: string | null }>(
+  claim: Claim,
+  locale: Locale
+): Claim => ({
+  ...claim,
+  releaseReason:
+    claim.releaseReason &&
+    getClaimReleaseReasonLabel(claim.releaseReason, locale),
+});
+
+/**
+ * The profile with each code's discount, and why a claim was released, in the
+ * email's language. A release reason is free text, so it can't be worded from
+ * a format as a status code is.
+ */
 export const customerProfileIn = (
   profile: AdminCustomerProfile,
   locale: string
@@ -99,5 +114,9 @@ export const customerProfileIn = (
           ...code,
           discountLabel: discountLabelFor(code.discountLabels, locale),
         })),
+        claims: profile.claims.map((claim) => claimIn(claim, locale)),
+        voucherClaims: profile.voucherClaims.map((claim) =>
+          claimIn(claim, locale)
+        ),
       }
     : profile;

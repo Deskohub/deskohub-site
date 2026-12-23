@@ -635,6 +635,7 @@
   "reservationMonitor2x32FourKDescription": "Dual 32-inch 4K monitors for the largest sharp workspace.",
   "reservationPurposeLabel": "Reservation purpose",
   "reservationPurposeBusinessLabel": "Business use",
+  "reservationPurposePersonalLabel": "Personal use",
   "reservationBusinessUseTooltip": "Different EU regulations apply to us as the supplier for business use.",
   "reservationCreateInvoiceLabel": "Create invoice",
   "reservationBillingDetailsLabel": "Billing details",

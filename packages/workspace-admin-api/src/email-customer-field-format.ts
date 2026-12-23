@@ -11,9 +11,11 @@ export const EmailValueFormat = Schema.Literals([
   "instant",
   "date",
   "reservation-family",
+  "reservation-purpose",
   "reservation-status-group",
   "withdrawal-settlement",
   "payment-state",
+  "refund-state",
   "promotion-claim-state",
 ]);
 export type EmailValueFormat = typeof EmailValueFormat.Type;
@@ -48,6 +50,7 @@ const promotionClaimFormats = {
 
 const paymentFormats = {
   state: "payment-state",
+  refundState: "refund-state",
   refundedAt: "instant",
   createdAt: "instant",
   providerOrderCreatedAt: "instant",
@@ -76,6 +79,7 @@ const customerFieldFormats: FieldFormats<AdministrationCustomerDetail> = {
       setupStartsAt: "instant",
       date: "date",
       type: "reservation-family",
+      purpose: "reservation-purpose",
       status: { group: "reservation-status-group" },
       withdrawal: { settlement: "withdrawal-settlement" },
       createdAt: "instant",

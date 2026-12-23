@@ -455,6 +455,7 @@
   "administrationPaymentAttemptStatePending": "Pending",
   "administrationPaymentInvalidProviderTime": "Invalid provider timestamp",
   "administrationPaymentNeedsRefund": "Needs refund",
+  "administrationPaymentNoRefundNeeded": "No refund needed",
   "administrationPaymentNexiOrder": "Nexi order",
   "administrationPaymentNoLocalAttempt": "No local payment attempt",
   "administrationPaymentNotReported": "Not reported",

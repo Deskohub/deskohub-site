@@ -1,6 +1,10 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import {
+  mapSupportedLocales,
+  supportedLocales,
+} from "@deskohub/i18n/locale-registry";
+import {
   EmailDocument,
   EmailValueSnapshot,
   selectedEmailCustomerShape as selectedEmailCustomerFields,
@@ -17,19 +21,23 @@ import {
 } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import { getAdministrationReservationStatusLabel } from "@deskohub/workspace-domain/features/administration/reservation-presentation";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
+import { getClaimReleaseReasonLabel } from "@deskohub/workspace-domain/features/discounts/admin/claim-release-reason";
+import { discountLabelFor } from "@deskohub/workspace-domain/features/discounts/discount-label";
 import { Effect, Layer, Result, Schema } from "effect";
 import { render, toPlainText } from "react-email";
 import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
 import { m as administrationMessages } from "@/features/administration/i18n";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import {
+  adminCodeClaim,
   adminCustomer,
   adminCustomerCode,
   adminCustomerProfile,
+  adminVoucherClaim,
 } from "@/features/discounts/admin/customer-admin-fixtures.test-utils";
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
 import { renderEmailContent } from "@/features/emails/body/email-content";
-import type { Locale } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
@@ -43,7 +51,7 @@ const product = { kind: "cowork", tier: "open-space" } as const;
 const payment = {
   id: paymentAttemptIdSchema.make("019c0000-0000-7000-8000-0000000000aa"),
   state: "failed",
-  refundState: "not_required",
+  refundState: "required",
   providerOrderId: null,
   provider: "nexi",
   providerLabel: "Online payment",
@@ -75,7 +83,7 @@ const reservation = (
   type: "cowork",
   product,
   typeLabel: getAdministrationReservationProductTitle(product, "en-US"),
-  purpose: null,
+  purpose: "business",
   status: { group: "complete", code: "complete", label: "Complete" },
   statusNote: null,
   statusNoteCode: null,
@@ -118,6 +126,15 @@ const profile = adminCustomerProfile({
       serviceDateFrom: plainDateStringSchema.make("2026-10-05"),
     }),
   ],
+  claims: [
+    adminCodeClaim({
+      state: "released",
+      releaseReason: "nexi_payment_failed",
+    }),
+  ],
+  voucherClaims: [
+    adminVoucherClaim({ state: "released", releaseReason: "synthetic_reason" }),
+  ],
 });
 
 const customers = CustomerValues.Delivery.pipe(
@@ -141,7 +158,9 @@ const reservationFields = [
   ["date"],
   ["status", "label"],
   ["status", "group"],
+  ["purpose"],
   ["latestPayment", "state"],
+  ["latestPayment", "refundState"],
   ["latestPayment", "stateLabel"],
   ["latestPayment", "providerLabel"],
 ] as const;
@@ -150,6 +169,7 @@ const codeFields = [
   ["validFrom"],
   ["serviceDateFrom"],
 ] as const;
+const claimFields = [["state"], ["releaseReason"]] as const;
 
 const source = {
   favorite: {
@@ -165,6 +185,16 @@ const source = {
     kind: "customer",
     path: ["profile", "codes"],
     fields: codeFields,
+  },
+  claims: {
+    kind: "customer",
+    path: ["profile", "claims"],
+    fields: claimFields,
+  },
+  voucher_claims: {
+    kind: "customer",
+    path: ["profile", "voucherClaims"],
+    fields: claimFields,
   },
 } as const;
 
@@ -195,8 +225,20 @@ const document = Schema.decodeUnknownSync(EmailDocument)({
       value: "codes",
       fields: componentFields(codeFields),
     },
+    {
+      _tag: "List",
+      id: "claims",
+      value: "claims",
+      fields: componentFields(claimFields),
+    },
+    {
+      _tag: "List",
+      id: "voucher-claims",
+      value: "voucher_claims",
+      fields: componentFields(claimFields),
+    },
   ],
-  translations: { "cs-CZ": texts, "en-US": texts, "de-DE": texts },
+  translations: mapSupportedLocales(() => texts),
   values: Object.entries(source).map(([name, selection]) => ({
     name,
     source: selection,
@@ -248,8 +290,13 @@ const day = (locale: Locale, date: string) =>
     timeZone: "UTC",
   }).format(new Date(`${date}T12:00:00Z`));
 
+const time = (locale: Locale, instant: string) =>
+  new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "UTC" })
+    .format(new Date(instant))
+    .replace(/\s/g, " ");
+
 describe("customer values in the recipient's language", () => {
-  test.each(["cs-CZ", "de-DE", "en-US"] as const)(
+  test.each(supportedLocales)(
     "names products, statuses and dates in %s",
     async (locale) => {
       const { subject, text } = await renderedLines(
@@ -268,22 +315,31 @@ describe("customer values in the recipient's language", () => {
         day(locale, "2026-12-22"),
         day(locale, "2026-09-03"),
         // The Workspace's clock, an hour ahead of the stored 19:18 UTC.
-        locale === "en-US" ? "8:18" : "20:18",
+        time(locale, "2026-12-22T20:18:00Z"),
         getAdministrationReservationStatusLabel("complete", locale),
         administrationMessages.administrationFilterReservationStatusComplete(
           {},
           { locale }
         ),
+        m.reservationPurposeBusinessLabel({}, { locale }),
+        administrationMessages.administrationPaymentNeedsRefund({}, { locale }),
+        getClaimReleaseReasonLabel("nexi_payment_failed", locale),
+        getClaimReleaseReasonLabel("synthetic_reason", locale),
         getAdministrationPaymentAttemptStateLabel("failed", locale),
         getAdministrationPaymentStateLabel(payment, locale),
         getAdministrationPaymentProviderLabel("nexi", locale),
-        locale === "cs-CZ" ? "Letní sleva" : "Summer discount",
+        discountLabelFor(
+          { "cs-CZ": "Letní sleva", "en-US": "Summer discount" },
+          locale
+        ),
         day(locale, "2026-08-01"),
         day(locale, "2026-10-05"),
       ])
         expect(text).toContain(shown);
       expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
-      expect(text).not.toContain("cowork\n");
+      expect(text).not.toMatch(
+        /^-(cowork|complete|failed|business|required|released|nexi_payment_failed|synthetic_reason)$/m
+      );
     }
   );
 
@@ -307,8 +363,10 @@ describe("customer values in the recipient's language", () => {
             startsAt: "2026-12-22T19:18:45.265318Z",
             date: "2026-12-22",
             status: { label: "Complete", group: "complete" },
+            purpose: "business",
             latestPayment: {
               state: "paid",
+              refundState: "not_required",
               stateLabel: "Paid",
               providerLabel: "Online payment",
             },
@@ -316,6 +374,11 @@ describe("customer values in the recipient's language", () => {
         ],
       },
       codes: { _tag: "Resolved", value: [] },
+      claims: {
+        _tag: "Resolved",
+        value: [{ state: "released", releaseReason: "nexi_payment_failed" }],
+      },
+      voucher_claims: { _tag: "Resolved", value: [] },
     });
 
     expect(subject).toBe("Open Space");
@@ -325,6 +388,10 @@ describe("customer values in the recipient's language", () => {
       "complete",
       "Paid",
       "Online payment",
+      "business",
+      "not_required",
+      "released",
+      "nexi_payment_failed",
     ])
       expect(text).toContain(stored);
   });

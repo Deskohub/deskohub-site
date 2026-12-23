@@ -45,13 +45,8 @@ describe("emailCustomerValueFormats", () => {
   });
 
   test("covers every status code the catalogue offers", () => {
-    // Codes no wording exists for yet; a new code must get one or join them.
-    const unworded = new Set(["purpose", "refundState"]);
     const unformatted = leaves.filter(
-      ({ choices, path }) =>
-        choices &&
-        !unworded.has(path.at(-1) ?? "") &&
-        formatOf(path) === undefined
+      ({ choices, path }) => choices && formatOf(path) === undefined
     );
 
     expect(unformatted).toEqual([]);

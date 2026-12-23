@@ -1,14 +1,15 @@
 import * as administration from "@deskohub/i18n/administration/paraglide/messages";
+import * as customer from "@deskohub/i18n/paraglide/messages";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import {
+  type AdministrationDiscountCodeClaim,
+  AdministrationPaymentAttempt,
+  type AdministrationReservationSummary,
+  type AdministrationVoucherClaim,
   type EmailValueFormat,
   WORKSPACE_SITE_TIME_ZONE,
 } from "@deskohub/workspace-admin-api";
 import { getAdministrationPaymentAttemptStateLabel } from "@deskohub/workspace-domain/features/administration/payment-presentation";
-import {
-  type PaymentAttemptState,
-  paymentAttemptStates,
-} from "@deskohub/workspace-domain/features/checkout/payment-attempt-states";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
@@ -19,11 +20,16 @@ import {
   formatPlainDate,
   withPlainSpaces,
 } from "@deskohub/workspace-domain/shared/utils/date-time-format";
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 
 type Wording = (locale: Locale) => string;
 
-const statusGroups: Readonly<Record<string, Wording>> = {
+/** A wording for every code the API can return, so a new one must get its own. */
+type Wordings<Code extends string> = Readonly<Record<Code, Wording>>;
+
+const statusGroups: Wordings<
+  AdministrationReservationSummary["status"]["group"]
+> = {
   attention: (locale) =>
     administration.administrationFilterReservationStatusNeedsAttention(
       {},
@@ -46,15 +52,27 @@ const statusGroups: Readonly<Record<string, Wording>> = {
     ),
 };
 
-const reservationFamilies: Readonly<Record<string, Wording>> = {
-  cowork: (locale) =>
-    administration.administrationFilterReservationTypeCowork({}, { locale }),
-  "meeting-room": getWorkspaceMeetingRoomProductTitle,
-  office: getWorkspaceOfficeProductTitle,
-  table: getWorkspaceTableProductTitle,
+const reservationFamilies: Wordings<AdministrationReservationSummary["type"]> =
+  {
+    cowork: (locale) =>
+      administration.administrationFilterReservationTypeCowork({}, { locale }),
+    "meeting-room": getWorkspaceMeetingRoomProductTitle,
+    office: getWorkspaceOfficeProductTitle,
+    table: getWorkspaceTableProductTitle,
+  };
+
+const reservationPurposes: Wordings<
+  NonNullable<AdministrationReservationSummary["purpose"]>
+> = {
+  personal: (locale) =>
+    customer.reservationPurposePersonalLabel({}, { locale }),
+  business: (locale) =>
+    customer.reservationPurposeBusinessLabel({}, { locale }),
 };
 
-const settlements: Readonly<Record<string, Wording>> = {
+const settlements: Wordings<
+  NonNullable<AdministrationReservationSummary["withdrawal"]>["settlement"]
+> = {
   settled: (locale) =>
     administration.administrationWithdrawalSettled({}, { locale }),
   in_progress: (locale) =>
@@ -63,7 +81,18 @@ const settlements: Readonly<Record<string, Wording>> = {
     administration.administrationWithdrawalNeedsAttention({}, { locale }),
 };
 
-const promotionClaimStates: Readonly<Record<string, Wording>> = {
+const refundStates: Wordings<AdministrationPaymentAttempt["refundState"]> = {
+  not_required: (locale) =>
+    administration.administrationPaymentNoRefundNeeded({}, { locale }),
+  required: (locale) =>
+    administration.administrationPaymentNeedsRefund({}, { locale }),
+  refunded: (locale) =>
+    administration.administrationPaymentStatusRefunded({}, { locale }),
+};
+
+const promotionClaimStates: Wordings<
+  (AdministrationDiscountCodeClaim | AdministrationVoucherClaim)["state"]
+> = {
   reserved: (locale) =>
     administration.discountsClaimStateReserved({}, { locale }),
   redeemed: (locale) =>
@@ -72,8 +101,9 @@ const promotionClaimStates: Readonly<Record<string, Wording>> = {
     administration.discountsClaimStateReleased({}, { locale }),
 };
 
-const isPaymentAttemptState = (value: string): value is PaymentAttemptState =>
-  paymentAttemptStates.some((state) => state === value);
+const isPaymentAttemptState = Schema.is(
+  AdministrationPaymentAttempt.fields.state
+);
 
 const worded =
   (wordings: Readonly<Record<string, Wording>>) =>
@@ -103,6 +133,7 @@ const formatters: Readonly<
     formatPlainDate({ date: Temporal.PlainDate.from(value), locale })
   ),
   "reservation-family": worded(reservationFamilies),
+  "reservation-purpose": worded(reservationPurposes),
   "reservation-status-group": worded(statusGroups),
   "withdrawal-settlement": worded(settlements),
   "payment-state": (value, locale) =>
@@ -111,6 +142,7 @@ const formatters: Readonly<
         getAdministrationPaymentAttemptStateLabel(state, locale)
       )
     ),
+  "refund-state": worded(refundStates),
   "promotion-claim-state": worded(promotionClaimStates),
 };
 
