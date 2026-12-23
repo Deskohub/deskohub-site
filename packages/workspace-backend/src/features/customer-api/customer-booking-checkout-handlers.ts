@@ -55,6 +55,7 @@ import { isCurrentPaymentSubmitLegalAcceptance } from "../legal/payment-submit-e
 import {
   type QuoteSelection,
   resolveBookingQuoteSelection,
+  withEarlySetup,
 } from "../reservation/backend/booking-selection";
 import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-booking-quote";
 import type { OfficePeopleRejection } from "../reservation/backend/office-people-submission";
@@ -77,7 +78,6 @@ import {
   entryPackUnavailableAnswer,
   requireCustomerTeamTableRelease,
   toBookingSelectionInput,
-  withEarlySetup,
 } from "./customer-booking-selection";
 import {
   CheckoutServicesUnavailable,
@@ -272,7 +272,14 @@ const resolveCheckoutSelection = Effect.fn(
     selection,
     locale: payload.locale,
     now,
-  });
+  }).pipe(
+    Effect.flatMap((quoted) =>
+      withEarlySetup(
+        quoted,
+        "earlySetup" in payload ? payload.earlySetup : undefined
+      )
+    )
+  );
 });
 
 /**
@@ -288,11 +295,7 @@ const createCheckout = Effect.fn("customerApi.createCheckout")(function* <
   offeringUnavailable: () => Unavailable
 ) {
   const operation = "customerApi.createCheckout";
-  const reservation = yield* withEarlySetup(
-    selection,
-    "earlySetup" in payload ? payload.earlySetup : undefined
-  );
-  const input = yield* toPreparationInput(payload, reservation);
+  const input = yield* toPreparationInput(payload, selection.reservation);
   const operations = yield* CustomerCheckoutOperations;
   const prepared = yield* operations
     .preparePayState(input)

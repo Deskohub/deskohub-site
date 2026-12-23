@@ -13,7 +13,7 @@ import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import { prepareAgentPayState } from "../reservation/backend/agent-booking";
-import type { QuoteSelection } from "../reservation/backend/booking-selection";
+import { withEarlySetup } from "../reservation/backend/booking-selection";
 import { buildEntryPackHoldAdvertisement } from "../reservation/backend/entry-pack-booking-quote";
 import {
   agentToolLocaleField,
@@ -95,7 +95,13 @@ export const startReservationTool = defineSignedInAgentTool({
       Effect.bind("now", () => currentInstant),
       Effect.bind("grant", () => CurrentCustomerAgentGrant),
       Effect.bind("quoted", resolveQuoteSelection),
-      Effect.bind("selection", withEarlySetup),
+      // With early setup the selection key differs, so a repeat with another
+      // choice replaces the hold.
+      Effect.bind("selection", ({ input, quoted }) =>
+        withEarlySetup(quoted, input.early_setup).pipe(
+          Effect.mapError(AgentToolError.rejectedSelection)
+        )
+      ),
       Effect.bind("contact", () => readBookingContact),
       Effect.bind(
         "advertised",
@@ -138,28 +144,6 @@ export const startOrdinaryReservationTool = withoutPassFunding(
   startReservationTool,
   ordinaryInput
 );
-
-/**
- * Adds the early setup the customer asked for to a meeting-room selection.
- * The selection key then differs, so a repeat with another choice replaces
- * the hold. Setup is free, so the quoted price stays. Other families offer no
- * setup time.
- */
-const withEarlySetup = ({
-  input,
-  quoted,
-}: {
-  readonly input: StartReservationInput;
-  readonly quoted: QuoteSelection;
-}): Effect.Effect<QuoteSelection, AgentToolError> => {
-  if (input.early_setup !== true) return Effect.succeed(quoted);
-  return quoted.reservation.kind === "meeting-room"
-    ? Effect.succeed({
-        ...quoted,
-        reservation: { ...quoted.reservation, earlySetup: true },
-      })
-    : Effect.fail(AgentToolError.invalidInput("early_setup"));
-};
 
 /**
  * The customer's own account profile, the contact every account booking
