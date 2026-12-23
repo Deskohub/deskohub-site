@@ -946,6 +946,7 @@ const runReusableReservationScenario = async (input: {
       findByAttemptKeys:
         input.findByAttemptKeys ?? mock(() => Effect.succeed(null)),
       findLatestByAgentSelectionKey,
+      findLatestByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findSupersedableByAgentClient,
       findCurrentByCheckoutSessionKey:
         input.findCurrentByCheckoutSessionKey ??

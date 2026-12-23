@@ -274,8 +274,8 @@ const selectCheckoutAttempt = Effect.fnUntraced(function* (
   });
 });
 
-const isAgentRequestMovedOn = (
-  failure: unknown
+const isAgentRequestMovedOn = <E>(
+  failure: E | AgentRequestMovedOnError
 ): failure is AgentRequestMovedOnError =>
   failure instanceof AgentRequestMovedOnError;
 

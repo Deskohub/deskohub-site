@@ -109,16 +109,20 @@ describe.skipIf(!postgresDatabase)(
     const postgres = requireTestDatabase(postgresDatabase);
     const authors: CustomerAccountId[] = [];
 
-    afterEach(async () => {
-      pauses.claimed = noPause;
-      pauses.released = noPause;
-      pauses.resolved = noPause;
+    const deleteReservations = async () => {
       if (authors.length === 0) return;
       await postgres.db
         .delete(workspaceReservations)
         .where(inArray(workspaceReservations.authorAccountId, authors))
         .pipe(Effect.runPromise);
       authors.length = 0;
+    };
+
+    afterEach(async () => {
+      pauses.claimed = noPause;
+      pauses.released = noPause;
+      pauses.resolved = noPause;
+      await deleteReservations();
     });
 
     // The nightly sweep reads the whole table, which other suites share: it
@@ -595,6 +599,8 @@ describe.skipIf(!postgresDatabase)(
 
             expect((await tryTimes(world, request, 2)).at(-1)).toBe("reused");
             expect(world.active()).toHaveLength(1);
+            // The next round's stand-in numbers its bookings from the start.
+            await deleteReservations();
           }
         }
       );

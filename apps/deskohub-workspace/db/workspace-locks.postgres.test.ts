@@ -173,6 +173,11 @@ describe.skipIf(!suiteDatabase)(
           pairProbe("referral-first-booking", `customer-${id}`),
         ],
         [
+          "agentBookingRequest",
+          WorkspaceLocks.agentBookingRequest(`request-${id}`),
+          pairProbe("agent-booking-request", `request-${id}`),
+        ],
+        [
           "checkoutSession",
           WorkspaceLocks.checkoutSession(checkoutKey),
           ["pg_try_advisory_xact_lock($1::bigint)", [checkoutKey.toString()]],
