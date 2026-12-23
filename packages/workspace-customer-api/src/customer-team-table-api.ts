@@ -32,7 +32,6 @@ import {
   CustomerOrderState,
   CustomerReservationNotFound,
   CustomerReservationOrderId,
-  isoInstant,
 } from "./customer-reservations-api";
 import { CustomerServiceUnavailable } from "./customer-session";
 import {
@@ -48,6 +47,10 @@ export class CustomerTeamTableUnavailable extends Schema.TaggedError<CustomerTea
 ) {
   static schema = this.pipe(HttpApiSchema.status("NotFound"));
 }
+
+const isoInstant = Schema.String.annotate({
+  description: "ISO 8601 instant.",
+});
 
 const seatsFromQuery = Schema.FiniteFromString.pipe(
   Schema.decodeTo(CustomerTeamTableSeats)

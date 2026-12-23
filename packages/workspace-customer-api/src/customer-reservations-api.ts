@@ -149,7 +149,7 @@ export class CustomerInvitationResendRefused extends Schema.TaggedError<Customer
 
 // Reservations
 
-export const isoInstant = Schema.String.annotate({
+const isoInstant = Schema.String.annotate({
   description: "ISO 8601 instant.",
 });
 
