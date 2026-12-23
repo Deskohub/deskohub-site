@@ -71,6 +71,8 @@ export interface IWorkspaceReservationEmailService {
   }) => Effect.Effect<EmailDeliveryId, EmailSendError>;
   readonly sendCancellationEmail: (input: {
     readonly reservation: WorkspaceReservationDetails;
+    /** The cancellation's recorded `reservation_cancelled_at`. */
+    readonly cancelledAt: Temporal.Instant;
   }) => Effect.Effect<void, EmailSendError>;
   /**
    * Tells the customer that an administrator restored their cancelled
@@ -79,6 +81,8 @@ export interface IWorkspaceReservationEmailService {
    */
   readonly sendRestorationEmail: (input: {
     readonly reservation: WorkspaceReservationDetails;
+    /** When the cancellation this restoration undid was recorded. */
+    readonly cancelledAt: Temporal.Instant;
     /**
      * Whether the restoration issued a new access code in place of one whose
      * removal was confirmed; the email then tells the customer that the
@@ -97,6 +101,20 @@ const workspaceNetworkQrContentId = "workspace-wifi-qr";
 const createAuthorConfirmationIdempotencyKey = (
   reservationId: WorkspaceReservationId
 ) => `${authorConfirmationCategory}-${reservationId}`;
+
+/**
+ * A reservation can be cancelled and restored several times, and providers
+ * drop a repeated key for a day. The recorded cancellation instant names one
+ * cancellation and the one restoration that undoes it, so each has its own
+ * key and a retry of either keeps it. The key holds the instant at the
+ * precision the database stores, so one read back gives the same key.
+ */
+const createCustomerNoticeIdempotencyKey = (input: {
+  readonly category: string;
+  readonly reservationId: WorkspaceReservationId;
+  readonly cancelledAt: Temporal.Instant;
+}) =>
+  `${input.category}-${input.reservationId}-${input.cancelledAt.toString({ smallestUnit: "microsecond" })}`;
 
 type ActiveReservationAuthor = Extract<ReservationAuthor, { kind: "active" }>;
 
@@ -370,6 +388,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
         "WorkspaceReservationEmailService.sendCustomerNotice"
       )(function* (input: {
         readonly reservation: WorkspaceReservationDetails;
+        readonly cancelledAt: Temporal.Instant;
         readonly category: string;
         readonly render: (
           locale: Locale
@@ -395,6 +414,11 @@ export class WorkspaceReservationEmailService extends Context.Service<
           html: rendered.html,
           text: rendered.text,
           tags: [input.category],
+          idempotencyKey: createCustomerNoticeIdempotencyKey({
+            category: input.category,
+            reservationId: reservation.id,
+            cancelledAt: input.cancelledAt,
+          }),
           metadata: {
             deploymentEnvironment: yield* currentDeploymentEnvironment,
             source: "workspace-reservation-administration",
@@ -458,9 +482,10 @@ export class WorkspaceReservationEmailService extends Context.Service<
       return {
         sendCancellationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendCancellationEmail"
-        )(({ reservation }) =>
+        )(({ reservation, cancelledAt }) =>
           sendCustomerNotice({
             reservation,
+            cancelledAt,
             category: "workspace-reservation-cancellation",
             render: (locale) =>
               renderReservationCancellationEmail({ locale, reservation }),
@@ -468,9 +493,10 @@ export class WorkspaceReservationEmailService extends Context.Service<
         ),
         sendRestorationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendRestorationEmail"
-        )(({ reservation, accessReissued }) =>
+        )(({ reservation, cancelledAt, accessReissued }) =>
           sendCustomerNotice({
             reservation,
+            cancelledAt,
             category: "workspace-reservation-restoration",
             render: Effect.fn(function* (locale) {
               // The same access link as the confirmation's, in the email
