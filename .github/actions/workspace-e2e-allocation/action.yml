@@ -13,6 +13,14 @@ inputs:
     description: Git branch whose preview database the run uses; acquire holds it exclusively
     required: false
     default: ""
+  pr-number:
+    description: PR whose head acquire watches while it waits; empty watches none
+    required: false
+    default: ""
+  target-sha:
+    description: PR head the run is for; acquire stops once the PR has another
+    required: false
+    default: ""
   token:
     description: GitHub token with actions read permission
     required: true
@@ -40,5 +48,16 @@ runs:
         WORKSPACE_E2E_ALLOCATION_PREVIEW_BRANCH: ${{ inputs.preview-branch }}
         WORKSPACE_E2E_ALLOCATION_TOKEN: ${{ inputs.token }}
         WORKSPACE_E2E_ALLOCATION_WAIT_SECONDS: ${{ inputs.wait-seconds }}
+        WORKSPACE_E2E_ALLOCATION_PR_NUMBER: ${{ inputs.pr-number }}
+        WORKSPACE_E2E_ALLOCATION_TARGET_SHA: ${{ inputs.target-sha }}
         WORKSPACE_E2E_COORDINATOR_DATABASE_URL: ${{ inputs.database-url }}
-      run: node "$GITHUB_ACTION_PATH/index.mjs"
+      run: |
+        allocate=(node "$GITHUB_ACTION_PATH/index.mjs")
+        if [[ -n "$WORKSPACE_E2E_ALLOCATION_PR_NUMBER" ]]; then
+          allocate=(
+            node "$GITHUB_ACTION_PATH/../workspace-e2e-flows/run-while-pr-head.mjs"
+            "$WORKSPACE_E2E_ALLOCATION_PR_NUMBER" "$WORKSPACE_E2E_ALLOCATION_TARGET_SHA"
+            "${allocate[@]}"
+          )
+        fi
+        "${allocate[@]}"

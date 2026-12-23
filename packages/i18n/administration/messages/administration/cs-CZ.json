@@ -216,7 +216,7 @@
   "administrationCustomerSearchUnavailable": "Vyhledávání zákazníků je dočasně nedostupné.",
   "administrationCustomerSearching": "Hledání…",
   "administrationCustomerListDateFilterUnavailable": "Data rezervací jsou dočasně nedostupná, proto zákazníky nelze filtrovat podle data rezervace. Zkuste to prosím znovu za chvíli.",
-  "administrationCustomerListEmpty": "Zatím žádný zákazník nemá rezervaci.",
+  "administrationCustomerListEmpty": "Zatím žádný zákazník nemá rezervaci ani permanentku.",
   "administrationCustomerListEmptyFiltered": "Těmto filtrům neodpovídá žádný zákazník.",
   "administrationCustomerListItemSummary": [
     {

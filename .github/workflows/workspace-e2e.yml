@@ -772,7 +772,9 @@ jobs:
     # resolve its head as current, stall, and reach this job after a newer
     # head's run started, in either order, and a PR-keyed group would let it
     # cancel or replace that newer run. A superseded run stops itself
-    # instead, through the head checks below and cancel-superseded-run.
+    # instead, through the head checks below and run-while-pr-head.mjs. No
+    # separate job watches the head: it would hold one of the organization's
+    # few concurrent runners while this job still waits for its own.
     # Every SHA of a PR shares its branch's Neon preview database, so the
     # date shard lease also holds that branch exclusively from before the
     # migration until the release step. A newer head's run waits for the
@@ -804,12 +806,11 @@ jobs:
     steps: &workspace-e2e-steps
       # Runs for every SHA of a PR share its Neon preview branch, so a run
       # whose head was superseded before this job started must not lease a
-      # shard or migrate. cancel-superseded-run cancels it; this step holds
-      # the job until then. A nightly target has no PR.
+      # shard or migrate. It fails here at once, which frees its machine. A
+      # nightly target has no PR.
       - name: Stop unless this SHA is still the PR head
         if: needs.resolve-target.outputs.nightly != 'true'
         env:
-          CANCEL_WAIT_SECONDS: 300
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -821,8 +822,7 @@ jobs:
             echo "Target SHA is still the head of PR #$WORKSPACE_E2E_PR_NUMBER"
             exit 0
           fi
-          echo "PR #$WORKSPACE_E2E_PR_NUMBER moved to ${head_sha:0:7}; waiting for cancel-superseded-run to cancel this run" >&2
-          sleep "$CANCEL_WAIT_SECONDS"
+          echo "PR #$WORKSPACE_E2E_PR_NUMBER moved to ${head_sha:0:7} before this job started; stopping" >&2
           exit 1
 
       - name: Checkout exact target
@@ -894,7 +894,8 @@ jobs:
         run: echo "shard=$((${PR_NUMBER:-0} % 3 + 1))" >> "$GITHUB_OUTPUT"
 
       # Waits while another run of this branch holds its preview database,
-      # including a superseded run whose cancellation is still pending.
+      # including a superseded run that hasn't stopped yet. Stops waiting
+      # once the PR head moves.
       - name: Lease an available date shard
         id: lease
         uses: ./.workspace-e2e-coordinator/.github/actions/workspace-e2e-allocation
@@ -902,12 +903,14 @@ jobs:
           mode: acquire
           preferred-shard: ${{ steps.preferred-shard.outputs.shard }}
           preview-branch: ${{ needs.resolve-target.outputs.head_ref }}
+          pr-number: ${{ needs.resolve-target.outputs.pr_number }}
+          target-sha: ${{ needs.resolve-target.outputs.sha }}
           token: ${{ github.token }}
           database-url: ${{ secrets.WORKSPACE_E2E_COORDINATOR_DATABASE_URL }}
 
-      # The head can move while this run waits for the lease. A superseded
-      # run fails here instead of waiting to be cancelled, so the release
-      # step frees the preview database for the newer head's run at once.
+      # The head can move just before this run gets the lease. A superseded
+      # run fails here, so the release step frees the preview database for
+      # the newer head's run at once.
       - name: Release the lease unless this SHA is still the PR head
         if: needs.resolve-target.outputs.nightly != 'true'
         env:
@@ -1275,6 +1278,9 @@ jobs:
           service_account: workspace-nightly-e2e@deskohub-workspace-sandbox.iam.gserviceaccount.com
           export_environment_variables: false
 
+      # Stops the suite within seconds of a newer PR head. The suite is the
+      # PR's own code, so the check beside it holds no GitHub token, and no
+      # job of this workflow holds actions: write.
       - name: Run checkout E2E
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -1311,13 +1317,15 @@ jobs:
           WORKSPACE_E2E_RECOVER_UNLIMITED_RUN: ${{ needs.resolve-target.outputs.recover_unlimited_run }}
           WORKSPACE_E2E_RECOVERY_GITHUB_TOKEN: ${{ needs.resolve-target.outputs.recover_unlimited_run != '' && github.token || '' }}
           WORKSPACE_E2E_CAMPAIGN_REVIEW_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.campaign_screenshots && 'true' || '' }}
+          RUN_WHILE_PR_HEAD: .workspace-e2e-coordinator/.github/actions/workspace-e2e-flows/run-while-pr-head.mjs
         run: |
           set -euo pipefail
           if [[ -n "${WORKSPACE_E2E_RECOVER_UNLIMITED_RUN:-}" ]]; then
             bun turbo i18n:compile --filter=deskohub-workspace
             bun --cwd apps/deskohub-workspace --no-orphans --no-env-file --conditions=react-server e2e/playwright-checkout/unlimited-pass-cleanup.ts
           else
-            bun turbo test:e2e --filter=deskohub-workspace
+            node "$RUN_WHILE_PR_HEAD" "$WORKSPACE_E2E_PR_NUMBER" "$TARGET_SHA" \
+              bun turbo test:e2e --filter=deskohub-workspace
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1438,61 +1446,6 @@ jobs:
       id-token: write
     env: *workspace-e2e-env
     steps: *workspace-e2e-steps
-
-  # Cancels this run once a newer head of its PR is pushed, so the run stops
-  # itself instead of a newer run cancelling it. Cancellation is not
-  # exclusion: the newer head's run waits on the preview branch lease until
-  # this run releases it. It runs beside test-e2e, which runs exact-SHA
-  # code, so that job never holds actions: write.
-  cancel-superseded-run:
-    needs: resolve-target
-    if: >-
-      needs.resolve-target.outputs.eligible == 'true' &&
-      needs.resolve-target.outputs.deployment == 'success' &&
-      needs.resolve-target.outputs.run_e2e == 'true' &&
-      needs.resolve-target.outputs.nightly != 'true'
-    runs-on: ubuntu-latest
-    # Covers fill-bun-package-cache and test-e2e, which run in sequence
-    # beside it.
-    timeout-minutes: 65
-    permissions:
-      actions: write
-      pull-requests: read
-    steps:
-      - name: Cancel this run once a newer PR head supersedes it
-        env:
-          GH_TOKEN: ${{ github.token }}
-          POLL_SECONDS: 15
-          PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
-          TARGET_SHA: ${{ needs.resolve-target.outputs.sha }}
-        run: |
-          set -euo pipefail
-          while true; do
-            # A failed lookup is retried; only a real other SHA cancels.
-            head_sha="$(gh api \
-              -H "Accept: application/vnd.github+json" \
-              "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | \
-              jq -r '.head.sha')" || head_sha=""
-            if [[ "$head_sha" =~ ^[0-9a-f]{40}$ && "$head_sha" != "$TARGET_SHA" ]]; then
-              echo "PR #$PR_NUMBER moved to ${head_sha:0:7}; cancelling this run for ${TARGET_SHA:0:7}"
-              if gh api \
-                --method POST \
-                -H "Accept: application/vnd.github+json" \
-                "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" \
-                >/dev/null; then
-                exit 0
-              fi
-            fi
-            test_status="$(gh api \
-              -H "Accept: application/vnd.github+json" \
-              "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" | \
-              jq -r '.jobs[] | select(.name == "test-e2e") | .status')" || test_status=""
-            if [[ "$test_status" == "completed" ]]; then
-              echo "test-e2e finished while ${TARGET_SHA:0:7} was the PR head"
-              exit 0
-            fi
-            sleep "$POLL_SECONDS"
-          done
 
   confirm-backend-preview:
     # GitHub records this name using only resolved, trusted job outputs. A

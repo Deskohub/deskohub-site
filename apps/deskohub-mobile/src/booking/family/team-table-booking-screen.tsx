@@ -21,6 +21,7 @@ import { radius, space } from "../../ui/tokens";
 import {
   bookingDatePreselectionOf,
   teamTablePreselectionOf,
+  teamTableSeatsPreselectionOf,
 } from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
 import { checkoutRequestAtom } from "../checkout/checkout-flow";
@@ -110,19 +111,27 @@ function TeamTableCatalog() {
   const preselectedDate = Option.getOrUndefined(
     bookingDatePreselectionOf(params)
   );
+  const preselectedSeats = Option.getOrUndefined(
+    teamTableSeatsPreselectionOf(params)
+  );
   const value = Option.getOrUndefined(readValue(catalog));
   const capacities = teamTableCapacities(value?.offerings ?? []);
   const first = capacities[0];
   if (first !== undefined) {
     return (
       <TeamTableSelectionStep
-        key={JSON.stringify([preselection ?? null, preselectedDate ?? null])}
+        key={JSON.stringify([
+          preselection ?? null,
+          preselectedDate ?? null,
+          preselectedSeats ?? null,
+        ])}
         catalog={catalog}
         refreshCatalog={refresh}
         capacities={capacities}
         initialOffering={first}
         preselection={preselection}
         preselectedDate={preselectedDate}
+        preselectedSeats={preselectedSeats}
         restarting={Option.isSome(restartReasonOf(params.restart))}
       />
     );
@@ -161,6 +170,7 @@ function TeamTableSelectionStep({
   initialOffering,
   preselection,
   preselectedDate,
+  preselectedSeats,
   restarting,
 }: {
   readonly catalog: BookingRead<CustomerTeamTableOfferings>;
@@ -169,6 +179,7 @@ function TeamTableSelectionStep({
   readonly initialOffering: TeamTableOffering;
   readonly preselection: CustomerTeamTableSelection | undefined;
   readonly preselectedDate: PragueDate | undefined;
+  readonly preselectedSeats: number | undefined;
   readonly restarting: boolean;
 }) {
   const locale = useAppLocale();
@@ -186,7 +197,9 @@ function TeamTableSelectionStep({
     const restartedSelection =
       restart?.selection.family === "table" ? restart.selection : undefined;
     return openingTeamTableDraft(
-      2,
+      preselectedSeats !== undefined && preselectedSeats <= maxSeats
+        ? preselectedSeats
+        : 2,
       restartedSelection ??
         (preselection && preselection.seats <= maxSeats
           ? preselection
