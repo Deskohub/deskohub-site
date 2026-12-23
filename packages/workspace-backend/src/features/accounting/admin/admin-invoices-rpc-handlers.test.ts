@@ -5,7 +5,7 @@ import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/acc
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import { invoicePreviewIdSchema } from "@deskohub/workspace-domain/features/accounting/admin/invoice-preview-id";
 import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
-import type { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
   type AdminInvoiceArchiveRejected,
@@ -27,6 +27,8 @@ import {
   capturedCloudLog,
   crash,
   crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
   expectFailureLogged,
 } from "../../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
@@ -84,6 +86,10 @@ type Scenario = {
   readonly caller?: "administrator" | "customer";
   readonly archive?: "archived" | "not-cancelled" | "missing" | "defect";
   readonly cancel?: "reservation-refused" | "restoration-refused";
+  /** What reading or cancelling the invoice fails with. */
+  readonly cancellationFailure?:
+    | InvoiceCancellationError
+    | ReservationAdministrationError;
 };
 
 const run = (
@@ -120,6 +126,10 @@ const run = (
           });
       }
     },
+    get: () =>
+      scenario.cancellationFailure instanceof InvoiceCancellationError
+        ? Effect.fail(scenario.cancellationFailure)
+        : Effect.die("unexpected invoice read"),
     cancel: () =>
       Effect.flatMap(Effect.serviceOption(CacheInvalidation), (invalidation) =>
         Option.isSome(invalidation)
@@ -128,17 +138,18 @@ const run = (
       ).pipe(
         Effect.andThen(
           Effect.fail(
-            new ReservationAdministrationError({
-              code:
-                scenario.cancel === "restoration-refused"
-                  ? "not_restorable"
-                  : "not_cancellable",
-              reason:
-                scenario.cancel === "restoration-refused"
-                  ? "superseded"
-                  : "pending_payment",
-              message: "Synthetic refusal",
-            })
+            scenario.cancellationFailure ??
+              new ReservationAdministrationError({
+                code:
+                  scenario.cancel === "restoration-refused"
+                    ? "not_restorable"
+                    : "not_cancellable",
+                reason:
+                  scenario.cancel === "restoration-refused"
+                    ? "superseded"
+                    : "pending_payment",
+                message: "Synthetic refusal",
+              })
           )
         )
       ),
@@ -291,6 +302,69 @@ test("explains a reservation cancellation refusal, not a restoration one", async
     rpc: "AdminInvoices.cancelInvoice",
     answer: "AdminInvoicesUnavailable",
     causes: ["ReservationAdministrationError"],
+  });
+});
+
+const unreadableCancellation = () =>
+  new InvoiceCancellationError({
+    code: "persistence_failed",
+    invoiceId: invoiceIdSchema.make(invoiceId),
+    message: "Synthetic refusal",
+    cause: databaseFailure(),
+  });
+const cancelInvoice = {
+  rpc: "AdminInvoices.cancelInvoice",
+  call: (client: Effect.Success<ReturnType<typeof makeClient>>) =>
+    client("AdminInvoices.cancelInvoice", {
+      invoiceId,
+      confirmedCustomerNotice: true,
+      reservation: { sendCancellationEmail: false },
+    }),
+} as const;
+
+test.each([
+  {
+    ...cancelInvoice,
+    failure: unreadableCancellation,
+    answer: {
+      _tag: "AdminInvoiceCancellationRejected",
+      code: "persistence_failed",
+    },
+  },
+  {
+    ...cancelInvoice,
+    failure: () =>
+      new ReservationAdministrationError({
+        code: "cancellation_failed",
+        reason: "record_failed",
+        message: "Synthetic refusal",
+        cause: databaseFailure(),
+      }),
+    answer: {
+      _tag: "AdminInvoiceReservationCancellationRejected",
+      code: "cancellation_failed",
+      reason: "record_failed",
+    },
+  },
+  {
+    rpc: "AdminInvoices.previewInvoiceCancellation",
+    call: (client: Effect.Success<ReturnType<typeof makeClient>>) =>
+      client("AdminInvoices.previewInvoiceCancellation", { invoiceId }),
+    failure: unreadableCancellation,
+    answer: {
+      _tag: "AdminInvoiceCancellationRejected",
+      code: "persistence_failed",
+    },
+  },
+])("logs the failure $rpc hides behind $answer._tag", async (refused) => {
+  const cancellationFailure = refused.failure();
+  const { result, lines } = await run({ cancellationFailure }, refused.call);
+  expect(outcomeOf(result)).toMatchObject(refused.answer);
+  expectFailureLogged(lines, {
+    rpc: refused.rpc,
+    answer: refused.answer._tag,
+    causes: [cancellationFailure._tag, ...databaseFailureCauses],
+    severity: "WARNING",
   });
 });
 

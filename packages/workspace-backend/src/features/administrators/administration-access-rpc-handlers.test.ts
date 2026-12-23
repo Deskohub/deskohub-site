@@ -31,6 +31,7 @@ type Scenario = {
   readonly stale?: boolean;
   readonly sessionFails?: boolean;
   readonly grantFails?: boolean;
+  readonly grantCrashes?: boolean;
 };
 
 /**
@@ -46,6 +47,7 @@ const currentAccess = ({
   stale = false,
   sessionFails = false,
   grantFails = false,
+  grantCrashes = false,
 }: Scenario) => {
   const grantReads: string[] = [];
   const log = capturedCloudLog();
@@ -74,6 +76,7 @@ const currentAccess = ({
   const grants = Layer.mock(AccountRoleGrants)({
     has: ({ accountId }) => {
       grantReads.push(accountId);
+      if (grantCrashes) return Effect.die(crash());
       return grantFails
         ? Effect.fail(databaseFailure())
         : Effect.succeed(granted);
@@ -181,6 +184,12 @@ test.each([
     scenario: { grantFails: true },
     answer: "AdministrationAccessUnavailable",
     causes: databaseFailureCauses,
+  },
+  {
+    name: "crashing grant",
+    scenario: { grantCrashes: true },
+    answer: "AdministrationAccessUnavailable",
+    causes: crashCauses,
   },
 ])(
   "fails closed when the $name read fails",

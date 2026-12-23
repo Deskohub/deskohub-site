@@ -1,5 +1,7 @@
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
+import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   AdminInvoiceArchiveRejected,
@@ -21,6 +23,7 @@ import { RequireAdministratorLive } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
+import { ReservationAdministrationError } from "../../administration/reservation-administration-error";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
 import { PaymentRefundRepository } from "../../checkout/backend/repositories/payment-refund.repository";
@@ -69,16 +72,22 @@ const refusedOrUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 const notFound = () => Effect.fail(new AdminInvoiceNotFound());
 
-const cancellationRefusal = (error: {
-  readonly code: AdminInvoiceCancellationRejected["code"];
-  readonly message: string;
-}) =>
-  Effect.fail(
-    new AdminInvoiceCancellationRejected({
-      code: error.code,
-      message: error.message,
-    })
-  );
+/**
+ * Words a cancellation's refusals inside `answerUnavailable`: they can hide
+ * a failed read or write, which it logs.
+ */
+const cancellationRefusal = <E>(failure: E) => {
+  if (failure instanceof InvoiceAdministrationNotFoundError) {
+    return new AdminInvoiceNotFound();
+  }
+  if (failure instanceof InvoiceCancellationError) {
+    const { code, message } = failure;
+    return new AdminInvoiceCancellationRejected({ code, message });
+  }
+  return failure instanceof AdminInvoiceCancellationRejected
+    ? failure
+    : undefined;
+};
 
 const isReservationCancellationRefusal = Schema.is(
   Schema.Struct({
@@ -261,11 +270,10 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           };
         },
         Effect.provide(sources),
-        Effect.catchTags({
-          InvoiceAdministrationNotFoundError: notFound,
-          InvoiceCancellationError: cancellationRefusal,
-        }),
-        refusedOrUnavailable
+        answerUnavailable(
+          () => new AdminInvoicesUnavailable(),
+          cancellationRefusal
+        )
       ),
       "AdminInvoices.cancelInvoice": ({ invoiceId, ...confirmation }) =>
         collectCacheInvalidationQueuingFailures(
@@ -281,22 +289,22 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           })
         ).pipe(
           Effect.provide(sources),
-          Effect.catchTags({
-            InvoiceAdministrationNotFoundError: notFound,
-            InvoiceCancellationError: cancellationRefusal,
-            ReservationAdministrationError: (error) => {
-              const refusal = { code: error.code, reason: error.reason };
+          answerUnavailable(
+            () => new AdminInvoicesUnavailable(),
+            (failure) => {
+              if (!(failure instanceof ReservationAdministrationError)) {
+                return cancellationRefusal(failure);
+              }
+              const { code, reason, message } = failure;
+              const refusal = { code, reason };
               return isReservationCancellationRefusal(refusal)
-                ? Effect.fail(
-                    new AdminInvoiceReservationCancellationRejected({
-                      ...refusal,
-                      message: error.message,
-                    })
-                  )
-                : Effect.fail(error);
-            },
-          }),
-          refusedOrUnavailable
+                ? new AdminInvoiceReservationCancellationRejected({
+                    ...refusal,
+                    message,
+                  })
+                : undefined;
+            }
+          )
         ),
       "AdminInvoices.archiveInvoice": ({ invoiceId }) =>
         collectCacheInvalidationQueuingFailures(

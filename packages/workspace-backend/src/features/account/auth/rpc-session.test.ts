@@ -50,6 +50,8 @@ const runProtected = (
     readonly granted?: boolean;
     readonly authorityUnavailable?: boolean;
     readonly grantsUnavailable?: boolean;
+    readonly reviewCrashes?: boolean;
+    readonly grantsCrash?: boolean;
   },
   role: "customer" | "admin",
   log = capturedCloudLog()
@@ -84,12 +86,16 @@ const runProtected = (
     },
   });
   const reviewers = Layer.mock(ReviewAccounts)({
-    isReviewAccount: () => Effect.succeed(options.review === true),
+    isReviewAccount: () =>
+      options.reviewCrashes
+        ? Effect.die(crash())
+        : Effect.succeed(options.review === true),
   });
   const grants = Layer.mock(AccountRoleGrants)({
     has: ({ accountId, role }) => {
       expect(String(accountId)).toBe("synthetic-account");
       expect(role).toBe("administrator");
+      if (options.grantsCrash) return Effect.die(crash());
       return options.grantsUnavailable
         ? Effect.fail(databaseFailure())
         : Effect.succeed(options.granted === true);
@@ -190,6 +196,18 @@ test("distinguishes authority and role lookup failures from authorization decisi
       "admin",
       "Administrator",
       databaseFailureCauses,
+    ],
+    [
+      { session: true, reviewCrashes: true },
+      "customer",
+      "Customer",
+      crashCauses,
+    ],
+    [
+      { session: true, grantsCrash: true },
+      "admin",
+      "Administrator",
+      crashCauses,
     ],
   ] as const) {
     const log = capturedCloudLog();

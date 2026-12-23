@@ -27,11 +27,13 @@ const hidesFailure = <E>(failure: E) =>
  *
  * `refusal` words the failures the client can act on; it answers `undefined`
  * for any other. A refusal is no fault, so it is logged only, as a warning,
- * when it hides the failure behind it.
+ * when it hides the failure behind it. Word a refusal here, not in a
+ * `catchTag` before this: the worded error no longer has the cause.
  *
  * `mapAdministrationApiFailure` does the same for the administration HTTP API,
  * whose crashes its server answers. RPC handlers build every `…Unavailable`
- * answer here; the `no-unlogged-rpc-failures` lint rule rejects the rest.
+ * answer here; the `no-unlogged-rpc-failures` lint rule rejects the common
+ * ways to drop a failure instead.
  */
 export const answerUnavailable =
   <E, Unavailable extends Answer, Refusal extends Answer = never>(
