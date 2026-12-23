@@ -565,6 +565,78 @@ describe("dhw mutation commands", () => {
     ]);
   });
 
+  describe("finishing a booking cancelled only in Dotypos", () => {
+    const bookingUpdatedAt = "2026-12-20T10:00:00.123456Z";
+    const cancelWith = (
+      dotyposCancellation: {
+        bookingUpdatedAt: string;
+        asksCancelledInTime: boolean;
+      } | null,
+      flags: readonly string[]
+    ) => {
+      const inputs: unknown[] = [];
+      const { layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({ invoice: null, dotyposCancellation } as never),
+        cancelReservation: (_accessToken, _id, input) =>
+          Effect.sync(() => {
+            inputs.push(input.dotyposCancellation);
+            return {
+              outcome: "cancelled",
+              email: "not_requested",
+              invoice: null,
+            } as const;
+          }),
+      });
+      return runCommand(
+        ["--json", "reservations", "cancel", reservationId, "--yes", ...flags],
+        layer
+      ).pipe(
+        Effect.result,
+        Effect.map((result) => ({ inputs, result })),
+        Effect.runPromise
+      );
+    };
+
+    test("names the booking as it was read", async () => {
+      const { inputs } = await cancelWith(
+        { bookingUpdatedAt, asksCancelledInTime: false },
+        []
+      );
+      expect(inputs).toEqual([{ bookingUpdatedAt }]);
+    });
+
+    test.each([
+      ["yes", true],
+      ["no", false],
+    ] as const)(
+      "sends the answer %s when the server asks",
+      async (flag, cancelledInTime) => {
+        const { inputs } = await cancelWith(
+          { bookingUpdatedAt, asksCancelledInTime: true },
+          ["--cancelled-in-time", flag]
+        );
+        expect(inputs).toEqual([{ bookingUpdatedAt, cancelledInTime }]);
+      }
+    );
+
+    test("cancels nothing without the answer", async () => {
+      const { inputs, result } = await cancelWith(
+        { bookingUpdatedAt, asksCancelledInTime: true },
+        []
+      );
+      expect(result).toMatchObject({
+        failure: { _tag: "InvalidMutationInputError" },
+      });
+      expect(inputs).toEqual([]);
+    });
+
+    test("sends nothing extra for a booking Dotypos still holds", async () => {
+      const { inputs } = await cancelWith(null, ["--cancelled-in-time", "yes"]);
+      expect(inputs).toEqual([undefined]);
+    });
+  });
+
   test("restores a reservation with the refund acknowledgement and email choice", async () => {
     const restorations: unknown[] = [];
     const result = {

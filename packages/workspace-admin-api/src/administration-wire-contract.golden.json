@@ -4931,6 +4931,36 @@
                       "canCancel": {
                         "type": "boolean"
                       },
+                      "dotyposCancellation": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "bookingUpdatedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "asksCancelledInTime": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "bookingUpdatedAt",
+                              "asksCancelledInTime"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "withdrawal": {
                         "anyOf": [
                           {
@@ -5670,6 +5700,28 @@
                       "required": [
                         "invoice",
                         "customerNotice"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dotyposCancellation": {
+                      "type": "object",
+                      "properties": {
+                        "bookingUpdatedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "cancelledInTime": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "bookingUpdatedAt"
                       ],
                       "additionalProperties": false
                     }

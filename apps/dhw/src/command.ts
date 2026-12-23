@@ -23,6 +23,7 @@ import {
   type AdministrationReservationAccessMutationType,
   AdministrationReservationAuditQuery,
   type AdministrationReservationAuthorType,
+  type AdministrationReservationDetailType,
   AdministrationReservationFamily,
   AdministrationReservationListStatusFilter,
   type AdministrationReservationProductDetailsBackfillBatchType,
@@ -352,6 +353,47 @@ const reservationsFindCommand = Command.make(
   Command.withDescription("Find a reservation by reservation or payment ID")
 );
 
+/**
+ * What finishing a booking already cancelled in Dotypos shows and sends. The
+ * request names the booking as it was read, so the server refuses one that
+ * changed in Dotypos since. Empty for a booking Dotypos still holds, and with
+ * servers that can't finish one.
+ */
+const planDotyposCancellationFinish = Effect.fnUntraced(function* (
+  dotyposCancellation: AdministrationReservationDetailType["dotyposCancellation"],
+  cancelledInTime: Option.Option<"yes" | "no">
+) {
+  if (!dotyposCancellation) return { lines: [], input: {} };
+  const { asksCancelledInTime, bookingUpdatedAt } = dotyposCancellation;
+  if (asksCancelledInTime && Option.isNone(cancelledInTime)) {
+    return yield* new InvalidMutationInputError({
+      message:
+        "Dotypos already cancelled this booking, and Workspace first saw that after the booked day. Pass --cancelled-in-time yes if it was cancelled before the day ended, which returns its Entry pack entry, or --cancelled-in-time no.",
+    });
+  }
+  const answer = asksCancelledInTime
+    ? Option.getOrUndefined(cancelledInTime)
+    : undefined;
+  return {
+    lines: [
+      "Dotypos already cancelled this booking; this finishes the cancellation in Workspace.",
+      ...(answer
+        ? [
+            answer === "yes"
+              ? "It was cancelled in time, so its Entry pack entry goes back."
+              : "It was cancelled late, so its Entry pack entry stays used.",
+          ]
+        : []),
+    ],
+    input: {
+      dotyposCancellation: {
+        bookingUpdatedAt,
+        ...(answer && { cancelledInTime: answer === "yes" }),
+      },
+    },
+  };
+});
+
 const reservationsCancelCommand = Command.make(
   "cancel",
   {
@@ -366,9 +408,15 @@ const reservationsCancelCommand = Command.make(
       Flag.withDefault(false),
       Flag.withDescription("Email the customer after cancellation")
     ),
+    cancelledInTime: Flag.Literals("cancelled-in-time", ["yes", "no"]).pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Whether a booking already cancelled in Dotypos was cancelled before the booked day ended; yes returns its Entry pack entry"
+      )
+    ),
     yes: confirmationFlag,
   },
-  ({ force, reservationId, sendCancellationEmail, yes }) =>
+  ({ cancelledInTime, force, reservationId, sendCancellationEmail, yes }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const decodedReservationId = yield* Schema.decodeUnknownEffect(
@@ -384,11 +432,16 @@ const reservationsCancelCommand = Command.make(
         const invoiceConsequences = planReservationInvoiceConsequences(
           detail.invoice
         );
+        const finish = yield* planDotyposCancellationFinish(
+          detail.dotyposCancellation,
+          cancelledInTime
+        );
         const confirmed = yield* confirmChangeShowingConsequences(
           "administration.cancelReservation",
           yes,
           json,
           [
+            ...finish.lines,
             force
               ? "Force-cancel this reservation? A pending payment will be cancelled locally; a later provider settlement will require recovery or a refund."
               : "Cancel this reservation? Paid online payments will be marked as needing a refund; no refund is issued automatically.",
@@ -404,6 +457,7 @@ const reservationsCancelCommand = Command.make(
           decodedReservationId,
           {
             confirmedConsequences: invoiceConsequences.confirmedConsequences,
+            ...finish.input,
             force,
             sendCancellationEmail,
           }
@@ -424,7 +478,11 @@ const reservationsCancelCommand = Command.make(
         );
       })
     )
-).pipe(Command.withDescription("Cancel a reservation in Dotypos"));
+).pipe(
+  Command.withDescription(
+    "Cancel a reservation, or finish one cancelled only in Dotypos"
+  )
+);
 
 const restorationOutcomeMessages = {
   restored: "Reservation restored.",
