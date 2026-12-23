@@ -16,6 +16,7 @@ import {
 import {
   CustomerWriteUnconfirmed,
   customerWrite,
+  whenUnclear,
 } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
@@ -262,15 +263,6 @@ export interface ProfileSave {
   readonly draft: ProfileDraft;
   readonly phoneRegion: string;
 }
-
-// The Workspace saves the profile and then reads it back, so "unavailable" can
-// follow a save that was applied, as a lost answer can.
-const whenUnclear = <A, E, R>(
-  settle: (cause: unknown) => Effect.Effect<A, E, R>
-) => ({
-  CustomerServiceUnavailable: settle,
-  CustomerWriteUnconfirmed: settle,
-});
 
 /**
  * Saves the complete profile (PUT /account/profile) from a draft. Invalid
