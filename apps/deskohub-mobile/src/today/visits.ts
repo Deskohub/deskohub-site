@@ -1,12 +1,11 @@
 import { Option } from "effect";
-import { isTeamTableProduct } from "../account/reservations/reservation-labels";
+import { repeatBookingHref } from "../account/reservations/rebooking";
 import {
   type ReservationGroups,
   type ReservationListRow,
   reservationStatusTarget,
 } from "../account/reservations/reservation-list-model";
 import { bookAgainHref } from "../booking/booking-preselection";
-import { bookFamilyHref, bookKindHref } from "../booking/booking-routes";
 import { addDays, type PragueDate } from "../booking/selection/prague-date";
 
 /** Keep an active visit ahead of later bookings even if the cached list is out of order. */
@@ -62,8 +61,5 @@ export function nextDesk(row: ReservationListRow, today: PragueDate) {
 
 export function repeatHref(row: ReservationListRow, today: PragueDate) {
   const selection = nextDesk(row, today);
-  if (selection) return bookAgainHref({ selection });
-  return isTeamTableProduct(row.product)
-    ? bookFamilyHref("table")
-    : bookKindHref(row.product.kind);
+  return selection ? bookAgainHref({ selection }) : repeatBookingHref(row);
 }

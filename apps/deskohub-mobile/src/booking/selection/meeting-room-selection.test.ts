@@ -213,6 +213,21 @@ describe("opening the screen", () => {
     ).toEqual(Option.some([Option.none(), false]));
   });
 
+  test("opens a selection without a date on its length alone", () => {
+    expect(
+      meetingRoomDraftFromSelection(
+        { selection: { family: "meeting-room", duration: "hour:4" } },
+        offerings,
+        bookableDates
+      )
+    ).toEqual(
+      Option.some({
+        ...emptyMeetingRoomDraft,
+        duration: Option.some("hour:4"),
+      })
+    );
+  });
+
   test("ignores another family's selection", () => {
     expect(
       meetingRoomDraftFromSelection(

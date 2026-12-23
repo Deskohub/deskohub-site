@@ -27,7 +27,7 @@ import {
 } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { bookAgainHref, reservationsHref } from "../../booking/booking-routes";
+import { reservationsHref } from "../../booking/booking-routes";
 import { AsyncView, viewErrorOf } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import {
@@ -88,16 +88,14 @@ import {
 } from "./order-ticket-view";
 import { bookedSelectionOf } from "./payment-recovery";
 import { PostOrderInvoiceAction } from "./post-order-invoice-action";
+import { orderRebookingHref } from "./rebooking";
 import {
   canRefreshManually,
   type ReservationOrder,
   type StatusRefreshState,
 } from "./status-refresh";
 import { AutomaticRefresh, type StatusVisit } from "./status-refresh-rules";
-import {
-  teamTableRebookingHref,
-  teamTableSelectionOfReservation,
-} from "./team-table-rebooking";
+import { teamTableSelectionOfReservation } from "./team-table-rebooking";
 import { usePaymentRecovery } from "./use-payment-recovery";
 import { WhenWithdrawable } from "./withdrawal-offer";
 
@@ -412,9 +410,7 @@ function OrderTicket({
       onPaymentPageLeft,
     }
   );
-  const rebookingHref: Href = bookedTable
-    ? teamTableRebookingHref(bookedTable)
-    : bookAgainHref(booked);
+  const rebookingHref: Href = orderRebookingHref(order, bookedTable ?? booked);
   const model = orderTicketModel(
     order,
     orderCheckingOf(state.automatic),

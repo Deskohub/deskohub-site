@@ -747,6 +747,62 @@ describe("CheckoutStatusPage", () => {
     expect(view.getByText("CZK 2,320")).toBeDefined();
   });
 
+  describe("books the reservation again", () => {
+    const repeatSearchParams = (
+      status: Partial<typeof baseStatus> &
+        Pick<CheckoutStatusViewModel & { status: "fulfilled" }, "summary">
+    ) => {
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          status={{ ...baseStatus, ...status }}
+        />
+      );
+      const href = view.container
+        .querySelector("#checkout-status-reserve-again")
+        ?.getAttribute("href");
+      return Object.fromEntries(
+        new URL(href ?? "", "https://deskohub.local").searchParams
+      );
+    };
+    const price = { value: 55_000, exponent: 2, currency: "CZK" };
+
+    test("with a meeting room's length", () => {
+      expect(
+        repeatSearchParams({
+          kind: "meeting-room",
+          summary: {
+            kind: "meeting-room",
+            duration: { unit: "hour", amount: 4 },
+            reservedFrom: Temporal.Instant.from("2026-06-12T08:00:00Z"),
+            reservedUntil: Temporal.Instant.from("2026-06-12T12:00:00Z"),
+            price,
+          },
+        })
+      ).toEqual({ duration: "hour:4" });
+    });
+
+    test("with a desk's overnight stay and without a workstation it didn't have", () => {
+      expect(
+        repeatSearchParams({
+          summary: {
+            kind: "cowork",
+            entryTier: "reserved-desk",
+            coffee: true,
+            reservedFrom: Temporal.Instant.from("2026-06-12T10:00:00Z"),
+            reservedUntil: Temporal.Instant.from("2026-06-13T10:00:00Z"),
+            price,
+          },
+        })
+      ).toEqual({
+        entryTier: "reserved-desk",
+        coffee: "true",
+        monitorOption: "none",
+        stay: "overnight",
+      });
+    });
+  });
+
   test("renders office dates and seats and links to its entry point", () => {
     const view = render(
       <CheckoutStatusPage

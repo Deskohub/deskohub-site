@@ -1,5 +1,4 @@
 import type {
-  CustomerBookedSelection,
   CustomerMeetingRoomDuration,
   CustomerOffering,
 } from "@deskohub/workspace-customer-api";
@@ -24,7 +23,10 @@ import { SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
-import { bookingPreselectionKey } from "../booking-preselection";
+import {
+  type BookingPreselection,
+  bookingPreselectionKey,
+} from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
 import { checkoutRequestAtom } from "../checkout/checkout-flow";
 import {
@@ -64,6 +66,7 @@ import {
 import {
   useBookingPreselection,
   useBookingStarted,
+  useLeaveClosedSpace,
   useRestartReason,
 } from "./booking-family-hooks";
 import {
@@ -193,7 +196,7 @@ function MeetingRoomCatalog({
   pendingBar,
 }: {
   readonly pendingBar: PendingBookingBar;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
 }) {
   const locale = useAppLocale();
   const catalogAtom = bookingOfferingsAtom(locale);
@@ -211,6 +214,9 @@ function MeetingRoomCatalog({
     meetingRoomOfferings(catalog.offerings)
   );
   const [first, ...rest] = Option.getOrElse(offerings, () => []);
+  useLeaveClosedSpace(
+    read.kind === "loaded" && first === undefined && Option.isSome(preselection)
+  );
   if (first !== undefined) {
     return (
       <MeetingRoomSelection
@@ -252,7 +258,7 @@ function MeetingRoomSelection({
   readonly offerings: readonly [MeetingRoomOffering, ...MeetingRoomOffering[]];
   readonly catalog: BookingRead<unknown>;
   readonly onRetryCatalog: () => void;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
 }) {
   const locale = useAppLocale();
   const router = useRouter();

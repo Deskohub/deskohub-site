@@ -1,9 +1,10 @@
 import type {
   CustomerAvailabilityQuery,
+  CustomerBookableDates,
   CustomerBookingSelection,
   CustomerTeamTableSelection,
 } from "@deskohub/workspace-customer-api";
-import { Data } from "effect";
+import { Data, Option } from "effect";
 import type { ReservationKind } from "../../analytics/events";
 import type { PragueDate } from "./prague-date";
 
@@ -11,6 +12,25 @@ export type BookingSelection =
   | CustomerBookingSelection
   | CustomerTeamTableSelection;
 export type BookingFamily = BookingSelection["family"];
+
+/**
+ * What a booking screen can open on: a whole booked selection, or only the
+ * choices of one, without a date. An office's days are then a count.
+ */
+export type OpeningSelection = Omit<CustomerBookingSelection, "date"> & {
+  readonly date?: PragueDate;
+  readonly dayCount?: number;
+};
+
+/** The date a screen opens on, while it can still be booked. */
+export const openingDate = (
+  { date }: OpeningSelection,
+  { earliest, latest }: CustomerBookableDates
+): Option.Option<PragueDate> =>
+  Option.filter(
+    Option.fromUndefinedOr(date),
+    (day) => day >= earliest && day <= latest
+  );
 
 export const isEntryPassBooking = (selection: BookingSelection): boolean =>
   selection.family !== "table" && selection.funding?.kind === "entry";

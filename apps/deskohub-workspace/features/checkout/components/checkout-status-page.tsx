@@ -1,3 +1,6 @@
+import { getWorkspaceProductByTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
+import { getBookedCoworkStay } from "@deskohub/workspace-domain/features/reservation/cowork-stay";
+import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
@@ -178,13 +181,31 @@ const getRepeatReservationSearchParams = (
 
   return Match.value(status.summary).pipe(
     Match.discriminatorsExhaustive("kind")({
-      cowork: ({ coffee, entryTier, monitorOption }) =>
+      cowork: ({
+        coffee,
+        entryTier,
+        monitorOption,
+        reservedFrom,
+        reservedUntil,
+      }) =>
         new URLSearchParams({
           entryTier,
           coffee: String(coffee),
-          ...(monitorOption && { monitorOption }),
+          // Without a value the form fills in the customer's last workstation.
+          ...(monitorOption
+            ? { monitorOption }
+            : getWorkspaceProductByTier(entryTier).workstationAddon ===
+                "optional" && { monitorOption: "none" }),
+          ...(getBookedCoworkStay({
+            tier: entryTier,
+            interval: { startsAt: reservedFrom, endsAt: reservedUntil },
+          }) === "overnight" && { stay: "overnight" }),
         }),
-      "meeting-room": () => undefined,
+      "meeting-room": ({ duration }) =>
+        duration &&
+        new URLSearchParams({
+          duration: getMeetingRoomReservationDurationKey(duration),
+        }),
       table: ({ seats }) =>
         seats === undefined
           ? undefined

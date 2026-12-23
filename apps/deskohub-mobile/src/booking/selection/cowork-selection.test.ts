@@ -164,6 +164,38 @@ describe("coworkDraftFromSelection", () => {
     );
   });
 
+  test("opens a selection without a date on its choices", () => {
+    expect(
+      coworkDraftFromSelection(
+        {
+          family: "cowork",
+          tier: "reserved-desk",
+          monitorOption: "2x32-4k",
+        },
+        offerings
+      )
+    ).toEqual(
+      Option.some({
+        tier: "reserved-desk",
+        stay: "day",
+        date: Option.none(),
+        coffee: false,
+        workstation: Option.some({ option: "2x32-4k", origin: "customer" }),
+      })
+    );
+  });
+
+  test("leaves out coffee the tier no longer sells", () => {
+    const draft = coworkDraftFromSelection(
+      { family: "cowork", tier: "open-space", date: today, coffee: true },
+      [{ ...coworkOffering("open-space"), addOns: [] }]
+    );
+
+    expect(Option.map(draft, ({ coffee }) => coffee)).toEqual(
+      Option.some(false)
+    );
+  });
+
   test("ignores another family and a tier no longer offered", () => {
     expect(
       coworkDraftFromSelection(
