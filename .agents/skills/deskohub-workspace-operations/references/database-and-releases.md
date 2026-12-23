@@ -21,9 +21,11 @@ Every push to `main` that touches Workspace inputs deploys production, so mergin
 2. Run pending migrations against the production Neon branch.
 3. Check auth readiness on the staged Vercel deployment.
 4. In the cutover job, promote Cloud Run and its workers, verify Cloud Run health and the public webhooks service's anonymous health, and promote Vercel. Verify canonical Vercel smoke and recheck Cloud Run health before committing the cutover.
-5. On an unsuccessful cutover, the finalizers restore each provider whose promotion may have started and verify the recorded baseline. A failed rollback is marked `recovery-needed`. Use the deployment artifacts and the manual recovery path in `verify-production-deploy-rollback` if recovery cannot finish.
+5. On an unsuccessful cutover, the finalizers restore each provider whose promotion may have started and verify the recorded baseline. A failed rollback is marked `recovery-needed`. Use the deployment artifacts and the manual recovery path in `verify-production-deploy-rollback` if recovery cannot finish. The same skill says which failures lock later releases and how to unlock them.
 
 After the canonical smoke check passes, the last step submits the production sitemap's canonical URLs to IndexNow with `apps/deskohub-workspace/scripts/submit-indexnow.ts`. It runs after the rollback and failure steps, with `continue-on-error`, so a failed or cancelled submission never fails or rolls back the release. A failure shows up as a `::warning` annotation on the run. The step log records only the HTTP status, host, and URL count, never the key. IndexNow verifies the key at `/<key>.txt`, which only production serves. Rotating the key means renaming the `app/<key>.txt` route folder along with `features/public-pages/indexnow-key.ts`.
+
+After a committed cutover, the `move-campaign-texts` job runs `apps/deskohub-workspace/scripts/move-campaign-texts.ts` against the production database. It moves campaigns that still hold their own text to the Email Library. Workspace CI runs the same generate and move steps directly after a clean install, so keep the two workflows alike. A green job means none is left, and its notice gives the counts. It runs after the cutover because the release that would be restored must be able to send what it writes. A failure leaves the release live and the campaigns sending as before: fix the cause named in the log, then use "Re-run failed jobs", or let the next release run it.
 
 ### Backend settings the release requires
 

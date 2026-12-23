@@ -67,6 +67,7 @@
     "./lint/no-throw-in-workspace-effect-modules.grit",
     "./lint/no-unknown-parameters.grit",
     "./lint/no-unknown-type-aliases.grit",
+    "./lint/no-unlogged-rpc-failures.grit",
     "./lint/no-unsafe-dictionary-type.grit",
     "./lint/no-useless-alias.grit",
     "./lint/no-widen-then-assert.grit",

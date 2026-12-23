@@ -46,13 +46,8 @@ export const bookedSendFlow: AutomationFlowType = automationFlowFixture({
  */
 export const automationLifecycleTestKit = (
   database: TestDatabase,
-  options: {
-    readonly now: Temporal.Instant;
-    /** References the operations run with, such as `linkEveryEmail`. */
-    readonly references?: Layer.Layer<never>;
-  }
+  options: { readonly now: Temporal.Instant }
 ) => {
-  const { references = Layer.empty } = options;
   const { db, pool, layer: databaseLayer } = database;
   const runId = crypto.randomUUID().slice(0, 8);
   const campaignIds: CampaignId[] = [];
@@ -69,8 +64,7 @@ export const automationLifecycleTestKit = (
         Effect.provide(
           Layer.mergeAll(
             AutomationLifecycle.Default.pipe(Layer.provide(databaseLayer)),
-            TestClock.layer(),
-            references
+            TestClock.layer()
           )
         )
       )
@@ -131,7 +125,7 @@ export const automationLifecycleTestKit = (
     const copy = await Effect.runPromise(
       Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
         transaction(loadAutomationWorkingCopy(campaignId))
-      ).pipe(Effect.provide(Layer.merge(databaseLayer, references)))
+      ).pipe(Effect.provide(databaseLayer))
     );
     return Option.getOrThrow(copy.draftHash);
   };

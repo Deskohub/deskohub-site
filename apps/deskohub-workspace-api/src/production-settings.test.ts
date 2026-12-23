@@ -84,6 +84,19 @@ test("the scan names the setting in each plain read", () => {
   });
 });
 
+test("the scan reads a setting through a package's own process export", () => {
+  for (const text of [
+    'import { process } from "some-package"; process.env.SECRET;',
+    'import { host as process } from "some-package"; process.env.SECRET;',
+    'import process from "some-package"; process.env.SECRET;',
+  ]) {
+    expect({ text, names: scan(text).names }).toEqual({
+      text,
+      names: ["SECRET"],
+    });
+  }
+});
+
 test("the scan ignores harmless strings and forms", () => {
   for (const text of [
     'const step = { kind: "process" };',
@@ -98,8 +111,10 @@ test("the scan ignores harmless strings and forms", () => {
     "type Host = typeof process;",
     "function process(unit: string) {} process(unit); units.map(process);",
     'import { process } from "./unit"; process(unit); units.map(process);',
+    'import { process } from "@deskohub/units"; process(unit);',
     "Bun.file(path);",
     'const optional = Config.String("NAME").pipe(Config.option);',
+    "const missing = cause instanceof Config.ConfigError;",
   ]) {
     expect({ text, unresolved: scan(text).unresolved }).toEqual({
       text,
@@ -172,6 +187,10 @@ const unnamedReads = {
     'const host = require("process");',
     "Bun.env.SECRET;",
     "const { env } = Bun;",
+    'import { process } from "some-package"; read(process);',
+    'import { process as host } from "some-package"; host.env.SECRET;',
+    'export { process } from "some-package";',
+    'import { Bun } from "some-package"; Bun.env.SECRET;',
     "import.meta.env.SECRET;",
     "const { env } = import.meta;",
     'import.meta["env"].SECRET;',

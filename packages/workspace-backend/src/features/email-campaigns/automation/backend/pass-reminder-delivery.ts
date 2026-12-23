@@ -27,6 +27,7 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option, Result, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
+import { resolveEmailDocumentLocale } from "../../../emails/email-content-locale";
 import { CoworkPassesReleaseGate } from "../../../passes/backend/cowork-passes-release-gate";
 import {
   type PassReminderCandidate,
@@ -47,7 +48,6 @@ import { CampaignEmailConfig } from "../../backend/campaign-email.config";
 import {
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
-  resolveEmailDocumentLocale,
 } from "../../backend/campaign-published-email";
 import {
   CampaignEligibilityStage,

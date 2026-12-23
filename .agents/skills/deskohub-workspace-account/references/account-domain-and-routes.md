@@ -304,7 +304,7 @@ glossary defines the customer account, reservation author, and tombstone.
   posts included, its pathname (`withRequestPathname`), which
   `getRequestPathname` reads; a render without one is not found. The page's
   own check still covers client navigations, which skip the shared layout.
-- `loadAccountPageState` (`features/account/page-data.server.ts`) declares
+- `loadAccountStateWithHistory` (`features/account/backend/account-state.ts`) declares
   every capability it reads in its requirements (`AccountPageCapabilities`),
   and `loadCustomerAccountPage` provides them once at the page's single
   runtime edge through `accountPageCapabilities`
