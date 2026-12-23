@@ -52,8 +52,7 @@ const renderEntryPackEmail = (locale: Locale, earlyStartRequested: boolean) => {
 
 const renderUnlimitedPassEmail = (
   locale: Locale,
-  earlyStartRequested: boolean,
-  deskLabel?: string
+  earlyStartRequested: boolean
 ) => {
   const product = { kind: "unlimited", tier: "reserved-desk" } as const;
   const validFrom = plainDateStringSchema.make("2026-11-20");
@@ -81,7 +80,6 @@ const renderUnlimitedPassEmail = (
         holderEmail={null}
         invoiceRequested
         earlyStartRequested={earlyStartRequested}
-        deskLabel={deskLabel}
         statusUrl={statusUrl}
         accessUrl={accessUrl}
         termsUrl={termsUrl}
@@ -91,18 +89,6 @@ const renderUnlimitedPassEmail = (
 };
 
 describe("EntryPackPurchaseEmail", () => {
-  test("names the assigned desk only when it is known", async () => {
-    const [known, unknown] = await Promise.all([
-      renderUnlimitedPassEmail("en-US", false, "Synthetic desk 15"),
-      renderUnlimitedPassEmail("en-US", false),
-    ]);
-    const label = m.accountReservationAssignedDesk({}, { locale: "en-US" });
-
-    expect(known.text).toContain(label);
-    expect(known.text).toContain("Synthetic desk 15");
-    expect(unknown.text).not.toContain(label);
-  });
-
   test.each([
     {
       locale: "en-US" as const,

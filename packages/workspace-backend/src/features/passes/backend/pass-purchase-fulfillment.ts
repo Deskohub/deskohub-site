@@ -32,7 +32,6 @@ import {
   canConfirmUnlimitedPass,
   settlePassPurchase,
 } from "./entry-pack-settlement";
-import { readFirstPassDeskLabel } from "./pass-desks";
 import { readPassEarlyPerformanceConsent } from "./pass-withdrawal-payment";
 import { confirmUnlimitedPassDays } from "./unlimited-pass-holds";
 
@@ -207,17 +206,8 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
                   )
                 )
             : [];
-          // A renewal can start at another desk than the member's last one.
-          const deskLabel =
-            !gift && purchase.product === "unlimited" && Option.isSome(dotypos)
-              ? yield* readFirstPassDeskLabel(orderId).pipe(
-                  Effect.provideService(DotyposService, dotypos.value),
-                  Effect.provide(services)
-                )
-              : undefined;
           yield* sendEntryPackPurchaseEmail({
             renewal,
-            deskLabel,
             purchase: { ...purchase, holderAccountId, validFrom, validUntil },
             price: snapshot,
             paymentAttemptId: activePaymentAttemptId,

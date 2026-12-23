@@ -109,9 +109,7 @@ uses the buyer's first-booking benefit if the buyer applies it, and it counts
 as a paid booking for referral rules. [Referrals](referrals.md)
 
 The pass becomes active when payment is confirmed, and the buyer receives a
-confirmation email. For a Reserved Desk membership, including an automatic
-renewal, that email names the desk of the first day when Dotypos can confirm
-it. An unsuccessful payment releases the discounts it held.
+confirmation email. An unsuccessful payment releases the discounts it held.
 An Unlimited checkout holds every day of the membership for a limited time,
 and the quote lapses when that hold ends or when the first day is over. If a
 late payment can still be applied to the order with the buyer's original

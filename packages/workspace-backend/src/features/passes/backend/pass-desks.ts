@@ -1,10 +1,8 @@
-import {
-  type DotyposCustomerId,
-  type DotyposReservation,
-  type DotyposReservationId,
-  DotyposService,
-  type DotyposTable,
-  type DotyposTableId,
+import type {
+  DotyposCustomerId,
+  DotyposReservation,
+  DotyposReservationId,
+  DotyposTableId,
 } from "@deskohub/dotypos";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -174,8 +172,7 @@ const readDeskLabels = Effect.fn("readPassDeskLabels")(
   function* (
     passIds: readonly OrderId[],
     /** The days to look at, most wanted first. */
-    preferredDays: (days: readonly StoredPassDay[]) => readonly StoredPassDay[],
-    readTables: Effect.Effect<readonly DotyposTable[], unknown>
+    preferredDays: (days: readonly StoredPassDay[]) => readonly StoredPassDay[]
   ) {
     const passes = [...(yield* readDeskDays(passIds))].map(
       ([passId, days]) => [passId, preferredDays(days)] as const
@@ -183,7 +180,10 @@ const readDeskLabels = Effect.fn("readPassDeskLabels")(
     if (passes.length === 0) return new Map<OrderId, string>();
     const { tables, bookings } = yield* Effect.all(
       {
-        tables: readTables,
+        tables: Effect.flatMap(
+          AdvisoryAvailabilityInventory,
+          (inventory) => inventory.tables
+        ),
         bookings: readPassDayBookings(
           passes.flatMap(([, days]) => bookingIds(days))
         ),
@@ -217,31 +217,14 @@ export const readNextPassDeskLabels = (
   passIds: readonly OrderId[],
   today: PlainDate
 ) =>
-  Effect.flatMap(AdvisoryAvailabilityInventory, ({ tables }) =>
-    readDeskLabels(
-      passIds,
-      (days) => {
-        const upcoming = days.filter(({ serviceDate }) => serviceDate >= today);
-        return upcoming.length > 0 ? upcoming : days.slice(-1);
-      },
-      tables
-    )
-  );
+  readDeskLabels(passIds, (days) => {
+    const upcoming = days.filter(({ serviceDate }) => serviceDate >= today);
+    return upcoming.length > 0 ? upcoming : days.slice(-1);
+  });
 
 /** The desk of the pass's last day, which an extension keeps when it is free. */
 export const readLastPassDeskLabel = (passId: OrderId) =>
   Effect.map(
-    Effect.flatMap(AdvisoryAvailabilityInventory, ({ tables }) =>
-      readDeskLabels([passId], (days) => days.toReversed(), tables)
-    ),
-    (labels) => labels.get(passId)
-  );
-
-/** The desk a new pass starts at, for its receipt. */
-export const readFirstPassDeskLabel = (passId: OrderId) =>
-  Effect.map(
-    Effect.flatMap(DotyposService, (dotypos) =>
-      readDeskLabels([passId], (days) => days, dotypos.getTables())
-    ),
+    readDeskLabels([passId], (days) => days.toReversed()),
     (labels) => labels.get(passId)
   );
