@@ -14,6 +14,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/shared/components/ui/button";
+import { CompactInput } from "@/shared/components/ui/compact-fields";
 import { FieldControlButton } from "@/shared/components/ui/field-control-button";
 import { Input } from "@/shared/components/ui/input";
 import {
@@ -54,6 +55,8 @@ export type DateInputProps = {
   readonly "aria-labelledby"?: string | undefined;
   readonly className?: string | undefined;
   readonly defaultValue?: string | undefined;
+  /** `compact` sits inline among other compact fields. */
+  readonly density?: "default" | "compact" | undefined;
   readonly disabled?: boolean | undefined;
   /**
    * The selected date as shown under the field: the long date by default,
@@ -362,6 +365,7 @@ export function DateInput({
   "aria-labelledby": ariaLabelledBy,
   className,
   defaultValue,
+  density = "default",
   disabled = false,
   displayValue,
   id,
@@ -390,6 +394,7 @@ export function DateInput({
     setOpenRequested,
     triggerRef,
   } = useCalendarPopover(onBlur);
+  const FieldInput = density === "compact" ? CompactInput : Input;
   const baseId = useId();
   const calendarId = `${baseId}-calendar`;
   const formatId = `${baseId}-format`;
@@ -470,7 +475,7 @@ export function DateInput({
         }}
       >
         <div className="relative @max-[12rem]/field:grid @max-[12rem]/field:gap-2">
-          <Input
+          <FieldInput
             ref={composeRefs(fieldRef, ref)}
             id={id}
             role="combobox"

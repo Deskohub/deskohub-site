@@ -1,18 +1,36 @@
 "use client";
 
+import {
+  baseLocale,
+  isLocale,
+  type Locale,
+} from "@deskohub/i18n/paraglide/runtime";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type * as React from "react";
 import { DayPicker } from "react-day-picker";
-import { cs, enUS } from "react-day-picker/locale";
+import { cs, de, enUS, hi, sk, uk, vi } from "react-day-picker/locale";
 import { buttonVariants } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
 import "react-day-picker/style.css";
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>;
 
-/** The calendar locale whose month, weekday, and day names match the site locale. */
-export const getCalendarLocale = (locale: string | undefined) =>
-  locale === "cs-CZ" ? cs : enUS;
+const calendarLocales = {
+  "cs-CZ": cs,
+  "de-DE": de,
+  "en-US": enUS,
+  "hi-IN": hi,
+  "sk-SK": sk,
+  "uk-UA": uk,
+  "vi-VN": vi,
+} satisfies Record<Locale, typeof enUS>;
+
+/**
+ * The calendar locale of a site locale: its month, weekday and day names,
+ * its spoken labels, and the day its weeks start on.
+ */
+export const getCalendarLocale = (locale: string) =>
+  calendarLocales[isLocale(locale) ? locale : baseLocale];
 
 export function Calendar({
   className,

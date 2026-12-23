@@ -10,6 +10,7 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -749,6 +750,11 @@ describe("DateConditionControls", () => {
   const endLabel = m.emailCampaignsAudiencePeriodEndLabel(subject, en);
   const dateLabel = m.emailCampaignsAudiencePeriodDateLabel(subject, en);
 
+  const typeDate = (input: Element, value: string) => {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.focusOut(input);
+  };
+
   test("switching to no value drops the period and keeps the product", async () => {
     const onChange = mock((_condition: AudienceCondition) => undefined);
     const view = renderDate(lastVisit({ params: { product } }), { onChange });
@@ -796,17 +802,14 @@ describe("DateConditionControls", () => {
     });
   });
 
-  test("bounds a range's dates by each other and edits its start", () => {
+  test("edits a range's start on the shared date control", () => {
     const onChange = mock((_condition: AudienceCondition) => undefined);
     const view = renderDate(lastVisit({ value: range }), { onChange });
-    const start = view.getByLabelText(startLabel);
-    const end = view.getByLabelText(endLabel);
-    expect(start.getAttribute("max")).toBe(range.to);
-    expect(start.getAttribute("min")).toBeNull();
-    expect(end.getAttribute("min")).toBe(range.from);
-    expect(end.getAttribute("max")).toBeNull();
+    const start = view.getByRole("combobox", { name: startLabel });
+    expect(view.getByRole("combobox", { name: endLabel })).not.toBeNull();
+    expect(view.container.querySelector('input[type="date"]')).toBeNull();
     expect(view.container.querySelector('[aria-invalid="true"]')).toBeNull();
-    fireEvent.change(start, { target: { value: "2026-01-15" } });
+    typeDate(start, "2026-01-15");
     expect(changed(onChange)).toEqual(
       lastVisit({ value: { ...range, from: "2026-01-15" } })
     );
@@ -821,9 +824,11 @@ describe("DateConditionControls", () => {
       m.emailCampaignsAudiencePeriodOrderError({}, en)
     );
     for (const name of [startLabel, endLabel]) {
-      const input = view.getByLabelText(name);
+      const input = view.getByRole("combobox", { name });
       expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(input.getAttribute("aria-describedby")).toBe(alert.id);
+      expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(
+        alert.id
+      );
     }
   });
 
@@ -834,31 +839,29 @@ describe("DateConditionControls", () => {
     expect(view.getByRole("alert").textContent).toBe(
       m.emailCampaignsAudiencePeriodDateError({}, en)
     );
-    expect(view.getByLabelText(startLabel).getAttribute("aria-invalid")).toBe(
-      "false"
-    );
-    expect(view.getByLabelText(endLabel).getAttribute("aria-invalid")).toBe(
-      "true"
-    );
+    const invalid = (name: string) =>
+      view.getByRole("combobox", { name }).getAttribute("aria-invalid");
+    expect(invalid(startLabel)).toBe("false");
+    expect(invalid(endLabel)).toBe("true");
   });
 
   test.each([
     ["Since", false],
     ["Onward", true],
     ["Until", false],
-  ] as const)("edits a %s period's one date, unbounded", (tag, readsOnward) => {
+  ] as const)("edits a %s period's one date", (tag, readsOnward) => {
     const onChange = mock((_condition: AudienceCondition) => undefined);
     const period = { _tag: tag, date: "2026-03-01" };
     const view = renderDate(lastVisit({ value: period }), { onChange });
-    const date = view.getByLabelText(dateLabel);
-    assert(date instanceof HTMLInputElement);
-    expect(date.value).toBe(period.date);
-    expect(date.getAttribute("min")).toBeNull();
-    expect(date.getAttribute("max")).toBeNull();
+    const date = elementOf(
+      view.getByRole("combobox", { name: dateLabel }),
+      HTMLInputElement
+    );
+    expect(date.value).toBe("3/1/2026");
     expect(
       view.queryByText(m.emailCampaignsAudiencePeriodOnward({}, en)) !== null
     ).toBe(readsOnward);
-    fireEvent.change(date, { target: { value: "2026-04-01" } });
+    typeDate(date, "2026-04-01");
     expect(changed(onChange)).toEqual(
       lastVisit({ value: { ...period, date: "2026-04-01" } })
     );

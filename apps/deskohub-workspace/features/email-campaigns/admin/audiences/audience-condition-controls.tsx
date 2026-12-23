@@ -20,6 +20,7 @@ import { useId, useState } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import { DateInput } from "@/shared/components/date-time/date-input";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
@@ -218,21 +219,19 @@ function DatePeriodControl({
     date: string,
     field: string,
     fieldLabel: string,
-    update: (date: string) => DatePeriod,
-    bounds: { readonly min?: string; readonly max?: string } = {}
+    update: (date: string) => DatePeriod
   ) => (
-    <CompactInput
-      type="date"
+    <DateInput
+      density="compact"
+      displayValue={false}
       value={date}
-      {...bounds}
-      onChange={(event) => onChange(update(event.target.value))}
-      aria-label={fieldLabel}
+      onChange={(next) => onChange(update(next))}
+      label={fieldLabel}
       {...fieldErrorAttributes(
         errorId,
         errorAt(field) !== undefined || errorAt("") !== undefined
       )}
-      variant={errorAt(field) || errorAt("") ? "error" : "default"}
-      className="w-40 max-w-full"
+      className="w-52 max-w-full"
     />
   );
 
@@ -310,8 +309,7 @@ function DatePeriodControl({
             value.from,
             "from",
             m.emailCampaignsAudiencePeriodStartLabel(subject, { locale }),
-            (from) => ({ ...value, from }),
-            { max: value.to }
+            (from) => ({ ...value, from })
           )}
           <ConditionText>
             {m.emailCampaignsAudiencePeriodTo({}, { locale })}
@@ -320,8 +318,7 @@ function DatePeriodControl({
             value.to,
             "to",
             m.emailCampaignsAudiencePeriodEndLabel(subject, { locale }),
-            (to) => ({ ...value, to }),
-            { min: value.from }
+            (to) => ({ ...value, to })
           )}
         </>
       )}

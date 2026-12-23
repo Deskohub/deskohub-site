@@ -21,13 +21,14 @@ The Workspace has one implementation of each: `DateInput`, `TimeInput`, and `Dat
 
 - A date field takes the width of its cell. Below 12rem it moves the calendar button to its own row under the text, so a narrow cell, such as half of a date pair on a phone, still shows a whole date and the format placeholder; wider cells keep the button inside the field. There is no prop for it.
 - The field measures its own width (a CSS container), so it can't size to its content: give it a cell that stretches it, such as a grid track or a `FormItem`, never a shrink-to-fit parent.
+- `density="compact"` matches a date field to the compact fields it sits beside, as in an audience condition. Give it a fixed width of at least 12rem there.
 - Keep the 16px field text: phones zoom into smaller text. When a pair of date fields must share a phone-width row, measure it with a real-browser test (`features/discounts/admin/creation-dialogs.browser-acceptance.test.tsx` checks placeholder and typed-date width).
 
 ## Labels and copy
 
 - `label` (`dateLabel` and `timeLabel` on `DateTimeInput`) names each field, and the date field's calendar button and calendar. A visible label passed as `aria-labelledby` names the date field instead; the time field of a date-time keeps `timeLabel`. Pass complete localized strings: administration labels come from the area's administration catalog.
 - The controls' own copy (format hint, typed-date errors, calendar button, Clear, incomplete date-time) is in the customer catalog under `dateInput*` and `dateTimeInput*`, worded without addressing the reader, so the same text serves customers and operators. Never import the administration catalog into these controls: it would ship administration copy to customer pages.
-- `locale` defaults to the route locale.
+- `locale` defaults to the route locale. `getCalendarLocale` (`shared/components/ui/calendar.tsx`) maps it to the calendar's month and weekday names, spoken labels and first day of the week. Never set `weekStartsOn` in a feature: Monday comes with Czech, German, Slovak, Ukrainian and Vietnamese, Sunday with English and Hindi.
 
 ## Policy
 

@@ -1645,6 +1645,23 @@ test("Details cannot hand off another selection while Begin is creating holds", 
   );
 });
 
+test.each([
+  ["en-US", "Sunday"],
+  ["de-DE", "Montag"],
+] as const)(
+  "the %s start calendar begins its weeks on %s",
+  (pageLocale, firstWeekday) => {
+    const view = render(
+      <QueryProvider>
+        <UnlimitedPassCheckout {...base} locale={pageLocale} />
+      </QueryProvider>
+    );
+    expect(
+      view.container.querySelector("thead th")?.getAttribute("aria-label")
+    ).toBe(firstWeekday);
+  }
+);
+
 test("later calendar months load their own authoritative availability", async () => {
   const futureMonth = plainDateStringSchema.make("2027-02-01");
   const futureStart = plainDateStringSchema.make("2027-02-10");
