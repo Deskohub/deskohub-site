@@ -1,5 +1,4 @@
 import { Context, Effect, Layer } from "effect";
-import { providePerRequest } from "./provide-per-request";
 
 /** Runs `use` on the operation's own instance of the service. */
 export type OperationRun<S> = <A, E>(
@@ -8,7 +7,7 @@ export type OperationRun<S> = <A, E>(
 
 /**
  * `service` with every operation run on its own instance of
- * `implementation`, built for that operation with `providePerRequest` over
+ * `implementation`: providing it inside the operation builds it there, over
  * what its run or request already built. `operations` forwards each of them
  * through `run`.
  *
@@ -31,7 +30,7 @@ export const servicePerOperation = <I, S, RIn = never>(
     Effect.map(Effect.context<RIn>(), (shared) =>
       operations((use) =>
         Effect.flatMap(Effect.service(service), use).pipe(
-          providePerRequest(implementation),
+          Effect.provide(implementation),
           // The operation's own context wins, so `shared` adds only the
           // requirements built with this Layer, never the span or request
           // context that build ran in.
