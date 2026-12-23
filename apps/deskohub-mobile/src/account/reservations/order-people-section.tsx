@@ -4,7 +4,7 @@ import type {
 } from "@deskohub/workspace-customer-api";
 import Interpolate from "@doist/react-interpolate";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { DateTime, Exit, Option } from "effect";
+import { DateTime, Exit, Match, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import CircleUserRound from "lucide-react-native/icons/circle-user-round";
 import { type ReactNode, useEffect, useState } from "react";
@@ -36,7 +36,6 @@ import {
 } from "./access-window-text";
 import { shortDate } from "./booking-ticket-text";
 import {
-  InvitationResend,
   inviteeResend,
   OrderContact,
   orderContactOf,
@@ -190,7 +189,7 @@ export function OrderPeopleSection({
       setResentUntil((held) => ({ ...held, [inviteeId]: retryAt }));
     }
     setFailure(
-      InvitationResend.$match(answer, {
+      Match.valueTags(answer, {
         TooSoon: () => m.reservations_people_resend_later({}, { locale }),
         NotSent: () => m.reservations_people_not_resent({ email }, { locale }),
         Unknown: () =>

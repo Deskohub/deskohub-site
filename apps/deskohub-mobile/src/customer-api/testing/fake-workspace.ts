@@ -1191,24 +1191,29 @@ const serverLayer = (workspace: FakeWorkspace) => {
         .handle("getReservationPassFunding", passesUnavailable)
         // Queues a gift's invitation, which then can't be sent again for now.
         .handle("resendPassInvitation", ({ params }) =>
-          Effect.suspend(() => {
-            const list = workspace.passList;
-            if (list === undefined) return passesUnavailable();
-            const gift = list.boughtForOthers.find(
-              ({ passId }) => passId === params.passId
-            );
-            if (gift?.canResend !== true)
-              return Effect.succeed({ status: "unavailable" as const });
-            workspace.passList = {
-              ...list,
-              boughtForOthers: list.boughtForOthers.map((entry) =>
-                entry === gift
-                  ? { ...gift, invitation: "pending", canResend: false }
-                  : entry
-              ),
-            };
-            return Effect.succeed({ status: "queued" as const });
-          })
+          Effect.suspend(
+            (): Effect.Effect<
+              { readonly status: "queued" | "unavailable" },
+              CustomerPassesUnavailable
+            > => {
+              const list = workspace.passList;
+              if (list === undefined) return passesUnavailable();
+              const gift = list.boughtForOthers.find(
+                ({ passId }) => passId === params.passId
+              );
+              if (gift?.canResend !== true)
+                return Effect.succeed({ status: "unavailable" });
+              workspace.passList = {
+                ...list,
+                boughtForOthers: list.boughtForOthers.map((entry) =>
+                  entry === gift
+                    ? { ...gift, invitation: "pending", canResend: false }
+                    : entry
+                ),
+              };
+              return Effect.succeed({ status: "queued" });
+            }
+          )
         )
         .handle("getUnlimitedAutoRenewals", () =>
           Effect.succeed(workspace.autoRenewals)

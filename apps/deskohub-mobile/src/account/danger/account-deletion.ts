@@ -59,7 +59,9 @@ export const requestAccountDeletionAtom = customerDataRuntime.fn(
           customerWrite,
           Effect.map((answer): DeletionAnswer => answer),
           Effect.catchTags(
-            whenUnclear(() => Effect.succeed({ status: "unconfirmed" }))
+            whenUnclear(() =>
+              Effect.succeed<DeletionAnswer>({ status: "unconfirmed" })
+            )
           )
         )
       ),

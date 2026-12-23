@@ -204,11 +204,18 @@ export const settleChange = <E2, R2>(
     saved.pipe(
       Effect.orElseSucceed(() => Option.none<boolean>()),
       Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.fail(new CustomerChangeUnknown({ cause })),
-          onSome: (isSaved) =>
-            isSaved ? Effect.void : Effect.fail(new CustomerChangeNotSaved()),
-        })
+        (
+          held
+        ): Effect.Effect<
+          void,
+          CustomerChangeNotSaved | CustomerChangeUnknown
+        > => {
+          if (Option.isNone(held))
+            return Effect.fail(new CustomerChangeUnknown({ cause }));
+          return held.value
+            ? Effect.void
+            : Effect.fail(new CustomerChangeNotSaved());
+        }
       )
     )
   );
