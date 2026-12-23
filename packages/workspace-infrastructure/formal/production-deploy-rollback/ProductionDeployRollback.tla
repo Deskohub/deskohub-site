@@ -52,20 +52,20 @@ Prepare ==
   /\ phase' = "migrate"
   /\ live' = IF Fault = "earlyTraffic" /\ mode # "disabled"
              THEN [live EXCEPT ![GCP] = "candidate"] ELSE live
-  /\ UNCHANGED <<mode, migrated, staged, attempted, healthy, checked, restoreFailed, release>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, attempted, healthy, checked, restoreFailed, release>>
 
 Migrate ==
   /\ phase = "migrate"
   /\ phase' = "stageVercel"
   /\ migrated' = TRUE
-  /\ UNCHANGED <<mode, staged, attempted, live, healthy, checked, restoreFailed, release>>
+  /\ UNCHANGED <<undo, mode, staged, attempted, live, healthy, checked, restoreFailed, release>>
 
 \* After migration, probe the staged deployment's auth and RPC readiness.
 ProbeStagedVercel ==
   /\ phase = "stageVercel"
   /\ phase' = IF mode = "disabled" THEN "promoteVercel" ELSE "promoteGCP"
   /\ staged' = TRUE
-  /\ UNCHANGED <<mode, migrated, attempted, live, healthy, checked, restoreFailed, release>>
+  /\ UNCHANGED <<undo, mode, migrated, attempted, live, healthy, checked, restoreFailed, release>>
 
 \* The promoted release serves, but stays pending: it is unverified until
 \* Confirm records that its checks passed.
@@ -77,7 +77,7 @@ PromoteGCP ==
   /\ recorded' = IF Fault = "settleAsGood" THEN "candidate" ELSE recorded
   /\ pending' = (Fault # "settleAsGood")
   /\ UNCHANGED <<lock, doubt, refused, stolen, unreached>>
-  /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, healthy, checked, restoreFailed>>
 
 \* The record names the candidate as the release to return to.
 Confirmed ==
@@ -90,20 +90,20 @@ CheckGCP ==
   /\ phase' = "promoteVercel"
   /\ healthy' = TRUE
   /\ IF Fault = "confirmUnchecked" THEN Confirmed ELSE UNCHANGED release
-  /\ UNCHANGED <<mode, migrated, staged, attempted, live, checked, restoreFailed>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, attempted, live, checked, restoreFailed>>
 
 PromoteVercel ==
   /\ phase = "promoteVercel"
   /\ phase' = "smoke"
   /\ attempted' = attempted \cup {VC}
   /\ live' = [live EXCEPT ![VC] = "candidate"]
-  /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed, release>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, healthy, checked, restoreFailed, release>>
 
 Smoke ==
   /\ phase = "smoke"
   /\ phase' = "confirm"
   /\ checked' = (Fault # "skipSmoke")
-  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, restoreFailed, release>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, attempted, live, healthy, restoreFailed, release>>
 
 \* One compare-and-set, without the lock. Without Cloud Run there is no
 \* record to write. The command retries an outage, and repeating it after a
@@ -113,7 +113,7 @@ Confirm ==
   /\ undo = "auto"
   /\ phase' = "released"
   /\ IF mode = "disabled" THEN UNCHANGED release ELSE Confirmed
-  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
 
 GCPAfterDeploy == {live, [live EXCEPT ![GCP] = "candidate"],
                         [live EXCEPT ![GCP] = "partial"]}
@@ -154,7 +154,7 @@ Fail ==
             /\ attempted' = IF Fault = "silentFailure" /\ phase = "smoke"
                             THEN attempted \ {GCP} ELSE attempted
             /\ UNCHANGED <<live, release>>
-  /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, healthy, checked, restoreFailed>>
 
 \* The result cannot be recorded, or the answer to a write that landed was
 \* lost. Every check passed, so both providers stay on the candidate.
@@ -165,7 +165,7 @@ FailToConfirm ==
   /\ phase' = IF Fault = "rollBackChecked" THEN "recover" ELSE "unconfirmed"
   /\ \/ UNCHANGED release
      \/ Confirmed
-  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
 
 \* Someone restored Cloud Run by hand meanwhile, or moved its traffic without
 \* the record. Confirming then finds that the release serves no longer.
@@ -273,13 +273,13 @@ Restore ==
           ELSE IF VercelStays
           THEN restoreFailed' = restoreFailed \cup {VC} /\ UNCHANGED <<live, release>>
           ELSE RestoreVercel
-  /\ UNCHANGED <<phase, mode, migrated, staged, healthy, checked>>
+  /\ UNCHANGED <<phase, undo, mode, migrated, staged, healthy, checked>>
 
 ReportRecovery ==
   /\ phase = "recover"
   /\ attempted = {}
   /\ phase' = IF restoreFailed = {} THEN "restored" ELSE "recoveryNeeded"
-  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, checked, restoreFailed, release>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed, release>>
 
 \* The runner is gone: no later step runs, the rollback included. Lost inside
 \* a Cloud Run change, it leaves the lock held and the outcome unknown.
@@ -287,7 +287,7 @@ Lose ==
   /\ phase \in {"prepare", "migrate", "stageVercel", "promoteGCP", "checkGCP",
                 "promoteVercel", "smoke", "confirm", "recover"}
   /\ phase' = "lost"
-  /\ UNCHANGED <<mode, migrated, staged, attempted, healthy, checked, restoreFailed>>
+  /\ UNCHANGED <<undo, mode, migrated, staged, attempted, healthy, checked, restoreFailed>>
   /\ \/ UNCHANGED <<live, release>>
      \/ /\ phase = "promoteGCP" \/ (phase = "recover" /\ GCP \in attempted /\ ~RefusesRestore)
         /\ live' \in GCPAfterDeploy \cup {[live EXCEPT ![GCP] = Baseline(GCP)]}
@@ -308,13 +308,9 @@ Done ==
   /\ Fault # "deadlock"
   /\ UNCHANGED vars
 
-Next ==
-  \/ MoveAway
-  \/ UndoByHand
-  \/ /\ UNCHANGED undo
-     /\ \/ Prepare \/ Migrate \/ ProbeStagedVercel \/ PromoteGCP \/ CheckGCP
-        \/ PromoteVercel \/ Smoke \/ Confirm \/ FailToConfirm \/ Fail \/ Lose
-        \/ Restore \/ ReportRecovery \/ Done
+Next == Prepare \/ Migrate \/ ProbeStagedVercel \/ PromoteGCP \/ CheckGCP
+        \/ PromoteVercel \/ Smoke \/ Confirm \/ FailToConfirm \/ MoveAway
+        \/ UndoByHand \/ Fail \/ Lose \/ Restore \/ ReportRecovery \/ Done
 
 NoPreMigrationLiveTraffic ==
   ~migrated => \A side \in Sides: live[side] = Baseline(side)
