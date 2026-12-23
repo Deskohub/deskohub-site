@@ -129,7 +129,18 @@ const computedReaders = new Set(["Bun", "process", "readEnvSchema"]);
 
 /** Modules that hand out a reader under a name the scan would not know. */
 const readerModule =
-  /^(?:(?:node:)?process|bun|effect\/(?:index|Config|ConfigProvider)(?:\.\w+)?)$/;
+  /^(?:(?:node:)?process|bun|effect(?:\/(?:index|Config|ConfigProvider)(?:\.\w+)?)?)$/;
+
+/** Of those, the names that are never ordinary words. */
+const unmistakableModule = /^(?:node:|effect\/)/;
+
+/** The forms the scan can name a setting in, for a failing test to show. */
+export const acceptedReads = [
+  "process.env.NAME",
+  'process.env["NAME"]',
+  'Config.String("NAME") and its siblings, such as Config.Redacted',
+  "readEnvSchema(schema) with a Schema.Struct constant",
+] as const;
 
 interface SettingReads {
   /** Each setting name with the places that read it. */
@@ -202,6 +213,32 @@ const isMemberName = (node: ts.Identifier | ts.StringLiteralLike) =>
 const isCallee = (node: ts.Node): node is ts.Expression =>
   ts.isCallExpression(node.parent) && node.parent.expression === node;
 
+/** Whether `node` is a computed member's name or a key a pattern takes. */
+const isKey = (node: ts.StringLiteralLike) => {
+  const { parent } = node;
+  return (
+    (ts.isElementAccessExpression(parent) &&
+      parent.argumentExpression === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    (ts.isPropertyAssignment(parent) &&
+      parent.name === node &&
+      isAssignmentTarget(node)) ||
+    (ts.isCallExpression(parent) &&
+      parent.expression.getText().startsWith("Reflect."))
+  );
+};
+
+/** Whether `node` names a module to import, export from or require. */
+const isModuleName = ({ parent }: ts.StringLiteralLike) =>
+  ts.isImportDeclaration(parent) ||
+  ts.isExportDeclaration(parent) ||
+  ts.isExternalModuleReference(parent) ||
+  (ts.isCallExpression(parent) &&
+    (parent.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      /(?:^|\.)(?:require|getBuiltinModule)$/.test(
+        parent.expression.getText()
+      )));
+
 /** Whether `import ... from "effect"` only takes named members. */
 const isNamedImport = ({ parent }: ts.Node) =>
   ts.isImportDeclaration(parent) &&
@@ -245,15 +282,28 @@ export const readSettings = (
     );
   };
 
-  /** Whether `name` is this file's own variable or parameter. */
+  /** Whether `name` is this file's own variable, parameter or function. */
   const isLocal = (name: ts.Identifier) => {
     const declaration = checker.getSymbolAtLocation(name)?.valueDeclaration;
     return (
       declaration !== undefined &&
-      (ts.isParameter(declaration) || ts.isVariableDeclaration(declaration)) &&
+      (ts.isParameter(declaration) ||
+        ts.isVariableDeclaration(declaration) ||
+        ts.isFunctionDeclaration(declaration)) &&
       !(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)
     );
   };
+
+  /**
+   * Whether an import of ours is what `name` means. The module that exports
+   * a real reader is reported itself.
+   */
+  const isImported = (name: ts.Identifier) =>
+    checker
+      .getSymbolAtLocation(name)
+      ?.declarations?.some((declaration) =>
+        ts.isImportSpecifier(declaration)
+      ) === true;
 
   /** The constant arrow function `name` is an unchanged parameter of. */
   const helperOf = (name: ts.Identifier) => {
@@ -422,16 +472,15 @@ export const readSettings = (
 
   const readConfig = (name: ts.Identifier) => {
     const member = name.parent;
-    if (
-      !ts.isPropertyAccessExpression(member) ||
-      member.expression !== name ||
-      !ts.isCallExpression(member.parent) ||
-      !isCallee(member)
-    ) {
+    if (!ts.isPropertyAccessExpression(member) || member.expression !== name) {
       giveUp(member);
       return;
     }
     if (configCombinators.has(member.name.text)) return;
+    if (!ts.isCallExpression(member.parent) || !isCallee(member)) {
+      giveUp(member);
+      return;
+    }
     const index = configReaders.get(member.name.text);
     if (index === undefined) {
       giveUp(member.parent);
@@ -456,8 +505,9 @@ export const readSettings = (
       giveUp(name);
       return;
     }
-    if (isLocal(name)) return;
+    if (isLocal(name) || ts.isTypeOfExpression(parent)) return;
     if (name.text === "process") {
+      if (isImported(name)) return;
       const isMethodCall =
         ts.isPropertyAccessExpression(parent) &&
         parent.name === name &&
@@ -469,7 +519,12 @@ export const readSettings = (
       readConfig(name);
       return;
     }
-    giveUp(name);
+    const isBunMember =
+      name.text === "Bun" &&
+      ts.isPropertyAccessExpression(parent) &&
+      parent.expression === name &&
+      parent.name.text !== "env";
+    if (!isBunMember) giveUp(name);
   };
 
   for (const file of files) {
@@ -486,16 +541,22 @@ export const readSettings = (
         }
       } else if (ts.isStringLiteralLike(node)) {
         if (
-          readerModule.test(node.text) ||
-          (computedReaders.has(node.text) && !isMemberName(node)) ||
-          (node.text === "effect" &&
-            (ts.isImportDeclaration(node.parent) ||
-              ts.isExportDeclaration(node.parent) ||
-              ts.isCallExpression(node.parent)) &&
-            !isNamedImport(node))
+          (unmistakableModule.test(node.text) &&
+            readerModule.test(node.text)) ||
+          (isModuleName(node) &&
+            readerModule.test(node.text) &&
+            !(node.text === "effect" && isNamedImport(node))) ||
+          (computedReaders.has(node.text) && isKey(node))
         ) {
           giveUp(node.parent);
         }
+      } else if (
+        // A computed member of `globalThis` may be any reader.
+        ts.isElementAccessExpression(node) &&
+        node.expression.getText() === "globalThis" &&
+        !ts.isStringLiteralLike(node.argumentExpression)
+      ) {
+        giveUp(node);
       } else if (
         ts.isMetaProperty(node) &&
         node.keywordToken === ts.SyntaxKind.ImportKeyword &&

@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
 import { productionBackendSettings } from "@deskohub/workspace-infrastructure/src/config/production-backend-settings";
 import {
+  acceptedReads,
   productionSourceFiles,
   readSettings,
 } from "./backend-setting-reads.test-utils";
+
+const guidance = `Accepted ways to read a setting: ${acceptedReads.join(", ")}.
+See "Backend settings the release requires" in .agents/skills/deskohub-workspace-operations/references/database-and-releases.md.`;
 
 const scan = (text: string) => {
   const { names, unresolved } = readSettings([{ path: "module.ts", text }]);
@@ -20,17 +24,26 @@ test("the declared production settings are exactly those the backend reads", asy
   );
 
   const { names, unresolved } = readSettings(sources);
-  expect(unresolved).toEqual([]);
+  expect(
+    unresolved,
+    `The scan cannot name the setting read here.\n${guidance}`
+  ).toEqual([]);
 
   const undeclared = [...names].filter(
     ([name]) => !Object.hasOwn(productionBackendSettings, name)
   );
-  expect(undeclared).toEqual([]);
+  expect(
+    undeclared,
+    `The backend reads settings productionBackendSettings does not declare.\n${guidance}`
+  ).toEqual([]);
 
   const unread = Object.keys(productionBackendSettings).filter(
     (name) => !names.has(name)
   );
-  expect(unread).toEqual([]);
+  expect(
+    unread,
+    `productionBackendSettings declares settings the backend does not read.\n${guidance}`
+  ).toEqual([]);
 }, 60_000);
 
 test("the image sets every setting declared as coming from it", async () => {
@@ -69,6 +82,30 @@ test("the scan names the setting in each plain read", () => {
     ],
     unresolved: [],
   });
+});
+
+test("the scan ignores harmless strings and forms", () => {
+  for (const text of [
+    'const step = { kind: "process" };',
+    'const step = { "process": run };',
+    'const host = { runtime: "bun", name: "Bun" };',
+    'Effect.withSpan("process");',
+    'log("effect", "readEnvSchema");',
+    'if (kind === "process") stop();',
+    'const kinds = ["process", "bun"];',
+    'const hosted = typeof process !== "undefined";',
+    'const onBun = typeof Bun !== "undefined";',
+    "type Host = typeof process;",
+    "function process(unit: string) {} process(unit); units.map(process);",
+    'import { process } from "./unit"; process(unit); units.map(process);',
+    "Bun.file(path);",
+    'const optional = Config.String("NAME").pipe(Config.option);',
+  ]) {
+    expect({ text, unresolved: scan(text).unresolved }).toEqual({
+      text,
+      unresolved: [],
+    });
+  }
 });
 
 test("the scan ignores other things that share a reader's name", () => {
@@ -116,6 +153,12 @@ const unnamedReads = {
     "globalThis.process.env.SECRET;",
     'globalThis["process"].env.SECRET;',
     'const key = "process"; globalThis[key].env.SECRET;',
+    'Reflect.get(globalThis, "process").env.SECRET;',
+    'const { "process": host } = globalThis;',
+    'let host; ({ "process": host } = globalThis);',
+    'const host = process.getBuiltinModule("process");',
+    'import host = require("process");',
+    'const load = createRequire(import.meta.url); load("node:process");',
     "const { process: host } = globalThis;",
     "let host; ({ process: host } = globalThis);",
     "let host; ({ outer: { process: host } } = holder);",
