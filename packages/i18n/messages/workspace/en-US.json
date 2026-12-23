@@ -190,7 +190,6 @@
   "accountReservationValidity": "Validity",
   "accountReservationSetupFrom": "Setup from {time}",
   "withdrawalLoading": "Loading the withdrawal details.",
-  "withdrawalUnavailableTitle": "You can't withdraw from this reservation online",
   "withdrawalRefusedNotWithdrawable": "You can only withdraw online from a paid, confirmed reservation.",
   "withdrawalRefusedBusinessPurpose": "This reservation was booked for a business, so the right of withdrawal doesn't apply to it.",
   "withdrawalRefusedPeriodEnded": "The withdrawal period has ended.",

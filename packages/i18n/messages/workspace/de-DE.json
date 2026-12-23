@@ -190,7 +190,6 @@
   "accountReservationValidity": "Gültigkeit",
   "accountReservationSetupFrom": "Vorbereitung ab {time}",
   "withdrawalLoading": "Die Details zum Widerruf werden geladen.",
-  "withdrawalUnavailableTitle": "Diese Reservierung kann nicht online widerrufen werden",
   "withdrawalRefusedNotWithdrawable": "Online widerrufen kannst du nur eine bezahlte und bestätigte Reservierung.",
   "withdrawalRefusedBusinessPurpose": "Die Reservierung wurde für ein Unternehmen vorgenommen, daher gilt das Widerrufsrecht für sie nicht.",
   "withdrawalRefusedPeriodEnded": "Die Widerrufsfrist ist bereits abgelaufen.",

@@ -34,6 +34,7 @@ import { ScrollScreen } from "../../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
+import { useFontScale } from "../../ui/viewport";
 import {
   WithdrawalConfirmationFailure,
   type WithdrawalNameField,
@@ -162,6 +163,7 @@ function WithdrawalStatement({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
+  const emailInstead = useContactCopy(m.withdrawal_email_instead);
   const basis = quote.refundBasis;
   return (
     <View style={styles.screen}>
@@ -180,7 +182,12 @@ function WithdrawalStatement({
             tone="error"
             message={Option.getOrUndefined(
               Option.map(failure, (current) =>
-                confirmationFailureMessage(current, quote.receiptEmail, locale)
+                confirmationFailureMessage(
+                  current,
+                  quote.receiptEmail,
+                  emailInstead,
+                  locale
+                )
               )
             )}
           />
@@ -301,12 +308,12 @@ function WithdrawalStatement({
 const confirmationFailureMessage = (
   failure: WithdrawalConfirmationFailure,
   receiptEmail: string,
+  emailInstead: string,
   locale: AppLocale
 ) =>
   WithdrawalConfirmationFailure.$match(failure, {
     Failed: ({ error }) =>
-      sharedViewErrorMessage(error, locale) ??
-      m.account_error_unexpected({}, { locale }),
+      `${withdrawalErrorMessage(error, locale)} ${emailInstead}`,
     NotReceived: () => m.withdrawal_not_received({}, { locale }),
     Unconfirmed: ({ reason }) => {
       const email = emailWithBreak(receiptEmail);
@@ -340,7 +347,25 @@ function DetailRow({
   );
 }
 
-/** The quote didn't load: the shared failure copy, with a retry when it can help. */
+/**
+ * Where to email the withdrawal, in the sentence `copy` gives. The address
+ * keeps to one line, so nobody reads a space into it, and breaks before its @
+ * only at text sizes too large for a phone's line.
+ */
+const useContactCopy = (copy: typeof m.withdrawal_email_instead) => {
+  const locale = useAppLocale();
+  const sentence = copy({}, { locale });
+  return useFontScale() >= 1.5 ? emailWithBreak(sentence) : sentence;
+};
+
+const withdrawalErrorMessage = (error: CustomerViewError, locale: AppLocale) =>
+  sharedViewErrorMessage(error, locale) ??
+  m.account_error_unexpected({}, { locale });
+
+/**
+ * The quote didn't load: the shared failure copy, with a retry when it can
+ * help, and where to email the withdrawal instead.
+ */
 function WithdrawalUnavailable({
   error,
   retrying,
@@ -351,30 +376,33 @@ function WithdrawalUnavailable({
   readonly onRetry: () => void;
 }) {
   const locale = useAppLocale();
-  const message =
-    sharedViewErrorMessage(error, locale) ??
-    m.account_error_unexpected({}, { locale });
+  const message = withdrawalErrorMessage(error, locale);
+  const emailInstead = useContactCopy(m.withdrawal_email_instead);
   return (
     <View style={styles.screen}>
       <ScrollScreen>
         {isRetryableViewError(error) ? (
           <ErrorState
-            message={message}
+            title={message}
+            message={emailInstead}
             retryLabel={m.account_retry({}, { locale })}
             onRetry={onRetry}
             retrying={retrying}
           />
         ) : (
-          <Notice tone="error" message={message} />
+          <Notice tone="error" message={`${message} ${emailInstead}`} />
         )}
       </ScrollScreen>
     </View>
   );
 }
 
-/** The refusals with their own sentence; the others share one. */
+/** The refusals whose reason the app explains. */
 const refusalMessages: Partial<
-  Record<CustomerWithdrawalRefusedReason, typeof m.withdrawal_refused_other>
+  Record<
+    CustomerWithdrawalRefusedReason,
+    typeof m.withdrawal_refused_period_ended
+  >
 > = {
   period_ended: m.withdrawal_refused_period_ended,
   already_withdrawn: m.withdrawal_refused_already,
@@ -425,8 +453,9 @@ function WithdrawalLoading() {
 }
 
 /**
- * Why the customer can't withdraw now, with the way back; `notReceived` after
- * a confirmation nobody received.
+ * Why the customer can't withdraw online, with the way back; `notReceived`
+ * after a confirmation nobody received. Unless the withdrawal is already
+ * received it says where to write, since only this form is closed.
  */
 function WithdrawalRefused({
   reason,
@@ -437,18 +466,21 @@ function WithdrawalRefused({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const why = refusalMessages[reason];
-  const body = notReceived
-    ? [why, m.withdrawal_not_received_refused]
-        .flatMap((message) => message?.({}, { locale }) ?? [])
-        .join(" ")
-    : (why ?? m.withdrawal_refused_other)({}, { locale });
+  const contact = useContactCopy(
+    notReceived ? m.withdrawal_not_received_refused : m.withdrawal_refused_email
+  );
+  const body = [
+    refusalMessages[reason]?.({}, { locale }),
+    reason !== "already_withdrawn" && contact,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <View style={styles.screen}>
       <ScrollScreen>
         <EmptyState
           icon={CircleAlert}
-          title={m.withdrawal_refused_title({}, { locale })}
+          title={m.withdrawalUnavailableTitle({}, { locale })}
           body={body}
           live="polite"
         />

@@ -11,6 +11,7 @@
   "reservationStatusAttention": "Vyžaduje pozornosť",
   "reservationWithdrawalAction": "Odstúpiť od zmluvy",
   "withdrawalConfirmTitle": "Odstúpenie od zmluvy",
+  "withdrawalUnavailableTitle": "Od tejto rezervácie nemožno odstúpiť online",
   "withdrawalReservationReference": "Číslo rezervácie",
   "withdrawalReservationLabel": "Rezervácia",
   "withdrawalCustomerName": "Meno",
