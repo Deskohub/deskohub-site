@@ -509,7 +509,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         if (roll >= 2 && roll < 5) refuses = "CONFIRMED";
         if (roll === 5) refuses = "reads";
         if (roll === 6) refuses = "reassigns";
-        if (roll === 7) onStatusWrite = () => staffEdit("  during");
+        if (roll === 7)
+          onStatusWrite = () => {
+            const cancelledBefore = new Set(staffCancelled);
+            staffEdit("  during");
+            // The change may be cancelling that booking itself.
+            for (const id of staffCancelled)
+              if (!cancelledBefore.has(id)) releasing.add(id);
+          };
         const fault = failingWrite ? `write ${failingWrite}` : refuses;
         if (fault) log.push(`  failing: ${fault}`);
         await failWriteAfter(failingWrite);

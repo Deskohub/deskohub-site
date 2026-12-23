@@ -123,7 +123,6 @@ export const judgePassDayBooking = (
     booked?.has(day.serviceDate) === true ||
     purchase.status === "void" ||
     purchase.status === "pending_payment";
-  if (bookedOn < today && !isHistory && !isUngranted) return { _tag: "passed" };
   const isTheirs = [day.dotyposCustomerId, recipientId].some(
     (customerId) =>
       customerId !== undefined &&
@@ -132,9 +131,10 @@ export const judgePassDayBooking = (
         customerId,
       })
   );
-  return isTheirs
-    ? { _tag: "held", day, booking, bookedOn }
-    : { _tag: "givenAway" };
+  if (!isTheirs) return { _tag: "givenAway" };
+  return bookedOn < today && !isHistory && !isUngranted
+    ? { _tag: "passed" }
+    : { _tag: "held", day, booking, bookedOn };
 };
 
 const readBookings = Effect.fnUntraced(function* (
