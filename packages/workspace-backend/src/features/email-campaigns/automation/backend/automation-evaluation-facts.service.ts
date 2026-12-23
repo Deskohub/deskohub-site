@@ -32,10 +32,10 @@ import {
   type AudienceDotyposReads,
   audienceDotyposReads,
 } from "../../backend/audience-facts.service";
-import { AutomationUnitFetchFailure } from "./automation-unit-handler";
-
-/** The most Dotypos requests one packed unit makes (§5.3). */
-const maxUnitRequestCost = 8;
+import {
+  AutomationUnitFetchFailure,
+  automationUnitRequestCostLimit,
+} from "./automation-unit-handler";
 
 /**
  * The most booked reservations a customer can have and still share a packed
@@ -43,7 +43,7 @@ const maxUnitRequestCost = 8;
  * cap. A customer above it becomes a solo unit (§5.3).
  */
 export const soloUnitBookingThreshold =
-  (maxUnitRequestCost - 1) * dotyposIdReadBatchSize;
+  (automationUnitRequestCostLimit - 1) * dotyposIdReadBatchSize;
 
 /**
  * What one automation unit evaluates: the version's entry audience
@@ -370,7 +370,7 @@ const packCustomers = (
   };
   for (const id of new Set(customers)) {
     const booked = reads.visits ? (bookings.get(id) ?? 0) : 0;
-    if (requestCost(reads, booked, 1) > maxUnitRequestCost) {
+    if (requestCost(reads, booked, 1) > automationUnitRequestCostLimit) {
       // Units follow id order, so the open unit closes before a solo one.
       close();
       chunks.push({
@@ -382,7 +382,7 @@ const packCustomers = (
     if (
       open.customers.length >= dotyposIdReadBatchSize ||
       requestCost(reads, open.bookings + booked, open.customers.length + 1) >
-        maxUnitRequestCost
+        automationUnitRequestCostLimit
     ) {
       close();
     }

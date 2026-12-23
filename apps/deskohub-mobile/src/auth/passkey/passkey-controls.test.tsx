@@ -7,7 +7,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import RotateCcw from "lucide-react-native/icons/rotate-ccw";
 import {
   act,
@@ -34,7 +34,7 @@ import {
 /** The ceremonies the controls run; each test sets the ones it needs. */
 let ceremonies: PasskeyCeremonyApi = {
   isSupported: Effect.succeed(true),
-  signIn: Effect.void,
+  signIn: Effect.succeedNone,
   addPasskey: () => Effect.succeed({ id: "synthetic-passkey", name: "Pixel" }),
 };
 
@@ -215,6 +215,7 @@ describe("AddPasskeyAction", () => {
 describe("PasskeySignInOption", () => {
   test("records the sign-in as started with the passkey method before its ceremony runs", async () => {
     const steps: Array<string> = [];
+    const ada = Option.some({ user: { id: "ada" } });
     const capture = spyOn(analytics, "capture").mockImplementation((event) => {
       steps.push(`${event.name} ${JSON.stringify(event.properties)}`);
     });
@@ -223,10 +224,12 @@ describe("PasskeySignInOption", () => {
         ...ceremonies,
         signIn: Effect.sync(() => {
           steps.push("ceremony");
+          return ada;
         }),
       };
       const option = await draw(PasskeySignInOption, {
-        onSignedIn: () => steps.push("signed in"),
+        onSignedIn: (answered) =>
+          steps.push(answered === ada ? "signed in as ada" : "signed in"),
       });
 
       await option.press();
@@ -234,7 +237,7 @@ describe("PasskeySignInOption", () => {
       expect(steps).toEqual([
         'sign-in started {"method":"passkey"}',
         "ceremony",
-        "signed in",
+        "signed in as ada",
       ]);
     } finally {
       capture.mockRestore();

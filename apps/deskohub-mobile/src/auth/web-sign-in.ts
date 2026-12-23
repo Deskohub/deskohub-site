@@ -1,13 +1,15 @@
-import { Clock, type DateTime, Effect, Match, Option } from "effect";
+import { Clock, type DateTime, Effect, Match, Option, Schedule } from "effect";
 import { type SignInMethod, trackSignInCompleted } from "../analytics/events";
 import type { AppLocale } from "../i18n/app-locale";
 import { webCallbackPath, withSignInMethod } from "./auth-callback";
 import { authClient } from "./auth-client.web";
-import type { AuthUser } from "./auth-session-state";
+import { type AuthUser, namesSession } from "./auth-session-state";
 import type { NativeHandoffRequest } from "./native-handoff-request";
+import { refuseSession } from "./refused-session";
 import { withSessionWriteLock } from "./session-write-lock";
 import { signInLocaleHeaders } from "./sign-in-locale";
 import { signOutOf } from "./sign-out-request";
+import { type SignedInAs, signedInAs } from "./signed-in-as";
 import {
   completeReauthentication,
   loadReauthentication,
@@ -118,6 +120,7 @@ export const isSignInAttemptCompleted = (attempts: readonly string[]) =>
  * Signs in with the email's code. The request names the app's locale, which
  * an account it creates takes as its language. It waits for a sign-out in
  * flight, whose answer would otherwise expire the new session's cookie.
+ * Succeeds with whom the answer names.
  */
 export const verifySignInCode = (
   email: string,
@@ -132,12 +135,12 @@ export const verifySignInCode = (
         fetchOptions: { signal, headers: signInLocaleHeaders(locale) },
       })
     )
-  ).pipe(Effect.asVoid, Effect.withSpan("WebSignIn.verifySignInCode"));
+  ).pipe(Effect.map(signedInAs), Effect.withSpan("WebSignIn.verifySignInCode"));
 
 /**
  * Claims a magic-link token without a callback, for a JSON answer. The
  * request names the app's locale, and waits for a sign-out in flight, as
- * the sign-in code does.
+ * the sign-in code does. Succeeds with whom the answer names.
  */
 export const verifyMagicLinkToken = (token: string, locale: AppLocale) =>
   withSessionWriteLock(
@@ -147,7 +150,10 @@ export const verifyMagicLinkToken = (token: string, locale: AppLocale) =>
         fetchOptions: { signal, headers: signInLocaleHeaders(locale) },
       })
     )
-  ).pipe(Effect.asVoid, Effect.withSpan("WebSignIn.verifyMagicLinkToken"));
+  ).pipe(
+    Effect.map(signedInAs),
+    Effect.withSpan("WebSignIn.verifyMagicLinkToken")
+  );
 
 /**
  * Mints a handoff code for the native request under the browser session and
@@ -289,48 +295,119 @@ export const appAccountEmail = (
     )
   );
 
-const refuseAccount = (
-  reason: "account-switch" | "reauthentication-unconfirmed"
+/** The browser's session, or `null` when it is signed out. */
+const readWebSession = call("confirm-account", (signal) =>
+  authClient.getSession({ fetchOptions: { signal } })
+).pipe(
+  Effect.filterOrFail(
+    (answer) => answer === null || namesSession(answer),
+    () =>
+      new WebSignInFailure({
+        operation: "confirm-account",
+        reason: "unavailable",
+      })
+  )
+);
+
+/**
+ * Has the page read its own session again and waits until it has settled, for
+ * a few seconds at most. Better Auth starts a read of its own shortly after a
+ * sign-in, which cancels this one and settles in its place. The read decides
+ * nothing; the screen that opens next only finds the new session with it.
+ */
+const refreshPageSession = Effect.callback<void>((resume) => {
+  const page = authClient.$store.atoms.session;
+  if (page === undefined) return resume(Effect.void);
+  const stopListening = page.listen(({ isRefetching }) => {
+    if (isRefetching) return;
+    stopListening();
+    resume(Effect.void);
+  });
+  void page.get().refetch();
+  return Effect.sync(stopListening);
+}).pipe(Effect.timeoutOption("5 seconds"), Effect.asVoid);
+
+const notConfirmed = (
+  reason: "account-switch" | "reauthentication-unconfirmed",
+  signedOut: boolean
 ) =>
-  signOutOf(authClient).pipe(
-    Effect.ignore,
-    Effect.andThen(
-      Effect.fail(
-        new WebSignInFailure({ operation: "confirm-account", reason })
-      )
-    )
+  Effect.fail(
+    new WebSignInFailure({ operation: "confirm-account", reason, signedOut })
   );
 
 /**
- * After a reauthentication's sign-in, the browser must be signed in to the
- * account it started from. Another account's session, or one whose account
- * can't be read or was never known, is signed out and refused, so the page
- * never carries on as someone else.
+ * Signs out a session nobody can tell is the right one. It may well be, so
+ * when the sign-out fails the session isn't recorded as refused.
  */
-export const confirmWebAccount = (expectation: WebAccountExpectation) =>
-  Match.value(expectation).pipe(
-    Match.discriminatorsExhaustive("kind")({
-      none: () => Effect.void,
-      unrecoverable: () => refuseAccount("reauthentication-unconfirmed"),
-      account: ({ userId }) =>
-        call("confirm-account", (signal) =>
-          authClient.getSession({ fetchOptions: { signal } })
-        ).pipe(
-          Effect.catch(() => refuseAccount("reauthentication-unconfirmed")),
-          Effect.filterOrElse(
-            (data) => data?.user.id === userId,
-            (data) =>
-              refuseAccount(
-                data === null || data === undefined
-                  ? "reauthentication-unconfirmed"
-                  : "account-switch"
-              )
-          ),
-          Effect.asVoid
-        ),
+const refuseUnknownAccount = Effect.isSuccess(signOutOf(authClient)).pipe(
+  Effect.flatMap((signedOut) =>
+    notConfirmed("reauthentication-unconfirmed", signedOut)
+  )
+);
+
+/** Signs the browser out of a refused account, once more after a failure. */
+export const endRefusedSession = signOutOf(authClient).pipe(
+  Effect.retry({ times: 1, schedule: Schedule.spaced("1 second") })
+);
+
+/**
+ * A code's answer names the account but not its session, which only a read
+ * can tell. It is needed once the sign-out failed.
+ */
+const recordUnnamedSession = (userId: string) =>
+  readWebSession.pipe(
+    Effect.tap((current) =>
+      Effect.sync(() => {
+        if (current?.user.id === userId) refuseSession(current.session.id);
+      })
+    ),
+    Effect.ignore
+  );
+
+/**
+ * Records another account's session as refused, then signs it out. When the
+ * sign-out fails too, the record keeps it from opening, also after a reload.
+ */
+const refuseAnotherAccount = ({ user, session }: SignedInAs) =>
+  Effect.gen(function* () {
+    if (session !== undefined) refuseSession(session.id);
+    const signedOut = yield* Effect.isSuccess(endRefusedSession);
+    if (!signedOut) {
+      if (session === undefined) yield* recordUnnamedSession(user.id);
+      yield* refreshPageSession;
+    }
+    return yield* notConfirmed("account-switch", signedOut);
+  });
+
+/**
+ * After a reauthentication's sign-in, the browser must be signed in to the
+ * account it started from. The sign-in's own answer names the account, so
+ * another one is refused and signed out at once, and the right one accepted,
+ * whether or not the session can be read just then. Only an answer that names
+ * nobody leaves it to a read. When that fails too, or the expected account
+ * was never known, the browser is signed out, so the page never carries on as
+ * someone else.
+ */
+export const confirmWebAccount = (
+  expectation: WebAccountExpectation,
+  answered: Option.Option<SignedInAs>
+): Effect.Effect<void, WebSignInFailure> => {
+  if (expectation.kind === "none") return Effect.void;
+  if (expectation.kind === "unrecoverable") return refuseUnknownAccount;
+  const named: Effect.Effect<SignedInAs | null> = Option.match(answered, {
+    onNone: () => Effect.orElseSucceed(readWebSession, () => null),
+    onSome: Effect.succeed,
+  });
+  return named.pipe(
+    Effect.flatMap((current) => {
+      if (current === null) return refuseUnknownAccount;
+      return current.user.id === expectation.userId
+        ? Effect.void
+        : refuseAnotherAccount(current);
     }),
     Effect.withSpan("WebSignIn.confirmWebAccount")
   );
+};
 
 /**
  * Before a reauthentication's email goes out, stores the account it must
@@ -416,12 +493,10 @@ export const magicLinkExpectation = ({
   return Option.match(storedUserId, {
     onSome: (userId) => Effect.succeed({ kind: "account", userId }),
     onNone: () =>
-      call("confirm-account", (signal) =>
-        authClient.getSession({ fetchOptions: { signal } })
-      ).pipe(
+      readWebSession.pipe(
         Effect.map(
           (data): WebAccountExpectation =>
-            data === null || data === undefined
+            data === null
               ? { kind: "none" }
               : { kind: "account", userId: data.user.id }
         ),
@@ -431,6 +506,20 @@ export const magicLinkExpectation = ({
       ),
   });
 };
+
+/**
+ * {@link confirmWebAccount} for a page that opens the next screen at once, so
+ * its session is read first. The link's page waits for its session itself.
+ */
+const confirmBeforeOpening = (
+  expectation: WebAccountExpectation,
+  answered: Option.Option<SignedInAs>
+) =>
+  confirmWebAccount(expectation, answered).pipe(
+    Effect.tap(() =>
+      expectation.kind === "none" ? Effect.void : refreshPageSession
+    )
+  );
 
 /**
  * The stored reauthentication is cleared only once a sign-in is confirmed as
@@ -456,7 +545,7 @@ export const completeWebMagicLink = (
   magicLinkExpectation(context).pipe(
     Effect.flatMap((expectation) =>
       verifyMagicLinkToken(token, locale).pipe(
-        Effect.andThen(confirmWebAccount(expectation))
+        Effect.flatMap((answered) => confirmWebAccount(expectation, answered))
       )
     ),
     Effect.tap(() => clearOnceConfirmed),
@@ -468,8 +557,11 @@ export const completeWebMagicLink = (
  * account switch. The passkey ceremony has already signed in, so a refusal
  * signs the browser out again.
  */
-export const completeWebPasskeySignIn = (expectation: WebAccountExpectation) =>
-  confirmWebAccount(expectation).pipe(
+export const completeWebPasskeySignIn = (
+  expectation: WebAccountExpectation,
+  answered: Option.Option<SignedInAs>
+) =>
+  confirmBeforeOpening(expectation, answered).pipe(
     Effect.tap(() => clearOnceConfirmed),
     Effect.withSpan("WebSignIn.completeWebPasskeySignIn")
   );
@@ -482,7 +574,7 @@ export const completeWebCodeSignIn = (
   locale: AppLocale
 ) =>
   verifySignInCode(email, code, locale).pipe(
-    Effect.andThen(confirmWebAccount(expectation)),
+    Effect.flatMap((answered) => confirmBeforeOpening(expectation, answered)),
     Effect.tap(() => clearOnceConfirmed),
     Effect.withSpan("WebSignIn.completeWebCodeSignIn")
   );

@@ -15,6 +15,7 @@ const signedIn = (userId: string, locale?: AppLocale): AuthSessionState => ({
   status: "signed-in",
   user: { id: userId, email: testEmailAddress(userId) },
   signedInAt,
+  sessionId: "session",
   ...(locale ? { locale } : {}),
 });
 const ada = (locale?: AppLocale) => signedIn("ada", locale);
@@ -43,7 +44,7 @@ describe("activeLocale without a choice in the app", () => {
     const session = toAuthSessionState({
       data: {
         user: { id: "ada", email: testEmailAddress("ada"), locale: "fr-FR" },
-        session: { createdAt: signedInAt },
+        session: { id: "session", createdAt: signedInAt },
       },
       isPending: false,
     });
