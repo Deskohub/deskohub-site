@@ -471,19 +471,16 @@ function makeReservationHoldCleanupServiceLayer(
             Effect.provideService(DotyposService, dotypos)
           );
           if (hold.kind === "none") {
-            const lostSince = attemptedAt.until(checkedAt);
-            if (
-              Temporal.Duration.compare(
-                lostSince,
-                unconfirmedHoldCreationLifetime
-              ) < 0
-            ) {
+            const lookupsEndAt = attemptedAt.add(
+              unconfirmedHoldCreationLifetime
+            );
+            if (Temporal.Instant.compare(checkedAt, lookupsEndAt) < 0) {
               yield* Effect.logInfo(
                 "Unconfirmed reservation hold not found in Dotypos yet"
               );
               // Each wait doubles the time since the lost reply.
               return new HoldCreationUnconfirmed({
-                recheckAt: checkedAt.add(lostSince),
+                recheckAt: checkedAt.add(attemptedAt.until(checkedAt)),
               });
             }
             yield* reservations.expireHoldCreation({
