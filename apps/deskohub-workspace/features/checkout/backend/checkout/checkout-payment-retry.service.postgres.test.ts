@@ -187,7 +187,7 @@ describe.skipIf(!testDatabase)(
         readonly retriedAttempt?: RetriedPaymentAttempt;
       } = {}
     ) =>
-      PaymentLifecycleRepository.use((payments) =>
+      Effect.flatMap(PaymentLifecycleRepository, (payments) =>
         payments.createPendingProviderAttempt({
           provider: "nexi",
           orderId: standaloneReservationOrderId(order.id),
@@ -218,7 +218,7 @@ describe.skipIf(!testDatabase)(
       created.push(held.id);
       const attempt = await run(startPayment(held, date ? { date } : {}));
       await run(
-        PaymentLifecycleRepository.use((payments) =>
+        Effect.flatMap(PaymentLifecycleRepository, (payments) =>
           payments.markTerminal({
             id: attempt.id,
             orderId: standaloneReservationOrderId(held.id),
@@ -246,7 +246,7 @@ describe.skipIf(!testDatabase)(
     });
 
     const recordLatePayment = (order: RetriedOrder) =>
-      LatePaymentRecoveryRepository.use((recoveries) =>
+      Effect.flatMap(LatePaymentRecoveryRepository, (recoveries) =>
         recoveries.start({
           paymentAttemptId: order.attemptId,
           workspaceReservationId: order.id,
@@ -375,7 +375,7 @@ describe.skipIf(!testDatabase)(
         effect: Effect.Effect<A, E, Layer.Success<typeof layer>>
       ) => effect.pipe(Effect.provide(layer), Effect.runPromise);
       const prepare = (order: RetriedOrder) =>
-        CheckoutPaymentRetryService.use((retry) =>
+        Effect.flatMap(CheckoutPaymentRetryService, (retry) =>
           retry.prepare({ orderId: order.id, locale: "en-US" })
         );
       return {
@@ -390,7 +390,7 @@ describe.skipIf(!testDatabase)(
           ),
         openPayPage: (preparation: PaymentRetryPreparation) =>
           runRetry(
-            PayableCheckout.use((checkout) =>
+            Effect.flatMap(PayableCheckout, (checkout) =>
               checkout.open({
                 payStateToken: ready(preparation).payState.freshPayStateToken,
                 page: { locale: "en-US" },
@@ -399,7 +399,7 @@ describe.skipIf(!testDatabase)(
           ),
         recover: (paymentAttemptId: PaymentAttemptId) =>
           runRetry(
-            LatePaymentRecoveryService.use((service) =>
+            Effect.flatMap(LatePaymentRecoveryService, (service) =>
               service.recover({ paymentAttemptId })
             )
           ),
@@ -633,7 +633,7 @@ describe.skipIf(!testDatabase)(
         await run(recordLatePayment(order));
         expect(await retry.recover(order.attemptId)).toBe("refund_required");
         await run(
-          PaymentLifecycleRepository.use((payments) =>
+          Effect.flatMap(PaymentLifecycleRepository, (payments) =>
             payments.markPaid({
               id: attempt.id,
               orderId: standaloneReservationOrderId(order.id),
@@ -751,7 +751,7 @@ describe.skipIf(!testDatabase)(
           name: "another tab started the payment",
           reason: "payment_in_progress",
           change: (order: RetriedOrder) =>
-            WorkspaceReservationRepository.use((reservations) =>
+            Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
               reservations.releaseRetriedAttempt({
                 id: order.id,
                 retriedAttemptId: order.attemptId,
