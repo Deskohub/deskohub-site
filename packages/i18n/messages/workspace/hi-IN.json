@@ -958,7 +958,7 @@
   "reservationAccessInvalidLinkTitle": "बुकिंग का यह प्रवेश लिंक इस्तेमाल नहीं किया जा सकता",
   "reservationAccessInvalidLinkLead": "लिंक मौजूद नहीं है या अब मान्य नहीं है। पुष्टि वाले email से सबसे नया प्रवेश लिंक खोलें।",
   "reservationAccessReopenLinkTitle": "अपने email का लिंक फिर से खोलें",
-  "reservationAccessReopenLinkLead": "इस ब्राउज़र के पास अब बुकिंग का एक्सेस नहीं है। इस पेज पर वापस आने के लिए पुष्टि या निमंत्रण वाले email का लिंक फिर से खोलें।",
+  "reservationAccessReopenLinkLead": "इस ब्राउज़र में यह बुकिंग अब नहीं खुलती। इस पेज पर वापस आने के लिए पुष्टि या निमंत्रण वाले email का लिंक फिर से खोलें।",
   "reservationAccessUnavailableTitle": "प्रवेश PIN उपलब्ध नहीं है",
   "reservationAccessUnavailableLead": "बुकिंग की मौजूदा स्थिति में हम PIN सुरक्षित रूप से नहीं दिखा सकते। अगर पुष्टि की गई बुकिंग इस समय चालू होनी चाहिए, तो हमसे संपर्क करें।",
   "postOrderInvoiceMetadataTitle": "बुकिंग का इनवॉइस | Deskohub Workspace",
