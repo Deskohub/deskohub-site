@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { AppLocaleProvider } from "../../i18n/locale-context";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { Badge } from "../../ui/badge";
@@ -9,7 +10,7 @@ import { LoginEmailCard } from "./login-email-card";
 const badgeBesideAddress = (fontScale: number, compact: boolean) => {
   const tree = elementTree(
     LoginEmailCard,
-    { email: "ada@example.test", compact },
+    { email: testEmailAddress("ada"), compact },
     (node) => (
       <TestWindowDimensions
         value={{ width: 360, height: 780, scale: 3, fontScale }}
