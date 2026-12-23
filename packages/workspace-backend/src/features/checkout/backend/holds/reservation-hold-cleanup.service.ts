@@ -197,63 +197,65 @@ function makeReservationHoldCleanupServiceLayer(
       // Expires an attempt the provider verified abandoned or left unfinished
       // at the bank; a skip when the attempt changed state meanwhile, nothing
       // when the hold can go.
-      const expireUnpaidPaymentAttempt = Effect.fnUntraced(function* (input: {
-        readonly orderId: WorkspaceReservationId;
-        readonly checkedAt?: Temporal.Instant;
-        readonly paymentAttemptId: PaymentAttemptId;
-        readonly reason: "abandoned" | "bank_step_unfinished";
-      }) {
-        const { orderId, paymentAttemptId, reason } = input;
-        yield* Effect.logInfo(
-          "Reservation hold cancellation expiring payment attempt",
-          { reason }
-        );
-        const expired = yield* paymentLifecycle
-          .markTerminal({
-            id: paymentAttemptId,
-            orderId: yield* requireReservationOrderId(orderId),
-            state: "expired",
-            failureCode:
-              reason === "abandoned"
-                ? paymentAbandonedAfterProviderCutoffFailureCode
-                : paymentUnfinishedAtBankStepFailureCode,
-          })
-          .pipe(
-            Effect.tapError((cause) =>
-              Effect.logWarning(
-                "Reservation hold cancellation payment attempt expiration failed",
-                {
-                  orderId,
-                  paymentAttemptId,
-                  cause,
-                }
-              )
-            ),
-            Effect.catchTag("PaymentLifecycleStateError", () =>
-              Effect.succeed(undefined)
-            ),
-            Effect.mapError(
-              ReservationHoldCleanupError.fromError(
-                "Payment attempt expiration failed during hold cleanup."
-              )
-            )
+      const expireUnsettledPaymentAttempt = Effect.fnUntraced(
+        function* (input: {
+          readonly orderId: WorkspaceReservationId;
+          readonly checkedAt?: Temporal.Instant;
+          readonly paymentAttemptId: PaymentAttemptId;
+          readonly reason: "abandoned" | "bank_step_unfinished";
+        }) {
+          const { orderId, paymentAttemptId, reason } = input;
+          yield* Effect.logInfo(
+            "Reservation hold cancellation expiring payment attempt",
+            { reason }
           );
-        if (!expired) {
-          yield* Effect.logWarning(
-            "Reservation hold cancellation skipped: payment attempt state changed"
+          const expired = yield* paymentLifecycle
+            .markTerminal({
+              id: paymentAttemptId,
+              orderId: yield* requireReservationOrderId(orderId),
+              state: "expired",
+              failureCode:
+                reason === "abandoned"
+                  ? paymentAbandonedAfterProviderCutoffFailureCode
+                  : paymentUnfinishedAtBankStepFailureCode,
+            })
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning(
+                  "Reservation hold cancellation payment attempt expiration failed",
+                  {
+                    orderId,
+                    paymentAttemptId,
+                    cause,
+                  }
+                )
+              ),
+              Effect.catchTag("PaymentLifecycleStateError", () =>
+                Effect.succeed(undefined)
+              ),
+              Effect.mapError(
+                ReservationHoldCleanupError.fromError(
+                  "Payment attempt expiration failed during hold cleanup."
+                )
+              )
+            );
+          if (!expired) {
+            yield* Effect.logWarning(
+              "Reservation hold cancellation skipped: payment attempt state changed"
+            );
+            yield* recordSkippedCleanupAttempt(input);
+            return "skipped" as const;
+          }
+          yield* Effect.annotateLogsScoped({
+            paymentAttemptExpirationChanged: expired.changed,
+          });
+          yield* Effect.logInfo(
+            "Reservation hold cancellation expired payment attempt",
+            { reason }
           );
-          yield* recordSkippedCleanupAttempt(input);
-          return "skipped" as const;
+          return undefined;
         }
-        yield* Effect.annotateLogsScoped({
-          paymentAttemptExpirationChanged: expired.changed,
-        });
-        yield* Effect.logInfo(
-          "Reservation hold cancellation expired payment attempt",
-          { reason }
-        );
-        return undefined;
-      });
+      );
 
       // Settles a held order's pending provider payment first: the cleanup
       // outcome when the payment keeps the hold, nothing when it can go. In a
@@ -312,7 +314,7 @@ function makeReservationHoldCleanupServiceLayer(
         }
         if (result === "abandoned" || result === "bank_step_unfinished") {
           if (!input.sharedWindowCutoff)
-            return yield* expireUnpaidPaymentAttempt({
+            return yield* expireUnsettledPaymentAttempt({
               ...input,
               reason: result,
             });
