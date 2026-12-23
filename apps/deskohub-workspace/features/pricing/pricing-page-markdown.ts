@@ -35,7 +35,7 @@ import { getUnlimitedPassPriceCopy } from "./unlimited-pass-price-copy";
  */
 export const pricingPageMarkdown = (
   locale: Locale,
-  { offerings, pricingPasses, teamTablePrices }: PublicPageMarkdownSources
+  { offerings, passes, teamTablePrices }: PublicPageMarkdownSources
 ): Effect.Effect<MarkdownBlocks> => {
   const { address } = workspaceSiteConstants.location;
 
@@ -56,8 +56,8 @@ export const pricingPageMarkdown = (
         ({ kind, title, offerings: rows }) => [
           markdownHeading(2, title),
           publicOfferingsMarkdown(rows, locale),
-          ...(kind === "cowork" && pricingPasses
-            ? passPricesMarkdown(locale, pricingPasses.offersAutoRenewal)
+          ...(kind === "cowork" && passes
+            ? passPricesMarkdown(locale, passes.offersAutoRenewal)
             : []),
         ]
       ),

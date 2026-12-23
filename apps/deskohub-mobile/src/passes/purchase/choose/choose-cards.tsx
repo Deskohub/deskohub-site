@@ -24,19 +24,22 @@ export function ChooseCards<Value extends string | number>({
   label,
   options,
   selected,
+  disabled: groupDisabled = false,
   onSelect,
   direction = "column",
 }: {
   readonly label: string;
   readonly options: ReadonlyArray<Choice<Value>>;
   readonly selected: Value | undefined;
+  /** Turns every option off, whatever its own state. */
+  readonly disabled?: boolean;
   readonly onSelect: (value: Value) => void;
   /** `row` sets short options side by side, each an equal share. */
   readonly direction?: "column" | "row";
 }) {
   const refs = useRef(new Map<Value, ComponentRef<typeof Pressable>>());
   const enabled = options
-    .filter(({ disabled }) => !disabled)
+    .filter(({ disabled }) => !groupDisabled && !disabled)
     .map(({ value }) => value);
   const tabStop = enabled[tabStopIndex(enabled, selected)];
 
@@ -50,12 +53,13 @@ export function ChooseCards<Value extends string | number>({
         ({
           value,
           label: title,
-          disabled = false,
+          disabled: optionDisabled = false,
           artwork,
           thumbnail,
           content,
         }) => {
           const checked = value === selected;
+          const disabled = groupDisabled || optionDisabled;
           const select = (next: Value) => {
             if (next !== selected) onSelect(next);
           };
