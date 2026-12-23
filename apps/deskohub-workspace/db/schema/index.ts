@@ -25,6 +25,7 @@ export {
   customerEvents,
   customerMarketingConsents,
   customerMarketingManagementTokens,
+  customerReplacedMarketingConsents,
   type DiscountCode,
   type DiscountCodeClaimState,
   type DiscountCodeRedemption,

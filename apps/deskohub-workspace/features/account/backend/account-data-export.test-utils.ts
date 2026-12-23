@@ -88,6 +88,10 @@ type OwnerAnswers = {
     "listForCustomer"
   >;
   readonly marketingConsent: ReadOf<typeof MarketingConsentLedger, "find">;
+  readonly replacedMarketingConsents: ReadOf<
+    typeof MarketingConsentLedger,
+    "listReplaced"
+  >;
   readonly legalEvidenceEvents: ReadOf<
     typeof LegalEvidenceEventRepository,
     "listForReservations"
@@ -334,6 +338,16 @@ export const syntheticExportSources = (): AccountDataExportSources => ({
     },
   ]),
   marketingConsent: Effect.succeed(null),
+  replacedMarketingConsents: Effect.succeed([
+    {
+      documentHash: "synthetic-marketing-document",
+      locale: "cs-CZ",
+      grantedAt: at("2026-06-01T08:00:00Z"),
+      withdrawnAt: at("2026-06-02T08:00:00Z"),
+      grantSource: "account",
+      replacedAt: at("2026-06-03T08:00:00Z"),
+    },
+  ]),
   legalEvidenceEvents: Effect.succeed([
     {
       workspaceReservationId: exportReservationId,
@@ -601,6 +615,10 @@ export const fakeAccountDataExportSources = (
     }),
     Layer.mock(MarketingConsentLedger, {
       find: read("marketingConsent", () => sources().marketingConsent),
+      listReplaced: read(
+        "replacedMarketingConsents",
+        () => sources().replacedMarketingConsents
+      ),
     }),
     Layer.mock(LegalEvidenceEventRepository, {
       listForReservations: read(

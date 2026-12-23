@@ -140,6 +140,8 @@ function scenario() {
         }),
       withdrawActive: () => Effect.die("not used by preferences"),
       find: () => Effect.die("not used by preferences"),
+      listReplaced: () => Effect.die("not used by preferences"),
+      deleteExpiredReplaced: Effect.die("not used by preferences"),
     })
   );
   const layer = MarketingPreferences.Default.pipe(

@@ -9,7 +9,7 @@
  * The version of the exported archive shape. Increase it whenever an
  * exported section's meaning changes, never to flag data freshness.
  */
-export const accountDataExportSchemaVersion = 5;
+export const accountDataExportSchemaVersion = 6;
 
 /**
  * The fixed manifest entry name. Every other archive entry must appear in
@@ -82,7 +82,7 @@ export const accountDataExportSections = [
   {
     path: "consents.json",
     manifestDescription:
-      "Your marketing communication consent record, your analytics cookie consent decisions with where each was made, and the legal-acceptance evidence events recorded for your reservations, each with the hash of the document version stored when it was recorded.",
+      "Your current marketing communication consent record, the earlier ones it replaced with when each was given and withdrawn, your analytics cookie consent decisions with where each was made, and the legal-acceptance evidence events recorded for your reservations, each with the hash of the document version stored when it was recorded.",
   },
   {
     path: "access-grants.json",
