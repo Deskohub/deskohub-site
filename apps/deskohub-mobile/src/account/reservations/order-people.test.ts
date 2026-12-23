@@ -89,8 +89,8 @@ describe("resendInvitationAtom", () => {
   const resend = async (arrange: (workspace: FakeWorkspace) => void) => {
     const { registry, workspace } = makeFakeCustomerData("linked");
     const orderId = sampleOrderIds.officePeople;
-    const invitee = workspace.data.orders.get(orderId)?.state.people
-      ?.invitees[0];
+    const invitee =
+      workspace.data.orders.get(orderId)?.state.people?.invitees[0];
     if (invitee === undefined) throw new Error("nobody is invited");
     arrange(workspace);
     const atom = resendInvitationAtom(orderId);
