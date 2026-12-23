@@ -54,7 +54,7 @@ A newly available automatic discount is not added retrospectively to an existing
 
 A discount counts as gone only when the service that offers it answers in full and no longer includes it. When that service is temporarily unavailable or answers only partly, Workspace can neither confirm nor remove a discount the customer has already seen. It never applies such a discount unconfirmed, and it never silently drops it from the price. The customer keeps the price they were shown and is asked to try again; checkout does not change the summary or start a payment until the discount can be confirmed or is confirmed gone.
 
-When a discount cannot be checked before a price is first shown, Team Table stays on offer without that discount on the website, in the app and to AI assistants. The customer pays no more than the price shown, even if the discount can be checked again before payment.
+When a discount cannot be checked before a price is first shown, every product stays on offer without that discount on the website, in the app and to AI assistants. The customer pays no more than the price shown, even if the discount can be checked again before payment.
 
 Zero-priced components may appear in the order summary without changing the price. They remain part of the reserved product even though they do not affect the advertised amount.
 

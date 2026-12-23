@@ -20,7 +20,7 @@ Any change to price facts accepted at the previous boundary returns `pricing_cha
 - Never resolve or create a Dotypos customer to advertise a price. The snapshot holds no PII and no customer-pricing marker.
 - Put only amount-determining inputs in advertised-price requests, snapshots, quote items, fingerprints, and query keys. Cowork monitor selection, reservation purpose, and billing details stay out. Keep them in reservation validation, availability, table assignment, and the signed reservation state.
 - If anonymous discovery fails before render, log it and advertise without that discount.
-- Team Table follows this on every surface: the booking pages, the customer API and the agent tools keep each table size at the price without the unchecked discount. The customer API's other offerings and quotes answer unavailable instead (`SalePricesUnavailable`).
+- Every product follows this on every surface: the booking pages, the customer API and the agent tools keep listing and quoting it at the price without the unchecked discount.
 - A price advertised while a discount was unchecked holds through payment. Affirmation checks only the advertised discounts, so a sale found later is never added.
 
 ### Reservation submission

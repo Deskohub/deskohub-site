@@ -258,12 +258,20 @@ describe("DiscountService", () => {
       Effect.succeed({ candidates: [], complete: true })
     );
     const preview = mock(() => Effect.succeed([]));
-    const logged: LogAnnotations[] = [];
-    const logger = Logger.make<unknown, void>(({ fiber, logLevel }) => {
-      if (logLevel === "Error") {
-        logged.push(fiber.getRef(References.CurrentLogAnnotations));
+    const logged: {
+      readonly annotations: LogAnnotations;
+      readonly message: unknown;
+    }[] = [];
+    const logger = Logger.make<unknown, void>(
+      ({ fiber, logLevel, message }) => {
+        if (logLevel === "Error") {
+          logged.push({
+            annotations: fiber.getRef(References.CurrentLogAnnotations),
+            message,
+          });
+        }
       }
-    });
+    );
     const providers = Layer.mergeAll(
       CalendarDiscountProviderMock({ discover }),
       CustomerDiscountProviderMock(),
@@ -298,14 +306,24 @@ describe("DiscountService", () => {
       providers
     );
     expect(result.advertised.complete).toBe(false);
-    expect(logged).toContainEqual(
-      expect.objectContaining({
+    expect(logged).toContainEqual({
+      annotations: expect.objectContaining({
         discountOperation: "discover_advertised_discounts",
         discountProvider: "calendar",
         discountErrorTag: "DiscountProviderError",
         discountErrorReason: "provider_failure",
-      })
-    );
+      }),
+      message: expect.arrayContaining([
+        {
+          cause: expect.objectContaining({
+            cause: expect.objectContaining({
+              _tag: "PreviewBackendUnavailable",
+              reason: "configuration",
+            }),
+          }),
+        },
+      ]),
+    });
     expect(result.code).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "DiscountProviderError" },

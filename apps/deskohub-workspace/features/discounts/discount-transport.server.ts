@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { PreviewDiscountCodeInput } from "@deskohub/workspace-backend/features/discounts/discount.service";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -30,10 +30,10 @@ export const readAdvertisedDiscounts = Effect.fnUntraced(function* (
   input: DiscountAdvertisementInput,
   release: DiscountReleaseGates
 ) {
-  const backend = yield* reservationReadsBackend.pipe(Effect.option);
-  if (Option.isNone(backend) || backend.value.transport !== "local") {
+  const backend = yield* Effect.result(reservationReadsBackend);
+  if (Result.isFailure(backend) || backend.success.transport !== "local") {
     const remote = yield* Effect.gen(function* () {
-      const selected = yield* Effect.fromOption(backend);
+      const selected = yield* Effect.fromResult(backend);
       const calendarSource = release.calendarSales
         ? yield* Effect.tryPromise(() =>
             loadCalendarDiscountSource(
