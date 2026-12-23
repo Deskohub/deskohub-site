@@ -13,6 +13,7 @@ import {
   CustomerEmailLocaleService,
   ReservationAuthorDirectory,
 } from "@/features/account";
+import type { CustomerAccountId } from "@/features/account/customer-account";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
@@ -77,7 +78,7 @@ export const makeFulfillmentOnPostgres =
             byDotyposCustomer: () => Effect.succeed({ kind: "guest" }),
           }),
           Layer.mock(ReservationAuthorDirectory, {
-            describe: () => Effect.succeed(new Map()),
+            describe: () => Effect.succeed(new Map<CustomerAccountId, never>()),
           }),
           Layer.mock(WorkspaceReservationEmailService, {
             sendPaidReservationEmails: sendCustomerConfirmation,
