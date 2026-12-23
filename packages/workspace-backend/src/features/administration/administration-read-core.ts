@@ -22,10 +22,10 @@ import type { AdministrationReservationDateRange } from "@deskohub/workspace-dom
 import {
   type AdministrationReservationProduct,
   getAdministrationReservationProduct,
+  getAdministrationReservationProductTitle,
 } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import type { AdministrationReservationStatusNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { getWorkspaceProductByTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { MarketingConsentStatus } from "@deskohub/workspace-domain/features/legal/marketing-consent-status";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -335,14 +335,20 @@ export const toAdministrationPaymentAttempt = (
   updatedAt: toIsoString(attempt.updatedAt),
 });
 
+/**
+ * A product's catalog name in English, the language the administration API and
+ * `dhw` answer in. The Admin UI names the product itself, in the page's locale.
+ */
+export const getReservationProductLabel = (
+  product: AdministrationReservationProduct
+) => getAdministrationReservationProductTitle(product, "en-US");
+
 export const getReservationTypeLabel = (
   row: Pick<SafeReservationRow, "reservationDetails">
-) => {
-  if (row.reservationDetails.kind === "meeting-room") return "Meeting Room";
-  if (row.reservationDetails.kind === "office") return "Private Office";
-  if (row.reservationDetails.kind === "table") return "Team Table";
-  return getWorkspaceProductByTier(row.reservationDetails.entryTier).label;
-};
+) =>
+  getReservationProductLabel(
+    getAdministrationReservationProduct(row.reservationDetails)
+  );
 
 /** The 365 Workspace calendar dates ending today. */
 export const getReservationActivityRange = () => {

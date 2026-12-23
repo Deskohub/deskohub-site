@@ -144,7 +144,6 @@ export class EmailRecipientPreparation extends Context.Service<
         Match.value(prepared.preparation).pipe(
           Match.discriminatorsExhaustive("state")({
             selected: () => Effect.die("An open preparation has no outcome"),
-            preparing: () => Effect.die("An open preparation has no outcome"),
             ready: () => replay(prepared),
             skipped: () =>
               recordedReason(skipReason, prepared.preparation).pipe(
@@ -295,15 +294,6 @@ export class EmailRecipientPreparation extends Context.Service<
                         valueName,
                       })
                     ),
-                  preparing: () =>
-                    Effect.succeed(
-                      PreparedRecipient.Unavailable({
-                        preparation,
-                        version: prepared.version,
-                        reason,
-                        valueName,
-                      })
-                    ),
                   ready: () =>
                     recorded({ preparation, version: prepared.version }),
                   skipped: () =>
@@ -379,7 +369,6 @@ export class EmailRecipientPreparation extends Context.Service<
         Match.value(prepared.preparation).pipe(
           Match.discriminatorsExhaustive("state")({
             selected: () => generate(prepared),
-            preparing: () => generate(prepared),
             ready: () => recorded(prepared),
             skipped: () => recorded(prepared),
             failed: () => recorded(prepared),
@@ -400,8 +389,7 @@ export class EmailRecipientPreparation extends Context.Service<
             Effect.catchIf(isDatabaseQueryError, (error) =>
               current(prepared).pipe(
                 Effect.filterOrFail(
-                  ({ preparation: latest }) =>
-                    latest.state !== "selected" && latest.state !== "preparing",
+                  ({ preparation: latest }) => latest.state !== "selected",
                   () => error
                 ),
                 Effect.flatMap(recorded)
