@@ -15,7 +15,10 @@ import {
   seedAutomatedSend,
   seedCampaignDiscount,
   seedPublishedEmail,
+  writtenEmailDocumentFixture,
 } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
+import type { CampaignLocalizedContent } from "@/features/email-campaigns/body/campaign-content";
+import { hashCampaignContent } from "@/features/email-campaigns/body/campaign-content-hash";
 import {
   type CampaignAudienceId,
   type CampaignId,
@@ -904,6 +907,53 @@ describe.skipIf(!testDatabase)(
           {
             purpose: "operational",
             content: {},
+            frozen_email_version_id: email.versionId,
+          },
+        ]);
+      });
+
+      test("a dry run stays valid when the campaign's texts move to a written library email", async () => {
+        const { campaignId } = await seedDraft({ flow: mondayFlow });
+        const previewId = await seedPreview(campaignId, {
+          status: "completed",
+        });
+        const {
+          rows: [own],
+        } = await pool.query<{ content: CampaignLocalizedContent }>(
+          "select content from email_campaigns where id = $1",
+          [campaignId]
+        );
+        const content = requireValue(own, "campaign").content;
+        const email = await seedPublishedEmail(db, {
+          document: writtenEmailDocumentFixture({
+            purpose: "marketing",
+            content,
+          }),
+        });
+        await pool.query(
+          "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
+          [campaignId, email.emailId]
+        );
+
+        await run(
+          lifecycle((l) =>
+            l.activate({ campaignId, previewId, activatedBy: null })
+          )
+        );
+
+        const versions = await pool.query(
+          "select content, content_hash, email_id, frozen_email_version_id from email_campaign_automation_versions where campaign_id = $1",
+          [campaignId]
+        );
+        expect(versions.rows).toEqual([
+          {
+            content: {},
+            content_hash: hashCampaignContent({
+              purpose: "marketing",
+              templateKey: "workspace",
+              locales: content,
+            }),
+            email_id: email.emailId,
             frozen_email_version_id: email.versionId,
           },
         ]);

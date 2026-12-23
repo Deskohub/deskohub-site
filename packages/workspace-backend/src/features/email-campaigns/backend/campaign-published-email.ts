@@ -4,6 +4,7 @@ import {
   type AutomationTriggerType as AutomationTrigger,
   EmailDocument,
   type EmailId,
+  type EmailInlinePart,
   type EmailValueSnapshot,
   type EmailVersionId,
   emailDocumentRequiredTriggers,
@@ -45,8 +46,14 @@ import {
   passReminderTriggerSnapshot,
 } from "@deskohub/workspace-domain/features/emails/body/pass-reminder-trigger-values";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import type { CampaignLocalizedContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
+import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { and, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { Effect, Option, Result, Schema } from "effect";
+import {
+  hashCampaignContent,
+  hashCampaignEmailVersion,
+} from "../body/campaign-content-hash";
 
 const decodePublishedDocument = Schema.decodeUnknownOption(EmailDocument);
 
@@ -171,6 +178,69 @@ export const validatePublishedEmailForAutomationTrigger = (
   }
   return Effect.void;
 };
+
+/**
+ * The texts of a library email that is one written body per language, in the
+ * form a campaign holds its own. Such an email reads the same for every
+ * recipient of a language, so it is hashed, tested and sent exactly as a
+ * campaign with these texts. None for an email composed of other blocks,
+ * or one that reads values.
+ */
+export const writtenCampaignContent = (
+  document: EmailDocument
+): Option.Option<CampaignLocalizedContent> => {
+  const [body, ...others] = document.structure;
+  if (
+    body?._tag !== "WrittenBody" ||
+    body.when ||
+    others.length > 0 ||
+    requiredEmailValueNames(document).length > 0
+  )
+    return Option.none();
+  return Option.all(
+    campaignContentLocaleOrder
+      .filter((locale) => Object.hasOwn(document.translations, locale))
+      .map((locale) =>
+        Option.all({
+          translation: Option.fromUndefinedOr(document.translations[locale]),
+          body: Option.fromUndefinedOr(body.bodies[locale]),
+        }).pipe(
+          Option.map(({ translation, body }) => {
+            const operationalReason = writtenText(
+              translation.operationalReason
+            ).trim();
+            return [
+              locale,
+              {
+                subject: writtenText(translation.subject),
+                preheader: writtenText(translation.preheader),
+                body,
+                ...(operationalReason !== "" && { operationalReason }),
+              },
+            ] as const;
+          })
+        )
+      )
+  ).pipe(Option.map((entries) => Object.fromEntries(entries)));
+};
+
+const writtenText = (parts: readonly EmailInlinePart[] | undefined): string =>
+  (parts ?? []).map((part) => (part._tag === "Text" ? part.text : "")).join("");
+
+/** What a campaign linked to this publication is tested, confirmed and dry-run as. */
+export const hashPublishedCampaignEmail = ({
+  document,
+  versionId,
+}: Pick<CampaignEmailPublication, "document" | "versionId">) =>
+  Option.match(writtenCampaignContent(document), {
+    onNone: () => hashCampaignEmailVersion(versionId),
+    onSome: (locales) =>
+      hashCampaignContent({
+        purpose: document.purpose,
+        templateKey: document.templateKey,
+        locales,
+      }),
+  });
 
 /** Picks the best published translation for a recipient locale via the fallback chain. */
 export const resolveEmailDocumentLocale = (

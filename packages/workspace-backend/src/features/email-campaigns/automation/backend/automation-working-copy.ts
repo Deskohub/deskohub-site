@@ -24,9 +24,11 @@ import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import {
   type CampaignEmailPublication,
   getCampaignEmailPublication,
+  writtenCampaignContent,
 } from "../../backend/campaign-published-email";
 import {
   type AutomationDraftHash,
+  type AutomationPublishableCopy,
   hashAutomationDraft,
 } from "../automation-draft-hash";
 
@@ -110,9 +112,9 @@ export const loadAutomationWorkingCopy = (
             : Option.zipWith(flow, audience, (flow, { filter }) =>
                 hashAutomationDraft({
                   ...campaign,
-                  ...(Option.isSome(publishedEmail) && {
-                    emailId: publishedEmail.value.emailId,
-                    emailVersionId: publishedEmail.value.versionId,
+                  ...Option.match(publishedEmail, {
+                    onNone: () => ({}),
+                    onSome: publishedDraft,
                   }),
                   flow,
                   audienceFilter: filter,
@@ -123,6 +125,20 @@ export const loadAutomationWorkingCopy = (
     ),
     Effect.withSpan("automationWorkingCopy.load")
   );
+
+/**
+ * What the draft hash takes from a linked email. A written one counts as the
+ * campaign's own texts, so a dry run outlives moving them to the library.
+ */
+const publishedDraft = ({
+  document,
+  emailId,
+  versionId,
+}: CampaignEmailPublication): Partial<AutomationPublishableCopy> =>
+  Option.match(writtenCampaignContent(document), {
+    onNone: () => ({ emailId, emailVersionId: versionId }),
+    onSome: (content) => ({ emailId: null, content }),
+  });
 
 const selectWorkingCopy = (campaignId: CampaignId) =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>

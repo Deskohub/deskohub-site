@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { AdministrationCampaignBodyDocument } from "./campaign-body-document";
 import { AdministrationCampaignPurpose } from "./campaign-locale-and-purpose";
 import { AdministrationCampaignTemplateKey } from "./email-campaigns";
 import {
@@ -145,6 +146,7 @@ export const EmailValueDefinition = Schema.Struct({
 });
 export type EmailValueDefinition = typeof EmailValueDefinition.Type;
 
+const writtenBodies = Schema.Record(key, AdministrationCampaignBodyDocument);
 const when = Schema.optionalKey(EmailComponentCondition);
 const componentField = Schema.Struct({ field: path, labelKey: key });
 const fields = Schema.Array(componentField).check(Schema.isMinLength(1));
@@ -213,6 +215,11 @@ export const EmailBodyComponent = Schema.Union([
     prefillDiscountCode: Schema.optionalKey(Schema.Boolean),
     when,
   }),
+  /**
+   * A whole body written separately in each language, so its blocks may
+   * differ between them. Every language the email has needs its own.
+   */
+  Schema.TaggedStruct("WrittenBody", { id: key, bodies: writtenBodies, when }),
 ]);
 export type EmailBodyComponent = typeof EmailBodyComponent.Type;
 
@@ -259,6 +266,7 @@ const draftComponent = Schema.Struct({
     "TextList",
     "Divider",
     "Spacer",
+    "WrittenBody",
   ]),
   id: Schema.optionalKey(Schema.String),
   textKey: Schema.optionalKey(Schema.String),
@@ -272,6 +280,7 @@ const draftComponent = Schema.Struct({
   href: Schema.optionalKey(Schema.String),
   hrefValue: Schema.optionalKey(draftValueReference),
   prefillDiscountCode: Schema.optionalKey(Schema.Boolean),
+  bodies: Schema.optionalKey(writtenBodies),
   align: Schema.optionalKey(Schema.Literals(["left", "center", "right"])),
   width: Schema.optionalKey(Schema.Int),
   labelKey: Schema.optionalKey(Schema.String),

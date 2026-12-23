@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -37,6 +37,8 @@ import {
   seedAutomatedSend,
   seedAutomationVersion,
   seedCampaignSend,
+  seedPublishedEmail,
+  writtenEmailDocumentFixture,
 } from "./email-campaigns.test-utils";
 
 /**
@@ -155,7 +157,7 @@ describe.skipIf(!testDatabase)(
       );
     };
 
-    beforeAll(async () => {
+    beforeEach(async () => {
       await removePinnedRows();
       const grantedAt = Temporal.Instant.from("2026-01-01T00:00:00Z");
       await Effect.runPromise(
@@ -231,11 +233,25 @@ describe.skipIf(!testDatabase)(
       ]);
     };
 
-    const purposes: readonly CampaignPurpose[] = ["marketing", "operational"];
+    /** Every purpose, with the texts stored on the campaign or in the library. */
+    const cases = (["marketing", "operational"] as const).flatMap((purpose) =>
+      (["its own texts", "a written library email"] as const).map(
+        (source) => [purpose, source] as const
+      )
+    );
+    const publishedEmailOf = (
+      purpose: CampaignPurpose,
+      source: (typeof cases)[number][1]
+    ) =>
+      source === "a written library email"
+        ? seedPublishedEmail(db, {
+            document: writtenEmailDocumentFixture({ purpose, content }),
+          })
+        : undefined;
 
-    test.each(purposes)(
-      "a one-off %s send requests the pinned payload",
-      async (purpose) => {
+    test.each(cases)(
+      "a one-off %s send of %s requests the pinned payload",
+      async (purpose, source) => {
         const name = `one-off ${purpose}` as const;
         const { layer, requests } = deliveryLayer();
         const sendId = sendIds[name];
@@ -243,6 +259,7 @@ describe.skipIf(!testDatabase)(
           sendId,
           purpose,
           content,
+          publishedEmail: await publishedEmailOf(purpose, source),
           recipients,
         });
 
@@ -256,17 +273,23 @@ describe.skipIf(!testDatabase)(
       }
     );
 
-    test.each(purposes)(
-      "an automated %s send requests the pinned payload",
-      async (purpose) => {
+    test.each(cases)(
+      "an automated %s send of %s requests the pinned payload",
+      async (purpose, source) => {
         const name = `automated ${purpose}` as const;
         const { layer, requests } = deliveryLayer();
         const sendId = sendIds[name];
-        const campaignId = await seedAutomatedCampaign(db, { purpose });
+        const email = await publishedEmailOf(purpose, source);
+        const campaignId = await seedAutomatedCampaign(db, {
+          purpose,
+          emailId: email?.emailId,
+        });
         const versionId = await seedAutomationVersion(db, {
           campaignId,
           purpose,
           content,
+          emailId: email?.emailId,
+          frozenEmailVersionId: email?.versionId,
         });
         await seedAutomatedSend(db, {
           sendId,

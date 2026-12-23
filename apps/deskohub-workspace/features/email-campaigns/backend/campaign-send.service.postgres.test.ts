@@ -13,9 +13,11 @@ import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
 import { NodeCrypto } from "@effect/platform-node";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { emails } from "@/db/schema";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import type { AudienceFilter } from "../audience-filter";
 import type { CampaignLocalizedContent } from "../body/campaign-content";
+import { hashCampaignContent } from "../body/campaign-content-hash";
 import type { CampaignId } from "../campaign-identifiers";
 import type { CampaignRecipientStatus } from "../campaign-states";
 import { CampaignFallbackContentMissing } from "../errors";
@@ -39,6 +41,8 @@ import {
   seedAutomatedSend,
   seedAutomationVersion,
   seedCampaignSend,
+  seedPublishedEmail,
+  writtenEmailDocumentFixture,
 } from "./email-campaigns.test-utils";
 import { OnceCampaignLifecycle } from "./once-campaign-lifecycle";
 
@@ -326,6 +330,103 @@ describe.skipIf(!testDatabase)(
       );
       expect(await sendCount(campaign.id)).toBe(0);
       expect(await sendStatus(campaign.id)).toEqual(Option.none());
+    });
+
+    describe("a draft moved to a written library email", () => {
+      /** Replaces the draft's own texts with a library email that says the same. */
+      const moveToLibrary = async (
+        campaignId: CampaignId,
+        content: CampaignLocalizedContent
+      ) => {
+        const email = await seedPublishedEmail(testDatabase.db, {
+          document: writtenEmailDocumentFixture({
+            purpose: "marketing",
+            content,
+          }),
+        });
+        await testDatabase.pool.query(
+          "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
+          [campaignId, email.emailId]
+        );
+        return email;
+      };
+
+      test("sends with the code its own texts were tested with, freezing the email", async () => {
+        const campaign = await createDraft();
+        await testSend(campaign.id);
+        const code = mailedCode();
+        const email = await moveToLibrary(campaign.id, bilingualContent);
+
+        const exit = await send(campaign.id, code);
+
+        expect(Exit.isSuccess(exit)).toBe(true);
+        const { rows } = await testDatabase.pool.query(
+          "select frozen_email_version_id, content_hash from email_campaign_sends where campaign_id = $1",
+          [campaign.id]
+        );
+        expect(rows).toEqual([
+          {
+            frozen_email_version_id: email.versionId,
+            content_hash: hashCampaignContent({
+              purpose: "marketing",
+              templateKey: "workspace",
+              locales: bilingualContent,
+            }),
+          },
+        ]);
+      });
+
+      test("mails the same test emails, apart from the code", async () => {
+        const campaign = await createDraft();
+        const testEmails = async () => {
+          sentEmails = [];
+          expect(Exit.isSuccess(await testSend(campaign.id))).toBe(true);
+          return JSON.stringify(sentEmails).replaceAll(mailedCode(), "CODE");
+        };
+        const own = await testEmails();
+        await moveToLibrary(campaign.id, bilingualContent);
+
+        expect(await testEmails()).toBe(own);
+      });
+
+      test("refuses content that doesn't reach the whole audience", async () => {
+        const campaign = await createDraft({
+          content: englishOnlyContent,
+          audienceFilter: englishOnlyFilter,
+        });
+        await testSend(campaign.id);
+        const code = mailedCode();
+        const [email] = await Effect.runPromise(
+          testDatabase.db
+            .insert(emails)
+            .values({ title: "English only", draft: {} })
+            .returning({ id: emails.id })
+        );
+        // A moved draft may lack the Czech that publishing requires.
+        await testDatabase.pool.query(
+          "insert into email_versions (email_id, version_number, document, required_value_names) values ($1, 1, $2, '{}')",
+          [
+            email?.id,
+            writtenEmailDocumentFixture({
+              purpose: "marketing",
+              content: englishOnlyContent,
+            }),
+          ]
+        );
+        await testDatabase.pool.query(
+          "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
+          [campaign.id, email?.id]
+        );
+        await testDatabase.pool.query(
+          "update email_campaign_audiences set filter = $2 where id = $1",
+          [campaign.audienceId, everyoneFilter]
+        );
+
+        expect(failure(await send(campaign.id, code))).toMatchObject({
+          _tag: "CampaignFallbackContentMissing",
+        });
+        expect(await sendCount(campaign.id)).toBe(0);
+      });
     });
 
     test("refuses a test send to an address outside the test domain", async () => {

@@ -1124,3 +1124,33 @@ describe("discount values", () => {
     ).toBe(true);
   });
 });
+
+describe("a written body", () => {
+  const body = { formatVersion: 1, doc: { type: "doc", content: [] } };
+  const written = (bodies: Readonly<Record<string, typeof body>>) =>
+    draft({
+      purpose: "operational",
+      templateKey: "workspace",
+      structure: [{ _tag: "WrittenBody", id: "body", bodies }],
+      translations: Object.fromEntries(
+        ["cs-CZ", "en-US"].map((locale) => [
+          locale,
+          { subject: [{ _tag: "Text", text: "Synthetic" }] },
+        ])
+      ),
+      values: [],
+    });
+
+  test("needs a body in every language the email has", () => {
+    expect(emailDraftProblems(written({ "cs-CZ": body }))).toEqual([
+      expect.objectContaining({
+        _tag: "TextMissing",
+        locale: "en-US",
+        componentId: "body",
+      }),
+    ]);
+    expect(
+      emailDraftProblems(written({ "cs-CZ": body, "en-US": body }))
+    ).toEqual([]);
+  });
+});
