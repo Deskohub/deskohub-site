@@ -78,8 +78,8 @@ export const aboutYouRefusal = ({
 
 /**
  * Whether the completion this flow submitted made the account linked: it
- * succeeded, is still reading the account again, or couldn't be confirmed
- * although the account read again shows it applied.
+ * succeeded, is still reading the account again, or was left open and a later
+ * account read shows it applied.
  */
 export const createdHere = (completion: ProfileSubmitState) =>
   Match.value(completion).pipe(
@@ -88,6 +88,7 @@ export const createdHere = (completion: ProfileSubmitState) =>
       Submitting: () => true,
       Done: () => true,
       Invalid: () => false,
+      NotSaved: () => true,
       Failed: ({ error }) => error._tag === "Unconfirmed",
     })
   );

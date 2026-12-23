@@ -590,6 +590,8 @@
   "profile_fix_one_field": "Sửa 1 trường để lưu",
   "profile_fix_fields": "Sửa {count} trường để lưu",
   "profile_save_failed": "Không thể lưu hồ sơ. Hãy thử lại.",
+  "profile_save_not_saved": "Thông tin của bạn chưa được lưu. Nội dung bạn nhập vẫn còn. Hãy thử lại.",
+  "profile_save_unknown": "Không thể kiểm tra xem thông tin của bạn đã được lưu chưa. Nội dung bạn nhập vẫn còn. Hãy thử lại.",
   "profile_link_required": "Không thể lưu vì tài khoản của bạn cần được chú ý. Chúng tôi đã tải lại tài khoản.",
   "profile_unsaved_title": "Bỏ thay đổi?",
   "profile_unsaved_discard": "Bỏ thay đổi",

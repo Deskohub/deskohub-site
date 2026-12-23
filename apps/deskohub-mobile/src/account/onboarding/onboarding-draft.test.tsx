@@ -429,7 +429,7 @@ describe("onboarding submit", () => {
 
     step("billing").submit();
     await submitted(...both);
-    expect(step("billing").state._tag).toBe("Failed");
+    expect(step("billing").state._tag).toBe("NotSaved");
     expect(step("about-you").draft.firstName).toBe("Jordan");
     expect(workspace.data.account.kind).toBe("completion-required");
 

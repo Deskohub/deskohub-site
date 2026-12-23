@@ -168,7 +168,7 @@ export const completionDraftOf = (
 // The Workspace stores an entered phone as its phone number, so two texts
 // holding the same number are the same phone. Text without one compares as
 // entered.
-const samePhone = (left: string, right: string, phoneRegion: string) =>
+export const samePhone = (left: string, right: string, phoneRegion: string) =>
   left === right ||
   Option.exists(parsePhoneNumber(left, phoneRegion), (phone) =>
     Option.contains(parsePhoneNumber(right, phoneRegion), phone)

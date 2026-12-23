@@ -140,6 +140,9 @@ describe("onboarding view", () => {
         ProfileSubmitState.Failed({ error: CustomerViewError.Unconfirmed() })
       )
     ).toBe("finish");
+    expect(
+      onboardingView(accountOf("linked"), ProfileSubmitState.NotSaved())
+    ).toBe("finish");
   });
 
   test("any other account leaves onboarding", () => {

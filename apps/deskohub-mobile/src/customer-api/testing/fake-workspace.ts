@@ -109,6 +109,11 @@ export type FakeRequestOutcome =
    * sees a transport failure although a write was applied.
    */
   | "transport-failure"
+  /**
+   * The server handles the request, then a later step fails: it answers
+   * "unavailable" although a write was applied.
+   */
+  | "unavailable-once-applied"
   /** No answer ever comes; the client's timeout decides. */
   | "hang"
   /** The server handles the request, then answers a body nobody can read. */
@@ -143,6 +148,7 @@ const requestOutcomes: ReadonlyArray<FakeRequestOutcome> = [
   "rate-limited",
   "service-unavailable",
   "transport-failure",
+  "unavailable-once-applied",
   "hang",
   "unreadable-answer",
   "session-not-fresh",
@@ -175,6 +181,11 @@ export const sampleRequestOutcomes = (
 export class FakeWorkspace {
   data: FakeWorkspaceData;
   signedIn = true;
+  /**
+   * Whether the Workspace can read the customer's profile. While it can't,
+   * the account answers `authenticated-unavailable`, not a failure.
+   */
+  profileReadable = true;
   /** Whether the Workspace offers Google sign-in; off, as an unconfigured one. */
   googleSignInEnabled = false;
   /**
@@ -523,6 +534,22 @@ const linkRequiredReason = (
 // The account carries the session settings as the Workspace reads them now:
 // `passkeys` and `assistants` reflect the standalone lists, present only
 // where the account state carries them.
+// The signed-in account whose profile the Workspace couldn't read.
+const withoutProfile = ({
+  email,
+  deletion,
+  passkeys,
+  assistants,
+  locale,
+}: CustomerAccountState): CustomerAccountState => ({
+  kind: "authenticated-unavailable",
+  email,
+  deletion,
+  passkeys,
+  assistants,
+  locale,
+});
+
 const accountView = (data: FakeWorkspaceData): CustomerAccountState => ({
   ...data.account,
   ...(data.account.passkeys === undefined
@@ -635,7 +662,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
             : savedCardsUnavailable()
         )
         .handle("getAccount", () =>
-          Effect.sync(() => accountView(workspace.data))
+          Effect.sync(() =>
+            workspace.profileReadable
+              ? accountView(workspace.data)
+              : withoutProfile(workspace.data.account)
+          )
         )
         .handle("updateProfile", ({ payload }) =>
           Effect.all([linkedAccount, profileUpdateSaveOf(payload)]).pipe(
@@ -1314,6 +1345,9 @@ const serverLayer = (workspace: FakeWorkspace) => {
           }
         );
         if (outcome === "transport-failure") return brokenConnection();
+        if (outcome === "unavailable-once-applied") {
+          return yield* new CustomerServiceUnavailable();
+        }
         if (outcome === "unreadable-answer") {
           return HttpServerResponse.text("<html>gateway</html>", {
             status: 200,
