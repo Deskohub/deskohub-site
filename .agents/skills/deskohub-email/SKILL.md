@@ -26,7 +26,9 @@ services in `service.ts`.
   timestamp, error }`), `EmailBatchResult`.
 - `@deskohub/email-resend`: `makeResendEmailProvider({ apiKey, timeouts })`
   and `deploymentResendRequestTimeouts` (5 s, 10 s for a batch, in
-  production; 30 s elsewhere, by `VERCEL_ENV`). It owns Resend's retries.
+  production; 30 s elsewhere, by `servesProduction` of
+  `@deskohub/provider-request/production-deployment`, which reads
+  `WORKSPACE_DEPLOYMENT_STAGE` before `VERCEL_ENV`). It owns Resend's retries.
   The app reads `EMAIL_API_KEY` and passes it in. Keys over 256 characters
   go to Resend as `sha256-<hex>`, and once an attempt had an unknown outcome
   the send stays unknown unless a later attempt succeeds. Its error
