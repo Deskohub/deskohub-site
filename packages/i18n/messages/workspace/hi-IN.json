@@ -635,6 +635,7 @@
   "reservationMonitor2x32FourKDescription": "सबसे बड़े और शार्प स्क्रीन एरिया के लिए दो 32-इंच 4K मॉनिटर।",
   "reservationPurposeLabel": "बुकिंग का उद्देश्य",
   "reservationPurposeBusinessLabel": "व्यावसायिक उपयोग",
+  "reservationPurposePersonalLabel": "व्यक्तिगत उपयोग",
   "reservationBusinessUseTooltip": "व्यावसायिक उपयोग में सेवा देने वाले के रूप में हम पर EU के अलग नियम लागू होते हैं।",
   "reservationCreateInvoiceLabel": "इनवॉइस बनाएँ",
   "reservationBillingDetailsLabel": "बिलिंग विवरण",

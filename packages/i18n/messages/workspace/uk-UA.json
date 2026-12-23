@@ -641,6 +641,7 @@
   "reservationMonitor2x32FourKDescription": "Два 32-дюймові монітори 4K для найбільшої чіткої робочої поверхні.",
   "reservationPurposeLabel": "Призначення бронювання",
   "reservationPurposeBusinessLabel": "Для потреб компанії",
+  "reservationPurposePersonalLabel": "Для особистих потреб",
   "reservationBusinessUseTooltip": "Якщо бронювання для потреб компанії, на нас як постачальника поширюються інші правила ЄС.",
   "reservationCreateInvoiceLabel": "Створити рахунок-фактуру",
   "reservationBillingDetailsLabel": "Дані для рахунку-фактури",

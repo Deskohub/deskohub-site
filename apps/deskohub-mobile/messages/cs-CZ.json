@@ -317,6 +317,8 @@
   "consent_prompt_accept": "Povolit analytiku",
   "consent_prompt_decline": "Odmítnout",
   "signin_error_reauth_unconfirmed": "Nepodařilo se ověřit, že jde o stejný účet, proto jsme tě odhlásili. Přihlas se znovu.",
+  "signin_refused_session_title": "Pořád máš přihlášený účet",
+  "signin_refused_session_body": "Nepodařilo se ověřit, že jde o stejný účet, a odhlášení se nepovedlo. Odhlas se a potom se přihlas znovu.",
   "signin_error_reauth_storage": "Tento prohlížeč neukládá údaje, které potřebujeme k ověření, že jsi to ty. Povol Deskohubu ukládání dat a zkus to znovu.",
   "passkey_sign_in": "Přihlásit se přístupovým klíčem",
   "passkey_sign_in_pending": "Čekáme na přístupový klíč…",

@@ -638,6 +638,7 @@
   "reservationMonitor2x32FourKDescription": "Dva 32palcové 4K monitory pro největší ostrou pracovní plochu.",
   "reservationPurposeLabel": "Účel rezervace",
   "reservationPurposeBusinessLabel": "Firemní využití",
+  "reservationPurposePersonalLabel": "Osobní využití",
   "reservationBusinessUseTooltip": "Při firemním využití se na nás jako dodavatele vztahují odlišné předpisy EU.",
   "reservationCreateInvoiceLabel": "Vytvořit fakturu",
   "reservationBillingDetailsLabel": "Fakturační údaje",

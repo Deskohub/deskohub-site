@@ -313,6 +313,8 @@
   "consent_prompt_accept": "Cho phép phân tích",
   "consent_prompt_decline": "Từ chối",
   "signin_error_reauth_unconfirmed": "Không thể xác minh đây là cùng một tài khoản, nên bạn đã bị đăng xuất. Hãy đăng nhập lại.",
+  "signin_refused_session_title": "Bạn vẫn đang đăng nhập",
+  "signin_refused_session_body": "Không thể xác minh đây là cùng một tài khoản và cũng không thể đăng xuất. Hãy đăng xuất rồi đăng nhập lại.",
   "signin_error_reauth_storage": "Trình duyệt này không lưu dữ liệu chúng tôi cần để xác minh đó là bạn. Hãy cho phép Deskohub lưu dữ liệu rồi thử lại.",
   "passkey_sign_in": "Đăng nhập bằng khóa truy cập",
   "passkey_sign_in_pending": "Đang chờ khóa truy cập…",

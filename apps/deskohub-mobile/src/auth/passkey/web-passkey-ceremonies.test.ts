@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { PasskeyCeremonies } from "./passkey-ceremony";
 import type { PasskeyFailure } from "./passkey-failure";
 import {
@@ -66,7 +66,12 @@ describe("web passkey ceremonies", () => {
       },
     });
 
-    await Effect.runPromise(ceremonies.signIn);
+    expect(await Effect.runPromise(ceremonies.signIn)).toEqual(
+      Option.some({
+        user: { id: "synthetic" },
+        session: { id: "synthetic-session" },
+      })
+    );
 
     expect(calls).toBe(1);
   });

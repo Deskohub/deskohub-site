@@ -201,6 +201,25 @@ describe("verified sign-in gift recording", () => {
   });
 });
 
+// The app's account check reads it, also when it can't read the session.
+test("a code's answer names the account, new or known", async () => {
+  const sentLinks: CapturedMagicLink[] = [];
+  const { auth, store } = makeMemoryTestAuth({
+    sentLinks,
+    signInCodeFlag: Effect.succeed(true),
+  });
+  const email = uniqueEmail("code-names-account");
+  for (const signIn of [0, 1]) {
+    expect((await sendSignInEmail(auth, email)).status).toBe(200);
+    const link = sentMagicLink(sentLinks, signIn);
+    const verified = await signInWithCode(auth, email, requireSignInCode(link));
+    expect(verified.status).toBe(200);
+    expect(await verified.json()).toMatchObject({
+      user: { id: requireValue(store.user[0], "stored user").id },
+    });
+  }
+});
+
 const expectedSignInBotCheck: VerifyHumanInput = {
   verificationFailurePolicy: "allow",
   verifiedBots: { allow: customerAgentNames },
