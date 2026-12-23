@@ -15,7 +15,7 @@ Install the repository dependencies first. The runner checks the actual workflow
 
 ## Coverage
 
-Code sync commit `b59e05d97d479313d28aba7d9c4e9061ab567f20`.
+Code sync commit `5cfa8f28f25cdfe0414e62e58203006067134447`.
 
 - `.github/workflows/deploy-workspace-production.yml` jobs `vercel-baseline`, `gcp-baseline`, `vercel-build`, `gcp-stage`, `migrate-and-verify`, and `cutover`. They bind verification, mutation and recovery to the same run and keep the two rollback steps in the cutover job.
 - `apps/deskohub-workspace/scripts/production-build.ts` function `buildStagedProductionDeployment` creates an unpromoted deployment.
