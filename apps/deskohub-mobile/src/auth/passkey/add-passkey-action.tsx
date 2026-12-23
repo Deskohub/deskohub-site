@@ -15,7 +15,8 @@ import { usePasskeyCeremony } from "./use-passkey-ceremony";
  * Saves a new passkey to the signed-in account. Adding one needs a recent
  * sign-in: when the session is too old, the action calls
  * `onReauthenticationRequired` and returns to idle, so the customer can try
- * again once they have signed in again. `onStart` runs before the passkey
+ * again once they have signed in again. It also returns to idle after
+ * `onUnconfirmed`. `onStart` runs before the passkey
  * prompt opens and `onSettled` once the ceremony has ended, after `onAdded`
  * or `onReauthenticationRequired`, so the screen can hold its other
  * controls and announce the progress meanwhile.
@@ -40,8 +41,11 @@ export function AddPasskeyAction({
   readonly kind: "first" | "another";
   readonly width?: "full" | "content";
   readonly onAdded?: (passkey: AddedPasskey) => void;
-  /** The passkey may be saved: the screen reads the list again. */
-  readonly onUnconfirmed?: () => void;
+  /**
+   * The passkey may be saved. The screen says so and reads the list again,
+   * which may replace this control.
+   */
+  readonly onUnconfirmed: () => void;
   readonly onReauthenticationRequired: () => void;
   readonly onStart?: () => void;
   readonly onSettled?: () => void;
@@ -52,7 +56,10 @@ export function AddPasskeyAction({
     onPendingChange: (pending) => (pending ? onStart?.() : onSettled?.()),
     onSucceeded: onAdded,
     takeOver: (failure) => {
-      if (failure._tag === "PasskeyUnconfirmed") onUnconfirmed?.();
+      if (failure._tag === "PasskeyUnconfirmed") {
+        onUnconfirmed();
+        return true;
+      }
       if (
         failure._tag !== "PasskeyRejected" ||
         !failure.needsReauthentication
@@ -64,9 +71,7 @@ export function AddPasskeyAction({
     },
   });
   const pending = state.status === "pending";
-  const unconfirmed =
-    state.status === "failed" && state.failure._tag === "PasskeyUnconfirmed";
-  const failed = state.status === "failed" && !unconfirmed;
+  const failed = state.status === "failed";
   const idle =
     kind === "first"
       ? { label: m.passkey_add({}, { locale }), icon: KeyRound }
@@ -78,7 +83,7 @@ export function AddPasskeyAction({
   return (
     <View style={styles.action}>
       <Notice
-        tone={unconfirmed ? "warning" : "error"}
+        tone="error"
         title={failed ? m.passkey_add_failed_title({}, { locale }) : undefined}
         message={
           state.status === "failed"

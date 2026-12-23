@@ -54,16 +54,17 @@ export type AvatarActionFailure =
   | AvatarFileUnreadable
   | DeviceCapabilityFailed;
 
-// The account no longer has a usable profile: read it again, so the screen
-// follows its new state.
-const refreshWhenLinkRequired =
+// The account no longer has a usable profile, or its photo may have changed:
+// read it again, so the screen follows its new state.
+const refreshWhenAccountMayDiffer =
   (get: Atom.FnContext) =>
   <A, E, R>(write: Effect.Effect<A, E, R>) =>
     Effect.tapError(write, (error) =>
       Effect.sync(() => get.refresh(accountAtom)).pipe(
         Effect.when(
           Effect.succeed(
-            Predicate.isTagged(error, "CustomerAccountLinkRequired")
+            Predicate.isTagged(error, "CustomerAccountLinkRequired") ||
+              Predicate.isTagged(error, "CustomerChangeUnknown")
           )
         )
       )
@@ -79,23 +80,19 @@ const photoOf = (account: CustomerAccountState) =>
 type AvatarPhoto = Option.Option.Value<ReturnType<typeof photoOf>>;
 
 /**
- * Settles an avatar write's unclear answer by the photo the account has now:
- * `saved` tells it from the one on screen before the write, or can't tell.
+ * Settles an avatar write's unclear answer by the photo the account has now,
+ * which `saved` judges, or can't.
  */
-const settleAvatar = (
-  get: Atom.FnContext,
-  saved: (
-    now: AvatarPhoto,
-    shown: Option.Option<AvatarPhoto>
-  ) => Option.Option<boolean>
-) =>
+const settleAvatar = (saved: (now: AvatarPhoto) => Option.Option<boolean>) =>
   settleChange(
-    Effect.map(readAccount, (now) => {
-      const shown = AsyncResult.value(get.registry.get(accountAtom));
-      return Option.flatMap(photoOf(now), (photo) =>
-        saved(photo, Option.flatMap(shown, photoOf))
-      );
-    })
+    Effect.map(readAccount, (now) => Option.flatMap(photoOf(now), saved))
+  );
+
+// The photo on screen. Taken before a write is sent: the account may be read
+// again before the answer.
+const shownPhoto = (get: Atom.FnContext) =>
+  Effect.sync(() =>
+    Option.flatMap(AsyncResult.value(get.registry.get(accountAtom)), photoOf)
   );
 
 // The screen reads the account again after a write it depends on.
@@ -104,7 +101,7 @@ const refreshAvatar =
   <A, E, R>(write: Effect.Effect<A, E, R>) =>
     write.pipe(
       refreshAfterWrite(get, [accountAtom]),
-      refreshWhenLinkRequired(get)
+      refreshWhenAccountMayDiffer(get)
     );
 
 // The image the customer picked, checked against the upload contract; none
@@ -128,20 +125,24 @@ const uploadAvatar = ({
   readonly file: AvatarFile;
   readonly get: Atom.FnContext;
 }) =>
-  Effect.flatMap(avatarFormData(file), (payload) =>
-    Effect.flatMap(Effect.service(CustomerApi), (api) =>
-      api.account.uploadAvatar({ payload })
-    ).pipe(
-      customerWrite,
-      Effect.asVoid,
-      Effect.catchTags(
-        // Every upload gets a version of its own. With no photo on screen
-        // to compare, the one there now may be older than this upload.
-        settleAvatar(get, ({ version }, shown) =>
-          Option.map(shown, (photo) => photo.version !== version)
-        )
-      ),
-      refreshAvatar(get)
+  Effect.Do.pipe(
+    Effect.bind("payload", () => avatarFormData(file)),
+    Effect.bind("before", () => shownPhoto(get)),
+    Effect.flatMap(({ payload, before }) =>
+      Effect.flatMap(Effect.service(CustomerApi), (api) =>
+        api.account.uploadAvatar({ payload })
+      ).pipe(
+        customerWrite,
+        Effect.asVoid,
+        Effect.catchTags(
+          // Every upload gets a version of its own. With no photo before it
+          // to compare, the one there now may be older than this upload.
+          settleAvatar(({ version }) =>
+            Option.map(before, (photo) => photo.version !== version)
+          )
+        ),
+        refreshAvatar(get)
+      )
     )
   );
 
@@ -176,7 +177,7 @@ const removeAvatar = (get: Atom.FnContext) =>
       ).pipe(
         customerWrite,
         Effect.asVoid,
-        Effect.catchTags(settleAvatar(get, () => Option.some(false))),
+        Effect.catchTags(settleAvatar(() => Option.some(false))),
         refreshAvatar(get),
         Effect.as<AvatarStep>("removed")
       )

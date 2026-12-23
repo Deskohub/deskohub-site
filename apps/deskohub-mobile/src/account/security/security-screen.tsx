@@ -21,6 +21,7 @@ import { BodyText, LiveMessage, TextField } from "../../ui/controls";
 import { emailWithBreak } from "../../ui/email-with-break";
 import { EmptyState } from "../../ui/empty-state";
 import { ListGroup, ListRow, SectionHeader } from "../../ui/list";
+import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { useToast } from "../../ui/toast";
 import { space } from "../../ui/tokens";
@@ -212,7 +213,10 @@ export function SecurityScreen() {
         });
         refreshPasskeys();
       }}
-      onUnconfirmed={refreshPasskeys}
+      onUnconfirmed={() => {
+        dispatch(SecurityScreenEvent.PasskeyAddUnconfirmed());
+        refreshPasskeys();
+      }}
       onReauthenticationRequired={() => {
         dispatch(SecurityScreenEvent.AddReauthenticationRequired());
         void confirmItsYou();
@@ -316,6 +320,17 @@ export function SecurityScreen() {
           </AsyncView>
         </>
       )}
+      {/* Outside the list, which may change under it. */}
+      <View style={state.addUnconfirmed && styles.addUnconfirmed}>
+        <Notice
+          tone="warning"
+          message={
+            state.addUnconfirmed
+              ? m.passkey_add_unconfirmed({}, { locale })
+              : undefined
+          }
+        />
+      </View>
       {/* Kept mounted so assistive tech announces each change; an open
           dialog speaks for itself. */}
       <LiveMessage
@@ -406,4 +421,5 @@ export function SecurityScreen() {
 const styles = StyleSheet.create({
   another: { marginTop: space.lg },
   anotherWide: { marginTop: space.md },
+  addUnconfirmed: { marginTop: space.md },
 });

@@ -126,14 +126,34 @@ export function UnlimitedAutoRenewalControls({
   const renewalError = AsyncResult.isFailure(renewals)
     ? viewErrorOf(renewals.cause)
     : undefined;
+  // The warning belongs beside the renewal's own button. Without its card,
+  // it stands alone, and there is nothing left to press.
+  const unlisted =
+    unsettled !== undefined &&
+    !Option.exists(AsyncResult.value(renewals), (current) =>
+      current.renewals.some(({ orderId }) => orderId === unsettled.passId)
+    );
+  const unlistedWarning = (
+    <View style={unlisted && styles.unlistedWarning}>
+      <Notice
+        tone="warning"
+        message={
+          unlisted
+            ? m.passes_renewal_cancel_unconfirmed_after_reason({}, { locale })
+            : undefined
+        }
+      />
+    </View>
+  );
   if (
     renewalError?._tag === "FeatureUnavailable" ||
     renewalError?._tag === "NotFound"
   )
-    return null;
+    return unlistedWarning;
 
   return (
     <>
+      {unlistedWarning}
       <AsyncView
         result={renewals}
         onRetry={subscriptions.status}
@@ -427,6 +447,7 @@ function EnrollmentCard({
 
 const styles = StyleSheet.create({
   warning: { marginBottom: space.md },
+  unlistedWarning: { marginTop: space.lg },
   list: { gap: space.md },
   card: { gap: space.md },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },

@@ -47,10 +47,12 @@ export type InvitationResend = Data.TaggedEnum<{
   Sent: { readonly sentAt: string; readonly availableAt: string };
   /** Sent too recently: try again at `retryAt` when the server says. */
   TooSoon: { readonly retryAt: Option.Option<string> };
-  /** The answer was unclear, and no newer email went out yet. */
-  NotSent: Record<never, never>;
-  /** The answer was unclear, and the order doesn't tell. */
-  Unknown: Record<never, never>;
+  /**
+   * The answer was unclear, and the order shows no newer email or can't be
+   * read. The email may have left all the same, and the server then refuses
+   * every later resend with the same answer.
+   */
+  Unconfirmed: Record<never, never>;
   /** The order isn't paid and confirmed, or the person is no longer listed. */
   Refused: Record<never, never>;
 }>;
@@ -65,7 +67,7 @@ export interface InvitationResendRequest {
 /**
  * A resend with an unclear answer, settled by when the order says the
  * person's latest email went out. Asking again is harmless: the server holds
- * the next one back for a few minutes after each email.
+ * the next one back for a minute after each email.
  */
 const settleResend = (
   orderId: CustomerReservationOrderId,
@@ -74,18 +76,18 @@ const settleResend = (
   readOrderStatus(orderId, kind).pipe(
     Effect.map(({ people }) => {
       const now = people?.invitees.find(({ id }) => id === invitee.id);
-      if (now === undefined) return InvitationResend.Unknown();
       if (
+        now === undefined ||
         now.invitationSentAt === null ||
         now.invitationSentAt === invitee.invitationSentAt
       )
-        return InvitationResend.NotSent();
+        return InvitationResend.Unconfirmed();
       return InvitationResend.Sent({
         sentAt: now.invitationSentAt,
         availableAt: now.resendAvailableAt ?? now.invitationSentAt,
       });
     }),
-    Effect.orElseSucceed(() => InvitationResend.Unknown())
+    Effect.orElseSucceed(() => InvitationResend.Unconfirmed())
   );
 
 /**

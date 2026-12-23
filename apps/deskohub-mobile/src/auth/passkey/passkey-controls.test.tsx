@@ -200,7 +200,8 @@ describe("AddPasskeyAction", () => {
     expect(action.button()?.icon).toBe(RotateCcw);
   });
 
-  test("a passkey that may be saved is neither created nor failed, and the list is read again", async () => {
+  // The list read again may replace this control, so the screen says it.
+  test("a passkey that may be saved is left to the screen to announce", async () => {
     const steps: Array<string> = [];
     ceremonies = {
       ...ceremonies,
@@ -216,9 +217,8 @@ describe("AddPasskeyAction", () => {
     await action.press();
 
     expect(steps).toEqual(["unconfirmed"]);
-    expect(action.notice()?.tone).toBe("warning");
     expect(action.notice()?.title).toBeUndefined();
-    expect(String(action.notice()?.message).length).toBeGreaterThan(0);
+    expect(action.notice()?.message).toBeUndefined();
     // Not a retry: the passkey may be there already.
     expect(action.button()?.variant).toBe("secondary");
   });

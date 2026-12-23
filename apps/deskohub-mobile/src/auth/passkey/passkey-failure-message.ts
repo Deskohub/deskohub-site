@@ -35,7 +35,7 @@ export const addPasskeyFailureMessage = (
     PasskeyNotSupported: () => m.passkey_unsupported({}, { locale }),
     PasskeyAlreadyRegistered: () =>
       m.passkey_add_already_registered({}, { locale }),
-    PasskeyUnconfirmed: () => m.account_save_unconfirmed({}, { locale }),
+    PasskeyUnconfirmed: () => m.passkey_add_unconfirmed({}, { locale }),
     PasskeyNoCredential: failed,
     PasskeyCancelled: failed,
     PasskeyCeremonyBusy: failed,

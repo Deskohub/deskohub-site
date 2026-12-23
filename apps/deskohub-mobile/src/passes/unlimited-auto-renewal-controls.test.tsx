@@ -315,6 +315,70 @@ test.each(unclearCancellations)(
   }
 );
 
+test.each(["other", "none"] as const)(
+  "a stop with an unclear answer says so when the renewal is no longer listed (%s left)",
+  async (left) => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    const renewal = {
+      orderId: passId,
+      status: "pending",
+      nextRenewalOn: "2026-12-01",
+      amount: { value: 5200, exponent: 2, currency: "CZK" },
+      termsPath: "/en-US/terms#auto-renewal",
+    } as const;
+    const other = {
+      ...renewal,
+      orderId: "642ef6b9-48aa-495f-83a8-9a53f4791693",
+    };
+    workspace.autoRenewals = {
+      enrollmentAvailable: false,
+      renewalEveryDays: 30,
+      renewals: [renewal],
+    };
+    workspace.fail("cancelUnlimitedAutoRenewal", "transport-failure");
+    const options = { locale: "en-US" } as const;
+    try {
+      await render(
+        <AppLocaleProvider locale="en-US">
+          <RegistryContext.Provider value={registry}>
+            <ToastProvider>
+              <UnlimitedAutoRenewalControls passes={[pass]} />
+            </ToastProvider>
+          </RegistryContext.Provider>
+        </AppLocaleProvider>
+      );
+      await act(async () => {
+        await Effect.runPromise(
+          eventually(() =>
+            container().textContent?.includes(
+              m.passes_renewal_cancel({}, options)
+            )
+          )
+        );
+      });
+      await press(m.passes_renewal_cancel({}, options));
+      workspace.autoRenewals = {
+        ...workspace.autoRenewals,
+        renewals: left === "other" ? [other] : [],
+      };
+      await press(m.passes_renewal_confirm({}, options));
+
+      // It asks for an email: there is nothing left to press here.
+      const message = m.passes_renewal_cancel_unconfirmed_after_reason(
+        {},
+        options
+      );
+      await act(async () => {
+        await Effect.runPromise(
+          eventually(() => container().textContent?.includes(message))
+        );
+      });
+    } finally {
+      registry.dispose();
+    }
+  }
+);
+
 test("existing renewal controls remain available when pass listing and sales are closed", async () => {
   const { registry, workspace } = makeFakeCustomerData("linked");
   workspace.autoRenewals = {

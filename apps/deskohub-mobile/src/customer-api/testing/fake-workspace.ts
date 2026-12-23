@@ -266,6 +266,8 @@ export class FakeWorkspace {
   withdrawalQuoteDelay: Promise<void> | undefined;
   /** Awaited before a withdrawal is recorded, as a slow response. */
   withdrawalDelay: Promise<void> | undefined;
+  /** Awaited once an uploaded avatar is stored, as a slow answer. */
+  avatarAnswerDelay: Promise<void> | undefined;
   passList: CustomerPassList | undefined;
   passPurchaseStatus: CustomerPassPurchaseStatus | undefined;
   /** Synthetic renewal state for app subscription controls. */
@@ -787,7 +789,14 @@ const serverLayer = (workspace: FakeWorkspace) => {
               return update((data) => ({
                 ...data,
                 account: { ...current, avatar: { kind: "available", avatar } },
-              })).pipe(Effect.as(avatar));
+              })).pipe(
+                Effect.andThen(
+                  Effect.promise(
+                    () => workspace.avatarAnswerDelay ?? Promise.resolve()
+                  )
+                ),
+                Effect.as(avatar)
+              );
             })
           )
         )

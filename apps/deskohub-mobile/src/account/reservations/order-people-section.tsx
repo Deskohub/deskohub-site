@@ -7,7 +7,7 @@ import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { DateTime, Exit, Match, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import CircleUserRound from "lucide-react-native/icons/circle-user-round";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   type OfficeContact,
@@ -124,6 +124,18 @@ export function OrderPeopleSection({
   );
   const [sending, setSending] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
+  // The order may lose its guest list before the answer.
+  const tellFailure = (message: string) =>
+    onScreen.current
+      ? setFailure(message)
+      : toast.show({ message, tone: "neutral" });
   const [now, setNow] = useState(() => DateTime.nowUnsafe());
 
   const rows = people.invitees.map((invitee) => ({
@@ -168,7 +180,7 @@ export function OrderPeopleSection({
     setSending(undefined);
     setNow(DateTime.nowUnsafe());
     if (Exit.isFailure(exit)) {
-      setFailure(
+      tellFailure(
         sharedViewErrorMessage(viewErrorOf(exit.cause), locale) ??
           m.account_error_unexpected({}, { locale })
       );
@@ -188,11 +200,10 @@ export function OrderPeopleSection({
       const retryAt = answer.retryAt.value;
       setResentUntil((held) => ({ ...held, [inviteeId]: retryAt }));
     }
-    setFailure(
+    tellFailure(
       Match.valueTags(answer, {
         TooSoon: () => m.reservations_people_resend_later({}, { locale }),
-        NotSent: () => m.reservations_people_not_resent({ email }, { locale }),
-        Unknown: () =>
+        Unconfirmed: () =>
           m.reservations_people_resend_unknown({ email }, { locale }),
         Refused: () => m.account_error_unexpected({}, { locale }),
       })

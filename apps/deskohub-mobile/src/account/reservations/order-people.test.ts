@@ -120,18 +120,19 @@ describe("resendInvitationAtom", () => {
     }
   );
 
-  test("an unclear answer without a newer email counts as not sent yet", async () => {
+  // The server answers the same when it can't tell whether the email left.
+  test("an unclear answer without a newer email stays unconfirmed", async () => {
     const outcome = await resend((workspace) =>
       workspace.fail("resendInvitation", "service-unavailable")
     );
-    expect(outcome).toMatchObject(Result.succeed({ _tag: "NotSent" }));
+    expect(outcome).toMatchObject(Result.succeed({ _tag: "Unconfirmed" }));
   });
 
-  test("an unclear answer stays unknown while the order can't be read", async () => {
+  test("an unclear answer stays unconfirmed while the order can't be read", async () => {
     const outcome = await resend((workspace) => {
       workspace.fail("resendInvitation", "unavailable-once-applied");
       workspace.fail("getReservationStatus", "service-unavailable", 3);
     });
-    expect(outcome).toMatchObject(Result.succeed({ _tag: "Unknown" }));
+    expect(outcome).toMatchObject(Result.succeed({ _tag: "Unconfirmed" }));
   });
 });
