@@ -331,7 +331,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "16. decembra 2026",
+    updatedAt: "23. decembra 2026",
     sections: [
       {
         heading: "1. Prevádzkovateľ",
