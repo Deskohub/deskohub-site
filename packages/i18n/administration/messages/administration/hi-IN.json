@@ -211,7 +211,7 @@
   "administrationCustomerSearchUnavailable": "ग्राहक खोज अस्थायी रूप से उपलब्ध नहीं है।",
   "administrationCustomerSearching": "खोजा जा रहा है…",
   "administrationCustomerListDateFilterUnavailable": "बुकिंग की तारीख़ें अस्थायी रूप से उपलब्ध नहीं हैं, इसलिए ग्राहकों को बुकिंग की तारीख़ के अनुसार फ़िल्टर नहीं किया जा सकता। कृपया थोड़ी देर बाद फिर से कोशिश करें।",
-  "administrationCustomerListEmpty": "अभी तक किसी ग्राहक की कोई बुकिंग नहीं है।",
+  "administrationCustomerListEmpty": "अभी तक किसी ग्राहक ने बुकिंग नहीं की है और न ही पास खरीदा है।",
   "administrationCustomerListEmptyFiltered": "इन फ़िल्टर से कोई ग्राहक मेल नहीं खाता।",
   "administrationCustomerListItemSummary": [
     {
