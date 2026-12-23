@@ -1220,6 +1220,8 @@
   "reservations_table_invitee_closed": "Hosty můžeš přidat jen k potvrzené rezervaci týmového stolu, dokud neskončí.",
   "reservations_table_invitee_capacity": "Všechna místa jsou obsazená.",
   "reservations_table_invitee_duplicate": "Tato e-mailová adresa už je u rezervace uvedená.",
+  "reservations_table_invitee_not_added": "Host zatím není přidaný. E-mailová adresa ti ve formuláři zůstala. Zkus to znovu.",
+  "reservations_table_invitee_unknown": "Nepodařilo se ověřit, jestli se host přidal. E-mailová adresa ti ve formuláři zůstala. Zkus to znovu.",
   "booking_team_table_date_unavailable": "V tento den není stůl této velikosti volný.",
   "booking_team_table_no_times": "Na tento den už nejsou volné časy.",
   "booking_team_table_people_over_capacity": "U stolu není dost místa pro všechny. Pokud chceš pokračovat, odeber někoho ze seznamu.",

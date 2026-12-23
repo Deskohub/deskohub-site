@@ -108,6 +108,7 @@ interface AccessBooking
   extends Pick<ReservationListRow, "product" | "startsAt" | "endsAt"> {
   /** When the PIN works, as the lists give it. */
   readonly window: Option.Option<AccessWindow>;
+  readonly seats?: ReservationListRow["seats"];
   /** The booker's name on an invited person's screen. */
   readonly bookedBy: Option.Option<string>;
 }
@@ -128,6 +129,7 @@ const accessBookingOf = (
   Option.orElse(
     Option.map(own, (row) => ({
       product: row.product,
+      seats: row.seats,
       startsAt: row.startsAt,
       endsAt: row.endsAt,
       window: listedAccessWindow(row),
@@ -328,6 +330,7 @@ function AccessDetails({
   const bookAgain = teamTable
     ? teamTableRebookingHref({
         product: product?.kind === "other" ? product.teamTable : undefined,
+        seats: found?.seats,
         startsAt: found?.startsAt,
         endsAt: found?.endsAt,
       })

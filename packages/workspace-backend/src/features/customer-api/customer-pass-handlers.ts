@@ -11,7 +11,6 @@ import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { offersUnlimitedAutoRenewal } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import { Effect, Layer, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
@@ -128,20 +127,20 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
     return handlers
       .handle("listPassOffers", () =>
         Effect.flatMap(CustomerPasses, (passes) => passes.catalog()).pipe(
-          providePerRequest(shared),
+          Effect.provide(shared),
           answerPassFailure("customerApi.listPassOffers")
         )
       )
       .handle("listPasses", ({ query: { locale = defaultLocale } }) =>
         Effect.flatMap(CustomerPasses, (passes) => passes.list(locale)).pipe(
-          providePerRequest(Layer.mergeAll(passReads, layers.inventory)),
+          Effect.provide(Layer.mergeAll(passReads, layers.inventory)),
           runToCompletion,
           answerPassFailure("customerApi.listPasses")
         )
       )
       .handle("getPassBookingOptions", ({ query }) =>
         Effect.flatMap(CustomerPasses, (passes) => passes.options(query)).pipe(
-          providePerRequest(passReads),
+          Effect.provide(passReads),
           runToCompletion,
           Effect.catch(
             (
@@ -162,7 +161,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
         Effect.flatMap(CustomerPasses, (passes) =>
           passes.todayCode(orderIdSchema.make(passId))
         ).pipe(
-          providePerRequest(
+          Effect.provide(
             Layer.mergeAll(passReads, layers.accessCodes, layers.dotypos)
           ),
           runToCompletion,
@@ -180,7 +179,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
         Effect.flatMap(CustomerPasses, (passes) =>
           passes.reservationFunding(orderIds)
         ).pipe(
-          providePerRequest(passReads),
+          Effect.provide(passReads),
           answerPassFailure("customerApi.getReservationPassFunding")
         )
       )
@@ -208,14 +207,14 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
               }),
             };
           }),
-          providePerRequest(renewalRead),
+          Effect.provide(renewalRead),
           answerPassFailure("customerApi.getUnlimitedAutoRenewals")
         )
       )
       .handle("cancelUnlimitedAutoRenewal", ({ params: { orderId } }) =>
         cancelSessionUnlimitedAutoRenewal(orderIdSchema.make(orderId)).pipe(
           Effect.map((status) => ({ status })),
-          providePerRequest(renewalManagement),
+          Effect.provide(renewalManagement),
           answerPassFailure("customerApi.cancelUnlimitedAutoRenewal")
         )
       )
@@ -224,7 +223,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
           passes.resendInvitation(orderIdSchema.make(passId))
         ).pipe(
           Effect.map((status) => ({ status })),
-          providePerRequest(
+          Effect.provide(
             layers.giftInvitation.pipe(Layer.provideMerge(passReads))
           ),
           answerPassFailure("customerApi.resendPassInvitation")
@@ -232,16 +231,14 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
       )
       .handle("getUnlimitedStartDates", ({ query }) =>
         loadCustomerUnlimitedStartDates(query).pipe(
-          providePerRequest(
-            Layer.mergeAll(shared, layers.purchases.availability)
-          ),
+          Effect.provide(Layer.mergeAll(shared, layers.purchases.availability)),
           Effect.timeout("18 seconds"),
           answerPurchaseFailure("customerApi.getUnlimitedStartDates")
         )
       )
       .handle("beginPassPurchase", ({ payload }) =>
         beginCustomerPassPurchase(payload).pipe(
-          providePerRequest(beginPurchase),
+          Effect.provide(beginPurchase),
           Effect.timeout("180 seconds"),
           answerPurchaseFailure("customerApi.beginPassPurchase")
         )
@@ -253,7 +250,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
             orderIdSchema.make(params.orderId),
             locale
           ).pipe(
-            providePerRequest(
+            Effect.provide(
               Layer.mergeAll(shared, layers.purchases.status).pipe(
                 Layer.provide(authentication)
               )
@@ -281,7 +278,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
           submitCustomerPassPurchase(
             orderIdSchema.make(params.orderId),
             payload
-          ).pipe(providePerRequest(purchasePayment), Effect.timeout(deadline))
+          ).pipe(Effect.provide(purchasePayment), Effect.timeout(deadline))
         ).pipe(answerPurchaseFailure("customerApi.submitPassPurchase"))
       )
       .handle("updatePassPurchasePrice", ({ params, payload }) =>
@@ -289,7 +286,7 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
           updateCustomerPassPurchasePrice(
             orderIdSchema.make(params.orderId),
             payload
-          ).pipe(providePerRequest(purchaseReprice), Effect.timeout(deadline))
+          ).pipe(Effect.provide(purchaseReprice), Effect.timeout(deadline))
         ).pipe(answerPurchaseFailure("customerApi.updatePassPurchasePrice"))
       );
   })

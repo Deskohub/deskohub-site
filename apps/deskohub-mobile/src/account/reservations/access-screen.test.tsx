@@ -5,6 +5,7 @@ import { Cause, DateTime, Option } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import type { NativeStackHeaderProps } from "expo-router";
 import { isValidElement, type ReactElement } from "react";
+import { teamTableSeatsHref } from "../../booking/booking-preselection";
 import { reservationsHref } from "../../booking/booking-routes";
 import {
   sampleOfficePeopleReservation,
@@ -16,7 +17,13 @@ import { AppLocaleProvider } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { findAll, hostTree, textOf } from "../../ui/testing/element-tree";
-import { reservationAccessAtom } from "./access-screen-state";
+import {
+  accessCountdownAtom,
+  type accessScreenStateOf,
+  accessWindowKey,
+  reservationAccessAtom,
+} from "./access-screen-state";
+import { AccessWindowState } from "./access-window";
 import { accessDateTimeText } from "./access-window-text";
 import { invitedReservationsAtom } from "./invited-reservations";
 import { orderStatusAtoms } from "./order-status-state";
@@ -158,6 +165,96 @@ test("before its day the screen says when the PIN shows and keeps the booking's 
     expect(labels).not.toContain(m.reservations_contact({}, { locale }));
   } finally {
     registry.dispose();
+  }
+});
+
+test("a Team Table booking keeps its access times before the day and its seats once it ends", () => {
+  const now = new Date();
+  const at = DateTime.makeUnsafe(now);
+  const orderId = sampleOrderIds.teamTable;
+  const window = {
+    accessStartsAt: "2099-08-13T08:00:00Z",
+    accessEndsAt: "2099-08-13T10:00:00Z",
+  };
+  // Without its exact table product, only the seats can be booked again.
+  const row = {
+    ...sampleTeamTableReservation(now),
+    ...window,
+    product: { kind: "other", family: "table" } as const,
+    seats: 3,
+  };
+  const push = mock();
+  const router = spyOn(navigation, "useRouter").mockReturnValue({
+    ...navigation.useRouter(),
+    push,
+  });
+  const show = (
+    access: Parameters<typeof accessScreenStateOf>[0],
+    countdown = AccessWindowState.Ended()
+  ) => {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(reservationAccessAtom(orderId), access),
+        Atom.initialValue(
+          accessCountdownAtom(accessWindowKey(window)),
+          AsyncResult.success(Option.some(countdown))
+        ),
+        Atom.initialValue(invitedReservationsAtom, AsyncResult.initial(true)),
+        Atom.initialValue(
+          reservationsListAtom,
+          AsyncResult.success({
+            groups: reservationGroups(
+              {
+                ...sampleWorkspaceData("linked", now).history,
+                current: [row],
+              },
+              at
+            ),
+            savedAt: Option.none(),
+          })
+        ),
+      ],
+    });
+    const tree = hostTree(
+      <ReservationAccessScreen orderId={orderId} />,
+      (node) => (
+        <RegistryContext.Provider value={registry}>
+          <AppLocaleProvider locale="en-US">
+            <ToastProvider>{node}</ToastProvider>
+          </AppLocaleProvider>
+        </RegistryContext.Provider>
+      )
+    );
+    registry.dispose();
+    return tree;
+  };
+  const locale = { locale: "en-US" } as const;
+  try {
+    const before = show(
+      AsyncResult.failure(
+        Cause.fail(
+          new CustomerAccessCodeUnavailable({
+            shownFrom: "2099-08-12T22:00:00Z",
+          })
+        )
+      )
+    );
+    expect(findAll(before, "Text").map(textOf)).toContain(
+      m.reservations_access_from({}, locale)
+    );
+
+    const ended = show(AsyncResult.success({ code: "482915", ...window }));
+    const again = findAll(ended, "Pressable").find((button) =>
+      findAll(button, "Text").some(
+        (label) => textOf(label) === m.reservations_book_again({}, locale)
+      )
+    );
+    const press = again?.props.onPress;
+    if (typeof press !== "function") throw new Error("Expected Book again");
+    press();
+    expect(push).toHaveBeenCalledWith(teamTableSeatsHref(3));
+  } finally {
+    router.mockRestore();
   }
 });
 

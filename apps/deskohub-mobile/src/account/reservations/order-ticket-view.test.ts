@@ -112,6 +112,28 @@ describe("orderTicketView", () => {
     );
   });
 
+  test("a Team Table moved off a quarter hour keeps the seats its list entry holds", () => {
+    const table = {
+      ...failedOrder,
+      kind: "table",
+      status: "fulfilled",
+      startsAt: "2026-11-14T12:00:00Z",
+      endsAt: "2026-11-14T13:20:00Z",
+    } satisfies CustomerTeamTableStatus;
+    const seats = (reservation: Option.Option<ReservationListRow>) =>
+      viewOf(table, reservation).meta.find(({ key }) => key === "seats")?.text;
+    expect(
+      seats(
+        Option.some({
+          ...listed,
+          product: { kind: "other", family: "table" },
+          seats: 4,
+        })
+      )
+    ).toBe(m.reservations_seats({ count: 4 }, { locale }));
+    expect(seats(Option.none())).toBeUndefined();
+  });
+
   test("lists the workstation once, with its monitor setup under it", () => {
     const workstation = metaOf(reservedDesk("2x27-qhd")).filter(
       (line) => line.key === "monitor"

@@ -1231,6 +1231,8 @@
   "reservations_table_invitee_closed": "Hostí môžeš pridať len k potvrdenej rezervácii tímového stola, kým sa neskončí.",
   "reservations_table_invitee_capacity": "Všetky miesta sú obsadené.",
   "reservations_table_invitee_duplicate": "Táto e-mailová adresa už je uvedená pri rezervácii.",
+  "reservations_table_invitee_not_added": "Hosť zatiaľ nie je pridaný. E-mailová adresa ti vo formulári zostala. Skús to znova.",
+  "reservations_table_invitee_unknown": "Nepodarilo sa overiť, či sa hosť pridal. E-mailová adresa ti vo formulári zostala. Skús to znova.",
   "booking_team_table_date_unavailable": "V tento deň nie je voľný stôl tejto veľkosti.",
   "booking_team_table_no_times": "Na tento deň už nie sú voľné časy.",
   "booking_team_table_people_over_capacity": "Pri stole nie je dosť miest pre všetkých. Ak chceš pokračovať, odober niekoho zo zoznamu.",

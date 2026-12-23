@@ -1499,7 +1499,9 @@ const customersListCommand = Command.make(
         }
       })
     )
-).pipe(Command.withDescription("List customers with reservations"));
+).pipe(
+  Command.withDescription("List customers with a reservation or a paid pass")
+);
 
 const customersSearchCommand = Command.make(
   "search",

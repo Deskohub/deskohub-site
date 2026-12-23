@@ -1209,6 +1209,8 @@
   "reservations_table_invitee_closed": "You can only add invitees to a confirmed Team Table reservation before it ends.",
   "reservations_table_invitee_capacity": "All the seats are taken.",
   "reservations_table_invitee_duplicate": "This email address is already on the reservation.",
+  "reservations_table_invitee_not_added": "They haven't been added yet. We've kept the email address. Try again.",
+  "reservations_table_invitee_unknown": "We couldn't check whether they were added. We've kept the email address. Try again.",
   "booking_team_table_date_unavailable": "No table of this size is available on this date.",
   "booking_team_table_no_times": "No times are available on this date.",
   "booking_team_table_people_over_capacity": "There aren’t enough seats for everyone. Remove someone to continue.",
