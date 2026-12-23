@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import {
   previewAccountLogicalIds,
   previewFrontendGrantLogicalId,
@@ -242,6 +242,7 @@ for (const step of stages) {
     "lost reply",
     "changed head",
     "late drift",
+    "slow reply",
   ]) {
     test(step.grant +
       " admission cannot mask, retry or repair " +
@@ -275,6 +276,11 @@ for (const step of stages) {
             if (fault === "revoked") {
               trigger = true;
               blocked = true;
+            }
+            // A stage request may take 15 seconds, reply included.
+            if (fault === "slow reply") {
+              trigger = true;
+              jest.advanceTimersByTime(15_000);
             }
             if (fault === "lease") {
               trigger = true;

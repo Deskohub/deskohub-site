@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import * as Stream from "effect/Stream";
+import { runOnRealClock } from "../src/real-clock.test-utils";
 import {
   type CountFrames,
   observeCountFrames,
@@ -27,6 +28,8 @@ import {
   schemaBinaryContentType,
 } from "./probe-client";
 import { probeVersion, runWithProbe } from "./probe-server.test-utils";
+
+runOnRealClock();
 
 const marker = "synthetic-probe-marker-41aa";
 const digest = new Bun.CryptoHasher("sha256").update(marker).digest("hex");
