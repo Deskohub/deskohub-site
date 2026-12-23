@@ -207,8 +207,13 @@ const refreshOnceOnVersionConflict = <A>(
   );
 
 interface ICustomerDotyposAdapter {
+  /**
+   * `pendingCustomerId` is the customer an unfinished reactivation reserved;
+   * among the exact-email matches it wins over a current one.
+   */
   readonly classifyExactEmailCustomers: (
-    email: string
+    email: string,
+    pendingCustomerId?: DotyposCustomerId | null
   ) => Effect.Effect<ExactEmailCustomerMatch, DotyposCustomerError>;
   readonly readCustomerProfile: (
     customerId: DotyposCustomerId
@@ -255,11 +260,16 @@ export class CustomerDotyposAdapter extends Context.Service<
 
       const classifyExactEmailCustomers = Effect.fn(
         "CustomerDotyposAdapter.classifyExactEmailCustomers"
-      )((email: string) =>
+      )((email: string, pendingCustomerId?: DotyposCustomerId | null) =>
         Effect.map(
           findExactEmailCustomer(email),
           (result): ExactEmailCustomerMatch => {
-            const match = classifyExactEmailResult(result);
+            const pending = result.matches.find(
+              ({ id, deleted }) => id === pendingCustomerId && !deleted
+            );
+            const match = pending
+              ? classifyCustomer(pending)
+              : classifyExactEmailResult(result);
             return match.kind === "matched"
               ? {
                   kind: "matched",
@@ -343,9 +353,11 @@ export class CustomerDotyposAdapter extends Context.Service<
         if (result._tag === "Ambiguous") return { kind: "ambiguous" };
         if (result._tag === "Deleted") return { kind: "unusable" };
 
-        const customer = result.customer;
+        return classifyCustomer(result.customer);
+      };
 
-        return {
+      const classifyCustomer = (customer: DotyposCustomer) =>
+        ({
           kind: "matched",
           state:
             customerLifecycle(customer, new Date()) === "expired"
@@ -353,8 +365,7 @@ export class CustomerDotyposAdapter extends Context.Service<
               : "active",
           customerId: customer.id,
           customer,
-        };
-      };
+        }) as const;
 
       /** A customer that must exist; a missing one fails DotyposCustomerMissing. */
       const requireExisting =

@@ -222,7 +222,12 @@ export class CustomerProfileService extends Context.Service<
         ) =>
           sections.withActiveAccount(
             accountId,
-            createHeld(input, signupReferral),
+            Effect.flatMap(HeldCustomerAccount, ({ email }) =>
+              sections.withCustomerEmail(
+                email,
+                createHeld(input, signupReferral)
+              )
+            ),
             { recheck: "active" }
           )
       );

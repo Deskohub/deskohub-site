@@ -172,6 +172,65 @@ describe("CustomerDotyposAdapter", () => {
       });
     });
 
+    test("keeps an expired profile whose reactivation is pending, even beside a current one", async () => {
+      const current = makeCustomer({ id: "60444" });
+      const classify = (pendingCustomerId?: DotyposCustomer["id"]) =>
+        runWithDotypos(
+          {
+            findCustomer: () =>
+              Effect.succeed(
+                FindCustomerResult.Matched({
+                  customer: current,
+                  matches: [expiredCustomer, current],
+                })
+              ),
+          },
+          (adapter) =>
+            adapter.classifyExactEmailCustomers(
+              customerEmail,
+              pendingCustomerId
+            )
+        );
+
+      expect(await classify()).toEqual({
+        kind: "matched",
+        state: "active",
+        customerId: current.id,
+      });
+      expect(await classify(expiredCustomer.id)).toEqual({
+        kind: "matched",
+        state: "expired",
+        customerId: expiredCustomer.id,
+      });
+    });
+
+    test("a pending reactivation is found among several current profiles", async () => {
+      const other = makeCustomer({ id: "60444" });
+
+      expect(
+        await runWithDotypos(
+          {
+            findCustomer: () =>
+              Effect.succeed(
+                FindCustomerResult.Ambiguous({
+                  matches: [other, activeCustomer],
+                })
+              ),
+          },
+          (adapter) =>
+            adapter.classifyExactEmailCustomers(
+              customerEmail,
+              activeCustomer.id
+            )
+        )
+      ).toEqual({
+        kind: "matched",
+        state: "active",
+        customerId: activeCustomer.id,
+        provisioningIds: [provisioningId],
+      });
+    });
+
     test("reports a deleted exact-email profile as unusable instead of not-found", async () => {
       const deleted = makeCustomer({ id: "60333", deleted: true });
 

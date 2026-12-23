@@ -17,7 +17,10 @@ import {
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import type { LinkedCustomerAccount } from "../customer-account";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
-import { CustomerAccountSections } from "./customer-account-sections";
+import {
+  CustomerAccountSections,
+  HeldCustomerAccount,
+} from "./customer-account-sections";
 import {
   type CustomerAccountSession,
   CustomerAuthentication,
@@ -331,11 +334,16 @@ const standingOver = <E, R>(
           Effect.flatMap((adapter) =>
             sections.withActiveAccount(
               accountId,
-              resolveHeldCustomerAccountLink(
-                customerAccountLinkSteps(
-                  links,
-                  adapter,
-                  reviewAccounts.isReviewAccount
+              Effect.flatMap(HeldCustomerAccount, ({ email }) =>
+                sections.withCustomerEmail(
+                  email,
+                  resolveHeldCustomerAccountLink(
+                    customerAccountLinkSteps(
+                      links,
+                      adapter,
+                      reviewAccounts.isReviewAccount
+                    )
+                  )
                 )
               ),
               { recheck: "session" }

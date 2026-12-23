@@ -17,7 +17,6 @@ import { HeldCustomerAccount } from "./customer-account-sections";
 import type {
   CustomerDotyposAdapter,
   DotyposCustomerError,
-  ExactEmailCustomerMatch,
 } from "./customer-dotypos-adapter.service";
 
 const accessError = (
@@ -40,9 +39,7 @@ export type HeldCustomerAccountLinkSteps = {
   readonly isReviewAccount: (
     accountId: CustomerAccountId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
-  readonly classify: (
-    email: string
-  ) => Effect.Effect<ExactEmailCustomerMatch, DotyposCustomerError>;
+  readonly classify: CustomerDotyposAdapter["Service"]["classifyExactEmailCustomers"];
   readonly claimLink: CustomerAccountLinkRepository["Service"]["claim"];
   readonly pending: CustomerAccountLinkRepository["Service"]["pending"];
   readonly reserve: CustomerAccountLinkRepository["Service"]["reserve"];
@@ -84,7 +81,9 @@ export type CustomerAccountLinkResolution = {
  * Resolution steps for the account the enclosing section holds: an existing
  * link wins, then one usable exact-email Dotypos customer is reactivated if
  * expired and claimed. No match fails with `not-found`, which leaves profile
- * creation to the caller; every other outcome is the support state. A signup
+ * creation to the caller; every other outcome is the support state. Callers
+ * hold the login email's customer lock (`withCustomerEmail`), so no booking or
+ * gift creates another customer for it meanwhile. A signup
  * referral is written with the link only when this claim creates it.
  */
 export const resolveHeldCustomerAccountLink = Effect.fn(
@@ -119,7 +118,7 @@ export const resolveHeldCustomerAccountLink = Effect.fn(
     .pending(identity.accountId)
     .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.read")));
   const match = yield* dependencies
-    .classify(identity.email)
+    .classify(identity.email, pending?.customerId)
     .pipe(
       Effect.mapError(mapCustomerAccountFailure("dotypos.customer-lookup"))
     );

@@ -13,7 +13,10 @@ import { reservationInvitees } from "../../../db/schema";
 import type { CustomerAccountSession } from "../../account/auth/customer-account-session";
 import { requireAccountActivity } from "../../account/backend/customer-account-activity";
 import { CustomerAccountLinkRepository } from "../../account/backend/customer-account-link.repository";
-import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
+import {
+  CustomerAccountSections,
+  HeldCustomerAccount,
+} from "../../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../../account/backend/customer-dotypos-adapter.service";
 import {
   customerAccountLinkSteps,
@@ -57,12 +60,17 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
     return yield* sections
       .withActiveAccount(
         accountId,
-        resolveHeldCustomerAccountLink(
-          customerAccountLinkSteps(links, dotypos, (id) =>
-            // An existing link wins. Without one, guard before querying Dotypos.
-            marker === "unreadable"
-              ? Effect.succeed(true)
-              : reviews.isReviewAccount(id)
+        Effect.flatMap(HeldCustomerAccount, ({ email }) =>
+          sections.withCustomerEmail(
+            email,
+            resolveHeldCustomerAccountLink(
+              customerAccountLinkSteps(links, dotypos, (id) =>
+                // An existing link wins. Without one, guard before querying Dotypos.
+                marker === "unreadable"
+                  ? Effect.succeed(true)
+                  : reviews.isReviewAccount(id)
+              )
+            )
           )
         )
       )

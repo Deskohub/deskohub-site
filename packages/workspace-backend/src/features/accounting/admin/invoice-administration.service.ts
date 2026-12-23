@@ -682,11 +682,8 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       );
       return yield* (
         input.customer.kind === "new"
-          ? // ponytail: one global new-customer lock avoids putting email
-            // PII in SQL; shard by a keyed normalized-email digest if
-            // admin throughput matters.
-            transaction(
-              WorkspaceLocks.manualInvoiceNewCustomer().pipe(
+          ? transaction(
+              WorkspaceLocks.customerEmail(input.customer.details.email).pipe(
                 Effect.andThen(customerResolution)
               )
             )

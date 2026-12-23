@@ -1798,7 +1798,14 @@ it("starts a renewal at the source's exclusive end and rejects a replay with a c
   );
 });
 
-it.each(["linked", "matched", "new", "uncertain create"] as const)(
+it.each([
+  "linked",
+  "matched",
+  "expired",
+  "new",
+  "uncertain create",
+  "create without an id",
+] as const)(
   "uses a supplied gift name only to create a missing Dotypos profile (%s)",
   async (standing) => {
     const accountId = newAccountId();
@@ -1815,6 +1822,11 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
       display: true,
       deleted: false,
     });
+    const expiredProfile = {
+      ...profile,
+      id: DotyposCustomerIdSchema.make("455"),
+      expireDate: "2020-01-01T00:00:00.000Z",
+    };
     const provider = makeUnlimitedDraftProvider();
     let present = standing === "matched";
     let lookups = 0;
@@ -1829,8 +1841,14 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
             lookups += 1;
             expect(input).toEqual({ firstName: "", email: holderEmail });
             expect(options?.lookupFields).toEqual(["email"]);
-            return present
-              ? { _tag: "Matched", customer: profile, matches: [profile] }
+            if (present)
+              return { _tag: "Matched", customer: profile, matches: [profile] };
+            return standing === "expired"
+              ? {
+                  _tag: "Matched",
+                  customer: expiredProfile,
+                  matches: [expiredProfile],
+                }
               : { _tag: "NotFound", matches: [] };
           }),
         createCustomer: (input) =>
@@ -1843,6 +1861,10 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
                 operation: "createCustomer",
                 reason: "timeout",
               });
+            if (standing === "create without an id") {
+              const { id: _id, ...withoutId } = profile;
+              return withoutId;
+            }
             return profile;
           }),
       }
@@ -1896,7 +1918,14 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
         ).toBe(true);
         expect(provider.reservations.size).toBe(unlimitedPassDays);
         expect(lookups).toBe(
-          { linked: 0, matched: 1, new: 1, "uncertain create": 2 }[standing]
+          {
+            linked: 0,
+            matched: 1,
+            expired: 1,
+            new: 1,
+            "uncertain create": 2,
+            "create without an id": 2,
+          }[standing]
         );
         const [holder] = yield* db
           .select()

@@ -62,7 +62,7 @@ export const grantPass = Effect.fn("grantPass")(function* (
       accountId: holderAccountId,
       email,
       recipientName,
-    }).pipe(WorkspaceLockSections.unlimitedGiftCustomer(holderAccountId));
+    });
 
     const zero = currencyCZK(0);
     const quote = {
