@@ -1228,6 +1228,8 @@
   "reservations_table_invitee_closed": "Гостей можна додати лише до підтвердженого бронювання командного стола до його завершення.",
   "reservations_table_invitee_capacity": "Усі місця зайняті.",
   "reservations_table_invitee_duplicate": "Цю електронну адресу вже додано до бронювання.",
+  "reservations_table_invitee_not_added": "Гостя ще не додано. Електронна адреса залишилася у формі. Спробуйте ще раз.",
+  "reservations_table_invitee_unknown": "Не вдалося перевірити, чи додано гостя. Електронна адреса залишилася у формі. Спробуйте ще раз.",
   "booking_team_table_date_unavailable": "На цю дату немає вільного столу такого розміру.",
   "booking_team_table_no_times": "На цю дату немає вільного часу.",
   "booking_team_table_people_over_capacity": "За столом бракує місць для всіх. Щоб продовжити, вилучіть когось зі списку.",

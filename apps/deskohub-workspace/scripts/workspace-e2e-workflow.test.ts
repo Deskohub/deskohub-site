@@ -461,8 +461,6 @@ describe("workspace E2E workflow", () => {
         "pull-requests": "read",
         "id-token": "write",
       },
-      // Cancels only its own run, and runs no exact-SHA code.
-      "cancel-superseded-run": { actions: "write", "pull-requests": "read" },
       "confirm-backend-preview": { contents: "read" },
       "publish-final-status": {
         contents: "read",
@@ -1279,15 +1277,6 @@ describe("workspace E2E workflow", () => {
     expect(fillJob?.permissions).toEqual({ contents: "read" });
   });
 
-  test("keeps the supersession guard alive while the fill and test jobs run", () => {
-    const guard = doc.jobs["cancel-superseded-run"];
-    expect(guard?.needs).toBe("resolve-target");
-    expect(guard?.["timeout-minutes"]).toBeGreaterThan(
-      (fillJob?.["timeout-minutes"] ?? Number.POSITIVE_INFINITY) +
-        (testJob?.["timeout-minutes"] ?? Number.POSITIVE_INFINITY)
-    );
-  });
-
   test("names a failed Bun package cache fill in the allocation status", () => {
     const description = String(
       stepByName("Publish final commit status").env?.ALLOCATION_DESCRIPTION
@@ -1450,7 +1439,6 @@ describe("workspace E2E workflow", () => {
       "fill-bun-package-cache": "write",
       "test-e2e": "read",
       "test-nightly-e2e": "read",
-      "cancel-superseded-run": "read",
       "confirm-backend-preview": "read",
       "publish-final-status": "read",
       "publish-status-without-run": "read",
