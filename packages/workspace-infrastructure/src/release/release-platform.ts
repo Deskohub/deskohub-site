@@ -129,8 +129,9 @@ export interface StackApplyRequest {
 
 /**
  * The stack run did not finish. `not-started` means it failed while
- * planning or before the deploy process existed, so nothing changed;
- * `unknown` means a deploy may have changed resources before it failed.
+ * planning or before the deploy process existed, so no resource the stack
+ * declares changed; `unknown` means a deploy may have changed resources
+ * before it failed.
  */
 export class ReleaseServiceApplyFailed extends Data.TaggedError(
   "ReleaseServiceApplyFailed"
@@ -141,7 +142,7 @@ export class ReleaseServiceApplyFailed extends Data.TaggedError(
 }> {
   override get message() {
     return this.outcome === "not-started"
-      ? `${this.reason}. The deploy never started, so no resource changed. Fix the cause shown above and release again.`
+      ? `${this.reason}. The deploy never started, so no resource changed. Fix the cause shown above. Then run "bun run release status": if a traffic change is pending, finish it with "bun run release recover"; if releases are locked, follow "A release that stays locked" in the verify-production-deploy-rollback skill; otherwise release again.`
       : `${this.reason}. The deploy had started, so some resources may have changed and the release lock stays in doubt. The production workflow rolls back a failed promotion itself; after any other failure, follow "A release that stays locked" in the verify-production-deploy-rollback skill.`;
   }
 }

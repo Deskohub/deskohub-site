@@ -42,6 +42,8 @@ for check in \
   planLocks:LockedExactlyWhileInDoubt \
   forgetDoubt:LockedExactlyWhileInDoubt \
   unprovenNotStarted:NextReleaseStartsFromTruth \
+  withdrawRollback:FailedReleaseNeverBecomesBaseline \
+  unmarkedRollback:FailedReleaseNeverBecomesBaseline \
   refuseInDoubt:RollbackRefusedOnlyWhileHeld \
   stealHeld:RollbackRefusedOnlyWhileHeld \
   deadlock:deadlock; do

@@ -5,7 +5,8 @@ VARIABLES phase, mode, migrated, staged, attempted, live, healthy, checked, rest
 \* The Cloud Run release record and its writer lock:
 \* - lock: "free", "inDoubt" (its holder recorded that it ended without a
 \*   known outcome) or "held" (its holder may still run, or was killed).
-\* - doubt: a deploy started whose outcome nobody has proven since.
+\* - doubt: a deploy started whose outcome nobody has proven since, or a
+\*   rollback found a settled promotion to undo and could not record that.
 \* - pending: the record names a traffic change that is not settled.
 \* - recorded: the release the record says serves.
 \* - refused, stolen: a rollback was refused, or took a held lock over.
@@ -160,10 +161,21 @@ RestoreGCP ==
              /\ pending' = FALSE
              /\ recorded' = Baseline(GCP)
              /\ UNCHANGED restoreFailed
-          \* Planning failed. Doubt it took over stays, and so does the lock.
-          \/ /\ restoreFailed' = restoreFailed \cup {GCP}
+          \* Planning failed after the rollback recorded its traffic change,
+          \* which stays pending. Doubt it took over stays, and so does the lock.
+          \* Removing a first release has no traffic change to record.
+          \/ /\ mode = "existing"
+             /\ restoreFailed' = restoreFailed \cup {GCP}
              /\ lock' = IF doubt /\ Fault # "forgetDoubt" THEN "inDoubt" ELSE "free"
-             /\ UNCHANGED <<live, doubt, pending, recorded>>
+             /\ pending' = IF Fault = "withdrawRollback" THEN pending ELSE TRUE
+             /\ UNCHANGED <<live, doubt, recorded>>
+          \* It failed with nothing recorded. A settled promotion then needs
+          \* the lock to refuse the next release.
+          \/ LET toUndo == recorded = "candidate" /\ Fault # "unmarkedRollback"
+             IN /\ restoreFailed' = restoreFailed \cup {GCP}
+                /\ doubt' = (doubt \/ toUndo)
+                /\ lock' = IF doubt' THEN "inDoubt" ELSE "free"
+                /\ UNCHANGED <<live, pending, recorded>>
           \* The deploy ended, but readback never showed the baseline serving.
           \/ /\ restoreFailed' = restoreFailed \cup {GCP}
              /\ live' \in GCPAfterDeploy \cup {[live EXCEPT ![GCP] = Baseline(GCP)]}
@@ -232,6 +244,15 @@ LockedExactlyWhileInDoubt ==
 NextReleaseStartsFromTruth ==
   (mode # "disabled" /\ lock = "free" /\ ~pending /\ migrated) =>
     live[GCP] = recorded
+
+\* A cutover that ended without releasing never leaves its own release to a
+\* next release as the one to roll back to.
+FailedReleaseNeverBecomesBaseline ==
+  (/\ mode # "disabled"
+   /\ phase \in {"restored", "recoveryNeeded"}
+   /\ lock = "free"
+   /\ ~pending) =>
+    live[GCP] = Baseline(GCP) /\ recorded = Baseline(GCP)
 
 \* The automatic rollback runs unless the failed promotion may still be
 \* running, and then it touches nothing.

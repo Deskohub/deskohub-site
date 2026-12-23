@@ -59,9 +59,11 @@ import { ReleaseRecordStore } from "./release-record-store";
 import {
   applyAsWriter,
   clearReleaseRecoveryNeeded,
+  markReleaseRecoveryNeeded,
   readHeldReleaseRecord,
   releaseLockedBy,
   runLockedReleaseStep,
+  trafficChangeRecorded,
   withReleaseWriter,
 } from "./release-writer";
 
@@ -308,10 +310,15 @@ const runPinnedReleaseStep = <A, E, R>(
   );
 
 /**
- * Decide a traffic change, apply it and settle it. When the apply is proven
- * never to have started, the decision is taken back, so it does not block
- * the next release. A decision that replaced another pending one stays: the
- * platform may still be halfway through that earlier change.
+ * Decide a traffic change, apply it and settle it. When a promotion's apply
+ * is proven never to have started, the decision is taken back, so it does
+ * not block the next release: the release that already served still does, and
+ * a promotion never replaces another pending change.
+ *
+ * A restore always stays pending. It was decided because the release that
+ * serves is not wanted, and an apply that never started leaves exactly that
+ * release live. Taking the decision back would make it the next release's
+ * rollback target.
  */
 const decideAndApply = <E, R>(
   config: WorkspaceStackConfig,
@@ -320,19 +327,25 @@ const decideAndApply = <E, R>(
   options?: ReleaseApplyOptions
 ) =>
   Effect.gen(function* () {
-    const { replaced, generation } = yield* runPinnedReleaseStep((record) =>
-      decide(record).pipe(
-        Effect.map((next) => ({
-          record: next,
-          result: { replaced: record, generation: next.generation },
-        }))
-      )
+    const { replaced, generation, promotes } = yield* runPinnedReleaseStep(
+      (record) =>
+        decide(record).pipe(
+          Effect.map((next) => ({
+            record: next,
+            result: {
+              replaced: record,
+              generation: next.generation,
+              promotes: next.pendingApply?.operation === "promote",
+            },
+          }))
+        )
     );
+    yield* trafficChangeRecorded;
     return yield* applyAndSettle(config, generation, policy, options).pipe(
       Effect.tapError((error) =>
         error._tag === "ReleaseServiceApplyFailed" &&
         error.outcome === "not-started" &&
-        replaced.pendingApply === null
+        promotes
           ? runLockedReleaseStep((record) =>
               withdraw(record, {
                 expectedGeneration: generation,
@@ -941,6 +954,12 @@ export const restoreCoordinatedRelease = Effect.fn(
       });
     }
     const nothingApplied = reached === "staged" || reached === "withdrawn";
+    if (reached === "promoted") {
+      // The record names the release to undo as active, with nothing pending.
+      // Until the restore is recorded or done, only the lock refuses the next
+      // release.
+      yield* markReleaseRecoveryNeeded;
+    }
     if (baseline.active === null) {
       if (!nothingApplied) {
         yield* applyWithPinnedImages({

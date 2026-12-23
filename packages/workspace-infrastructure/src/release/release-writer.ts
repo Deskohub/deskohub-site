@@ -170,9 +170,10 @@ export class HeldReleaseWriter extends Context.Service<
   {
     readonly writer: ReleaseWriter;
     /**
-     * True from the start of an apply until its outcome is known. A run
-     * that ends while it is set leaves the lock in doubt. A writer that took
-     * over an unfinished run starts with it set.
+     * True from the start of an apply until its outcome is known, and while
+     * a rollback has not recorded what it must undo. A run that ends while
+     * it is set leaves the lock in doubt. A writer that took over an
+     * unfinished run starts with it set.
      */
     readonly applyInFlight: Ref.Ref<boolean>;
     /**
@@ -180,7 +181,9 @@ export class HeldReleaseWriter extends Context.Service<
      * apply does not end that doubt: only `clearReleaseRecoveryNeeded` does,
      * once readback shows the restored release serving.
      */
-    readonly tookOver: ReleaseLockTakeover | null;
+    readonly tookOver: boolean;
+    /** Set for a cutover's rollback: how long it waits for a plan to work. */
+    readonly settling: ReleaseLockTakeover["settling"] | null;
   }
 >()("@deskohub/workspace-infrastructure/HeldReleaseWriter") {}
 
@@ -194,7 +197,7 @@ export interface ReleaseLockTakeover {
   /** Whether this in-doubt lock's run is the one the operation undoes. */
   readonly undoes: (record: ReleaseRecord, lock: ReleaseWriterLock) => boolean;
   /**
-   * How long to wait for what the unfinished run left behind: a rollout it
+   * How long to wait for what the cutover left behind: a rollout it
    * started, or the state lease of a deploy that had to be killed.
    */
   readonly settling: {
@@ -226,7 +229,7 @@ const prepareReleaseWriter = Effect.fn("WorkspaceRelease.prepareReleaseWriter")(
     if (held !== null && !takesOver) {
       return yield* releaseLockedBy(held);
     }
-    yield* takesOver
+    yield* takeover !== undefined
       ? requireQuietReleaseServices.pipe(
           Effect.retry({
             while: (error) => error._tag === "ReleaseServicesReconciling",
@@ -249,7 +252,7 @@ const prepareReleaseWriter = Effect.fn("WorkspaceRelease.prepareReleaseWriter")(
     const acquiredAt = DateTime.formatIso(yield* DateTime.now);
     return {
       writer,
-      tookOver: takesOver ? takeover : null,
+      tookOver: takesOver,
       take: store.write(
         {
           ...current.record,
@@ -318,13 +321,14 @@ export const withReleaseWriter =
           prepareReleaseWriter(config, operation, takeover)
         );
         yield* take;
-        const applyInFlight = yield* Ref.make(tookOver !== null);
+        const applyInFlight = yield* Ref.make(tookOver);
         const exit = yield* Effect.exit(
           restore(
             Effect.provideService(operationEffect, HeldReleaseWriter, {
               writer,
               applyInFlight,
               tookOver,
+              settling: takeover?.settling ?? null,
             })
           )
         );
@@ -388,29 +392,55 @@ export const clearReleaseRecoveryNeeded = Effect.gen(function* () {
 });
 
 /**
- * A deploy that had to be killed keeps its Alchemy state lease for up to 60
- * seconds, and every plan fails until it expires. A plan is safe to repeat.
+ * A rollback found a release it must undo and has not recorded that yet, so
+ * the record may still name that release as a good one. Ending now leaves the
+ * lock in doubt, which is all that keeps the next release from starting.
  */
-const planRetriesAfterTakeover = 6;
+export const markReleaseRecoveryNeeded = Effect.gen(function* () {
+  const { applyInFlight } = yield* HeldReleaseWriter;
+  yield* Ref.set(applyInFlight, true);
+});
+
+/**
+ * The record now holds the pending traffic change, which refuses the next
+ * release by itself and lets `recover` finish it. Doubt taken over from an
+ * unfinished run stays.
+ */
+export const trafficChangeRecorded = Effect.gen(function* () {
+  const { applyInFlight, tookOver } = yield* HeldReleaseWriter;
+  if (!tookOver) {
+    yield* Ref.set(applyInFlight, false);
+  }
+});
+
+/**
+ * How often a rollback repeats a plan that failed. A deploy that had to be
+ * killed keeps its Alchemy state lease for up to 60 seconds, and every plan
+ * fails until it expires. A plan is safe to repeat.
+ */
+const rollbackPlanRetries = 6;
 
 /**
  * Run the stack for the lock holder. A deploy is planned first, as a run of
- * its own: a plan only reads, so whatever fails there, such as a missing
- * permission, is proven to have changed nothing. Until the deploy's outcome
- * is known, a run that ends leaves the lock in doubt.
+ * its own: a plan changes no resource the stack declares, so whatever fails
+ * there, such as a missing permission, is proven to have deployed nothing. It
+ * is not free of writes: it takes and drops Alchemy's state lease, and
+ * corrects the state bucket's own settings if they drifted. Until the
+ * deploy's outcome is known, a run that ends leaves the lock in doubt.
  */
 export const applyAsWriter = Effect.fn("WorkspaceRelease.applyAsWriter")(
   function* (request: Omit<StackApplyRequest, "writer">) {
-    const { writer, applyInFlight, tookOver } = yield* HeldReleaseWriter;
+    const { writer, applyInFlight, tookOver, settling } =
+      yield* HeldReleaseWriter;
     const platform = yield* ReleaseServiceApply;
     const run = (action: StackApplyRequest["action"]) =>
       platform.apply({ ...request, action, writer: writer.token });
-    yield* tookOver === null
+    yield* settling === null
       ? run("plan")
       : run("plan").pipe(
           Effect.retry({
-            times: planRetriesAfterTakeover,
-            schedule: Schedule.spaced(tookOver.settling.spacing),
+            times: rollbackPlanRetries,
+            schedule: Schedule.spaced(settling.spacing),
           })
         );
     if (request.action === "plan") {
@@ -419,7 +449,7 @@ export const applyAsWriter = Effect.fn("WorkspaceRelease.applyAsWriter")(
     const doubtBefore = yield* Ref.getAndSet(applyInFlight, true);
     const exit = yield* Effect.exit(run("deploy"));
     if (Exit.isSuccess(exit)) {
-      if (request.scope !== "absence" && tookOver === null) {
+      if (request.scope !== "absence" && !tookOver) {
         yield* Ref.set(applyInFlight, false);
       }
     } else if (

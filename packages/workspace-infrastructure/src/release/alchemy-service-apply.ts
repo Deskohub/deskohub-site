@@ -81,6 +81,10 @@ export const alchemyStackCommand = (
     {
       cwd: packageRoot,
       env: {
+        // Alchemy's launcher runs under Node unless this names Bun, which
+        // only `bun run` sets. The release deploys with the pinned Bun
+        // whichever way it was started.
+        npm_execpath: process.execPath,
         [releaseWriterVariable]: request.writer,
         [releaseRestoreAbsenceVariable]:
           request.scope === "absence" ? "true" : undefined,
@@ -103,8 +107,8 @@ export const alchemyStackCommand = (
 
 /**
  * A stack apply that runs one command per request and checks its exit. A
- * plan only reads, and a command that never started did nothing, so either
- * failure changed nothing. Once a deploy's process exists, any failure
+ * plan changes no resource the stack declares, and a command that never
+ * started did nothing, so either failure deployed nothing. Once a deploy's process exists, any failure
  * leaves the outcome unknown.
  */
 export const commandServiceApply = (
