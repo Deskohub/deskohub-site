@@ -46,7 +46,5 @@ export const signOut = signOutOf(
   Platform.OS === "web"
     ? undefined
     : (request) =>
-        endReauthentication.pipe(
-          Effect.andThen(withNativeDraftErased(request))
-        )
+        endReauthentication.pipe(Effect.andThen(withNativeDraftErased(request)))
 );

@@ -1168,9 +1168,9 @@ describe("reauthentication", () => {
     expect(server.callsTo("/sign-out")).toEqual([]);
 
     await app.runtime.runPromise(signOutOf(app.client));
-    expect(
-      await app.runtime.runPromise(completeAuthCallback(link))
-    ).toEqual(bob);
+    expect(await app.runtime.runPromise(completeAuthCallback(link))).toEqual(
+      bob
+    );
     expect(server.openSessions()).toEqual([bob]);
   });
 

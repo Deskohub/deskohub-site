@@ -115,7 +115,9 @@ export const makeFakeAuthServer = (origin: string) => {
       }
       // Like the Workspace, only the session a request carries can refuse
       // its link, and a refused link stays usable.
-      const current = sessions.get(sessionTokenFrom(headers.get("cookie")) ?? "");
+      const current = sessions.get(
+        sessionTokenFrom(headers.get("cookie")) ?? ""
+      );
       if (current !== undefined && current.id !== user.id) {
         return json(403, {
           code: "ACCOUNT_SWITCH_REFUSED",
