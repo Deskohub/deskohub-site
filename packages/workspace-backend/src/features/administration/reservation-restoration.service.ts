@@ -810,6 +810,7 @@ export class ReservationRestorationService extends Context.Service<
 
       const sendRestorationEmail = (input: {
         readonly reservation: WorkspaceReservation;
+        readonly cancelledAt: Temporal.Instant;
         readonly send: boolean;
         readonly accessReissued: boolean;
       }) =>
@@ -821,11 +822,12 @@ export class ReservationRestorationService extends Context.Service<
             ({ reservation }) => reservation.cancellationEmailSentAt === null,
             () => Effect.succeed("not_available" as const)
           ),
-          Match.orElse(({ reservation, accessReissued }) =>
+          Match.orElse(({ reservation, cancelledAt, accessReissued }) =>
             reservationDetails.getReservation(reservation.id).pipe(
               Effect.flatMap((details) =>
                 emails.sendRestorationEmail({
                   reservation: details,
+                  cancelledAt,
                   accessReissued,
                 })
               ),
@@ -843,15 +845,17 @@ export class ReservationRestorationService extends Context.Service<
       /** Issues the restored reservation's access and tells its customer, once the restore is recorded. */
       const completeRestoration = (input: {
         readonly reservation: WorkspaceReservation;
+        readonly cancellation: RestorableCancellation;
         readonly span: HeldSpan;
         readonly accessPlan: RestorableAccess;
         readonly sendRestorationEmail: boolean;
       }) =>
         Effect.succeed(input).pipe(
           Effect.bind("accessOutcome", issueAccess),
-          Effect.bind("email", ({ reservation, accessOutcome }) =>
+          Effect.bind("email", ({ reservation, cancellation, accessOutcome }) =>
             sendRestorationEmail({
               reservation,
+              cancelledAt: cancellation.cancelledAt,
               send: input.sendRestorationEmail,
               accessReissued: accessOutcome === "issued",
             })
