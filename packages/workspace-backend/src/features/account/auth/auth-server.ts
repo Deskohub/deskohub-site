@@ -519,6 +519,18 @@ function recordEntryPackGiftSignIn(
   );
 }
 
+/**
+ * Better Auth sets `emailVerified` on an existing login only at its owner's
+ * first verified sign-in, by email link or code. The login counts as created
+ * then, not when a gift purchase provisioned it.
+ */
+const dateFirstVerifiedSignIn = (update: {
+  readonly emailVerified?: boolean | undefined;
+}) =>
+  update.emailVerified === true
+    ? Promise.resolve({ data: { createdAt: new Date() } })
+    : Promise.resolve();
+
 /** Decodes the auth request context, the hooks' I/O boundary. */
 const decodeAuthContext = Schema.decodeUnknownOption(authContextSchema);
 
@@ -1526,6 +1538,24 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
                 return { data: { ...user, id: accountId, locale } };
               }).pipe(Effect.provide(config.services))
             ),
+        },
+        update: {
+          before: dateFirstVerifiedSignIn,
+          // A failure is logged and never fails the sign-in; the account
+          // then keeps the date it was provisioned.
+          after: async (user) => {
+            const accountId = decodeAccountId(user.id);
+            if (!accountId) return;
+            await runEffectOrElse("account.customer-account.date", {
+              boundary: "route",
+              failureCode: "account.customer-account.date-failed",
+              orElse: () => undefined,
+            })(
+              Effect.flatMap(LoginLifecycleRecords, (records) =>
+                records.dateAccountFromLogin(accountId)
+              ).pipe(Effect.provide(config.services))
+            );
+          },
         },
       },
     },

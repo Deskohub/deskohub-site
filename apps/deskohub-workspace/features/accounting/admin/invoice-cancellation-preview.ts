@@ -30,6 +30,8 @@ export type InvoiceCancellationPreview =
       readonly customerNotice: InvoiceAdministrationCancellationPlan["customerNotice"];
       /** Set when cancelling the invoice also cancels its reservation. */
       readonly reservation: InvoiceCancellationReservation | null;
+      /** Set when the invoice bills an active pass, which stays active. */
+      readonly passStaysActive: InvoiceAdministrationCancellationPlan["passStaysActive"];
     };
 
 /**
@@ -53,6 +55,7 @@ export const readInvoiceCancellationPreview = Effect.fn(
     invoiceNumber: invoice.invoiceNumber,
     customerNotice: plan.customerNotice,
     reservation,
+    passStaysActive: plan.passStaysActive,
   } satisfies InvoiceCancellationPreview;
 });
 

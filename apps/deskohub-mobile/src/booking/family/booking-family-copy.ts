@@ -8,6 +8,11 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import type { CheckoutRestartReason } from "../checkout/booking-problem";
 import type { BookingQueryViewError } from "../data/booking-query-error";
+import {
+  formatPragueTime,
+  formatShortPragueDate,
+  pragueTimeAt,
+} from "../ui/prague-date-format";
 
 export const familyTitle = (
   family: CustomerReservationFamily,
@@ -71,24 +76,69 @@ export const restartTitle = (
     ? m.booking_hold_ended_title({}, { locale })
     : undefined;
 
-const pragueTime = (locale: AppLocale) =>
-  new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Prague",
-  });
+const endOfDay = "24:00";
 
-/** A Google Calendar limitation on a booked day, as a sentence. */
-export const availabilityNoticeMessage = (
+const timeOfDayPattern = /^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
+/**
+ * The Workspace may send a notice's time as a Prague time of day or as an
+ * instant. Undefined when it is neither, since formatting it would throw.
+ */
+const noticeTimeOfDay = (time: string): string | undefined => {
+  if (timeOfDayPattern.test(time)) return time;
+  const instant = new Date(time.includes("T") ? time : Number.NaN);
+  return Number.isNaN(instant.getTime()) ? undefined : pragueTimeAt(instant);
+};
+
+/** A notice that ends at midnight reads 24:00 on a 24-hour clock; a 12-hour clock writes its own midnight. */
+const formatNoticeEnd = (time: string, locale: AppLocale) => {
+  if (time !== endOfDay && time !== "00:00")
+    return formatPragueTime(time, locale);
+  return formatPragueTime("13:00", locale).includes("13")
+    ? endOfDay
+    : formatPragueTime("00:00", locale);
+};
+
+/** A notice as a sentence, without its hours when either time is unreadable. */
+const availabilityNoticeMessage = (
   { startsAt, endsAt, summary }: CustomerAvailability["notices"][number],
   locale: AppLocale
 ) => {
-  const format = pragueTime(locale);
+  const start = noticeTimeOfDay(startsAt);
+  const end = noticeTimeOfDay(endsAt);
+  if (start === undefined || end === undefined)
+    return summary === undefined
+      ? m.booking_calendar_notice_without_hours({}, { locale })
+      : m.booking_calendar_notice_with_summary_without_hours(
+          { summary },
+          { locale }
+        );
   const times = {
-    start: format.format(new Date(startsAt)),
-    end: format.format(new Date(endsAt)),
+    start: formatPragueTime(start, locale),
+    end: formatNoticeEnd(end, locale),
   };
   return summary === undefined
     ? m.booking_calendar_notice({ ...times }, { locale })
     : m.booking_calendar_notice_with_summary({ ...times, summary }, { locale });
+};
+
+/**
+ * The Google Calendar limitations on the booked days as sentences, each led
+ * by its day when they cover several. Undefined when there are none.
+ */
+export const availabilityNoticesMessage = (
+  notices: CustomerAvailability["notices"],
+  locale: AppLocale
+): string | undefined => {
+  const severalDays = notices.some(({ date }) => date !== notices[0]?.date);
+  return (
+    notices
+      .map((notice) => {
+        const message = availabilityNoticeMessage(notice, locale);
+        return severalDays
+          ? `${formatShortPragueDate(notice.date, locale)}: ${message}`
+          : message;
+      })
+      .join(" ") || undefined
+  );
 };

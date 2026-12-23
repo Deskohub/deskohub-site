@@ -10,6 +10,7 @@ import {
   findPassHolderAccount,
 } from "../../account/backend/customer-account-by-email";
 import { CoworkPassesReleaseGate } from "../backend/cowork-passes-release-gate";
+import type { UnlimitedPassAdmissionError } from "../backend/unlimited-pass-orders";
 import { resolvePassHolderCustomer } from "../backend/unlimited-pass-purchase";
 import { applyPackAdjustment } from "./apply-pass-adjustment";
 import { beginUnlimitedPassChange } from "./begin-unlimited-pass-change";
@@ -17,6 +18,17 @@ import { completePassChange } from "./complete-pass-change";
 import { grantPass } from "./grant-pass";
 import type { passActionInputSchema } from "./pass-action-input";
 import { PassChangeRefused } from "./pass-change-records";
+
+const admissionRefusals = {
+  "holder-unavailable": "holder-unavailable",
+  "overlapping-pass": "overlapping-pass",
+  "renewal-unavailable": "changed",
+  "draft-changed": "changed",
+  "purchase-conflict": "changed",
+} as const satisfies Record<
+  UnlimitedPassAdmissionError["reason"],
+  PassChangeRefused["reason"]
+>;
 
 /**
  * Grants, reassigns, shortens or cancels a pass as the current administrator
@@ -94,11 +106,14 @@ export const changePass = Effect.fn("changePass")(function* (
       ? yield* beginUnlimitedPassChange(input)
       : yield* applyPackAdjustment(input);
   }).pipe(
-    Effect.mapError((error) =>
-      error._tag === "UnlimitedPassCapacityUnavailable"
-        ? new PassChangeRefused({ reason: "capacity" })
-        : error
-    )
+    Effect.catchTags({
+      UnlimitedPassCapacityUnavailable: () =>
+        Effect.fail(new PassChangeRefused({ reason: "capacity" })),
+      UnlimitedPassAdmissionError: ({ reason }) =>
+        Effect.fail(
+          new PassChangeRefused({ reason: admissionRefusals[reason] })
+        ),
+    })
   );
   const result =
     record.completedAt || record.failedAt

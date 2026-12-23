@@ -178,7 +178,10 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
     id,
     staleCancellingBefore: expect.any(Temporal.Instant),
   });
-  expect(sendCancellationEmail).toHaveBeenCalledWith({ reservation: details });
+  expect(sendCancellationEmail).toHaveBeenCalledWith({
+    reservation: details,
+    cancelledAt: markAdministrationCancelled.mock.calls[0]?.[0].cancelledAt,
+  });
   expect(recordCancellationEmailSent).toHaveBeenCalledWith({
     id,
     cancelledAt: markAdministrationCancelled.mock.calls[0]?.[0].cancelledAt,

@@ -127,7 +127,10 @@ mock.module("../../ui/app-bar", () => ({
 mock.module("../../booking/ui/booking-steps", () => ({
   BookingSteps: () => null,
 }));
-mock.module("../../ui/notice", () => ({ Notice: () => null }));
+mock.module("../../ui/notice", () => ({
+  Notice: ({ message }: { message: string | undefined }) =>
+    message === undefined ? null : <div id="notice">{message}</div>,
+}));
 mock.module("../../ui/scroll-screen", () => ({
   ScrollScreen: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
@@ -140,10 +143,12 @@ mock.module("./pass-purchase-skeleton", () => ({
 mock.module("./choose/pass-choose", () => ({
   PassChoose: ({
     selection,
+    disabled = false,
   }: {
     selection: { tier: string; size: number };
+    disabled?: boolean;
   }) => (
-    <output id="choice">
+    <output id="choice" aria-disabled={disabled}>
       {selection.tier}/{selection.size}
     </output>
   ),
@@ -249,6 +254,13 @@ const catalog: CustomerPassCatalog = {
   ],
   unlimitedCoffeePrice: money(0),
 };
+
+/** The server's answers to resending an order whose first reply was lost. */
+const lockedRefusals = [
+  "holder-unavailable",
+  "buyer-profile-required",
+  "purchase-conflict",
+] as const;
 
 const button = async (id: string) => {
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -399,6 +411,19 @@ for (const { language, kind } of [
               if (beginCalls.length === 1) {
                 yield* Effect.promise(() => finishBegin.promise);
                 return HttpClientResponse.fromWeb(request, Response.json({}));
+              }
+              const refusal = lockedRefusals[beginCalls.length - 2];
+              if (kind === "entry-pack" && refusal !== undefined) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json(
+                    {
+                      _tag: "CustomerPassPurchaseRefused",
+                      reason: refusal,
+                    },
+                    { status: 409 }
+                  )
+                );
               }
               if (kind === "unlimited" && beginCalls.length === 2) {
                 return HttpClientResponse.fromWeb(
@@ -557,6 +582,11 @@ for (const { language, kind } of [
         formatMoney(money(309000), language)
       );
       await renderCheckout();
+    } else {
+      expect(summaries.at(-1)).toBeDefined();
+      await renderCheckout(2);
+      expect(summaries.at(-1)).toBeUndefined();
+      await renderCheckout();
     }
     await press("continue");
     await press("gift");
@@ -572,6 +602,19 @@ for (const { language, kind } of [
     routeFocused = true;
     await renderCheckout();
     expect((await button("continue")).disabled).toBe(false);
+
+    // The order may exist: the choice is locked, and the step says why.
+    const choice = () => ({
+      locked: container()
+        .querySelector("#choice")
+        ?.getAttribute("aria-disabled"),
+      explained: container().querySelector("#notice") !== null,
+    });
+    const notice = () => container().querySelector("#notice")?.textContent;
+    await press("back");
+    expect(choice()).toEqual({ locked: "true", explained: true });
+    const unconfirmedNotice = notice();
+    await press("continue");
     await press("gift");
 
     workspace.signedIn = false;
@@ -591,8 +634,37 @@ for (const { language, kind } of [
     expect(beginCalls).toHaveLength(2);
     expect(beginCalls[0]).toEqual(beginCalls[1]);
 
+    if (kind === "entry-pack") {
+      // The first request may still arrive, so the order stays locked. Asking
+      // to correct it or to try again would mislead: both steps say what to do.
+      const misleading = [
+        unconfirmedNotice,
+        m.pass_purchase_holder_invalid({}, { locale: language }),
+        m.pass_purchase_profile_invalid({}, { locale: language }),
+        m.booking_checkout_retry_service_unavailable({}, { locale: language }),
+      ];
+      const refusedNotices = new Set<string | null | undefined>();
+      for (const index of lockedRefusals.keys()) {
+        const refusedNotice = notice();
+        expect(refusedNotice).toBeTruthy();
+        expect(misleading).not.toContain(refusedNotice);
+        refusedNotices.add(refusedNotice);
+        await press("back");
+        expect(choice()).toEqual({ locked: "true", explained: true });
+        expect(notice()).toBe(refusedNotice);
+        await press("continue");
+        expect(notice()).toBe(refusedNotice);
+        await press("gift");
+        await press("continue");
+        expect(beginCalls).toHaveLength(index + 3);
+        expect(beginCalls.at(-1)).toEqual(beginCalls[0]);
+      }
+      expect(refusedNotices.size).toBe(lockedRefusals.length);
+    }
+
     if (kind === "unlimited") {
-      expect(container().querySelector("#choice")).not.toBeNull();
+      // A definite refusal explains itself and unlocks the choice.
+      expect(choice()).toEqual({ locked: "false", explained: true });
       catalogAvailable = true;
       await act(async () => {
         registry.refresh(passCatalogAtom);

@@ -1,4 +1,5 @@
 import { Effect, Result, Schema } from "effect";
+import { signedInAs } from "../signed-in-as";
 import { oneCeremonyAtATime } from "./one-ceremony-at-a-time";
 import type { PasskeyCeremonyApi } from "./passkey-ceremony";
 import {
@@ -8,6 +9,8 @@ import {
   type PasskeyFailure,
   PasskeyNotSupported,
   PasskeyRejected,
+  PasskeyUnconfirmed,
+  unconfirmedUnlessRefused,
 } from "./passkey-failure";
 import {
   PasskeyPluginClient,
@@ -62,6 +65,22 @@ const accepted = ({ data, error }: PasskeyPluginResult) =>
       : Result.fail(fromPasskeyPluginError(error))
   );
 
+/**
+ * As `accepted`, for a new passkey. The plugin doesn't say which request
+ * failed, and answers one that lost its connection as `UNKNOWN_ERROR`, so
+ * either may have followed the server saving the passkey.
+ */
+const addAccepted = (result: PasskeyPluginResult) =>
+  result.error?.code === "UNKNOWN_ERROR"
+    ? Effect.fail(new PasskeyUnconfirmed({ cause: result.error }))
+    : accepted(result).pipe(
+        Effect.mapError((failure) =>
+          failure._tag === "PasskeyRejected"
+            ? unconfirmedUnlessRefused(failure)
+            : failure
+        )
+      );
+
 const AddedPasskeyData = Schema.Struct({
   id: Schema.String,
   name: Schema.optional(Schema.NullOr(Schema.String)),
@@ -80,18 +99,15 @@ export const webPasskeyCeremonies = Effect.service(PasskeyPluginClient).pipe(
       signIn: supported.pipe(
         Effect.andThen(plugin.signIn),
         Effect.flatMap(accepted),
-        Effect.asVoid
+        Effect.map(signedInAs)
       ),
       addPasskey: (input = {}) =>
         supported.pipe(
           Effect.andThen(plugin.addPasskey(input)),
-          Effect.flatMap(accepted),
+          Effect.flatMap(addAccepted),
           Effect.flatMap((data) =>
             Schema.decodeUnknownEffect(AddedPasskeyData)(data).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new PasskeyCeremonyFailed({ step: "response", cause })
-              )
+              Effect.mapError((cause) => new PasskeyUnconfirmed({ cause }))
             )
           ),
           Effect.map(({ id, name }) => ({ id, name: name ?? undefined }))

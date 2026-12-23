@@ -2,6 +2,7 @@ import type {
   AdministrationOperationType,
   AdministrationOrderType,
 } from "@deskohub/workspace-admin-api";
+import { formatMoney } from "./discount-output";
 
 /**
  * Heads a provider listing: how many records came back, `+` when the listing
@@ -17,12 +18,33 @@ export const formatProviderListSummary = (
 ) =>
   `${label}: ${listing.items.length}${listing.truncated ? "+" : ""} · provider ${listing.providerAvailable ? "available" : "unavailable"}`;
 
+/** The reservation or pass a payment was for. */
+export const formatLinkedRecord = (
+  reservationId: string | null | undefined,
+  passId: string | null | undefined
+) => reservationId ?? (passId ? `pass ${passId}` : "No reservation");
+
+/** What Nexi charged, else what Workspace asked for, as the website shows it. */
+const getOrderAmount = ({
+  link,
+  passLink,
+  provider,
+}: AdministrationOrderType) =>
+  provider?.amount && provider.currency
+    ? {
+        value: Number(provider.amount),
+        exponent: 2,
+        currency: provider.currency,
+      }
+    : ((link ?? passLink)?.amount ?? null);
+
 export const formatProviderOrderRow = (order: AdministrationOrderType) =>
   [
     order.orderId,
     order.providerStatus,
-    order.link?.stateLabel ?? "Not linked",
-    order.link?.reservationId ?? "No reservation",
+    order.link?.stateLabel ?? order.passLink?.statusLabel ?? "Not linked",
+    formatLinkedRecord(order.link?.reservationId, order.passLink?.passId),
+    formatMoney(getOrderAmount(order)),
   ].join("\t");
 
 export const formatProviderOperationRow = (
@@ -34,5 +56,5 @@ export const formatProviderOperationRow = (
     operation.operationType ?? "Unknown type",
     operation.operationResult ?? "Unknown result",
     operation.orderId ?? "No order",
-    operation.linkedReservationId ?? "No reservation",
+    formatLinkedRecord(operation.linkedReservationId, operation.linkedPassId),
   ].join("\t");

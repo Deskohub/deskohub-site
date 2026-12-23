@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { runOnRealClock } from "../real-clock.test-utils";
+
+runOnRealClock();
 
 const load = () =>
   Promise.all([
