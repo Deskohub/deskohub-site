@@ -42,7 +42,7 @@ const verifiedHold = (heldDate: string, seats = 6) => {
   };
 };
 
-test("preloads the linked table size's six-month calendar and exact price request", async () => {
+test("preloads the linked party size's six-month calendar and exact price request", async () => {
   const preloads = recordReservationPagePreloads();
   const content = await Effect.runPromise(
     tableReservationPage
