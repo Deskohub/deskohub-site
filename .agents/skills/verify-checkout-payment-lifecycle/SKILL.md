@@ -19,7 +19,7 @@ Use /statechart to read each shortest counterexample in plain words and to regen
 
 ## Coverage
 
-Code sync commit `563b9d908659ad40d48d145b69e00d79280dd1dc`.
+Code sync commit `563b9d908659ad40d48d145b69e00d79280dd1dc`. The follow-up messages of a paid or late payment, and their rules, are in sync at `0b6f4119e07b217945f5ae474c11e3391ba49f79`.
 
 Paths are under `packages/workspace-backend/src/` unless they start with `apps/`.
 
