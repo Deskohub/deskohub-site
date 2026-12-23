@@ -8,9 +8,10 @@ import { reportWorkspaceBrowserFailure } from "@/shared/browser/workspace-browse
 import {
   type AgentToolRequestError,
   callAgentTool,
+  callSessionTool,
   isSiteTool,
   listAgentTools,
-  listBrowserPassTools,
+  listSessionTools,
   type PublishedAgentTool,
 } from "./agent-tool-mcp-client";
 import { publishQuoteTool, quoteToolName } from "./site-tool-catalog";
@@ -53,41 +54,33 @@ export const registerSiteTool = (
   );
 
 /**
- * Registers public read tools and the signed-in browser pass tools until
- * `signal` aborts. The quote tool is published for
- * page tools that build on its input.
+ * Registers the public read tools, then the signed-in session's tools, until
+ * `signal` aborts. The public tools never wait for the session's. The quote
+ * tool is published for page tools that build on its input.
  */
-export const registerSiteTools = ({
-  locale,
-  modelContext,
-  signal,
-}: {
-  readonly locale: Locale;
-  readonly modelContext: ModelContext;
-  readonly signal: AbortSignal;
-}) =>
+export const registerSiteTools = ({ signal, ...page }: SiteToolsPage) =>
   listAgentTools.pipe(
     Effect.map((tools) => tools.filter(isSiteTool)),
-    Effect.flatMap((tools) => {
-      const quote = tools.find((tool) => tool.name === quoteToolName);
-      return quote?.inputSchema.properties?.pass_id === undefined
-        ? Effect.succeed(tools)
-        : listBrowserPassTools.pipe(
-            Effect.map((passTools) => [...tools, ...passTools])
-          );
-    }),
     Effect.tap((tools) =>
-      Effect.forEach(
-        tools,
-        (tool) =>
-          registerSiteTool(modelContext, toSiteTool(tool, locale), signal),
-        { concurrency: "unbounded", discard: true }
-      )
+      registerListedTools(tools, callAgentTool, { ...page, signal })
     ),
     Effect.tap((tools) =>
-      Effect.sync(() =>
-        publishQuoteTool(tools.find((tool) => tool.name === quoteToolName))
-      )
+      Effect.sync(() => publishQuoteTool(findQuoteTool(tools)))
+    ),
+    Effect.tap((publicTools) =>
+      // The public quote takes a pass only while the session tools are open.
+      findQuoteTool(publicTools)?.inputSchema.properties?.pass_id === undefined
+        ? Effect.void
+        : listSessionTools.pipe(
+            Effect.map((tools) =>
+              tools.filter(
+                ({ name }) => !publicTools.some((tool) => tool.name === name)
+              )
+            ),
+            Effect.flatMap((tools) =>
+              registerListedTools(tools, callSessionTool, { ...page, signal })
+            )
+          )
     ),
     Effect.tapError((cause) =>
       reportWorkspaceBrowserFailure("agent-tools.site-tools.list-failed", cause)
@@ -99,8 +92,33 @@ export const registerSiteTools = ({
     )
   );
 
+type SiteToolsPage = {
+  readonly locale: Locale;
+  readonly modelContext: ModelContext;
+  readonly signal: AbortSignal;
+};
+
+const findQuoteTool = (tools: readonly PublishedAgentTool[]) =>
+  tools.find((tool) => tool.name === quoteToolName);
+
+const registerListedTools = (
+  tools: readonly PublishedAgentTool[],
+  call: CallTool,
+  { locale, modelContext, signal }: SiteToolsPage
+) =>
+  Effect.forEach(
+    tools,
+    (tool) =>
+      registerSiteTool(modelContext, toSiteTool(tool, call, locale), signal),
+    { concurrency: "unbounded", discard: true }
+  );
+
+/** Calls a tool on the endpoint that listed it. */
+type CallTool = typeof callAgentTool;
+
 const toSiteTool = (
   tool: PublishedAgentTool,
+  call: CallTool,
   locale: Locale
 ): ModelContextTool => ({
   name: tool.name,
@@ -112,7 +130,7 @@ const toSiteTool = (
       ? { readOnlyHint: false, consequentialHint: true }
       : { readOnlyHint: true },
   execute: (input, options) =>
-    callAgentTool(tool.name, withPageLocale(tool, input, locale)).pipe(
+    call(tool.name, withPageLocale(tool, input, locale)).pipe(
       Effect.map(({ structuredContent }) => structuredContent),
       runSiteToolCall(
         `agent-tools.site-tool.${tool.name}`,

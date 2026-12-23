@@ -2,20 +2,24 @@ import {
   agentToolAccessMetaKey,
   registersAsSiteTool,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-metadata";
-import { Data, Effect, Exit, Schema } from "effect";
+import { Data, Duration, Effect, Exit, Schedule, Schema } from "effect";
 
 const agentToolEndpoint = "/api/mcp";
-const browserPassToolEndpoint = "/api/mcp/web";
-const browserPassToolNames = new Set([
-  "list_passes",
-  "start_pass_purchase",
-  "show_pass_access",
-]);
+/** Serves the tools of the browser's signed-in session. */
+const sessionToolEndpoint = "/api/mcp/web";
 
-/** A request to `/api/mcp` failed in transport, HTTP, or JSON-RPC. */
+// A call that outlives this fails for the agent instead of hanging. It covers
+// the slower provider timeouts outside production.
+const requestTimeout = Duration.seconds(45);
+
+/** A request to an agent tool endpoint failed in transport, HTTP, or JSON-RPC. */
 export class AgentToolRequestError extends Data.TaggedError(
   "AgentToolRequestError"
 )<{ readonly cause?: unknown; readonly status?: number }> {}
+
+/** No answer, a rate limit, or a server failure may pass; a refusal won't. */
+const mayPass = ({ status }: AgentToolRequestError) =>
+  status === undefined || status === 429 || status >= 500;
 
 // JSON object members a schema doesn't name, kept as they arrive.
 const otherMembers = [Schema.Record(Schema.String, Schema.Json)] as const;
@@ -87,38 +91,51 @@ const toolCallResponseSchema = Schema.Struct({
   ]),
 });
 
+// Only a listing is ever repeated: a call may have changed something before
+// its answer was lost, so the agent decides whether to send it again.
+const listTools = (endpoint: string) =>
+  postAgentToolRequest(
+    toolsListResponseSchema,
+    "tools/list",
+    {},
+    endpoint
+  ).pipe(
+    Effect.retry({
+      schedule: Schedule.exponential("1 second"),
+      times: 2,
+      while: mayPass,
+    }),
+    Effect.map(({ result }) => result.tools)
+  );
+
 /**
  * A minimal same-origin client for the stateless `/api/mcp` endpoint. It sends
  * sessionless JSON-RPC requests, which the endpoint answers without
  * `initialize`, so the browser needs no MCP SDK for two methods.
  */
-export const listAgentTools = postAgentToolRequest(
-  toolsListResponseSchema,
-  "tools/list",
-  {}
-).pipe(Effect.map(({ result }) => result.tools));
+export const listAgentTools = listTools(agentToolEndpoint);
 
-export const listBrowserPassTools = postAgentToolRequest(
-  toolsListResponseSchema,
-  "tools/list",
-  {},
-  browserPassToolEndpoint
-).pipe(
-  Effect.map(({ result }) =>
-    result.tools.filter(({ name }) => browserPassToolNames.has(name))
-  ),
-  Effect.orElseSucceed(() => [])
+/** The tools of the signed-in session; none when signed out or closed. */
+export const listSessionTools = listTools(sessionToolEndpoint).pipe(
+  Effect.catchIf(
+    ({ status }) => status === 401 || status === 404,
+    () => Effect.succeed([])
+  )
 );
 
+/** Calls a public tool. Only the session can quote with a customer's pass. */
 export const callAgentTool = (name: string, input: Schema.JsonObject) =>
   callTool(
     name,
     input,
-    browserPassToolNames.has(name) ||
-      (name === "get_quote" && Object.hasOwn(input, "pass_id"))
-      ? browserPassToolEndpoint
+    name === "get_quote" && Object.hasOwn(input, "pass_id")
+      ? sessionToolEndpoint
       : agentToolEndpoint
   );
+
+/** Calls a tool `listSessionTools` listed. */
+export const callSessionTool = (name: string, input: Schema.JsonObject) =>
+  callTool(name, input, sessionToolEndpoint);
 
 const preparationQuoteResponse = Schema.Union([
   Schema.Struct({ quote: Schema.Unknown }),
@@ -129,7 +146,7 @@ const preparationQuoteResponse = Schema.Union([
 export const quotePassForPreparation = (input: Schema.JsonObject) =>
   postResponse(
     preparationQuoteResponse,
-    `${browserPassToolEndpoint}/prepare-quote`,
+    `${sessionToolEndpoint}/prepare-quote`,
     input
   ).pipe(
     Effect.map((result) =>
@@ -154,7 +171,7 @@ function postAgentToolRequest<S extends Schema.Top>(
   responseSchema: S,
   method: string,
   params: Schema.JsonObject,
-  endpoint = agentToolEndpoint
+  endpoint: string
 ) {
   return postResponse(responseSchema, endpoint, {
     jsonrpc: "2.0",
@@ -203,6 +220,7 @@ function postResponse<S extends Schema.Top>(
       })
     ),
     Effect.scoped,
+    Effect.timeout(requestTimeout),
     Effect.map(getJsonRpcMessage),
     Effect.flatMap((message) =>
       Schema.decodeUnknownEffect(Schema.fromJsonString(responseSchema))(message)

@@ -5,14 +5,17 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   test,
 } from "bun:test";
+import { renderHook, waitFor } from "@testing-library/react";
 import { m } from "@/features/i18n";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { registerSiteTools } from "./register-site-tools";
+import { useQuoteTool } from "./site-tool-catalog";
 import {
   agentToolEventStream,
   installFakeModelContext,
@@ -32,6 +35,18 @@ const register = (signal = new AbortController().signal) =>
     modelContext: modelContext.context,
     signal,
   });
+
+/** The quote tool's name as page tools such as `prepare_reservation` see it. */
+const getPublishedQuoteToolName = () => {
+  const { result, unmount } = renderHook(useQuoteTool);
+  const name = result.current?.name;
+  unmount();
+  return name;
+};
+
+const flushMicrotasks = async () => {
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+};
 
 describe("registerSiteTools", () => {
   beforeAll(() => {
@@ -155,6 +170,175 @@ describe("registerSiteTools", () => {
     expect(endpoint.requests.at(-1)?.path).toBe("/api/mcp/web");
     await quote.execute({});
     expect(endpoint.requests.at(-1)?.path).toBe("/api/mcp");
+  });
+
+  describe("signed-in tools", () => {
+    const signedInTool = {
+      name: "list_passes",
+      description: "Lists the customer's passes.",
+      inputSchema: { type: "object", properties: {} },
+      annotations: { readOnlyHint: true },
+      _meta: { "cz.deskohub.workspace/access": "public" },
+    } as const;
+    const startPurchase = {
+      ...signedInTool,
+      name: "start_pass_purchase",
+      annotations: { readOnlyHint: false },
+    } as const;
+    // The remote catalog lists the same tool for OAuth clients only.
+    const publicListing = {
+      tools: [
+        publishedFundedQuoteTool,
+        {
+          ...signedInTool,
+          _meta: { "cz.deskohub.workspace/access": "signed-in" },
+        },
+      ],
+    };
+    const isSessionPath = (path: string) => path === "/api/mcp/web";
+    const useEndpoint = (
+      ...handlers: Parameters<typeof mockAgentToolEndpoint>
+    ) => {
+      endpoint.restore();
+      endpoint = mockAgentToolEndpoint(...handlers);
+    };
+    const callsTo = (name: string) =>
+      endpoint.requests.filter(({ params }) => params.name === name);
+
+    test("registers every tool the session endpoint lists, without knowing its name, and calls it there", async () => {
+      const added = { ...signedInTool, name: "a_tool_added_later" };
+      useEndpoint(undefined, ({ path }) =>
+        agentToolEventStream(
+          isSessionPath(path)
+            ? { tools: [publishedFundedQuoteTool, signedInTool, added] }
+            : publicListing
+        )
+      );
+
+      await register();
+      await modelContext.getTool("a_tool_added_later").execute({});
+
+      expect([...modelContext.registered.keys()]).toEqual([
+        "get_quote",
+        "list_passes",
+        "a_tool_added_later",
+      ]);
+      expect(callsTo("a_tool_added_later").map(({ path }) => path)).toEqual([
+        "/api/mcp/web",
+      ]);
+    });
+
+    test("registers the public tools while the session endpoint hangs", async () => {
+      useEndpoint(undefined, ({ path }) =>
+        isSessionPath(path)
+          ? new Promise<Response>(() => undefined)
+          : agentToolEventStream(publicListing)
+      );
+      const registration = new AbortController();
+
+      const registering = register(registration.signal);
+      await waitFor(() =>
+        expect([...modelContext.registered.keys()]).toEqual(["get_quote"])
+      );
+      expect(getPublishedQuoteToolName()).toBe("get_quote");
+
+      registration.abort();
+      await registering;
+    });
+
+    test.each([401, 404])(
+      "keeps the public tools and asks once when the session endpoint answers %p",
+      async (status) => {
+        useEndpoint(undefined, ({ path }) =>
+          isSessionPath(path)
+            ? new Response(null, { status })
+            : agentToolEventStream(publicListing)
+        );
+
+        await register();
+
+        expect([...modelContext.registered.keys()]).toEqual(["get_quote"]);
+        expect(
+          endpoint.requests.filter(({ path }) => isSessionPath(path))
+        ).toHaveLength(1);
+      }
+    );
+
+    test("lists again after a gateway failure on either endpoint", async () => {
+      const failed = new Set<string>();
+      useEndpoint(undefined, ({ path }) => {
+        if (!failed.has(path)) {
+          failed.add(path);
+          return new Response(null, { status: 503 });
+        }
+        return agentToolEventStream(
+          isSessionPath(path) ? { tools: [signedInTool] } : publicListing
+        );
+      });
+
+      await register();
+
+      expect([...modelContext.registered.keys()]).toEqual([
+        "get_quote",
+        "list_passes",
+      ]);
+    });
+
+    test.each([401, 503])(
+      "sends a purchase once and rejects when the session endpoint answers %p",
+      async (status) => {
+        useEndpoint(
+          () => new Response(null, { status }),
+          ({ path }) =>
+            agentToolEventStream(
+              isSessionPath(path) ? { tools: [startPurchase] } : publicListing
+            )
+        );
+        await register();
+
+        await expect(
+          modelContext.getTool("start_pass_purchase").execute({})
+        ).rejects.toThrow(m.siteToolRequestFailed({}, { locale: "cs-CZ" }));
+
+        expect(callsTo("start_pass_purchase")).toHaveLength(1);
+      }
+    );
+
+    test("gives up on a purchase the gateway never answers, having sent it once", async () => {
+      useEndpoint(
+        () => new Promise<Response>(() => undefined),
+        ({ path }) =>
+          agentToolEventStream(
+            isSessionPath(path) ? { tools: [startPurchase] } : publicListing
+          )
+      );
+      await register();
+      jest.useFakeTimers();
+      try {
+        const outcome = modelContext
+          .getTool("start_pass_purchase")
+          .execute({})
+          .then(
+            () => "answered",
+            () => "rejected"
+          );
+        await flushMicrotasks();
+        jest.advanceTimersByTime(60_000);
+        await flushMicrotasks();
+        jest.useRealTimers();
+
+        expect(
+          await Promise.race([
+            outcome,
+            new Promise((resolve) => setTimeout(resolve, 100, "still waiting")),
+          ])
+        ).toBe("rejected");
+        expect(callsTo("start_pass_purchase")).toHaveLength(1);
+        expect(callsTo("start_pass_purchase")[0]?.signal?.aborted).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   test("unregisters every tool when the registration aborts", async () => {
