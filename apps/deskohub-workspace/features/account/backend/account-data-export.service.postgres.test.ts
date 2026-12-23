@@ -702,6 +702,18 @@ const seedMarketingConsent = async (customerId: DotyposCustomerId) => {
   return documentHash;
 };
 
+/** Replaces the customer's consent with one given at `grantedAt`. */
+const renewMarketingConsent = (
+  customerId: DotyposCustomerId,
+  grantedAt: string
+) =>
+  run(
+    database()
+      .update(customerMarketingConsents)
+      .set({ grantedAt: at(grantedAt) })
+      .where(eq(customerMarketingConsents.dotyposCustomerId, customerId))
+  );
+
 /** An authenticator the passkey library names: iCloud Keychain. */
 const namedAaguid = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd";
 
@@ -932,6 +944,7 @@ const roomyLimits: AccountDataExportLimits = {
   discountApplications: 50,
   invoices: 50,
   invoiceDeliveries: 50,
+  replacedMarketingConsents: 50,
   legalEvidenceEvents: 50,
   accessGrants: 50,
   withdrawals: 50,
@@ -1066,6 +1079,7 @@ const ArchiveFiles = {
   }),
   "consents.json": Schema.Struct({
     marketingConsent: Schema.NullOr(ArchiveRow),
+    replacedMarketingConsents: ArchiveRows,
     analyticsConsentDecisions: ArchiveRows,
     legalEvidenceEvents: ArchiveRows,
   }),
@@ -1127,6 +1141,7 @@ const archiveFor = async (
     invoices: invoiceSection.invoices,
     invoiceDeliveries: invoiceSection.customerEmailDeliveries,
     marketingConsent: consents.marketingConsent,
+    replacedMarketingConsents: consents.replacedMarketingConsents,
     analyticsConsentDecisions: consents.analyticsConsentDecisions,
     legalEvidenceEvents: consents.legalEvidenceEvents,
     accessGrants: section("access-grants.json").accessGrants,
@@ -1189,9 +1204,11 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         ...(await cancelAndHideSeededInvoice(aStandaloneInvoice)),
       };
       await seedMarketingConsent(a.customerId);
+      await renewMarketingConsent(a.customerId, "2026-07-02T09:00:00Z");
       await seedWithdrawal(a, aReservations[0].id);
       await seedWithdrawal(b, bReservation.id);
       const bConsentHash = await seedMarketingConsent(b.customerId);
+      await renewMarketingConsent(b.customerId, "2026-07-02T09:00:00Z");
       await saveLocalePreference(a, "cs-CZ");
       // Seeded newest first, so the export's oldest-first order shows.
       await seedPasskey(a, {
@@ -1324,6 +1341,9 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         [...aInvoiceNumbers].sort()
       );
       expect(aArchive.marketingConsent).not.toBeNull();
+      expect(valuesOf(aArchive.replacedMarketingConsents, "grantedAt")).toEqual(
+        ["2026-07-01T09:00:00Z"]
+      );
       const aIdentifiers = aReservations.flatMap(reservationIdentifiers);
       expect(aIdentifiers.filter((id) => bArchive.text.includes(id))).toEqual(
         []
@@ -1564,6 +1584,16 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         "locale",
         "withdrawnAt",
       ]);
+      expect(sectionKeys(aArchive.replacedMarketingConsents)).toEqual([
+        [
+          "documentHash",
+          "grantSource",
+          "grantedAt",
+          "locale",
+          "replacedAt",
+          "withdrawnAt",
+        ].join(","),
+      ]);
       expect(sectionKeys(aArchive.legalEvidenceEvents)).toEqual([
         [
           "accepted",
@@ -1600,7 +1630,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
     });
 
     test("carries the PDF of each of the customer's own invoices, then of each credit note, each listed in the manifest", async () => {
-      expect(aArchive.manifest.schemaVersion).toBe(5);
+      expect(aArchive.manifest.schemaVersion).toBe(6);
       const documentPaths = (archive: Archive) =>
         archive.manifest.documents.map(({ path }) => path);
       const invoicePaths = (numbers: readonly string[]) =>
@@ -1858,6 +1888,37 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
     }
   );
 
+  test("leaves out a first refusal the customer replaced with a consent", async () => {
+    const customer = await seedCustomer("refused-first");
+    const refusedAt = at("2026-07-01T09:00:00Z");
+    await run(
+      database().insert(customerMarketingConsents).values({
+        dotyposCustomerId: customer.customerId,
+        documentHash: sha256Hex(),
+        locale: "en-US",
+        grantedAt: refusedAt,
+        withdrawnAt: refusedAt,
+      })
+    );
+    await run(
+      database()
+        .update(customerMarketingConsents)
+        .set({
+          grantedAt: at("2026-07-02T09:00:00Z"),
+          withdrawnAt: null,
+          grantSource: "account",
+        })
+        .where(
+          eq(customerMarketingConsents.dotyposCustomerId, customer.customerId)
+        )
+    );
+
+    const archive = await archiveFor(customer);
+
+    expect(archive.marketingConsent).not.toBeNull();
+    expect(archive.replacedMarketingConsents).toEqual([]);
+  });
+
   describe("the archive byte budget", () => {
     let customer: SeededCustomer;
     /** The bytes of the customer's PDFs in an export within the budget. */
@@ -1986,6 +2047,19 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       limit: "invoiceDeliveries",
       add: (customer) => seedInvoice(customer.customerId),
       rows: (archive) => archive.invoiceDeliveries,
+    },
+    {
+      // Each grant after the first replaces the one before it.
+      code: "marketing-consent",
+      limit: "replacedMarketingConsents",
+      add: async (customer, _, index) => {
+        if (index === 0) await seedMarketingConsent(customer.customerId);
+        await renewMarketingConsent(
+          customer.customerId,
+          `2026-07-0${index + 2}T09:00:00Z`
+        );
+      },
+      rows: (archive) => archive.replacedMarketingConsents,
     },
     {
       code: "legal-evidence",

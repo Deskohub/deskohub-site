@@ -49,10 +49,7 @@ export default function RootLayout() {
   return (
     <AppLocaleProvider locale={locale} choose={choose}>
       <ToastProvider>
-        <UpdateOfferProvider
-          initialReadyUpdate={launchUpdate.lateReadyUpdate}
-          settled={launchUpdate.settled}
-        >
+        <UpdateOfferProvider settled={launchUpdate.settled}>
           <LaunchHost restored={restored} phase={launchUpdate.phase}>
             <SignedInToast />
             <AnalyticsRoot>

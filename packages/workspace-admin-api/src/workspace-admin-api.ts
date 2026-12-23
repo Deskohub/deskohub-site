@@ -1,6 +1,6 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Temporal } from "@js-temporal/polyfill";
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema, Struct } from "effect";
 import type { HttpMethod } from "effect/http";
 import {
   HttpApi,
@@ -678,6 +678,14 @@ export const AdministrationPaymentAttemptId = Schema.NonEmptyString.pipe(
 });
 export type AdministrationPaymentAttemptId =
   typeof AdministrationPaymentAttemptId.Type;
+
+export const AdministrationPassId = Schema.String.check(Schema.isUUID())
+  .pipe(Schema.brand("OrderId"))
+  .annotate({
+    identifier: "AdministrationPassId",
+    description: "Identifier of a pass and of the order that bought it.",
+  });
+export type AdministrationPassId = typeof AdministrationPassId.Type;
 
 export const AdministrationNexiOrderId = Schema.NonEmptyString.pipe(
   Schema.brand("NexiOrderId")
@@ -1448,6 +1456,28 @@ export const AdministrationOrderLink = Schema.Struct({
 });
 export type AdministrationOrderLink = typeof AdministrationOrderLink.Type;
 
+/**
+ * The payment attempt of a pass's order. It has its own field because released
+ * `dhw` versions require a reservation in `link`.
+ */
+export const AdministrationPassOrderLink = Schema.Struct({
+  ...Struct.omit(AdministrationOrderLink.fields, [
+    "reservationId",
+    "stateLabel",
+  ]),
+  passId: AdministrationPassId,
+  /** The status the administration website shows, refunds included. */
+  statusLabel: Schema.String,
+  refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  /** What the payment owes back once a refund is required; null without one. */
+  refundTarget: Schema.NullOr(AdministrationMoney),
+  /** Total Nexi reports as refunded; set only when `refundState` is `refunded`. */
+  refundedAmount: Schema.NullOr(AdministrationMoney),
+  refundedAt: Schema.NullOr(Schema.String),
+});
+export type AdministrationPassOrderLink =
+  typeof AdministrationPassOrderLink.Type;
+
 export const AdministrationOrder = Schema.Struct({
   orderId: AdministrationNexiOrderId,
   provider: Schema.NullOr(AdministrationNexiOrder),
@@ -1459,6 +1489,7 @@ export const AdministrationOrder = Schema.Struct({
     "unavailable",
   ]),
   link: Schema.NullOr(AdministrationOrderLink),
+  passLink: nullableField(AdministrationPassOrderLink),
 });
 export type AdministrationOrder = typeof AdministrationOrder.Type;
 
@@ -1482,6 +1513,7 @@ export type AdministrationOrderQuery = typeof AdministrationOrderQuery.Type;
 export const AdministrationOperation = Schema.Struct({
   ...AdministrationNexiOperation.fields,
   linkedReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
+  linkedPassId: nullableField(AdministrationPassId),
 });
 export type AdministrationOperation = typeof AdministrationOperation.Type;
 
@@ -1507,6 +1539,7 @@ export const AdministrationOperationDetail = Schema.Struct({
   providerAvailable: Schema.Boolean,
   providerStatus: Schema.Literals(["available", "not_found", "unavailable"]),
   linkedReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
+  linkedPassId: nullableField(AdministrationPassId),
 });
 export type AdministrationOperationDetail =
   typeof AdministrationOperationDetail.Type;

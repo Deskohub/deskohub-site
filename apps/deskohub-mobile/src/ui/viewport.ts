@@ -12,8 +12,16 @@ export const AvailableWidthContext = createContext<number | undefined>(
   undefined
 );
 
+/**
+ * The text size the customer chose, such as 1.3. Android reports it as a
+ * 32-bit number, 1.29999995, which would miss a layout's 1.3 threshold.
+ */
+export const useFontScale = () =>
+  Math.round(useWindowDimensions().fontScale * 100) / 100;
+
 export function useViewport() {
-  const { width, fontScale } = useWindowDimensions();
+  const { width } = useWindowDimensions();
+  const fontScale = useFontScale();
   const { left, right } = useSafeAreaInsets();
   const availableWidth =
     useContext(AvailableWidthContext) ?? width - left - right;

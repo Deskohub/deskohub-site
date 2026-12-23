@@ -8,9 +8,12 @@ import {
 
 /** A kind of block the author can add; lists come bulleted or numbered. */
 export type EmailBlockChoice =
-  | Exclude<EmailDraftComponentTag, "TextList">
+  | Exclude<EmailDraftComponentTag, "TextList" | "WrittenBody">
   | "BulletedList"
   | "NumberedList";
+
+/** Every kind of block a body may have. A written body can't be added. */
+export type EmailBlockKind = EmailBlockChoice | "WrittenBody";
 
 /** The add-block menu's choices, in menu order. */
 export const emailBlockChoices = [
@@ -88,9 +91,9 @@ export const newEmailBlock = (choice: EmailBlockChoice): EmailDraftComponent =>
   newBlockOfChoice[choice]();
 
 /** The block kind as the author knows it; a text list by its numbering. */
-export const emailBlockChoice = (
+export const emailBlockKind = (
   component: EmailDraftComponent
-): EmailBlockChoice => {
+): EmailBlockKind => {
   if (component._tag !== "TextList") return component._tag;
   return component.ordered ? "NumberedList" : "BulletedList";
 };

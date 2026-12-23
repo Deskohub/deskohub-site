@@ -191,6 +191,7 @@ export {
   StaffOrderLink,
   StaffOrderListRequest,
   StaffOrderRequest,
+  StaffPassOrderLink,
 } from "./admin-payments";
 export {
   AdminBookingBreadcrumb,

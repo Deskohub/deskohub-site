@@ -156,13 +156,38 @@ test("runs Mobile's tests and the repository-wide tests in Workspace validation,
   expect(doc.jobs["test-functional"]?.needs).toContain("validate-workspace");
 });
 
-test("lints every package from the repository root", () => {
-  const step = workflowSteps(doc, "validate-workspace").find(
-    (candidate) => candidate.name === "Lint packages"
-  );
-  expect(step?.run).toBe("bun biome check packages");
-  expect(step?.if).toBeUndefined();
-  expect(step?.["continue-on-error"]).toBeUndefined();
+test("lints the Workspace, every package and the API in a job the gate always needs", () => {
+  const job = doc.jobs["lint-workspace"];
+  expect(job?.if).toBe("github.event.action != 'converted_to_draft'");
+  expect(job?.needs).toBeUndefined();
+  expect(job).not.toHaveProperty("continue-on-error");
+  expect(doc.jobs["test-functional"]?.needs).toContain("lint-workspace");
+
+  const steps = workflowSteps(doc, "lint-workspace");
+  for (const run of [
+    "bun turbo lint --filter=deskohub-workspace",
+    "bun biome check packages",
+    "bun turbo lint --filter=@deskohub/workspace-infrastructure",
+    "bun turbo lint --filter=deskohub-workspace-api",
+  ]) {
+    const step = steps.find((candidate) => candidate.run === run);
+    expect(step).toBeDefined();
+    expect(step?.if).toBeUndefined();
+    expect(step?.["continue-on-error"]).toBeUndefined();
+  }
+});
+
+test("typechecks the Workspace app after every other package, then the whole repository", () => {
+  // The app and the API each need several gigabytes, so together they exhaust
+  // the runner's memory. The second command replays the first one's results.
+  const step = stepByName("Typecheck");
+  expect(workflowSteps(doc, "validate-workspace")).toContain(step);
+  expect(step.run?.trim().split("\n")).toEqual([
+    "bun turbo typecheck --filter='!deskohub-workspace'",
+    "bun turbo typecheck",
+  ]);
+  expect(step.if).toBeUndefined();
+  expect(step["continue-on-error"]).toBeUndefined();
 });
 
 test("runs both infrastructure shards even when Workspace app tests are unaffected", () => {
@@ -171,7 +196,6 @@ test("runs both infrastructure shards even when Workspace app tests are unaffect
     ["validate-workspace", 1, 30],
     ["validate-administration-messages", 2, 20],
   ] as const;
-  const lint = `bun turbo lint --filter=${infrastructure}`;
   for (const [id, shard, timeout] of jobs) {
     const job = doc.jobs[id];
     expect(job?.if).toBe("github.event.action != 'converted_to_draft'");
@@ -184,9 +208,7 @@ test("runs both infrastructure shards even when Workspace app tests are unaffect
     const checks = steps.filter((step) => step.run?.includes(infrastructure));
     const task = `test:shard-${shard}`;
     const run = `bun turbo run ${task} --filter=${infrastructure}`;
-    expect(checks.map((step) => step.run)).toEqual(
-      shard === 1 ? [lint, run] : [run]
-    );
+    expect(checks.map((step) => step.run)).toEqual([run]);
     for (const step of checks) {
       expect(step.if).toBeUndefined();
       expect(step["continue-on-error"]).toBeUndefined();
@@ -340,6 +362,7 @@ test("splits the suite across every matrix shard and keeps test-functional as a 
     gate.needs
   );
   expect(gateNeeds).toEqual([
+    "lint-workspace",
     "validate-workspace",
     "validate-workspace-migrations",
     "select-workspace-shards",

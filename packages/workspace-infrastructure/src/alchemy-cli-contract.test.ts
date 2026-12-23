@@ -3,11 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Redacted from "effect/Redacted";
-import {
-  isLockedStackAction,
-  lockedStackActions,
-  lockedStackInvocation,
-} from "../scripts/sandbox-locked-stack-actions";
 import { sandboxConfig } from "./config/stack-config.test-utils";
 import { alchemyStackCommand } from "./release/alchemy-service-apply";
 
@@ -30,15 +25,8 @@ const alchemyCommandLines = (): ReadonlyArray<{
   readonly command: string;
   readonly args: ReadonlyArray<string>;
 }> => {
-  const locked = Object.keys(lockedStackActions)
-    .filter(isLockedStackAction)
-    .flatMap((action) =>
-      lockedStackActions[action].program === "alchemy"
-        ? [{ name: action, ...lockedStackInvocation(action, "sandbox") }]
-        : []
-    );
   const writer = Redacted.make("contract-writer-token");
-  const release = (["deploy", "plan"] as const).flatMap((action) => {
+  return (["deploy", "plan"] as const).flatMap((action) => {
     const command = alchemyStackCommand(sandboxConfig, {
       action,
       generation: null,
@@ -56,7 +44,6 @@ const alchemyCommandLines = (): ReadonlyArray<{
         ]
       : [];
   });
-  return [...locked, ...release];
 };
 
 const runAlchemy = (command: string, args: ReadonlyArray<string>) => {
@@ -84,13 +71,10 @@ const runAlchemy = (command: string, args: ReadonlyArray<string>) => {
 
 describe("the installed Alchemy CLI", () => {
   const lines = alchemyCommandLines();
-  test("covers every command used by the release and the sandbox proof", () => {
+  test("covers every command the release runs", () => {
     expect(lines.map(({ name }) => name).sort()).toEqual([
-      "destroy",
-      "drift",
       "release deploy",
       "release plan",
-      "repair",
     ]);
   });
 
@@ -103,19 +87,4 @@ describe("the installed Alchemy CLI", () => {
       }).toEqual({ exitCode: accepted, output: "" });
     });
   }
-
-  test("rejects the entrypoint as a positional argument to drift", () => {
-    const { command } = lockedStackInvocation("drift", "sandbox");
-    const { exitCode, output } = runAlchemy(command, [
-      "drift",
-      "alchemy.run.ts",
-      "--stage",
-      "sandbox",
-      "--no-input",
-    ]);
-    expect(exitCode).toBe(1);
-    expect(output).toContain(
-      'Unexpected positional argument: "alchemy.run.ts"'
-    );
-  });
 });

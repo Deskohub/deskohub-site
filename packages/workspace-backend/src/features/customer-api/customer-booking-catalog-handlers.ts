@@ -33,6 +33,7 @@ import {
   type WorkspaceAvailability,
   type WorkspaceAvailabilityQuery,
 } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Effect, Layer, Match, Option, Struct } from "effect";
 import { providePerRequest } from "../../shared/backend/provide-per-request";
@@ -395,7 +396,8 @@ const definedEntries = (
 /**
  * The availability the booking pages read, without the date a range query
  * names none for or a summary an untitled calendar event lacks: the contract
- * omits both rather than send them empty.
+ * omits both rather than send them empty. Notice times go out as instants,
+ * the only form that app versions 0.1.0 to 0.2.9 can read.
  */
 const toCustomerAvailability = ({
   date,
@@ -404,11 +406,24 @@ const toCustomerAvailability = ({
 }: WorkspaceAvailability): CustomerAvailability => ({
   ...availability,
   ...(date !== undefined && { date }),
-  notices: notices.map(({ summary, ...notice }) => ({
-    ...notice,
+  notices: notices.map(({ date: noticeDate, startsAt, endsAt, summary }) => ({
+    date: noticeDate,
+    startsAt: toWorkspaceInstant(noticeDate, startsAt),
+    endsAt: toWorkspaceInstant(noticeDate, endsAt),
     ...(summary !== undefined && { summary }),
   })),
 });
+
+/** The instant of a Prague `HH:mm` time on a date; 24:00 is the midnight that ends it. */
+const toWorkspaceInstant = (date: string, time: string) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  return Temporal.PlainDate.from(date)
+    .toPlainDateTime()
+    .add({ hours, minutes })
+    .toZonedDateTime(workspaceSiteConstants.location.timeZone)
+    .toInstant()
+    .toString();
+};
 
 const toCustomerOffering = (
   offering: PublicOffering,

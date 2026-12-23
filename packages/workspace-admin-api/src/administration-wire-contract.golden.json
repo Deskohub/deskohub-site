@@ -3617,6 +3617,233 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "passLink": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "paymentAttemptId": {
+                                      "$ref": "#/components/schemas/PaymentAttemptId"
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "created",
+                                        "pending",
+                                        "paid",
+                                        "failed",
+                                        "cancelled",
+                                        "expired"
+                                      ]
+                                    },
+                                    "amount": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "exponent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "exponent",
+                                        "currency"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "attemptCreatedAt": {
+                                      "type": "string"
+                                    },
+                                    "providerOrderCreatedAt": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "providerOrderCreatedAtEstimated": {
+                                      "type": "boolean"
+                                    },
+                                    "passId": {
+                                      "$ref": "#/components/schemas/AdministrationPassId"
+                                    },
+                                    "statusLabel": {
+                                      "type": "string"
+                                    },
+                                    "refundState": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_required",
+                                        "required",
+                                        "refunded"
+                                      ]
+                                    },
+                                    "refundTarget": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "value": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "exponent": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "currency": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "value",
+                                            "exponent",
+                                            "currency"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refundedAmount": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "value": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "exponent": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "currency": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "value",
+                                            "exponent",
+                                            "currency"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refundedAt": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "paymentAttemptId",
+                                    "state",
+                                    "amount",
+                                    "attemptCreatedAt",
+                                    "providerOrderCreatedAt",
+                                    "providerOrderCreatedAtEstimated",
+                                    "passId",
+                                    "statusLabel",
+                                    "refundState",
+                                    "refundTarget",
+                                    "refundedAmount",
+                                    "refundedAt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -7849,6 +8076,233 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "passLink": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "paymentAttemptId": {
+                                      "$ref": "#/components/schemas/PaymentAttemptId"
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "created",
+                                        "pending",
+                                        "paid",
+                                        "failed",
+                                        "cancelled",
+                                        "expired"
+                                      ]
+                                    },
+                                    "amount": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "exponent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "exponent",
+                                        "currency"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "attemptCreatedAt": {
+                                      "type": "string"
+                                    },
+                                    "providerOrderCreatedAt": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "providerOrderCreatedAtEstimated": {
+                                      "type": "boolean"
+                                    },
+                                    "passId": {
+                                      "$ref": "#/components/schemas/AdministrationPassId"
+                                    },
+                                    "statusLabel": {
+                                      "type": "string"
+                                    },
+                                    "refundState": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_required",
+                                        "required",
+                                        "refunded"
+                                      ]
+                                    },
+                                    "refundTarget": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "value": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "exponent": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "currency": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "value",
+                                            "exponent",
+                                            "currency"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refundedAmount": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "value": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "exponent": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "Infinity",
+                                                    "-Infinity",
+                                                    "NaN"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "currency": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "value",
+                                            "exponent",
+                                            "currency"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refundedAt": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "paymentAttemptId",
+                                    "state",
+                                    "amount",
+                                    "attemptCreatedAt",
+                                    "providerOrderCreatedAt",
+                                    "providerOrderCreatedAtEstimated",
+                                    "passId",
+                                    "statusLabel",
+                                    "refundState",
+                                    "refundTarget",
+                                    "refundedAmount",
+                                    "refundedAt"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -8276,6 +8730,233 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "passLink": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "paymentAttemptId": {
+                                "$ref": "#/components/schemas/PaymentAttemptId"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "created",
+                                  "pending",
+                                  "paid",
+                                  "failed",
+                                  "cancelled",
+                                  "expired"
+                                ]
+                              },
+                              "amount": {
+                                "type": "object",
+                                "properties": {
+                                  "value": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "Infinity",
+                                          "-Infinity",
+                                          "NaN"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "exponent": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "Infinity",
+                                          "-Infinity",
+                                          "NaN"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "value",
+                                  "exponent",
+                                  "currency"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "attemptCreatedAt": {
+                                "type": "string"
+                              },
+                              "providerOrderCreatedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "providerOrderCreatedAtEstimated": {
+                                "type": "boolean"
+                              },
+                              "passId": {
+                                "$ref": "#/components/schemas/AdministrationPassId"
+                              },
+                              "statusLabel": {
+                                "type": "string"
+                              },
+                              "refundState": {
+                                "type": "string",
+                                "enum": [
+                                  "not_required",
+                                  "required",
+                                  "refunded"
+                                ]
+                              },
+                              "refundTarget": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "value": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "Infinity",
+                                              "-Infinity",
+                                              "NaN"
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      "exponent": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "Infinity",
+                                              "-Infinity",
+                                              "NaN"
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      "currency": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "value",
+                                      "exponent",
+                                      "currency"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "refundedAmount": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "value": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "Infinity",
+                                              "-Infinity",
+                                              "NaN"
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      "exponent": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "Infinity",
+                                              "-Infinity",
+                                              "NaN"
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      "currency": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "value",
+                                      "exponent",
+                                      "currency"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "refundedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "paymentAttemptId",
+                              "state",
+                              "amount",
+                              "attemptCreatedAt",
+                              "providerOrderCreatedAt",
+                              "providerOrderCreatedAtEstimated",
+                              "passId",
+                              "statusLabel",
+                              "refundState",
+                              "refundTarget",
+                              "refundedAmount",
+                              "refundedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -8552,6 +9233,16 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "linkedPassId": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/AdministrationPassId"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -8800,6 +9491,16 @@
                         "anyOf": [
                           {
                             "$ref": "#/components/schemas/WorkspaceReservationId"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "linkedPassId": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/AdministrationPassId"
                           },
                           {
                             "type": "null"
@@ -33157,6 +33858,12 @@
       },
       "AdministrationLegacyUsernameEncoded": {
         "type": "string"
+      },
+      "AdministrationPassId": {
+        "type": "string",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+        "format": "uuid",
+        "description": "Identifier of a pass and of the order that bought it."
       },
       "AdministrationProviderCredentialId": {
         "type": "string",

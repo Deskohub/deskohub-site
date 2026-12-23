@@ -2,15 +2,14 @@ import type {
   CustomerMeetingRoomDuration,
   Money,
 } from "@deskohub/workspace-customer-api";
-import { type ComponentRef, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatMoney } from "../../i18n/money-format";
-import { choiceIndexForKey, tabStopIndex } from "../../ui/choice-group-keys";
 import { RadioMark } from "../../ui/radio-card";
 import { Skeleton } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, fontVariation, radius, space } from "../../ui/tokens";
+import { useChoiceGroup } from "../../ui/use-choice-group";
 
 /** One meeting-room length as the list shows it. */
 export interface MeetingRoomLength {
@@ -49,17 +48,16 @@ export function MeetingRoomLengths({
   readonly cards?: boolean;
   readonly horizontal?: boolean;
 }) {
-  const rowRefs = useRef<Array<ComponentRef<typeof Pressable> | null>>([]);
-  const tabStop = tabStopIndex(
-    lengths.map(({ duration }) => duration),
-    selected
-  );
-  const choose = (index: number) => {
-    const length = lengths[index];
-    if (length !== undefined && length.duration !== selected) {
-      onSelect(length.duration);
-    }
-  };
+  const option = useChoiceGroup({
+    options: lengths.map(({ duration }) => ({
+      value: duration,
+      disabled: false,
+    })),
+    selected,
+    onSelect: (duration) => {
+      if (duration !== selected) onSelect(duration);
+    },
+  });
   return (
     <View
       role="radiogroup"
@@ -74,24 +72,7 @@ export function MeetingRoomLengths({
         return (
           <Pressable
             key={length.duration}
-            ref={(node) => {
-              rowRefs.current[index] = node;
-            }}
-            role="radio"
-            aria-checked={checked}
-            tabIndex={index === tabStop ? 0 : -1}
-            onPress={() => choose(index)}
-            onKeyDown={(event) => {
-              const next = choiceIndexForKey(
-                event.nativeEvent.key,
-                index,
-                lengths.length
-              );
-              if (next === undefined) return;
-              event.preventDefault();
-              rowRefs.current[next]?.focus();
-              choose(next);
-            }}
+            {...option(length.duration)}
             style={({ pressed }) => [
               styles.row,
               cards ? styles.card : index > 0 && styles.divided,

@@ -75,6 +75,31 @@ export const findPassHolderAccount = Effect.fn(
   return holder?.id;
 });
 
+/**
+ * Holds the login of an account the caller's transaction is about to name as
+ * a pass holder, so the unused-login cleanup can't remove it before the
+ * transaction commits. False when the login is already gone or its deletion
+ * is requested.
+ */
+export const holdPassHolderAccount = Effect.fn(
+  "CustomerAccount.holdPassHolder"
+)(function* (accountId: CustomerAccountId) {
+  const { db } = yield* WorkspaceTransaction;
+  const [held] = yield* db
+    .select({ id: customerAccounts.id })
+    .from(customerAccounts)
+    .innerJoin(authUser, eq(authUser.id, customerAccounts.id))
+    .where(
+      and(
+        eq(customerAccounts.id, accountId),
+        isNull(customerAccounts.deletedAt),
+        isNull(authUser.deletionRequestedAt)
+      )
+    )
+    .for("key share", { of: customerAccounts });
+  return held !== undefined;
+});
+
 class LoginEmailAlreadyExists extends Data.TaggedError(
   "LoginEmailAlreadyExists"
 ) {}
@@ -89,7 +114,7 @@ export const ensurePassHolderAccount = Effect.fn(
   yield* WorkspaceTransaction;
   const { transaction } = yield* WorkspaceDatabase;
   const existing = yield* findPassHolderAccount(email);
-  if (existing) return existing;
+  if (existing && (yield* holdPassHolderAccount(existing))) return existing;
 
   const accountId = customerAccountIdSchema.make(crypto.randomUUID());
   return yield* transaction(

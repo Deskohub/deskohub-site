@@ -133,6 +133,8 @@ type EndpointName =
       | HttpApiGroup.Endpoints<typeof CustomerAuthEndpoints>
     >
   | "listPassOffers"
+  | "listPasses"
+  | "getPassPurchaseStatus"
   | "getUnlimitedAutoRenewals"
   | "cancelUnlimitedAutoRenewal";
 

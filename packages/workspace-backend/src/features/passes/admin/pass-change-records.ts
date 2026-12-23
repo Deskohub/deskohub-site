@@ -21,6 +21,7 @@ export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
     | "changed"
     | "pending-change"
     | "successor-present"
+    | "overlapping-pass"
     | "invalid-validity"
     | "refund-limit"
     | "first-use"

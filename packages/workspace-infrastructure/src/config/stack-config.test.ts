@@ -96,6 +96,13 @@ describe("workspace stack configuration", () => {
     ).toBe("https://webhooks.workspace.deskohub.cz");
   });
 
+  test("rejects a suffix that would rename the stack's queues", () => {
+    expect(
+      decodeFailure({ ...sandboxConfigInput, disposableQueueSuffix: "r42-1" })
+        .paths
+    ).toContain("disposableQueueSuffix");
+  });
+
   test("requires approved spend and teardown on a sandbox", () => {
     const { budget: _budget, ...withoutBudget } = sandboxConfigInput;
     expect(decodeFailure(withoutBudget).paths).toContain("budget");

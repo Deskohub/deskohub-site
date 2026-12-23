@@ -1064,7 +1064,6 @@
   "withdrawalNoticeNameMissing": "У профілі немає імені",
   "withdrawalNoticeRefundLabel": "Повернути",
   "withdrawalNoticeCancellationLabel": "Скасування бронювання",
-  "withdrawalNoticeCancelledAt": "Скасовано {time}",
   "withdrawalNoticeCancellationPending": "Відбувається автоматично після надсилання цього листа",
   "withdrawalEmailAccountLabel": "Обліковий запис клієнта",
   "reservationRestorationEmailSubject": "Ваше бронювання в Deskohub Workspace знову дійсне",
