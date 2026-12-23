@@ -375,13 +375,15 @@ describe.skipIf(!postgresDatabase)(
               Effect.andThen(bothDrafted.await),
               Effect.andThen(reservations.claimHoldCreation(id)),
               Effect.tap(() => countdown(bothClaimed, claimed)),
-              Effect.tap((won) => (won ? Effect.void : settled.await))
+              Effect.tap((claimedAt) =>
+                claimedAt ? Effect.void : settled.await
+              )
             ),
           attachHold: (input) =>
             reservations.attachHold(input).pipe(Effect.ensuring(settled.open)),
-          releaseHoldCreation: (id) =>
+          releaseHoldCreation: (input) =>
             reservations
-              .releaseHoldCreation(id)
+              .releaseHoldCreation(input)
               .pipe(Effect.ensuring(settled.open)),
         }),
       });

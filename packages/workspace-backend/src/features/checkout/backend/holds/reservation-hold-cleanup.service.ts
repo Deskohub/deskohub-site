@@ -19,6 +19,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
 import {
   type ExpectedReservationHold,
+  replacedHoldCreationCode,
   reservationLogFields,
   unconfirmedHoldLeftForStaffCode,
   type WorkspaceReservation,
@@ -67,6 +68,9 @@ export class HoldCreationUnconfirmed extends Data.TaggedClass(
 
 /** How long after a lost reply a booking may still appear in Dotypos. */
 const unconfirmedHoldCreationLifetime = { hours: 24 } as const;
+
+/** The least a cleanup waits before it looks for a lost booking again. */
+const shortestRecheckMilliseconds = 60_000;
 
 /** A provider payment belongs to the order the reservation is mirrored into. */
 const requireReservationOrderId = (reservationId: WorkspaceReservationId) =>
@@ -480,7 +484,12 @@ function makeReservationHoldCleanupServiceLayer(
               );
               // Each wait doubles the time since the lost reply.
               return new HoldCreationUnconfirmed({
-                recheckAt: checkedAt.add(attemptedAt.until(checkedAt)),
+                recheckAt: checkedAt.add({
+                  milliseconds: Math.max(
+                    checkedAt.epochMilliseconds - attemptedAt.epochMilliseconds,
+                    shortestRecheckMilliseconds
+                  ),
+                }),
               });
             }
             yield* reservations.expireHoldCreation({
@@ -496,6 +505,7 @@ function makeReservationHoldCleanupServiceLayer(
           if (hold.kind === "staff") {
             yield* reservations.markAttachFailedCancellationRequired({
               id,
+              claimedAt: attemptedAt,
               dotyposReservationId: hold.record.id,
               reservationCreatedAt: checkedAt,
               failureCode: unconfirmedHoldLeftForStaffCode,
@@ -504,9 +514,12 @@ function makeReservationHoldCleanupServiceLayer(
           }
           yield* reservations.attachHold({
             id,
+            claimedAt: attemptedAt,
             dotyposReservationId: hold.record.id,
             reservationCreatedAt: checkedAt,
             reservationHoldExpiresAt: holdExpiresAt,
+            // The customer never had this hold, which its order still tells.
+            failureCode: replacedHoldCreationCode,
           });
           yield* Effect.logInfo("Unconfirmed reservation hold found");
           return undefined;
@@ -547,6 +560,18 @@ function makeReservationHoldCleanupServiceLayer(
             if (outcome) return outcome;
           }
           const active = unconfirmed ? yield* loadOrder(input.orderId) : loaded;
+          // A try moved past the creation meanwhile, so nobody else takes it.
+          if (
+            unconfirmed &&
+            active &&
+            isUnconfirmedHoldCreation(active, checkedAt)
+          ) {
+            return new HoldCreationUnconfirmed({
+              recheckAt: checkedAt.add({
+                milliseconds: shortestRecheckMilliseconds,
+              }),
+            });
+          }
           yield* Effect.annotateLogsScoped(reservationLogFields(active));
           yield* Effect.logDebug(
             "Reservation hold cancellation active reservation loaded"
@@ -763,9 +788,14 @@ function makeReservationHoldCleanupServiceLayer(
                 Match.exhaustive
               );
               // Each unconfirmed creation costs a lookup, so an unreachable
-              // Dotypos ends them; the next sweep continues.
+              // Dotypos ends them; the next sweep continues. A lookup that
+              // fails for its own reason keeps only its own reservation.
               if (
                 Result.isFailure(result) &&
+                Predicate.isTagged(
+                  result.failure.cause,
+                  "DotyposUnavailable"
+                ) &&
                 order.reservationState === "creating_hold"
               ) {
                 break;

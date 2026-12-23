@@ -212,6 +212,12 @@ export const entryPackAttachCancellationFailureCode =
 export const unconfirmedHoldCreationCode = "dotypos_create_unconfirmed";
 
 /**
+ * The `failure_code` of an unconfirmed creation a later try moved past. Its
+ * booking may still turn up, and only hold cleanup may take it, to cancel it.
+ */
+export const replacedHoldCreationCode = "dotypos_create_unconfirmed_replaced";
+
+/**
  * The `failure_code` of a `cancellation_failed` reservation whose booking,
  * found after a lost reply, staff changed or repeated in Dotypos. Only staff
  * may cancel it.
@@ -368,9 +374,14 @@ export interface IWorkspaceReservationRepository {
   readonly findEntryPackClaim: (
     id: WorkspaceReservationId
   ) => ReturnType<typeof findReservationEntryClaim>;
+  /**
+   * Claims a draft's hold creation. The claim is owned by the stamp it
+   * returns, which every outcome of the creation requires, so no request
+   * records one for another's creation. Null when the draft is taken.
+   */
   readonly claimHoldCreation: (
     id: WorkspaceReservationId
-  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  ) => Effect.Effect<Temporal.Instant | null, EffectDrizzleQueryError>;
   readonly checkEntryPackAvailable: (
     id: WorkspaceReservationId,
     entryPack: EntryPackRedemption
@@ -378,21 +389,34 @@ export interface IWorkspaceReservationRepository {
     void,
     EffectDrizzleQueryError | EntryPackUnavailableError | SqlError.SqlError
   >;
-  readonly releaseHoldCreation: (
-    id: WorkspaceReservationId,
-    reason?: typeof entryPackUnavailableFailureCode
-  ) => Effect.Effect<
+  readonly releaseHoldCreation: (input: {
+    readonly id: WorkspaceReservationId;
+    readonly claimedAt: Temporal.Instant;
+    readonly reason?: typeof entryPackUnavailableFailureCode;
+  }) => Effect.Effect<
     void,
     EffectDrizzleQueryError | WorkspaceReservationStateError
   >;
   /**
    * Records that a creation ended without a clear answer from Dotypos, with
-   * the deadline its hold would have had. False when the creation already has
-   * an outcome.
+   * the deadline its hold would have had. False when the claim already has an
+   * outcome.
    */
   readonly markHoldCreationUnconfirmed: (input: {
     readonly id: WorkspaceReservationId;
+    readonly claimedAt: Temporal.Instant;
     readonly reservationHoldExpiresAt: Temporal.Instant;
+  }) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  /**
+   * Gives an unconfirmed creation up to hold cleanup before a try books under
+   * another reservation. Competes with `attachHold` for the same stamp, so a
+   * booking is never taken over once its replacement may exist. False when
+   * the reservation changed since it was read.
+   */
+  readonly replaceHoldCreation: (input: {
+    readonly id: WorkspaceReservationId;
+    /** The `updatedAt` the caller read. */
+    readonly attemptedAt: Temporal.Instant;
   }) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   /** Ends an unconfirmed creation for which Dotypos never showed a booking. */
   readonly expireHoldCreation: (input: {
@@ -403,9 +427,16 @@ export interface IWorkspaceReservationRepository {
   }) => Effect.Effect<void, EffectDrizzleQueryError>;
   readonly attachHold: (input: {
     readonly id: WorkspaceReservationId;
+    /**
+     * The creation's claim stamp, or the `updatedAt` read before its booking
+     * was looked up. Team Tables fence their creation with their own claim.
+     */
+    readonly claimedAt?: Temporal.Instant;
     readonly dotyposReservationId: DotyposReservationId;
     readonly reservationCreatedAt: Temporal.Instant;
     readonly reservationHoldExpiresAt: Temporal.Instant;
+    /** Kept by a hold only cleanup ever had, which it goes on to release. */
+    readonly failureCode?: typeof replacedHoldCreationCode;
     readonly entryPack?: EntryPackRedemption;
   }) => Effect.Effect<
     void,
@@ -416,6 +447,8 @@ export interface IWorkspaceReservationRepository {
   >;
   readonly markAttachFailedCancellationRequired: (input: {
     readonly id: WorkspaceReservationId;
+    /** As for `attachHold`. */
+    readonly claimedAt?: Temporal.Instant;
     readonly dotyposReservationId: DotyposReservationId;
     readonly reservationCreatedAt: Temporal.Instant;
     readonly failureCode: string;
@@ -1728,15 +1761,15 @@ export class WorkspaceReservationRepository extends Context.Service<
                   eq(workspaceReservations.reservationState, "draft")
                 )
               )
-              .returning({ id: workspaceReservations.id });
-            return updated.length > 0;
+              .returning({ claimedAt: workspaceReservations.updatedAt });
+            return updated[0]?.claimedAt ?? null;
           },
           (effect, reservationId) =>
             effect.pipe(Effect.annotateLogs({ reservationId }))
         ),
         releaseHoldCreation: Effect.fn(
           "workspaceReservations.releaseHoldCreation"
-        )(function* (id, reason) {
+        )(function* ({ id, claimedAt, reason }) {
           const updated = yield* db
             .update(workspaceReservations)
             .set({
@@ -1748,6 +1781,7 @@ export class WorkspaceReservationRepository extends Context.Service<
               and(
                 eq(workspaceReservations.id, id),
                 eq(workspaceReservations.reservationState, "creating_hold"),
+                eq(workspaceReservations.updatedAt, claimedAt),
                 sql`${workspaceReservations.dotyposReservationId} is null`
               )
             )
@@ -1756,7 +1790,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             updated,
             "workspaceReservations.releaseHoldCreation",
             id,
-            "Only unattached creating_hold reservations can be released."
+            "Only the claimant can release an unattached creating_hold reservation."
           );
         }),
         markHoldCreationUnconfirmed: Effect.fn(
@@ -1773,6 +1807,27 @@ export class WorkspaceReservationRepository extends Context.Service<
               and(
                 eq(workspaceReservations.id, input.id),
                 eq(workspaceReservations.reservationState, "creating_hold"),
+                eq(workspaceReservations.updatedAt, input.claimedAt),
+                isNull(workspaceReservations.dotyposReservationId)
+              )
+            )
+            .returning({ id: workspaceReservations.id });
+          return updated.length > 0;
+        }),
+        replaceHoldCreation: Effect.fn(
+          "workspaceReservations.replaceHoldCreation"
+        )(function* (input) {
+          const updated = yield* db
+            .update(workspaceReservations)
+            .set({
+              failureCode: replacedHoldCreationCode,
+              updatedAt: Temporal.Now.instant(),
+            })
+            .where(
+              and(
+                eq(workspaceReservations.id, input.id),
+                eq(workspaceReservations.reservationState, "creating_hold"),
+                eq(workspaceReservations.updatedAt, input.attemptedAt),
                 isNull(workspaceReservations.dotyposReservationId)
               )
             )
@@ -1809,13 +1864,15 @@ export class WorkspaceReservationRepository extends Context.Service<
                 reservationState: "held",
                 reservationCreatedAt: input.reservationCreatedAt,
                 reservationHoldExpiresAt: input.reservationHoldExpiresAt,
-                failureCode: null,
+                failureCode: input.failureCode ?? null,
                 updatedAt: Temporal.Now.instant(),
               })
               .where(
                 and(
                   eq(workspaceReservations.id, input.id),
                   eq(workspaceReservations.reservationState, "creating_hold"),
+                  input.claimedAt &&
+                    eq(workspaceReservations.updatedAt, input.claimedAt),
                   entryPack &&
                     eq(
                       workspaceReservations.authorAccountId,
@@ -1857,7 +1914,9 @@ export class WorkspaceReservationRepository extends Context.Service<
             .where(
               and(
                 eq(workspaceReservations.id, input.id),
-                eq(workspaceReservations.reservationState, "creating_hold")
+                eq(workspaceReservations.reservationState, "creating_hold"),
+                input.claimedAt &&
+                  eq(workspaceReservations.updatedAt, input.claimedAt)
               )
             )
             .returning({

@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   type CreateDotyposReservationInput,
+  DotyposRejected,
   type DotyposReservation,
   DotyposService,
   DotyposTableIdSchema,
@@ -15,7 +16,7 @@ import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { asc, eq, inArray } from "drizzle-orm";
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schedule, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { workspaceReservations } from "@/db/schema";
 import { customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
@@ -98,6 +99,10 @@ const lostReply = new DotyposUncertain({
   reason: "timeout",
 });
 
+/** Where a test lets another request in between two of a request's steps. */
+const noPause: Effect.Effect<void> = Effect.void;
+const pauses = { claimed: noPause, released: noPause };
+
 describe.skipIf(!postgresDatabase)(
   "a booking Dotypos made whose reply was lost, on Postgres",
   () => {
@@ -105,6 +110,8 @@ describe.skipIf(!postgresDatabase)(
     const authors: CustomerAccountId[] = [];
 
     afterEach(async () => {
+      pauses.claimed = noPause;
+      pauses.released = noPause;
       if (authors.length === 0) return;
       await postgres.db
         .delete(workspaceReservations)
@@ -132,6 +139,18 @@ describe.skipIf(!postgresDatabase)(
             );
         return {
           ...repository,
+          claimHoldCreation: (id) =>
+            repository
+              .claimHoldCreation(id)
+              .pipe(
+                Effect.tap((claimedAt) =>
+                  claimedAt ? pauses.claimed : Effect.void
+                )
+              ),
+          releaseHoldCreation: (input) =>
+            repository
+              .releaseHoldCreation(input)
+              .pipe(Effect.tap(() => pauses.released)),
           selectExpiredHolds: ofThisSuite(repository.selectExpiredHolds),
           selectOverdueHoldCreations: ofThisSuite(
             repository.selectOverdueHoldCreations
@@ -468,6 +487,287 @@ describe.skipIf(!postgresDatabase)(
         ).toBe("CANCELLED");
       });
 
+      /** Tries again until it holds, and says how each try ended. */
+      const tryTimes = async (
+        world: ReturnType<typeof makeWorld>,
+        request: HoldRequest,
+        times: number
+      ) => {
+        const outcomes: string[] = [];
+        for (let attempt = 0; attempt < times; attempt += 1) {
+          outcomes.push(
+            await world.hold(request).pipe(
+              Effect.match({
+                onFailure: (failure) => failure._tag,
+                onSuccess: ({ kind }) => kind,
+              }),
+              Effect.runPromise
+            )
+          );
+        }
+        return outcomes;
+      };
+      const agentRequest = () =>
+        newRequest({
+          clientId: customerAgentClientIdSchema.make(
+            "https://agent.example/client"
+          ),
+          selectionKey: agentSelectionKeySchema.make(
+            `selection-${crypto.randomUUID()}`
+          ),
+        });
+
+      test.each([
+        ["the website or the app", () => newRequest()],
+        ["an assistant", agentRequest],
+      ] as const)(
+        "%s holds once Dotypos works again, after any number of unclear answers",
+        async (_, makeRequest) => {
+          const world = makeWorld(["late", "late", "late", "late"]);
+          const request = await makeRequest();
+
+          expect(await tryTimes(world, request, 7)).toEqual([
+            "DotyposUncertain",
+            "DotyposUncertain",
+            "DotyposUncertain",
+            "DotyposUncertain",
+            "created",
+            "reused",
+            "reused",
+          ]);
+          const [kept] = world.active();
+
+          // Every booking that arrives after all is cancelled, not the kept one.
+          await world.landLateBooking();
+          expect(world.active()).toHaveLength(5);
+          for (const row of await rowsOf(request.booking.author)) {
+            if (row.reservationState === "creating_hold")
+              await world.cleanUp(row).pipe(Effect.runPromise);
+          }
+          expect(world.active()).toEqual([requireValue(kept)]);
+          expect(await tryTimes(world, request, 1)).toEqual(["reused"]);
+          expect(world.active()).toHaveLength(1);
+        }
+      );
+
+      test("cleanup settling an unclear answer between tries doesn't refuse the next one", async () => {
+        const world = makeWorld(["late", "late", "late"]);
+        const request = await newRequest();
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          expect(await tryTimes(world, request, 1)).toEqual([
+            "DotyposUncertain",
+          ]);
+          await world.landLateBooking();
+          for (const row of await rowsOf(request.booking.author))
+            await world.cleanUp(row).pipe(Effect.runPromise);
+          expect(world.active()).toEqual([]);
+        }
+
+        expect(await tryTimes(world, request, 2)).toEqual([
+          "created",
+          "reused",
+        ]);
+        expect(world.active()).toHaveLength(1);
+      });
+
+      test("an unclear answer leaves the attempt its new hold after one expires", async () => {
+        const world = makeWorld(["late", "answered", "late"]);
+        const request = await newRequest();
+        expect(await tryTimes(world, request, 2)).toEqual([
+          "DotyposUncertain",
+          "created",
+        ]);
+        const held = (await rowsOf(request.booking.author)).find(
+          ({ reservationState }) => reservationState === "held"
+        );
+        await world.cleanUp(requireValue(held)).pipe(Effect.runPromise);
+
+        expect(await tryTimes(world, request, 3)).toEqual([
+          "DotyposUncertain",
+          "created",
+          "reused",
+        ]);
+        expect(world.active()).toHaveLength(1);
+      });
+
+      test("tries at once agree when the booking lands between their lookups", async () => {
+        const emptyLookup = await Effect.runPromise(Deferred.make<void>());
+        const landed = await Effect.runPromise(Deferred.make<void>());
+        let lookups = 0;
+        const world = makeWorld(["late"], (service) => ({
+          listReservations: (options) => {
+            lookups += 1;
+            // The first try finds nothing, then the second adopts first.
+            return lookups === 1
+              ? service.listReservations(options).pipe(
+                  Effect.tap(() => Deferred.succeed(emptyLookup, undefined)),
+                  Effect.tap(() => Deferred.await(landed))
+                )
+              : service.listReservations(options);
+          },
+        }));
+        const request = await newRequest();
+        await loseReply(world, request);
+
+        const outcomes = await Effect.gen(function* () {
+          const first = yield* Effect.forkChild(world.hold(request));
+          yield* Deferred.await(emptyLookup);
+          yield* Effect.promise(() => world.landLateBooking());
+          const second = yield* world.hold(request);
+          yield* Deferred.succeed(landed, undefined);
+          return [second.kind, (yield* Fiber.join(first)).kind];
+        }).pipe(Effect.runPromise);
+
+        expect(outcomes).toEqual(["reused", "reused"]);
+        expect(world.active()).toHaveLength(1);
+        await onlyRowOf(request.booking.author);
+      });
+
+      test("a try never marks another try's running create", async () => {
+        const refused = new DotyposUnavailable({
+          operation: "createReservation",
+          reason: "rate-limited",
+        });
+        const gate = () => Effect.runPromise(Deferred.make<void>());
+        const [refusing, refuse, reclaimed, landed, answer] = await Promise.all(
+          [gate(), gate(), gate(), gate(), gate()]
+        );
+        let creates = 0;
+        const world = makeWorld([], (service) => ({
+          createReservation: (input) => {
+            creates += 1;
+            return creates === 1
+              ? Deferred.succeed(refusing, undefined).pipe(
+                  Effect.andThen(Deferred.await(refuse)),
+                  Effect.andThen(Effect.fail(refused))
+                )
+              : service.createReservation(input).pipe(
+                  Effect.tap(() => Deferred.succeed(landed, undefined)),
+                  Effect.tap(() => Deferred.await(answer))
+                );
+          },
+        }));
+        const request = await newRequest();
+
+        const outcomes = await Effect.gen(function* () {
+          const first = yield* Effect.forkChild(
+            world.hold(request).pipe(Effect.flip)
+          );
+          yield* Deferred.await(refusing);
+          pauses.claimed = Deferred.succeed(reclaimed, undefined).pipe(
+            Effect.asVoid
+          );
+          // The refused try stops right after it frees the draft, until the
+          // waiting one has claimed it.
+          pauses.released = Deferred.await(reclaimed);
+          const second = yield* Effect.forkChild(world.hold(request));
+          yield* Effect.sleep("300 millis");
+          yield* Deferred.succeed(refuse, undefined);
+          expect(yield* Fiber.join(first)).toBe(refused);
+          yield* Deferred.await(landed);
+          expect(
+            yield* Effect.promise(() => onlyRowOf(request.booking.author))
+          ).toMatchObject({
+            reservationState: "creating_hold",
+            failureCode: null,
+          });
+          const third = yield* Effect.forkChild(world.hold(request));
+          yield* Effect.sleep("300 millis");
+          yield* Deferred.succeed(answer, undefined);
+          return [
+            (yield* Fiber.join(second)).kind,
+            (yield* Fiber.join(third)).kind,
+          ];
+        }).pipe(Effect.runPromise);
+
+        expect(outcomes).toEqual(["created", "reused"]);
+        expect(world.active()).toHaveLength(1);
+        expect(await onlyRowOf(request.booking.author)).toMatchObject({
+          reservationState: "held",
+          dotyposReservationId: world.active()[0]?.id,
+        });
+      });
+
+      test.each([
+        ["taken over by another try", "reused"],
+        ["given up by another try", "created"],
+      ] as const)(
+        "a create answered long after its booking was %s cancels only its own",
+        async (_, kind) => {
+          const gate = () => Effect.runPromise(Deferred.make<void>());
+          const [landed, answer] = await Promise.all([gate(), gate()]);
+          let creates = 0;
+          const world = makeWorld([], (service) => ({
+            createReservation: (input) => {
+              creates += 1;
+              if (creates > 1) return service.createReservation(input);
+              const pause = Deferred.succeed(landed, undefined).pipe(
+                Effect.andThen(Deferred.await(answer))
+              );
+              return kind === "reused"
+                ? service.createReservation(input).pipe(Effect.tap(() => pause))
+                : pause.pipe(Effect.andThen(service.createReservation(input)));
+            },
+          }));
+          const request = await newRequest();
+
+          const outcome = await Effect.gen(function* () {
+            const slow = yield* Effect.forkChild(
+              world.hold(request).pipe(Effect.exit)
+            );
+            yield* Deferred.await(landed);
+            // The other try counts the creation as dead.
+            yield* postgres.db
+              .update(workspaceReservations)
+              .set({ updatedAt: Temporal.Now.instant().subtract({ hours: 1 }) })
+              .where(
+                eq(
+                  workspaceReservations.authorAccountId,
+                  request.booking.author
+                )
+              );
+            const other = yield* Effect.forkChild(world.hold(request));
+            // It has settled the creation, and may wait for the slow create's
+            // place in the booking queue.
+            yield* Effect.promise(() => rowsOf(request.booking.author)).pipe(
+              Effect.repeat({
+                until: ([first]) =>
+                  first?.reservationState === "held" ||
+                  Boolean(first?.failureCode),
+                schedule: Schedule.spaced("50 millis"),
+              }),
+              Effect.timeout("5 seconds")
+            );
+            yield* Deferred.succeed(answer, undefined);
+            yield* Fiber.join(slow);
+            return (yield* Fiber.join(other)).kind;
+          }).pipe(Effect.runPromise);
+
+          expect(outcome).toBe(kind);
+          const held = (await rowsOf(request.booking.author)).filter(
+            ({ reservationState }) => reservationState === "held"
+          );
+          expect(held.map((row) => row.dotyposReservationId)).toEqual(
+            world.active().map(({ id }) => id)
+          );
+          expect(world.active()).toHaveLength(1);
+        }
+      );
+
+      test("a new booking's stamps differ by microseconds, also across a millisecond", async () => {
+        const world = makeWorld(["lost"]);
+        const request = await newRequest();
+        await loseReply(world, request);
+        const booking = requireValue(world.active()[0]);
+        world.dotypos.reservations.set(booking.id, {
+          ...booking,
+          created: "2026-11-28T02:28:53.792995Z",
+          versionDate: "2026-11-28T02:28:53.793005Z",
+        });
+
+        expect(await tryTimes(world, request, 1)).toEqual(["reused"]);
+      });
+
       test.each([
         ["confirmed", { status: "CONFIRMED" }],
         ["moved", { _tableId: DotyposTableIdSchema.make("another-table") }],
@@ -493,14 +793,7 @@ describe.skipIf(!postgresDatabase)(
         ["holds anew when there is no booking", "late", "created"],
       ] as const)("an agent's repeat %s", async (_, reply, kind) => {
         const world = makeWorld([reply]);
-        const request = await newRequest({
-          clientId: customerAgentClientIdSchema.make(
-            "https://agent.example/client"
-          ),
-          selectionKey: agentSelectionKeySchema.make(
-            `selection-${crypto.randomUUID()}`
-          ),
-        });
+        const request = await agentRequest();
         await loseReply(world, request);
 
         const repeat = await world.hold(request).pipe(Effect.runPromise);
@@ -660,6 +953,33 @@ describe.skipIf(!postgresDatabase)(
           failed: 1,
         });
         expect(lookups).toBe(1);
+      });
+
+      test("the nightly sweep passes over a lookup Dotypos always refuses", async () => {
+        const refused = new DotyposRejected({
+          operation: "listReservations",
+          request: "reservations.list",
+          reason: "invalid-response",
+        });
+        const bad = await newRequest();
+        const world = makeWorld(["lost", "lost"], (service) => ({
+          listReservations: (options) =>
+            options?.customerId === bad.booking.customer
+              ? Effect.fail(refused)
+              : service.listReservations(options),
+        }));
+        await loseReply(world, bad);
+        const newer = await newRequest();
+        const lost = await loseReply(world, newer);
+
+        expect(await world.sweep(after(lost, { hours: 3 }))).toEqual({
+          cancelled: 1,
+          skipped: 0,
+          failed: 1,
+        });
+        expect((await onlyRowOf(newer.booking.author)).reservationState).toBe(
+          "cancelled"
+        );
       });
 
       test("changes nothing when the lookup fails", async () => {

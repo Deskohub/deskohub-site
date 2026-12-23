@@ -6,7 +6,10 @@ import {
 import { hasOpenSpaceMoveMarker } from "@deskohub/workspace-domain/features/reservation/open-space-move-marker";
 import { Effect } from "effect";
 import type { WorkspaceReservation } from "../../../reservation/backend/workspace-reservation.repository";
-import { unconfirmedHoldCreationCode } from "../../../reservation/backend/workspace-reservation.repository";
+import {
+  replacedHoldCreationCode,
+  unconfirmedHoldCreationCode,
+} from "../../../reservation/backend/workspace-reservation.repository";
 import { noteNamesPaymentOrder } from "../reservation/order-reservation-note";
 
 /**
@@ -29,6 +32,7 @@ export const isUnconfirmedHoldCreation = (
   !reservation.passId &&
   reservation.reservationDetails.kind !== "table" &&
   (reservation.failureCode === unconfirmedHoldCreationCode ||
+    reservation.failureCode === replacedHoldCreationCode ||
     Temporal.Instant.compare(
       reservation.updatedAt.add(interruptedHoldCreationAfter),
       now
@@ -48,14 +52,18 @@ type UnconfirmedHold =
   | { readonly kind: "found" | "staff"; readonly record: DotyposReservation };
 
 /**
- * Dotypos stamps a new booking's `created` and `versionDate` alike and moves
- * only `versionDate` on a change. A booking without both isn't proven
- * untouched.
+ * Dotypos stamps a new booking's `versionDate` about ten microseconds after
+ * its `created`, and moves only `versionDate` on a change. Nobody finds and
+ * changes a booking within this time of its creation.
  */
+const creationStampsWithinMilliseconds = 1000;
+
+/** A booking without both stamps isn't proven untouched. */
 const isUntouched = ({ created, versionDate }: DotyposReservation) =>
   created !== undefined &&
   versionDate !== undefined &&
-  Date.parse(created) === Date.parse(versionDate);
+  Math.abs(Date.parse(versionDate) - Date.parse(created)) <
+    creationStampsWithinMilliseconds;
 
 /** A stay booked today can have started before its reservation was drafted. */
 const startsBeforeDraftedBy = { hours: 48 } as const;

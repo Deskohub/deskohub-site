@@ -809,7 +809,8 @@ const runReusableReservationScenario = async (input: {
     input.findSupersedableByAgentClient ?? mock(() => Effect.succeed([]));
   const createDraft = input.createDraft ?? mock(() => Effect.die("unused"));
   const claimHoldCreation =
-    input.claimHoldCreation ?? mock(() => Effect.succeed(true));
+    input.claimHoldCreation ??
+    mock(() => Effect.succeed(Temporal.Now.instant()));
   const findById = input.findById ?? mock(() => Effect.succeed(null));
   const claimSupersessionCancellation =
     input.claimSupersessionCancellation ?? mock(() => Effect.succeed(null));
@@ -1266,7 +1267,7 @@ const runMeetingRoomNewHoldScenario = async (
       findCurrentByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findStoredCheckoutSessionKey: mock(() => Effect.succeed(null)),
       createDraft,
-      claimHoldCreation: mock(() => Effect.succeed(true)),
+      claimHoldCreation: mock(() => Effect.succeed(Temporal.Now.instant())),
       attachHold,
       findById: mock(() => Effect.succeed(null)),
       releaseHoldCreation: mock(() => Effect.void),
