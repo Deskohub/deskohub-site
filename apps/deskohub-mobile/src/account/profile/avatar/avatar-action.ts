@@ -79,38 +79,30 @@ const photoOf = (account: CustomerAccountState) =>
 type AvatarPhoto = Option.Option.Value<ReturnType<typeof photoOf>>;
 
 /**
- * One customer API write that changes the account's avatar. An unclear answer
- * is settled by the photo the account has now: `saved` tells it from the one
- * on screen before the write.
+ * Settles an avatar write's unclear answer by the photo the account has now:
+ * `saved` tells it from the one on screen before the write.
  */
-const writeAvatar = <A, E, R>({
-  get,
-  write,
-  saved,
-}: {
-  readonly get: Atom.FnContext;
-  readonly write: Effect.Effect<A, E, R>;
-  readonly saved: (
-    now: AvatarPhoto,
-    shown: Option.Option<AvatarPhoto>
-  ) => boolean;
-}) =>
-  write.pipe(
-    customerWrite,
-    Effect.asVoid,
-    Effect.catchTags(
-      settleChange(
-        Effect.map(readAccount, (now) => {
-          const shown = AsyncResult.value(get.registry.get(accountAtom));
-          return Option.map(photoOf(now), (photo) =>
-            saved(photo, Option.flatMap(shown, photoOf))
-          );
-        })
-      )
-    ),
-    refreshAfterWrite(get, [accountAtom]),
-    refreshWhenLinkRequired(get)
+const settleAvatar = (
+  get: Atom.FnContext,
+  saved: (now: AvatarPhoto, shown: Option.Option<AvatarPhoto>) => boolean
+) =>
+  settleChange(
+    Effect.map(readAccount, (now) => {
+      const shown = AsyncResult.value(get.registry.get(accountAtom));
+      return Option.map(photoOf(now), (photo) =>
+        saved(photo, Option.flatMap(shown, photoOf))
+      );
+    })
   );
+
+// The screen reads the account again after a write it depends on.
+const refreshAvatar =
+  (get: Atom.FnContext) =>
+  <A, E, R>(write: Effect.Effect<A, E, R>) =>
+    write.pipe(
+      refreshAfterWrite(get, [accountAtom]),
+      refreshWhenLinkRequired(get)
+    );
 
 // The image the customer picked, checked against the upload contract; none
 // when they cancelled.
@@ -134,15 +126,21 @@ const uploadAvatar = ({
   readonly get: Atom.FnContext;
 }) =>
   Effect.flatMap(avatarFormData(file), (payload) =>
-    writeAvatar({
-      get,
-      write: Effect.flatMap(Effect.service(CustomerApi), (api) =>
-        api.account.uploadAvatar({ payload })
+    Effect.flatMap(Effect.service(CustomerApi), (api) =>
+      api.account.uploadAvatar({ payload })
+    ).pipe(
+      customerWrite,
+      Effect.asVoid,
+      Effect.catchTags(
+        // Every upload gets a version of its own.
+        settleAvatar(
+          get,
+          ({ version }, shown) =>
+            !Option.exists(shown, (photo) => photo.version === version)
+        )
       ),
-      // Every upload gets a version of its own.
-      saved: ({ version }, shown) =>
-        !Option.exists(shown, (photo) => photo.version === version),
-    })
+      refreshAvatar(get)
+    )
   );
 
 const changeAvatar = (get: Atom.FnContext) =>
@@ -171,13 +169,15 @@ const removeAvatar = (get: Atom.FnContext) =>
   Stream.concat(
     Stream.succeed<AvatarStep>("removing"),
     Stream.fromEffect(
-      writeAvatar({
-        get,
-        write: Effect.flatMap(Effect.service(CustomerApi), (api) =>
-          api.account.removeAvatar()
-        ),
-        saved: () => false,
-      }).pipe(Effect.as<AvatarStep>("removed"))
+      Effect.flatMap(Effect.service(CustomerApi), (api) =>
+        api.account.removeAvatar()
+      ).pipe(
+        customerWrite,
+        Effect.asVoid,
+        Effect.catchTags(settleAvatar(get, () => false)),
+        refreshAvatar(get),
+        Effect.as<AvatarStep>("removed")
+      )
     )
   );
 
