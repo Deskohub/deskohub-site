@@ -23,7 +23,7 @@ import {
   RememberedReferral,
 } from "../referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
-import { ContainerAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
+import { RpcAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
 import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
 import { callerSession } from "./auth/rpc-session";
 import { accountCustomerLinkFor } from "./backend/account-customer-link";
@@ -214,7 +214,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
           Effect.provide(
             Layer.merge(
               checkoutAccountAuthentication,
-              ContainerAccountDeletionEndpoint
+              RpcAccountDeletionEndpoint
             )
           )
         )
