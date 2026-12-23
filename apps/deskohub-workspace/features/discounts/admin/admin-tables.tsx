@@ -698,12 +698,23 @@ function CalendarAssociationBadge({
   if (association.kind === "associated") {
     return (
       <div>
-        <StatusBadge tone="positive">
-          {m.discountsCalendarAssociated({}, { locale })}
-        </StatusBadge>
+        {association.withheldFromCustomers ? (
+          <StatusBadge tone="attention">
+            {m.discountsCalendarWithheld({}, { locale })}
+          </StatusBadge>
+        ) : (
+          <StatusBadge tone="positive">
+            {m.discountsCalendarAssociated({}, { locale })}
+          </StatusBadge>
+        )}
         <p className="mt-1 max-w-48 truncate text-xs text-navy-blue/70">
           {getCalendarSaleDiscountLabel(association, discountsById, locale)}
         </p>
+        {association.withheldFromCustomers && (
+          <p className="mt-1 max-w-48 text-xs text-navy-blue/70">
+            {m.discountsCalendarWithheldHint({}, { locale })}
+          </p>
+        )}
       </div>
     );
   }

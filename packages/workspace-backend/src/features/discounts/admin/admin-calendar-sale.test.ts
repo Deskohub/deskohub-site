@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type GoogleCalendarEvent,
   GoogleCalendarEventIdSchema,
   GoogleCalendarICalUidSchema,
 } from "@deskohub/google-calendar";
 import { untitledCalendarEventTitle } from "@deskohub/workspace-domain/features/discounts/admin/calendar-sale-title";
 import { storedDiscountIdSchema } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
+import { Effect } from "effect";
+import { salesCalendarIdSchema } from "../../../shared/calendar-resource-config";
 import { toAdminCalendarSale } from "./admin-calendar-sale";
 import type { AdminDiscount } from "./discount-administration.service";
 
@@ -27,33 +30,38 @@ const discounts: readonly AdminDiscount[] = [
   },
 ];
 
+const listEvent = (event: GoogleCalendarEvent) =>
+  Effect.runSync(
+    toAdminCalendarSale({
+      calendarId: salesCalendarIdSchema.make("sales-calendar"),
+      calendarUrl,
+      discounts,
+      event,
+    })
+  );
+
 const association = (description: string | undefined) =>
-  toAdminCalendarSale({ calendarUrl, discounts, event: { description } })
-    .association;
+  listEvent({ description }).association;
 
 describe("toAdminCalendarSale", () => {
   test("lists an event's reference, title, dates, status, and link", () => {
     expect(
-      toAdminCalendarSale({
-        calendarUrl,
-        discounts,
-        event: {
-          id: GoogleCalendarEventIdSchema.make("sale-event"),
-          iCalUID: GoogleCalendarICalUidSchema.make("sale-ical"),
-          htmlLink: "https://calendar.google.com/event?eid=sale",
-          summary: "  Summer sale  ",
-          description: ` ${discountId.toUpperCase()} `,
-          status: "confirmed",
-          start: { date: "2026-08-01", dateTime: "2026-08-01T08:00:00Z" },
-          end: { date: "2026-08-03" },
-        },
+      listEvent({
+        id: GoogleCalendarEventIdSchema.make("sale-event"),
+        iCalUID: GoogleCalendarICalUidSchema.make("sale-ical"),
+        htmlLink: "https://calendar.google.com/event?eid=sale",
+        summary: "  Summer sale  ",
+        description: ` ${discountId.toUpperCase()} `,
+        status: "confirmed",
+        start: { date: "2026-08-01" },
+        end: { date: "2026-08-03" },
       })
     ).toEqual({
       eventReference: GoogleCalendarEventIdSchema.make("sale-event"),
       title: "Summer sale",
       description: discountId.toUpperCase(),
       start: "2026-08-01",
-      end: "2026-08-03",
+      end: "2026-08-02",
       status: "confirmed",
       eventUrl: "https://calendar.google.com/event?eid=sale",
       association: {
@@ -65,11 +73,7 @@ describe("toAdminCalendarSale", () => {
   });
 
   test("falls back for an event missing its fields", () => {
-    const sale = toAdminCalendarSale({
-      calendarUrl,
-      discounts,
-      event: { summary: "   " },
-    });
+    const sale = listEvent({ summary: "   " });
 
     expect(sale).toMatchObject({
       title: untitledCalendarEventTitle,
@@ -83,14 +87,10 @@ describe("toAdminCalendarSale", () => {
 
   test("references an event by its iCal UID and dates timed events by their date-time", () => {
     expect(
-      toAdminCalendarSale({
-        calendarUrl,
-        discounts,
-        event: {
-          iCalUID: GoogleCalendarICalUidSchema.make("sale-ical"),
-          start: { dateTime: "2026-08-01T08:00:00Z" },
-          end: { dateTime: "2026-08-01T16:00:00Z" },
-        },
+      listEvent({
+        iCalUID: GoogleCalendarICalUidSchema.make("sale-ical"),
+        start: { dateTime: "2026-08-01T08:00:00Z" },
+        end: { dateTime: "2026-08-01T16:00:00Z" },
       })
     ).toMatchObject({
       eventReference: "sale-ical",

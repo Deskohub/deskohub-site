@@ -540,6 +540,82 @@ describe("discount administration pages", () => {
       expect(timedRow?.textContent).not.toContain("soon");
     });
 
+    test("shows a one-day sale as one date", async () => {
+      const { formatAdministrationPlainDate } = await import(
+        "@/features/administration/formatters"
+      );
+      const { SalesAdministrationCollection } = await import("./components");
+      const view = render(
+        <SalesAdministrationCollection
+          dashboard={{
+            ...dashboard,
+            calendar: {
+              ...dashboard.calendar,
+              events: [
+                calendarEvent({ start: "2026-08-01", end: "2026-08-01" }),
+              ],
+            },
+          }}
+          locale="cs-CZ"
+        />
+      );
+      const [, row] = within(view.getByRole("table")).getAllByRole("row");
+
+      expect(
+        within(elementOf(row, HTMLElement))
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent)
+      ).toContain(formatAdministrationPlainDate("2026-08-01", "cs-CZ"));
+    });
+
+    test("tells an associated sale customers never get from a working one", async () => {
+      const { m } = await import("@/features/administration/i18n");
+      const { SalesAdministrationCollection } = await import("./components");
+      const association = {
+        kind: "associated",
+        discountId: storedDiscountIdSchema.make(
+          "019c91dd-c560-7e55-b9d8-c95065efd51d"
+        ),
+        discountLabel: "Summer discount",
+      } as const;
+      const view = render(
+        <SalesAdministrationCollection
+          dashboard={{
+            ...dashboard,
+            calendar: {
+              ...dashboard.calendar,
+              events: [
+                calendarEvent({ eventReference: undefined, association }),
+                calendarEvent({
+                  eventReference: undefined,
+                  association: { ...association, withheldFromCustomers: true },
+                }),
+              ],
+            },
+          }}
+          locale="en-US"
+        />
+      );
+      const [, working, withheld] = within(
+        view.getByRole("table")
+      ).getAllByRole("row");
+      const associated = m.discountsCalendarAssociated({}, { locale: "en-US" });
+      const notGiven = m.discountsCalendarWithheld({}, { locale: "en-US" });
+
+      expect(
+        within(elementOf(working, HTMLElement)).queryByText(associated)
+      ).not.toBeNull();
+      expect(
+        within(elementOf(working, HTMLElement)).queryByText(notGiven)
+      ).toBeNull();
+      expect(
+        within(elementOf(withheld, HTMLElement)).queryByText(associated)
+      ).toBeNull();
+      expect(
+        within(elementOf(withheld, HTMLElement)).queryByText(notGiven)
+      ).not.toBeNull();
+    });
+
     test("badges, labels and sorts each sale by its discount association", async () => {
       const { m } = await import("@/features/administration/i18n");
       const { formatDiscountProductTargets } = await import(

@@ -197,13 +197,22 @@ const formatCalendarSaleDate = (value: string, locale: Locale) => {
   return m.discountsCalendarUnknownDate({}, { locale });
 };
 
+/** One date for a one-day sale, else its first and last. */
+const formatCalendarSaleDates = (
+  { start, end }: Pick<AdminCalendarSale, "start" | "end">,
+  locale: Locale
+) =>
+  [...new Set([start, end])]
+    .map((date) => formatCalendarSaleDate(date, locale))
+    .join(" → ");
+
 const toCalendarSaleTableItem = (
   event: AdminCalendarSale,
   locale: Locale
 ): CalendarSaleTableItem => ({
   ...event,
   title: formatCalendarSaleTitle(event.title, locale),
-  dates: `${formatCalendarSaleDate(event.start, locale)} → ${formatCalendarSaleDate(event.end, locale)}`,
+  dates: formatCalendarSaleDates(event, locale),
 });
 
 const toDiscountTableItems = ({

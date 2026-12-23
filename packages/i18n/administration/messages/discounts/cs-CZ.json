@@ -156,6 +156,8 @@
   "discountsCalendarOpenEvent": "Otevřít {title} v Kalendáři Google",
   "discountsCalendarEditDiscount": "Upravit slevu pro {title}",
   "discountsCalendarAssociated": "Propojeno",
+  "discountsCalendarWithheld": "Neplatí",
+  "discountsCalendarWithheldHint": "Zákazníci tuto akci nedostanou. Událost musí mít název a být celodenní, stejně jako případná opakovaná řada, do které patří.",
   "discountsCalendarDiscountNotFound": "Sleva nenalezena",
   "discountsCalendarInvalidDescription": "Neplatný popis",
   "discountsCalendarMissingDiscountId": "Bez ID slevy",

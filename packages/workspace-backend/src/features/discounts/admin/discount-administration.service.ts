@@ -220,6 +220,7 @@ export type AdminCalendarSale = {
   readonly title: string;
   readonly description: string;
   readonly start: string;
+  /** An all-day event's last day, or a timed one's end date-time. */
   readonly end: string;
   readonly status: string;
   readonly eventUrl: string;
@@ -228,6 +229,8 @@ export type AdminCalendarSale = {
         readonly kind: "associated";
         readonly discountId: StoredDiscountId;
         readonly discountLabel: string;
+        /** Customers never get the sale, because the event can't be read as one. */
+        readonly withheldFromCustomers?: boolean;
       }
     | { readonly kind: "missing-description" }
     | { readonly kind: "invalid-description" }
