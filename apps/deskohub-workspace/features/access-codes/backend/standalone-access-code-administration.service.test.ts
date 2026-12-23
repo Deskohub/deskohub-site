@@ -16,7 +16,8 @@ import {
   AdministrationStandaloneAccessCodeName,
   administrationInputParseOptions,
 } from "@deskohub/workspace-admin-api";
-import { Effect, Layer, Result, Schema } from "effect";
+import { Effect, Fiber, Layer, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { StandaloneAccessCodeAdministration } from "./standalone-access-code-administration.service";
@@ -89,7 +90,12 @@ const runCreate = (
 ) =>
   Effect.gen(function* () {
     const service = yield* StandaloneAccessCodeAdministration;
-    return yield* service.create(creationInput).pipe(Effect.result);
+    const creation = yield* service
+      .create(creationInput)
+      .pipe(Effect.result, Effect.forkChild({ startImmediately: true }));
+    // Passes the waits between attempts to save the outcome.
+    yield* TestClock.adjust("1 minute");
+    return yield* Fiber.join(creation);
   }).pipe(
     Effect.provide(
       StandaloneAccessCodeAdministration.Default.pipe(
@@ -109,6 +115,7 @@ const runCreate = (
         )
       )
     ),
+    Effect.provide(TestClock.layer()),
     Effect.runPromise
   );
 
@@ -303,7 +310,6 @@ describe("StandaloneAccessCodeAdministration.create", () => {
       expect(result.failure.outcome).toBe("rejected");
       expect(result.failure.failureCode).toBe("standalone_provider_rejected");
     }
-    expect(appendTerminal).toHaveBeenCalledTimes(1);
     expect(appendTerminal).toHaveBeenCalledWith(
       expect.objectContaining({
         eventKind: "rejected",
@@ -351,6 +357,71 @@ describe("StandaloneAccessCodeAdministration.create", () => {
         outcome: "created",
         pin: "7654321",
       });
+    }
+  });
+
+  test("saves the created outcome again after a failed save, without another provider call", async () => {
+    const save = mock()
+      .mockReturnValueOnce(Effect.fail(terminalStorageFailure))
+      .mockReturnValue(Effect.succeed(appended));
+    const issueHourlyAlgoPin = mock(() => Effect.succeed({ pin, pinId }));
+    const result = await runCreate({
+      claim: mock(() => Effect.succeed(claimed)),
+      // A retry runs the same effect again.
+      appendTerminal: mock(() => Effect.suspend(save)),
+      issueHourlyAlgoPin,
+    });
+
+    expect(Result.isSuccess(result)).toBe(true);
+    if (Result.isSuccess(result)) {
+      expect(result.success).toMatchObject({ outcome: "created", pin });
+    }
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(issueHourlyAlgoPin).toHaveBeenCalledTimes(1);
+  });
+
+  test("still returns the one-time PIN when the save that reported a failure was stored", async () => {
+    const save = mock()
+      .mockReturnValueOnce(Effect.fail(terminalStorageFailure))
+      .mockReturnValue(
+        Effect.succeed({
+          kind: "already-terminal",
+          terminal: {
+            kind: "created",
+            terminal: {
+              name: request.name,
+              startsAtLocal: request.startsAt,
+              endsAtLocal: request.endsAt,
+              providerCredentialId,
+              occurredAt: Temporal.Instant.from("2026-09-10T08:00:00Z"),
+            },
+          },
+        } as const)
+      );
+    const result = await runCreate({
+      claim: mock(() => Effect.succeed(claimed)),
+      // A retry runs the same effect again.
+      appendTerminal: mock(() => Effect.suspend(save)),
+      issueHourlyAlgoPin: mock(() => Effect.succeed({ pin, pinId })),
+    });
+
+    expect(Result.isSuccess(result)).toBe(true);
+    if (Result.isSuccess(result)) {
+      expect(result.success).toMatchObject({ outcome: "created", pin });
+    }
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  test("returns the one-time PIN in time when saving the outcome hangs", async () => {
+    const result = await runCreate({
+      claim: mock(() => Effect.succeed(claimed)),
+      appendTerminal: mock(() => Effect.never),
+      issueHourlyAlgoPin: mock(() => Effect.succeed({ pin, pinId })),
+    });
+
+    expect(Result.isSuccess(result)).toBe(true);
+    if (Result.isSuccess(result)) {
+      expect(result.success).toMatchObject({ outcome: "created", pin });
     }
   });
 

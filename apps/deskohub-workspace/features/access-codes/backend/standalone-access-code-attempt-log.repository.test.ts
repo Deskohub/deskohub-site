@@ -9,7 +9,12 @@ import {
   test,
 } from "bun:test";
 import assert from "node:assert/strict";
-import { AlgoPinSchema, IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
+import {
+  AlgoPinSchema,
+  IgloohomeDeviceIdSchema,
+  IgloohomePinIdSchema,
+  IgloohomeService,
+} from "@deskohub/igloohome";
 import {
   AdministrationProviderCredentialId,
   AdministrationStandaloneAccessCodeAttemptId,
@@ -17,17 +22,19 @@ import {
   AdministrationWorkspaceSiteLocalWholeHourDateTime,
 } from "@deskohub/workspace-admin-api";
 import { eq, inArray, sql } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import { Pool } from "pg";
 import { standaloneAccessCodeAttemptEvents } from "@/db/schema";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { StandaloneAccessCodeAdministration } from "./standalone-access-code-administration.service";
 import {
   type IStandaloneAccessCodeAttemptLogRepository,
   type StandaloneAccessCodeAttempt,
   StandaloneAccessCodeAttemptLogRepository,
+  StandaloneAccessCodeAttemptLogStorageError,
 } from "./standalone-access-code-attempt-log.repository";
 
 const decodeAttemptId = Schema.decodeUnknownSync(
@@ -217,6 +224,46 @@ describe.skipIf(!postgresDatabase)(
         drop function if exists
           standalone_access_code_attempt_events_test_reconcile_barrier()
       `);
+    };
+
+    /** Drops the first `failures` commits that store a created event. */
+    const installFailingCreatedCommit = async (failures: number) => {
+      await removeFailingCreatedCommit();
+      // A sequence keeps counting across the transactions it rolls back.
+      await barrierPool.query(
+        "create sequence standalone_access_code_test_created_commits"
+      );
+      await barrierPool.query(`
+        create function standalone_access_code_test_fail_created_commit()
+        returns trigger as $$
+        begin
+          if nextval('standalone_access_code_test_created_commits') <= ${failures} then
+            raise exception 'fixture commit failure';
+          end if;
+          return null;
+        end;
+        $$ language plpgsql
+      `);
+      await barrierPool.query(`
+        create constraint trigger standalone_access_code_test_created_commit
+        after insert on standalone_access_code_attempt_events
+        deferrable initially deferred
+        for each row when (new.event_kind = 'created')
+        execute function standalone_access_code_test_fail_created_commit()
+      `);
+    };
+
+    const removeFailingCreatedCommit = async () => {
+      await barrierPool.query(`
+        drop trigger if exists standalone_access_code_test_created_commit
+        on standalone_access_code_attempt_events
+      `);
+      await barrierPool.query(
+        "drop function if exists standalone_access_code_test_fail_created_commit()"
+      );
+      await barrierPool.query(
+        "drop sequence if exists standalone_access_code_test_created_commits"
+      );
     };
 
     const insertRogueCreatedEvent = {
@@ -572,20 +619,120 @@ describe.skipIf(!postgresDatabase)(
       expect(await eventKindsOf(blockedAttempt.attemptId)).toEqual([]);
     });
 
-    test("treats a stale started attempt as ambiguous for the window until reconciled", async () => {
-      const stale = attemptFixture();
-      await Effect.runPromise(claim({ attempt: stale }));
+    test("does not ask for the removal of an attempt whose outcome was never recorded", async () => {
+      const unrecorded = attemptFixture();
+      await Effect.runPromise(claim({ attempt: unrecorded }));
 
-      const blockedAttempt = attemptFixture();
-      const blocked = await Effect.runPromise(
+      const next = await Effect.runPromise(
         claim({
-          attempt: blockedAttempt,
+          attempt: attemptFixture(),
           staleBefore: Temporal.Now.instant(),
         })
       );
 
-      expect(blocked).toMatchObject({ kind: "cleanup-required" });
+      // The unrecorded code may be in use, so it keeps its variance.
+      expect(next).toMatchObject({ kind: "claimed", variance: 3 });
+      expect(await eventKindsOf(unrecorded.attemptId)).toEqual(["started"]);
+    });
+
+    test("asks for the removal of an unrecorded attempt once its own client reports no answer", async () => {
+      const unanswered = attemptFixture();
+      await Effect.runPromise(claim({ attempt: unanswered }));
+      const replay = await Effect.runPromise(
+        claim({ attempt: unanswered, staleBefore: Temporal.Now.instant() })
+      );
+      expect(replay).toMatchObject({ kind: "ambiguous" });
+
+      const blockedAttempt = attemptFixture();
+      const blocked = await Effect.runPromise(
+        claim({ attempt: blockedAttempt })
+      );
+      expect(blocked).toEqual({
+        kind: "cleanup-required",
+        cleanupTarget: { attemptId: unanswered.attemptId, name: accessName },
+      });
       expect(await eventKindsOf(blockedAttempt.attemptId)).toEqual([]);
+    });
+
+    test("fails a terminal append whose commit fails with a storage error", async () => {
+      const attempt = attemptFixture();
+      await Effect.runPromise(claim({ attempt }));
+      await installFailingCreatedCommit(1);
+      try {
+        const exit = await Effect.runPromiseExit(
+          attempts.appendTerminal({
+            attempt,
+            variance: 2,
+            eventKind: "created",
+            occurredAt: Temporal.Now.instant(),
+            providerCredentialId,
+          })
+        );
+        assert(Exit.isFailure(exit));
+        expect(Cause.squash(exit.cause)).toBeInstanceOf(
+          StandaloneAccessCodeAttemptLogStorageError
+        );
+        expect(Cause.hasDies(exit.cause)).toBe(false);
+      } finally {
+        await removeFailingCreatedCommit();
+      }
+    });
+
+    test("records a created code whose first save fails, so the next request is not asked to remove it", async () => {
+      const attempt = attemptFixture();
+      await installFailingCreatedCommit(1);
+      try {
+        const outcome = await Effect.runPromise(
+          Effect.gen(function* () {
+            const administration = yield* StandaloneAccessCodeAdministration;
+            return yield* administration.create({
+              attemptId: attempt.attemptId,
+              actor,
+              source,
+              request: {
+                name: accessName,
+                startsAt: window.startsAtLocal,
+                endsAt: window.endsAtLocal,
+              },
+            });
+          }).pipe(
+            Effect.provide(
+              StandaloneAccessCodeAdministration.Default.pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    Layer.succeed(
+                      StandaloneAccessCodeAttemptLogRepository,
+                      attempts
+                    ),
+                    Layer.mock(IgloohomeService, {
+                      issueHourlyAlgoPin: () =>
+                        Effect.succeed({
+                          pin,
+                          pinId: IgloohomePinIdSchema.make("fixture-pin-id"),
+                        }),
+                    })
+                  )
+                )
+              )
+            )
+          )
+        );
+        expect(outcome).toMatchObject({ outcome: "created", pin });
+      } finally {
+        await removeFailingCreatedCommit();
+      }
+      expect(await eventKindsOf(attempt.attemptId)).toEqual([
+        "created",
+        "started",
+      ]);
+
+      const next = await Effect.runPromise(
+        claim({
+          attempt: attemptFixture(),
+          staleBefore: Temporal.Now.instant(),
+        })
+      );
+      expect(next).toMatchObject({ kind: "claimed", variance: 3 });
     });
 
     test("does not treat an old created attempt as unresolved ambiguity", async () => {

@@ -30,9 +30,11 @@ import {
   Context,
   Data,
   Effect,
+  Fiber,
   Layer,
   Match,
   Result,
+  Schedule,
   Schema,
 } from "effect";
 import { WorkspaceIgloohomeLayer } from "../../../shared/backend/config/igloohome.config";
@@ -42,6 +44,17 @@ import {
   type StandaloneAccessCodeAttemptTerminalResolution,
   type StandaloneAccessCodeCreatedAttemptTerminal,
 } from "./standalone-access-code-attempt-log.repository";
+
+/**
+ * How long a creation keeps trying to save the provider's answer. The caller
+ * waits for it with a one-time PIN and gives up on the whole request after 25
+ * seconds, so a save that hangs must not use that up.
+ */
+const outcomeSaveBudget = "5 seconds";
+const outcomeSaveRetry = {
+  schedule: Schedule.exponential("200 millis"),
+  times: 4,
+};
 
 export class StandaloneAccessCodeCreationError extends Data.TaggedError(
   "StandaloneAccessCodeCreationError"
@@ -190,6 +203,25 @@ export class StandaloneAccessCodeAdministration extends Context.Service<
         }),
       });
 
+      /**
+       * Saves the provider's answer, trying again after a failure. The log
+       * keeps one terminal event per attempt, so a save that was stored but
+       * reported a failure answers `already-terminal` the next time. The save
+       * is detached: past the budget, or when the caller leaves, it finishes
+       * on its own.
+       */
+      const saveOutcome = Effect.fn(
+        "StandaloneAccessCodeAdministration.saveOutcome"
+      )(function* (terminal: Parameters<typeof attempts.appendTerminal>[0]) {
+        const saving = yield* attempts
+          .appendTerminal(terminal)
+          .pipe(Effect.retry(outcomeSaveRetry), Effect.forkDetach);
+        return yield* Fiber.join(saving).pipe(
+          Effect.timeout(outcomeSaveBudget),
+          Effect.result
+        );
+      });
+
       const logTerminalAuditFailure = Effect.fn(
         "StandaloneAccessCodeAdministration.logTerminalAuditFailure"
       )(function* (input: {
@@ -234,16 +266,14 @@ export class StandaloneAccessCodeAdministration extends Context.Service<
               }),
             }
           );
-        const appended = yield* Effect.result(
-          attempts.appendTerminal({
-            attempt: input.attempt,
-            variance: input.variance,
-            eventKind,
-            occurredAt: Temporal.Now.instant(),
-            providerStatusCode: input.error.statusCode,
-            failureCode,
-          })
-        );
+        const appended = yield* saveOutcome({
+          attempt: input.attempt,
+          variance: input.variance,
+          eventKind,
+          occurredAt: Temporal.Now.instant(),
+          providerStatusCode: input.error.statusCode,
+          failureCode,
+        });
         if (Result.isFailure(appended)) {
           yield* logTerminalAuditFailure({
             attemptId: input.request.attemptId,
@@ -276,41 +306,36 @@ export class StandaloneAccessCodeAdministration extends Context.Service<
         const providerCredentialId = Schema.decodeSync(
           AdministrationProviderCredentialId
         )(input.issued.pinId);
-        const appended = yield* Effect.result(
-          attempts.appendTerminal({
-            attempt: input.attempt,
-            variance: input.variance,
-            eventKind: "created",
-            occurredAt: issuedAt,
-            providerCredentialId,
-          })
-        );
+        const created = createdOutcome({
+          request: input.request,
+          providerCredentialId,
+          pin,
+          issuedAt,
+        });
+        const appended = yield* saveOutcome({
+          attempt: input.attempt,
+          variance: input.variance,
+          eventKind: "created",
+          occurredAt: issuedAt,
+          providerCredentialId,
+        });
         if (Result.isFailure(appended)) {
           yield* logTerminalAuditFailure({
             attemptId: input.request.attemptId,
             eventKind: "created",
             cause: appended.failure,
           });
-          return createdOutcome({
-            request: input.request,
-            providerCredentialId,
-            pin,
-            issuedAt,
-          });
+          return created;
         }
         return yield* Match.value(appended.success).pipe(
           Match.discriminatorsExhaustive("kind")({
-            appended: () =>
-              Effect.succeed(
-                createdOutcome({
-                  request: input.request,
-                  providerCredentialId,
-                  pin,
-                  issuedAt,
-                })
-              ),
+            appended: () => Effect.succeed(created),
+            // The stored event can be this call's own earlier save.
             "already-terminal": ({ terminal }) =>
-              storedTerminalOutcome(input.request, terminal),
+              terminal.kind === "created" &&
+              terminal.terminal.providerCredentialId === providerCredentialId
+                ? Effect.succeed(created)
+                : storedTerminalOutcome(input.request, terminal),
           })
         );
       });

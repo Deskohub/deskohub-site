@@ -19,7 +19,15 @@ import {
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { Context, Data, Effect, Layer, Match } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Match,
+  Result,
+} from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { StandaloneAccessCodeAttemptEventRow } from "../../../db/schema";
 import { standaloneAccessCodeAttemptEvents as events } from "../../../db/schema";
@@ -579,6 +587,31 @@ export class StandaloneAccessCodeAttemptLogRepository extends Context.Service<
       });
 
       /**
+       * The earlier attempts of the window whose code an administrator must
+       * remove. A stale attempt without a recorded outcome isn't one: its
+       * code may have been handed out and in use. Its own client replays it
+       * when no answer arrived, which records it as ambiguous. Until then it
+       * is owed only if the administrator already confirmed its removal.
+       */
+      const owedCleanups = Effect.fn(function* (input: ClaimInput) {
+        const [owed, unrecorded] = Arr.partition(
+          yield* unreconciledAmbiguousAttempts(input),
+          ({ prior, staleStarted }) =>
+            staleStarted &&
+            prior.attemptId !== input.providerCredentialRemovedAttemptId
+              ? Result.fail(prior.attemptId)
+              : Result.succeed({ prior, staleStarted })
+        );
+        if (unrecorded.length > 0) {
+          yield* Effect.logWarning(
+            "Standalone access-code attempts have no recorded outcome",
+            { attemptIds: unrecorded }
+          );
+        }
+        return owed;
+      });
+
+      /**
        * Reconciles the oldest unreconciled ambiguous attempt in the device
        * window once its provider credential was removed. Returns the cleanup
        * an administrator still owes before a new attempt may claim.
@@ -586,10 +619,7 @@ export class StandaloneAccessCodeAttemptLogRepository extends Context.Service<
       const reconcileAmbiguousAttempt = Effect.fn(function* (
         input: ClaimInput
       ) {
-        const [target] = yield* unreconciledAmbiguousAttempts({
-          attempt: input.attempt,
-          staleBefore: input.staleBefore,
-        });
+        const [target] = yield* owedCleanups(input);
         if (!target) return undefined;
         if (
           input.providerCredentialRemovedAttemptId !== target.prior.attemptId
@@ -605,10 +635,7 @@ export class StandaloneAccessCodeAttemptLogRepository extends Context.Service<
           });
         }
 
-        const [next] = yield* unreconciledAmbiguousAttempts({
-          attempt: input.attempt,
-          staleBefore: input.staleBefore,
-        });
+        const [next] = yield* owedCleanups(input);
         return next ? cleanupRequired(next.prior) : undefined;
       });
 
@@ -725,6 +752,8 @@ export class StandaloneAccessCodeAttemptLogRepository extends Context.Service<
               )
             )
           ).pipe(
+            // A failed COMMIT is a defect; the caller must learn of it too.
+            Effect.catchDefect((defect) => Effect.fail(defect)),
             Effect.mapError(
               (cause) =>
                 new StandaloneAccessCodeAttemptLogStorageError({
