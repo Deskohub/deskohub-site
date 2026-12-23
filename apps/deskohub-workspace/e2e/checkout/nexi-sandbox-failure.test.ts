@@ -1,0 +1,37 @@
+import { expect, test } from "bun:test";
+import {
+  type WorkspaceE2EDiagnosticCode,
+  workspaceE2EError,
+  workspaceE2ETimeoutError,
+} from "../errors";
+import { findNexiSandboxFailure } from "./nexi-sandbox-failure";
+
+const failureWith = (diagnosticCode?: WorkspaceE2EDiagnosticCode) =>
+  workspaceE2EError("Synthetic failure", {
+    ...(diagnosticCode ? { diagnosticCode } : undefined),
+    operation: "test",
+  });
+
+test("recognizes the failures the Nexi sandbox itself shows", () => {
+  for (const code of [
+    "nexi_hosted_continue_provider_error_page",
+    "nexi_hosted_return_provider_error_page",
+    "nexi_hosted_continue_card_submission_rejected",
+    "nexi_hosted_continue_provider_server_error",
+    "nexi_payment_session_unanswered",
+  ] as const) {
+    expect(findNexiSandboxFailure(failureWith(code))).toBe(code);
+  }
+});
+
+test("leaves every other failure to stop the run", () => {
+  for (const error of [
+    failureWith(),
+    failureWith("nexi_hosted_continue_card_entry_incomplete"),
+    workspaceE2ETimeoutError("start payment"),
+    new Error("nexi_hosted_continue_provider_error_page"),
+    undefined,
+  ]) {
+    expect(findNexiSandboxFailure(error)).toBeUndefined();
+  }
+});

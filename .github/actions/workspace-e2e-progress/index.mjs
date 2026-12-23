@@ -1,0 +1,410 @@
+// @ts-check
+import { spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+// Carries passed Workspace E2E tests from one attempt of a workflow run to the
+// next, after an attempt that only the Nexi sandbox stopped. It runs from the
+// workflow commit. The exact-SHA runner only reports what its own attempt did;
+// this script decides what an earlier attempt proved, whether every selected
+// test has passed, and what the next attempt may leave out. Anything it can't
+// establish starts the next attempt from zero.
+
+/**
+ * @typedef {"failed" | "nexi-sandbox" | "not-run" | "passed" | "skipped"} Outcome
+ * @typedef {{ code?: string, id: string, outcome: Outcome }} ReportedTest
+ * @typedef {{ status: string, tests: ReportedTest[] }} ReportedSuite
+ * @typedef {{ suites: Record<string, ReportedSuite>, version: 1 }} Report
+ * @typedef {{ passed: Record<string, number>, selected: string[], skipped: Record<string, number> }} SuiteProgress
+ * @typedef {{ attempt: number, code?: string, kind: "failed" | "nexi-sandbox", test: string }} Incident
+ * @typedef {{
+ *   attempt: number,
+ *   binding: Record<string, string>,
+ *   incidents: Incident[],
+ *   suites: Record<string, SuiteProgress>,
+ *   version: 1,
+ * }} Progress
+ */
+
+const maxFileBytes = 2_000_000;
+const outcomes = ["failed", "nexi-sandbox", "not-run", "passed", "skipped"];
+
+/** Every fact a passed test is bound to. A result counts for no other value. */
+const bindingVariables = [
+  "BACKEND_PREVIEW_GENERATION",
+  "BACKEND_PREVIEW_REVISION",
+  "GITHUB_REPOSITORY",
+  "GITHUB_RUN_ID",
+  "GITHUB_WORKFLOW_SHA",
+  "TARGET_FLOWS",
+  "TARGET_SHA",
+  "WORKSPACE_E2E_BASE_URL",
+  "WORKSPACE_E2E_PAYMENT_PROVIDER",
+];
+
+/** @param {string} name */
+const requiredEnv = (name) => {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required`);
+  return value;
+};
+
+const readBinding = () =>
+  Object.fromEntries(
+    bindingVariables.map((name) => [name, process.env[name] ?? ""])
+  );
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** @param {unknown} value @returns {value is string} */
+const isTestId = (value) =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= 600 &&
+  !/[\r\n]/.test(value);
+
+/** @param {string} path @returns {unknown} */
+const readJson = (path) => {
+  if (!existsSync(path) || statSync(path).size > maxFileBytes) return undefined;
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+};
+
+/** @param {unknown} value @returns {Report | undefined} */
+const parseReport = (value) => {
+  if (!isRecord(value) || value.version !== 1 || !isRecord(value.suites))
+    return undefined;
+  /** @type {Report["suites"]} */
+  const suites = {};
+  for (const [name, suite] of Object.entries(value.suites)) {
+    if (!/^[a-z-]{1,40}$/.test(name) || !isRecord(suite)) return undefined;
+    if (typeof suite.status !== "string" || !Array.isArray(suite.tests))
+      return undefined;
+    /** @type {ReportedTest[]} */
+    const tests = [];
+    const seen = new Set();
+    for (const test of suite.tests) {
+      if (!isRecord(test) || !isTestId(test.id) || seen.has(test.id))
+        return undefined;
+      if (!outcomes.some((outcome) => outcome === test.outcome))
+        return undefined;
+      seen.add(test.id);
+      tests.push({
+        ...(typeof test.code === "string" && /^[a-z_]{1,100}$/.test(test.code)
+          ? { code: test.code }
+          : {}),
+        id: test.id,
+        outcome: /** @type {Outcome} */ (test.outcome),
+      });
+    }
+    suites[name] = { status: suite.status, tests };
+  }
+  return { suites, version: 1 };
+};
+
+/** @param {SuiteProgress} suite @param {string} id */
+const isSettled = (suite, id) =>
+  Object.hasOwn(suite.passed, id) || Object.hasOwn(suite.skipped, id);
+
+/** @param {SuiteProgress} suite */
+const isSuiteComplete = (suite) =>
+  suite.selected.every((id) => isSettled(suite, id));
+
+/** @returns {Progress} */
+const emptyProgress = () => ({
+  attempt: Number(requiredEnv("GITHUB_RUN_ATTEMPT")),
+  binding: readBinding(),
+  incidents: [],
+  suites: {},
+  version: 1,
+});
+
+/**
+ * Adds one attempt's report to what earlier attempts proved. `reason` is set
+ * when the attempt failed for anything but the Nexi sandbox.
+ *
+ * @param {Progress} earlier @param {Report} report
+ * @returns {{ progress: Progress, reason?: string }}
+ */
+const addAttempt = (earlier, report) => {
+  const { attempt } = earlier;
+  const incidents = [...earlier.incidents];
+  /** @type {Progress["suites"]} */
+  const suites = {};
+  /** @type {string[]} */
+  const reasons = [];
+  const names = new Set([
+    ...Object.keys(earlier.suites),
+    ...Object.keys(report.suites),
+  ]);
+  if (names.size === 0) reasons.push("the attempt reported no tests");
+
+  for (const name of names) {
+    const before = earlier.suites[name];
+    const reported = report.suites[name];
+    if (!reported) {
+      if (before) suites[name] = before;
+      if (!before || !isSuiteComplete(before))
+        reasons.push(`${name} did not report`);
+      continue;
+    }
+    if (reported.status !== "passed")
+      reasons.push(`${name} ended as ${reported.status}`);
+
+    const passed = { ...before?.passed };
+    const skipped = { ...before?.skipped };
+    for (const { code, id, outcome } of reported.tests) {
+      if (outcome === "passed") {
+        delete skipped[id];
+        passed[id] ??= attempt;
+      } else if (outcome === "skipped") {
+        if (!Object.hasOwn(passed, id)) skipped[id] ??= attempt;
+      } else if (outcome === "nexi-sandbox") {
+        incidents.push({
+          attempt,
+          ...(code ? { code } : {}),
+          kind: "nexi-sandbox",
+          test: id,
+        });
+      } else {
+        reasons.push(
+          `${id} ${outcome === "failed" ? "failed" : "did not run"}`
+        );
+        if (outcome === "failed")
+          incidents.push({ attempt, kind: "failed", test: id });
+      }
+    }
+
+    // One commit always selects the same tests, so a test that appears or
+    // disappears between attempts means the reports can't be added up.
+    const selected = [
+      ...new Set([
+        ...Object.keys(before?.passed ?? {}),
+        ...Object.keys(before?.skipped ?? {}),
+        ...reported.tests.map(({ id }) => id),
+      ]),
+    ].sort();
+    if (before && JSON.stringify(before.selected) !== JSON.stringify(selected))
+      reasons.push(`${name} selected other tests than before`);
+    suites[name] = { passed, selected, skipped };
+  }
+
+  return {
+    progress: { ...earlier, incidents, suites },
+    ...(reasons.length > 0 ? { reason: reasons[0] } : {}),
+  };
+};
+
+/** @param {string} id */
+const code = (id) => `\`${id.replaceAll("`", "'").replaceAll("|", "\\|")}\``;
+
+/** @param {Progress} progress @param {string} verdict */
+const formatSummary = ({ incidents, suites }, verdict) => {
+  const settled = Object.values(suites);
+  const lines = ["## Workspace E2E progress", "", verdict, ""];
+  const pending = settled.flatMap((suite) =>
+    suite.selected.filter((id) => !isSettled(suite, id))
+  );
+  if (pending.length > 0) {
+    lines.push(
+      "**Not passed yet**",
+      "",
+      ...pending.map((id) => `- ${code(id)}`),
+      ""
+    );
+  }
+  if (incidents.length > 0) {
+    lines.push("| Attempt | Failure | Test |", "| --- | --- | --- |");
+    for (const { attempt, code: diagnostic, kind, test } of incidents) {
+      const failure =
+        kind === "failed"
+          ? "**Not Nexi's**"
+          : `Nexi sandbox${diagnostic ? ` (${code(diagnostic)})` : ""}`;
+      lines.push(`| ${attempt} | ${failure} | ${code(test)} |`);
+    }
+    lines.push("");
+  }
+  for (const [label, key] of /** @type {const} */ ([
+    ["Passed", "passed"],
+    ["Skipped by its own rule", "skipped"],
+  ])) {
+    /** @type {Map<number, string[]>} */
+    const byAttempt = new Map();
+    for (const suite of settled)
+      for (const [id, attempt] of Object.entries(suite[key]))
+        byAttempt.set(attempt, [...(byAttempt.get(attempt) ?? []), id]);
+    for (const [attempt, ids] of [...byAttempt].sort(([a], [b]) => a - b)) {
+      lines.push(
+        `<details><summary>${label} in attempt ${attempt} (${ids.length})</summary>`,
+        "",
+        ...ids.sort().map((id) => `- ${code(id)}`),
+        "",
+        "</details>",
+        ""
+      );
+    }
+  }
+  return `${lines.join("\n")}\n`;
+};
+
+/** @param {string} line */
+const printLine = (line) => process.stdout.write(`${line}\n`);
+
+/** @param {string} text */
+const summarize = (text) => {
+  const path = process.env.GITHUB_STEP_SUMMARY;
+  if (path) appendFileSync(path, text);
+};
+
+/** @param {string} path @param {unknown} value */
+const writeJson = (path, value) =>
+  writeFileSync(path, `${JSON.stringify(value)}\n`);
+
+/** @param {number} attempt */
+const artifactName = (attempt) =>
+  `workspace-e2e-progress-${requiredEnv("GITHUB_RUN_ID")}-${attempt}`;
+
+/** @param {number} attempt @param {string} directory @returns {Progress | undefined} */
+const downloadProgress = (attempt, directory) => {
+  const download = join(directory, "previous");
+  const result = spawnSync(
+    "gh",
+    [
+      "run",
+      "download",
+      requiredEnv("GITHUB_RUN_ID"),
+      "--repo",
+      requiredEnv("GITHUB_REPOSITORY"),
+      "--name",
+      artifactName(attempt),
+      "--dir",
+      download,
+    ],
+    { stdio: ["ignore", "ignore", "ignore"], timeout: 60_000 }
+  );
+  if (result.status !== 0) return undefined;
+  // This script wrote the file, so only its version and origin need checking.
+  const value = readJson(join(download, "progress.json"));
+  return isRecord(value) &&
+    value.version === 1 &&
+    value.attempt === attempt &&
+    JSON.stringify(value.binding) === JSON.stringify(readBinding())
+    ? /** @type {Progress} */ (/** @type {unknown} */ (value))
+    : undefined;
+};
+
+const restore = () => {
+  const directory = requiredEnv("WORKSPACE_E2E_PROGRESS_DIR");
+  const attempt = Number(requiredEnv("GITHUB_RUN_ATTEMPT"));
+  mkdirSync(directory, { recursive: true });
+  // "Re-run all jobs" resolves the target again and asks for a fresh proof;
+  // "Re-run failed jobs" keeps the resolution of an earlier attempt.
+  const continues =
+    attempt > 1 && Number(requiredEnv("RESOLVED_ATTEMPT")) < attempt;
+  const previous = continues
+    ? downloadProgress(attempt - 1, directory)
+    : undefined;
+  const progress = previous ? { ...previous, attempt } : emptyProgress();
+  writeJson(join(directory, "earlier.json"), progress);
+  writeJson(join(directory, "settled.json"), {
+    suites: Object.fromEntries(
+      Object.entries(progress.suites).map(([name, suite]) => [
+        name,
+        {
+          complete: isSuiteComplete(suite),
+          tests: suite.selected.filter((id) => isSettled(suite, id)),
+        },
+      ])
+    ),
+    version: 1,
+  });
+  const count = Object.values(progress.suites).reduce(
+    (total, suite) => total + Object.keys(suite.passed).length,
+    0
+  );
+  printLine(
+    count > 0
+      ? `Attempt ${attempt} keeps ${count} passed tests of earlier attempts and runs the rest`
+      : `Attempt ${attempt} runs every selected test`
+  );
+};
+
+const record = () => {
+  const directory = requiredEnv("WORKSPACE_E2E_PROGRESS_DIR");
+  const outcome = requiredEnv("RUN_OUTCOME");
+  const earlier = /** @type {Progress | undefined} */ (
+    readJson(join(directory, "earlier.json"))
+  );
+  if (!earlier) throw new Error("The restored E2E progress is missing");
+  const output = join(directory, "progress.json");
+
+  // The tests never started, so this attempt neither proved nor broke
+  // anything and the next one continues from the same point.
+  if (outcome === "skipped") {
+    writeJson(output, earlier);
+    return;
+  }
+
+  const report = parseReport(readJson(join(directory, "report.json")));
+  if (outcome === "success" && !report) {
+    // A head older than this report runs every test and exits non-zero when
+    // one fails. It never leaves a test out, so its exit code is the proof.
+    if (Object.keys(earlier.suites).length === 0) return;
+    throw new Error("The E2E run passed without reporting its tests");
+  }
+
+  const { progress, reason } =
+    outcome === "cancelled" || !report
+      ? { progress: earlier, reason: "the attempt did not finish" }
+      : addAttempt(earlier, report);
+  const complete =
+    !reason && Object.values(progress.suites).every(isSuiteComplete);
+
+  if (outcome === "success") {
+    summarize(
+      formatSummary(
+        progress,
+        complete
+          ? "Every selected test passed on this commit and preview."
+          : "The run passed, but its tests do not add up to a complete pass."
+      )
+    );
+    if (!complete)
+      throw new Error(
+        `The E2E run passed without every selected test passing: ${reason ?? "tests are still pending"}`
+      );
+    return;
+  }
+
+  // Complete, yet failed: nothing in the runner's report explains it.
+  const failure = reason ?? (complete ? "the runner failed" : undefined);
+  // Without suites the next attempt starts from zero, but its summary still
+  // shows the failures so far.
+  writeJson(output, failure ? { ...progress, suites: {} } : progress);
+  const verdict = failure
+    ? `This attempt failed for a reason other than the Nexi sandbox (${code(failure)}). The next attempt runs every test again.`
+    : "Only the Nexi sandbox stopped this attempt. **Re-run failed jobs** runs just the tests that have not passed yet.";
+  summarize(formatSummary(progress, verdict));
+  printLine(
+    failure
+      ? `WORKSPACE E2E NOT RESUMABLE: ${failure}`
+      : "WORKSPACE E2E RESUMABLE: only the Nexi sandbox stopped this attempt"
+  );
+};
+
+const [command] = process.argv.slice(2);
+if (command === "restore") restore();
+else if (command === "record") record();
+else throw new Error(`Unknown command: ${command}`);

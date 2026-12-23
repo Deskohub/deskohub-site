@@ -24,7 +24,10 @@ const navigationPlan = selectedWorkspaceE2EInstantNavigationPlan(flowSelection);
 export default defineConfig({
   ...workspaceE2EPlaywrightDefaults,
   outputDir: "./e2e-artifacts/instant-navigation",
-  reporter: workspaceE2EPlaywrightReporter("Workspace instant navigation E2E"),
+  reporter: workspaceE2EPlaywrightReporter(
+    "Workspace instant navigation E2E",
+    "instant-navigation"
+  ),
   projects: [
     {
       // Seeds the synthetic administrator the administration navigation

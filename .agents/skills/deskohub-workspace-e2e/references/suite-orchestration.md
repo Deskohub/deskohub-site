@@ -6,6 +6,7 @@
 - [Hosted-payment permit](#hosted-payment-permit)
 - [Processes and browsers](#processes-and-browsers)
 - [Fail-fast and cleanup](#fail-fast-and-cleanup)
+- [Resuming a run](#resuming-a-run)
 - [Date shards and the coordination database](#date-shards-and-the-coordination-database)
 - [Webhook replay permit](#webhook-replay-permit)
 - [Dotypos capacity and stale reservations](#dotypos-capacity-and-stale-reservations)
@@ -80,6 +81,7 @@ Unbounded hosted sessions produced Nexi sandbox error pages, and a one-session b
 ## Fail-fast and cleanup
 
 - `maxFailures: 1` and `retries: 0`: Playwright stops admitting cases after the first failure.
+- One exception: a case the Nexi sandbox itself stopped (`findNexiSandboxFailure` in `e2e/checkout/nexi-sandbox-failure.ts`) ends as skipped with a `nexi-sandbox-failure` annotation, so the other cases go on. It has not passed: the launcher fails the run for it, and [resuming a run](#resuming-a-run) executes it again in full. Add a code there only when it proves Nexi's own fault; a timeout alone never does.
 - `checkout-setup` writes `run-context.json` before it leases or seeds anything. Keep every side effect after that write; the launcher skips cleanup recovery when no run context exists.
 - Each running test owns its `CheckoutFlowState` values. Its finalizer may cancel only captured reservation IDs or an exact-order lookup. Write a private per-case cleanup journal before execution, and persist finalizer completion before the test settles.
 - `checkout-cleanup` uses a minimal runtime that doesn't need provider-permit connectivity. It skips a second cancellation for journaled completions but still waits for their convergence. Only it may use the broad locale, product, and time lookup, and only for states whose exact finalizer didn't finish.
@@ -89,6 +91,16 @@ Unbounded hosted sessions produced Nexi sandbox error pages, and a one-session b
 - Deduplicate cleanup targets and cancel independent Dotypos reservations concurrently, collecting every exit.
 - A successful Dotypos cancellation is issued, not converged. Before releasing the date shard, poll the active-overlap read model that capacity validation uses until every cancelled ID is absent or cancelled, including finalizer cancellations (without cancelling them again). Absence from the generic reservation list isn't enough.
 - The `suite-cleanup` phase span fails whenever cleanup fails.
+
+## Resuming a run
+
+After an attempt that only the Nexi sandbox stopped, "Re-run failed jobs" on the same workflow run executes just the tests that haven't passed yet. `.github/actions/workspace-e2e-progress` decides this from the workflow commit; the exact-SHA runner only reports what its own attempt did (`e2e/run-report.ts`).
+
+- The log ends with `WORKSPACE E2E RESUMABLE` or `WORKSPACE E2E NOT RESUMABLE: <reason>`. The step summary lists what passed in which attempt, what is pending, and every earlier failure, marking those that aren't Nexi's.
+- A pass counts only for the same run, workflow commit, target SHA, preview URL, backend revision and generation, selected flows, and payment provider. The run succeeds only when every selected test has settled under that binding.
+- Any other failure, a test that didn't run, a cancelled run, or a missing report discards all passes, so the next attempt runs everything. "Re-run all jobs", nightly runs, and Unlimited recovery also start from zero.
+- Setup, seeding, and cleanup projects run in every attempt. Keep each case independent of the others in the pool; a later attempt may run it alone. Test titles must be unique within a file and project.
+- Nexi gets no automatic retries from this. Start another attempt only when there is a reason to expect Nexi to answer.
 
 ## Date shards and the coordination database
 

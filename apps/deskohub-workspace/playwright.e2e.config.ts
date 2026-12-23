@@ -77,7 +77,7 @@ export default defineConfig({
       timeout: workspaceE2EAccessCodePlaywrightTimeout,
     },
   ],
-  reporter: workspaceE2EPlaywrightReporter("Workspace E2E"),
+  reporter: workspaceE2EPlaywrightReporter("Workspace E2E", "checkout"),
   testDir: "./e2e/playwright-checkout",
   timeout: workspaceE2EPlaywrightCheckoutTimeout,
   workers: 6,

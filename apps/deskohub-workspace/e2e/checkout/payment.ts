@@ -1,8 +1,9 @@
+import { getNexiRequestTimeoutMilliseconds } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-request-timeout";
 import {
   NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
   NEXI_HPP_REQUEST_NOT_SENT_STATUS,
 } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import { Cause, Effect, Exit, Schema } from "effect";
 import {
   type WorkspaceReservationId,
@@ -27,6 +28,7 @@ import {
   tryWorkspaceE2ESync,
   type WorkspaceE2EError,
   withoutWorkspaceE2ETimeout,
+  workspaceE2EError,
 } from "../errors";
 import { readCheckoutRow } from "../integrations/database";
 import { pollUntil } from "../polling";
@@ -40,7 +42,7 @@ import {
   type WorkspaceE2ETimeouts,
   workspaceE2EPollIntervalMs,
 } from "../timeouts";
-import type { CheckoutData } from "../types";
+import type { CheckoutData, CheckoutRow } from "../types";
 import { isExpectedCheckoutStatusUrl } from "../urls";
 import {
   addMockPaymentUrlRedactions,
@@ -676,19 +678,131 @@ export const getOrderStatusPageUrl = (
     ).toString();
   });
 
+// What the runner knows about the Pay page's own request to start a payment.
+type PayRequestObservation = { answeredAfterMs?: number };
+
+/** Times the Pay page's own POST until its answer begins. */
+export const observePayRequest = (session: E2EBrowserSession) =>
+  session.use("observe checkout payment request", async (page) => {
+    const observation: PayRequestObservation = {};
+    const payPath = new URL(page.url()).pathname;
+    const startedAt = new Map<Request, number>();
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === payPath
+      ) {
+        startedAt.set(request, Date.now());
+      }
+    });
+    page.on("response", (response) => {
+      const started = startedAt.get(response.request());
+      if (started !== undefined)
+        observation.answeredAfterMs = Date.now() - started;
+    });
+    return observation;
+  });
+
+/**
+ * Whether the app gave up on Nexi's payment session: its Pay request used up
+ * the whole Nexi request limit, and the new attempt it had stored just before
+ * asking Nexi still has no session. A quicker failure, a failure before the
+ * attempt exists, or one after Nexi answered is the app's own.
+ */
+export const isNexiPaymentSessionUnanswered = (
+  { answeredAfterMs }: PayRequestObservation,
+  previousAttemptId: CheckoutRow["payment_attempt_id"] | undefined,
+  row:
+    | Pick<
+        CheckoutRow,
+        | "payment_attempt_id"
+        | "payment_attempt_state"
+        | "provider"
+        | "provider_redirect_url"
+        | "security_token"
+      >
+    | undefined
+): boolean =>
+  answeredAfterMs !== undefined &&
+  answeredAfterMs >= getNexiRequestTimeoutMilliseconds("preview") &&
+  row !== undefined &&
+  row.payment_attempt_id !== null &&
+  row.payment_attempt_id !== previousAttemptId &&
+  row.provider === "nexi" &&
+  row.payment_attempt_state === "created" &&
+  row.provider_redirect_url === null &&
+  row.security_token === null;
+
+// Fails as soon as Nexi's silence is certain instead of waiting out the step
+// for a hosted page that cannot open.
+const failOnUnansweredNexiSession = <A, R>(
+  orderId: WorkspaceReservationId,
+  {
+    config,
+    session,
+  }: { config: WorkspaceE2EConfig; session: E2EBrowserSession },
+  launch: Effect.Effect<A, WorkspaceE2EError, R>
+) =>
+  Effect.gen(function* () {
+    const previousAttemptId = (yield* readCheckoutRow(orderId))
+      ?.payment_attempt_id;
+    const observation = yield* observePayRequest(session);
+    const unanswered = pollUntil(
+      Effect.suspend(() =>
+        observation.answeredAfterMs === undefined
+          ? Effect.undefined
+          : readCheckoutRow(orderId).pipe(
+              Effect.map((row) =>
+                isNexiPaymentSessionUnanswered(
+                  observation,
+                  previousAttemptId,
+                  row
+                )
+                  ? true
+                  : undefined
+              ),
+              Effect.catch(() => Effect.undefined)
+            )
+      ),
+      {
+        intervalMs: workspaceE2EPollIntervalMs.browser,
+        label: "unanswered Nexi payment session",
+        timeoutMs: config.timeouts.providerTransition,
+      }
+    ).pipe(Effect.catch(() => Effect.never));
+    return yield* Effect.raceFirst(
+      launch,
+      unanswered.pipe(
+        Effect.andThen(
+          Effect.fail(
+            workspaceE2EError(
+              "Nexi did not answer the app's payment session request within its limit",
+              {
+                diagnosticCode: "nexi_payment_session_unanswered",
+                operation: "start Nexi hosted payment",
+              }
+            )
+          )
+        )
+      )
+    );
+  });
+
 /** On a protected preview, retry the same order once when Nexi never received the request. */
 export const submitPaymentWithConnectionFallback = (
   orderId: WorkspaceReservationId,
   options: Parameters<typeof submitPaymentAndWaitForHostedPage>[0]
 ) => {
   const { config, session } = options;
-  const launch = submitPaymentAndWaitForHostedPage(options);
+  const submitted = submitPaymentAndWaitForHostedPage(options);
   if (
-    config.paymentProvider !== "fallback" ||
-    options.paymentProvider === "mock"
+    (options.paymentProvider ??
+      initialE2EPaymentProvider(config.paymentProvider)) === "mock"
   ) {
-    return launch;
+    return submitted;
   }
+  const launch = failOnUnansweredNexiSession(orderId, options, submitted);
+  if (config.paymentProvider !== "fallback") return launch;
   return Effect.gen(function* () {
     const previousAttemptId = (yield* readCheckoutRow(orderId))
       ?.payment_attempt_id;

@@ -17,6 +17,7 @@
       "apps/deskohub-workspace/**/*.mts",
       "apps/deskohub-workspace/**/*.cts",
       ".github/actions/workspace-e2e-flows/**/*.mjs",
+      ".github/actions/workspace-e2e-progress/**/*.mjs",
       "**/*.json",
       "!**/.vercel",
       "!**/.turbo",

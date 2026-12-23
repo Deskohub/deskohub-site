@@ -1,6 +1,8 @@
 import "../shared/polyfills/temporal";
 
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { Cause, Effect, Exit, Layer } from "effect";
 import {
   makeWorkspaceE2EEnvironment,
@@ -18,6 +20,13 @@ import {
   runWorkspacePlaywrightSuites,
   workspacePlaywrightProcessEnvironment,
 } from "../e2e/playwright-runner";
+import {
+  clearWorkspaceE2ESuiteReports,
+  readWorkspaceE2ESettledSuites,
+  readWorkspaceE2ESuiteReport,
+  type WorkspaceE2ESuiteName,
+  writeWorkspaceE2ERunReport,
+} from "../e2e/run-report";
 import { workspaceDir } from "../e2e/runtime";
 import {
   E2ERunContextService,
@@ -42,11 +51,54 @@ const checkoutProjects = selectedWorkspaceE2ECheckoutProjects(flowSelection, {
 });
 const instantNavigationPlan =
   selectedWorkspaceE2EInstantNavigationPlan(flowSelection);
+const progressDirectory = environment.WORKSPACE_E2E_PROGRESS_DIR;
+const settledSuites = await readWorkspaceE2ESettledSuites(progressDirectory);
 const runCheckoutSuite =
-  checkoutProjects === undefined || checkoutProjects.length > 0;
+  !settledSuites.checkout?.complete &&
+  (checkoutProjects === undefined || checkoutProjects.length > 0);
 const runInstantNavigationSuite =
-  instantNavigationPlan.projects === undefined ||
-  instantNavigationPlan.projects.length > 0;
+  !settledSuites["instant-navigation"]?.complete &&
+  (instantNavigationPlan.projects === undefined ||
+    instantNavigationPlan.projects.length > 0);
+await clearWorkspaceE2ESuiteReports();
+// Leaves out the tests an earlier attempt of this run already settled.
+const settledTestFlags = async (suite: WorkspaceE2ESuiteName) => {
+  const tests = settledSuites[suite]?.tests ?? [];
+  if (!progressDirectory || tests.length === 0) return [];
+  const path = join(progressDirectory, `${suite}-settled-tests.txt`);
+  await writeFile(path, `${tests.join("\n")}\n`);
+  return ["--test-list-invert", path];
+};
+const [checkoutSettledFlags, instantNavigationSettledFlags] = await Promise.all(
+  [settledTestFlags("checkout"), settledTestFlags("instant-navigation")]
+);
+// Playwright passes a suite whose only failures are the Nexi sandbox's, so
+// the run fails here for them, and for a suite that reported nothing.
+const reportRun = Effect.gen(function* () {
+  const [checkout, instantNavigation] = yield* Effect.promise(async () => {
+    const reports = await Promise.all([
+      runCheckoutSuite ? readWorkspaceE2ESuiteReport("checkout") : undefined,
+      runInstantNavigationSuite
+        ? readWorkspaceE2ESuiteReport("instant-navigation")
+        : undefined,
+    ]);
+    if (progressDirectory) {
+      await writeWorkspaceE2ERunReport(progressDirectory, {
+        ...(reports[0] && { checkout: reports[0] }),
+        ...(reports[1] && { "instant-navigation": reports[1] }),
+      });
+    }
+    return reports;
+  });
+  return {
+    missingReport:
+      (runCheckoutSuite && !checkout) ||
+      (runInstantNavigationSuite && !instantNavigation),
+    nexiFailures: (checkout?.tests ?? []).filter(
+      ({ outcome }) => outcome === "nexi-sandbox"
+    ),
+  };
+});
 const projectFlags = (projects: readonly string[] | undefined) =>
   projects ? projects.flatMap((project) => ["--project", project]) : [];
 const toInstantNavigationError = (
@@ -110,7 +162,7 @@ const runPlaywright = Effect.gen(function* () {
                     "--no-deps",
                     `--output=e2e-artifacts/checkout-cleanup-recovery-${randomUUID()}`,
                   ]
-                : projectFlags(checkoutProjects)
+                : [...projectFlags(checkoutProjects), ...checkoutSettledFlags]
             );
           },
           hasCheckoutRunContext: runCheckoutSuite
@@ -118,13 +170,14 @@ const runPlaywright = Effect.gen(function* () {
             : () => Promise.resolve(false),
           instantNavigation: () =>
             runInstantNavigationSuite
-              ? spawnPlaywright(
-                  "playwright.instant-navigation.config.ts",
-                  projectFlags(instantNavigationPlan.projects)
-                )
+              ? spawnPlaywright("playwright.instant-navigation.config.ts", [
+                  ...projectFlags(instantNavigationPlan.projects),
+                  ...instantNavigationSettledFlags,
+                ])
               : Promise.resolve(0),
         })
       );
+      const { missingReport, nexiFailures } = yield* reportRun;
       const instantNavigationError =
         toInstantNavigationError(instantNavigation);
       // The checkout outcome is reported first; an instant navigation
@@ -168,6 +221,17 @@ const runPlaywright = Effect.gen(function* () {
         );
       }
       if (instantNavigationError) return yield* instantNavigationError;
+      if (missingReport) {
+        return yield* workspaceE2EError("Playwright E2E reported no tests", {
+          operation: "read the Playwright E2E report",
+        });
+      }
+      if (nexiFailures.length > 0) {
+        return yield* workspaceE2EError(
+          `The Nexi sandbox stopped ${nexiFailures.length} cases that have not passed: ${nexiFailures.map(({ code, id }) => `${id} (${code})`).join("; ")}`,
+          { operation: "run Playwright checkout E2E" }
+        );
+      }
     })
   );
 }).pipe(Effect.provide(telemetryServiceLayer));
