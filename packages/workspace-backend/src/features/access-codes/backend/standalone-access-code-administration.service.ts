@@ -47,8 +47,9 @@ import {
 
 /**
  * How long a creation keeps trying to save the provider's answer. The caller
- * waits for it with a one-time PIN and gives up on the whole request after 25
- * seconds, so a save that hangs must not use that up.
+ * waits for it with a one-time PIN, and the admin page gives up on the whole
+ * request after 45 seconds in production and 25 in previews, so a save that
+ * hangs must not use that up.
  */
 const outcomeSaveBudget = "5 seconds";
 const outcomeSaveRetry = {

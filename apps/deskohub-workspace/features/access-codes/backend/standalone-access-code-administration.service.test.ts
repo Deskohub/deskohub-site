@@ -310,6 +310,7 @@ describe("StandaloneAccessCodeAdministration.create", () => {
       expect(result.failure.outcome).toBe("rejected");
       expect(result.failure.failureCode).toBe("standalone_provider_rejected");
     }
+    expect(appendTerminal).toHaveBeenCalledTimes(1);
     expect(appendTerminal).toHaveBeenCalledWith(
       expect.objectContaining({
         eventKind: "rejected",

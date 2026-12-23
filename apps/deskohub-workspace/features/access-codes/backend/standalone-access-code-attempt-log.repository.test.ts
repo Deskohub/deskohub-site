@@ -22,12 +22,16 @@ import {
   AdministrationWorkspaceSiteLocalWholeHourDateTime,
 } from "@deskohub/workspace-admin-api";
 import { eq, inArray, sql } from "drizzle-orm";
-import { Cause, Effect, Exit, Layer, Schema } from "effect";
+import { Cause, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { Pool } from "pg";
 import { standaloneAccessCodeAttemptEvents } from "@/db/schema";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
+import {
+  holdPostgresTransaction,
+  waitForAdvisoryLockWaiter,
+  waitForPostgresLockWaiter,
+} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { StandaloneAccessCodeAdministration } from "./standalone-access-code-administration.service";
 import {
@@ -264,6 +268,71 @@ describe.skipIf(!postgresDatabase)(
       await barrierPool.query(
         "drop sequence if exists standalone_access_code_test_created_commits"
       );
+    };
+
+    const createCode = (
+      attempt: StandaloneAccessCodeAttempt,
+      whileIssuing: () => Promise<void> = async () => {}
+    ) =>
+      Effect.gen(function* () {
+        const administration = yield* StandaloneAccessCodeAdministration;
+        return yield* administration.create({
+          attemptId: attempt.attemptId,
+          actor: attempt.actor,
+          source: attempt.source,
+          request: {
+            name: attempt.name,
+            startsAt: attempt.startsAtLocal,
+            endsAt: attempt.endsAtLocal,
+          },
+        });
+      }).pipe(
+        Effect.provide(
+          StandaloneAccessCodeAdministration.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(
+                  StandaloneAccessCodeAttemptLogRepository,
+                  attempts
+                ),
+                Layer.mock(IgloohomeService, {
+                  issueHourlyAlgoPin: () =>
+                    Effect.promise(whileIssuing).pipe(
+                      Effect.as({
+                        pin,
+                        pinId: IgloohomePinIdSchema.make("fixture-pin-id"),
+                      })
+                    ),
+                })
+              )
+            )
+          )
+        )
+      );
+
+    const windowLockKey = [
+      "standalone-access-code",
+      `${deviceId}|${window.startsAt.toString()}|${window.endsAt.toString()}`,
+    ] as const;
+
+    /** Holds the window's lock, so saving an outcome waits for `commit`. */
+    const holdWindowLock = () =>
+      holdPostgresTransaction(
+        barrierPool,
+        "select pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+        windowLockKey
+      );
+
+    /** Waits for a save that runs on after its caller has its answer. */
+    const waitForCreatedEvent = async (
+      attemptId: (typeof attemptIds)[number]
+    ) => {
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        if ((await eventKindsOf(attemptId)).includes("created")) return;
+        await Bun.sleep(10);
+      }
+      throw new Error("Timed out waiting for the created event.");
     };
 
     const insertRogueCreatedEvent = {
@@ -682,41 +751,7 @@ describe.skipIf(!postgresDatabase)(
       const attempt = attemptFixture();
       await installFailingCreatedCommit(1);
       try {
-        const outcome = await Effect.runPromise(
-          Effect.gen(function* () {
-            const administration = yield* StandaloneAccessCodeAdministration;
-            return yield* administration.create({
-              attemptId: attempt.attemptId,
-              actor,
-              source,
-              request: {
-                name: accessName,
-                startsAt: window.startsAtLocal,
-                endsAt: window.endsAtLocal,
-              },
-            });
-          }).pipe(
-            Effect.provide(
-              StandaloneAccessCodeAdministration.Default.pipe(
-                Layer.provide(
-                  Layer.mergeAll(
-                    Layer.succeed(
-                      StandaloneAccessCodeAttemptLogRepository,
-                      attempts
-                    ),
-                    Layer.mock(IgloohomeService, {
-                      issueHourlyAlgoPin: () =>
-                        Effect.succeed({
-                          pin,
-                          pinId: IgloohomePinIdSchema.make("fixture-pin-id"),
-                        }),
-                    })
-                  )
-                )
-              )
-            )
-          )
-        );
+        const outcome = await Effect.runPromise(createCode(attempt));
         expect(outcome).toMatchObject({ outcome: "created", pin });
       } finally {
         await removeFailingCreatedCommit();
@@ -733,6 +768,41 @@ describe.skipIf(!postgresDatabase)(
         })
       );
       expect(next).toMatchObject({ kind: "claimed", variance: 3 });
+    });
+
+    test("returns the PIN while a slow save is pending, and stores the event afterwards", async () => {
+      const attempt = attemptFixture();
+      let held: Awaited<ReturnType<typeof holdWindowLock>> | undefined;
+      try {
+        const outcome = await Effect.runPromise(
+          createCode(attempt, async () => {
+            held = await holdWindowLock();
+          })
+        );
+        expect(outcome).toMatchObject({ outcome: "created", pin });
+        expect(await eventKindsOf(attempt.attemptId)).toEqual(["started"]);
+      } finally {
+        await held?.commit();
+      }
+      await waitForCreatedEvent(attempt.attemptId);
+    });
+
+    test("stores the created event when the caller leaves during the save", async () => {
+      const attempt = attemptFixture();
+      let held: Awaited<ReturnType<typeof holdWindowLock>> | undefined;
+      try {
+        const creation = Effect.runFork(
+          createCode(attempt, async () => {
+            held = await holdWindowLock();
+          })
+        );
+        await waitForAdvisoryLockWaiter(barrierPool, windowLockKey);
+        await Effect.runPromise(Fiber.interrupt(creation));
+        expect(await eventKindsOf(attempt.attemptId)).toEqual(["started"]);
+      } finally {
+        await held?.commit();
+      }
+      await waitForCreatedEvent(attempt.attemptId);
     });
 
     test("does not treat an old created attempt as unresolved ambiguity", async () => {
