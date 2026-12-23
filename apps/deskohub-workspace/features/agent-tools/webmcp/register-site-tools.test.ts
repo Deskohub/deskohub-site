@@ -358,6 +358,29 @@ describe("registerSiteTools", () => {
       }
     );
 
+    test.each([
+      ["no annotations", undefined],
+      ["no read-only hint", {}],
+    ] as const)(
+      "treats a tool listed with %s as changing something",
+      async (_marking, annotations) => {
+        const unmarked = { ...signedInTool, name: "unmarked", annotations };
+        useEndpoint(dropped, ({ path }) =>
+          agentToolEventStream(
+            isSessionPath(path) ? { tools: [unmarked] } : publicListing
+          )
+        );
+        await register();
+
+        const tool = modelContext.getTool("unmarked");
+        expect(tool.annotations).toEqual({
+          readOnlyHint: false,
+          consequentialHint: true,
+        });
+        await expect(tool.execute({})).rejects.toThrow(unknown);
+      }
+    );
+
     describe("over time", () => {
       const listOnly = ({ path }: { readonly path: string }) =>
         agentToolEventStream(

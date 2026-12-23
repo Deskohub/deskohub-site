@@ -120,7 +120,7 @@ const toSiteTool = (
   call: CallTool,
   locale: Locale
 ): ModelContextTool => {
-  const changesSomething = tool.annotations?.readOnlyHint === false;
+  const changesSomething = tool.annotations?.readOnlyHint !== true;
   return {
     name: tool.name,
     title: getSiteToolTitle(tool, locale),

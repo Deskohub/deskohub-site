@@ -1068,6 +1068,12 @@ describe("Alchemy beta.87 surface", () => {
     });
   });
 
+  test("lets the API work on one request for 300 seconds", () => {
+    expect(
+      apiServiceProps(sandboxConfig, servingRecord(), now)?.template?.timeout
+    ).toBe("300s");
+  });
+
   test("plans the public webhooks service from the serving image without an audience", () => {
     const webhooks = webhooksServiceProps(sandboxConfig, digest);
     expect(webhooks).toMatchObject({
