@@ -244,12 +244,15 @@ export interface IPaymentLifecycleRepository {
   >;
   /**
    * Expire both exposed methods and release the order's accepted claims once.
-   * With `failureCode` a payment that still arrives on either is only refunded.
+   * A payment that still arrives on either is recovered, or only refunded when
+   * `failureCode` says the bank step stayed unfinished.
    */
   readonly expirePublicPaymentWindow: (input: {
     readonly orderId: OrderId;
     readonly checkedAt: Temporal.Instant;
-    readonly failureCode?: typeof paymentUnfinishedAtBankStepFailureCode;
+    readonly failureCode?:
+      | typeof publicPaymentWindowExpiredFailureCode
+      | typeof paymentUnfinishedAtBankStepFailureCode;
   }) => Effect.Effect<boolean, PaymentLifecycleRepositoryError>;
   readonly markTerminal: (input: {
     readonly id: PaymentAttemptId;
