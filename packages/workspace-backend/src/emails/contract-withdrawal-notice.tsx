@@ -35,11 +35,6 @@ export type ContractWithdrawalNoticeEmailProps = {
   readonly refundBasis: WithdrawalRefundBasis;
   /** The reservation in administration, where its payment is refunded. */
   readonly adminUrl?: string;
-  /**
-   * When the reservation was cancelled, if it already was when this notice
-   * went out; cancelling runs after the emails, so usually not yet.
-   */
-  readonly cancelledAt: Temporal.Instant | null;
 };
 
 /** The subject before the staff marker. */
@@ -77,6 +72,8 @@ const pragueTime = (instant: Temporal.Instant) =>
 
 /**
  * Tells staff a customer withdrew online and carries the submitted details.
+ * It reads the same whenever it is sent, even after the cancellation ran: a
+ * retry must repeat the first attempt for the provider to recognise it.
  */
 export function ContractWithdrawalNoticeEmail(
   props: ContractWithdrawalNoticeEmailProps
@@ -134,12 +131,7 @@ export function ContractWithdrawalNoticeEmail(
       ? [
           {
             label: m.withdrawalNoticeCancellationLabel({}, messageOptions),
-            value: props.cancelledAt
-              ? m.withdrawalNoticeCancelledAt(
-                  { time: pragueTime(props.cancelledAt) },
-                  messageOptions
-                )
-              : m.withdrawalNoticeCancellationPending({}, messageOptions),
+            value: m.withdrawalNoticeCancellationPending({}, messageOptions),
           },
         ]
       : []),
