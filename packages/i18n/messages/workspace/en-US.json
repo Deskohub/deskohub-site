@@ -1054,7 +1054,6 @@
   "withdrawalNoticeNameMissing": "No name in the profile",
   "withdrawalNoticeRefundLabel": "Refund",
   "withdrawalNoticeCancellationLabel": "Reservation cancellation",
-  "withdrawalNoticeCancelledAt": "Cancelled {time}",
   "withdrawalNoticeCancellationPending": "Runs automatically after this email",
   "withdrawalEmailAccountLabel": "Customer account",
   "reservationRestorationEmailSubject": "Your Deskohub Workspace reservation is valid again",
