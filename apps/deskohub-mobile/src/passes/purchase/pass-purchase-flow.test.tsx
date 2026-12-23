@@ -129,7 +129,7 @@ mock.module("../../booking/ui/booking-steps", () => ({
 }));
 mock.module("../../ui/notice", () => ({
   Notice: ({ message }: { message: string | undefined }) =>
-    message === undefined ? null : <div id="notice" />,
+    message === undefined ? null : <div id="notice">{message}</div>,
 }));
 mock.module("../../ui/scroll-screen", () => ({
   ScrollScreen: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -374,14 +374,7 @@ for (const { language, kind } of [
               expect(body).toMatchObject({
                 expectedBuyerAccountId: workspace.data.accountId,
               });
-              // The entry pack's recipient is corrected after its refusal.
-              expect(payload.holderEmail).toBe(
-                testEmailAddress(
-                  kind === "entry-pack" && beginCalls.length === 3
-                    ? "change"
-                    : "gift"
-                )
-              );
+              expect(payload.holderEmail).toBe(testEmailAddress("gift"));
               beginCalls.push(payload);
               quote = {
                 orderId: payload.orderId,
@@ -412,19 +405,13 @@ for (const { language, kind } of [
                 yield* Effect.promise(() => finishBegin.promise);
                 return HttpClientResponse.fromWeb(request, Response.json({}));
               }
-              if (
-                kind === "entry-pack" &&
-                (beginCalls.length === 2 || beginCalls.length === 3)
-              ) {
+              if (kind === "entry-pack" && beginCalls.length === 2) {
                 return HttpClientResponse.fromWeb(
                   request,
                   Response.json(
                     {
                       _tag: "CustomerPassPurchaseRefused",
-                      reason:
-                        beginCalls.length === 2
-                          ? "purchase-conflict"
-                          : "holder-unavailable",
+                      reason: "holder-unavailable",
                     },
                     { status: 409 }
                   )
@@ -615,8 +602,10 @@ for (const { language, kind } of [
         ?.getAttribute("aria-disabled"),
       explained: container().querySelector("#notice") !== null,
     });
+    const notice = () => container().querySelector("#notice")?.textContent;
     await press("back");
     expect(choice()).toEqual({ locked: "true", explained: true });
+    const unconfirmedNotice = notice();
     await press("continue");
     await press("gift");
 
@@ -638,28 +627,16 @@ for (const { language, kind } of [
     expect(beginCalls[0]).toEqual(beginCalls[1]);
 
     if (kind === "entry-pack") {
-      // A conflict can mean that the order exists: it stays locked.
+      // The first request may still arrive, so even a refusal of the resent one
+      // keeps the order locked, and nothing asks for a change to it.
+      expect(notice()).toBe(unconfirmedNotice);
       await press("back");
       expect(choice()).toEqual({ locked: "true", explained: true });
       await press("continue");
+      await press("gift");
       await press("continue");
       expect(beginCalls).toHaveLength(3);
       expect(beginCalls[2]).toEqual(beginCalls[1]);
-
-      // This refusal proves there is no order: the recipient can be corrected.
-      catalogAvailable = true;
-      await act(async () => {
-        registry.refresh(passCatalogAtom);
-        await settle(registry, passCatalogAtom);
-      });
-      expect(container().querySelector("#notice")).not.toBeNull();
-      await press("back");
-      expect(choice()).toEqual({ locked: "false", explained: false });
-      await press("continue");
-      await press("gift");
-      await press("continue");
-      expect(beginCalls).toHaveLength(4);
-      expect(beginCalls[3]?.orderId).not.toBe(beginCalls[2]?.orderId);
     }
 
     if (kind === "unlimited") {

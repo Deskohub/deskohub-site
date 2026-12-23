@@ -11,7 +11,8 @@ const { makeFakeCustomerData, settle } = await import(
   "../customer-api/testing/customer-data-test-registry"
 );
 const { accountAtom } = await import("../customer-api/customer-data-runtime");
-const { passCatalogAtom } = await import("../passes/pass-reads");
+const { heldPassesAtom, passCatalogAtom, unlimitedAutoRenewalsAtom } =
+  await import("../passes/pass-reads");
 const { FocusedStatusBar } = await import("../ui/focused-status-bar");
 const { Masthead } = await import("../ui/masthead");
 const { SignOutButton } = await import("./sign-out-button");
@@ -20,26 +21,39 @@ const { ScrollScreen } = await import("../ui/scroll-screen");
 const { elementTree, find } = await import("../ui/testing/element-tree");
 const { AccountIndexScreen } = await import("./account-index-screen");
 
-test("refreshing the Account tab reads the pass catalogue again", async () => {
+test("refreshing the Account tab reads the pass catalogue, the held passes and the renewals again", async () => {
   const { registry, workspace } = makeFakeCustomerData("linked");
   workspace.fail("listPassOffers", "rate-limited");
-  const unmount = registry.mount(passCatalogAtom);
-  const catalogReads = () =>
-    workspace.calls.filter((call) => call === "listPassOffers").length;
+  const atoms = [
+    passCatalogAtom,
+    heldPassesAtom("en-US"),
+    unlimitedAutoRenewalsAtom("en-US"),
+  ] as const;
+  const unmounts = atoms.map((atom) => registry.mount(atom));
+  const settleAll = async () => {
+    for (const atom of atoms) await settle(registry, atom);
+  };
+  const reads = () => ({
+    catalog: workspace.calls.filter((call) => call === "listPassOffers").length,
+    held: workspace.calls.filter((call) => call === "listPasses").length,
+    renewals: workspace.calls.filter(
+      (call) => call === "getUnlimitedAutoRenewals"
+    ).length,
+  });
   try {
     await settle(registry, accountAtom);
-    await settle(registry, passCatalogAtom);
-    expect(catalogReads()).toBe(1);
+    await settleAll();
+    expect(reads()).toEqual({ catalog: 1, held: 1, renewals: 1 });
     const screen = elementTree(AccountIndexScreen, {}, (children) => (
       <RegistryContext value={registry}>
         <AppLocaleProvider locale="en-US">{children}</AppLocaleProvider>
       </RegistryContext>
     ));
     find(screen, ScrollScreen)?.props.onRefresh?.();
-    await settle(registry, passCatalogAtom);
-    expect(catalogReads()).toBe(2);
+    await settleAll();
+    expect(reads()).toEqual({ catalog: 2, held: 2, renewals: 2 });
   } finally {
-    unmount();
+    for (const unmount of unmounts) unmount();
     registry.dispose();
   }
 });

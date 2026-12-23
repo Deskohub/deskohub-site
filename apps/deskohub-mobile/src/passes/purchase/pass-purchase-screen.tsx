@@ -559,12 +559,6 @@ function PassPurchaseFlow({
       reason === "invalid-selection"
     ) {
       attempt.current = undefined;
-    } else if (
-      reason === "holder-unavailable" ||
-      reason === "buyer-profile-required"
-    ) {
-      // The server only answers these when it holds no order for this request.
-      attempt.current = { ...pending, unconfirmed: false };
     }
 
     if (!ownsView()) return;
@@ -595,7 +589,12 @@ function PassPurchaseFlow({
       setStage("choose");
       refreshDates();
     }
-    setNotice(purchaseErrorMessage(error, locale));
+    // Locked, the form shows its own message: a refusal can ask for an edit.
+    setNotice(
+      attempt.current?.unconfirmed
+        ? undefined
+        : purchaseErrorMessage(error, locale)
+    );
   };
 
   const changeCode = async (submittedCode: string | undefined) => {
