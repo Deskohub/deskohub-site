@@ -18,24 +18,26 @@ export const writtenBodyProblems = (
 ): readonly EmailDocumentProblem[] =>
   (draft.structure ?? []).flatMap(({ _tag, id, bodies }, index) => {
     if (_tag !== "WrittenBody" || !id) return [];
-    return Object.entries(bodies ?? {}).flatMap(([locale, { doc }]) => {
-      if (!Object.hasOwn(draft.translations ?? {}, locale)) return [];
-      if (isCampaignBodyEmpty(doc))
-        return [
-          EmailDocumentProblem.TextEmpty({
-            locale,
-            componentId: id,
-            textKey: id,
-          }),
-        ];
-      return campaignBodyIssues(doc, imageCloudName).length > 0
-        ? [
-            EmailDocumentProblem.ComponentIncomplete({
-              index,
+    return Object.entries(bodies ?? {}).flatMap(
+      ([locale, { doc }]): readonly EmailDocumentProblem[] => {
+        if (!Object.hasOwn(draft.translations ?? {}, locale)) return [];
+        if (isCampaignBodyEmpty(doc))
+          return [
+            EmailDocumentProblem.TextEmpty({
+              locale,
               componentId: id,
-              field: "bodies",
+              textKey: id,
             }),
-          ]
-        : [];
-    });
+          ];
+        return campaignBodyIssues(doc, imageCloudName).length > 0
+          ? [
+              EmailDocumentProblem.ComponentIncomplete({
+                index,
+                componentId: id,
+                field: "bodies",
+              }),
+            ]
+          : [];
+      }
+    );
   });

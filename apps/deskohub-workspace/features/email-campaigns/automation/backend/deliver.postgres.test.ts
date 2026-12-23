@@ -23,9 +23,11 @@ import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace
 import { getWorkspaceCanonicalUrl } from "@/shared/utils/site-constants";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
+  campaignContentFixture,
   deleteAutomatedCampaigns,
   passReminderEmailDocumentFixture,
   seedPublishedEmail,
+  writtenEmailDocumentFixture,
 } from "../../backend/email-campaigns.test-utils";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { AutomationWorkUnitId } from "../automation-identifiers";
@@ -289,6 +291,28 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
         getWorkspaceCanonicalUrl(getEntryPackBookingPath("en-US", passId))
       );
     }
+  });
+
+  test("a reminder sends its written library email as a campaign's own texts", async () => {
+    const { engine, email } = await seedPassReminder(
+      "entry-pack",
+      1,
+      undefined,
+      {},
+      writtenEmailDocumentFixture({
+        purpose: "marketing",
+        content: campaignContentFixture("Psaný text"),
+      })
+    );
+
+    await engine.tick(startedAt);
+
+    const requests = engine.resend.requests();
+    expect(requests.map(({ to }) => to)).toEqual([[email]]);
+    expect(requests[0]?.payload).toContain("Psaný text");
+    expect(requests[0]?.payload).toContain("List-Unsubscribe");
+    // Library values mark a message sensitive; a campaign's own texts never do.
+    expect(requests[0]?.payload).not.toContain("sensitiveContent");
   });
 
   test("Unlimited reminders budget the advisory read and omit an overlong desk label", async () => {
