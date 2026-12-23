@@ -74,6 +74,7 @@ export const makeReservationOrderPaymentHandler = Effect.fnUntraced(
             accountingSnapshot,
           }),
         attachProviderSession: lifecycle.attachProviderSession,
+        recordSessionFailure: lifecycle.recordSessionFailure,
         markPaid: lifecycle.markPaid,
         markTerminal: lifecycle.markTerminal,
         fulfill: (orderId) => fulfill(reservationIdForOrder(orderId)),

@@ -53,10 +53,12 @@ const renderSubmission = ({
   actionState = { isExecuting: false, result: {} },
   earlyPerformanceRequestRequired = true,
   payStateToken = "signed-summary",
+  paymentStatusUrl,
 }: {
   readonly actionState?: ActionState;
   readonly earlyPerformanceRequestRequired?: boolean;
   readonly payStateToken?: string;
+  readonly paymentStatusUrl?: string;
 } = {}) => {
   const execute = mock<WorkspaceActionExecute>();
   workspaceUseAction.mockReturnValue({ ...actionState, execute });
@@ -65,6 +67,7 @@ const renderSubmission = ({
       earlyPerformanceRequestRequired,
       locale: "en-US",
       payStateToken,
+      paymentStatusUrl,
     })
   );
   const options = checkoutPaymentActionCallbacks<PaymentActionData>(execute);
@@ -125,7 +128,7 @@ describe("useCheckoutPaySubmission", () => {
   });
 
   test.each([
-    ["a checkout already in progress", { status: "in_progress", message: "" }],
+    ["a checkout already in progress without a status page", { status: "in_progress", message: "" }],
     [
       "a redirect without a gateway URL",
       { status: "redirect", redirectUrl: "", message: "" },
@@ -142,6 +145,22 @@ describe("useCheckoutPaySubmission", () => {
 
     expect(hook.result.current.errorMessage).toBe(submitError);
     expect(workspaceRouterPush).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  test("sends this tab to the order's status when its payment is already in progress", () => {
+    const openWindow = spyOn(window, "open");
+    const { hook, options, submitPayment } = renderSubmission({
+      paymentStatusUrl: statusUrl,
+    });
+    submitPayment();
+
+    act(() => {
+      options.onSuccess({ data: { status: "in_progress", message: "" } });
+    });
+
+    expect(workspaceRouterPush).toHaveBeenCalledWith(statusUrl);
+    expect(hook.result.current.errorMessage).toBeNull();
     expect(openWindow).not.toHaveBeenCalled();
   });
 

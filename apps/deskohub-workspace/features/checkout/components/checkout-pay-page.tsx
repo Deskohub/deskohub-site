@@ -40,6 +40,8 @@ type CheckoutPayPageProps = {
   /** An office order's first day, which its order line names. */
   readonly officeStartDateLabel?: string;
   readonly payStateToken?: string;
+  /** The order's status page, where a payment already in progress shows. */
+  readonly paymentStatusUrl?: string;
   /** Cards the signed-in owner may use for this reservation. */
   readonly savedCards?: readonly SavedCardView[];
   /** Who is coming to an office order with a people list. */
@@ -59,6 +61,7 @@ export function CheckoutPayPage({
   locale,
   officeStartDateLabel,
   payStateToken,
+  paymentStatusUrl,
   people,
   retryOutcome,
   savedCards,
@@ -95,6 +98,7 @@ export function CheckoutPayPage({
     earlyPerformanceRequestRequired,
     locale,
     payStateToken,
+    paymentStatusUrl,
     savedCardId: activeSavedCardId,
     startPaymentAction: dualPaymentTotal ? startPaymentAction : undefined,
   });

@@ -52,5 +52,14 @@
       }
     }
   ],
+  "reservationPaymentRetrySettling": "Predchádzajúca platba môže ešte prejsť. Skôr než zaplatíš znova, skontroluj stav o pár minút.",
+  "reservationPaymentRetrySpotUnavailable": "Tvoje miesto už nie je voľné. Pre novú rezerváciu vyber iný termín.",
+  "reservationPaymentRetryPaid": "Táto rezervácia je už zaplatená. Znova platiť nemusíš.",
+  "reservationPaymentRetryInProgress": "Platba za túto rezerváciu už prebieha. Skôr než zaplatíš znova, skontroluj jej stav.",
+  "reservationPaymentRetryLatePayment": "Skoršia platba za túto rezerváciu prišla neskoro a riešime ju. Znova, prosím, neplať.",
+  "reservationPaymentRetrySuperseded": "Túto rezerváciu nahradila novšia, takže sa už nedá zaplatiť.",
+  "reservationPaymentRetryCancelled": "Táto rezervácia bola zrušená, takže sa už nedá zaplatiť.",
+  "reservationPaymentRetryEnded": "Termín tejto rezervácie už uplynul. Pre novú rezerváciu vyber iný termín.",
+  "reservationPaymentRetryUnavailable": "Túto rezerváciu už nie je možné znova zaplatiť. Vytvor si novú, alebo sa nám ozvi, ak potrebuješ pomoc.",
   "reservationErrorMessage": "Platbu sa nepodarilo spustiť. Skontroluj, prosím, údaje a skús to znova."
 }

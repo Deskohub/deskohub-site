@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   type LayoutChangeEvent,
+  Platform,
   RefreshControl,
   ScrollView,
   type StyleProp,
@@ -288,6 +289,7 @@ export function ScrollScreen({
   banner,
   refreshing = false,
   onRefresh,
+  refreshEnabled = true,
   overlap = true,
   contentWidth,
 }: {
@@ -298,6 +300,12 @@ export function ScrollScreen({
   readonly banner?: ReactNode;
   readonly refreshing?: boolean;
   readonly onRefresh?: () => void;
+  /**
+   * Whether pulling down refreshes right now. A screen that only sometimes can
+   * keeps its `onRefresh`: adding or dropping it remounts the content on
+   * Android and web, where the control wraps the scroll view.
+   */
+  readonly refreshEnabled?: boolean;
   /** Whether the first content overlaps the masthead's navy band. */
   readonly overlap?: boolean;
   readonly contentWidth?: ContentWidth;
@@ -347,15 +355,17 @@ export function ScrollScreen({
             // A masthead clears the status bar itself.
             contentInsetAdjustmentBehavior={hasBand ? "never" : "automatic"}
             refreshControl={
-              onRefresh && (
+              // iOS can't disable the control, but holds it beside the content.
+              onRefresh && (refreshEnabled || Platform.OS !== "ios") ? (
                 <RefreshControl
+                  enabled={refreshEnabled}
                   refreshing={refreshing}
                   onRefresh={onRefresh}
                   tintColor={hiddenSpinner}
                   colors={[hiddenSpinner]}
                   progressBackgroundColor={hiddenSpinner}
                 />
-              )
+              ) : undefined
             }
           >
             <ScrollScreenContext value={scrollToTop}>

@@ -10,16 +10,44 @@ import { leaveDocument } from "@/shared/browser/document-navigation";
 import { Button } from "@/shared/components/ui/button";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
-type Refusal = "spot_unavailable" | "refused";
+type PaymentRetryStart = NonNullable<
+  Awaited<ReturnType<typeof preparePaymentRetry>>["data"]
+>;
+type Refusal = Exclude<PaymentRetryStart, { readonly state: "ready" }>;
+type RefusalReason = NonNullable<
+  Extract<Refusal, { readonly state: "refused" }>["reason"]
+>;
+
+const refusalReasonMessage = {
+  paid: m.reservationPaymentRetryPaid,
+  payment_in_progress: m.reservationPaymentRetryInProgress,
+  late_payment: m.reservationPaymentRetryLatePayment,
+  superseded: m.reservationPaymentRetrySuperseded,
+  reservation_cancelled: m.reservationPaymentRetryCancelled,
+  reservation_ended: m.reservationPaymentRetryEnded,
+  details_unavailable: m.reservationPaymentRetryUnavailable,
+  needs_review: m.reservationPaymentRetryUnavailable,
+};
+
+const getRefusalMessage = (refusal: Refusal) => {
+  if (refusal.state === "spot_unavailable") {
+    return m.reservationPaymentRetrySpotUnavailable;
+  }
+  if (refusal.state === "payment_settling") {
+    return m.reservationPaymentRetrySettling;
+  }
+  return refusal.reason
+    ? refusalReasonMessage[refusal.reason]
+    : m.reservationPaymentRetryUnavailable;
+};
 
 /**
  * The status page's action row led by a button that pays the same order
  * again on its Pay page. When the order can't be paid again in place,
  * `fallback`, the link that books the selection again, takes the button's
- * place, taking the button's focus, after a notice when the spot was
- * taken, and the status refreshes.
- * A payment that may still settle refreshes the status alone. A failure
- * shows in an alert region that stays mounted.
+ * place, taking the button's focus, after a notice that says why, and the
+ * status refreshes. A payment that may still settle keeps the button beside
+ * its notice. A failure shows in an alert region that stays mounted.
  */
 export function CheckoutStatusPaymentRetry({
   children,
@@ -60,6 +88,7 @@ export function CheckoutStatusPaymentRetry({
           else showError();
           return;
         case "payment_settling":
+          setRefusal(data);
           router.refresh();
           return;
         default:
@@ -70,7 +99,7 @@ export function CheckoutStatusPaymentRetry({
             (document.activeElement === null ||
               document.activeElement === document.body ||
               document.activeElement === buttonRef.current);
-          setRefusal(data.state);
+          setRefusal(data);
           router.refresh();
       }
     },
@@ -82,34 +111,37 @@ export function CheckoutStatusPaymentRetry({
     onTransportError: showError,
   });
   const pending = isExecuting || leaving;
+  const showsFallback =
+    refusal !== null && refusal.state !== "payment_settling";
 
   useEffect(() => {
-    if (!refusal || !refusedWithFocus.current) return;
+    if (!showsFallback || !refusedWithFocus.current) return;
     refusedWithFocus.current = false;
     const fallbackControl = rowRef.current?.firstElementChild;
     if (fallbackControl instanceof HTMLElement) fallbackControl.focus();
-  }, [refusal]);
+  }, [showsFallback]);
 
   const retry = () => {
     if (pending) return;
     askedWithFocus.current = document.activeElement === buttonRef.current;
     setErrorMessage(null);
+    setRefusal(null);
     execute({ locale, orderId });
   };
 
   return (
     <>
       <div aria-live="polite">
-        {refusal === "spot_unavailable" && (
+        {refusal && (
           <div className="mt-8" id="checkout-status-payment-retry-refusal">
             <CheckoutBanner live={false}>
-              {m.checkoutStatusPaymentRetrySpotUnavailable({}, { locale })}
+              {getRefusalMessage(refusal)({}, { locale })}
             </CheckoutBanner>
           </div>
         )}
       </div>
       <div className={className} ref={rowRef}>
-        {refusal ? (
+        {showsFallback ? (
           fallback
         ) : (
           <Button

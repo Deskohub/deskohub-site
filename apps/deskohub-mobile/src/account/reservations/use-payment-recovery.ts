@@ -7,7 +7,6 @@ import { checkoutRequestAtom } from "../../booking/checkout/checkout-flow";
 import { retryMessage } from "../../booking/checkout-screen/checkout-copy";
 import type { BookingSelection } from "../../booking/selection/booking-selection";
 import { useAppLocale } from "../../i18n/locale-context";
-import { m } from "../../i18n/messages";
 import type { PaymentRecovery } from "./booking-ticket-model";
 import {
   PaymentPageOutcome,
@@ -16,6 +15,7 @@ import {
   reopenPaymentPageAtom,
   retryPaymentAtom,
 } from "./payment-recovery";
+import { paymentRetryRefusalMessage } from "./payment-recovery-copy";
 import type { ReservationOrder } from "./status-refresh";
 
 /**
@@ -24,7 +24,7 @@ import type { ReservationOrder } from "./status-refresh";
  * server answers decides what the ticket offers next, and the order's status
  * is read again after each: a page it won't reopen isn't offered until a
  * fresh read says it can be (the provider's answer can change), and a retry
- * it refuses isn't offered again on this visit.
+ * it refuses says why and isn't offered again on this visit.
  */
 export const usePaymentRecovery = (
   order: ReservationOrder,
@@ -145,11 +145,12 @@ export const usePaymentRecovery = (
           },
           // The earlier payment may still arrive: never book again now.
           CheckLater: () => {
-            setNotice(m.reservations_payment_retry_settling({}, { locale }));
+            setNotice(paymentRetryRefusalMessage("payment_settling", locale));
             onCheckAgain();
           },
-          BookAgain: () => {
+          BookAgain: ({ reason }) => {
             setRetryRefused(true);
+            setNotice(paymentRetryRefusalMessage(reason, locale));
             onCheckAgain();
           },
           NotFound: onCheckAgain,

@@ -40,6 +40,11 @@ type PaymentActionData = NonNullable<
   Awaited<ReturnType<typeof preparePaymentRetry>>
 >["data"];
 
+type PaymentRetryRefusal = Exclude<
+  NonNullable<PaymentActionData>,
+  { readonly state: "ready" }
+>;
+
 const orderId = workspaceReservationIdSchema.make("reservation-retry");
 
 const renderRetry = ({ isExecuting = false } = {}) => {
@@ -135,27 +140,41 @@ describe("CheckoutStatusPaymentRetry", () => {
     expect(workspaceRouterPush).not.toHaveBeenCalled();
   });
 
-  test.each(["refused", "spot_unavailable"] as const)(
-    "puts the new reservation in the button's place when the retry is %s",
-    (state) => {
+  const refusalNotice = (view: ReturnType<typeof renderRetry>["view"]) =>
+    view.container.querySelector("#checkout-status-payment-retry-refusal")
+      ?.textContent ?? "";
+
+  test.each<PaymentRetryRefusal>([
+    { state: "spot_unavailable" },
+    // A backend that doesn't send the reason yet.
+    { state: "refused" },
+    { state: "refused", reason: "paid" },
+    { state: "refused", reason: "payment_in_progress" },
+    { state: "refused", reason: "late_payment" },
+    { state: "refused", reason: "superseded" },
+    { state: "refused", reason: "reservation_cancelled" },
+    { state: "refused", reason: "reservation_ended" },
+    { state: "refused", reason: "details_unavailable" },
+    { state: "refused", reason: "needs_review" },
+  ])(
+    "says why and puts the new reservation in the button's place when the retry is refused (%o)",
+    (data) => {
       const { button, fallback, options, requiredButton, view } = renderRetry();
       fireEvent.click(requiredButton());
 
       act(() => {
-        options.onSuccess({ data: { state } });
+        options.onSuccess({ data });
       });
 
       expect(button()).toBeNull();
       expect(fallback()).not.toBeNull();
       expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
-      expect(
-        view.container.querySelector("#checkout-status-payment-retry-refusal")
-      ).toEqual(state === "spot_unavailable" ? expect.anything() : null);
+      expect(refusalNotice(view)).not.toBe("");
     }
   );
 
-  test("only refreshes the status while the earlier payment may settle", () => {
-    const { button, fallback, options, requiredButton } = renderRetry();
+  test("says the earlier payment may still settle and keeps the button", () => {
+    const { button, fallback, options, requiredButton, view } = renderRetry();
     fireEvent.click(requiredButton());
 
     act(() => {
@@ -165,6 +184,10 @@ describe("CheckoutStatusPaymentRetry", () => {
     expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
     expect(button()).not.toBeNull();
     expect(fallback()).toBeNull();
+    expect(refusalNotice(view)).not.toBe("");
+
+    fireEvent.click(requiredButton());
+    expect(refusalNotice(view)).toBe("");
   });
 
   test("shows a failure in its alert region", () => {

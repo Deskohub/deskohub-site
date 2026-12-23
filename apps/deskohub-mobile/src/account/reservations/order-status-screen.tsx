@@ -671,7 +671,8 @@ export function OrderStatusScreen({
       {heading}
       <ScrollScreen
         refreshing={pulled && !AsyncResult.isInitial(result)}
-        onRefresh={refreshable ? refresh : undefined}
+        onRefresh={refresh}
+        refreshEnabled={refreshable}
       >
         {isNotFound(result) ? (
           <OrderNotFound onReturn={onMissingReturn} />

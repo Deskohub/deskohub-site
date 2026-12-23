@@ -9,7 +9,7 @@ import {
   temporalInstantToIsoString,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Match, Option } from "effect";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { readStoredBookingContact } from "../../../account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "../../../account/backend/customer-account-link.repository";
@@ -142,6 +142,26 @@ export interface ICheckoutPaymentRetryService {
     input: PaymentRetryInput
   ) => Effect.Effect<PaymentRetryPreparation, PaymentRetryError>;
 }
+
+/**
+ * What the status page does next: open the Pay page of the same order, say
+ * its spot was taken, say a payment may still settle, or say why the order
+ * can't be paid again and offer booking the selection again. An order that
+ * isn't found is refused without a reason.
+ */
+export const toPaymentRetryStart = (preparation: PaymentRetryPreparation) =>
+  Match.value(preparation).pipe(
+    Match.discriminatorsExhaustive("state")({
+      ready: ({ payState }) => ({
+        state: "ready" as const,
+        payUrl: payState.freshPayUrl,
+      }),
+      spot_unavailable: () => ({ state: "spot_unavailable" as const }),
+      payment_settling: () => ({ state: "payment_settling" as const }),
+      not_retryable: ({ reason }) => ({ state: "refused" as const, reason }),
+      not_found: () => ({ state: "refused" as const }),
+    })
+  );
 
 const notFound: PaymentRetryPreparation = { state: "not_found" };
 const refused = (

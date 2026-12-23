@@ -50,5 +50,14 @@
       }
     }
   ],
+  "reservationPaymentRetrySettling": "Your previous payment may still go through. Check again in a few minutes before you pay again.",
+  "reservationPaymentRetrySpotUnavailable": "Your spot is no longer available. Choose a new time to book again.",
+  "reservationPaymentRetryPaid": "This reservation is already paid. You don't need to pay again.",
+  "reservationPaymentRetryInProgress": "A payment for this reservation is already in progress. Check its status before you pay again.",
+  "reservationPaymentRetryLatePayment": "An earlier payment for this reservation arrived late and we're looking into it. Don't pay again.",
+  "reservationPaymentRetrySuperseded": "A newer reservation replaced this one, so it can't be paid any more.",
+  "reservationPaymentRetryCancelled": "This reservation was cancelled, so it can't be paid any more.",
+  "reservationPaymentRetryEnded": "The time of this reservation has already passed. Choose a new time to book again.",
+  "reservationPaymentRetryUnavailable": "This reservation can't be paid again. Start a new one, or contact us if you need help.",
   "reservationErrorMessage": "Checkout could not be started. Please check your details and try again."
 }

@@ -290,6 +290,35 @@ test("offers payment retry for a Team Table without a legacy booked selection", 
   );
 });
 
+// Android and web wrap the scrolled content in the pull-to-refresh control, so
+// dropping it during a read remounted the ticket, and a payment action's
+// answer was lost with it.
+test("keeps the pull-to-refresh control mounted while a read is under way", () => {
+  const order = sampleWorkspaceData("linked", new Date()).orders.get(
+    sampleOrderIds.paymentFailed
+  )?.state;
+  if (!order) throw new Error("Expected an order whose payment failed");
+  const refreshControl = (reading: boolean) => {
+    const state: StatusRefreshState = {
+      order,
+      reading,
+      automatic: AutomaticRefresh.Stopped({ reason: "settled" }),
+      attempt: 0,
+      failure: Option.none(),
+    };
+    const tree = hostTree(
+      <OrderStatusScreen orderId={order.orderId} visit="normal" />,
+      (screen) => withCustomerData(screen, state)
+    );
+    const control = find(tree, "ScrollView")?.props.refreshControl;
+    return isValidElement<{ enabled?: boolean }>(control)
+      ? control.props.enabled
+      : "missing";
+  };
+  expect(refreshControl(false)).toBe(true);
+  expect(refreshControl(true)).toBe(false);
+});
+
 test.each([
   ["fulfilled", true, true],
   ["cancelled", false, false],
