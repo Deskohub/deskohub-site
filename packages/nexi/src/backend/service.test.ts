@@ -1533,6 +1533,7 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
       orderId: nexiOrderId("order-id"),
       operationId: nexiOperationId("authorization-id"),
       operationCount: 1,
+      operationsHoldNoMoney: false,
       amount: "5000",
       currency: "EUR",
       authorizedAmount: undefined,

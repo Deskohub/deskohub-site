@@ -1237,7 +1237,7 @@ describe.skipIf(!testDatabase)(
                   providerOperationId: verifiedOperationId,
                   providerStatus: "EXECUTED",
                   hasActivity: true,
-                  hasMoney: true,
+                  mayHoldMoney: true,
                   mismatches: [],
                 }),
             }),

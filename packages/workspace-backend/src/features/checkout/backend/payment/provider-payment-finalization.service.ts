@@ -47,7 +47,8 @@ export class ProviderPaymentDeferral extends Data.TaggedClass(
 
 /**
  * `bank_step_unfinished`: the payment started, but a day later the bank has
- * neither confirmed nor refused it and no money is authorized or captured.
+ * neither confirmed nor refused it and the provider rules out that any money is
+ * authorized or captured.
  */
 export type ProviderPaymentFinalizationResult =
   | "abandoned"
@@ -469,7 +470,7 @@ function makeProviderPaymentFinalizationServiceLayer(
       /** A verified provider order that is neither paid nor failed. */
       const resolvePendingProviderOrder = Effect.fnUntraced(function* (
         { input, attempt }: VerifiableAttemptFinalization,
-        { hasActivity, hasMoney }: PaymentVerification
+        { hasActivity, mayHoldMoney }: PaymentVerification
       ) {
         const checkedAt = input.abandonmentCheckedAt;
         const orderCreatedAt = attempt.providerOrderCreatedAt;
@@ -495,7 +496,7 @@ function makeProviderPaymentFinalizationServiceLayer(
             : new ProviderPaymentDeferral({ abandonmentCutoff: cutoff });
         }
         if (
-          !hasMoney &&
+          !mayHoldMoney &&
           checkedAt &&
           Temporal.Instant.compare(
             checkedAt,

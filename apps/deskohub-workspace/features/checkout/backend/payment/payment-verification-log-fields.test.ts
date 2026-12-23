@@ -7,7 +7,7 @@ const verification: PaymentVerification = {
   providerOperationId: "operation-id",
   providerOrderStatus: "EXECUTED",
   hasActivity: true,
-  hasMoney: true,
+  mayHoldMoney: true,
   mismatches: ["amount", "currency"],
 };
 

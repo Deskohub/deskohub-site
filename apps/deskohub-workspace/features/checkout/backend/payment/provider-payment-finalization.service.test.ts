@@ -52,6 +52,7 @@ const paidFulfillmentLayer = (
 const emptyPendingVerification = nexiVerificationFixture("pending", {
   operationId: undefined,
   operationCount: 0,
+  operationsHoldNoMoney: true,
   authorizedAmount: "0",
   capturedAmount: "0.00",
   orderStatus: "PENDING",
@@ -417,6 +418,18 @@ describe("ProviderPaymentFinalizationService", () => {
         checkedAt: providerOrderCreatedAt.add({ hours: 24 }),
         verification: startedPendingVerification,
         expected: "bank_step_unfinished",
+      },
+      {
+        name: "with an operation that may hold money after a day",
+        checkedAt: providerOrderCreatedAt.add({ hours: 72 }),
+        verification: {
+          ...startedPendingVerification,
+          provider: {
+            ...startedPendingVerification.provider,
+            operationsHoldNoMoney: false,
+          },
+        },
+        expected: "pending",
       },
       {
         name: "with authorized money after a day",

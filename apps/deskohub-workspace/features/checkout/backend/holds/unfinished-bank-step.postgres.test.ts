@@ -3,10 +3,19 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposService, DotyposUnavailable } from "@deskohub/dotypos";
-import { NexiOrderIdSchema, NexiService } from "@deskohub/nexi";
+import {
+  NexiOrderIdSchema,
+  NexiRuntimeConfig,
+  NexiService,
+} from "@deskohub/nexi";
+import {
+  getLatePaymentStatusKind,
+  toCheckoutStatusKind,
+} from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-reservation-status-kind";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   latePaymentRecoveries,
@@ -27,10 +36,6 @@ import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryService } from "../payment/late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "../payment/late-payment-recovery-queue.service";
-import {
-  type NexiVerification,
-  nexiVerificationFixture,
-} from "../payment/nexi-verification.test-utils";
 import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
@@ -44,13 +49,69 @@ import { UnpaidHoldRelease } from "./unpaid-hold-release.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
-/** The bank started checking the card and never answered. */
-const bankStepOpen = nexiVerificationFixture("pending", {
-  operationCount: 1,
-  authorizedAmount: "0",
-  capturedAmount: "0",
-  orderStatus: "AUTHORIZATION",
+type NexiOperationAnswer = {
+  readonly operationType?: string;
+  readonly operationResult?: string;
+};
+type NexiAnswer = {
+  readonly operations: readonly NexiOperationAnswer[];
+  readonly totals?: {
+    readonly authorizedAmount?: string;
+    readonly capturedAmount?: string;
+  };
+};
+
+const authorization = (operationResult?: string): NexiAnswer => ({
+  operations: [
+    {
+      operationType: "AUTHORIZATION",
+      ...(operationResult && { operationResult }),
+    },
+  ],
 });
+
+/** The bank started checking the card and never answered. */
+const bankStepOpen = authorization("THREEDS_VALIDATED");
+
+/** Nexi answering an order lookup; the test environment pays in EUR. */
+const nexiAnswering = ({ operations, totals }: NexiAnswer) =>
+  NexiService.Live.pipe(
+    Layer.provide(
+      Layer.merge(
+        Layer.succeed(NexiRuntimeConfig, {
+          baseUrl: "https://nexi.example.test",
+          apiKey: "synthetic-api-key",
+          apiTimeout: 1000,
+        }),
+        Layer.succeed(
+          FetchHttpClient.Fetch,
+          Object.assign(
+            async (request: RequestInfo | URL) => {
+              const url = request instanceof Request ? request.url : request;
+              const amount = { amount: "35000", currency: "EUR" };
+              return Response.json({
+                orderStatus: {
+                  ...totals,
+                  lastOperationType: operations.at(-1)?.operationType,
+                  order: {
+                    orderId: new URL(url).pathname.split("/").at(-1),
+                    ...amount,
+                  },
+                },
+                operations: operations.map((operation, index) => ({
+                  operationId: `operation-${index}`,
+                  operationAmount: amount.amount,
+                  operationCurrency: amount.currency,
+                  ...operation,
+                })),
+              });
+            },
+            { preconnect: globalThis.fetch.preconnect }
+          )
+        )
+      )
+    )
+  );
 
 describe.skipIf(!testDatabase)(
   "a booking whose customer left during the bank step, on disposable Postgres",
@@ -73,6 +134,7 @@ describe.skipIf(!testDatabase)(
       const attemptId = paymentAttemptIdSchema.make(
         `bank-step-${crypto.randomUUID()}`
       );
+      const qrAttemptId = paymentAttemptIdSchema.make(`qr-${attemptId}`);
       await run(
         db.insert(paymentAttempts).values({
           id: attemptId,
@@ -96,11 +158,24 @@ describe.skipIf(!testDatabase)(
       );
       if (payment === "shared window") {
         await run(
+          db.insert(paymentAttempts).values({
+            id: qrAttemptId,
+            orderId,
+            workspaceReservationId: reservation.id,
+            provider: "fio",
+            state: "pending",
+            amountValue: 35_000,
+            amountExponent: 2,
+            currency: "CZK",
+          })
+        );
+        await run(
           db.insert(reservationPaymentWindows).values({
             orderId,
             expiresAt: holdExpiresAt,
             accountKey: "synthetic-account",
             cardAttemptId: attemptId,
+            qrAttemptId,
           })
         );
       }
@@ -108,6 +183,7 @@ describe.skipIf(!testDatabase)(
         reservationId: reservation.id,
         orderId,
         attemptId,
+        qrAttemptId,
         holdExpiresAt,
         hoursLater: (hours: number) =>
           startedAt.add({ minutes: Math.round(hours * 60) }),
@@ -135,7 +211,7 @@ describe.skipIf(!testDatabase)(
       )
     ).pipe(Layer.provideMerge(testDatabase.layer));
 
-    const servicesFor = (verification: NexiVerification) => {
+    const servicesFor = (answer: NexiAnswer) => {
       const collaborators = Layer.mergeAll(
         repositories,
         recordCheckoutAnalytics().layer,
@@ -156,13 +232,7 @@ describe.skipIf(!testDatabase)(
         Layer.mock(ReservationFulfillment, {
           run: () => Effect.die("must not confirm the booking"),
         }),
-        PaymentProvidersFromNexi.pipe(
-          Layer.provide(
-            Layer.mock(NexiService, {
-              verifyPaymentOutcome: () => Effect.succeed(verification),
-            })
-          )
-        )
+        PaymentProvidersFromNexi.pipe(Layer.provide(nexiAnswering(answer)))
       );
       return Layer.mergeAll(
         ReservationHoldCleanupService.Default,
@@ -181,7 +251,7 @@ describe.skipIf(!testDatabase)(
     const cleanUp = (
       booking: Booking,
       hoursLater: number,
-      verification = bankStepOpen
+      answer = bankStepOpen
     ) =>
       run(
         ReservationHoldCleanupService.pipe(
@@ -192,44 +262,50 @@ describe.skipIf(!testDatabase)(
               checkedAt: booking.hoursLater(hoursLater),
             })
           ),
-          Effect.provide(servicesFor(verification))
+          Effect.provide(servicesFor(answer))
         )
       );
 
-    /** The bank confirms after the release, and Nexi tells Workspace. */
+    /** The money arrives after the release, by card or by QR transfer. */
     const confirmLate = (
       booking: Booking,
-      payment: "own hold" | "shared window"
+      payment: "own hold" | "shared window" | "QR transfer"
     ) =>
       run(
         Effect.gen(function* () {
           const paidAt = booking.hoursLater(30);
-          if (payment === "shared window") {
-            const lifecycle = yield* PaymentLifecycleRepository;
-            const { settlement } = yield* lifecycle.markPaid({
-              id: booking.attemptId,
-              orderId: booking.orderId,
-              providerOperationId: "synthetic-late-operation",
-              paidAt,
-            });
-            return settlement;
-          }
+          const lifecycle = yield* PaymentLifecycleRepository;
           const recoveries = yield* LatePaymentRecoveryRepository;
-          yield* recoveries.start({
-            paymentAttemptId: booking.attemptId,
-            workspaceReservationId: booking.reservationId,
-            verifiedPaidAt: paidAt,
-          });
+          const paymentAttemptId =
+            payment === "QR transfer" ? booking.qrAttemptId : booking.attemptId;
+          const receipt = {
+            id: paymentAttemptId,
+            orderId: booking.orderId,
+            providerOperationId: `late-${paymentAttemptId}`,
+            paidAt,
+          };
+          if (payment === "shared window") {
+            const { settlement } = yield* lifecycle.markPaid(receipt);
+            expect(settlement).toBe("recovery_pending");
+          } else if (payment === "QR transfer") {
+            expect(yield* lifecycle.recordVerifiedQrPayment(receipt)).toEqual({
+              status: "recover",
+            });
+          } else {
+            yield* recoveries.start({
+              paymentAttemptId,
+              workspaceReservationId: booking.reservationId,
+              verifiedPaidAt: paidAt,
+            });
+          }
           const recovery = yield* LatePaymentRecoveryService;
-          return yield* recovery.recover({
-            paymentAttemptId: booking.attemptId,
-          });
+          return yield* recovery.recover({ paymentAttemptId });
         }).pipe(
           Effect.provide(Layer.merge(servicesFor(bankStepOpen), repositories))
         )
       );
 
-    const read = async (booking: Booking) => {
+    const read = async (booking: Booking, attemptId = booking.attemptId) => {
       const [reservation] = await run(
         db
           .select()
@@ -240,11 +316,22 @@ describe.skipIf(!testDatabase)(
         db
           .select()
           .from(paymentAttempts)
-          .where(eq(paymentAttempts.id, booking.attemptId))
+          .where(eq(paymentAttempts.id, attemptId))
       );
+      const [recovery] = await run(
+        db
+          .select()
+          .from(latePaymentRecoveries)
+          .where(eq(latePaymentRecoveries.paymentAttemptId, attemptId))
+      );
+      const booked = requireValue(reservation, "reservation");
       return {
-        reservation: requireValue(reservation, "reservation"),
+        reservation: booked,
         attempt: requireValue(attempt, "payment attempt"),
+        recovery,
+        customerStatus:
+          getLatePaymentStatusKind(booked, recovery ?? null) ??
+          toCheckoutStatusKind(booked, Temporal.Now.instant()),
       };
     };
 
@@ -282,21 +369,54 @@ describe.skipIf(!testDatabase)(
         });
       });
 
-      test("keeps a booking whose payment holds money", async () => {
-        const booking = await insertBooking(payment);
-        cancelReservation.mockClear();
+      test.each<[string, NexiAnswer]>([
+        ["an authorization without order totals", authorization("AUTHORIZED")],
+        [
+          "an authorization with zero order totals",
+          {
+            ...authorization("AUTHORIZED"),
+            totals: { authorizedAmount: "0", capturedAmount: "0" },
+          },
+        ],
+        [
+          "an authorized order total",
+          { ...bankStepOpen, totals: { authorizedAmount: "35000" } },
+        ],
+        ["an unknown result", authorization("SOMETHING_NEW")],
+        ["no result", authorization()],
+        [
+          "an unfinished void",
+          {
+            operations: [{ operationType: "VOID", operationResult: "PENDING" }],
+          },
+        ],
+        [
+          "an authorization next to an unfinished capture",
+          {
+            operations: [
+              { operationType: "AUTHORIZATION", operationResult: "AUTHORIZED" },
+              { operationType: "CAPTURE", operationResult: "PENDING" },
+            ],
+          },
+        ],
+      ])(
+        "keeps the booking for staff when Nexi reports %s",
+        async (_name, answer) => {
+          const booking = await insertBooking(payment);
+          cancelReservation.mockClear();
 
-        expect(
-          await cleanUp(
-            booking,
-            48,
-            nexiVerificationFixture("pending", { authorizedAmount: "35000" })
-          )
-        ).toBe("skipped");
+          expect(await cleanUp(booking, 48, answer)).toBe("skipped");
 
-        expect(cancelReservation).not.toHaveBeenCalled();
-        expect((await read(booking)).reservation.reservationState).toBe("held");
-      });
+          expect(cancelReservation).not.toHaveBeenCalled();
+          const { reservation, attempt } = await read(booking);
+          expect(attempt.state).toBe("pending");
+          // This code shows staff that the payment needs review.
+          expect(reservation).toMatchObject({
+            reservationState: "held",
+            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+          });
+        }
+      );
 
       test("refunds a payment the bank confirms after the release", async () => {
         const booking = await insertBooking(payment);
@@ -308,10 +428,12 @@ describe.skipIf(!testDatabase)(
         expect(await read(booking)).toMatchObject({
           reservation: { reservationState: "cancelled" },
           attempt: { state: "paid", refundState: "required" },
+          recovery: { failureCode: "late_payment_after_unfinished_bank_step" },
+          customerStatus: "late_payment_refund",
         });
       });
 
-      test("still refunds when Dotypos could not release the booking", async () => {
+      test("frees the spot before the refund when Dotypos had refused the release", async () => {
         const booking = await insertBooking(payment);
         cancelReservation.mockImplementationOnce(() =>
           Effect.fail(
@@ -329,28 +451,26 @@ describe.skipIf(!testDatabase)(
 
         expect(await confirmLate(booking, payment)).toBe("refund_required");
 
-        expect((await read(booking)).attempt).toMatchObject({
-          state: "paid",
-          refundState: "required",
+        // A paid booking is never cleaned up again, so recovery frees the seat.
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
+        expect(await read(booking)).toMatchObject({
+          reservation: { reservationState: "cancelled" },
+          attempt: { state: "paid", refundState: "required" },
+          customerStatus: "late_payment_refund",
         });
-        if (payment === "own hold") {
-          // A paid booking is never cleaned up again, so recovery frees the seat.
-          expect(cancelReservation).toHaveBeenCalledTimes(1);
-          expect((await read(booking)).reservation.reservationState).toBe(
-            "cancelled"
-          );
-          const [recovery] = await run(
-            db
-              .select()
-              .from(latePaymentRecoveries)
-              .where(
-                eq(latePaymentRecoveries.paymentAttemptId, booking.attemptId)
-              )
-          );
-          expect(recovery?.failureCode).toBe(
-            "late_payment_after_unfinished_bank_step"
-          );
-        }
+      });
+    });
+
+    test("refunds a QR transfer that arrives after the release", async () => {
+      const booking = await insertBooking("shared window");
+      await cleanUp(booking, 24);
+
+      expect(await confirmLate(booking, "QR transfer")).toBe("refund_required");
+
+      expect(await read(booking, booking.qrAttemptId)).toMatchObject({
+        reservation: { reservationState: "cancelled" },
+        attempt: { state: "paid", refundState: "required" },
+        customerStatus: "late_payment_refund",
       });
     });
   }

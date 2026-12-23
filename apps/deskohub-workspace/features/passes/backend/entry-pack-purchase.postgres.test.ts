@@ -720,6 +720,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                       ? undefined
                       : NexiOperationIdSchema.make("synthetic-operation"),
                     operationCount: abandoned ? 0 : 1,
+                    operationsHoldNoMoney: abandoned,
                     amount: input.amount,
                     authorizedAmount: undefined,
                     capturedAmount:

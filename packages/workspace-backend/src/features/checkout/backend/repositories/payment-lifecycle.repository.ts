@@ -379,15 +379,12 @@ const admitLatePublicSettlement = Effect.fnUntraced(function* (
     .update(paymentAttempts)
     .set({
       state: "expired",
-      failureCode: publicPaymentWindowExpiredFailureCode,
+      // Recovery only refunds an attempt cleanup gave up on.
+      failureCode: sql`case when ${paymentAttempts.failureCode} = ${paymentUnfinishedAtBankStepFailureCode} then ${paymentAttempts.failureCode} else ${publicPaymentWindowExpiredFailureCode} end`,
       updatedAt: input.paidAt,
     })
     .where(
-      and(
-        eq(paymentAttempts.id, input.id),
-        ne(paymentAttempts.state, "paid"),
-        sql`${paymentAttempts.failureCode} is distinct from ${paymentUnfinishedAtBankStepFailureCode}`
-      )
+      and(eq(paymentAttempts.id, input.id), ne(paymentAttempts.state, "paid"))
     )
     .returning();
   if (!attempt) return undefined;

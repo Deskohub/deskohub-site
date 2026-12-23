@@ -56,18 +56,16 @@ StartRecovery(a, crash) ==
 \* Fault recoverUnfinishedBankStep books it again instead.
 GivenUp(a) == att[a] = "unfinished" /\ Fault # "recoverUnfinishedBankStep"
 
-\* repositories/payment-lifecycle.repository.ts canRecoverPublicReservation and
-\* the attempt update in admitLatePublicSettlement.
+\* repositories/payment-lifecycle.repository.ts canRecoverPublicReservation.
 CanRecoverPublic ==
   /\ booking # "confirmed"
-  /\ ~GivenUp("A")
   /\ active = "A"
   /\ payState # "paid"
   /\ cause = "none"
 
 \* markPaid for the window card: the window branch, then the aggregate update.
-\* A late card is admitted to recovery by admitLatePublicSettlement or refunded
-\* by requireCardSettlementRefund.
+\* A late card is admitted to recovery by admitLatePublicSettlement, which keeps
+\* a given-up attempt's failure code, or refunded by requireCardSettlementRefund.
 SettleWindowCard(crash) ==
   IF payState = "paid" /\ active = "A" THEN
     /\ seen' = [seen EXCEPT !["A"] = "kept"]
@@ -79,7 +77,7 @@ SettleWindowCard(crash) ==
   ELSE IF booking # "held" \/ payState # "pending" \/ active # "A"
           \/ ~windowOpen \/ recovery["A"] # "none" THEN
     IF CanRecoverPublic THEN
-      /\ att' = [att EXCEPT !["A"] = "expired"]
+      /\ att' = [att EXCEPT !["A"] = IF GivenUp("A") THEN @ ELSE "expired"]
       /\ payState' = "expired"
       /\ StartRecovery("A", crash)
       /\ UNCHANGED <<booking, active>>
