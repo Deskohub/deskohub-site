@@ -196,6 +196,8 @@ const makeCancellation = (
         Effect.provideService(CurrentAdministrationAction, {
           id: actionId,
           markReplayed: Effect.void,
+          nameRecord: () => Effect.void,
+          reportFailure: () => Effect.void,
         }),
         Effect.provide(layer)
       )

@@ -1,4 +1,5 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Option } from "effect";
@@ -110,6 +111,7 @@ export class AdministratorRoster extends Context.Service<
               })
             )
           );
+          yield* nameChangedRecord(account.accountId);
           const isReviewAccount = yield* Effect.flatMap(
             ReviewAccounts,
             (reviewAccounts) =>

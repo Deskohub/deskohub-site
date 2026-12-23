@@ -376,6 +376,8 @@ describe.skipIf(!testDatabase)("administration request ledger", () => {
           Effect.provideService(CurrentAdministrationAction, {
             id: crypto.randomUUID(),
             markReplayed: Ref.update(replays, (count) => count + 1),
+            nameRecord: () => Effect.void,
+            reportFailure: () => Effect.void,
           })
         );
       const applied = await Effect.runPromise(Ref.make(0));
@@ -622,6 +624,8 @@ describe.skipIf(!testDatabase)("administration request ledger", () => {
           Effect.provideService(CurrentAdministrationAction, {
             id: crypto.randomUUID(),
             markReplayed: Ref.update(replays, (count) => count + 1),
+            nameRecord: () => Effect.void,
+            reportFailure: () => Effect.void,
           })
         )
       );

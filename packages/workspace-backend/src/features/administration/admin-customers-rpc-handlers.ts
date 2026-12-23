@@ -7,8 +7,7 @@ import {
 import { DateTime, Effect, Layer, Option } from "effect";
 import { answerUnavailable } from "../../shared/answer-unavailable";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../account/auth/rpc-session";
-import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
+import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import { AdministrationCustomerReads } from "./administration-customer-reads.service";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import {
@@ -107,5 +106,5 @@ export const AdminCustomersRpcHandlers = Layer.mergeAll(
   adminCustomersRpcHandlersOver(
     AdministrationCustomerReads.Default.pipe(Layer.provide(ContainerDotypos))
   ),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

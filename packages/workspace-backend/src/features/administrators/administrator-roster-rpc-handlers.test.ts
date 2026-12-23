@@ -7,6 +7,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, type Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -28,6 +29,8 @@ import {
   AdministratorRoster,
   AdministratorSelfRevocationError,
 } from "./backend/administrator-roster.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const actorEmail = testEmailAddress("roster-rpc-actor");
 const grantedEmail = testEmailAddress("roster-rpc-granted");
@@ -109,7 +112,9 @@ const runRoster = (
   });
   const layer = Layer.mergeAll(
     AdministratorRosterRpcHandlersOver.pipe(Layer.provide(roster)),
-    RequireAdministratorLive.pipe(Layer.provide(grants)),
+    RequireAdministratorLive.pipe(
+      Layer.provide(Layer.merge(grants, actionLog.layer))
+    ),
     CallerContextLive.pipe(Layer.provide(Layer.merge(session, reviewers))),
     caller
   );

@@ -14,8 +14,7 @@ import {
   WorkspaceGoogleCalendarLayer,
 } from "../../../shared/backend/config/google-calendar.config";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../../account/auth/rpc-session";
-import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import {
   type AdminDiscount,
   type AdminDiscountCode,
@@ -227,5 +226,5 @@ export const AdminDiscountsRpcHandlers = Layer.mergeAll(
       )
     )
   ),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

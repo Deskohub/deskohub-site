@@ -9,8 +9,7 @@ import { Config, Effect, Layer, Option, Schema } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import { answerUnavailable } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
-import { RequireAdministratorLive } from "../account/auth/rpc-session";
-import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
+import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import { getNexiRequestTimeoutMilliseconds } from "../checkout/backend/payment/nexi-request-timeout";
 import {
   FioPaymentSettlementRepository,
@@ -147,5 +146,5 @@ export const AdminPaymentsRpcHandlers = Layer.mergeAll(
       )
     )
   ),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

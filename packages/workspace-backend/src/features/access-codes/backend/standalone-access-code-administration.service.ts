@@ -16,10 +16,10 @@ import type {
   StandaloneAccessCodeCreationOutcome,
   StandaloneAccessCodeFailureCode,
   StandaloneAccessCodeProviderVariance,
-  StandaloneAccessCodeSource,
 } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import { standaloneAccessCodeAttemptStaleAfterMilliseconds } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
+import type { AdministrationSource } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   localDateTimeToInstant,
@@ -72,7 +72,7 @@ interface IStandaloneAccessCodeAdministration {
   readonly create: (input: {
     readonly attemptId: AdministrationStandaloneAccessCodeAttemptId;
     readonly actor: AdministratorAccountActor;
-    readonly source: StandaloneAccessCodeSource;
+    readonly source: AdministrationSource;
     readonly request: AdministrationStandaloneAccessCodeCreateInput;
     readonly providerCredentialRemovedAttemptId?: AdministrationStandaloneAccessCodeAttemptId;
   }) => Effect.Effect<

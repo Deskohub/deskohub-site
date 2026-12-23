@@ -26,12 +26,17 @@ import {
   Ref,
   Schema,
 } from "effect";
-import { HttpServerRequest } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import {
   HttpApi,
   type HttpApiEndpoint,
   type HttpApiGroup,
 } from "effect/http-api";
+import {
+  type AdministrationChange,
+  administrationChange,
+  storableRecordId,
+} from "./administration-changes";
 
 /** How long recording a request's end may hold its response. */
 const finishTimeout = "5 seconds";
@@ -56,7 +61,14 @@ export const AdministrationActionRecordLive = Layer.effect(
           Option.match({
             onNone: () => httpEffect,
             onSome: (operation) =>
-              recordAdministrationAction(operation, httpEffect).pipe(
+              requestFields.pipe(
+                Effect.flatMap((fields) =>
+                  recordAdministrationAction(
+                    administrationChange(operation, fields),
+                    httpEffect,
+                    mapServiceFailure
+                  )
+                ),
                 Effect.provideService(AdministrationActionLog, log)
               ),
           })
@@ -65,26 +77,49 @@ export const AdministrationActionRecordLive = Layer.effect(
   })
 );
 
-/** Records an operation before it runs and records how it ended. */
+type ActionStart = ReturnType<AdministrationActionLog["Service"]["start"]>;
+
+/**
+ * Records a change before it runs and records how it ended. When the start
+ * can't be recorded, nothing runs and the call fails with what `unrecorded`
+ * makes of the failure, in the words of the caller's own channel.
+ */
 export const recordAdministrationAction = Effect.fn(
   "AdministrationActionRecord.record"
-)(function* <A, E, R>(
-  operation: AdministrationOperationReference,
-  effect: Effect.Effect<A, E, R>
+)(function* <A, E, R, Refusal>(
+  { operation, changedRecordId }: AdministrationChange,
+  effect: Effect.Effect<A, E, R>,
+  unrecorded: (
+    start: ActionStart
+  ) => Effect.Effect<Effect.Success<ActionStart>, Refusal>
 ) {
   const log = yield* AdministrationActionLog;
   const caller = yield* CurrentAdministrationCaller;
-  const id = yield* log.start({ operation, caller }).pipe(mapServiceFailure);
-  const replayed = yield* Ref.make(false);
+  const id = yield* log
+    .start({ operation, changedRecordId, caller })
+    .pipe(unrecorded);
+  const report = yield* Ref.make<AdministrationActionReport>({
+    replayed: false,
+  });
   return yield* effect.pipe(
     Effect.provideService(CurrentAdministrationAction, {
       id,
-      markReplayed: Ref.set(replayed, true),
+      markReplayed: Ref.update(report, (reported) => ({
+        ...reported,
+        replayed: true,
+      })),
+      nameRecord: (recordId) =>
+        Ref.update(report, (reported) => ({
+          ...reported,
+          recordId: storableRecordId(recordId) ?? undefined,
+        })),
+      reportFailure: (failure) =>
+        Ref.update(report, (reported) => ({ ...reported, failure })),
     }),
     Effect.onExit((exit) =>
-      Ref.get(replayed).pipe(
-        Effect.flatMap((wasReplayed) =>
-          log.finish(id, endOf(exit, wasReplayed))
+      Ref.get(report).pipe(
+        Effect.flatMap((reported) =>
+          log.finish(id, endOf(exit, reported), reported.recordId)
         ),
         Effect.timeout(finishTimeout),
         Effect.catchCause(() =>
@@ -97,6 +132,13 @@ export const recordAdministrationAction = Effect.fn(
     )
   );
 });
+
+/** What the running change reported about itself. */
+interface AdministrationActionReport {
+  readonly replayed: boolean;
+  readonly recordId?: string | undefined;
+  readonly failure?: string | undefined;
+}
 
 /**
  * The operation a request records, or none for a read, a dry run or a
@@ -180,6 +222,20 @@ const requestBody = HttpServerRequest.HttpServerRequest.pipe(
 );
 
 /**
+ * The request's body fields and path parameters, by name, before the
+ * endpoint decodes them. A parameter wins over a body field of its name, as
+ * the parameter is what picks the record.
+ */
+const requestFields = Effect.gen(function* () {
+  const body = yield* requestBody;
+  const route = yield* Effect.serviceOption(HttpRouter.RouteContext);
+  return {
+    ...(Predicate.isObject(body) && body),
+    ...Option.getOrUndefined(route)?.params,
+  };
+});
+
+/**
  * Whether the request runs its operation as the dry run its contract
  * declares as the preview: the body decodes to `dryRun: true` with the
  * payload schema the endpoint picks for the request's JSON media type and
@@ -237,9 +293,10 @@ const TaggedError = Schema.Struct({ _tag: Schema.NonEmptyString });
 
 const endOf = (
   exit: Exit.Exit<unknown, unknown>,
-  replayed: boolean
+  { failure, replayed }: AdministrationActionReport
 ): AdministrationActionEnd => {
   if (Exit.isSuccess(exit)) {
+    if (failure !== undefined) return { outcome: "failed", failure };
     return { outcome: replayed ? "replayed" : "succeeded" };
   }
   return Cause.findErrorOption(exit.cause).pipe(

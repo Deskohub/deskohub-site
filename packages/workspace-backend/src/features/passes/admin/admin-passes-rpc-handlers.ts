@@ -10,11 +10,10 @@ import type { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../../account/auth/rpc-session";
+import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import { reservationAdministration } from "../../administration/admin-reservation-writes";
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import { passReservationCancellerOver } from "../../administration/pass-reservation-cancellation";
-import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/backend/google-calendar-workspace-limitations.service";
@@ -132,5 +131,5 @@ export const AdminPassesRpcHandlers = Layer.mergeAll(
     ),
     passChangeServices
   ),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

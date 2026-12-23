@@ -1,5 +1,6 @@
 import type { AdministrationLegacyUsername } from "@deskohub/workspace-admin-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
 import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
@@ -267,6 +268,7 @@ export class LegacyAdministratorBackfill extends Context.Service<
               })
             )
           );
+          yield* nameChangedRecord(account.accountId);
           return yield* backfill({ account, dryRun, legacyUsername }).pipe(
             Effect.mapError(LegacyAdministratorBackfillError.storage)
           );

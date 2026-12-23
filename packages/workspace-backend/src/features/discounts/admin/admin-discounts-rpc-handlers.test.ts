@@ -12,6 +12,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -34,6 +35,8 @@ import {
   DiscountAdministration,
 } from "./discount-administration.service";
 import { DiscountAdminNotFoundError } from "./discount-administration-errors";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const discountId = storedDiscountIdSchema.make(
   "00000000-0000-4000-8000-000000000004"
@@ -82,9 +85,12 @@ const run = (
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(caller === "administrator"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(caller === "administrator"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(

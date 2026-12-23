@@ -22,6 +22,7 @@ import {
   readPreviewWithArguments,
   writeOperation,
 } from "./administration-operation";
+import { administrationSources } from "./administration-source";
 import { administrationCalendarDate } from "./calendar-date";
 import {
   DhwVersion,
@@ -966,7 +967,7 @@ export type AdministrationInvoiceNotices =
 export const AdministrationInvoiceCancellation = Schema.Struct({
   cancelledAt: Schema.String,
   cause: Schema.Literals(["invoice_cancellation", "reservation_cancellation"]),
-  source: Schema.Literals(["admin-ui", "dhw-cli", "assistant"]),
+  source: Schema.Literals(administrationSources),
   /** The administrator's login email when they cancelled. */
   actor: Schema.String,
   correctiveDocumentNumber: Schema.String,
@@ -1025,9 +1026,7 @@ export const AdministrationInvoiceListItem = Schema.Struct({
   source: Schema.Literals([
     "reservation-request",
     "post-order-link",
-    "admin-ui",
-    "dhw-cli",
-    "assistant",
+    ...administrationSources,
     "legacy",
   ]),
   /**

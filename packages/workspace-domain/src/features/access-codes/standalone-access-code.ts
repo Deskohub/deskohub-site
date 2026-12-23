@@ -32,14 +32,6 @@ export const standaloneAccessCodeProviderVariances = [
   2, 3,
 ] satisfies readonly StandaloneAccessCodeProviderVariance[];
 
-export const standaloneAccessCodeSources = [
-  "admin-ui",
-  "dhw-cli",
-  "assistant",
-] as const;
-export type StandaloneAccessCodeSource =
-  (typeof standaloneAccessCodeSources)[number];
-
 export const standaloneAccessCodeFailureCodes = [
   "standalone_provider_rejected",
   "standalone_provider_ambiguous",

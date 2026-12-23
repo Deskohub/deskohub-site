@@ -25,6 +25,7 @@ import {
   databaseClient,
   databasePostgresLayer,
 } from "../../db/database-client";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   databaseFailure,
@@ -46,6 +47,8 @@ import {
   StandaloneAccessCodeRpcHandlers,
   StandaloneAccessCodeRpcHandlersOver,
 } from "./standalone-access-code-rpc-handlers";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const actor = {
   accountId: Schema.decodeSync(customerAccountIdSchema)("synthetic-admin"),
@@ -248,9 +251,12 @@ const runGated = <A, E>(
           handlers,
           RequireAdministratorLive.pipe(
             Layer.provide(
-              Layer.mock(AccountRoleGrants)({
-                has: () => Effect.succeed(granted),
-              })
+              Layer.merge(
+                Layer.mock(AccountRoleGrants)({
+                  has: () => Effect.succeed(granted),
+                }),
+                actionLog.layer
+              )
             )
           ),
           CallerContextLive.pipe(

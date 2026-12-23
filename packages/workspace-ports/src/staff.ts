@@ -390,7 +390,9 @@ const directReferences: ReadonlyMap<string, DirectStaffOperation> = new Map(
   Object.entries(staffOperationAliases)
 );
 
-export const staffApiReference = (operation: string) =>
+export const staffApiReference = <Operation extends string>(
+  operation: Operation
+): Operation | DirectStaffOperation =>
   directReferences.get(operation) ?? operation;
 
 export type StaffAdapter<Handler> = ActionBindings<

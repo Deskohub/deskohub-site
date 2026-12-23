@@ -14,6 +14,7 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -33,6 +34,8 @@ import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.re
 import { CoworkPassesReleaseGate } from "../backend/cowork-passes-release-gate";
 import { adminPassesRpcHandlersOver } from "./admin-passes-rpc-handlers";
 import { PassReservationCanceller } from "./pass-reservation-canceller";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const passId = orderIdSchema.make("00000000-0000-4000-8000-000000000001");
 const customerId = DotyposCustomerIdSchema.make("customer-synthetic");
@@ -86,9 +89,12 @@ const run = (
     adminPassesRpcHandlersOver(sources, changes).pipe(Layer.provide(database)),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(caller === "administrator"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(caller === "administrator"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(

@@ -181,9 +181,7 @@ type InvoiceAdministrationSource =
   | "pass-purchase"
   | "reservation-request"
   | "post-order-link"
-  | "admin-ui"
-  | "dhw-cli"
-  | "assistant"
+  | AdministrationSource
   | "legacy";
 
 export type InvoiceAdministrationListItem = {

@@ -12,10 +12,14 @@ import {
   CurrentAdministrationCaller,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import {
+  nameChangedRecord,
+  reportAnsweredFailure,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Exit, Layer, Option, type Schema } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
 import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
@@ -68,10 +72,15 @@ type ActionLogEvent =
   | {
       readonly event: "start";
       readonly operation: string;
+      readonly changedRecordId: string | null;
       readonly channel: AdministrationChannel;
     }
   | { readonly event: "operation" }
-  | { readonly event: "finish"; readonly end: AdministrationActionEnd };
+  | {
+      readonly event: "finish";
+      readonly end: AdministrationActionEnd;
+      readonly namedRecordId?: string;
+    };
 
 const makeActionLog = (
   options: {
@@ -82,7 +91,7 @@ const makeActionLog = (
 ) => {
   const events: ActionLogEvent[] = [];
   const layer = Layer.succeed(AdministrationActionLog, {
-    start: ({ operation, caller }) =>
+    start: ({ operation, changedRecordId, caller }) =>
       options.startFails
         ? Effect.fail(
             new EffectDrizzleQueryError({
@@ -92,10 +101,15 @@ const makeActionLog = (
             })
           )
         : Effect.sync(() => {
-            events.push({ event: "start", operation, channel: caller.channel });
+            events.push({
+              event: "start",
+              operation,
+              changedRecordId,
+              channel: caller.channel,
+            });
             return "01980000-0000-7000-8000-0000000000e1";
           }),
-    finish: (_id, end) => {
+    finish: (_id, end, namedRecordId) => {
       if (options.finishDies) {
         return Effect.die(new Error("The action log is unreachable."));
       }
@@ -103,7 +117,11 @@ const makeActionLog = (
         return Effect.never;
       }
       return Effect.sync(() => {
-        events.push({ event: "finish", end });
+        events.push({
+          event: "finish",
+          end,
+          ...(namedRecordId !== undefined && { namedRecordId }),
+        });
       });
     },
   });
@@ -270,6 +288,7 @@ describe("administration action record", () => {
       {
         event: "start",
         operation: "administration.retryReservationWithdrawal",
+        changedRecordId: reservationId,
         channel: sessionChannel,
       },
       { event: "operation" },
@@ -297,6 +316,7 @@ describe("administration action record", () => {
       {
         event: "start",
         operation: "administration.renameSession",
+        changedRecordId: sessionChannel.sessionId,
         channel: sessionChannel,
       },
       { event: "operation" },
@@ -346,6 +366,7 @@ describe("administration action record", () => {
     const startOf = {
       event: "start",
       operation: "administration.backfillReservationProductDetails",
+      changedRecordId: null,
       channel: sessionChannel,
     } as const;
 
@@ -398,6 +419,7 @@ describe("administration action record", () => {
     expect(events[0]).toEqual({
       event: "start",
       operation: "administration.renameSession",
+      changedRecordId: sessionChannel.sessionId,
       channel: sessionChannel,
     });
   });
@@ -442,6 +464,28 @@ describe("administration action record", () => {
     expect(events.at(-1)).toEqual({
       event: "finish",
       end: { outcome: "replayed" },
+    });
+  });
+
+  test("records the record the operation named and a failure it answered", async () => {
+    const { events, layer } = makeActionLog();
+    const handler = serve({
+      actionLog: layer,
+      authentication: {
+        renameSession: () =>
+          nameChangedRecord("named-record").pipe(
+            Effect.andThen(reportAnsweredFailure("SyntheticRefusal")),
+            Effect.as(true)
+          ),
+      },
+    });
+
+    await call(handler, renameSession);
+
+    expect(events.at(-1)).toEqual({
+      event: "finish",
+      end: { outcome: "failed", failure: "SyntheticRefusal" },
+      namedRecordId: "named-record",
     });
   });
 
@@ -497,11 +541,13 @@ describe("administration action record", () => {
     expect(undecodable.status).toBeGreaterThanOrEqual(400);
     expect(
       events.flatMap((event) =>
-        event.event === "start" ? [event.operation] : []
+        event.event === "start"
+          ? [[event.operation, event.changedRecordId]]
+          : []
       )
     ).toEqual([
-      "administration.mutateDiscounts.delete-code",
-      "administration.mutateDiscounts",
+      ["administration.mutateDiscounts.delete-code", body.mutation.id],
+      ["administration.mutateDiscounts", null],
     ]);
     expect(events[1]).toEqual({
       event: "finish",
@@ -619,11 +665,13 @@ describe("administration action record", () => {
       {
         event: "start",
         operation: "administration.createInvoice",
+        changedRecordId: "01980000-0000-7000-8000-000000000009",
         channel: assistantChannel,
       },
       {
         event: "start",
         operation: "administration.createStandaloneAccessCode",
+        changedRecordId: "01980000-0000-7000-8000-000000000042",
         channel: assistantChannel,
       },
     ]);
@@ -649,6 +697,12 @@ describe("administration action record", () => {
           actor: cliSessionAdministrator,
           channel: sessionChannel,
         }),
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request("https://workspace.deskohub.test/", { method: "PATCH" })
+          )
+        ),
         Effect.provide(
           AdministrationActionRecordLive.pipe(Layer.provide(actionLog))
         ),

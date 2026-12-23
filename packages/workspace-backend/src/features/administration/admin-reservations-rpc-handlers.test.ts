@@ -10,6 +10,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -23,7 +24,6 @@ import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../account/auth/rpc-session";
-import { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
@@ -42,6 +42,8 @@ import {
   ReservationAdministrationError,
   ReservationAdministrationService,
 } from "./reservation-administration.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const reservationId = workspaceReservationIdSchema.make(
   "reservation-synthetic"
@@ -151,25 +153,16 @@ const run = (
         );
       },
     }),
-    withdrawals: Layer.merge(
-      Layer.mock(WithdrawalService)({
-        settleNow: (contract) => {
-          calls.push({ settle: contract });
-          return scenario.withdrawal === "unavailable"
-            ? Effect.fail(
-                new WithdrawalUnavailableError({ message: "Synthetic outage" })
-              )
-            : Effect.succeed(Option.none());
-        },
-      }),
-      Layer.mock(AdministrationActionLog)({
-        start: ({ operation }) => {
-          calls.push({ recorded: operation });
-          return Effect.succeed("action-synthetic");
-        },
-        finish: () => Effect.void,
-      })
-    ),
+    withdrawals: Layer.mock(WithdrawalService)({
+      settleNow: (contract) => {
+        calls.push({ settle: contract });
+        return scenario.withdrawal === "unavailable"
+          ? Effect.fail(
+              new WithdrawalUnavailableError({ message: "Synthetic outage" })
+            )
+          : Effect.succeed(Option.none());
+      },
+    }),
   };
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
@@ -188,9 +181,12 @@ const run = (
     adminReservationsRpcHandlersOver(reads, writes),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(scenario.caller !== "customer"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(scenario.caller !== "customer"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(
@@ -425,6 +421,7 @@ test("reads a restore defect as unavailable", async () => {
 });
 
 test("records the withdrawal settlement and tells a missing withdrawal apart", async () => {
+  actionLog.reset();
   const missing = await run({ withdrawal: "missing" }, (client) =>
     client("AdminReservations.settleWithdrawal", { reservationId })
   );
@@ -432,8 +429,15 @@ test("records the withdrawal settlement and tells a missing withdrawal apart", a
     failure: { _tag: "AdminReservationWithdrawalNotFound" },
   });
   expect(missing.calls).toEqual([
-    { recorded: "administration.retryReservationWithdrawal" },
     { settle: { kind: "reservation", id: reservationId } },
+  ]);
+  // The gate records it once; the handler no longer records it again.
+  expect(actionLog.actions()).toEqual([
+    expect.objectContaining({
+      operation: "administration.retryReservationWithdrawal",
+      changedRecordId: reservationId,
+      end: { outcome: "failed", failure: "AdminReservationWithdrawalNotFound" },
+    }),
   ]);
   const unavailable = await run({ withdrawal: "unavailable" }, (client) =>
     client("AdminReservations.settleWithdrawal", { reservationId })

@@ -20,6 +20,7 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { WORKSPACE_SITE_TIME_ZONE } from "@deskohub/workspace-admin-api/site-time-zone";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import {
   addCalendarDuration,
@@ -257,6 +258,7 @@ export class CliAuthentication extends Context.Service<
           });
         }
 
+        yield* nameChangedRecord(result.request.id);
         const current = toApprovalRequest(result, now);
         if (current.state !== "pending") {
           return current;

@@ -6,6 +6,7 @@ import {
   AdministrationInvoiceId,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Match, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { customerSearchQuerySchema } from "@/features/administration/customer-search-query";
 import { m } from "@/features/administration/i18n";
@@ -63,6 +64,8 @@ const reservationPaths = (reservationId: string | null) =>
 const createInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.create",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.createInvoice", input),
     failureCopy,
     schema: invoiceCreateInputSchema,
     logInput: false,
@@ -89,6 +92,8 @@ const createInvoiceAction = defineAdministrationAction(
 const previewInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.preview",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.previewInvoice", input),
     failureCopy,
     schema: invoiceCreateInputSchema,
     logInput: false,
@@ -106,6 +111,8 @@ const previewInvoiceAction = defineAdministrationAction(
 const searchCustomersAction = defineAdministrationAction(
   {
     operation: "invoice-administration.search-customers",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.searchInvoiceCustomers", input),
     failureCopy,
     schema: customerSearchQuerySchema,
     logInput: false,
@@ -118,6 +125,8 @@ const searchCustomersAction = defineAdministrationAction(
 const retryInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.retry-delivery",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.resendInvoice", input),
     failureCopy,
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceRetryDeliveryError,
@@ -141,6 +150,11 @@ const invoiceCancellationInputSchema = Schema.toStandardSchemaV1(
 const previewInvoiceCancellationAction = defineAdministrationAction(
   {
     operation: "invoice-administration.cancellation-preview",
+    change: (input) =>
+      administrationRpcChange(
+        "AdminInvoices.previewInvoiceCancellation",
+        input
+      ),
     failureCopy,
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceCancelPreviewFailed,
@@ -175,6 +189,8 @@ type InvoiceCancellationActionResult = {
 const cancelInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.cancel",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.cancelInvoice", input),
     failureCopy,
     schema: invoiceCancellationInputSchema,
     fallback: m.accountingInvoiceCancelFailed,
@@ -214,6 +230,8 @@ const cancelInvoiceAction = defineAdministrationAction(
 const archiveInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.archive",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.archiveInvoice", input),
     failureCopy,
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceHideFailed,

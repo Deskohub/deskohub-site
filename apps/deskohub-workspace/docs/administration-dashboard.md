@@ -143,6 +143,10 @@ Overview customer activity covers the seven Prague calendar days ending today. A
 
 The reservation timeline reconstructs operations from durable milestones and best-effort external or analytical observations. Observations can be incomplete or unavailable. Current Workspace lifecycle state remains the canonical filterable status.
 
+## Record of administrator changes
+
+Every change an administrator makes on the website, with `dhw` or through an AI agent is recorded with the administrator, the time, the action, the channel and, when the change concerns one record, that record's identifier. The record is written before the change starts and completed with its outcome afterwards. If it cannot be written, the change does not happen. A change that failed is marked as failed, and one whose outcome was never recorded stays marked as started. The record never holds access codes, message content or other details of the change. Reading and previewing are not recorded here.
+
 ## Reservation audit trail
 
 The audit trail records committed Workspace lifecycle changes made by operator cancellation and restoration, including cancellation initiated through an invoice. It covers claims, forced pending-payment claims, reclaims of stale or failed cancellations, cancellations that finish or enter a failure state, and completed restorations. A stale claim can be replaced while the state remains Cancelling. A claim can remain open in the trail if the attempt is interrupted or a separate checkout workflow takes over. Payment, access, invoice, email, and provider activity may follow these operations and have their own records. A refusal or replay that leaves the lifecycle unchanged produces no event.
