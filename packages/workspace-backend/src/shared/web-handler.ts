@@ -7,8 +7,8 @@ type HttpServices = Layer.Success<typeof NodeHttpServer.layerHttpServices>;
 /** What the host adds to every handler it serves, such as Next.js. */
 export interface WebHandlerHost {
   /**
-   * Layers merged beside the API, such as the host's observability, its
-   * request-header reader, and its control-flow passthrough.
+   * Services available both when the API builds and when it serves requests.
+   * A provider can be selected at either point.
    */
   readonly layer: Layer.Layer<never, never, HttpServices>;
   /**
@@ -44,7 +44,8 @@ export const toWebHandler = <A, E>(
   let handler: ((request: Request) => Promise<Response>) | undefined;
   return (request) => {
     handler ??= HttpRouter.toWebHandler(
-      Layer.mergeAll(api, host.layer).pipe(
+      api.pipe(
+        Layer.provideMerge(host.layer),
         Layer.provide(NodeHttpServer.layerHttpServices),
         Layer.provideMerge(configuration)
       ),

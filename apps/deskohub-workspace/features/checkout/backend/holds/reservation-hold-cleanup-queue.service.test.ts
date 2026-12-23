@@ -8,12 +8,12 @@ import {
   type DotyposService as DotyposServiceTag,
 } from "@deskohub/dotypos";
 import { decodeStandardSchema } from "@deskohub/standard-schema";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import type {
   IWorkspaceReservationRepository,
   WorkspaceReservation,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Logger } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";

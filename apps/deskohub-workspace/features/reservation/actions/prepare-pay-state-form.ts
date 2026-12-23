@@ -1,6 +1,9 @@
-import { Effect, Match } from "effect";
+import { Effect, type Layer, Match } from "effect";
 import { type Locale, m } from "@/features/i18n";
-import type { prepareWorkspacePayState } from "@/features/reservation/backend/reservation-booking.service";
+import type {
+  prepareWorkspacePayState,
+  ReservationBooking,
+} from "@/features/reservation/backend/reservation-booking.service";
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
@@ -40,10 +43,14 @@ export const verifyReservationFormHuman = (locale: Locale) =>
     )
   );
 
-/** The reservation form's public message for a failed preparation. */
+type ReservationFormFailure =
+  | Layer.Error<typeof ReservationBooking.Live>
+  | Effect.Error<ReturnType<typeof prepareWorkspacePayState>>;
+
+/** The public message for a failure while starting or preparing a booking. */
 export const toReservationFormError =
   (input: Pick<PreparePayStateInput, "locale">) =>
-  (error: Effect.Error<ReturnType<typeof prepareWorkspacePayState>>) =>
+  (error: ReservationFormFailure) =>
     new PublicSafeActionError({
       message: Match.value(error).pipe(
         Match.tag("UndeliverableContactEmailError", () =>

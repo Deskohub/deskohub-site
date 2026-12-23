@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { AgentToolViewDocuments } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-view";
-import { runtimeFor } from "@deskohub/workspace-backend/shared/backend/queue/preview-task.test-utils";
+import { runtimeFor } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
 import {
   decodePreviewApplicationSettings,
   generatePreviewApplicationSettings,
