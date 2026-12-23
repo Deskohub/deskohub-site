@@ -5,7 +5,7 @@
 ## How it is exposed
 
 - The service sets `invokerIamDisabled: true`; nothing grants `allUsers` or `allAuthenticatedUsers` on any service or the project. Every route except `/health` and `/healthz` authenticates its caller itself (provider signature, shared secret or bearer token).
-- Only `workspace-webhooks` may have the invoker check off. Readback drift (`src/readback.ts`), the surface tests and the sandbox hosted proof fail when another service turns it off, when the webhooks service turns it back on, or when any service gains a public IAM member. Invoker grants are typed to exclude the webhooks service. Don't widen that exception; a new public endpoint belongs on this service.
+- Only `workspace-webhooks` may have the invoker check off. Readback drift (`src/readback.ts`) and the surface tests fail when another service turns it off, when the webhooks service turns it back on, or when any service gains a public IAM member. Invoker grants are typed to exclude the webhooks service. Don't widen that exception; a new public endpoint belongs on this service.
 - It runs the serving release's image like the workers, as `workspace-webhooks@<project>.iam.gserviceaccount.com`, with a 300 s request timeout and `capacity.webhooksMaxInstances`. CPU is allocated only during requests, so handlers finish their work before responding.
 - It joins `backendWorkloads` in `scripts/production-stack-config.ts` and gets every backend secret, plus `RESEND_WEBHOOK_SECRET`, `POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET`, `ANALYTICS_WAREHOUSE_SOURCE_TOKEN` and the optional `DOTYPOS_RESERVATION_WEBHOOK_SECRET`.
 - It publishes to the paid-fulfillment, late-payment-recovery and (when cache invalidation is enabled) cache-invalidation queues. The stack grants its runtime account `roles/cloudtasks.enqueuer` on each of those queues and `roles/iam.serviceAccountUser` on the tasks invoker. Without them a publish is rejected and the payment webhook refuses Nexi's delivery, so Nexi retries.
@@ -34,7 +34,7 @@ Unverified: which deployer permission covers domain mappings. Google's create re
 
 Before merging the first release that declares the service:
 
-1. Re-run `scripts/bootstrap-production-wif.sh` (and `scripts/bootstrap-sandbox-wif.sh` for each sandbox). It creates `workspace-webhooks` and lets the deployer act as it.
+1. Re-run `scripts/bootstrap-production-wif.sh`. It creates `workspace-webhooks` and lets the deployer act as it.
 2. Mirror `DOTYPOS_RESERVATION_WEBHOOK_SECRET` from Vercel into the Secret Manager secret `workspace-dotypos-reservation-webhook-secret`. Grant the deployer `projects/deskohub-workspace-production/roles/workspaceSecretIamManager` on that secret, then set `GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION` in the `workspace-gcp-production` environment to the pinned version. Pin `GCP_PRODUCTION_RESEND_WEBHOOK_SECRET_VERSION`, `GCP_PRODUCTION_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION` and `GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION` the same way if they are not pinned yet.
 
 To map the custom domain after the service serves, in this order:

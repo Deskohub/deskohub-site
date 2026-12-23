@@ -35,7 +35,7 @@ import {
   getBookingFamilies,
   getFamilyOfferings,
   getInitialDraft,
-  getTeamTableOfferings,
+  getTeamTablePeopleRange,
   makeBookingDraftSchema,
 } from "./booking-draft";
 import type { BookingRequestFailed, BookingToolFailed } from "./booking-host";
@@ -68,7 +68,7 @@ type BookingFormProps = {
   /** Called with the tool arguments when the selection is valid. */
   readonly onCheck: (selection: BookingSelection) => void;
   readonly onFindTableTimes: (selection: BookingTableSlotSelection) => void;
-  readonly onTableDateOrSizeChange: () => void;
+  readonly onTableDateOrPeopleChange: () => void;
   /** Called with the quoted selection and the customer's early-setup choice. */
   readonly onReserve: (
     selection: BookingSelection,
@@ -154,7 +154,7 @@ export function BookingForm({
   onSelectionChange,
   onCheck,
   onFindTableTimes,
-  onTableDateOrSizeChange,
+  onTableDateOrPeopleChange,
   onReserve,
   onOpenLink,
   tableSlots,
@@ -176,7 +176,7 @@ export function BookingForm({
         onCheck={onCheck}
         onFindTableTimes={onFindTableTimes}
         onSelectionChange={onSelectionChange}
-        onTableDateOrSizeChange={onTableDateOrSizeChange}
+        onTableDateOrPeopleChange={onTableDateOrPeopleChange}
         start={start}
         tableSlots={tableSlots}
       />
@@ -273,7 +273,7 @@ function BookingSelectionFields({
   onCheck,
   onFindTableTimes,
   onSelectionChange,
-  onTableDateOrSizeChange,
+  onTableDateOrPeopleChange,
   start,
   tableSlots,
 }: {
@@ -282,28 +282,29 @@ function BookingSelectionFields({
   readonly onCheck: BookingFormProps["onCheck"];
   readonly onFindTableTimes: BookingFormProps["onFindTableTimes"];
   readonly onSelectionChange: () => void;
-  readonly onTableDateOrSizeChange: () => void;
+  readonly onTableDateOrPeopleChange: () => void;
   readonly start: BookingStart;
   readonly tableSlots: BookingFormProps["tableSlots"];
 }) {
   const { locale } = start;
   const { form, family } = draft;
-  const [date, tableSeats] = useWatch({
+  const [date, tablePeople] = useWatch({
     control: form.control,
-    name: ["date", "tableSeats"],
+    name: ["date", "tablePeople"],
   });
   const slotResponse =
     AsyncResult.isSuccess(tableSlots) && !AsyncResult.isWaiting(tableSlots)
       ? tableSlots.value.table
       : undefined;
   const slots =
-    slotResponse?.date === date && String(slotResponse.seats) === tableSeats
+    slotResponse?.date === date && slotResponse.seats === Number(tablePeople)
       ? slotResponse
       : undefined;
-  const changeDateOrSize = () => {
+  const changeDateOrPeople = () => {
+    form.clearErrors(["date", "tablePeople"]);
     form.setValue("tableStartTime", "");
     form.setValue("tableEndTime", "");
-    onTableDateOrSizeChange();
+    onTableDateOrPeopleChange();
     onSelectionChange();
   };
   const checkSelection = (selection: BookingSelection) => {
@@ -357,7 +358,7 @@ function BookingSelectionFields({
         )}
         <ScheduleFields
           draft={draft}
-          onDateChange={changeDateOrSize}
+          onDateChange={changeDateOrPeople}
           onSelectionChange={onSelectionChange}
           start={start}
         />
@@ -365,7 +366,7 @@ function BookingSelectionFields({
           <TeamTableSchedule
             draft={draft}
             onChangeTime={onSelectionChange}
-            onChangeSize={changeDateOrSize}
+            onChangePeople={changeDateOrPeople}
             onFindTimes={onFindTableTimes}
             slots={slots}
             slotsPending={AsyncResult.isWaiting(tableSlots)}
@@ -587,7 +588,7 @@ function ScheduleFields({
 function TeamTableSchedule({
   draft: { form },
   start: { locale, offerings },
-  onChangeSize,
+  onChangePeople,
   onChangeTime,
   onFindTimes,
   slots,
@@ -595,25 +596,28 @@ function TeamTableSchedule({
 }: {
   readonly draft: BookingDraftForm;
   readonly start: BookingStart;
-  readonly onChangeSize: () => void;
+  readonly onChangePeople: () => void;
   readonly onChangeTime: () => void;
   readonly onFindTimes: BookingFormProps["onFindTableTimes"];
   readonly slots: CheckAvailabilityResult["table"];
   readonly slotsPending: boolean;
 }) {
+  const people = getTeamTablePeopleRange(offerings);
+  const priceId = useId();
+  const personPrice = getFamilyOfferings(offerings, "table")[0]?.seat_price;
   const starts = slots?.availableStarts ?? [];
   const startTime = useWatch({ control: form.control, name: "tableStartTime" });
   const ends =
     slots?.availableEndsByStart.find((entry) => entry.startTime === startTime)
       ?.endTimes ?? [];
   const findTimes = async () => {
-    if (!(await form.trigger(["date", "tableSeats"], { shouldFocus: true })))
+    if (!(await form.trigger(["date", "tablePeople"], { shouldFocus: true })))
       return;
     onChangeTime();
     onFindTimes({
       family: "table",
       date: form.getValues("date"),
-      seats: Number(form.getValues("tableSeats")),
+      seats: Number(form.getValues("tablePeople")),
     });
   };
 
@@ -621,37 +625,34 @@ function TeamTableSchedule({
     <div className="space-y-4">
       <FormField
         control={form.control}
-        name="tableSeats"
-        render={({ field }) => (
+        name="tablePeople"
+        render={({ field, fieldState }) => (
           <FormItem>
             <FormLabel>
-              {m.bookingWidgetTableSizeLabel({}, { locale })}
+              {m.bookingWidgetTeamTablePeopleLabel({}, { locale })}
             </FormLabel>
-            <FormControl>
-              <select
+            <FormControl aria-describedby={personPrice && priceId}>
+              <ThemedInput
                 {...field}
-                className="h-10 w-full rounded-md border border-input bg-surface px-3"
+                inputMode="numeric"
+                max={people.max}
+                min={people.min}
                 onChange={(event) => {
                   field.onChange(event);
-                  onChangeSize();
+                  onChangePeople();
                 }}
-              >
-                <option disabled value="">
-                  {m.bookingWidgetTableSizeRequired({}, { locale })}
-                </option>
-                {getTeamTableOfferings(offerings).map(
-                  ({ seats, advertised_price }) => (
-                    <option key={seats} value={seats}>
-                      {seats} ·{" "}
-                      {m.bookingWidgetPriceForOneHour(
-                        { price: formatMoney(advertised_price, locale) },
-                        { locale }
-                      )}
-                    </option>
-                  )
-                )}
-              </select>
+                type="number"
+                variant={fieldState.invalid ? "error" : "default"}
+              />
             </FormControl>
+            {personPrice && (
+              <p className="text-sm text-muted" id={priceId}>
+                {m.bookingWidgetTeamTablePersonPrice(
+                  { price: formatMoney(personPrice, locale) },
+                  { locale }
+                )}
+              </p>
+            )}
             <FieldMessage />
           </FormItem>
         )}

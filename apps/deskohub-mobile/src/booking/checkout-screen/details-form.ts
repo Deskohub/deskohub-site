@@ -1,9 +1,11 @@
+import { isPhoneNumber } from "@deskohub/phone-number";
 import type {
   CustomerAccountState,
   CustomerCompanyDetails,
   CustomerProfileBilling,
 } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
+import { isEmailAddress } from "../../auth/email-address";
 import type { CompanyDetailsField } from "../../company-lookup/company-lookup-model";
 import { invoiceCountryCodes } from "../../i18n/country-names";
 import type { CheckoutDetails } from "../checkout/checkout-state";
@@ -19,7 +21,7 @@ export interface SelfContact {
   readonly email: string;
   /** The saved profile's name; none asks for it (no linked profile yet). */
   readonly name: Option.Option<string>;
-  /** The saved phone when it's valid; none asks for one inline. */
+  /** The saved phone; none asks for one inline. */
   readonly phone: Option.Option<string>;
 }
 
@@ -78,10 +80,6 @@ const nonBlank = (value: string | null | undefined): Option.Option<string> =>
     Option.map((text) => text.trim()),
     Option.filter((text) => text !== "")
   );
-
-/** The site shows the saved phone only when it's valid, else asks inline. */
-const savedPhone = (phone: string | null) =>
-  nonBlank(phone).pipe(Option.filter(isPhoneNumber));
 
 const emptyAddress = (country: string): AddressDraft => ({
   line1: "",
@@ -155,7 +153,7 @@ export const detailsAccess = (account: CustomerAccountState): DetailsAccess => {
         self: {
           email: account.email,
           name: nonBlank(name),
-          phone: savedPhone(account.profile.phone),
+          phone: nonBlank(account.profile.phone),
         },
         saved: savedBillingOf(account.profile.billing),
       };
@@ -179,17 +177,23 @@ export const detailsAccess = (account: CustomerAccountState): DetailsAccess => {
 };
 
 /**
- * The contact to book as once the server rejected a saved name or phone:
- * that field is asked for inline, as a missing one is, so the customer can
- * correct it (the app's checks are looser than the server's).
+ * The contact to book as. A saved phone that isn't valid in `phoneRegion`, and
+ * a saved name or phone the server rejected, is asked for inline, as a missing
+ * one is, so the customer can correct it.
  */
-export const withRejectedSavedFields = (
+export const selfToBook = (
   self: SelfContact,
-  rejected: ReadonlySet<"name" | "phone">
+  rejected: ReadonlySet<"name" | "phone">,
+  phoneRegion: string
 ): SelfContact => ({
   ...self,
   name: rejected.has("name") ? Option.none() : self.name,
-  phone: rejected.has("phone") ? Option.none() : self.phone,
+  phone: Option.filter(
+    self.phone,
+    (saved) =>
+      !rejected.has("phone") &&
+      firstProblem(saved, phoneChecks(phoneRegion)) === undefined
+  ),
 });
 
 /** What the invoice needs: none, a personal invoice, or a business one. */
@@ -430,18 +434,6 @@ const limits = {
   companyId: 64,
 } as const;
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/**
- * A loose phone check: the site validates with libphonenumber for CZ, which
- * the app doesn't ship; the server's check stays authoritative and answers
- * `contact.phone` when it disagrees.
- */
-export function isPhoneNumber(phone: string): boolean {
-  const digits = phone.replace(/[\s().-]/g, "");
-  return /^\+?\d{9,15}$/.test(digits);
-}
-
 type Check = (value: string) => FieldProblem | undefined;
 
 const required: Check = (value) => (value === "" ? "required" : undefined);
@@ -454,9 +446,11 @@ const minLength =
   (value) =>
     value.length < minimum ? "too_short" : undefined;
 const email: Check = (value) =>
-  emailPattern.test(value) ? undefined : "invalid_email";
-const phone: Check = (value) =>
-  isPhoneNumber(value) ? undefined : "invalid_phone";
+  isEmailAddress(value) ? undefined : "invalid_email";
+const phoneIn =
+  (region: string): Check =>
+  (value) =>
+    isPhoneNumber(value, region) ? undefined : "invalid_phone";
 const country: Check = (value) =>
   invoiceCountryCodes.includes(value) ? undefined : "invalid_country";
 
@@ -472,7 +466,11 @@ const nameChecks = [
   maxLength(limits.name),
 ];
 const emailChecks = [required, maxLength(limits.email), email];
-const phoneChecks = [required, maxLength(limits.phone), phone];
+const phoneChecks = (region: string) => [
+  required,
+  maxLength(limits.phone),
+  phoneIn(region),
+];
 
 const trimAll = <Fields extends { readonly [Key in keyof Fields]: string }>(
   fields: Fields
@@ -488,7 +486,8 @@ interface ContactInput {
 
 const selfContactInput = (
   self: SelfContact,
-  draft: DetailsDraft
+  draft: DetailsDraft,
+  phoneRegion: string
 ): ContactInput => {
   const entered = trimAll(draft.self);
   const name = Option.getOrElse(self.name, () => entered.name);
@@ -498,20 +497,23 @@ const selfContactInput = (
     problems: {
       ...(Option.isNone(self.name) && { name: firstProblem(name, nameChecks) }),
       ...(Option.isNone(self.phone) && {
-        phone: firstProblem(phoneNumber, phoneChecks),
+        phone: firstProblem(phoneNumber, phoneChecks(phoneRegion)),
       }),
     },
   };
 };
 
-const someoneElseInput = (draft: DetailsDraft): ContactInput => {
+const someoneElseInput = (
+  draft: DetailsDraft,
+  phoneRegion: string
+): ContactInput => {
   const entered = trimAll(draft.someoneElse);
   return {
     contact: { name: entered.name, email: entered.email, phone: entered.phone },
     problems: {
       name: firstProblem(entered.name, nameChecks),
       email: firstProblem(entered.email, emailChecks),
-      phone: firstProblem(entered.phone, phoneChecks),
+      phone: firstProblem(entered.phone, phoneChecks(phoneRegion)),
     },
   };
 };
@@ -618,16 +620,19 @@ const presentProblems = (
 /**
  * Checks the form as the site does and builds what create checkout sends.
  * Only the fields on show are checked. Marketing consent is asked only when
- * booking for oneself and sent only when ticked.
+ * booking for oneself and sent only when ticked. `phoneRegion` is the region
+ * of the language the checkout is created in, where the server reads a phone
+ * without a country code.
  */
 export function validateDetails(
   { self, saved }: DetailsProfile,
-  draft: DetailsDraft
+  draft: DetailsDraft,
+  phoneRegion: string
 ): DetailsValidation {
   const contactInput =
     draft.bookingFor === "self"
-      ? selfContactInput(self, draft)
-      : someoneElseInput(draft);
+      ? selfContactInput(self, draft, phoneRegion)
+      : someoneElseInput(draft, phoneRegion);
   const { billing, problems: billingProblems } = checkoutBillingInput(
     saved,
     draft

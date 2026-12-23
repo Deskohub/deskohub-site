@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.45.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.44.0...dhw-v1.45.0) (2026-12-23)
+
+
+### Features
+
+* **dhw:** show pass payments in the order and payment lists ([863964b](https://github.com/Deskohub/deskohub-site/commit/863964b765f0796231126b801b5441b98936dc82))
+* **dhw:** show pass payments in the order and payment lists ([5b95d61](https://github.com/Deskohub/deskohub-site/commit/5b95d61c85126bac9b232b423d31bd7fa649220e))
+
 ## [1.44.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.43.0...dhw-v1.44.0) (2026-12-13)
 
 

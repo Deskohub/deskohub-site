@@ -19,6 +19,7 @@ import {
   type AdministrationReservationSummary,
   excludeReservationFamily,
   findBookingTable,
+  getReservationProductLabel,
   isReservationRefunded,
   type LiveReservationDetails,
   latePaymentCondition,
@@ -56,6 +57,7 @@ import { getUniqueReservationId } from "@deskohub/workspace-domain/features/admi
 import { getAdministrationReservationProduct } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import type { AdministrationReservationTimelineEvent } from "@deskohub/workspace-domain/features/administration/reservation-timeline";
 import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { workspaceCoworkTiers } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { DiscountApplicationId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -409,12 +411,23 @@ const reservationStatusSort = sql<string>`case
   else 'In progress'
 end`;
 
-const reservationTypeSort = sql<string>`case
-  when ${StoredReservationDetails.kind} = 'meeting-room'
-    then 'Meeting Room'
-  when ${StoredReservationDetails.kind} = 'table'
-    then 'Team Table'
-  else 'Cowork ' || initcap(${StoredReservationDetails.property("cowork", "tier")})
+/** Every product by the name the API lists it under, so the order matches. */
+const reservationTypeSort = sql<string>`case ${StoredReservationDetails.kind}
+  when 'cowork' then case ${StoredReservationDetails.property("cowork", "tier")}
+    ${sql.join(
+      workspaceCoworkTiers.map(
+        (tier) =>
+          sql`when ${tier} then ${getReservationProductLabel({ kind: "cowork", tier })}`
+      ),
+      sql` `
+    )}
+  end
+  ${sql.join(
+    (["meeting-room", "office", "table"] as const).map(
+      (kind) => sql`when ${kind} then ${getReservationProductLabel({ kind })}`
+    ),
+    sql` `
+  )}
 end`;
 
 const getReservationOrderBy = (input: {

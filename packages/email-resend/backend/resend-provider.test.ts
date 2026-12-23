@@ -578,12 +578,29 @@ describe("ResendEmailProvider", () => {
     expect(send.mock.calls[0]?.[0]?.tags).toBeUndefined();
   });
 
-  for (const [env, single, batch] of [
-    [{ VERCEL_ENV: "production" }, "5 seconds", "10 seconds"],
-    [{ VERCEL_ENV: "preview" }, "30 seconds", "30 seconds"],
-    [{}, "30 seconds", "30 seconds"],
+  for (const [host, env, single, batch] of [
+    [
+      "the production backend",
+      { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+      "5 seconds",
+      "10 seconds",
+    ],
+    [
+      "a preview backend, whatever VERCEL_ENV says",
+      { WORKSPACE_DEPLOYMENT_STAGE: "preview", VERCEL_ENV: "production" },
+      "30 seconds",
+      "30 seconds",
+    ],
+    [
+      "production on Vercel",
+      { VERCEL_ENV: "production" },
+      "5 seconds",
+      "10 seconds",
+    ],
+    ["a Vercel preview", { VERCEL_ENV: "preview" }, "30 seconds", "30 seconds"],
+    ["an unnamed deployment", {}, "30 seconds", "30 seconds"],
   ] as const) {
-    test(`times out each stalled attempt after ${single} (batch ${batch}) in ${env.VERCEL_ENV ?? "an unnamed deployment"}`, async () => {
+    test(`times out each stalled attempt after ${single} (batch ${batch}) on ${host}`, async () => {
       const sendSignals: AbortSignal[] = [];
       const batchSignals: AbortSignal[] = [];
       send = mock<SendImplementation>((_, options) => {

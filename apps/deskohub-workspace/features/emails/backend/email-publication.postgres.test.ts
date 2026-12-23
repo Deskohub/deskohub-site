@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type { EmailDraft } from "@deskohub/workspace-admin-api";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer, Result } from "effect";
+import { writtenEmailDocumentFixture } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
+import type { CampaignBodyNode } from "@/features/email-campaigns/body/campaign-body-document";
 import { locales } from "@/features/i18n";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { EmailPersistence } from "./email-persistence.service";
@@ -136,5 +138,55 @@ describe.skipIf(!database)("email publication on disposable Postgres", () => {
       expect(result._tag).toBe(accepted ? "Success" : "Failure");
       expect(await versionCount(email.id)).toBe(accepted ? 2 : 1);
     }
+  });
+
+  describe("a written body", () => {
+    const withBody = (doc: CampaignBodyNode) =>
+      writtenEmailDocumentFixture({
+        purpose: "operational",
+        content: {
+          "cs-CZ": {
+            subject: "Synthetic",
+            preheader: "",
+            body: { formatVersion: 1, doc },
+          },
+        },
+      });
+    const image = (src: string): CampaignBodyNode => ({
+      type: "doc",
+      content: [{ type: "image", attrs: { src, alt: "" } }],
+    });
+    const publishResult = async (doc: CampaignBodyNode) => {
+      const email = await create(withBody(doc));
+      return run(
+        Effect.result(
+          Effect.flatMap(EmailPersistence, (emails) => emails.publish(email.id))
+        )
+      );
+    };
+
+    test("publishes with an uploaded image", async () => {
+      expect((await publishResult(image(uploaded)))._tag).toBe("Success");
+    });
+
+    test("refuses an image from elsewhere, an empty body and a broken button", async () => {
+      const failures = [];
+      for (const doc of [
+        image(foreign),
+        { type: "doc", content: [{ type: "paragraph" }] },
+        {
+          type: "doc",
+          content: [{ type: "ctaButton", attrs: { label: "", href: "" } }],
+        },
+      ]) {
+        const result = await publishResult(doc);
+        failures.push(Result.isFailure(result) && result.failure._tag);
+      }
+      expect(failures).toEqual([
+        "EmailImageNotAllowed",
+        "EmailPublicationInvalid",
+        "EmailPublicationInvalid",
+      ]);
+    });
   });
 });

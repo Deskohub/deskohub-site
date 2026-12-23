@@ -224,6 +224,7 @@ const componentTexts = {
   List: fieldLabels,
   Divider: () => [],
   Spacer: () => [],
+  WrittenBody: () => [],
 } satisfies Record<
   DraftComponent["_tag"],
   (component: DraftComponent) => EmailComponentText[]
@@ -535,6 +536,7 @@ const componentRequirements = {
   ],
   Divider: () => [],
   Spacer: () => [],
+  WrittenBody: (component) => missing("bodies", Boolean(component.bodies)),
 } satisfies Record<
   DraftComponent["_tag"],
   (component: DraftComponent) => string[]
@@ -1059,6 +1061,18 @@ function componentTextProblems(
 ): EmailDocumentProblem[] {
   const componentId = component.id;
   if (!componentId) return [];
+  if (
+    component.bodies &&
+    component._tag === "WrittenBody" &&
+    !Object.hasOwn(component.bodies, scope.locale)
+  )
+    return [
+      EmailDocumentProblem.TextMissing({
+        locale: scope.locale,
+        componentId,
+        textKey: componentId,
+      }),
+    ];
   const links = component.links ?? {};
   return emailComponentTexts(component).flatMap((text) => {
     const { locale } = scope;

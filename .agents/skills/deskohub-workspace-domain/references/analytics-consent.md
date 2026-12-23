@@ -79,6 +79,10 @@ stays the place where the choice is made; the account copies it.
   while that timestamp is newer than the account's latest decision.
 - A banner save while signed in is a decision made now, not a mirror; it
   never waits on the ordering rule.
+- The banner appears late, once the session is known, so it takes focus only
+  when nobody is using the page. Over an open pop-up or a field in use it
+  shows without focus and a status region announces it (`isVisitorBusy` in
+  `consent-banner.tsx`). Don't make pop-ups guard against it one by one.
 - A device without a well-formed consent cookie records nothing; an
   unreadable cookie is never read as a withdrawal.
 - Recording never changes what the visitor sees and never blocks sign-in or

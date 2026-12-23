@@ -81,14 +81,13 @@ import { authUser } from "../../../../db/schema/auth";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { WorkspaceLocks } from "../../../../db/workspace-locks";
 import {
+  hashPublishedCampaignEmail,
   lockCampaignEmailPublication,
   validatePublishedEmailForAutomationTrigger,
+  writtenCampaignContent,
 } from "../../backend/campaign-published-email";
 import { writeCampaignContent } from "../../body/campaign-content-codec";
-import {
-  hashCampaignContent,
-  hashCampaignEmailVersion,
-} from "../../body/campaign-content-hash";
+import { hashCampaignContent } from "../../body/campaign-content-hash";
 import type { AutomationDraftHash } from "../automation-draft-hash";
 import { lockLinkedEmailDiscounts } from "./automation-email-discounts";
 import { lockAutomationForLifecycle } from "./automation-lifecycle-lock";
@@ -564,23 +563,20 @@ const validateActivation = (input: {
     ),
     Effect.tap(
       Effect.fnUntraced(function* () {
-        if (input.copy.campaign.emailId === null) {
-          if (
-            !campaignContentCoversAudience({
-              content: input.copy.campaign.content,
-              audienceFilter: Option.some(input.publishable.audience.filter),
-            })
-          ) {
-            return yield* Effect.fail(
-              new CampaignFallbackContentMissing({
-                campaignId: input.copy.campaign.id,
-              })
-            );
-          }
-          return;
-        }
+        const { campaign } = input.copy;
+        const ensureCoversAudience = (content: CampaignLocalizedContent) =>
+          campaignContentCoversAudience({
+            content,
+            audienceFilter: Option.some(input.publishable.audience.filter),
+          })
+            ? Effect.void
+            : Effect.fail(
+                new CampaignFallbackContentMissing({ campaignId: campaign.id })
+              );
+        if (campaign.emailId === null)
+          return yield* ensureCoversAudience(campaign.content);
         const publication = yield* lockCampaignEmailPublication(
-          input.copy.campaign.emailId
+          campaign.emailId
         );
         if (
           !publication ||
@@ -591,11 +587,14 @@ const validateActivation = (input: {
         ) {
           return yield* Effect.fail(
             new AutomationDraftChanged({
-              campaignId: input.copy.campaign.id,
+              campaignId: campaign.id,
               previewId: input.previewId,
             })
           );
         }
+        const written = writtenCampaignContent(publication.document);
+        if (Option.isSome(written))
+          return yield* ensureCoversAudience(written.value);
         if (
           !Object.hasOwn(publication.document.translations, requiredEmailLocale)
         ) {
@@ -741,7 +740,7 @@ const publishVersion = (input: {
       frozenEmail?.document.templateKey ?? campaign.templateKey;
     const content = frozenEmail ? {} : campaign.content;
     const contentHash = frozenEmail
-      ? hashCampaignEmailVersion(frozenEmail.versionId)
+      ? hashPublishedCampaignEmail(frozenEmail)
       : hashCampaignContent({
           purpose: campaign.purpose,
           templateKey: campaign.templateKey,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import * as Exit from "effect/Exit";
-
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   type PreviewFoundationPolicy,
   previewFoundationPolicy,
@@ -32,6 +32,8 @@ import {
   settingsSecretName,
   urls,
 } from "./preview-foundation-policy.test-utils";
+
+runOnRealClock();
 
 type Resource = "secret" | "settingsSecret" | "invoker";
 

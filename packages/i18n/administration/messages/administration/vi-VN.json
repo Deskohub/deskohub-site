@@ -296,7 +296,7 @@
   "administrationOperationColumnOperation": "Giao dịch",
   "administrationOperationColumnOrder": "Đơn hàng",
   "administrationOperationColumnOrigin": "Nguồn gốc",
-  "administrationOperationColumnReservation": "Đặt chỗ",
+  "administrationOperationColumnReservation": "Đặt chỗ hoặc thẻ",
   "administrationOperationColumnResult": "Kết quả",
   "administrationOperationColumnType": "Loại",
   "administrationOperationCount": [
@@ -338,7 +338,7 @@
   "administrationOrderColumnLastOperation": "Giao dịch gần nhất",
   "administrationOrderColumnOrder": "Đơn hàng",
   "administrationOrderColumnReconciliation": "Đối soát",
-  "administrationOrderColumnReservation": "Đặt chỗ",
+  "administrationOrderColumnReservation": "Đặt chỗ hoặc thẻ",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -477,6 +477,7 @@
   "administrationProviderResultThreeDSecureFailed": "Xác minh 3-D Secure thất bại",
   "administrationProviderResultThreeDSecureValidated": "Đã xác minh qua 3-D Secure",
   "administrationProviderResultVoided": "Đã void",
+  "administrationPaymentRelatedPass": "Thẻ",
   "administrationPaymentReservationOrdersEmpty": "Chưa có đơn hàng Nexi nào được liên kết với đặt chỗ này.",
   "administrationPaymentStateAbandoned": "Bỏ dở",
   "administrationPaymentStatePaid": "Đã thanh toán",
@@ -506,6 +507,7 @@
   "administrationPaymentTimelineStartedDescription": "Lần thanh toán {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Đã bắt đầu thanh toán",
   "administrationPaymentTimelineUnsuccessfulTitle": "Thanh toán không thành công",
+  "administrationPaymentViewPass": "Xem thẻ",
   "administrationRefundAttentionDescription": "Đã nhận thanh toán cho các đặt chỗ này, nhưng không thể cung cấp đặt chỗ hoặc đặt chỗ đã bị hủy. Tiền không được hoàn tự động. Vui lòng hoàn tiền trong Nexi; đặt chỗ sẽ rời khỏi danh sách khi Nexi báo đã hoàn tiền.",
   "administrationRefundAttentionReview": "Kiểm tra hoàn tiền",
   "administrationRefundAttentionTitle": [

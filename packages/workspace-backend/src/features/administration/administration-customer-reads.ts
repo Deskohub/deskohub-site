@@ -61,6 +61,7 @@ import {
   type AdministrationSortDirection,
   excludeReservationFamily,
   getReservationActivityRange,
+  getReservationProductLabel,
   getReservationTypeLabel,
   type ReservationFamilyExclusion,
   type SafeReservationRow,
@@ -197,19 +198,6 @@ const getFavoriteReservationProduct = (
   }
   return row?.tier && isWorkspaceCoworkProductTier(row.tier)
     ? { kind: "cowork", tier: row.tier }
-    : null;
-};
-
-/** The English label of a customer's most booked product, as the API shows it. */
-const getFavoriteProductLabel = (
-  row:
-    | { readonly kind: string | null; readonly tier: string | null }
-    | undefined
-): string | null => {
-  if (row?.kind === "meeting-room") return "Meeting Room";
-  if (row?.kind === "table") return "Team Table";
-  return row?.tier
-    ? `Cowork ${row.tier[0]?.toUpperCase()}${row.tier.slice(1)}`
     : null;
 };
 
@@ -635,7 +623,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
       0,
       customerActivityTransactionLimit
     );
-    const favoriteProduct = productRows[0];
+    const favoriteProduct = getFavoriteReservationProduct(productRows[0]);
 
     return {
       reservations,
@@ -655,9 +643,9 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
         attemptRowsWithSentinel.length > customerActivityTransactionLimit,
       stats: {
         reservationCount: Number(reservationCountRows[0]?.value ?? 0),
-        favoriteProduct: getFavoriteProductLabel(favoriteProduct),
-        favoriteReservationProduct:
-          getFavoriteReservationProduct(favoriteProduct),
+        favoriteProduct:
+          favoriteProduct && getReservationProductLabel(favoriteProduct),
+        favoriteReservationProduct: favoriteProduct,
         revenue: toMoneyTotals(revenueRows),
         discountSavings: toMoneyTotals(applicationRows),
       },
