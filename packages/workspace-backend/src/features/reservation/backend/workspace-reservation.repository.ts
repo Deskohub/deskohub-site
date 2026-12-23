@@ -98,6 +98,7 @@ import {
   recordOfficeInvitees,
   type SealedOfficePeople,
 } from "../../reservation-invitees/backend/reservation-invitees.service";
+import { accessUpdateFailedCondition } from "./access-update-failure";
 import { makeAvailabilityClaims } from "./availability-claims";
 import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
 import {
@@ -285,6 +286,13 @@ export interface IWorkspaceReservationRepository {
     WorkspaceReservation | null,
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
+  /**
+   * Whether a finished booking's new access details are not getting through
+   * (`accessUpdateFailedCondition`).
+   */
+  readonly isAccessUpdateFailed: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   /** Finds the reservation stored under any accepted derivation of one attempt. */
   readonly findByAttemptKeys: (
     checkoutAttemptKeys: readonly CheckoutAttemptKey[]
@@ -1523,6 +1531,19 @@ export class WorkspaceReservationRepository extends Context.Service<
             )
         ),
         findById,
+        isAccessUpdateFailed: Effect.fn(
+          "workspaceReservations.isAccessUpdateFailed"
+        )(function* (id) {
+          const [failed] = yield* db
+            .select({ id: workspaceReservations.id })
+            .from(workspaceReservations)
+            .where(
+              and(eq(workspaceReservations.id, id), accessUpdateFailedCondition)
+            )
+            .limit(1)
+            .pipe(retryDatabaseRead);
+          return failed !== undefined;
+        }),
         findByAttemptKeys: Effect.fn("workspaceReservations.findByAttemptKeys")(
           function* (checkoutAttemptKeys) {
             const [reservation] =

@@ -17,6 +17,7 @@ import {
   paymentAttempts,
   workspaceReservations,
 } from "../../db/schema";
+import { accessUpdateFailedCondition } from "../reservation/backend/access-update-failure";
 
 /** The states a status group reads, each as a SQL condition. */
 type ReservationStates = {
@@ -146,8 +147,11 @@ const withdrawalSettlementFailingCondition = sql`exists (
     )
 )`;
 
-/** Owes a refund, or has a withdrawal whose settlement keeps failing. */
-const needsAttentionCondition = sql`(${needsRefundCondition} or ${withdrawalSettlementFailingCondition})`;
+/**
+ * Owes a refund, has a withdrawal whose settlement keeps failing, or is a
+ * finished booking whose new access details are not getting through.
+ */
+const needsAttentionCondition = sql`(${needsRefundCondition} or ${withdrawalSettlementFailingCondition} or (${accessUpdateFailedCondition}))`;
 
 /**
  * SQL condition selecting Workspace reservations in an operator-facing status

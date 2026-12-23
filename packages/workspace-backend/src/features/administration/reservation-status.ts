@@ -85,6 +85,8 @@ export type ReservationStatusInput = {
   readonly failureCode?: string | null;
   readonly fulfillmentState: FulfillmentState;
   readonly fulfilledAt: Temporal.Instant | null;
+  /** New access details are not getting through (`accessUpdateFailedCondition`). */
+  readonly accessUpdateFailed?: boolean;
   readonly latePayment?: boolean;
   readonly latePaymentRecovery?:
     | "pending"
@@ -146,7 +148,12 @@ const accessUpdateOf = (input: ReservationStatusInput) =>
   getAccessUpdate({
     finished: isFulfilledReservation(input),
     fulfillment: input.fulfillmentState,
+    failed: input.accessUpdateFailed,
   });
+
+/** The confirmation, or a finished booking's new access details, failed. */
+const isDeliveryFailed = (input: ReservationStatusInput) =>
+  input.fulfillmentState === "failed" || accessUpdateOf(input) === "failed";
 
 const isCancelled = isReservation("cancelled");
 
@@ -282,7 +289,7 @@ const lifecycleRules: readonly ReservationStatusRule<AdministrationReservationLi
         ),
     },
     {
-      applies: isFulfillment("failed"),
+      applies: isDeliveryFailed,
       result: (input) =>
         getLifecycle(
           isFulfilledReservation(input) ? "complete" : "paid",
@@ -409,7 +416,7 @@ const statusRules: readonly ReservationStatusRule<AdministrationReservationStatu
     ),
     statusRule(isAbandonedAfterProviderCutoff, "cancelled", "abandoned"),
     statusRule(isCancelled, "cancelled", "cancelled"),
-    statusRule(isFulfillment("failed"), "attention", "confirmation_issue"),
+    statusRule(isDeliveryFailed, "attention", "confirmation_issue"),
     statusRule(isReservation("cancelling"), "in_progress", "cancelling"),
     statusRule(
       (input) => accessUpdateOf(input) === "pending",

@@ -15,6 +15,8 @@ import {
   IgloohomeRequestError,
   IgloohomeService,
 } from "@deskohub/igloohome";
+import { safeReservationSelection } from "@deskohub/workspace-backend/features/administration/administration-read-core";
+import { getAdministrationReservationStatus } from "@deskohub/workspace-backend/features/administration/reservation-status";
 import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import {
   AccessDeliveryRefresh,
@@ -141,6 +143,9 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       },
       reject: () => {
         reject = true;
+      },
+      accept: () => {
+        reject = false;
       },
       reconcile: (at = now, callbackId = dotyposReservationId) =>
         run(reconcileReservationAccess(callbackId, at).pipe(Effect.ignore), at),
@@ -440,20 +445,38 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
   const newDeliveryId = () =>
     EmailDeliveryIdSchema.make(`refresh-${crypto.randomUUID()}`);
 
+  const isAccessUpdateFailed = (id: WorkspaceReservationId) =>
+    Effect.runPromise(
+      Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
+        reservations.isAccessUpdateFailed(id)
+      ).pipe(
+        Effect.provide(
+          WorkspaceReservationRepository.Default.pipe(
+            Layer.provide(database.layer)
+          )
+        )
+      )
+    );
+
+  /** The staff status and list filters, and the customer's warning. */
   const readReservation = async (id: WorkspaceReservationId) => {
     const [row] = await Effect.runPromise(
       database.db
         .select({
-          fulfillmentState: workspaceReservations.fulfillmentState,
-          fulfilledAt: workspaceReservations.fulfilledAt,
+          ...safeReservationSelection,
           complete: sql<boolean>`${reservationStatusCondition("complete")}`,
           inProgress: sql<boolean>`${reservationStatusCondition("in_progress")}`,
+          needsAttention: sql<boolean>`${reservationStatusCondition("needs_attention")}`,
         })
         .from(workspaceReservations)
         .where(eq(workspaceReservations.id, id))
     );
     if (!row) throw new Error("Missing reservation");
-    return row;
+    return {
+      ...row,
+      staffStatus: getAdministrationReservationStatus(row).code,
+      customerWarned: await isAccessUpdateFailed(id),
+    };
   };
 
   test("a moved booking stays finished on its first delivery date through every send outcome", async () => {
@@ -517,6 +540,97 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     await expectFinished("fulfilled");
     expect(await bounce(now.add({ minutes: 6 }))).not.toBeNull();
     await expectFinished("failed");
+  });
+
+  /** Dates the move `minutes` ago, as if the resend had waited since. */
+  const ageAccessUpdate = (id: WorkspaceReservationId, minutes: number) =>
+    database.pool.query(
+      "update workspace_reservations set access_delivery_refresh_at = now() - make_interval(mins => $1) where id = $2",
+      [minutes, id]
+    );
+
+  test("a refused new door code needs attention at once, until a later one is issued", async () => {
+    const fixture = await setup();
+    fixture.reject();
+    await moveOneDay(fixture);
+    expect(await fixture.grant()).toMatchObject({ state: "failed" });
+    expect(await readReservation(fixture.id)).toMatchObject({
+      fulfillmentState: "not_started",
+      complete: true,
+      needsAttention: true,
+      customerWarned: true,
+      staffStatus: "confirmation_issue",
+    });
+
+    fixture.accept();
+    await fixture.reconcile();
+    expect(await fixture.grant()).toMatchObject({ state: "issued" });
+    expect(await readReservation(fixture.id)).toMatchObject({
+      complete: true,
+      needsAttention: false,
+      customerWarned: false,
+    });
+  });
+
+  test.each(["not_started", "processing", "awaiting_delivery"])(
+    "new access details still %s after the grace period need attention, until they are delivered",
+    async (state) => {
+      const fixture = await setup();
+      await moveOneDay(fixture);
+      const deliveryId = newDeliveryId();
+      await fixture.run(deliverRefresh(fixture.id, deliveryId));
+      await database.pool.query(
+        "update workspace_reservations set fulfillment_state = $1, active_customer_email_delivery_id = $2 where id = $3",
+        [state, state === "not_started" ? null : deliveryId, fixture.id]
+      );
+      await ageAccessUpdate(fixture.id, 9);
+      expect(await readReservation(fixture.id)).toMatchObject({
+        needsAttention: false,
+        customerWarned: false,
+        staffStatus: "delivering_confirmation",
+      });
+
+      await ageAccessUpdate(fixture.id, 11);
+      expect(await readReservation(fixture.id)).toMatchObject({
+        fulfillmentState: state,
+        complete: true,
+        needsAttention: true,
+        customerWarned: true,
+        staffStatus: "confirmation_issue",
+      });
+
+      await database.pool.query(
+        "update workspace_reservations set fulfillment_state = 'awaiting_delivery', active_customer_email_delivery_id = $1 where id = $2",
+        [deliveryId, fixture.id]
+      );
+      await fixture.run(
+        Effect.flatMap(FulfillmentLedger, (ledger) =>
+          ledger.markCustomerEmailDeliveryFulfilled({
+            customerEmailDeliveryId: deliveryId,
+            fulfilledAt: now,
+          })
+        )
+      );
+      expect(await readReservation(fixture.id)).toMatchObject({
+        fulfillmentState: "fulfilled",
+        needsAttention: false,
+        customerWarned: false,
+      });
+    }
+  );
+
+  test("a cancelled booking's undelivered new access details need no attention", async () => {
+    const fixture = await setup();
+    fixture.reject();
+    await moveOneDay(fixture);
+    await database.pool.query(
+      "update workspace_reservations set reservation_state = 'cancelled', reservation_cancelled_at = now() where id = $1",
+      [fixture.id]
+    );
+    expect(await readReservation(fixture.id)).toMatchObject({
+      needsAttention: false,
+      customerWarned: false,
+    });
   });
 
   test("provider acceptance of a resend keeps the first delivery date", async () => {

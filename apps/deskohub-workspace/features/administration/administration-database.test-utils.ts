@@ -19,6 +19,8 @@ export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
     row.paidAt?.toString() ?? null,
     row.fulfilledAt?.toString() ?? null,
     row.fulfillmentFailedAt?.toString() ?? null,
+    // Whether its new access details are not getting through.
+    false,
     row.failureCode,
     row.createdAt.toString(),
     row.updatedAt.toString(),

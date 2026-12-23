@@ -99,6 +99,7 @@ import {
   type ReservationInvoiceStanding,
   readReservationInvoiceStanding,
 } from "../accounting/reservation-invoice-standing";
+import { accessUpdateFailedCondition } from "../reservation/backend/access-update-failure";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
@@ -376,7 +377,8 @@ const toAccessGrantDetail = (
 });
 
 const reservationStatusSort = sql<string>`case
-  when ${workspaceReservations.fulfillmentState} = 'failed' then 'Confirmation issue'
+  when ${workspaceReservations.fulfillmentState} = 'failed'
+    or ${accessUpdateFailedCondition} then 'Confirmation issue'
   when ${workspaceReservations.reservationState} = 'cancellation_failed' then 'Cancellation issue'
   when ${workspaceReservations.reservationState} = 'cancelled'
     and ${workspaceReservations.failureCode} = 'payment_abandoned_after_provider_cutoff'
@@ -1223,6 +1225,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           failureCode: row.failureCode,
           fulfillmentState: row.fulfillmentState,
           fulfilledAt: row.fulfilledAt,
+          accessUpdateFailed: row.accessUpdateFailed,
           latePayment,
           latePaymentRecovery: recoveryState,
           paymentState: row.paymentState,

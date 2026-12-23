@@ -49,7 +49,7 @@ const outputSchema = Schema.Struct({
   payment_status: Schema.Literals(paymentStates),
   fulfillment_status: Schema.Literals(fulfillmentStates).annotate({
     description:
-      "Delivery of the latest access details. When status is fulfilled: fulfilled means delivered, failed means the new details could not be delivered yet, and any other value means they are on their way.",
+      "Delivery of the latest access details. When status is fulfilled: fulfilled means delivered, failed means the new details could not be delivered or are overdue, and any other value means they are on their way.",
   }),
   starts_at: Schema.optionalKey(
     Schema.String.annotate({ description: "Start, as an ISO 8601 instant." })

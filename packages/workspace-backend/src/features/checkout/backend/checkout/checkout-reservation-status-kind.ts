@@ -1,5 +1,6 @@
 import type { CheckoutStatusKind } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import type { LatePaymentRecovery, PaymentState } from "../../../../db/schema";
+import { fulfillmentGracePeriod } from "../../../reservation/backend/access-update-failure";
 import type { WorkspaceReservation } from "../../../reservation/backend/workspace-reservation.repository";
 import { isFulfilledReservation } from "../../../reservation/fulfilled-reservation";
 
@@ -7,13 +8,6 @@ export type CheckoutReservationStatusKind = Exclude<
   CheckoutStatusKind,
   "not_found"
 >;
-
-/**
- * Fulfillment and delivery normally finish within seconds. After this long
- * the status page stops promising automatic completion and offers support
- * instead, because the work may have stalled or the email may never arrive.
- */
-const paidFulfillmentGracePeriod = { minutes: 10 };
 
 type StatusKindReservation = Pick<
   WorkspaceReservation,
@@ -67,6 +61,7 @@ const getPaidStatusKind = (
   }
 };
 
+/** The status page then stops promising completion and offers support. */
 const isPaidFulfillmentOverdue = (
   reservation: Pick<WorkspaceReservation, "paidAt">,
   now: Temporal.Instant
@@ -74,7 +69,7 @@ const isPaidFulfillmentOverdue = (
   !!reservation.paidAt &&
   Temporal.Instant.compare(
     now,
-    reservation.paidAt.add(paidFulfillmentGracePeriod)
+    reservation.paidAt.add(fulfillmentGracePeriod)
   ) >= 0;
 
 const getPaidWaitingStatusKind = (isOverdue: boolean) =>

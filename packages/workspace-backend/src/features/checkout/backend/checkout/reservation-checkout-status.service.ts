@@ -819,6 +819,26 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     );
   });
 
+  /**
+   * The delivery status the customer reads. A finished booking's new access
+   * details report `failed` once they are not getting through, whatever step
+   * they wait in, so every client warns instead of showing progress.
+   */
+  const resolveFulfillmentStatus = Effect.fn(
+    "CheckoutStatusService.resolveFulfillmentStatus"
+  )(function* (
+    reservation: WorkspaceReservation,
+    status: CheckoutReservationStatusKind
+  ) {
+    const fulfillmentStatus = reservation.fulfillmentState;
+    if (getOrderAccessUpdate({ status, fulfillmentStatus }) !== "pending") {
+      return fulfillmentStatus;
+    }
+    return (yield* reservations.isAccessUpdateFailed(reservation.id))
+      ? "failed"
+      : fulfillmentStatus;
+  });
+
   /** Derives the customer status from the local and provider states. */
   const resolveStatusKind = Effect.fn(
     "CheckoutStatusService.resolveStatusKind"
@@ -915,6 +935,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         {
           latePaymentStatusKind,
           statusKind,
+          fulfillmentStatus,
           paymentPageReopenable,
           supportContactPrefill,
           reservationPeople,
@@ -939,18 +960,23 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
                 ],
                 { concurrency }
               );
+              const fulfillmentStatus = yield* resolveFulfillmentStatus(
+                reservation,
+                status.statusKind
+              );
               const supportContactPrefill =
                 (input.includeSupportContact ?? true) &&
                 (checkoutStatusTraits[status.statusKind].showsCustomerContact ||
                   getOrderAccessUpdate({
                     status: status.statusKind,
-                    fulfillmentStatus: reservation.fulfillmentState,
+                    fulfillmentStatus,
                   }) !== undefined ||
                   reservationPeople !== undefined)
                   ? yield* loadSupportContactPrefill(reservation)
                   : undefined;
               return {
                 ...status,
+                fulfillmentStatus,
                 reservationPeople,
                 supportContactPrefill,
               };
@@ -1014,7 +1040,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         returnOutcome: input.returnOutcome,
         status: statusKind,
         paymentStatus: reservation.paymentState,
-        fulfillmentStatus: reservation.fulfillmentState,
+        fulfillmentStatus,
         ...placement,
         ...(supportContactPrefill && { supportContactPrefill }),
         ...(paymentPageReopenable && {

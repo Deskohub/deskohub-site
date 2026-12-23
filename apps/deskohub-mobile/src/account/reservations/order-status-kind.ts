@@ -140,8 +140,8 @@ export const offersAccessLink = (
 
 /**
  * The state of the new access details a confirmed booking gets when it moves,
- * as the website's `getOrderAccessUpdate` reads it: `pending` until they are
- * delivered, `failed` while a retry is due.
+ * as the website's `getOrderAccessUpdate` reads it: `pending` while they are
+ * on their way, `failed` once Workspace finds they are not getting through.
  */
 export const orderAccessUpdate = ({
   status,
