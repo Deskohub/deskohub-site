@@ -295,6 +295,7 @@ export {
   HttpExchangeChunk,
   HttpExchangeRequest,
   HttpExchangeResponse,
+  PersonAnonymisationRequest,
 } from "./edge-gateway";
 export {
   CampaignUnsubscribeOutcome,

@@ -7,11 +7,8 @@ import {
   type HttpExchangeResponse,
 } from "@deskohub/workspace-rpc";
 import { Effect, type Option } from "effect";
-import {
-  type ExchangeRoute,
-  forwardExchange,
-} from "../../../shared/edge-gateway/forward-exchange";
-import { captureAccountDeletion } from "./forwarded-account-deletion";
+import type { ExchangeRoute } from "../../../shared/edge-gateway/forward-exchange";
+import { forwardAnonymisingExchange } from "../backend/forward-anonymising-exchange";
 import { capturePreviewAuthDelivery } from "./preview-auth-delivery";
 
 const discoveryMethods = new Set<HttpExchangeMethod>(["GET", "HEAD"]);
@@ -48,41 +45,20 @@ export const forwardBetterAuth = Effect.fn("EdgeGateway.forwardBetterAuth")(
     { handler, ...forwarding }: BetterAuthForwarding
   ) {
     let previewSignInEmail: PreviewSignInEmail | undefined;
-    let deletedAccountId: string | undefined;
-    const response: typeof HttpExchangeResponse.Type = yield* forwardExchange(
-      exchange,
-      {
+    const response: typeof HttpExchangeResponse.Type =
+      yield* forwardAnonymisingExchange(exchange, {
         ...forwarding,
         surface: "better-auth",
         routes,
         gatewayHeaders,
         handler: async (request) => {
-          const { result, accountId } = await captureAccountDeletion(
-            async () => {
-              const { result, email } = await capturePreviewAuthDelivery(() =>
-                handler(request)
-              );
-              previewSignInEmail = email;
-              return result;
-            }
+          const { result, email } = await capturePreviewAuthDelivery(() =>
+            handler(request)
           );
-          // Reported once the deletion hook tombstoned the account, as the
-          // local deletion schedules the anonymisation, whatever Better Auth
-          // answers afterwards.
-          deletedAccountId = accountId;
+          previewSignInEmail = email;
           return result;
         },
-      }
-    );
-    return {
-      ...response,
-      ...(previewSignInEmail && { previewSignInEmail }),
-      ...(deletedAccountId && {
-        personAnonymisation: {
-          reason: "deleted-account" as const,
-          accountId: deletedAccountId,
-        },
-      }),
-    };
+      });
+    return { ...response, ...(previewSignInEmail && { previewSignInEmail }) };
   }
 );

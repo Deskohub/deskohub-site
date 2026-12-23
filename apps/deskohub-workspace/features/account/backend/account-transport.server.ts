@@ -52,7 +52,7 @@ import {
   completeCurrentCustomerProfile,
   updateCurrentCustomerProfile,
 } from "./customer-profile-saving";
-import { anonymiseDeletedPerson } from "./deleted-person-anonymisation.server";
+import { anonymisePerson } from "./person-anonymisation.server";
 import { requireVerifiedSession } from "./verified-customer-session";
 
 /** The website's own account standing and profile capabilities. */
@@ -301,7 +301,10 @@ const applyRemoteDeletion = Effect.fnUntraced(function* ({
     readonly status: CustomerAccountDeletionOutcome["status"];
   };
   readonly setCookies: ReadonlyArray<string>;
-  readonly personAnonymisation: { readonly accountId: string } | null;
+  readonly personAnonymisation: {
+    readonly reason: "deleted-account";
+    readonly accountId: string;
+  } | null;
 }) {
   if (deletion.status !== "deleted") {
     return { status: deletion.status } satisfies CustomerAccountDeletionOutcome;
@@ -311,7 +314,7 @@ const applyRemoteDeletion = Effect.fnUntraced(function* ({
       new Error("A remote deletion requested no PostHog person anonymisation")
     );
   }
-  const accountId = yield* anonymiseDeletedPerson(personAnonymisation).pipe(
+  const accountId = yield* anonymisePerson(personAnonymisation).pipe(
     Effect.orDie
   );
   return {

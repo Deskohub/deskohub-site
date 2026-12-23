@@ -8,8 +8,10 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Option } from "effect";
 import type { WorkspacePreviewBinding } from "@/shared/rpc/workspace-backend-preview.server";
+import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 
 const HOST = "workspace.test";
+const workspaceLogs = captureWorkspaceLogs();
 
 let handlerOverride:
   | ((request: Request) => Promise<Response> | Response)
@@ -31,17 +33,14 @@ mock.module("@/features/account/server/auth.server", () => {
 });
 
 const anonymisedAccounts: string[] = [];
-mock.module(
-  "@/features/account/backend/deleted-person-anonymisation.server",
-  () => ({
-    anonymiseDeletedPerson: ({ accountId }: { readonly accountId: string }) =>
-      accountId === "synthetic-unanonymisable-account"
-        ? Effect.die(new Error("Synthetic anonymisation failure"))
-        : Effect.sync(() => {
-            anonymisedAccounts.push(accountId);
-          }),
-  })
-);
+mock.module("@/features/account/backend/person-anonymisation.server", () => ({
+  anonymisePerson: ({ accountId }: { readonly accountId: string }) =>
+    accountId === "synthetic-unanonymisable-account"
+      ? Effect.die(new Error("Synthetic anonymisation failure"))
+      : Effect.sync(() => {
+          anonymisedAccounts.push(accountId);
+        }),
+}));
 
 let rpcMode: "local" | "rpc" | "preview-rpc" = "local";
 let previewSignInEmail:
@@ -50,6 +49,7 @@ let previewSignInEmail:
 let personAnonymisation:
   | { readonly reason: "deleted-account"; readonly accountId: string }
   | undefined;
+let backendStatus: number | undefined;
 let forwarded: typeof HttpExchangeRequest.Type | undefined;
 let forwardedCaller: AnonymousCaller | undefined;
 
@@ -91,7 +91,8 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
           forwarded = exchange;
           forwardedCaller = caller;
           return {
-            status: previewSignInEmail === undefined ? 302 : 200,
+            status:
+              backendStatus ?? (previewSignInEmail === undefined ? 302 : 200),
             previewSignInEmail,
             personAnonymisation,
             headers: [
@@ -258,6 +259,31 @@ describe("Better Auth route wrapper", () => {
     } finally {
       rpcMode = "local";
       personAnonymisation = undefined;
+    }
+  });
+
+  test.each([
+    { answer: "a deletion that reports no person", status: 200, missing: 1 },
+    { answer: "a refused deletion", status: 400, missing: 0 },
+  ])("logs $missing missing anonymisation for $answer", async (backend) => {
+    rpcMode = "rpc";
+    backendStatus = backend.status;
+    workspaceLogs.reset();
+    try {
+      const response = await callRoute("/delete-user", "POST");
+      expect(response.status).toBe(backend.status);
+      expect(
+        workspaceLogs
+          .fields()
+          .filter(
+            (fields) =>
+              "code" in fields &&
+              fields.code === "account.deletion.forwarded-anonymisation-missing"
+          )
+      ).toHaveLength(backend.missing);
+    } finally {
+      rpcMode = "local";
+      backendStatus = undefined;
     }
   });
 
