@@ -136,7 +136,7 @@ const toSiteTool = (
           `agent-tools.site-tool.${tool.name}`,
           locale,
           options?.signal,
-          (error) => changesSomething && !isRefusal(error)
+          { changesSomething }
         )
       ),
   };
@@ -145,22 +145,21 @@ const toSiteTool = (
 /**
  * Runs a tool call for the agent: a tool's typed error is part of the result,
  * while a request failure rejects with a localized `Error`. The error asks to
- * try again unless `mayHaveChanged` says the failed request may have taken
- * effect.
+ * try again, unless the request changes something and may have run.
  */
 export const runSiteToolCall =
   (
     operation: string,
     locale: Locale,
     signal: AbortSignal | undefined,
-    mayHaveChanged: (error: AgentToolRequestError) => boolean = () => false
+    { changesSomething }: { readonly changesSomething: boolean }
   ) =>
   <A>(call: Effect.Effect<A, AgentToolRequestError>) =>
     call.pipe(
       Effect.mapError(
         (cause) =>
           new Error(
-            mayHaveChanged(cause)
+            changesSomething && !isRefusal(cause)
               ? m.siteToolOutcomeUnknown({}, { locale })
               : m.siteToolRequestFailed({}, { locale }),
             { cause }
