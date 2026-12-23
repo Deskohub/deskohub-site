@@ -1064,7 +1064,6 @@
   "withdrawalNoticeNameMissing": "V profile chýba meno",
   "withdrawalNoticeRefundLabel": "Vrátiť",
   "withdrawalNoticeCancellationLabel": "Zrušenie rezervácie",
-  "withdrawalNoticeCancelledAt": "Zrušené {time}",
   "withdrawalNoticeCancellationPending": "Prebieha automaticky po odoslaní tohto e-mailu",
   "withdrawalEmailAccountLabel": "Účet zákazníka",
   "reservationRestorationEmailSubject": "Tvoja rezervácia v Deskohub Workspace opäť platí",
