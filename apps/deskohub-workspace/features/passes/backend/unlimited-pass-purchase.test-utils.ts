@@ -84,7 +84,8 @@ export function unlimitedPurchaseTestLayer({
         autoLinked: false,
       }),
     }),
-    CustomerAccountSections.Default.pipe(
+    // Not shared: a test can run two buyers side by side.
+    Layer.fresh(CustomerAccountSections.Default).pipe(
       Layer.provide([
         Layer.succeed(CustomerAuthentication, {
           currentUser: Effect.succeed(session),
