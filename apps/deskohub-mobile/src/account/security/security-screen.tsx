@@ -321,16 +321,14 @@ export function SecurityScreen() {
         </>
       )}
       {/* Outside the list, which may change under it. */}
-      <View style={state.addUnconfirmed && styles.addUnconfirmed}>
-        <Notice
-          tone="warning"
-          message={
-            state.addUnconfirmed
-              ? m.passkey_add_unconfirmed({}, { locale })
-              : undefined
-          }
-        />
-      </View>
+      <Notice
+        tone="warning"
+        message={
+          state.addUnconfirmed
+            ? m.passkey_add_unconfirmed({}, { locale })
+            : undefined
+        }
+      />
       {/* Kept mounted so assistive tech announces each change; an open
           dialog speaks for itself. */}
       <LiveMessage
@@ -421,5 +419,4 @@ export function SecurityScreen() {
 const styles = StyleSheet.create({
   another: { marginTop: space.lg },
   anotherWide: { marginTop: space.md },
-  addUnconfirmed: { marginTop: space.md },
 });

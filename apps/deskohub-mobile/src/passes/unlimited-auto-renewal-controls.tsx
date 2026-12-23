@@ -134,16 +134,14 @@ export function UnlimitedAutoRenewalControls({
       current.renewals.some(({ orderId }) => orderId === unsettled.passId)
     );
   const unlistedWarning = (
-    <View style={unlisted && styles.unlistedWarning}>
-      <Notice
-        tone="warning"
-        message={
-          unlisted
-            ? m.passes_renewal_cancel_unconfirmed_after_reason({}, { locale })
-            : undefined
-        }
-      />
-    </View>
+    <Notice
+      tone="warning"
+      message={
+        unlisted
+          ? m.passes_renewal_cancel_unconfirmed_after_reason({}, { locale })
+          : undefined
+      }
+    />
   );
   if (
     renewalError?._tag === "FeatureUnavailable" ||
@@ -447,7 +445,6 @@ function EnrollmentCard({
 
 const styles = StyleSheet.create({
   warning: { marginBottom: space.md },
-  unlistedWarning: { marginTop: space.lg },
   list: { gap: space.md },
   card: { gap: space.md },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
