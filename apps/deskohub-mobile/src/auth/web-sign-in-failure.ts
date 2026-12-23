@@ -41,6 +41,11 @@ export type WebSignInFailureReason =
   | "account-switch"
   /** A reauthentication's account couldn't be confirmed; it was signed out. */
   | "reauthentication-unconfirmed"
+  /**
+   * A reauthentication's account couldn't be confirmed, and neither signing
+   * it out nor reading it worked (`refusedSessionStanding`).
+   */
+  | "reauthentication-not-signed-out"
   /** This browser can't keep the account a reauthentication must confirm. */
   | "reauthentication-unavailable"
   /** The customer declined at Google. */

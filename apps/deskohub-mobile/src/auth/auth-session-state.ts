@@ -1,5 +1,5 @@
 import { isSupportedLocale } from "@deskohub/i18n/locale-registry";
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 import type { AppLocale } from "../i18n/app-locale";
 
 /** The signed-in customer as the app needs it. */
@@ -12,9 +12,10 @@ export interface AuthUser {
  * Where the app's session stands. `restoring` covers the first read after a
  * launch, before the stored cookie (native) or the site cookie (web) has been
  * checked; routes wait on it instead of flashing the sign-in screen.
- * `unconfirmed` means the read failed, so nothing says whether a session
- * exists. `refused` means the browser still holds the session of an account
- * a reauthentication refused (`refused-session.ts`), which never opens.
+ * `unconfirmed` means the read failed or its answer made no sense, so nothing
+ * says whether a session exists. `refused` means the browser holds the very
+ * session a reauthentication refused (`refused-session.ts`), which never
+ * opens.
  */
 export type AuthSessionState =
   | { readonly status: "restoring" }
@@ -32,9 +33,6 @@ export type AuthSessionState =
        */
       readonly locale?: AppLocale;
     };
-
-/** Stands for a refused session whose id couldn't be read. */
-export const unreadSession = "unread";
 
 /** The part of Better Auth's `useSession()` result the state reads. */
 export interface SessionSnapshot {
@@ -55,18 +53,25 @@ export interface SessionSnapshot {
   readonly error?: { readonly status?: number } | null | undefined;
 }
 
+/**
+ * Whether an answered session read names a session. Something between the app
+ * and the server, such as a Wi-Fi login page, can answer with anything.
+ */
+export const namesSession: (answer: unknown) => boolean = Schema.is(
+  Schema.Struct({
+    user: Schema.Struct({ id: Schema.String }),
+    session: Schema.Struct({ id: Schema.String }),
+  })
+);
+
 export const toAuthSessionState = (
   { data, isPending, error }: SessionSnapshot,
   /** The recorded refused session's id, if any. */
   refusedSessionId: string | null = null
 ): AuthSessionState => {
   if (data !== null && data !== undefined) {
-    if (
-      refusedSessionId === unreadSession ||
-      refusedSessionId === data.session.id
-    ) {
-      return { status: "refused" };
-    }
+    if (!namesSession(data)) return { status: "unconfirmed" };
+    if (refusedSessionId === data.session.id) return { status: "refused" };
     const { locale } = data.user;
     return {
       status: "signed-in",
@@ -83,7 +88,7 @@ export const toAuthSessionState = (
   if (error === null || error === undefined || error.status === 401) {
     return { status: "signed-out" };
   }
-  return { status: refusedSessionId === null ? "unconfirmed" : "refused" };
+  return { status: "unconfirmed" };
 };
 
 /**

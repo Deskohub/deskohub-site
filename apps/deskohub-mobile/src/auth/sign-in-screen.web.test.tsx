@@ -30,7 +30,6 @@ import type { AuthSessionState } from "./auth-session-state";
 import type { GoogleReturn } from "./google/google-sign-in";
 import { GoogleSignInButton } from "./google/google-sign-in-button";
 import { ReauthenticationShield } from "./reauthentication-shield";
-import { refusedSession, refuseSession } from "./refused-session";
 import { RefusedSessionStep } from "./refused-session-step";
 import {
   clearNativeHandoffRequest,
@@ -270,7 +269,6 @@ describe("the web SignInScreen", () => {
 
   test("asks to sign out of a refused account before anything else", async () => {
     session = { status: "refused" };
-    refuseSession("session-other");
     signOutAnswer = refused({ status: 503 });
     await show();
     expect((shown as ReactElement).type).toBe(RefusedSessionStep);
@@ -281,7 +279,6 @@ describe("the web SignInScreen", () => {
     session = { status: "signed-out" };
     await show();
     expect(find(shown, TextField)).toBeDefined();
-    expect(refusedSession()).toBeNull();
   });
 
   test("opened by the app, it shows the app's email step without a passkey option", async () => {

@@ -94,19 +94,22 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
 
 `toAuthSessionState` gives the app one answer about the session:
 
-- `unconfirmed`: a session read failed with anything but a 401. In a browser
-  whose first read hasn't succeeded, `useAccountScreensOpen` keeps the
-  signed-in routes and `SessionUnconfirmedScreen` offers the read again in
-  place of the account; only a real signed-out answer goes to sign-in. The
-  native app treats it as signed out, since it restores its stored session
-  without the server.
-- `refused`: a reauthentication signed the browser in to another account, or
-  to one it couldn't confirm. `refuseAccount` records the session in
-  `localStorage` (`refused-session.ts`) before it signs out, trying twice. If
-  that fails, the sign-in page shows only `RefusedSessionStep` with a
-  sign-out button, also after a reload, until a session read finds the
-  browser signed out. The rest of the site shares the cookie and doesn't
-  read this record.
+- `unconfirmed`: a session read failed with anything but a 401, or its answer
+  names no session (a Wi-Fi login page). In a browser whose first read hasn't
+  succeeded, `useAccountScreensOpen` keeps the signed-in routes and
+  `SessionUnconfirmedScreen` offers the read again in place of the account;
+  only a real signed-out answer goes to sign-in. The native app treats it as
+  signed out, since it restores its stored session without the server.
+- `refused`: the browser holds the very session a reauthentication refused.
+  `confirmWebAccount` records that session's id in `localStorage`
+  (`refused-session.ts`) before it signs out, trying twice. If that fails, the
+  sign-in page shows only `RefusedSessionStep` with a sign-out button, also
+  after a reload. The record matches that session alone, so it never needs
+  clearing and never affects another session, a signed-out answer or a failed
+  read. The rest of the site shares the cookie and doesn't read this record.
+
+A refused session that could be neither read nor signed out can't be recorded.
+Only the page that refused it asks for the sign-out, until a read answers.
 
 ## Google sign-in
 

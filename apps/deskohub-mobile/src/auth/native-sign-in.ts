@@ -350,8 +350,10 @@ export const completeAuthCallback = Effect.fn(
           tokenKey(token),
           completeToken(token).pipe(
             Effect.tap(recordCompletion("link")),
-            // The server kept the refused link, so it can be opened again
-            // once the customer has signed out.
+            // The server keeps a link it refused against the app's session, so
+            // it can be opened again once the customer has signed out. When
+            // that session had already ended, the link is used up and the
+            // next try says so.
             Effect.tapErrorTag("AccountSwitchRefused", () =>
               completions.forget(tokenKey(token))
             )

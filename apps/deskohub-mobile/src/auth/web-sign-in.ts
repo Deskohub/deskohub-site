@@ -3,9 +3,9 @@ import { type SignInMethod, trackSignInCompleted } from "../analytics/events";
 import type { AppLocale } from "../i18n/app-locale";
 import { webCallbackPath, withSignInMethod } from "./auth-callback";
 import { authClient } from "./auth-client.web";
-import { type AuthUser, unreadSession } from "./auth-session-state";
+import { type AuthUser, namesSession } from "./auth-session-state";
 import type { NativeHandoffRequest } from "./native-handoff-request";
-import { forgetRefusedSession, refuseSession } from "./refused-session";
+import { refuseSession } from "./refused-session";
 import { withSessionWriteLock } from "./session-write-lock";
 import { signInLocaleHeaders } from "./sign-in-locale";
 import { signOutOf } from "./sign-out-request";
@@ -18,6 +18,7 @@ import {
   decodeNextSignInEmailAt,
   type WebSignInErrorAnswer,
   WebSignInFailure,
+  type WebSignInFailureReason,
   type WebSignInOperation,
 } from "./web-sign-in-failure";
 
@@ -290,62 +291,95 @@ export const appAccountEmail = (
     )
   );
 
-/**
- * Signs the browser out of a refused account, once more after a failure. The
- * record of the refusal stays until a session read finds the browser signed
- * out, so the account never shows in between.
- */
+/** The browser's session, or `null` when it is signed out. */
+const readWebSession = call("confirm-account", (signal) =>
+  authClient.getSession({ fetchOptions: { signal } })
+).pipe(
+  Effect.filterOrFail(
+    (answer) => answer === null || namesSession(answer),
+    () =>
+      new WebSignInFailure({
+        operation: "confirm-account",
+        reason: "unavailable",
+      })
+  )
+);
+
+/** Signs the browser out of a refused account, once more after a failure. */
 export const endRefusedSession = signOutOf(authClient).pipe(
   Effect.retry({ times: 1, schedule: Schedule.spaced("1 second") })
 );
 
-/**
- * Refuses the account the browser just signed in to. A failed sign-out
- * leaves the refusal recorded, and the sign-in page then shows nothing but
- * `RefusedSessionStep`, also after a reload.
- */
-const refuseAccount = (
-  reason: "account-switch" | "reauthentication-unconfirmed",
-  sessionId: string = unreadSession
+const notConfirmed = (
+  reason: Extract<
+    WebSignInFailureReason,
+    | "account-switch"
+    | "reauthentication-unconfirmed"
+    | "reauthentication-not-signed-out"
+  >
 ) =>
-  Effect.sync(() => refuseSession(sessionId)).pipe(
-    Effect.andThen(endRefusedSession),
-    Effect.ignore,
-    Effect.andThen(
-      Effect.fail(
-        new WebSignInFailure({ operation: "confirm-account", reason })
+  Effect.fail(new WebSignInFailure({ operation: "confirm-account", reason }));
+
+/**
+ * Accepts the session of the account a reauthentication started from and
+ * refuses any other: that session is recorded, then signed out. When the
+ * sign-out fails too, the record keeps it from opening, also after a reload.
+ */
+const settleWebAccount =
+  (expectedUserId: string | undefined) =>
+  (current: Effect.Success<typeof readWebSession>) => {
+    if (current !== null && current.user.id === expectedUserId) {
+      return Effect.void;
+    }
+    return Effect.sync(() => {
+      if (current !== null) refuseSession(current.session.id);
+    }).pipe(
+      Effect.andThen(endRefusedSession),
+      Effect.ignore,
+      Effect.andThen(
+        notConfirmed(
+          expectedUserId === undefined || current === null
+            ? "reauthentication-unconfirmed"
+            : "account-switch"
+        )
       )
-    )
-  );
+    );
+  };
 
 /**
  * After a reauthentication's sign-in, the browser must be signed in to the
  * account it started from. Another account's session, or one whose account
  * can't be read or was never known, is signed out and refused, so the page
- * never carries on as someone else.
+ * never carries on as someone else. A session that can't be read can't be
+ * recorded either; when it can't be signed out, one more read settles it,
+ * and if that fails too, only this page knows of the refusal.
  */
-export const confirmWebAccount = (expectation: WebAccountExpectation) =>
-  Match.value(expectation).pipe(
-    Match.discriminatorsExhaustive("kind")({
-      none: () => Effect.void,
-      unrecoverable: () => refuseAccount("reauthentication-unconfirmed"),
-      account: ({ userId }) =>
-        call("confirm-account", (signal) =>
-          authClient.getSession({ fetchOptions: { signal } })
-        ).pipe(
-          Effect.catch(() => refuseAccount("reauthentication-unconfirmed")),
-          Effect.filterOrElse(
-            (data) => data?.user.id === userId,
-            (data) =>
-              data === null || data === undefined
-                ? refuseAccount("reauthentication-unconfirmed")
-                : refuseAccount("account-switch", data.session.id)
-          ),
-          Effect.asVoid
+export const confirmWebAccount = (expectation: WebAccountExpectation) => {
+  if (expectation.kind === "none") return Effect.void;
+  const settle = settleWebAccount(
+    expectation.kind === "account" ? expectation.userId : undefined
+  );
+  return readWebSession.pipe(
+    Effect.matchEffect({
+      onSuccess: settle,
+      onFailure: () =>
+        endRefusedSession.pipe(
+          Effect.matchEffect({
+            onSuccess: () => notConfirmed("reauthentication-unconfirmed"),
+            onFailure: () =>
+              readWebSession.pipe(
+                Effect.matchEffect({
+                  onSuccess: settle,
+                  onFailure: () =>
+                    notConfirmed("reauthentication-not-signed-out"),
+                })
+              ),
+          })
         ),
     }),
     Effect.withSpan("WebSignIn.confirmWebAccount")
   );
+};
 
 /**
  * Before a reauthentication's email goes out, stores the account it must
@@ -431,12 +465,10 @@ export const magicLinkExpectation = ({
   return Option.match(storedUserId, {
     onSome: (userId) => Effect.succeed({ kind: "account", userId }),
     onNone: () =>
-      call("confirm-account", (signal) =>
-        authClient.getSession({ fetchOptions: { signal } })
-      ).pipe(
+      readWebSession.pipe(
         Effect.map(
           (data): WebAccountExpectation =>
-            data === null || data === undefined
+            data === null
               ? { kind: "none" }
               : { kind: "account", userId: data.user.id }
         ),
@@ -453,10 +485,7 @@ export const magicLinkExpectation = ({
  * still-valid links are checked against it too.
  */
 const clearOnceConfirmed = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-  Effect.sync(() => {
-    completeReauthentication(now);
-    forgetRefusedSession();
-  })
+  Effect.sync(() => completeReauthentication(now))
 );
 
 /**

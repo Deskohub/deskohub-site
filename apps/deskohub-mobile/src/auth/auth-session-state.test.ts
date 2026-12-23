@@ -5,7 +5,6 @@ import {
   isReauthenticationRequired,
   safeReturnPath,
   toAuthSessionState,
-  unreadSession,
 } from "./auth-session-state";
 
 const user = { id: "user-ada", email: testEmailAddress("ada") };
@@ -65,6 +64,14 @@ describe("toAuthSessionState", () => {
     expect(failed({ status: 401 })).toEqual({ status: "signed-out" });
   });
 
+  test("an answer that is no session leaves it unconfirmed", () => {
+    for (const answer of ["<html></html>", '{"session":', {}, { user }]) {
+      expect(
+        toAuthSessionState({ data: answer as never, isPending: false })
+      ).toEqual({ status: "unconfirmed" });
+    }
+  });
+
   test("stays signed in when a later read fails", () => {
     expect(
       toAuthSessionState({
@@ -91,16 +98,13 @@ describe("toAuthSessionState with a refused session", () => {
     expect(stateFor(signedIn, "session-other")).toBe("signed-in");
   });
 
-  test("refuses whichever session there is when it couldn't be read", () => {
-    expect(stateFor(signedIn, unreadSession)).toBe("refused");
-  });
-
-  test("stays refused until a read finds the browser signed out", () => {
+  test("an answer without that session makes the refusal meaningless", () => {
     const none = { data: null, isPending: false };
-    expect(stateFor({ ...none, error: { status: 503 } }, sessionId)).toBe(
-      "refused"
-    );
     expect(stateFor(none, sessionId)).toBe("signed-out");
+    // Nothing says the browser still holds the refused session.
+    expect(stateFor({ ...none, error: { status: 503 } }, sessionId)).toBe(
+      "unconfirmed"
+    );
   });
 });
 
