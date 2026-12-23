@@ -165,29 +165,6 @@ export const completionDraftOf = (
   referralCode: invitationCode ?? "",
 });
 
-// The Workspace stores an entered phone as its phone number, so two texts
-// holding the same number are the same phone. Text without one compares as
-// entered.
-export const samePhone = (left: string, right: string, phoneRegion: string) =>
-  left === right ||
-  Option.exists(parsePhoneNumber(left, phoneRegion), (phone) =>
-    Option.contains(parsePhoneNumber(right, phoneRegion), phone)
-  );
-
-/**
- * Whether two drafts hold the same values, a phone counting as the number the
- * Workspace stores for it.
- */
-export const sameDraft = <D extends ProfileDraft>(
-  left: D,
-  right: D,
-  phoneRegion: string
-) =>
-  samePhone(left.phone, right.phone, phoneRegion) &&
-  (Object.keys(left) as Array<keyof D>).every(
-    (field) => field === "phone" || left[field] === right[field]
-  );
-
 /** Why a field's value can't be saved; the screen picks the copy. */
 export type ProfileFieldProblem = "required" | "invalid-phone" | "invalid";
 
@@ -226,9 +203,11 @@ const billingInputOf = (draft: ProfileDraft) =>
     },
   })[draft.billingKind];
 
-// The complete profile a save sends, before the contract decodes it. Blank
-// optional text and "no billing details" are sent as left out.
-const profileInputOf = (draft: ProfileDraft) => ({
+/**
+ * The complete profile a save sends, before the contract decodes it. Blank
+ * optional text and "no billing details" are sent as left out.
+ */
+export const profileInputOf = (draft: ProfileDraft) => ({
   firstName: draft.firstName,
   lastName: entered(draft.lastName),
   phone: entered(draft.phone),

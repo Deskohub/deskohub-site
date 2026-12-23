@@ -119,46 +119,59 @@ describe("About you's Continue", () => {
 
 describe("onboarding view", () => {
   const done = ProfileSubmitState.Done({ referral: Option.none() });
+  const view = (
+    kind: Parameters<typeof accountOf>[0],
+    completion: ProfileSubmitState,
+    { unsettled = false, unsaved = false } = {}
+  ) =>
+    onboardingView({
+      account: accountOf(kind),
+      completion,
+      unsettled,
+      unsaved,
+    });
 
   test("a profile still to complete shows the steps", () => {
-    expect(
-      onboardingView(
-        accountOf("completion-required"),
-        ProfileSubmitState.Idle()
-      )
-    ).toBe("form");
+    expect(view("completion-required", ProfileSubmitState.Idle())).toBe("form");
   });
 
   test("a profile this flow created shows the finish", () => {
-    expect(onboardingView(accountOf("linked"), done)).toBe("finish");
-    expect(
-      onboardingView(accountOf("linked"), ProfileSubmitState.Submitting())
-    ).toBe("finish");
-    expect(
-      onboardingView(
-        accountOf("linked"),
-        ProfileSubmitState.Failed({ error: CustomerViewError.Unconfirmed() })
-      )
-    ).toBe("finish");
-    expect(
-      onboardingView(accountOf("linked"), ProfileSubmitState.NotSaved())
-    ).toBe("finish");
+    expect(view("linked", done)).toBe("finish");
+    expect(view("linked", ProfileSubmitState.Submitting())).toBe("finish");
   });
 
+  test.each([
+    ProfileSubmitState.Submitting(),
+    ProfileSubmitState.NotSaved(),
+    ProfileSubmitState.Failed({ error: CustomerViewError.Unconfirmed() }),
+    // An edit clears the submit's state.
+    ProfileSubmitState.Idle(),
+  ])(
+    "after an unclear answer, $_tag finishes only once the profile holds what was typed",
+    (completion) => {
+      expect(
+        view("linked", completion, { unsettled: true, unsaved: true })
+      ).toBe("form");
+      expect(view("linked", completion, { unsettled: true })).toBe("finish");
+    }
+  );
+
   test("any other account leaves onboarding", () => {
-    expect(onboardingView(accountOf("linked"), ProfileSubmitState.Idle())).toBe(
+    expect(view("linked", ProfileSubmitState.Idle())).toBe("leave");
+    expect(view("linked", ProfileSubmitState.Idle(), { unsaved: true })).toBe(
       "leave"
     );
-    expect(onboardingView(accountOf("support-required"), done)).toBe("leave");
+    expect(view("support-required", done)).toBe("leave");
+    expect(view("support-required", done, { unsettled: true })).toBe("leave");
     expect(
-      onboardingView(
-        accountOf("linked"),
+      view(
+        "linked",
         ProfileSubmitState.Failed({ error: CustomerViewError.Unavailable() })
       )
     ).toBe("leave");
     expect(
-      onboardingView(
-        accountOf("linked"),
+      view(
+        "linked",
         ProfileSubmitState.Invalid({
           invalid: invalidOn("firstName"),
           attempt: {},

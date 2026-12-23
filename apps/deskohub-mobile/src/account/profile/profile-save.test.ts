@@ -356,6 +356,61 @@ describe("saveProfileAtom", () => {
       });
     });
 
+    test.each([
+      ["a trailing space", { firstName: "Alexa " }],
+      [
+        "an empty personal billing choice",
+        {
+          firstName: "Alexa",
+          billingKind: "personal",
+          companyName: "",
+          companyId: "",
+          vatId: "",
+          addressLine1: "",
+          addressLine2: "",
+          city: "",
+          zip: "",
+          country: "",
+        },
+      ],
+    ] as const)(
+      "a save with %s that lands after the check leaves nothing unsaved once read",
+      async (_, change) => {
+        const { registry, workspace, save, edits } = await start();
+        const draft = { ...typed, ...change };
+        registry.set(profileEditsAtom, Option.some(draft));
+        workspace.fail("updateProfile", "service-unavailable");
+        expect((await save(draft))._tag).toBe("NotSaved");
+        expect(hasUnsavedChanges(edits(), edited(sampleProfile))).toBe(true);
+
+        // The write that seemed lost arrives now.
+        const late = makeFakeCustomerData("linked");
+        await submit(late.registry, saveProfileAtom, { draft, phoneRegion });
+        workspace.setAccount(storedAccount(late.workspace));
+        registry.refresh(accountAtom);
+        await settle(registry, accountAtom);
+
+        const now = linkedProfileOf(storedAccount(workspace));
+        expect(hasUnsavedChanges(edits(), edited(now))).toBe(false);
+      }
+    );
+
+    test("a second read without the profile, after another device's change, keeps what was typed", async () => {
+      const { workspace, setProfile, save, edits, shown } = await start();
+      setProfile({ ...sampleProfile, lastName: "Elsewhere" });
+      workspace.fail("updateProfile", "service-unavailable");
+      // The check reads the profile; the read after it doesn't.
+      workspace.profileReadableTimes = 1;
+
+      expect((await save())._tag).toBe("NotSaved");
+      expect(shown()).toEqual(Option.some("authenticated-unavailable"));
+      expect(Option.getOrThrow(edits())).toMatchObject({
+        firstName: typed.firstName,
+        phone: typed.phone,
+        lastName: "Elsewhere",
+      });
+    });
+
     test("an account that turns out to need linking gates the screen", async () => {
       const { workspace, save, edits, shown } = await start();
       workspace.setAccount(
@@ -567,6 +622,53 @@ describe("completeProfileAtom", () => {
       const { state, edits, shown, draft } = await create((workspace) =>
         workspace.fail("completeProfile", "service-unavailable")
       );
+      expect(state._tag).toBe("NotSaved");
+      expect(shown).toEqual(Option.some("completion-required"));
+      expect(edits).toEqual(Option.some(draft));
+    });
+
+    test("a corrected create that isn't applied over the first one isn't created", async () => {
+      const { registry, workspace, draft } = await create((workspace) => {
+        workspace.fail("completeProfile", "unavailable-once-applied");
+        workspace.profileReadable = false;
+      });
+      const first = linkedProfileOf(storedAccount(workspace));
+      workspace.profileReadable = true;
+      const corrected = { ...draft, firstName: "Jordana" };
+      registry.set(completionEditsAtom, Option.some(corrected));
+      workspace.fail("completeProfile", "service-unavailable");
+      const again = () =>
+        submit(registry, completeProfileAtom, {
+          draft: corrected,
+          invitationCode: undefined,
+          phoneRegion,
+        });
+
+      expect((await again())._tag).toBe("NotSaved");
+      expect(registry.get(completionEditsAtom)).toEqual(Option.some(corrected));
+      expect(linkedProfileOf(storedAccount(workspace))).toEqual(first);
+      // The form's account stays, so the form and its message do too.
+      expect(
+        Option.map(
+          AsyncResult.value(registry.get(accountAtom)),
+          ({ kind }) => kind
+        )
+      ).toEqual(Option.some("completion-required"));
+
+      expect((await again())._tag).toBe("Done");
+      expect(linkedProfileOf(storedAccount(workspace)).firstName).toBe(
+        "Jordana"
+      );
+      expect(registry.get(completionEditsAtom)).toEqual(Option.none());
+    });
+
+    test("another device's profile isn't taken for the one sent here", async () => {
+      const { state, edits, shown, draft } = await create((workspace) => {
+        workspace.setAccount(
+          storedAccount(makeFakeCustomerData("linked").workspace)
+        );
+        workspace.fail("completeProfile", "service-unavailable");
+      });
       expect(state._tag).toBe("NotSaved");
       expect(shown).toEqual(Option.some("completion-required"));
       expect(edits).toEqual(Option.some(draft));

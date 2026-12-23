@@ -186,6 +186,8 @@ export class FakeWorkspace {
    * the account answers `authenticated-unavailable`, not a failure.
    */
   profileReadable = true;
+  /** How many more account reads find the profile readable. */
+  profileReadableTimes = Number.POSITIVE_INFINITY;
   /** Whether the Workspace offers Google sign-in; off, as an unconfigured one. */
   googleSignInEnabled = false;
   /**
@@ -495,33 +497,32 @@ const savedLocaleOf = ({ locale }: CustomerAccountState) =>
   locale !== null && isSupportedLocale(locale) ? locale : null;
 
 // Dotypos stores a cleared phone as blank, which reads back as no phone.
+// As the Workspace stores it: billing without a single value is no billing.
+const storedBilling = (
+  billing: CustomerProfileSave["billing"]
+): CustomerProfile["billing"] => {
+  if (billing === undefined) return null;
+  const business = billing.kind === "business" ? billing : undefined;
+  const values = {
+    addressLine1: billing.addressLine1 || null,
+    addressLine2: billing.addressLine2 || null,
+    city: billing.city || null,
+    zip: billing.zip || null,
+    country: billing.country || null,
+    companyName: business?.companyName || null,
+    companyId: business?.companyId || null,
+    vatId: business?.vatId || null,
+  };
+  return Object.values(values).every((value) => value === null)
+    ? null
+    : { kind: billing.kind, ...values };
+};
+
 const storedProfile = (input: CustomerProfileSave): CustomerProfile => ({
   firstName: input.firstName,
-  lastName: input.lastName ?? null,
+  lastName: input.lastName || null,
   phone: input.phone || null,
-  billing:
-    input.billing === undefined
-      ? null
-      : {
-          kind: input.billing.kind,
-          addressLine1: input.billing.addressLine1 ?? null,
-          addressLine2: input.billing.addressLine2 ?? null,
-          city: input.billing.city ?? null,
-          zip: input.billing.zip ?? null,
-          country: input.billing.country ?? null,
-          companyName:
-            input.billing.kind === "business"
-              ? input.billing.companyName
-              : null,
-          companyId:
-            input.billing.kind === "business"
-              ? (input.billing.companyId ?? null)
-              : null,
-          vatId:
-            input.billing.kind === "business"
-              ? (input.billing.vatId ?? null)
-              : null,
-        },
+  billing: storedBilling(input.billing),
 });
 
 const linkRequiredReason = (
@@ -663,7 +664,7 @@ const serverLayer = (workspace: FakeWorkspace) => {
         )
         .handle("getAccount", () =>
           Effect.sync(() =>
-            workspace.profileReadable
+            workspace.profileReadable && workspace.profileReadableTimes-- > 0
               ? accountView(workspace.data)
               : withoutProfile(workspace.data.account)
           )

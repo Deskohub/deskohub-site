@@ -25,6 +25,7 @@ import {
 import {
   clearStoredCompletionEdits,
   completionEditsAtom,
+  completionUnsettledAtom,
   onboardingSessionIdAtom,
 } from "../onboarding/onboarding-edits";
 import {
@@ -35,11 +36,15 @@ import {
   type ProfileDraftInvalid,
   type ProfileTextField,
   profileDraftOf,
-  sameDraft,
   validateCompletionDraft,
   validateProfileDraft,
 } from "./profile-draft";
-import { draftOverChange, holdsSave, sameProfile } from "./profile-save-check";
+import {
+  draftOverChange,
+  holdsDraft,
+  holdsSave,
+  sameProfile,
+} from "./profile-save-check";
 
 /** The draft can't be saved: nothing was sent. */
 export class ProfileDraftRejected<
@@ -88,20 +93,11 @@ export const currentDraft = (
     profileDraftOf(profile, phoneRegion, deviceCountry)
   );
 
-/** Whether leaving now would lose changes. */
+/** Whether leaving now would lose changes, compared as they'd be stored. */
 export const hasUnsavedChanges = (
   edits: Option.Option<ProfileDraft>,
-  { profile, phoneRegion, deviceCountry }: EditedProfile
-) =>
-  Option.exists(
-    edits,
-    (draft) =>
-      !sameDraft(
-        draft,
-        profileDraftOf(profile, phoneRegion, deviceCountry),
-        phoneRegion
-      )
-  );
+  { profile, phoneRegion }: Pick<EditedProfile, "profile" | "phoneRegion">
+) => Option.exists(edits, (draft) => !holdsDraft(profile, draft, phoneRegion));
 
 /** The draft after a change to some of its fields. */
 export const editedDraft = (
@@ -217,7 +213,7 @@ const settleSave =
       const now = account.profile;
       const shown = Option.getOrElse(before, () => now);
       if (holdsSave({ sent, before: shown, now, phoneRegion })) return;
-      if (!sameProfile({ left: shown, right: now, phoneRegion })) {
+      if (!sameProfile(shown, now, phoneRegion)) {
         get.registry.update(
           profileEditsAtom,
           Option.map((draft) =>
@@ -231,19 +227,35 @@ const settleSave =
     });
 
 /**
- * An unclear completion: a linked account has its profile, as after a
- * completion that found one. Its `signupReferral` carries the outcome of a
- * code that was sent.
+ * An unclear completion, settled against the account: completed once its
+ * profile holds everything that was sent. A profile with other details came
+ * from another attempt or device, so this one isn't saved, and `accountAtom`
+ * keeps the account the form shows. The referral outcome is unknown here: the
+ * Workspace drops a code without a word when the account was already linked.
  */
-const settleCompletion = (get: Atom.FnContext) => (cause: unknown) =>
-  Effect.gen(function* () {
-    const account = yield* accountAfterUnclear(cause);
-    const completed: CustomerProfileCompletion = { status: "completed" };
-    if (account.kind === "linked") return completed;
-    return account.kind === "completion-required"
-      ? yield* new ProfileNotSaved()
-      : yield* showAccountInstead(get, cause);
-  });
+const settleCompletion =
+  ({
+    get,
+    sent,
+    phoneRegion,
+  }: {
+    readonly get: Atom.FnContext;
+    readonly sent: CustomerProfileSave;
+    readonly phoneRegion: string;
+  }) =>
+  (cause: unknown) =>
+    Effect.gen(function* () {
+      get.set(completionUnsettledAtom, true);
+      const account = yield* accountAfterUnclear(cause);
+      const completed: CustomerProfileCompletion = { status: "completed" };
+      if (account.kind === "completion-required")
+        return yield* new ProfileNotSaved();
+      if (account.kind !== "linked")
+        return yield* showAccountInstead(get, cause);
+      return sameProfile(sent, account.profile, phoneRegion)
+        ? completed
+        : yield* new ProfileNotSaved();
+    });
 
 /** What a save submits: the draft and the region its phone is read in. */
 export interface ProfileSave {
@@ -330,7 +342,9 @@ export const completeProfileAtom = customerDataRuntime
         ).pipe(
           customerWrite,
           refreshAccountWhenLinkRequired(get),
-          Effect.catchTags(whenUnclear(settleCompletion(get))),
+          Effect.catchTags(
+            whenUnclear(settleCompletion({ get, sent: payload, phoneRegion }))
+          ),
           Effect.flatMap((answer) =>
             Match.value(answer).pipe(
               Match.discriminatorsExhaustive("status")({
@@ -342,6 +356,9 @@ export const completeProfileAtom = customerDataRuntime
             )
           ),
           Effect.tap(() => clearStoredCompletionEdits(sessionId)),
+          Effect.tap(() =>
+            Effect.sync(() => get.set(completionUnsettledAtom, false))
+          ),
           Effect.tap(() => Effect.sync(() => get.refresh(accountAtom)))
         )
       ),

@@ -1,54 +1,79 @@
+import { parsePhoneNumber } from "@deskohub/phone-number";
 import type {
   CustomerProfile,
   CustomerProfileSave,
 } from "@deskohub/workspace-customer-api";
+import { Option } from "effect";
 import {
   billingFieldsOf,
   identityFields,
   type ProfileDraft,
-  type ProfileTextField,
   profileDraftOf,
-  profileFieldOrder,
-  samePhone,
+  profileInputOf,
 } from "./profile-draft";
 
-// What the Workspace stores for a field: a blank or left out one is empty.
-// The billing kind isn't stored; it follows from the fields that are.
+const billingFields = ["billingKind", ...billingFieldsOf("business")] as const;
+const comparedFields = [...identityFields, ...billingFields] as const;
+
+/** A stored profile, a save of one, or what a draft would send. */
+type ProfileDetails =
+  | CustomerProfile
+  | CustomerProfileSave
+  | ReturnType<typeof profileInputOf>;
+
+// What the Workspace stores for a field: trimmed text, and nothing for a
+// blank or left out one. Personal billing isn't stored as a choice: without
+// any billing text it is no billing at all.
 const storedValue = (
-  profile: CustomerProfile | CustomerProfileSave,
-  field: ProfileTextField
+  profile: ProfileDetails,
+  field: (typeof comparedFields)[number]
 ) => {
-  const values: Partial<Record<ProfileTextField, unknown>> = {
+  const values: Partial<Record<typeof field, unknown>> = {
     ...profile.billing,
+    billingKind: profile.billing?.kind === "business" ? "business" : "",
     firstName: profile.firstName,
     lastName: profile.lastName,
     phone: profile.phone,
   };
   const value = values[field];
-  return typeof value === "string" ? value : "";
+  return typeof value === "string" ? value.trim() : "";
 };
 
-/** Two profiles, compared as the phone region reads their phones. */
-interface ProfileComparison<Left> {
-  readonly left: Left;
-  readonly right: CustomerProfile;
-  readonly phoneRegion: string;
-}
+// An entered phone is stored as its phone number, so two texts holding the
+// same number are the same phone. Text without one compares as entered.
+const samePhone = (left: string, right: string, phoneRegion: string) =>
+  left === right ||
+  Option.exists(parsePhoneNumber(left, phoneRegion), (phone) =>
+    Option.contains(parsePhoneNumber(right, phoneRegion), phone)
+  );
 
-const differingFields = ({
-  left,
-  right,
-  phoneRegion,
-}: ProfileComparison<CustomerProfile | CustomerProfileSave>) =>
-  profileFieldOrder.filter((field) => {
-    const values = [storedValue(left, field), storedValue(right, field)];
-    const [a = "", b = ""] = values;
+const differingFields = (
+  left: ProfileDetails,
+  right: ProfileDetails,
+  phoneRegion: string
+) =>
+  comparedFields.filter((field) => {
+    const a = storedValue(left, field);
+    const b = storedValue(right, field);
     return field === "phone" ? !samePhone(a, b, phoneRegion) : a !== b;
   });
 
-/** Whether two stored profiles hold the same details. */
-export const sameProfile = (comparison: ProfileComparison<CustomerProfile>) =>
-  differingFields(comparison).length === 0;
+/**
+ * Whether two profiles are the same once stored, their phones read in the
+ * phone region.
+ */
+export const sameProfile = (
+  left: ProfileDetails,
+  right: ProfileDetails,
+  phoneRegion: string
+) => differingFields(left, right, phoneRegion).length === 0;
+
+/** Whether saving the draft would leave the profile as it is. */
+export const holdsDraft = (
+  profile: CustomerProfile,
+  draft: ProfileDraft,
+  phoneRegion: string
+) => sameProfile(profileInputOf(draft), profile, phoneRegion);
 
 /**
  * Whether the profile read after a save holds everything the save changed.
@@ -66,16 +91,14 @@ export const holdsSave = ({
   readonly now: CustomerProfile;
   readonly phoneRegion: string;
 }) => {
-  const missing = differingFields({ left: sent, right: now, phoneRegion });
-  const changed = differingFields({ left: sent, right: before, phoneRegion });
+  const missing = differingFields(sent, now, phoneRegion);
+  const changed = differingFields(sent, before, phoneRegion);
   return !missing.some((field) => changed.includes(field));
 };
 
-const billingFields = ["billingKind", ...billingFieldsOf("business")] as const;
-
 /**
  * The draft over a profile that changed elsewhere since: what the customer
- * typed stays, and what they left alone follows the profile, so saving again
+ * changed stays, and what they left alone follows the profile, so saving again
  * doesn't undo the other change. Billing details stay together, since half of
  * one address and half of another is nobody's.
  */
@@ -90,10 +113,11 @@ export const draftOverChange = ({
   readonly now: CustomerProfile;
   readonly phoneRegion: string;
 }): ProfileDraft => {
+  const changed = differingFields(profileInputOf(draft), before, phoneRegion);
+  const untouched = (field: (typeof comparedFields)[number]) =>
+    !changed.includes(field);
   // A profile without billing details leaves the draft's country as it is.
-  const old = profileDraftOf(before, phoneRegion, draft.country);
   const current = profileDraftOf(now, phoneRegion, draft.country);
-  const untouched = (field: keyof ProfileDraft) => draft[field] === old[field];
   const followed = [
     ...identityFields.filter(untouched),
     ...(billingFields.every(untouched) ? billingFields : []),
