@@ -104,14 +104,16 @@ export const loadAdministrationReservationDetail = (
     locale,
     locally((administration) => administration.loadReservation(reservationId)),
     (client) =>
-      client
-        .getAdministrationReservation({ reservationId })
-        .pipe(
-          Effect.map(
-            (detail) =>
-              detail && { ...detail, orders: detail.orders.map(orderFromWire) }
-          )
+      client.getAdministrationReservation({ reservationId }).pipe(
+        Effect.map(
+          (detail) =>
+            detail && {
+              ...detail,
+              dotyposCancellation: detail.dotyposCancellation ?? null,
+              orders: detail.orders.map(orderFromWire),
+            }
         )
+      )
   );
 
 /** The product a reservation's breadcrumb names; null when absent. */

@@ -90,7 +90,7 @@ export function ReservationCancellationInTimeChoice({
       control={form.control}
       name="cancelledInTime"
       render={({ field }) => (
-        <FormItem>
+        <FormItem className="my-4">
           <fieldset className="space-y-2">
             <legend className="font-medium text-sm leading-5">
               {m.administrationReservationCancellationInTimeQuestion(
@@ -107,7 +107,7 @@ export function ReservationCancellationInTimeChoice({
               <ChoiceCard key={value}>
                 <input
                   checked={field.value === value}
-                  className="mt-1 size-4 accent-[var(--brand-burned-orange)]"
+                  className="mt-1 size-4 shrink-0 accent-[var(--brand-burned-orange)]"
                   name={field.name}
                   onBlur={field.onBlur}
                   onChange={() => field.onChange(value)}
@@ -115,7 +115,7 @@ export function ReservationCancellationInTimeChoice({
                   type="radio"
                   value={value}
                 />
-                <span className="leading-6 text-navy-blue/70">
+                <span className="text-sm leading-6 text-navy-blue/70">
                   {label({}, { locale })}
                 </span>
               </ChoiceCard>

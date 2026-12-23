@@ -22,7 +22,7 @@ const administrationCalendarDate = Schema.String.check(
 const fieldWithDefault = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
   schema.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(value)));
 
-export const nullableField = <S extends Schema.Top>(schema: S) =>
+const nullableField = <S extends Schema.Top>(schema: S) =>
   Schema.NullOr(schema).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
   );
