@@ -1305,5 +1305,6 @@
   "emailCampaignsSendingFailureRecipientsUnavailable": "प्राप्तकर्ता तय नहीं किए जा सके, क्योंकि Dotypos या डेटाबेस उपलब्ध नहीं है। कुछ भी नहीं भेजा गया और कोड अब भी मान्य है; थोड़ी देर बाद फिर से कोशिश करें।",
   "emailCampaignsSendingFailureEmailSetupMissing": "इस डिप्लॉयमेंट में अभियान email सेट नहीं हैं। किसी डेवलपर से अभियान email के एनवायरनमेंट वेरिएबल जाँचने के लिए कहें।",
   "emailCampaignsComposerEditPublishedEmail": "लाइब्रेरी में ईमेल संपादित करें",
+  "emailCampaignsComposerPublishedEmailPurposeMismatch": "इस ईमेल का उद्देश्य अब अभियान के उद्देश्य से मेल नहीं खाता। उद्देश्य से तय होता है कि पाने वालों की मार्केटिंग सहमति ज़रूरी है या नहीं। दूसरा ईमेल चुनें, या “अभियान में लिखें” पर जाएँ, सेव करें और यह ईमेल फिर से चुनें।",
   "emailCampaignsComposerPublishedEmailTriggerMismatch": "यह ईमेल ऐसे ट्रिगर मान उपयोग करता है जो इस ऑटोमेशन के ट्रिगर से मेल नहीं खाते। कोई उपयुक्त ईमेल चुनें या फ़्लो अपडेट करें।"
 }

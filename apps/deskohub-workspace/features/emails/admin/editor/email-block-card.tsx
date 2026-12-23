@@ -22,6 +22,7 @@ import { EmailBlockImageSettings } from "./email-block-image";
 import { EmailBlockRichTextSettings } from "./email-block-rich-text";
 import { EmailBlockTextListSettings } from "./email-block-text-list";
 import { EmailBlockValueSettings } from "./email-block-value-settings";
+import { EmailBlockWrittenBody } from "./email-block-written-body";
 import {
   type EmailDraftComponent,
   type EmailDraftComponentTag,
@@ -33,8 +34,8 @@ import {
 } from "./email-editor-context";
 import { emailEditorFieldIds } from "./email-editor-field-ids";
 import {
-  type EmailBlockChoice,
-  emailBlockChoice,
+  type EmailBlockKind,
+  emailBlockKind,
   withEmailSetting,
 } from "./email-structure-blocks";
 import {
@@ -55,8 +56,9 @@ export const emailBlockKindLabels = {
   Record: m.emailsEditorBlockRecord,
   List: m.emailsEditorBlockList,
   Offer: m.emailsEditorBlockOffer,
+  WrittenBody: m.emailCampaignsComposerBodyLabel,
 } as const satisfies Record<
-  EmailBlockChoice,
+  EmailBlockKind,
   typeof m.emailsEditorBlockParagraph
 >;
 
@@ -98,6 +100,7 @@ function EmailBlockBody({
       Offer: EmailBlockValueSettings,
       Divider: EmailBlockNoSettings,
       Spacer: EmailBlockNoSettings,
+      WrittenBody: EmailBlockWrittenBody,
     } as const satisfies Record<
       EmailDraftComponentTag,
       ComponentType<{ readonly contentLocale: Locale; readonly index: number }>
@@ -248,10 +251,7 @@ export function EmailBlockCard({
   const { controlProps } = useEmailFieldProblems(fieldId);
   if (!component) return null;
   const number = index + 1;
-  const kind = emailBlockKindLabels[emailBlockChoice(component)](
-    {},
-    { locale }
-  );
+  const kind = emailBlockKindLabels[emailBlockKind(component)]({}, { locale });
   const headingId = `${fieldId}-heading`;
   const conditionBadge =
     component.when?.name && component.when.present !== undefined

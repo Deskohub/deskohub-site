@@ -15,6 +15,7 @@ import {
   disallowedEmailImages,
   type EmailImageNotAllowed,
 } from "@/features/emails/body/email-image-policy";
+import { writtenBodyProblems } from "@/features/emails/body/written-body-problems";
 import type { Locale } from "@/features/i18n";
 import type { EmailDraftFormValues } from "./email-draft-form";
 import { emailEditorFieldIds } from "./email-editor-field-ids";
@@ -385,17 +386,22 @@ export const emailEditorProblems = ({
     });
 
   const image = ({ componentId }: EmailImageNotAllowed) => ({
-    ...block(componentId, "src"),
+    ...block(
+      componentId,
+      structure.find(({ id }) => id === componentId)?._tag === "Image"
+        ? "src"
+        : undefined
+    ),
     message: m.emailsEditorProblemImageNotAllowed({}, { locale }),
   });
 
+  const cloudName = Option.fromNullishOr(imageCloudName);
   return [
     ...emailDraftProblems(decoded).map(placed),
-    ...disallowedEmailImages(
-      decoded,
-      Option.fromNullishOr(imageCloudName),
-      publishedImageSources
-    ).map(image),
+    ...writtenBodyProblems(decoded, cloudName).map(placed),
+    ...disallowedEmailImages(decoded, cloudName, publishedImageSources).map(
+      image
+    ),
   ];
 };
 

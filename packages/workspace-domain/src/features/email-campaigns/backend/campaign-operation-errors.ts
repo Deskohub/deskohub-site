@@ -162,6 +162,8 @@ export const toOperationError = (
           code: "published-email-invalid",
           message: {
             unavailable: "Select an available published marketing email.",
+            "purpose-mismatch":
+              "The published email's purpose differs from the campaign's, and the purpose decides whether marketing consent is required. Pass the email's purpose when linking it. If the email was republished with another purpose, unlink it first.",
             "inline-content":
               "Choose a published email or enter campaign content.",
             "trigger-required":

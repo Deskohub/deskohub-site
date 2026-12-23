@@ -21,6 +21,7 @@ import {
   type EmailImageNotAllowed,
   emailImages,
 } from "@deskohub/workspace-email-body/features/emails/body/email-image-policy";
+import { writtenBodyProblems } from "@deskohub/workspace-email-body/features/emails/body/written-body-problems";
 import { desc, eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 
@@ -127,9 +128,10 @@ export class EmailPersistence extends Context.Service<
                 .orderBy(desc(emailVersions.versionNumber))
                 .limit(1);
               // Only the previous publication vouches for an image; drafts never do.
+              const imageCloudName = yield* campaignImageCloudName;
               const [disallowed] = disallowedEmailImages(
                 document,
-                yield* campaignImageCloudName,
+                imageCloudName,
                 new Set(
                   latest
                     ? emailImages(latest.document).map(({ source }) => source)
@@ -137,6 +139,8 @@ export class EmailPersistence extends Context.Service<
                 )
               );
               if (disallowed) return yield* disallowed;
+              if (writtenBodyProblems(document, imageCloudName).length > 0)
+                return yield* new EmailPublicationInvalid({ emailId });
               const publication: typeof emailVersions.$inferInsert = {
                 emailId,
                 versionNumber: (latest?.number ?? 0) + 1,

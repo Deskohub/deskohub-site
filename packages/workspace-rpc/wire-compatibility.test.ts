@@ -5080,6 +5080,30 @@ test.each(["deleted-account", "withdrawn-account"])(
   }
 );
 
+test("a published campaign email carries its purpose, which older websites drop", () => {
+  const tag = "AdminCampaigns.listPublishedEmails";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing published campaign emails RPC");
+  const [recorded] = successValues[tag];
+  if (!recorded) throw new Error("Missing published campaign emails fixture");
+  const response = recorded.map((email) => ({
+    ...email,
+    purpose: "operational",
+  }));
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(readAdminCampaignsBaseline(tag, "success", bytes)).toEqual(
+    recorded
+  );
+});
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(

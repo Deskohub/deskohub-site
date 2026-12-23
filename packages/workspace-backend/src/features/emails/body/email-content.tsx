@@ -36,6 +36,7 @@ import {
   EmailValueMissing,
 } from "@deskohub/workspace-domain/features/emails/body/email-render-failure";
 import { formatInstantDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
+import { CampaignBodyContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-body-content";
 import {
   EmailBodyImage,
   EmailCtaButton,
@@ -613,7 +614,10 @@ const offerComponent = (
 const componentElement = (
   rendering: Rendering,
   component: EmailBodyComponent
-): Result.Result<ReactNode, ValueFailure | EmailOfferBookingLinkInvalid> =>
+): Result.Result<
+  ReactNode,
+  ValueFailure | EmailOfferBookingLinkInvalid | EmailLanguageMissing
+> =>
   Match.valueTags(component, {
     Paragraph: ({ textKey, links }) =>
       richTextNodes(rendering, textOf(rendering, textKey), links).pipe(
@@ -680,6 +684,13 @@ const componentElement = (
       ),
     List: (list) => listComponent(rendering, list),
     Offer: (offer) => offerComponent(rendering, offer),
+    WrittenBody: ({ bodies }) => {
+      const { locale } = rendering;
+      const body = Object.hasOwn(bodies, locale) ? bodies[locale] : undefined;
+      return body
+        ? Result.succeed(<CampaignBodyContent body={body} locale={locale} />)
+        : Result.fail(new EmailLanguageMissing({ locale }));
+    },
   });
 
 /**
