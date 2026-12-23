@@ -879,23 +879,68 @@ describe("applyDiscountCodeToPayState", () => {
     }
   );
 
-  test("keeps the existing summary payable when displayed discounts cannot be affirmed", async () => {
-    const applyDiscountCode = mock(() =>
-      Effect.fail(
-        new DiscountAffirmationUnavailableError({
-          message: "Calendar was unavailable.",
-          discountIds: [submittedCodeDiscountId],
-        })
-      )
-    );
-    const scenario = await runSubmission({ applyDiscountCode });
+  test.each([
+    [
+      "displayed discounts cannot be affirmed",
+      new DiscountAffirmationUnavailableError({
+        message: "Calendar was unavailable.",
+        discountIds: [submittedCodeDiscountId],
+      }),
+    ],
+    [
+      "the code's provider is down",
+      new DiscountProviderError({
+        reason: "provider_failure",
+        message: "Dotypos was unavailable.",
+      }),
+    ],
+  ])(
+    "keeps the price and the typed code, as not checked, when %s",
+    async (_case, failure) => {
+      const applyDiscountCode = mock(() => Effect.fail(failure));
+      const scenario = await runSubmission({ applyDiscountCode });
+
+      expect(scenario.result).toMatchObject({
+        status: "unavailable",
+        reason: "provider",
+      });
+      expect(applyDiscountCode).toHaveBeenCalledTimes(1);
+      expect(scenario.reissues.map(({ outcome }) => outcome)).toEqual([
+        {
+          kind: "code_rejected",
+          code: canonicalPromotionCodeSchema.make("SAVE20"),
+          rejection: "not-checked",
+        },
+      ]);
+      const replacement = await openFresh(scenario.result);
+      expect(replacement.quote).toEqual(quote);
+      expect(replacement.requestedDiscountCode).toBe(
+        canonicalPromotionCodeSchema.make("SAVE20")
+      );
+      expect(replacement.submittedCode).toBeUndefined();
+      expect(replacement.changedKeys).toBeUndefined();
+      expect(scenario.result.freshPayUrl).not.toContain("SAVE20");
+    }
+  );
+
+  test("reports the started payment, not the outage, when both happen", async () => {
+    const scenario = await runSubmission({
+      activePaymentAttemptIdAfterPricing: activeAttemptId,
+      applyDiscountCode: mock(() =>
+        Effect.fail(
+          new DiscountProviderError({
+            reason: "provider_failure",
+            message: "Dotypos was unavailable.",
+          })
+        )
+      ),
+    });
 
     expect(scenario.result).toEqual({
       status: "unavailable",
-      reason: "provider",
-      freshPayUrl: undefined,
+      reason: "checkout",
+      checkoutReason: "payment_in_progress",
     });
-    expect(applyDiscountCode).toHaveBeenCalledTimes(1);
   });
 
   test("applies a new code when the signed state only carries a requested code", async () => {
@@ -1071,7 +1116,7 @@ describe("applyDiscountCodeToPayState", () => {
     expect(scenario.confirm).not.toHaveBeenCalled();
   });
 
-  test("keeps a referral code in the box as unavailable when pricing changed without a replacement", async () => {
+  test("keeps a referral code in the box as not checked when pricing changed without a replacement", async () => {
     const scenario = await runSubmission({
       submittedCode: "RFL12345",
       codeKind: "referral",
@@ -1085,7 +1130,7 @@ describe("applyDiscountCodeToPayState", () => {
       {
         kind: "code_rejected",
         code: canonicalPromotionCodeSchema.make("RFL12345"),
-        rejection: "unavailable",
+        rejection: "not-checked",
       },
     ]);
   });
@@ -1132,13 +1177,6 @@ describe("applyDiscountCodeToPayState", () => {
   );
 
   describe("hold deadline", () => {
-    const openFresh = (result: ApplyDiscountCodeResult) =>
-      Effect.runPromise(
-        PayState.open(result.freshPayStateToken ?? "").pipe(
-          Effect.provide(TestSealedStateKeys)
-        )
-      );
-
     test("keeps it across an applied code while the token expiry moves", async () => {
       const issuedAt = Temporal.Now.instant().subtract({ minutes: 3 });
       const payStateToken = await makePayStateToken({ issuedAt });
@@ -1452,26 +1490,15 @@ describe("applyDiscountCodeToPayState", () => {
       reason: "provider",
     });
   });
-
-  test("reports an ordinary code whose provider is down as a provider failure", async () => {
-    const scenario = await runSubmission({
-      applyDiscountCode: mock(() =>
-        Effect.fail(
-          new DiscountProviderError({
-            reason: "provider_failure",
-            message: "Dotypos was unavailable.",
-          })
-        )
-      ),
-    });
-
-    expect(scenario.result).toStrictEqual({
-      status: "unavailable",
-      reason: "provider",
-      freshPayUrl: undefined,
-    });
-  });
 });
+
+/** The Pay state a result's replacement token seals. */
+const openFresh = (replacement: ApplyDiscountCodeResult) =>
+  Effect.runPromise(
+    PayState.open(replacement.freshPayStateToken ?? "").pipe(
+      Effect.provide(TestSealedStateKeys)
+    )
+  );
 
 /**
  * The result's replacement URL, sealed token and expiry all come from one
@@ -1487,8 +1514,6 @@ const expectReplacementFromOneSeal = async (
   ).searchParams.get(payStateTokenQueryParam);
   expect(urlToken).toBeTruthy();
   expect(replacement.freshPayStateToken).toBe(urlToken ?? "missing");
-  const replacementState = await Effect.runPromise(
-    PayState.open(urlToken ?? "").pipe(Effect.provide(TestSealedStateKeys))
-  );
+  const replacementState = await openFresh(replacement);
   expect(replacement.expiresAt).toBe(PayState.expiresAt(replacementState));
 };

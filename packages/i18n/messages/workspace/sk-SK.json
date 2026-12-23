@@ -816,6 +816,8 @@
   "checkoutDiscountCodeApplying": "Uplatňuje sa...",
   "checkoutDiscountCodeRemove": "Odstrániť kód",
   "checkoutDiscountCodeUnavailable": "Tento zľavový kód, odporúčací kód alebo kód poukážky nie je dostupný. Skontroluj ho a skús to znova alebo pokračuj s aktuálnou cenou.",
+  "checkoutDiscountCodeNotChecked": "Kód sa teraz nepodarilo overiť. O chvíľu to skús znova alebo pokračuj s aktuálnou cenou.",
+  "checkoutDiscountCodePaymentInProgress": "Platba za túto rezerváciu sa ešte spracúva, preto sa kód teraz nedá zmeniť. Ak platba neprejde, skús kód znova.",
   "checkoutDiscountCodeApplied": "Kód uplatnený: zľava {discount} 🎉",
   "checkoutReferralDiscountApplied": "Odporúčacia zľava na prvú rezerváciu uplatnená: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Tento účet už má odporúčanie a nedá sa zmeniť. Môžeš pokračovať s aktuálnou cenou.",

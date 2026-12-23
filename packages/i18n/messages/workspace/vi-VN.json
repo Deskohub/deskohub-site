@@ -804,6 +804,8 @@
   "checkoutDiscountCodeApplying": "Đang áp dụng...",
   "checkoutDiscountCodeRemove": "Xóa mã",
   "checkoutDiscountCodeUnavailable": "Mã giảm giá, mã giới thiệu hoặc voucher này không khả dụng. Hãy kiểm tra lại và thử lại, hoặc tiếp tục với giá hiện tại.",
+  "checkoutDiscountCodeNotChecked": "Hiện không thể kiểm tra mã này. Hãy thử lại sau giây lát, hoặc tiếp tục với giá hiện tại.",
+  "checkoutDiscountCodePaymentInProgress": "Khoản thanh toán cho đặt chỗ này vẫn đang được xử lý nên hiện không thể thay đổi mã. Nếu thanh toán không thành công, hãy thử lại mã.",
   "checkoutDiscountCodeApplied": "Đã áp dụng mã: giảm {discount} 🎉",
   "checkoutReferralDiscountApplied": "Đã áp dụng giảm giá giới thiệu cho lần đặt chỗ đầu tiên: {discount} 🎉",
   "checkoutReferralCodeAlreadyAttributed": "Tài khoản này đã có lượt giới thiệu và không thể thay đổi. Bạn có thể tiếp tục với giá hiện tại.",

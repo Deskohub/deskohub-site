@@ -1,5 +1,8 @@
 import { buildCheckoutPayPath } from "@deskohub/workspace-domain/features/checkout/checkout-pay-url";
-import type { DiscountCodeRejection } from "@deskohub/workspace-domain/features/checkout/discount-code-rejection";
+import {
+  type DiscountCodeRejection,
+  getDiscountCodeRejection,
+} from "@deskohub/workspace-domain/features/checkout/discount-code-rejection";
 import type {
   ApplyDiscountCodeInput,
   ClearDiscountCodeInput,
@@ -28,7 +31,6 @@ import type {
   CheckoutUnavailableReason,
 } from "./checkout-unavailable";
 import {
-  type FreshPayState,
   type NoFreshPayState,
   PayState,
   type PayStateWithHoldExpiry,
@@ -58,8 +60,7 @@ export type DiscountCodeChangeUnavailable =
     };
 
 /**
- * Why a code was not applied. The site shows one generic unavailable field
- * error for every reason; other callers tell a retry from a correction.
+ * Why a code was not applied. Callers tell a retry from a correction.
  * `code`: the code is invalid, unknown or can't be used here.
  * `code_already_applied`: the order already carries a code.
  */
@@ -69,12 +70,6 @@ export type DiscountCodeUnavailable =
   | { readonly status: "unavailable"; readonly reason: "code_already_applied" };
 
 export type { ApplyDiscountCodeResult, ClearDiscountCodeResult };
-
-const referralRejections = {
-  already_attributed: "referral-already-attributed",
-  ineligible: "referral-ineligible",
-  unavailable: "unavailable",
-} as const satisfies Record<string, DiscountCodeRejection>;
 
 /** A canonical code entered on a pay state signed for the request's language. */
 type DiscountCodeEntry = {
@@ -248,7 +243,7 @@ const rejectReferralCode = Effect.fnUntraced(function* (
   const { loadPayStateHoldExpiry } = yield* DiscountCodeCheckoutContext;
   const freshPayState = yield* issueRejectedCodePayState(
     { ...entry, state: yield* loadPayStateHoldExpiry(entry.state) },
-    referralRejections[outcome.status]
+    getDiscountCodeRejection(outcome)
   );
   const rejected: ApplyDiscountCodeResult = { ...outcome, ...freshPayState };
   return rejected;
@@ -286,6 +281,17 @@ const applyPromotionCode = Effect.fnUntraced(function* (
   const pricing = yield* CheckoutPricingService;
   const { input, state, submittedCode } = entry;
 
+  /** Keeps the displayed price, and the attempted code in the box. */
+  const keepCode = (checkout: OpenCheckout, reason: "code" | "provider") => {
+    const unavailable = { status: "unavailable" as const, reason };
+    return issueRejectedCodePayState(
+      { ...entry, state: checkout.state },
+      getDiscountCodeRejection(unavailable)
+    ).pipe(
+      Effect.map((freshPayState) => ({ ...unavailable, ...freshPayState }))
+    );
+  };
+
   const guarded = yield* priceBetweenPayableGuards(state, (checkout) =>
     pricing
       .applyDiscountCode({
@@ -296,23 +302,15 @@ const applyPromotionCode = Effect.fnUntraced(function* (
         submittedCode,
       })
       .pipe(
-        // A recoverable invalid-code failure keeps the attempted code as
-        // signed requested intent on the correction route instead of the
-        // old state.
-        Effect.catchTag("PromotionCodeUnavailableError", () =>
-          issueRejectedCodePayState(
-            { ...entry, state: checkout.state },
-            "unavailable"
-          ).pipe(
-            Effect.map(
-              (freshPayState): DiscountCodeUnavailable & FreshPayState => ({
-                status: "unavailable",
-                reason: "code",
-                ...freshPayState,
-              })
-            )
-          )
-        )
+        // Neither a refused code nor an outage changes the price. Both sign
+        // the attempted code as requested intent, so it stays in the box to
+        // correct or retry.
+        Effect.catchTags({
+          PromotionCodeUnavailableError: () => keepCode(checkout, "code"),
+          DiscountAffirmationUnavailableError: () =>
+            keepCode(checkout, "provider"),
+          DiscountProviderError: () => keepCode(checkout, "provider"),
+        })
       )
   );
   if (Option.isNone(guarded)) return paymentInProgress;

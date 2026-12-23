@@ -32,10 +32,23 @@ const payCheckout = mock(
     data: { status: "purchase_error", reason: "unavailable" },
   })
 );
+type RepriceInput = Parameters<
+  typeof import("../entry-pack-checkout-actions").repriceEntryPackCheckout
+>[0];
+type RepriceResult = Awaited<
+  ReturnType<
+    typeof import("../entry-pack-checkout-actions").repriceEntryPackCheckout
+  >
+>;
+const repriceCheckout = mock(
+  async (_input: RepriceInput): Promise<RepriceResult> => ({
+    data: { status: "code_unavailable" },
+  })
+);
 mock.module("../entry-pack-checkout-actions", () => ({
   beginEntryPackCheckout: beginCheckout,
   payEntryPackCheckout: payCheckout,
-  repriceEntryPackCheckout: mock(),
+  repriceEntryPackCheckout: repriceCheckout,
 }));
 mock.module("next/image", () => ({ default: () => null }));
 
@@ -266,6 +279,85 @@ test("Pay removes the applied-code label after repricing keeps a different disco
   expect(view.queryByText(appliedCodeLabel)).toBeNull();
   expect(view.getByText(/customer discount/i)).toBeDefined();
   expect(view.queryByText(/^Voucher ·/)).toBeNull();
+});
+
+test("Pay keeps the typed code and price when the code can't be checked, and tells a retry from a wrong code", async () => {
+  const code = "PACK-EXAMPLE";
+  const price = {
+    fingerprint: "0".repeat(64),
+    subtotal: currencyCZK(115_000),
+    total: currencyCZK(115_000),
+    discounts: [],
+  };
+  const view = render(
+    <EntryPackPay
+      discountCodeEntryEnabled
+      locale={locale}
+      orderId={orderIdSchema.make(crypto.randomUUID())}
+      state={{
+        status: "ready",
+        product,
+        price,
+        validFrom: "2026-11-19",
+        lastUsableDate: "2027-01-18",
+        disclosure: {
+          documents: getPaymentSubmitLegalDocuments(locale),
+          earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
+        },
+        billing: { purpose: "personal", invoice: "none" },
+      }}
+      headingRef={null}
+      onExpire={() => {}}
+      onRequestPayment={() => {}}
+    />
+  );
+  const alert = () => view.getByRole("alert").textContent;
+  const codeInput = () =>
+    view.getByLabelText(m.checkoutDiscountCodeLabel({}, { locale }));
+  const apply = () =>
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.checkoutDiscountCodeApply({}, { locale }),
+      })
+    );
+  const shownTotals = view.getAllByText(/1,150/).length;
+
+  repriceCheckout.mockImplementationOnce(async () => ({
+    serverError: "Synthetic outage",
+  }));
+  fireEvent.change(codeInput(), { target: { value: code } });
+  apply();
+  await waitFor(() =>
+    expect(alert()).toBe(m.checkoutDiscountCodeNotChecked({}, { locale }))
+  );
+  expect(codeInput()).toHaveProperty("value", code);
+  expect(view.getAllByText(/1,150/)).toHaveLength(shownTotals);
+
+  apply();
+  await waitFor(() =>
+    expect(alert()).toBe(m.checkoutDiscountCodeUnavailable({}, { locale }))
+  );
+  expect(codeInput()).toHaveProperty("value", code);
+
+  repriceCheckout.mockImplementationOnce(async () => ({
+    data: {
+      status: "ready",
+      price: {
+        ...price,
+        fingerprint: "1".repeat(64),
+        total: currencyCZK(100_000),
+        appliedDiscountCode: code,
+        discounts: [{ id: "code", label: "Code", amount: currencyCZK(15_000) }],
+      },
+    },
+  }));
+  apply();
+  await view.findByText(m.entryPackCheckoutCodeApplied({ code }, { locale }));
+  expect(alert()).toBe("");
+  expect(view.getAllByText(/1,000/).length).toBeGreaterThan(0);
+  expect(
+    repriceCheckout.mock.calls.map(([input]) => input.submittedCode)
+  ).toEqual([code, code, code]);
 });
 
 test.each([true, false])(

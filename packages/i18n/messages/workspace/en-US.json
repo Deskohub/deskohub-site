@@ -808,6 +808,8 @@
   "checkoutDiscountCodeApplying": "Applying...",
   "checkoutDiscountCodeRemove": "Remove code",
   "checkoutDiscountCodeUnavailable": "That discount, voucher, or referral code isn’t available. Check it and try again, or continue with the current price.",
+  "checkoutDiscountCodeNotChecked": "We couldn’t check this code right now. Try again in a moment, or continue with the current price.",
+  "checkoutDiscountCodePaymentInProgress": "A payment for this booking is still being processed, so the code can’t be changed. If the payment doesn’t go through, try the code again.",
   "checkoutDiscountCodeApplied": "Promotion applied: {discount} off 🎉",
   "checkoutReferralDiscountApplied": "Referral invitation discount applied: {discount} off 🎉",
   "checkoutReferralCodeAlreadyAttributed": "This account already has a referral, and it can’t be changed. You can continue with the current price.",
