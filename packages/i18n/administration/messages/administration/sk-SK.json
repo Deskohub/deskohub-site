@@ -221,7 +221,7 @@
   "administrationCustomerSearchUnavailable": "Vyhľadávanie zákazníkov je dočasne nedostupné.",
   "administrationCustomerSearching": "Vyhľadáva sa…",
   "administrationCustomerListDateFilterUnavailable": "Dátumy rezervácií sú dočasne nedostupné, preto zákazníkov nemožno filtrovať podľa dátumu rezervácie. Skúste to, prosím, znova o chvíľu.",
-  "administrationCustomerListEmpty": "Zatiaľ žiadny zákazník nemá rezerváciu.",
+  "administrationCustomerListEmpty": "Zatiaľ žiadny zákazník nemá rezerváciu ani permanentku.",
   "administrationCustomerListEmptyFiltered": "Týmto filtrom nezodpovedá žiadny zákazník.",
   "administrationCustomerListItemSummary": [
     {
@@ -477,6 +477,7 @@
   "administrationPaymentAttemptStatePending": "Čaká na platbu",
   "administrationPaymentInvalidProviderTime": "Neplatný čas od poskytovateľa",
   "administrationPaymentNeedsRefund": "Vyžaduje vrátenie peňazí",
+  "administrationPaymentNoRefundRecorded": "Bez záznamu o vrátení peňazí",
   "administrationPaymentNexiOrder": "Objednávka Nexi",
   "administrationPaymentNoLocalAttempt": "Bez lokálneho pokusu o platbu",
   "administrationPaymentNotReported": "Neuvedené",

@@ -152,7 +152,11 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
           invoiceNumber: "WS-FV-2026-000003",
           reservationId: null,
           cancellation: null,
-          cancellationPlan: { customerNotice: "owed", reservation: "none" },
+          cancellationPlan: {
+            customerNotice: "owed",
+            reservation: "none",
+            passStaysActive: null,
+          },
         } as never),
     },
   },

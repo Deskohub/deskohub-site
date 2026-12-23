@@ -16,6 +16,7 @@
       "packages/**/*.cts",
       "apps/deskohub-workspace/**/*.mts",
       "apps/deskohub-workspace/**/*.cts",
+      ".github/actions/workspace-e2e-flows/**/*.mjs",
       "**/*.json",
       "!**/.vercel",
       "!**/.turbo",
@@ -65,6 +66,7 @@
     "./lint/no-throw-in-workspace-effect-modules.grit",
     "./lint/no-unknown-parameters.grit",
     "./lint/no-unknown-type-aliases.grit",
+    "./lint/no-unlogged-rpc-failures.grit",
     "./lint/no-unsafe-dictionary-type.grit",
     "./lint/no-useless-alias.grit",
     "./lint/no-widen-then-assert.grit",
@@ -127,6 +129,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": [".github/actions/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noUndeclaredEnvVars": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["packages/**", "!packages/**/generated/**"],
       "plugins": ["./lint/no-type-assertions.grit"],

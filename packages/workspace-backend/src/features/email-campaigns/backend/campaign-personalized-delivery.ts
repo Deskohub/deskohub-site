@@ -17,6 +17,7 @@ import {
 import { EmailPersistence } from "@deskohub/workspace-backend/features/emails/backend/email-persistence.service";
 import { EmailRecipientPersistence } from "@deskohub/workspace-backend/features/emails/backend/email-recipient-persistence.service";
 import { renderEmailContent } from "@deskohub/workspace-backend/features/emails/body/email-content";
+import { onceEmailContentLocale } from "@deskohub/workspace-backend/features/emails/email-content-locale";
 import type { CustomerValues } from "@deskohub/workspace-backend/features/emails/values/customer/customer-values.service";
 import { EmailDiscountValues } from "@deskohub/workspace-backend/features/emails/values/discount/email-discount-values.service";
 import { EmailRecipientPreparation } from "@deskohub/workspace-backend/features/emails/values/preparation/email-recipient-preparation.service";
@@ -138,15 +139,17 @@ export const readCampaignRecipientContent = Effect.fn(
   )
     return undefined;
   const snapshots = yield* preparations.readSnapshots(preparation.id);
-  return Result.getOrUndefined(
-    renderEmailContent({
-      document: version.document,
-      locale: input.locale,
-      values: Object.fromEntries(
-        snapshots.map(({ valueName, value }) => [valueName, value])
-      ),
-    })
-  );
+  const locale = onceEmailContentLocale(version.document, input.locale);
+  const content = renderEmailContent({
+    document: version.document,
+    locale,
+    values: Object.fromEntries(
+      snapshots.map(({ valueName, value }) => [valueName, value])
+    ),
+  });
+  return Result.isSuccess(content)
+    ? { locale, content: content.success }
+    : undefined;
 });
 
 /**

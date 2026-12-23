@@ -12,7 +12,23 @@ import type {
   InvoiceAdministrationListItem,
 } from "./invoice-administration.service";
 
+/** Names where the invoice came from; a pass purchase by its product. */
 export const getInvoiceSourceLabel = (
+  {
+    source,
+    passProduct,
+  }: Pick<InvoiceAdministrationListItem, "passProduct" | "source">,
+  locale: Locale
+) =>
+  passProduct
+    ? {
+        "entry-pack": m.accountingInvoiceSourceEntryPack,
+        unlimited: m.accountingInvoiceSourceUnlimited,
+      }[passProduct]({}, { locale })
+    : getInvoiceChannelLabel(source, locale);
+
+/** Names the channel an invoice was issued or cancelled through. */
+export const getInvoiceChannelLabel = (
   source: InvoiceAdministrationListItem["source"],
   locale: Locale
 ) =>

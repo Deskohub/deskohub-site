@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { CustomerMarketingPreferencesRejected } from "@deskohub/workspace-customer-api";
 import { Cause, Effect, Option } from "effect";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
-import { CustomerWriteUnconfirmed } from "../../customer-api/customer-request";
 import {
   CustomerViewError,
   toCustomerViewError,
@@ -41,6 +40,16 @@ const openScreen = async (data: ReturnType<typeof makeFakeCustomerData>) => {
       unmountPreferences();
     },
   };
+};
+
+/** A linked account that never gave marketing consent. */
+const withoutConsent = () => {
+  const data = makeFakeCustomerData("linked");
+  data.workspace.data = {
+    ...data.workspace.data,
+    marketing: { status: "absent", context: "sample-context" },
+  };
+  return data;
 };
 
 const save = async (
@@ -195,27 +204,73 @@ describe("saveMarketingPreferenceAtom", () => {
     ]);
   });
 
-  test("reads the state again when the save may have applied", async () => {
-    const data = makeFakeCustomerData("linked");
-    const screen = await openScreen(data);
-    data.workspace.fail("saveMarketingPreferences", "transport-failure");
+  test.each([
+    "unavailable-once-applied",
+    "transport-failure",
+    "unreadable-answer",
+  ] as const)(
+    "a choice saved although the answer was %s counts as saved",
+    async (answer) => {
+      const data = withoutConsent();
+      const screen = await openScreen(data);
+      data.workspace.fail("saveMarketingPreferences", answer);
 
-    const { outcome, preferences } = await save(data, {
+      const { outcome, preferences } = await save(data, {
+        context: data.workspace.data.marketing.context,
+        granted: true,
+      });
+      screen.close();
+
+      expect(outcome._tag).toBe("Success");
+      expect(preferences).toMatchObject({ success: { status: "active" } });
+    }
+  );
+
+  test("an unclear answer over an unchanged preference means it isn't saved yet", async () => {
+    const data = withoutConsent();
+    const screen = await openScreen(data);
+    data.workspace.fail("saveMarketingPreferences", "service-unavailable");
+
+    await save(data, {
       context: data.workspace.data.marketing.context,
       granted: true,
     });
+    const view = marketingSwitchView({
+      preferences: data.registry.get(marketingPreferencesAtom),
+      save: data.registry.get(saveMarketingPreferenceAtom),
+      requested: true,
+    });
     screen.close();
 
-    expect(outcome).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "CustomerWriteUnconfirmed" },
+    expect(view).toEqual({
+      granted: false,
+      enabled: true,
+      feedback: { kind: "failed", error: CustomerViewError.NotSaved() },
     });
-    expect(preferences).toMatchObject({ success: { status: "active" } });
-    expect(data.workspace.calls).toEqual([
-      "getMarketingPreferences",
-      "saveMarketingPreferences",
-      "getMarketingPreferences",
-    ]);
+  });
+
+  test("an unclear answer claims nothing and keeps the switch when the preference can't be read", async () => {
+    const data = withoutConsent();
+    const screen = await openScreen(data);
+    data.workspace.fail("saveMarketingPreferences", "unavailable-once-applied");
+    data.workspace.fail("getMarketingPreferences", "service-unavailable", 3);
+
+    await save(data, {
+      context: data.workspace.data.marketing.context,
+      granted: true,
+    });
+    const view = marketingSwitchView({
+      preferences: data.registry.get(marketingPreferencesAtom),
+      save: data.registry.get(saveMarketingPreferenceAtom),
+      requested: true,
+    });
+    screen.close();
+
+    expect(view).toEqual({
+      granted: false,
+      enabled: true,
+      feedback: { kind: "failed", error: CustomerViewError.SaveUnknown() },
+    });
   });
 
   test("keeps the saved choice when the read after the save fails", async () => {
@@ -333,20 +388,6 @@ describe("marketingSwitchView", () => {
         requested: true,
       })
     ).toEqual({ granted: false, enabled: true, feedback: { kind: "stale" } });
-  });
-
-  test("shows the state read again after an unconfirmed save", () => {
-    expect(
-      marketingSwitchView({
-        preferences: preferences("active"),
-        save: AsyncResult.fail(new CustomerWriteUnconfirmed({})),
-        requested: true,
-      })
-    ).toEqual({
-      granted: true,
-      enabled: true,
-      feedback: { kind: "unconfirmed" },
-    });
   });
 
   test("reports any other failure by its view error", () => {

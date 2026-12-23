@@ -11,6 +11,11 @@ export { RESOURCE_MIME_TYPE as agentToolViewMimeType } from "@modelcontextprotoc
  */
 export interface AgentToolView {
   readonly uri: `ui://${string}`;
+  /**
+   * The view's earlier URIs, which serve the current document too: a client
+   * that listed the tools before the URI changed still links to them.
+   */
+  readonly replacedUris?: ReadonlyArray<`ui://${string}`>;
   readonly name: string;
   readonly title: string;
   readonly description: string;

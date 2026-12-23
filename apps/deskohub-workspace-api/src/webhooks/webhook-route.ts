@@ -5,7 +5,8 @@ import {
   WebhookRefusal,
   webhookReceiptBody,
 } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
-import { Cause, ConfigProvider, Effect, Layer } from "effect";
+import { inheritedConfiguration } from "@deskohub/workspace-backend/shared/env/inherited-configuration";
+import { Cause, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 /** Provider responses never belong in a shared cache. */
@@ -78,7 +79,7 @@ export const publicRoute = <E>(options: {
   ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E>;
 }) =>
   Layer.unwrap(
-    Effect.map(ConfigProvider.ConfigProvider, (configProvider) =>
+    Effect.map(inheritedConfiguration, (configuration) =>
       HttpRouter.add(
         options.method,
         options.path,
@@ -88,7 +89,7 @@ export const publicRoute = <E>(options: {
           return yield* options.handle(webRequest);
         }).pipe(
           Effect.ensuring(flushServerAnalytics),
-          Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
+          Effect.provide(configuration),
           Effect.tapCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void
