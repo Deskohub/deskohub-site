@@ -289,14 +289,12 @@ test.skipIf(!chromiumAvailable)(
       const actions = page
         .getByRole("dialog")
         .getByRole("button", { name: /entry pack|invoice/ });
-      const heights = () =>
-        actions.evaluateAll((buttons) =>
-          buttons.map((button) => (button as HTMLElement).offsetHeight)
-        );
       await page.emulateMedia({ reducedMotion: "reduce" });
       await open.click();
       // A label on one line keeps the button's usual height.
-      expect(await heights()).toEqual([44, 44]);
+      await expectInBrowser(actions).toHaveCount(2);
+      await expectInBrowser(actions.first()).toHaveCSS("height", "44px");
+      await expectInBrowser(actions.last()).toHaveCSS("height", "44px");
       await page.keyboard.press("Escape");
 
       await page.setViewportSize({ width: 320, height: 667 });
