@@ -1054,7 +1054,6 @@
   "withdrawalNoticeNameMissing": "Kein Name im Profil",
   "withdrawalNoticeRefundLabel": "Erstatten",
   "withdrawalNoticeCancellationLabel": "Stornierung der Reservierung",
-  "withdrawalNoticeCancelledAt": "Storniert {time}",
   "withdrawalNoticeCancellationPending": "Läuft automatisch nach dem Versand dieser E-Mail",
   "withdrawalEmailAccountLabel": "Kundenkonto",
   "reservationRestorationEmailSubject": "Deine Reservierung bei Deskohub Workspace gilt wieder",
