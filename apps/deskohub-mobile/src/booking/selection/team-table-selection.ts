@@ -26,7 +26,7 @@ export const openingTeamTableDraft = (
   saved?: OfficePeople,
   preselectedDate?: PragueDate
 ): TeamTableDraft => {
-  const people = tablePeople(preselection?.seats ?? 2, saved);
+  const people = tablePeople(preselection?.seats ?? initialSeats, saved);
   if (preselection === undefined) {
     return {
       seats: initialSeats,
