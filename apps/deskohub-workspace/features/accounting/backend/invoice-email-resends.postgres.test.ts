@@ -466,6 +466,25 @@ describe.skipIf(!testDatabase)("Invoice resends on disposable Postgres", () => {
       })
     );
 
+    // The row can't say which number the mailed resend had. A second copy is
+    // accepted here, so that "accepted" always means an email went out.
+    test(
+      "a mailed resend that staff retried in vain is mailed again, not only recorded",
+      withBooking(async (booking) => {
+        await booking.fulfill();
+        booking.answerCustomerEmails("accept-lost");
+        await expect(booking.customerResend()).rejects.toBeDefined();
+        await booking.updateDelivery(failedRetry);
+        expect(booking.received()).toBe(2);
+
+        booking.answerCustomerEmails("accept");
+        await booking.staffRetry();
+
+        expect(booking.received()).toBe(3);
+        expect(await booking.delivery()).toMatchObject({ state: "accepted" });
+      })
+    );
+
     // Attempt 2 was a refused click and attempt 3 a failed staff retry, which
     // cleared the provider ID. Attempt 4 was a click that was mailed, though
     // its answer was lost.
