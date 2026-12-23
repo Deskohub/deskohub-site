@@ -367,8 +367,11 @@ export type HostedCheckoutPaymentOptions = {
   readonly beforeAuthorization?: (
     row: HostedProviderSessionRow
   ) => Effect.Effect<void, WorkspaceE2EError, E2EDatabase>;
-  /** Whether fallback mode may pay with mock after the restart is rejected. */
-  readonly mockAfterRejectedRestart?: boolean;
+  /**
+   * Never moves the payment from Nexi to mock in fallback mode, neither when
+   * Nexi could not be reached nor after a rejected restart.
+   */
+  readonly realProviderOnly?: boolean;
 };
 
 type HostedPaymentRejection = {
@@ -419,7 +422,7 @@ export const completeHostedCheckoutPayment = (
     return yield* hostedPaymentPermit.withPermit(
       "hosted checkout payment",
       Effect.gen(function* () {
-        const { config, mockAfterRejectedRestart = true, runStep } = options;
+        const { config, runStep } = options;
         const savedCardPayment = options.data.savedCard === true;
         const paymentProvider = initialE2EPaymentProvider(
           config.paymentProvider
@@ -447,8 +450,7 @@ export const completeHostedCheckoutPayment = (
           suffix: "-retry",
         });
         if (retry.kind === "completed") return retry.row;
-        if (config.paymentProvider !== "fallback" || !mockAfterRejectedRestart)
-          return yield* retry.error;
+        if (!mayFallBackToMock(options)) return yield* retry.error;
 
         const fellBack = yield* (steps.restart ?? runStep)({
           execute: retry.checkout.restart(retry, true),
@@ -553,6 +555,12 @@ const runHostedPaymentAttempt = (
     return { kind: "completed", row };
   });
 
+const mayFallBackToMock = ({
+  config,
+  realProviderOnly = false,
+}: Pick<HostedCheckoutPaymentOptions, "config" | "realProviderOnly">) =>
+  config.paymentProvider === "fallback" && !realProviderOnly;
+
 const openHostedCheckout = (
   options: HostedCheckoutPaymentOptions,
   paymentProvider: E2EPaymentProvider,
@@ -560,18 +568,19 @@ const openHostedCheckout = (
 ): Effect.Effect<OpenedHostedCheckout, WorkspaceE2EError, E2EDatabase> => {
   const { config, data, openSession, outcome } = options;
   return Effect.flatMap(openSession, (browser) => {
-    const launch = data.savedCard
-      ? submitPaymentAndWaitForHostedPage({
-          config,
-          paymentProvider,
-          session: browser,
-        })
-      : submitPaymentWithConnectionFallback(options.orderId, {
-          config,
-          paymentProvider,
-          session: browser,
-        });
-    return config.paymentProvider === "fallback" && suffix === "-retry"
+    const launch =
+      data.savedCard || options.realProviderOnly
+        ? submitPaymentAndWaitForHostedPage({
+            config,
+            paymentProvider,
+            session: browser,
+          })
+        : submitPaymentWithConnectionFallback(options.orderId, {
+            config,
+            paymentProvider,
+            session: browser,
+          });
+    return mayFallBackToMock(options) && suffix === "-retry"
       ? observeNexiHostedNavigation(browser, launch)
       : launch;
   }).pipe(

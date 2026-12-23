@@ -115,10 +115,9 @@ export const executeLatePaymentRecovery = ({
         }),
       config,
       data,
-      // Only a real Nexi payment may follow a rejected one here.
-      mockAfterRejectedRestart: false,
       openSession,
       orderId,
+      realProviderOnly: true,
       runStep,
       state,
     });
