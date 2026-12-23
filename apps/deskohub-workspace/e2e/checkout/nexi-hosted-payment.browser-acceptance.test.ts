@@ -237,6 +237,37 @@ browserTest(
   60_000
 );
 
+for (const [name, scenario, state] of [
+  [
+    "blames Nexi for its stuck page after its server error in this payment",
+    { serverError: "during-payment", stuckAfterChallenge: "nexi-page" },
+    "provider_server_error",
+  ],
+  [
+    "ignores a Nexi server error from before this payment",
+    { serverError: "before-payment", stuckAfterChallenge: "nexi-page" },
+    "unknown",
+  ],
+  [
+    "keeps the app's own broken return page as its own fault after a Nexi server error",
+    { serverError: "during-payment", stuckAfterChallenge: "own-page" },
+    "unknown",
+  ],
+] as const)
+  browserTest(
+    name,
+    async () => {
+      const result = await exercise(
+        `${scenario.serverError}-${scenario.stuckAfterChallenge}`,
+        scenario,
+        { providerTransition: 2500 }
+      );
+      expectFailure(result, `nexi_hosted_return_${state}`, true);
+      expect(result.state.actions).toEqual(["continue", "pay", "challenge"]);
+    },
+    60_000
+  );
+
 browserTest(
   "crosses an empty snapshot document and accepts a direct provider return",
   async () => {

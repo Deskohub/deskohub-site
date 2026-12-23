@@ -67,25 +67,52 @@ describe("saveLanguageAtom", () => {
 
   test("keeps the old locale when the save is refused", async () => {
     const data = makeFakeCustomerData("linked");
-    data.workspace.fail("updateLocale", "service-unavailable");
+    data.workspace.fail("updateLocale", "rate-limited");
     const { shown, state } = await choose(data, "sk-SK");
     expect(shown).toEqual([]);
     expect(data.device.sessionChecks).toBe(0);
     expect(state).toEqual({
       status: "failed",
-      error: CustomerViewError.Unavailable(),
+      error: CustomerViewError.RateLimited(),
     });
   });
 
-  test("keeps the old locale but reads the session again when the save may have applied", async () => {
+  test.each([
+    "unavailable-once-applied",
+    "transport-failure",
+    "unreadable-answer",
+  ] as const)(
+    "shows a locale saved although the answer was %s",
+    async (answer) => {
+      const data = makeFakeCustomerData("linked");
+      data.workspace.fail("updateLocale", answer);
+      const { shown, state } = await choose(data, "sk-SK");
+      expect(shown.map(({ locale }) => locale)).toEqual(["sk-SK"]);
+      expect(data.device.sessionChecks).toBe(1);
+      expect(state).toEqual({ status: "idle" });
+    }
+  );
+
+  test("keeps the old locale when an unclear save didn't reach the account", async () => {
     const data = makeFakeCustomerData("linked");
-    data.workspace.fail("updateLocale", "transport-failure");
+    data.workspace.fail("updateLocale", "service-unavailable");
     const { shown, state } = await choose(data, "sk-SK");
     expect(shown).toEqual([]);
-    expect(data.device.sessionChecks).toBe(1);
     expect(state).toEqual({
       status: "failed",
-      error: CustomerViewError.Unconfirmed(),
+      error: CustomerViewError.NotSaved(),
+    });
+  });
+
+  test("claims nothing while the account can't be read after an unclear save", async () => {
+    const data = makeFakeCustomerData("linked");
+    data.workspace.fail("updateLocale", "unavailable-once-applied");
+    data.workspace.fail("getAccount", "service-unavailable", 3);
+    const { shown, state } = await choose(data, "sk-SK");
+    expect(shown).toEqual([]);
+    expect(state).toEqual({
+      status: "failed",
+      error: CustomerViewError.SaveUnknown(),
     });
   });
 });

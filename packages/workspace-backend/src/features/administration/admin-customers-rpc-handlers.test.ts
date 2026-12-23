@@ -13,6 +13,14 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -50,6 +58,7 @@ const run = (
   ) => Effect.Effect<unknown, unknown>
 ) => {
   const calls: unknown[] = [];
+  const log = capturedCloudLog();
   const directory = Layer.mock(AdministrationCustomerDirectory)({
     search: (query) => {
       calls.push({ search: query });
@@ -58,6 +67,7 @@ const run = (
             new DotyposUnavailable({
               operation: "searchCustomers",
               reason: "server",
+              cause: databaseFailure(),
             })
           )
         : Effect.succeed({ kind: "matched", customers: [customer] });
@@ -73,7 +83,7 @@ const run = (
     listCustomers: (input) => {
       calls.push({ list: input });
       return scenario.failing === "defect"
-        ? Effect.die(new Error("Synthetic defect"))
+        ? Effect.die(crash())
         : Effect.succeed({
             dateFilterUnavailable: false,
             items: [],
@@ -87,7 +97,7 @@ const run = (
         ? Effect.fail(
             new AdministrationListSourceUnavailableError({
               source: "customer-details",
-              cause: "synthetic",
+              cause: databaseFailure(),
             })
           )
         : Effect.succeed([]),
@@ -136,9 +146,9 @@ const run = (
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(call(client))),
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, calls }));
+  ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
 const makeClient = () =>
@@ -198,32 +208,50 @@ test("lists customers with the requested criteria", async () => {
 });
 
 test("reads Dotypos failures and defects as unavailable", async () => {
-  for (const [failing, call] of [
+  for (const [failing, rpc, causes, call] of [
     [
       "dotypos",
+      "AdminCustomers.searchCustomers",
+      ["DotyposUnavailable", ...databaseFailureCauses],
       (client: Effect.Success<ReturnType<typeof makeClient>>) =>
         client("AdminCustomers.searchCustomers", { query: "alex" }),
     ],
     [
       "defect",
+      "AdminCustomers.listCustomers",
+      crashCauses,
       (client: Effect.Success<ReturnType<typeof makeClient>>) =>
         client("AdminCustomers.listCustomers", {}),
     ],
   ] as const) {
-    expect((await run({ failing }, call)).result).toMatchObject({
+    const { result, lines } = await run({ failing }, call);
+    expect(result).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "AdminCustomersUnavailable" },
+    });
+    expectFailureLogged(lines, {
+      rpc,
+      answer: "AdminCustomersUnavailable",
+      causes,
     });
   }
 });
 
 test("tells an incomplete export apart from an unavailable one", async () => {
-  const { result } = await run({ failing: "export-source" }, (client) =>
+  const { result, lines } = await run({ failing: "export-source" }, (client) =>
     client("AdminCustomers.exportCustomers", {})
   );
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "AdminCustomerExportUnavailable" },
+  });
+  expectFailureLogged(lines, {
+    rpc: "AdminCustomers.exportCustomers",
+    answer: "AdminCustomerExportUnavailable",
+    causes: [
+      "AdministrationListSourceUnavailableError",
+      ...databaseFailureCauses,
+    ],
   });
 });
 

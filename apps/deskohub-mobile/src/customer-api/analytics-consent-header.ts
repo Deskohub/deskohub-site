@@ -4,14 +4,12 @@ import {
 } from "@deskohub/workspace-customer-api/consent-banner";
 import { Effect, Option } from "effect";
 import { HttpClientRequest } from "effect/http";
-import type { AccountConsentCheck } from "../consent/account-consent-check";
 import {
-  type AnalyticsConsent,
-  analyticsConsentStatusOf,
-} from "../consent/analytics-consent";
-import type { AnalyticsGate } from "../consent/analytics-gate";
-import { readConsentCookie } from "../consent/consent-cookie";
-import { hasValidNativeAnalyticsGrant } from "../consent/consent-record";
+  type NativeAccountConsentSource,
+  nativeAccountAnalyticsConsent,
+  type WebAccountConsentSource,
+  webAccountAnalyticsConsent,
+} from "../consent/account-analytics-consent";
 import { CustomerAccountScope } from "./customer-api.service";
 import { isForApiOrigin } from "./session-cookie";
 
@@ -24,20 +22,19 @@ export interface AnalyticsConsentSessionSnapshot {
   readonly isPending: boolean;
 }
 
-const signedInAccountIdOf = (
-  snapshot: AnalyticsConsentSessionSnapshot | undefined
+/**
+ * The signed-in account a request may convey consent for: none while the
+ * session is loading, signed out, or another account than the request's.
+ */
+const requestAccountIdOf = (
+  snapshot: AnalyticsConsentSessionSnapshot | undefined,
+  scopeAccountId: string | undefined
 ): string | undefined => {
   if (snapshot === undefined || snapshot.isPending) return undefined;
   const id = snapshot.data?.user.id;
-  return typeof id === "string" && id !== "" ? id : undefined;
+  if (typeof id !== "string" || id === "") return undefined;
+  return scopeAccountId === undefined || scopeAccountId === id ? id : undefined;
 };
-
-const matchesAccountScope = (
-  sessionAccountId: string,
-  scopeAccountId: string | undefined
-): boolean =>
-  scopeAccountId === undefined ||
-  (scopeAccountId !== "" && scopeAccountId === sessionAccountId);
 
 /**
  * Attaches `x-deskohub-analytics-consent: <consentBannerRevision>` to a
@@ -60,9 +57,8 @@ export const withAnalyticsConsent =
       : HttpClientRequest.removeHeader(request, customerAnalyticsConsentHeader);
 
 export interface NativeAnalyticsConsentInput {
-  readonly consent: () => Pick<AnalyticsConsent, "status" | "current">;
-  readonly gate: () => Pick<AnalyticsGate, "status">;
-  readonly accountCheck: () => Pick<AccountConsentCheck, "account" | "holds">;
+  readonly consent: () => NativeAccountConsentSource["consent"];
+  readonly accountCheck: () => NativeAccountConsentSource["check"];
   readonly readSession: () => AnalyticsConsentSessionSnapshot | undefined;
 }
 
@@ -72,50 +68,40 @@ export interface NativeAnalyticsConsentInput {
  * held, invalid, withdrawn, stale, anonymous, or targeting another account.
  */
 export const isNativeAnalyticsConsentedForAccount = (
-  { consent, gate, accountCheck, readSession }: NativeAnalyticsConsentInput,
+  { consent, accountCheck, readSession }: NativeAnalyticsConsentInput,
   scopeAccountId?: string
 ): boolean => {
-  const sessionAccountId = signedInAccountIdOf(readSession());
-  if (sessionAccountId === undefined) return false;
-  if (!matchesAccountScope(sessionAccountId, scopeAccountId)) return false;
-
-  const currentConsent = consent();
-  if (gate().status() !== "granted" || currentConsent.status() !== "granted") {
-    return false;
-  }
-  if (!hasValidNativeAnalyticsGrant(currentConsent.current())) {
-    return false;
-  }
-
-  const check = accountCheck();
-  return check.account() === sessionAccountId && !check.holds(sessionAccountId);
+  const accountId = requestAccountIdOf(readSession(), scopeAccountId);
+  return (
+    accountId !== undefined &&
+    nativeAccountAnalyticsConsent(
+      { consent: consent(), check: accountCheck() },
+      accountId
+    ) === "granted"
+  );
 };
 
 export interface WebAnalyticsConsentInput {
-  readonly gate: () => Pick<AnalyticsGate, "status">;
-  readonly readCookie: () => string | undefined;
+  readonly gate: () => WebAccountConsentSource["gate"];
+  readonly readCookie: WebAccountConsentSource["readCookie"];
   readonly readSession: () => AnalyticsConsentSessionSnapshot | undefined;
 }
 
 /**
  * Whether PWA/web Customer API transport may convey local analytics consent at
- * send time for the signed-in account. Requires both the page's analytics gate
- * and the live site consent cookie under `consentBannerRevision` to grant
- * analytics; fails closed while undecided, pending, invalid, withdrawn, stale,
- * anonymous, or targeting another account.
+ * send time for the signed-in account. Fails closed while undecided, pending,
+ * invalid, withdrawn, stale, anonymous, or targeting another account.
  */
 export const isWebAnalyticsConsentedForAccount = (
   { gate, readCookie, readSession }: WebAnalyticsConsentInput,
   scopeAccountId?: string
 ): boolean => {
-  const sessionAccountId = signedInAccountIdOf(readSession());
-  if (sessionAccountId === undefined) return false;
-  if (!matchesAccountScope(sessionAccountId, scopeAccountId)) return false;
-
-  if (gate().status() !== "granted") return false;
-  const cookie = readCookie();
-  if (cookie === undefined) return false;
-  return analyticsConsentStatusOf(readConsentCookie(cookie)) === "granted";
+  const accountId = requestAccountIdOf(readSession(), scopeAccountId);
+  return (
+    accountId !== undefined &&
+    webAccountAnalyticsConsent({ gate: gate(), readCookie }, accountId) ===
+      "granted"
+  );
 };
 
 const readScopeAccountId = Effect.serviceOption(CustomerAccountScope).pipe(

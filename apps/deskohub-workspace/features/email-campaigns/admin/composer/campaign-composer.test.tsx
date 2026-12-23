@@ -496,3 +496,73 @@ test("choosing an email gives the campaign its purpose", async () => {
     })
   );
 });
+
+/** Saves a campaign linked to a written email, whose text its fields hold. */
+const saveMovedCampaign = async (unlink: boolean) => {
+  operations.install();
+  const emailId = EmailId.make("01900000-0000-7000-8000-000000000014");
+  const view = await renderComposer("once", "en-US", {
+    publishedEmails: [
+      { emailId, title: "News", purpose: "marketing", locales: ["cs-CZ"] },
+    ],
+    fields: {
+      ...initialFields,
+      emailId,
+      locales: {
+        ...initialFields.locales,
+        "cs-CZ": {
+          ...initialFields.locales["cs-CZ"],
+          subject: "Synthetic subject",
+        },
+      },
+    },
+  });
+  await act(async () => {
+    fireEvent.change(
+      view.getByRole("textbox", {
+        name: m.emailCampaignsComposerTitleLabel({}, { locale: "en-US" }),
+      }),
+      { target: { value: "Renamed" } }
+    );
+  });
+  if (unlink) {
+    await act(async () => {
+      fireEvent.keyDown(
+        view.getByRole("combobox", {
+          name: m.emailCampaignsComposerPublishedEmailLabel(
+            {},
+            { locale: "en-US" }
+          ),
+        }),
+        { key: "Enter" }
+      );
+    });
+    const [writeInCampaign] = view.getAllByRole("option");
+    if (!writeInCampaign) throw new Error("no option without an email");
+    await act(async () => {
+      fireEvent.keyDown(writeInCampaign, { key: "Enter" });
+    });
+  }
+  const form = view.container.querySelector("#campaign-composer");
+  if (!form) throw new Error("no composer form");
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+  const requests = operations.requests("updateCampaign");
+  expect(requests).toHaveLength(1);
+  return { emailId, input: requests[0]?.input };
+};
+
+test("saving a campaign linked to a library email never sends that email's text", async () => {
+  const { emailId, input } = await saveMovedCampaign(false);
+  expect(input).toMatchObject({ emailId, title: "Renamed" });
+  expect(input).not.toHaveProperty("content");
+});
+
+test("unlinking a library email starts the campaign's own text from it", async () => {
+  const { input } = await saveMovedCampaign(true);
+  expect(input).toMatchObject({
+    emailId: null,
+    content: { "cs-CZ": { subject: "Synthetic subject" } },
+  });
+});

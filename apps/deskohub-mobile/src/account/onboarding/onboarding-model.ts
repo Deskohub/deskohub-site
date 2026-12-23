@@ -1,5 +1,5 @@
 import type { CustomerAccountState } from "@deskohub/workspace-customer-api";
-import { Match, Option, Result } from "effect";
+import { Option, Result } from "effect";
 import {
   type CompletionDraft,
   type CompletionTextField,
@@ -77,34 +77,34 @@ export const aboutYouRefusal = ({
   });
 
 /**
- * Whether the completion this flow submitted made the account linked: it
- * succeeded, is still reading the account again, or couldn't be confirmed
- * although the account read again shows it applied.
- */
-export const createdHere = (completion: ProfileSubmitState) =>
-  Match.value(completion).pipe(
-    Match.tagsExhaustive({
-      Idle: () => false,
-      Submitting: () => true,
-      Done: () => true,
-      Invalid: () => false,
-      Failed: ({ error }) => error._tag === "Unconfirmed",
-    })
-  );
-
-/**
  * What an onboarding step shows for the account: its form while the
  * account needs a profile, the finish once this flow created it, and
  * otherwise nothing, leaving for the tab it opened over.
  */
 export type OnboardingView = "form" | "finish" | "leave";
 
-export const onboardingView = (
-  account: CustomerAccountState,
-  completion: ProfileSubmitState
-): OnboardingView => {
+/**
+ * A linked account is this flow's once its completion succeeded, or once the
+ * profile holds what was typed after a completion that is still open. Until
+ * then the form stays: the profile came from an earlier attempt or another
+ * device, and what was typed isn't saved.
+ */
+export const onboardingView = ({
+  account,
+  completion,
+  unsettled,
+  unsaved,
+}: {
+  readonly account: CustomerAccountState;
+  readonly completion: ProfileSubmitState;
+  /** Whether an earlier completion got an unclear answer. */
+  readonly unsettled: boolean;
+  /** Whether the account's profile lacks something that was typed. */
+  readonly unsaved: boolean;
+}): OnboardingView => {
   if (account.kind === "completion-required") return "form";
-  return account.kind === "linked" && createdHere(completion)
-    ? "finish"
-    : "leave";
+  if (account.kind !== "linked") return "leave";
+  if (completion._tag === "Done") return "finish";
+  if (completion._tag !== "Submitting" && !unsettled) return "leave";
+  return unsaved ? "form" : "finish";
 };

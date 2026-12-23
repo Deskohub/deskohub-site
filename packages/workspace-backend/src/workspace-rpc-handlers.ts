@@ -22,16 +22,20 @@ export const CallerContextLive = Layer.effect(
   Effect.gen(function* () {
     const authority = yield* Effect.serviceOption(WorkspaceSessionAuthority);
     const reviews = yield* Effect.serviceOption(ReviewAccounts);
-    return (effect, { headers }) =>
+    return (effect, { headers, rpc }) =>
       Effect.flatMap(decodeCallerHeaders(headers), (caller) =>
         Effect.flatMap(
           Effect.result(resolveRpcSession(caller.cookie, authority, reviews)),
           (session) =>
             effect.pipe(
               Effect.provideService(Caller, { ...caller, session }),
-              Effect.annotateLogs({ correlationId: caller.correlationId }),
               Effect.annotateSpans({ correlationId: caller.correlationId })
             )
+        ).pipe(
+          Effect.annotateLogs({
+            correlationId: caller.correlationId,
+            rpcMethod: rpc._tag,
+          })
         )
       );
   })

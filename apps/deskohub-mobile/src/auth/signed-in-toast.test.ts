@@ -13,6 +13,7 @@ const signedInAs = (id: string): AuthSessionState => ({
   status: "signed-in",
   user: { id, email: testEmailAddress(id) },
   signedInAt: new Date("2026-11-16T08:00:00.000Z"),
+  sessionId: "session",
 });
 
 /** Whether each step of a session's history is an arrival. */

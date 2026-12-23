@@ -22,7 +22,7 @@ export const forwardWebMcp = Effect.fnUntraced(
   function* (request: Request, local: (request: Request) => Promise<Response>) {
     const { transport, preview } = yield* webMcpBackend;
     if (transport === "local") {
-      return yield* Effect.promise((_signal) => local(request));
+      return yield* Effect.promise(async () => local(request));
     }
     // The origin, bearer and content-type checks and the Vercel Firewall's
     // per-IP limit run here, where the caller's own request is seen.
@@ -61,13 +61,13 @@ export const forwardWebMcp = Effect.fnUntraced(
 
 /**
  * Serves a WebMCP request in-process, or forwards it through the EdgeGateway
- * to the Workspace API, as `WORKSPACE_WEB_MCP_TRANSPORT` selects.
+ * to the Workspace API, as `WORKSPACE_WEB_MCP_TRANSPORT` selects. Either way
+ * a started tool call finishes after its client disconnects.
  */
 export const routeWebMcp = (
   request: Request,
   local: (request: Request) => Promise<Response>
 ) =>
-  runWorkspaceEffect("webMcp.transport", {
-    boundary: "route",
-    signal: request.signal,
-  })(forwardWebMcp(request, local));
+  runWorkspaceEffect("webMcp.transport", { boundary: "route" })(
+    forwardWebMcp(request, local)
+  );

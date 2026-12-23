@@ -55,7 +55,26 @@ const EncodedEmailDraft = Schema.Json;
 
 /** A value the host prepared for a preview, as the admin API snapshots it. */
 const EmailValueSnapshot = Schema.Union([
-  Schema.TaggedStruct("Resolved", { value: Schema.Json }),
+  Schema.TaggedStruct("Resolved", {
+    value: Schema.Json,
+    formats: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.Literals([
+          "instant",
+          "date",
+          "reservation-family",
+          "reservation-purpose",
+          "reservation-status-group",
+          "withdrawal-settlement",
+          "payment-state",
+          "refund-state",
+          "promotion-claim-state",
+          "amount",
+        ])
+      )
+    ),
+  }),
   Schema.TaggedStruct("Fallback", { text: Schema.String }),
 ]);
 

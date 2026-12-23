@@ -451,7 +451,7 @@ describe.skipIf(!testDatabase)(
       expect(signIns).toEqual([customer.userId, customer.userId]);
     });
 
-    test("signs in without a session from a passkey that skipped user verification", async () => {
+    test("signs in without a session from a passkey that skipped user verification, and names the account", async () => {
       const auth = makeTestAuth();
       const customer = await signInByEmail(auth, "passkey-anonymous");
       const authenticator = newPasskey();
@@ -468,6 +468,11 @@ describe.skipIf(!testDatabase)(
           cookieJar(requireValue(getSessionCookie(signedIn), "session cookie"))
         )
       ).toBe(customer.userId);
+      // The app's account check reads it, also when it can't read the session.
+      expect(await signedIn.json()).toMatchObject({
+        user: { id: customer.userId },
+        session: { id: expect.any(String) },
+      });
     });
 
     test("confirms a stale account deletion with a passkey and removes every passkey", async () => {
