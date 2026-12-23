@@ -32,6 +32,7 @@ import {
   CustomerOrderState,
   CustomerReservationNotFound,
   CustomerReservationOrderId,
+  isoInstant,
 } from "./customer-reservations-api";
 import { CustomerServiceUnavailable } from "./customer-session";
 import {
@@ -116,6 +117,11 @@ export const CustomerTeamTableStatus = Schema.Struct({
   kind: Schema.Literal("table"),
   product: Schema.optionalKey(CustomerTeamTableProduct),
   tableName: Schema.optionalKey(Schema.String),
+  /**
+   * The exclusive end of adding invitees; null while nobody can be added.
+   * Older servers omit it; clients then derive it from the booking.
+   */
+  inviteeAdditionEndsAt: Schema.optionalKey(Schema.NullOr(isoInstant)),
 }).annotate({ identifier: "CustomerTeamTableStatus" });
 export type CustomerTeamTableStatus = typeof CustomerTeamTableStatus.Type;
 

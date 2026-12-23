@@ -473,11 +473,63 @@ test.each(["author", "customer", "missing history"] as const)(
       expect(
         workspace.calls.filter((call) => call === "getStatus")
       ).toHaveLength(2);
+      // The list names the Team Table, so only an unlisted one is looked up.
       expect(
         workspace.calls.filter((call) => call === "getReservationStatus")
-      ).toHaveLength(1);
+      ).toHaveLength(viewer === "missing history" ? 1 : 0);
       expect(root.container().textContent).toContain(email);
       expect(addButton()).toBeUndefined();
+    } finally {
+      runFocusEffects = false;
+      await screen.dispose();
+    }
+  }
+);
+
+test.each([
+  ["before its end", 1, true],
+  ["once it has ended", -1, false],
+] as const)(
+  "a Team Table shortened to an end between slots offers the invitee form %s",
+  async (_name, minutesLeft, offered) => {
+    const screen = await fixture("upcoming");
+    const { registry, workspace } = screen;
+    const orderId = sampleOrderIds.teamTable;
+    const locale = { locale: "en-US" } as const;
+    const endsAt = new Date(Date.now() + minutesLeft * 60_000).toISOString();
+    const listed = workspace.data.orders.get(orderId);
+    if (listed?.teamTable === undefined)
+      throw new Error("Expected the sample Team Table");
+    const { product: _product, ...teamTable } = listed.teamTable;
+    workspace.data = {
+      ...workspace.data,
+      orders: new Map(workspace.data.orders).set(orderId, {
+        ...listed,
+        teamTable: { ...teamTable, endsAt, inviteeAdditionEndsAt: endsAt },
+      }),
+      history: {
+        ...workspace.data.history,
+        current: [
+          {
+            ...sampleTeamTableReservation(new Date()),
+            product: { kind: "other", family: "table" },
+          },
+        ],
+      },
+    };
+    registry.refresh(reservationHistoryAtom);
+    await settle(registry, reservationHistoryAtom);
+    params = { orderId };
+    runFocusEffects = true;
+    try {
+      await screen.render(360, <ReservationStatusRoute />, 2);
+      await act(async () => {
+        await settle(registry, orderStatusAtoms.status(orderId));
+      });
+      expect(root.container().querySelector("input") !== null).toBe(offered);
+      expect(root.container().textContent).toContain(
+        m.reservations_seats({ count: 3 }, locale)
+      );
     } finally {
       runFocusEffects = false;
       await screen.dispose();

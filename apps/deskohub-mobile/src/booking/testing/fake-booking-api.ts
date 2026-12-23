@@ -621,6 +621,10 @@ export const fakeTeamTableGroup = (workspace: FakeWorkspace) => {
             const updated = {
               ...status,
               people: { ...status.people, invitees: [...invitees, ...added] },
+              ...(Number(contactAttends) + invitees.length + added.length >=
+                (status.product?.seats ?? 0) && {
+                inviteeAdditionEndsAt: null,
+              }),
             };
             workspace.data = {
               ...workspace.data,
