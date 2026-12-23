@@ -672,7 +672,11 @@ export function OrderStatusScreen({
       {heading}
       <ScrollScreen
         refreshing={pulled && !AsyncResult.isInitial(result)}
-        onRefresh={refreshable ? refresh : undefined}
+        // Always set: the scroll view rebuilds its content, losing a typed
+        // invitee, when the refresh control comes or goes.
+        onRefresh={() => {
+          if (refreshable) refresh();
+        }}
       >
         {isNotFound(result) ? (
           <OrderNotFound onReturn={onMissingReturn} />

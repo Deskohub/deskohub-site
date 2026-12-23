@@ -579,6 +579,14 @@ export const fakeTeamTableGroup = (workspace: FakeWorkspace) => {
               });
             }
             const { contactAttends, invitees } = status.people;
+            // A booking moved off a quarter hour names no product; its list
+            // entry keeps the seats.
+            const seats =
+              status.product?.seats ??
+              workspace.data.history.current.find(
+                (row) => row.orderId === orderId
+              )?.seats ??
+              0;
             const normalized = emails.map((email) =>
               email.trim().toLowerCase()
             );
@@ -605,7 +613,7 @@ export const fakeTeamTableGroup = (workspace: FakeWorkspace) => {
             }
             if (
               Number(contactAttends) + invitees.length + normalized.length >
-              (status.product?.seats ?? 0)
+              seats
             ) {
               return yield* new CustomerTeamTableInvitationRejected({
                 reason: "capacity",
@@ -622,7 +630,7 @@ export const fakeTeamTableGroup = (workspace: FakeWorkspace) => {
               ...status,
               people: { ...status.people, invitees: [...invitees, ...added] },
               ...(Number(contactAttends) + invitees.length + added.length >=
-                (status.product?.seats ?? 0) && {
+                seats && {
                 inviteeAdditionEndsAt: null,
               }),
             };

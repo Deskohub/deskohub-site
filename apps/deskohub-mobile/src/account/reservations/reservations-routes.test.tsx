@@ -537,6 +537,53 @@ test.each([
   }
 );
 
+test("a refused invitee keeps the address and says why after the booking is read again", async () => {
+  const screen = await fixture("upcoming");
+  const { registry, workspace } = screen;
+  const orderId = sampleOrderIds.teamTable;
+  const locale = { locale: "en-US" } as const;
+  const email = testEmailAddress("team.table.guest");
+  params = { orderId };
+  runFocusEffects = true;
+  try {
+    await screen.render(360, <ReservationStatusRoute />, 2);
+    await act(async () => {
+      await settle(registry, orderStatusAtoms.status(orderId));
+    });
+    const input = root.container().querySelector("input");
+    if (!input) throw new Error("Expected the invitee email field");
+    await act(async () => {
+      input.value = email;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submit = Array.from(pressables()).find(
+      (button) =>
+        button.textContent === m.reservations_table_add_invitee({}, locale)
+    );
+    if (!submit) throw new Error("Expected Add invitee");
+    const statusReads = () =>
+      workspace.calls.filter((call) => call === "getStatus").length;
+    const readsBefore = statusReads();
+    await act(async () => {
+      submit.click();
+      await Effect.runPromise(
+        eventually(
+          () =>
+            statusReads() > readsBefore &&
+            !registry.get(orderStatusAtoms.status(orderId)).waiting
+        )
+      );
+    });
+    expect(root.container().querySelector("input")).toBe(input);
+    expect(root.container().textContent).toContain(
+      m.reservations_table_invitee_duplicate({}, locale)
+    );
+  } finally {
+    runFocusEffects = false;
+    await screen.dispose();
+  }
+});
+
 test("selecting another wide booking replaces the route and payment return closes to Reservations", async () => {
   const screen = await fixture("upcoming");
   const [first, second] = screen.workspace.data.history.current;
