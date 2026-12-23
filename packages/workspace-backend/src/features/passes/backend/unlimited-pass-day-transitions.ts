@@ -95,9 +95,8 @@ export const bookPassDay = Effect.fn("bookPassDay")(function* (
 });
 
 /**
- * Gives back a claimed day whose booking stays, on a date the member keeps. The
- * day remains active for as long as Dotypos holds its booking, so a later change
- * to the pass finds it again.
+ * Gives back a claimed day whose booking staff moved to a date the member keeps.
+ * The day stays active, so a later change to the pass finds its booking again.
  */
 export const keepClaimedPassDay = Effect.fn("keepClaimedPassDay")(function* (
   attempt: PassDayAttempt &
@@ -118,7 +117,7 @@ export const keepClaimedPassDay = Effect.fn("keepClaimedPassDay")(function* (
  * Ends a released pass day: cancelled when it had a provider hold, else
  * expired. Only a booked day's cancellation is a customer event, recorded
  * with it; a day another writer moved on records nothing. Nor does a day whose
- * booking has passed and stays in Dotypos.
+ * booking has passed and stays in Dotypos. Returns whether the day ended.
  */
 export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
   attempt: PassDayAttempt,
@@ -127,7 +126,7 @@ export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
   { bookingPassed = false }: { readonly bookingPassed?: boolean } = {}
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
-  yield* transaction(
+  return yield* transaction(
     Effect.gen(function* () {
       const [released] = yield* db
         .update(workspaceReservations)
@@ -153,6 +152,7 @@ export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
           workspaceReservationId: attempt.id,
         });
       }
+      return released !== undefined;
     })
   );
 });

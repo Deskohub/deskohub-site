@@ -13,6 +13,7 @@ import {
   passPurchases,
   paymentAttempts,
 } from "../../../db/schema";
+import type { PassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { type PassChangeRequest, passChangeSchema } from "./pass-change";
 
 export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
@@ -75,7 +76,8 @@ export const insertPassChange = Effect.fn("insertPassChange")(function* (
   input: PassChangeRequest,
   actor: AdministratorAccountActor,
   now: Temporal.Instant,
-  outcome: "pending" | "completed"
+  outcome: "pending" | "completed",
+  transferProgress?: PassTransferProgress
 ) {
   const { db } = yield* WorkspaceTransaction;
   const [record] = yield* db
@@ -89,6 +91,7 @@ export const insertPassChange = Effect.fn("insertPassChange")(function* (
       reason: input.reason,
       requestedAt: now,
       completedAt: outcome === "completed" ? now : null,
+      transferProgress,
     })
     .onConflictDoNothing()
     .returning();

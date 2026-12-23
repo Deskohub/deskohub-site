@@ -45,6 +45,7 @@
   "passActionsSelectCustomer": "Diesen Kunden auswählen",
   "passActionsHistory": "Änderungen am Pass",
   "passActionsBookingConflict": "Prüfen Sie die Dotypos-Buchungen für {dates}. Die Änderung ist pausiert.",
+  "passActionsBookingsGivenAway": "Die Dotypos-Buchungen für {dates} gehören jetzt einem anderen Kunden. Workspace hat sie nicht geändert. Diese Tage gehören nicht mehr zum Pass.",
   "passActionsAccessToday": "Der heutige Zugang bleibt bis zum Ende der Buchung gültig.",
   "passActionsPaid": "Bezahlt: {amount}",
   "passActionsPackEntries": "5 oder 10 Eintritte",

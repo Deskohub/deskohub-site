@@ -490,17 +490,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               })
             );
             const { rows } = await pool.query<{
-              conflicts: string[] | null;
+              given_away: string[] | null;
               states: string[];
             }>(
-              `select (select transfer_progress->'conflicts' from pass_administration_changes where request_id = $2) as conflicts,
+              `select (select transfer_progress->'givenAway' from pass_administration_changes where request_id = $2) as given_away,
                  array_agg(reservation_state::text order by service_date) as states
                from workspace_reservations where pass_id = $1`,
               [passId, requestId]
             );
             return {
               completed: change.completedAt !== null,
-              conflicts: rows[0]?.conflicts ?? [],
+              givenAway: rows[0]?.given_away ?? [],
               dotypos: statuses(),
               workspace: rows[0]?.states,
             };
@@ -594,7 +594,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           edit(change);
           expect(await cancelPass()).toMatchObject({
             completed: true,
-            conflicts: [],
+            givenAway: [],
             dotypos: ["CANCELLED"],
             workspace: ["cancelled"],
           });
@@ -664,21 +664,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       test("is left alone, and reported to staff, when its Dotypos booking belongs to another customer", async () => {
         const { cancelPass, edit } = await bookPassDay({ days: 2 });
         edit({ _customerId: stranger }, 1);
-        const { settle, ...refused } = await cancelPass();
-        expect(refused).toEqual({
-          completed: false,
-          conflicts: [day.add({ days: 1 }).toString()],
-          dotypos: ["CANCELLED", "CONFIRMED"],
-          workspace: ["cancelled", "cancelling"],
-        });
-
-        edit({ _customerId: DotyposCustomerIdSchema.make("1001") }, 1);
-        expect(await settle()).toEqual({
+        const { settle, ...cancelled } = await cancelPass();
+        const finished = {
           completed: true,
-          conflicts: [],
-          dotypos: ["CANCELLED", "CANCELLED"],
+          givenAway: [day.add({ days: 1 }).toString()],
+          dotypos: ["CANCELLED", "CONFIRMED"],
           workspace: ["cancelled", "cancelled"],
-        });
+        };
+        expect(cancelled).toEqual(finished);
+        expect(await settle()).toEqual(finished);
       });
 
       test("is never cancelled once staff give it to another customer during the cancellation", async () => {
@@ -686,10 +680,13 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           days: 6,
         });
         duringFirstStatusWrite(() => edit({ _customerId: stranger }, 5));
-        const { conflicts, dotypos } = await cancelPass();
-        expect(dotypos.at(-1)).toBe("CONFIRMED");
-        expect(dotypos.slice(0, -1)).toEqual(Array(5).fill("CANCELLED"));
-        expect(conflicts).toEqual([day.add({ days: 5 }).toString()]);
+        const { completed, settle } = await cancelPass();
+        expect(completed).toBe(false);
+        expect(await settle()).toMatchObject({
+          completed: true,
+          givenAway: [day.add({ days: 5 }).toString()],
+          dotypos: [...Array(5).fill("CANCELLED"), "CONFIRMED"],
+        });
       });
 
       test("is cancelled when staff moved it past the date the pass ends", async () => {
@@ -722,7 +719,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(await cancelPass(day.add({ days: 1 }).toString())).toMatchObject(
           {
             completed: true,
-            conflicts: [],
+            givenAway: [],
             dotypos: ["CONFIRMED", "CANCELLED", "CONFIRMED"],
             // Its booking is still held, so Workspace keeps following it.
             workspace: ["confirmed", "cancelled", "confirmed"],
@@ -744,10 +741,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               .where(eq(passPurchases.id, passId));
             assert(purchase);
             return yield* Effect.result(
-              confirmUnlimitedPassDays(purchase, {
-                from: purchase.validFrom,
-                until: purchase.validUntil,
-              })
+              confirmUnlimitedPassDays(purchase, new Set([purchase.validFrom]))
             );
           })
         );

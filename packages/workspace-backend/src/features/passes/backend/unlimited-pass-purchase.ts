@@ -65,6 +65,7 @@ import {
   requirePassPurchasesEnabled,
 } from "./entry-pack-purchase";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
+import { readUnlimitedPassDays } from "./settle-unlimited-pass-days";
 import {
   offersUnlimitedAutoRenewal,
   readUnlimitedAutoRenewalDisclosure,
@@ -72,7 +73,6 @@ import {
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
 import {
   attemptUnlimitedPassHolds,
-  readUnlimitedPassDays,
   releaseUnlimitedPassDays,
 } from "./unlimited-pass-holds";
 import {

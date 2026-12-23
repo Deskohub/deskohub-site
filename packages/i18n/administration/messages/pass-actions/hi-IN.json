@@ -45,6 +45,7 @@
   "passActionsSelectCustomer": "यह ग्राहक चुनें",
   "passActionsHistory": "पास में बदलाव",
   "passActionsBookingConflict": "{dates} की Dotypos बुकिंग जाँचें। यह बदलाव रुका हुआ है।",
+  "passActionsBookingsGivenAway": "{dates} की Dotypos बुकिंग अब किसी दूसरे ग्राहक की हैं, इसलिए Workspace ने उन्हें नहीं बदला। ये दिन अब पास का हिस्सा नहीं हैं।",
   "passActionsAccessToday": "आज की बुकिंग समाप्त होने तक आज की पहुँच बनी रहेगी।",
   "passActionsPaid": "भुगतान किया गया {amount}",
   "passActionsPackEntries": "5 या 10 प्रवेश",

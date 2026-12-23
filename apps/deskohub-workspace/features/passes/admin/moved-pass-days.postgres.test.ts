@@ -237,10 +237,23 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         movedBooking,
         movedId: last.dotypos_id,
         staffMoveTo,
+        staffEdit,
+        readDays,
         passId,
         refuse: (next: typeof refuses) => {
           refuses = next;
         },
+        /** How many bookings Dotypos shows for the member on a day of the pass. */
+        seatsOn: (day: number) =>
+          [...provider.reservations.values()].filter(
+            ({ status, startDate, _customerId }) =>
+              status !== "CANCELLED" &&
+              _customerId === holder.customerId &&
+              Date.parse(startDate) ===
+                Date.parse(
+                  getCoworkReservationInterval("open-space", at(day)).startsAt
+                )
+          ).length,
         /** Changes how many days the pass lasts. */
         setLength: async (days: number) => {
           const change = await complete(await beginValidity(days));
@@ -448,6 +461,164 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await pass.lastState()).toBe("cancelled");
       expect(await pass.reconcile()).toBe(0);
       expect(await pass.finishWithdrawal()).toBe("Success");
+    });
+
+    const losses = [
+      ["staff cancelled", { status: "CANCELLED" }],
+      [
+        "staff gave to another customer",
+        { _customerId: DotyposCustomerIdSchema.make("4999") },
+      ],
+      [
+        "has passed",
+        {
+          startDate: getWorkspaceDate(Temporal.Now.instant())
+            .subtract({ days: 1 })
+            .toZonedDateTime({ timeZone: "Europe/Prague", plainTime: "09:00" })
+            .toInstant()
+            .toString(),
+        },
+      ],
+    ] as const satisfies readonly (readonly [
+      string,
+      Partial<DotyposReservation>,
+    ])[];
+
+    test.each(losses)(
+      "is booked again by an extension when its booking %s",
+      async (_, loss) => {
+        const pass = await grantWithMovedDay();
+        await pass.setLength(28);
+        pass.staffEdit(loss);
+        const lost = pass.movedBooking();
+        await pass.setLength(30);
+        expect(pass.seatsOn(29)).toBe(1);
+        expect(pass.movedBooking()).toEqual(lost);
+      }
+    );
+
+    test.each(losses)(
+      "does not hold up a transfer when its booking %s",
+      async (_, loss) => {
+        const pass = await grantWithMovedDay();
+        await pass.setLength(28);
+        pass.staffEdit(loss);
+        const lost = pass.movedBooking();
+        const transferred = await pass.complete(
+          await pass.transferTo(await addHolder())
+        );
+        expect(transferred.completedAt).not.toBeNull();
+        expect(pass.movedBooking()).toEqual(lost);
+        expect(await pass.lastState()).toBe("cancelled");
+      }
+    );
+
+    test("fails an extension that relied on it once staff cancel its booking", async () => {
+      const pass = await grantWithMovedDay();
+      await pass.setLength(28);
+      pass.refuse(({ status }) => status === "CONFIRMED");
+      const change = await pass.beginValidity(30);
+      expect((await pass.complete(change)).completedAt).toBeNull();
+      pass.staffEdit({ status: "CANCELLED" });
+      pass.refuse(() => false);
+      expect((await pass.complete(change)).failedAt).not.toBeNull();
+      expect(pass.booked()).toHaveLength(28);
+    });
+
+    test("stays when a failed extension cancels its own booking on an earlier date", async () => {
+      const pass = await grantWithMovedDay();
+      await pass.setLength(28);
+      const before = pass.booked().map(({ id }) => id);
+      pass.refuse(({ status }) => status === "CONFIRMED");
+      const change = await pass.beginValidity(30);
+      await pass.complete(change);
+      const added = pass.booked().find(({ id }) => !before.includes(id));
+      assert(added);
+      const { startsAt, endsAt } = getCoworkReservationInterval(
+        "open-space",
+        at(5)
+      );
+      pass.provider.reservations.set(added.id, {
+        ...added,
+        startDate: startsAt,
+        endDate: endsAt,
+      });
+      await database.pool.query(
+        `update workspace_reservations set reservation_hold_expires_at = now() - interval '1 minute'
+         where pass_id = $1 and reservation_state = 'confirming'`,
+        [pass.passId]
+      );
+      expect((await pass.complete(change)).failedAt).not.toBeNull();
+      expect(pass.booked().map(({ id }) => id)).toEqual(before);
+    });
+
+    test.each([
+      ["later", 12],
+      ["already past", -4],
+    ])(
+      "stays when a failed extension cancels its own unsaved booking on a date that is %s",
+      async (_, day) => {
+        const pass = await grantWithMovedDay();
+        await pass.setLength(28);
+        const before = pass.booked().map(({ id }) => id);
+        const change = await pass.beginValidity(30);
+        await database.pool.query(
+          `create function fail_save() returns trigger language plpgsql as
+           $$ begin raise exception 'Synthetic failed write'; end $$`
+        );
+        await database.pool.query(
+          `create trigger fail_save before update on workspace_reservations for each row
+           when (new.reservation_state = 'held') execute function fail_save()`
+        );
+        await pass
+          .complete(change)
+          .catch(() => undefined)
+          .finally(() =>
+            database.pool.query("drop function fail_save() cascade")
+          );
+        const added = pass.booked().find(({ id }) => !before.includes(id));
+        assert(added);
+        const { startsAt, endsAt } = getCoworkReservationInterval(
+          "open-space",
+          at(day)
+        );
+        pass.provider.reservations.set(added.id, {
+          ...added,
+          startDate: startsAt,
+          endDate: endsAt,
+        });
+        await database.pool.query(
+          `update workspace_reservations set reservation_hold_expires_at = now() - interval '1 minute'
+           where pass_id = $1 and reservation_state = 'creating_hold'`,
+          [pass.passId]
+        );
+        expect((await pass.complete(change)).failedAt).not.toBeNull();
+        expect(pass.booked().map(({ id }) => id)).toEqual(before);
+      }
+    );
+
+    test("keeps its cancellation unfinished until a failed database write is retried", async () => {
+      const pass = await grantWithMovedDay();
+      await pass.setLength(28);
+      const change = await pass.beginCancel();
+      await database.pool.query(
+        `create function fail_claim() returns trigger language plpgsql as
+         $$ begin raise exception 'Synthetic failed write'; end $$`
+      );
+      await database.pool.query(
+        `create trigger fail_claim before update on workspace_reservations for each row
+         when (new.reservation_state = 'cancelling' and new.dotypos_reservation_id = '${pass.movedId}')
+         execute function fail_claim()`
+      );
+      const attempt = await pass
+        .complete(change)
+        .catch(() => undefined)
+        .finally(() =>
+          database.pool.query("drop function fail_claim() cascade")
+        );
+      expect(attempt?.completedAt ?? null).toBeNull();
+      expect((await pass.complete(change)).completedAt).not.toBeNull();
+      expect(pass.booked()).toEqual([]);
     });
   }
 );

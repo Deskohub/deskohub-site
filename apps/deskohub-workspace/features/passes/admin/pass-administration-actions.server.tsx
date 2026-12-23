@@ -256,6 +256,8 @@ export async function PassAdministrationAudit({
     validity: m.passActionsValidity,
   };
   if (!audit.length) return null;
+  const formatDates = (dates: readonly string[]) =>
+    dates.map((date) => formatAdministrationPlainDate(date, locale)).join(", ");
   return (
     <section
       className="space-y-3 rounded-xl border p-4"
@@ -289,13 +291,15 @@ export async function PassAdministrationAudit({
             {!!event.transferProgress?.conflicts.length && (
               <AdministrationAlert status="error">
                 {m.passActionsBookingConflict(
-                  {
-                    dates: event.transferProgress.conflicts
-                      .map((date) =>
-                        formatAdministrationPlainDate(date, locale)
-                      )
-                      .join(", "),
-                  },
+                  { dates: formatDates(event.transferProgress.conflicts) },
+                  { locale }
+                )}
+              </AdministrationAlert>
+            )}
+            {!!event.transferProgress?.givenAway?.length && (
+              <AdministrationAlert status="warning">
+                {m.passActionsBookingsGivenAway(
+                  { dates: formatDates(event.transferProgress.givenAway) },
                   { locale }
                 )}
               </AdministrationAlert>

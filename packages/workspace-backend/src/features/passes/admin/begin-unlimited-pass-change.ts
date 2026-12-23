@@ -18,17 +18,18 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
+import { emptyPassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import {
+  readUnlimitedPassDays,
+  settleUnlimitedPassDays,
+} from "../backend/settle-unlimited-pass-days";
 import { cancelPassUnlimitedAutoRenewal } from "../backend/unlimited-auto-renewal-ledger";
 import {
   type UnlimitedPassCapacityPlan,
   withUnlimitedPassCapacityForDates,
 } from "../backend/unlimited-pass-capacity";
-import {
-  isReleasedPassDay,
-  readUnlimitedPassDays,
-} from "../backend/unlimited-pass-holds";
 import {
   makeUnlimitedPassDayRows,
   readUnlimitedPassDesk,
@@ -110,16 +111,25 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
   if (selection.tier !== "open-space" && !desk) {
     return yield* new PassChangeRefused({ reason: "capacity" });
   }
-  const days = yield* readUnlimitedPassDays(passId);
-  // A day whose booking the member kept has that booking already.
-  const bookedDates = new Set<string>(
-    days.flatMap((day) => (isReleasedPassDay(day) ? [] : [day.serviceDate]))
+  // Another change may be moving these bookings, so none may be pending.
+  const { held, givenAway } = yield* transaction(
+    Effect.andThen(
+      ensureActiveUnlimited(passId),
+      requireNoPendingPassChange(passId)
+    )
+  ).pipe(
+    Effect.andThen(settleUnlimitedPassDays(purchase)),
+    WorkspaceLockSections.passPurchaseFulfillment(passId)
   );
+  // A day whose booking the member kept has that booking already.
+  const bookedDates = new Set<string>(held.map(({ day }) => day.serviceDate));
   const dates = getPlainDatesBetween(
     Temporal.PlainDate.from(change.expectedValidUntil),
     Temporal.PlainDate.from(change.lastDay)
   ).filter((date) => !bookedDates.has(date.toString()));
-  const first = days.find((day) => day.serviceDate === purchase.validFrom);
+  const first = (yield* readUnlimitedPassDays(passId)).find(
+    (day) => day.serviceDate === purchase.validFrom
+  );
   if (!first) return yield* new PassChangeRefused({ reason: "changed" });
 
   const bookDays = (plan: UnlimitedPassCapacityPlan) =>
@@ -192,7 +202,11 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
           if (!inserted)
             return yield* new PassChangeRefused({ reason: "changed" });
         }
-        return yield* insertPassChange(input, actor, now, "pending");
+        return yield* insertPassChange(input, actor, now, "pending", {
+          ...emptyPassTransferProgress,
+          booked: rows.map(({ serviceDate }) => serviceDate),
+          givenAway,
+        });
       })
     ).pipe(WorkspaceLockSections.passPurchaseFulfillment(passId));
   if (dates.length === 0)

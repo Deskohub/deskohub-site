@@ -45,6 +45,7 @@
   "passActionsSelectCustomer": "Chọn khách hàng này",
   "passActionsHistory": "Thay đổi với thẻ",
   "passActionsBookingConflict": "Vui lòng kiểm tra các lượt đặt chỗ trên Dotypos cho các ngày {dates}. Thay đổi này đang tạm dừng.",
+  "passActionsBookingsGivenAway": "Các lượt đặt chỗ trên Dotypos cho các ngày {dates} hiện thuộc về khách hàng khác nên Workspace giữ nguyên. Các ngày này không còn thuộc thẻ.",
   "passActionsAccessToday": "Quyền truy cập hôm nay có hiệu lực đến khi lượt đặt chỗ hôm nay kết thúc.",
   "passActionsPaid": "Đã thanh toán {amount}",
   "passActionsPackEntries": "5 hoặc 10 lượt vào",

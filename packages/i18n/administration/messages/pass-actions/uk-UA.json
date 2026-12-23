@@ -45,6 +45,7 @@
   "passActionsSelectCustomer": "Обрати цього клієнта",
   "passActionsHistory": "Зміни абонемента",
   "passActionsBookingConflict": "Перевірте бронювання в Dotypos за ці дні: {dates}. Зміну призупинено.",
+  "passActionsBookingsGivenAway": "Бронювання в Dotypos за ці дні тепер належать іншому клієнту, тому Workspace їх не змінював: {dates}. Ці дні більше не входять до абонемента.",
   "passActionsAccessToday": "Сьогоднішній доступ діє до завершення бронювання.",
   "passActionsPaid": "Сплачено {amount}",
   "passActionsPackEntries": "5 або 10 відвідувань",

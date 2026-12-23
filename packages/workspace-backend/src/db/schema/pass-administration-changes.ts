@@ -22,7 +22,19 @@ export type PassTransferProgress = {
   readonly rollingBack: boolean;
   readonly attempted: readonly PlainDate[];
   readonly transferred: readonly PlainDate[];
+  /** Days a transfer could not give back, which staff must check first. */
   readonly conflicts: readonly PlainDate[];
+  /** The days an extension books. A rollback cancels these and no others. */
+  readonly booked?: readonly PlainDate[];
+  /** Days Workspace ended because staff gave the booking to another customer. */
+  readonly givenAway?: readonly PlainDate[];
+};
+
+export const emptyPassTransferProgress: PassTransferProgress = {
+  rollingBack: false,
+  attempted: [],
+  transferred: [],
+  conflicts: [],
 };
 
 /** The operator's accepted change and its durable progress across provider calls. */
