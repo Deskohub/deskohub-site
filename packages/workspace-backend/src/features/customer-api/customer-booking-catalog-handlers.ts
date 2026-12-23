@@ -67,12 +67,10 @@ import { toCustomerCheckoutSummary } from "./customer-checkout-summary";
 
 /**
  * A public sale source couldn't answer, so the prices may miss a sale. The
- * booking pages still show them; the API answers unavailable instead, so a
- * client retries rather than starting checkout from a price that changes.
+ * booking pages still show them, and so do the Team Table endpoints; this
+ * catalog answers unavailable instead, so a client retries.
  */
-export class SalePricesUnavailable extends Data.TaggedError(
-  "SalePricesUnavailable"
-) {}
+class SalePricesUnavailable extends Data.TaggedError("SalePricesUnavailable") {}
 
 /** The booking catalog's endpoints, which a booking reads before checkout. */
 export type CustomerBookingCatalogEndpointName =

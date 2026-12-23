@@ -1541,7 +1541,7 @@
   "agentToolQuoteNote": "Toto je aktuálna cena za výber. Web ju potvrdí pri dokončení rezervácie.",
   "agentToolBookingHandoff": "Rezervácia sa vytvára na webe. Otvor odkaz na rezerváciu, vyber podrobnosti a dokonči ju tam.",
   "agentToolTeamTableDescription": "Celý stôl v otvorenom priestore pre tvoju skupinu.",
-  "agentToolTeamTableUsage": "Rezervácie po 15 minútach, najviac na 24 hodín a počas prevádzkových hodín otvoreného priestoru. Cena je za osobu, najmenej za 2 osoby. Za trvanie rezervácie sa nič nepripláca. Uvedená cena platí pre plne obsadený stôl, menšia skupina má cenu nižšiu. Presnú cenu pre daný počet osôb zistíš cez get_quote.",
+  "agentToolTeamTableUsage": "Rezervácie po 15 minútach, najviac na 24 hodín a počas prevádzkových hodín otvoreného priestoru. Cena je za osobu, najmenej za 2 osoby. Za trvanie rezervácie sa nič nepripláca. Uvedená cena platí pre plne obsadený stôl. Skupina, ktorá stôl nezaplní, platí len za svoj počet osôb, vždy však najmenej za 2. Presnú cenu pre daný počet osôb zistíš cez get_quote.",
   "agentToolErrorProfileIncomplete": "Najprv dokonči profil na webe: na stránke účtu doplň meno a telefón a potom to skús znova.",
   "agentToolErrorSelectionUnavailable": "Tento výber už nie je voľný. Over dostupnosť a vyber inú možnosť.",
   "agentToolErrorReservationConflict": "Rezerváciu sa teraz nedá začať, pretože sa už spracúva. Skús to o minútu znova.",

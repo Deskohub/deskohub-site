@@ -258,6 +258,12 @@ describe("DiscountService", () => {
       Effect.succeed({ candidates: [], complete: true })
     );
     const preview = mock(() => Effect.succeed([]));
+    const logged: LogAnnotations[] = [];
+    const logger = Logger.make<unknown, void>(({ fiber, logLevel }) => {
+      if (logLevel === "Error") {
+        logged.push(fiber.getRef(References.CurrentLogAnnotations));
+      }
+    });
     const providers = Layer.mergeAll(
       CalendarDiscountProviderMock({ discover }),
       CustomerDiscountProviderMock(),
@@ -286,11 +292,20 @@ describe("DiscountService", () => {
               WORKSPACE_DEPLOYMENT_STAGE: "preview",
             })
           )
-        )
+        ),
+        Effect.provide(Logger.layer([logger]))
       ),
       providers
     );
     expect(result.advertised.complete).toBe(false);
+    expect(logged).toContainEqual(
+      expect.objectContaining({
+        discountOperation: "discover_advertised_discounts",
+        discountProvider: "calendar",
+        discountErrorTag: "DiscountProviderError",
+        discountErrorReason: "provider_failure",
+      })
+    );
     expect(result.code).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "DiscountProviderError" },

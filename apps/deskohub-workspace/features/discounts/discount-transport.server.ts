@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { PreviewDiscountCodeInput } from "@deskohub/workspace-backend/features/discounts/discount.service";
+import { logDiscountFailure } from "@deskohub/workspace-backend/features/discounts/log-discount-failure";
 import { Effect, Option, Schema } from "effect";
 import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -55,7 +56,23 @@ export const readAdvertisedDiscounts = Effect.fnUntraced(function* (
       const decoded =
         yield* Schema.decodeUnknownEffect(discountQuoteCodec)(quote);
       return { quote: discountAdvertisementQuoteCodec.make(decoded), complete };
-    }).pipe(Effect.option);
+    }).pipe(
+      Effect.mapError(
+        DiscountProviderError.fromCause({
+          reason: "provider_failure",
+          message: "The remote advertised discount quote was unavailable.",
+        })
+      ),
+      Effect.tapError((cause) =>
+        logDiscountFailure({
+          cause,
+          reason: cause.reason,
+          operation: "discover_advertised_discounts",
+          provider: "calendar",
+        })
+      ),
+      Effect.option
+    );
     if (Option.isSome(remote)) return remote.value;
     const { quote } = yield* calculateDiscounts({
       ...input,

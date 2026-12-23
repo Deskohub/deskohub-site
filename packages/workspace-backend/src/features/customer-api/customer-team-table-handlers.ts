@@ -50,10 +50,7 @@ import {
   answerUnavailable,
   type CustomerSessionApiFailure,
 } from "./customer-api-failure";
-import {
-  customerQuoteFields,
-  SalePricesUnavailable,
-} from "./customer-booking-catalog-handlers";
+import { customerQuoteFields } from "./customer-booking-catalog-handlers";
 import { customerTeamTableCheckout } from "./customer-booking-checkout-handlers";
 import { CustomerBookingCatalogLayers } from "./customer-booking-request-layers";
 import {
@@ -297,16 +294,11 @@ const listOfferings = <E>(
     if (!(yield* TeamTableReleaseGate.isOpen)) {
       return { ...base, offerings: [] } satisfies CustomerTeamTableOfferings;
     }
-    const rows = yield* loadTeamTableOfferings({ advertisedOn, locale }).pipe(
-      Effect.filterOrFail(
-        (rows) => rows.every(({ discountsComplete }) => discountsComplete),
-        () => new SalePricesUnavailable()
-      ),
-      providePerRequest(catalog)
-    );
     return {
       ...base,
-      offerings: rows.map(({ discountsComplete, ...offering }) => offering),
+      offerings: yield* loadTeamTableOfferings({ advertisedOn, locale }).pipe(
+        providePerRequest(catalog)
+      ),
     } satisfies CustomerTeamTableOfferings;
   });
 
@@ -330,12 +322,9 @@ const quoteTeamTable = Effect.fn("customerApi.getTeamTableQuote")(function* (
   const availability = yield* WorkspaceAvailabilityService;
   yield* availability.ensureAvailable(reservation);
 
-  const advertised = yield* buildAdvertisedPrice(resolved.request).pipe(
-    Effect.filterOrFail(
-      ({ discountsComplete }) => discountsComplete,
-      () => new SalePricesUnavailable()
-    )
-  );
+  // A sale that can't be checked leaves the regular price, as on the website.
+  // Checkout never adds a sale the quote didn't show, so that price holds.
+  const advertised = yield* buildAdvertisedPrice(resolved.request);
   return {
     family: reservation.kind,
     product: getTableReservationProductIdentity(reservation),

@@ -22,6 +22,7 @@ import {
 import { Effect, Layer, Schema } from "effect";
 import { getOfficeEditPriceSummary } from "@/features/checkout/checkout-summary-office";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
+import { CalendarDiscountProviderMock } from "@/features/discounts/calendar-discount-provider.service.mock";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import {
   affirmedDiscountAdvertisementQuoteCodec,
@@ -33,12 +34,17 @@ import {
   discountIdSchema,
   discountQuoteCodec,
 } from "@/features/discounts/contracts";
+import { CustomerDiscountProviderMock } from "@/features/discounts/customer-discount-provider.service.mock";
 import { DiscountServiceMock } from "@/features/discounts/discount.service.mock";
+import { DiscountReleaseGateServiceMock } from "@/features/discounts/discount-release-gate.service.mock";
 import {
   DiscountAffirmationUnavailableError,
   PromotionCodeUnavailableError,
 } from "@/features/discounts/errors";
+import { PromotionCodeProviderMock } from "@/features/discounts/promotion-code-provider.service.mock";
+import type { DiscountCandidateResolution } from "@/features/discounts/provider";
 import type { Locale } from "@/features/i18n";
+import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -55,6 +61,9 @@ mock.module("server-only", () => ({}));
 
 const { buildAdvertisedPriceState } = await import("./advertised-price-state");
 const { CheckoutPricingService } = await import("./checkout-pricing.service");
+const { DiscountService } = await import(
+  "@/features/discounts/discount.service"
+);
 const { decodeSignedPayStatePricing } = await import("./pay-state");
 
 const contact = {
@@ -1167,4 +1176,107 @@ describe("CheckoutPricingService.affirmForPayment", () => {
       expect(result.summary.total).toEqual(result.quote.payment.expectedPrice);
     });
   });
+});
+
+describe("a sale that couldn't be checked when the price was advertised", () => {
+  const unchecked: DiscountCandidateResolution = {
+    candidates: [],
+    complete: false,
+  };
+  const saleFound: DiscountCandidateResolution = {
+    candidates: [
+      {
+        discount: {
+          id: saleId,
+          label: "Autumn sale",
+          adjustment: { kind: "percentage", basisPoints: 5000 },
+        },
+        provenance: {
+          providerNamespace: "calendar",
+          providerReference: "autumn-sale",
+        },
+      },
+    ],
+    complete: true,
+  };
+
+  test.each([
+    { later: "answers with a sale", resolution: saleFound },
+    { later: "still can't answer", resolution: unchecked },
+  ])(
+    "charges a Team Table the regular price shown when the source $later by payment",
+    async ({ resolution }) => {
+      const discounts = DiscountService.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            CalendarDiscountProviderMock({
+              discover: () => Effect.succeed(unchecked),
+              revalidate: () => Effect.succeed(resolution),
+            }),
+            CustomerDiscountProviderMock({ resolve: () => Effect.succeed([]) }),
+            PromotionCodeProviderMock({ revalidate: () => Effect.succeed([]) }),
+            DiscountReleaseGateServiceMock({
+              evaluate: () =>
+                Effect.succeed({
+                  calendarSales: true,
+                  customerDiscounts: true,
+                  discountCodes: true,
+                }),
+            }),
+            ReferralServiceMock()
+          )
+        )
+      );
+      const { advertised, submitted, paid } = await run(
+        Effect.gen(function* () {
+          const pricing = yield* CheckoutPricingService;
+          const advertised = yield* pricing.quoteAdvertisement({
+            reservation: getTableAdvertisedPriceReservation(tableOrder),
+            locale: "en-US",
+          });
+          const advertisement = yield* buildAdvertisedPriceState({
+            ...advertised,
+            locale: "en-US",
+          });
+          const affirmed = yield* pricing.affirmAdvertisement({
+            advertisement,
+            reservation: tableOrder,
+            locale: "en-US",
+            bookedAt,
+          });
+          const submitted = yield* pricing.quoteForCustomer({
+            advertisement: affirmed,
+            dotyposCustomerId,
+            locale: "en-US",
+          });
+          const signed = yield* decodeSignedPayStatePricing({
+            reservation: tableOrder,
+            quote: submitted.priced.quote,
+          });
+          const paid = yield* pricing.affirmForPayment({
+            ...signed,
+            dotyposCustomerId,
+            locale: "en-US",
+            acceptedTotal: submitted.priced.quote.payment.expectedPrice,
+            bookedAt,
+          });
+          return { advertised, submitted, paid };
+        }),
+        discounts
+      );
+
+      expect(advertised.discountsComplete).toBe(false);
+      expect(advertised.quote.payment.expectedPrice.value).toBe(40_000);
+      for (const verdict of [submitted, paid]) {
+        expect(verdict).toMatchObject({
+          status: "affirmed",
+          priced: {
+            quote: {
+              payment: { expectedPrice: { value: 40_000 }, discounts: [] },
+            },
+          },
+        });
+      }
+    }
+  );
 });
