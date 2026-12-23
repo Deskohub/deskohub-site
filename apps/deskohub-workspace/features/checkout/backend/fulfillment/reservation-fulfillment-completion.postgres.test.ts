@@ -29,7 +29,7 @@ const { PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS } = await import(
   "./reservation-fulfillment.service"
 );
 const { makeFulfillmentOnPostgres } = await import(
-  "./reservation-fulfillment-postgres.test-utils"
+  "@/e2e/integrations/reservation-fulfillment-postgres.test-utils"
 );
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();

@@ -21,7 +21,7 @@ mock.module("server-only", () => ({}));
 
 // Services load after the module mocks.
 const { makeFulfillmentOnPostgres } = await import(
-  "@/features/checkout/backend/fulfillment/reservation-fulfillment-postgres.test-utils"
+  "../integrations/reservation-fulfillment-postgres.test-utils"
 );
 const { E2EDatabase } = await import("../integrations/database.service");
 const { executeCheckoutFlow } = await import("./checkout");

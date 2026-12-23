@@ -16,13 +16,13 @@ import {
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
+import { FulfillmentLedger } from "@/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
+import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
+import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { FulfillmentLedger } from "./fulfillment-ledger.repository";
-import { ReservationFulfillment } from "./reservation-fulfillment.service";
-import { WorkspaceReservationEmailService } from "./workspace-reservation-email.service";
 
 const reservedFrom = Temporal.Instant.from("2026-01-01T12:00:00.000Z");
 
