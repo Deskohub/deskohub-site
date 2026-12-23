@@ -42,6 +42,7 @@ jobs:
 
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_FORCE: "true"
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 
     steps:
@@ -91,6 +92,7 @@ jobs:
 
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_FORCE: "true"
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 
     steps:
