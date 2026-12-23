@@ -748,6 +748,9 @@ export const answerTeamTableOrderState = (
     kind: state.kind,
     ...(product && { product }),
     ...(state.table && { tableName: state.table.name }),
+    inviteeAdditionEndsAt:
+      (Option.isNone(withdrawal) && state.inviteeAdditionEndsAt?.toString()) ||
+      null,
   });
 };
 

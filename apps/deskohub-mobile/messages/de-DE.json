@@ -1206,6 +1206,8 @@
   "reservations_table_invitee_closed": "Du kannst Gäste nur zu einer bestätigten Teamtischbuchung hinzufügen und nur bis die Buchung endet.",
   "reservations_table_invitee_capacity": "Alle Plätze sind belegt.",
   "reservations_table_invitee_duplicate": "Diese E-Mail-Adresse steht bereits in der Reservierung.",
+  "reservations_table_invitee_not_added": "Der Gast wurde noch nicht hinzugefügt. Die E-Mail-Adresse bleibt erhalten. Versuch es erneut.",
+  "reservations_table_invitee_unknown": "Wir konnten nicht prüfen, ob der Gast hinzugefügt wurde. Die E-Mail-Adresse bleibt erhalten. Versuch es erneut.",
   "booking_team_table_date_unavailable": "An diesem Tag ist kein Tisch dieser Größe frei.",
   "booking_team_table_no_times": "An diesem Tag sind keine Zeiten mehr frei.",
   "booking_team_table_people_over_capacity": "Am Tisch ist zu wenig Platz für alle. Entferne jemanden aus der Liste, um fortzufahren.",

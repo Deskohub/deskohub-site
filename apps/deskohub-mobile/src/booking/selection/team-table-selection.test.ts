@@ -200,3 +200,10 @@ test("only active email fields participate in validation and at least one recipi
     recipients: { contactAttends: false, invitees: [email] },
   });
 });
+
+test("a booking opened with only its seats asks for each guest", () => {
+  const draft = openingTeamTableDraft(4);
+  expect(draft).toMatchObject({ seats: 4 });
+  expect(draft.date).toBeUndefined();
+  expect(draft.people).toEqual(tablePeople(4));
+});
