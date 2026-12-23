@@ -8,9 +8,14 @@ import {
   AdminCliSessionRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -39,18 +44,12 @@ const pendingRequest: CliApprovalRequest = {
   state: "pending",
 };
 
-const storageFailure = new EffectDrizzleQueryError({
-  query: "",
-  params: [],
-  cause: new Error("Synthetic storage failure"),
-});
-
 type Calls = { owners: Array<string>; approvers: Array<string> };
 
 const authenticationMock = (calls: Calls, failing: boolean) =>
   Layer.mock(CliAuthentication)({
     inspectApproval: () =>
-      failing ? Effect.fail(storageFailure) : Effect.succeed(pendingRequest),
+      failing ? Effect.fail(databaseFailure()) : Effect.succeed(pendingRequest),
     approve: ({ approvedBy }) => {
       calls.approvers.push(approvedBy.accountId);
       return failing
@@ -63,11 +62,11 @@ const authenticationMock = (calls: Calls, failing: boolean) =>
     },
     listSessions: (owner) => {
       calls.owners.push(owner);
-      return failing ? Effect.fail(storageFailure) : Effect.succeed([]);
+      return failing ? Effect.fail(databaseFailure()) : Effect.succeed([]);
     },
     revoke: ({ owner }) => {
       calls.owners.push(owner);
-      return failing ? Effect.fail(storageFailure) : Effect.succeed(true);
+      return failing ? Effect.fail(databaseFailure()) : Effect.succeed(true);
     },
     renameSession: ({ owner }) => {
       calls.owners.push(owner);
@@ -84,6 +83,7 @@ const run = (
   ) => Effect.Effect<unknown, unknown>
 ) => {
   const calls: Calls = { owners: [], approvers: [] };
+  const log = capturedCloudLog();
   const caller = layerCallerContextClient({
     correlationId: crypto.randomUUID(),
     locale: "cs-CZ",
@@ -123,9 +123,9 @@ const run = (
       Effect.flatMap(call),
       Effect.result,
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, calls }));
+  ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
 test("describes the approval for the signed-in administrator", async () => {
@@ -153,16 +153,19 @@ test("approves as the gated administrator, not a payload field", async () => {
 });
 
 test("refuses an unavailable approval with a typed refusal", async () => {
-  const { result } = await run({ granted: true, failing: true }, (client) =>
-    client("AdminCli.approveAuthentication", {
-      code,
-      sessionLifetime: { _tag: "Duration", amount: 2, unit: "days" },
-    })
+  const { result, lines } = await run(
+    { granted: true, failing: true },
+    (client) =>
+      client("AdminCli.approveAuthentication", {
+        code,
+        sessionLifetime: { _tag: "Duration", amount: 2, unit: "days" },
+      })
   );
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "CliApprovalUnavailable" },
   });
+  expect(lines).toEqual([]);
 });
 
 test("scopes sessions to the administrator and reports storage failures", async () => {
@@ -198,6 +201,11 @@ test("scopes sessions to the administrator and reports storage failures", async 
   expect(failed.result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "AdminCliUnavailable" },
+  });
+  expectFailureLogged(failed.lines, {
+    rpc: "AdminCli.revokeSession",
+    answer: "AdminCliUnavailable",
+    causes: databaseFailureCauses,
   });
 });
 

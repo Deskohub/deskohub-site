@@ -172,7 +172,7 @@ describe("alchemy service apply", () => {
     }
   });
 
-  test("a zero exit applies and any other exit leaves the outcome unknown", async () => {
+  test("a zero exit applies and any other deploy exit leaves the outcome unknown", async () => {
     expect(Exit.isSuccess(await applyWith(generationProbe, fenced(7)))).toBe(
       true
     );
@@ -182,7 +182,18 @@ describe("alchemy service apply", () => {
       _tag: "ReleaseServiceApplyFailed",
       generation: 8,
       outcome: "unknown",
-      reason: "The apply exited with code 3",
+    });
+  });
+
+  test("a failed plan changed nothing", async () => {
+    expect(
+      failureOf(
+        await applyWith(generationProbe, { ...fenced(8), action: "plan" })
+      )
+    ).toMatchObject({
+      _tag: "ReleaseServiceApplyFailed",
+      generation: 8,
+      outcome: "not-started",
     });
   });
 

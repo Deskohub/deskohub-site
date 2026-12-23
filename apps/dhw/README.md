@@ -40,10 +40,10 @@ Operators may:
 - create, update, duplicate, or delete draft email campaigns, sent once or by an automation, with each locale's body written in Markdown;
 - replace an automated campaign's flow, dry-run it, activate it after a completed dry run of the current draft, and pause, resume, or archive it;
 - create, update, archive, unarchive, or delete saved campaign audiences;
-- send a campaign's test emails, then send the campaign with the confirmation code from the latest test email, and retry the recipients it didn't reach, optionally including those whose delivery is unconfirmed and who may already have the email;
+- send a campaign's test emails, then send the campaign with the confirmation code from the latest test email, and retry the recipients it didn't reach, optionally including those whose delivery is unconfirmed and who may already have the email. The customer's dates, products and statuses an Email Library email shows read in the language each email is sent in;
 - fill the booked product of older meeting-room and office reservations from their Dotypos booking, first as a dry run;
 - finish a reservation that was cancelled only in Dotypos with `dhw reservations cancel`, which changes nothing in Dotypos. When it asks whether the booking was cancelled before the booked day ended, answer with `--cancelled-in-time yes` or `no`: `yes` returns the Entry pack entry that paid for it;
-- cancel an invoice with a credit note. The confirmation says when the customer, who already received the invoice, will be emailed a cancellation notice, and when the invoice's reservation is cancelled with it; the cancellation is refused if either changed since. Cancelling a reservation cancels its invoice the same way, and its confirmation says so;
+- cancel an invoice with a credit note. The confirmation says when the customer, who already received the invoice, will be emailed a cancellation notice, when the invoice's reservation is cancelled with it, and when the invoice bills an active pass, which stays active; the cancellation is refused if the notice or the reservation changed since. Cancelling a reservation cancels its invoice the same way, and its confirmation says so;
 - hide a cancelled invoice from the dashboard, which can't be undone; it stays readable here;
 - retry a cancelled invoice's failed cancellation notices, which never sends the invoice email again;
 - grant an account the administrator role, or revoke another account's role;

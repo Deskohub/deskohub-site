@@ -14772,6 +14772,20 @@
                                 "legacy"
                               ]
                             },
+                            "passProduct": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "entry-pack",
+                                    "unlimited"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "actor": {
                               "anyOf": [
                                 {
@@ -15195,6 +15209,20 @@
                           "legacy"
                         ]
                       },
+                      "passProduct": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "entry-pack",
+                              "unlimited"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "actor": {
                         "anyOf": [
                           {
@@ -15570,6 +15598,20 @@
                                   "cancels_reservation",
                                   "already_cancelled",
                                   "cancellation_in_progress"
+                                ]
+                              },
+                              "passStaysActive": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "entry-pack",
+                                      "unlimited"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
                                 ]
                               }
                             },

@@ -477,6 +477,7 @@
   "administrationPaymentAttemptStatePending": "Очікує оплати",
   "administrationPaymentInvalidProviderTime": "Недійсна позначка часу від платіжного сервісу",
   "administrationPaymentNeedsRefund": "Потрібне повернення коштів",
+  "administrationPaymentNoRefundRecorded": "Повернення коштів не зафіксовано",
   "administrationPaymentNexiOrder": "Замовлення Nexi",
   "administrationPaymentNoLocalAttempt": "Без локальної спроби оплати",
   "administrationPaymentNotReported": "Не вказано",

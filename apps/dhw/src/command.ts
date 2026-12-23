@@ -125,6 +125,7 @@ import {
   formatInvoiceResendOutput,
   formatReservationInvoiceOutput,
   formatRestorationInvoiceOutput,
+  getInvoiceSourceLabel,
   getInvoiceStateLabel,
   planInvoiceCancellation,
   planReservationInvoiceConsequences,
@@ -1093,7 +1094,7 @@ const invoicesGetCommand = Command.make(
             invoice.customerName,
             `${invoice.total} ${invoice.currency}`,
             invoice.paymentStatus,
-            invoice.source,
+            getInvoiceSourceLabel(invoice),
             getInvoiceDeliveryLabel(invoice),
             getInvoiceStateLabel(invoice),
           ].join("\t")

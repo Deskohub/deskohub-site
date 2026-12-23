@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomerAvatarRejectionReason } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Option } from "effect";
-import { type AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { accountAtom } from "../../../customer-api/customer-data-runtime";
+import { CustomerViewError } from "../../../customer-api/customer-view-error";
 import {
   DeviceCapabilityFailed,
   ImageLibrary,
@@ -18,6 +19,7 @@ import {
   makeFakeDevice,
 } from "../../../customer-api/testing/fake-customer-data";
 import { FakeWorkspace } from "../../../customer-api/testing/fake-workspace";
+import { eventually } from "../../../testing/eventually";
 import {
   type AvatarAction,
   AvatarFeedback,
@@ -147,11 +149,13 @@ describe("changing the avatar", () => {
     const { registry, workspace, device } = makeFakeCustomerData("linked");
     device.pickedImage = Option.some(pickedPng());
     workspace.rejectNextAvatar(reason);
+    registry.mount(accountAtom);
+    await settle(registry, accountAtom);
 
     const feedback = await act(registry, "change");
 
     expect(feedback).toEqual(AvatarFeedback.Rejected({ reason }));
-    expect(workspace.calls).toEqual(["uploadAvatar"]);
+    expect(workspace.calls).toEqual(["getAccount", "uploadAvatar"]);
   });
 
   test("hides the section when the release withholds avatars", async () => {
@@ -190,44 +194,76 @@ describe("changing the avatar", () => {
     ]);
   });
 
-  test("an upload whose answer was lost is unconfirmed and refreshes the account", async () => {
-    const { registry, workspace, device } = makeFakeCustomerData("linked");
+  test.each([
+    "unavailable-once-applied",
+    "transport-failure",
+    "unreadable-answer",
+  ] as const)(
+    "a photo saved although the answer was %s shows as updated",
+    async (answer) => {
+      const { registry, workspace, device } = makeFakeCustomerData(
+        "linked",
+        withAvatar(FakeWorkspace.forKind("linked"))
+      );
+      device.pickedImage = Option.some(pickedPng());
+      workspace.fail("uploadAvatar", answer);
+      registry.mount(accountAtom);
+      await settle(registry, accountAtom);
+
+      const feedback = await act(registry, "change");
+      const account = await settle(registry, accountAtom);
+
+      expect(feedback).toEqual(AvatarFeedback.Updated());
+      expect(workspace.avatarUploads).toHaveLength(1);
+      const saved = workspace.data.account;
+      if (saved.kind !== "linked") throw new Error("expected a linked account");
+      expect(account).toMatchObject({ success: { avatar: saved.avatar } });
+    }
+  );
+
+  test("an unclear answer over the photo already there means it isn't saved yet", async () => {
+    const { registry, workspace, device } = makeFakeCustomerData(
+      "linked",
+      withAvatar(FakeWorkspace.forKind("linked"))
+    );
     device.pickedImage = Option.some(pickedPng());
-    workspace.fail("uploadAvatar", "transport-failure");
+    workspace.fail("uploadAvatar", "service-unavailable");
     registry.mount(accountAtom);
     await settle(registry, accountAtom);
 
-    const feedback = await act(registry, "change");
-    const account = await settle(registry, accountAtom);
-
-    expect(feedback).toMatchObject({
-      _tag: "Failed",
-      error: { _tag: "Unconfirmed" },
-    });
-    expect(workspace.calls).toEqual([
-      "getAccount",
-      "uploadAvatar",
-      "getAccount",
-    ]);
-    expect(account).toMatchObject({
-      success: { avatar: { avatar: { url: expect.any(String) } } },
-    });
+    expect(await act(registry, "change")).toEqual(
+      AvatarFeedback.Failed({ error: CustomerViewError.NotSaved() })
+    );
   });
 
-  test("a refused request leaves the account alone", async () => {
+  // The Workspace answers no photo also while it can't look the photo up.
+  test("an unclear answer with no photo to see stays unknown", async () => {
     const { registry, workspace, device } = makeFakeCustomerData("linked");
     device.pickedImage = Option.some(pickedPng());
     workspace.fail("uploadAvatar", "service-unavailable");
     registry.mount(accountAtom);
     await settle(registry, accountAtom);
 
-    const feedback = await act(registry, "change");
+    expect(await act(registry, "change")).toEqual(
+      AvatarFeedback.Failed({ error: CustomerViewError.SaveUnknown() })
+    );
+  });
 
-    expect(feedback).toMatchObject({
-      _tag: "Failed",
-      error: { _tag: "Unavailable" },
-    });
-    expect(workspace.calls).toEqual(["getAccount", "uploadAvatar"]);
+  test("an unclear answer keeps the account on screen when it can't be read", async () => {
+    const { registry, workspace, device } = makeFakeCustomerData("linked");
+    device.pickedImage = Option.some(pickedPng());
+    workspace.fail("uploadAvatar", "unavailable-once-applied");
+    registry.mount(accountAtom);
+    await settle(registry, accountAtom);
+    workspace.fail("getAccount", "service-unavailable", 3);
+
+    expect(await act(registry, "change")).toEqual(
+      AvatarFeedback.Failed({ error: CustomerViewError.SaveUnknown() })
+    );
+    await settle(registry, accountAtom);
+    expect(AsyncResult.value(registry.get(accountAtom))).toEqual(
+      Option.some(expect.objectContaining({ kind: "linked" }))
+    );
   });
 
   test("an unreadable picked file fails before anything is sent", async () => {
@@ -285,20 +321,33 @@ describe("removing the avatar", () => {
     });
   });
 
-  test("a failed removal keeps the avatar", async () => {
+  test("an unclear removal of a photo still there means it isn't removed yet", async () => {
     const { registry, workspace } = makeFakeCustomerData(
       "linked",
       withAvatar(FakeWorkspace.forKind("linked"))
     );
     workspace.fail("removeAvatar", "service-unavailable");
 
-    const feedback = await act(registry, "remove");
-
-    expect(feedback).toMatchObject({ _tag: "Failed" });
-    expect(workspace.data.account).toMatchObject({
-      avatar: { avatar: { version: 1 } },
-    });
+    expect(await act(registry, "remove")).toEqual(
+      AvatarFeedback.Failed({ error: CustomerViewError.NotSaved() })
+    );
   });
+
+  // The Workspace answers no photo also while it can't look the photo up.
+  test.each(["unavailable-once-applied", "transport-failure"] as const)(
+    "a removal whose answer was %s stays unknown once no photo shows",
+    async (answer) => {
+      const { registry, workspace } = makeFakeCustomerData(
+        "linked",
+        withAvatar(FakeWorkspace.forKind("linked"))
+      );
+      workspace.fail("removeAvatar", answer);
+
+      expect(await act(registry, "remove")).toEqual(
+        AvatarFeedback.Failed({ error: CustomerViewError.SaveUnknown() })
+      );
+    }
+  );
 
   test("hides the section when the release withholds avatars", async () => {
     const { registry } = makeFakeCustomerData(
@@ -308,6 +357,91 @@ describe("removing the avatar", () => {
 
     expect(await act(registry, "remove")).toEqual(AvatarFeedback.Withheld());
   });
+});
+
+describe("the photo on screen after an unclear answer", () => {
+  const shownPhoto = async (registry: AtomRegistry.AtomRegistry) => {
+    await settle(registry, accountAtom);
+    const account = Option.getOrThrow(
+      AsyncResult.value(registry.get(accountAtom))
+    );
+    return account.kind === "linked" && account.avatar.kind === "available"
+      ? account.avatar.avatar
+      : undefined;
+  };
+  const unclear = ["transport-failure", "unavailable-once-applied"] as const;
+
+  test.each(unclear)("a removed photo leaves it (%s)", async (answer) => {
+    const { registry, workspace } = makeFakeCustomerData(
+      "linked",
+      withAvatar(FakeWorkspace.forKind("linked"))
+    );
+    registry.mount(accountAtom);
+    await settle(registry, accountAtom);
+    workspace.fail("removeAvatar", answer);
+
+    await act(registry, "remove");
+
+    expect(await shownPhoto(registry)).toBeNull();
+  });
+
+  test.each(unclear)("a first photo appears (%s)", async (answer) => {
+    const { registry, workspace, device } = makeFakeCustomerData("linked");
+    device.pickedImage = Option.some(pickedPng());
+    registry.mount(accountAtom);
+    await settle(registry, accountAtom);
+    workspace.fail("uploadAvatar", answer);
+
+    await act(registry, "change");
+
+    expect(await shownPhoto(registry)).toMatchObject({
+      url: expect.any(String),
+    });
+  });
+});
+
+test("an unclear upload counts as saved although the account was read again meanwhile", async () => {
+  const { registry, workspace, device } = makeFakeCustomerData(
+    "linked",
+    withAvatar(FakeWorkspace.forKind("linked"))
+  );
+  device.pickedImage = Option.some(pickedPng());
+  registry.mount(accountAtom);
+  await settle(registry, accountAtom);
+  const answer = Promise.withResolvers<void>();
+  workspace.avatarAnswerDelay = answer.promise;
+  workspace.fail("uploadAvatar", "unavailable-once-applied");
+
+  const feedback = act(registry, "change");
+  await Effect.runPromise(
+    eventually(() => {
+      const { account } = workspace.data;
+      return (
+        account.kind === "linked" &&
+        account.avatar.kind === "available" &&
+        account.avatar.avatar?.version !== 1
+      );
+    })
+  );
+  registry.refresh(accountAtom);
+  await settle(registry, accountAtom);
+  answer.resolve();
+
+  expect(await feedback).toEqual(AvatarFeedback.Updated());
+});
+
+// No photo on screen may be a failed lookup, so a photo after the upload may
+// be an older one.
+test("an unclear upload stays unknown when no photo showed before it", async () => {
+  const { registry, workspace, device } = makeFakeCustomerData("linked");
+  device.pickedImage = Option.some(pickedPng());
+  registry.mount(accountAtom);
+  await settle(registry, accountAtom);
+  workspace.fail("uploadAvatar", "unavailable-once-applied");
+
+  expect(await act(registry, "change")).toEqual(
+    AvatarFeedback.Failed({ error: CustomerViewError.SaveUnknown() })
+  );
 });
 
 describe("while an action runs", () => {

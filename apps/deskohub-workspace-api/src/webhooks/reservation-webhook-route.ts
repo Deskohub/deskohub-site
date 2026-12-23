@@ -1,10 +1,10 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   logReservationReconciliationFailure,
   reconcileReservationAccess,
 } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReservationAccessRepository } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.repository";
 import { ReservationAccessService } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
 import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backend/config/dotypos.config";

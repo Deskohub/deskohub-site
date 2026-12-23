@@ -6,6 +6,7 @@ import type {
   EmailValueName,
   EmailValueSnapshot,
 } from "@deskohub/workspace-admin-api";
+import { emailCustomerValueFormats } from "@deskohub/workspace-admin-api";
 import {
   Context,
   Data,
@@ -93,7 +94,10 @@ export const customerValueSnapshot = Effect.fn(
     Effect.fail(new EmailValuesIncomplete({ outcome }));
   return yield* customers.resolve(input).pipe(
     retryTemporary(Predicate.isTagged("CustomerValueUnavailable")),
-    Effect.map((value): EmailValueSnapshot => ({ _tag: "Resolved", value })),
+    Effect.map((value): EmailValueSnapshot => {
+      const formats = emailCustomerValueFormats(input.definition.source);
+      return { _tag: "Resolved", value, ...(formats && { formats }) };
+    }),
     Effect.catchTags({
       CustomerValueMissing: (missing) =>
         Match.value(missing).pipe(

@@ -1,10 +1,10 @@
 {
-  "version": "8",
-  "dialect": "postgres",
-  "id": "119c7fb9-70c4-4a11-aaaf-1a19f50b28a1",
+  "id": "c6a7580d-b3ea-491c-9fa0-043540b0a413",
   "prevIds": [
     "f5718f2d-5768-4a33-8f47-d0232f9668e1"
   ],
+  "version": "8",
+  "dialect": "postgres",
   "ddl": [
     {
       "name": "auth",
@@ -7071,6 +7071,19 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "invoice_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_cancellation_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "audience",
       "entityType": "columns",
       "schema": "public",
@@ -7163,19 +7176,6 @@
       "generated": null,
       "identity": null,
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "invoice_cancellation_notice_deliveries"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "invoice_id",
       "entityType": "columns",
       "schema": "public",
       "table": "invoice_cancellation_notice_deliveries"
@@ -7279,6 +7279,19 @@
       "default": null,
       "generated": null,
       "identity": null,
+      "name": "invoice_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_email_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
       "name": "audience",
       "entityType": "columns",
       "schema": "public",
@@ -7371,19 +7384,6 @@
       "generated": null,
       "identity": null,
       "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "invoice_email_deliveries"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "invoice_id",
       "entityType": "columns",
       "schema": "public",
       "table": "invoice_email_deliveries"
@@ -13195,19 +13195,6 @@
       "generated": null,
       "identity": null,
       "name": "cancellation_email_sent_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "workspace_reservations"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "dotypos_cancellation_seen_at",
       "entityType": "columns",
       "schema": "public",
       "table": "workspace_reservations"

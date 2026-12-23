@@ -2095,7 +2095,7 @@ describe("dhw invoices cancellation and archive", () => {
       reservationId: plan.reservation === "none" ? null : billedReservationId,
       cancellation: null,
       archivedAt: null,
-      cancellationPlan: plan,
+      cancellationPlan: { passStaysActive: null, ...plan },
     }) as never;
   const reservationDetail = {
     reservation: {

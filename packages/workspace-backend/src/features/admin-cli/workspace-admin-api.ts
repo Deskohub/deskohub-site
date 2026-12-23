@@ -810,7 +810,8 @@ export const CliSessionAdministrationAuthenticationLive = Layer.effect(
 
 type InvoiceAdministration = typeof InvoiceAdministrationService.Service;
 
-// Released v1 clients validate a closed set of invoice sources.
+// Released v1 clients validate a closed set of invoice sources; `passProduct`
+// names a pass purchase to the newer ones.
 const toV1Invoice = <
   Invoice extends Pick<InvoiceAdministrationListItem, "source">,
 >(

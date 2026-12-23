@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { runCommand } from "./shared/command";
 import {
   evaluateWorkflowValue,
   findStepByName,
@@ -102,22 +103,31 @@ const testStepIndex = (name: string) =>
 
 // Answers `git ls-remote` for the PR head, and logs the call with whether a
 // GitHub token was within its reach.
-const fakeGit = (head: string) => `#!/usr/bin/env bash
+const fakeGit = (head: string, otherRefs = "") => `#!/usr/bin/env bash
 printf 'git %s token=%s\\n' "$*" "\${GH_TOKEN:-}\${GITHUB_TOKEN:-}" >> "$GH_FIXTURES/calls.log"
+printf '%s' '${otherRefs}'
 printf '%s\\trefs/pull/${prNumber}/head\\n' ${head}
 `;
 
 // Stands in for the suite. Like Turbo and Playwright it starts descendants
-// outside its process group, here one that ignores SIGTERM.
+// outside its process group, here one that ignores SIGTERM. It outlives this
+// test's time limit and holds none of the step's output, so the step can only
+// end in time, with the descendant gone, if the check itself kills it.
 const endlessSuite = `#!/usr/bin/env bash
-setsid bash -c 'trap "" TERM; echo $$ > "$GH_FIXTURES/descendant.pid"; for _ in {1..100}; do sleep 0.1; done' &
+setsid bash -c 'trap "" TERM; echo $$ > "$GH_FIXTURES/descendant.pid"; for _ in {1..600}; do sleep 0.1; done' > /dev/null 2>&1 &
 until [[ -s "$GH_FIXTURES/descendant.pid" ]]; do sleep 0.05; done
 echo "descendant=$(cat "$GH_FIXTURES/descendant.pid")"
 touch "$GH_FIXTURES/suite.ready"
 wait
 `;
 
-const runSuite = (targetSha: string, bun: string, head = shaB, pr = prNumber) =>
+const runSuite = (
+  targetSha: string,
+  bun: string,
+  head = shaB,
+  pr = prNumber,
+  otherRefs = ""
+) =>
   runStep(
     suiteStep,
     {},
@@ -128,16 +138,16 @@ const runSuite = (targetSha: string, bun: string, head = shaB, pr = prNumber) =>
       TARGET_SHA: targetSha,
       WORKSPACE_E2E_PR_NUMBER: pr,
     },
-    { bun, git: fakeGit(head) }
+    { bun, git: fakeGit(head, otherRefs) }
   );
 
-const isRunning = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+// A killed process can stay listed as a zombie until its parent collects it.
+const isRunning = async (pid: number) => {
+  const { stdout } = await runCommand(
+    ["ps", "-o", "stat=", "-p", String(pid)],
+    { timeoutMs: 10_000 }
+  );
+  return /^[^Z]/.test(stdout.trim());
 };
 
 const previewDeploymentOk: GhFixtures = {
@@ -227,7 +237,7 @@ describe("Workspace E2E run superseded before its test job", () => {
     expect(result.stderr).toContain(shaB.slice(0, 7));
     const descendant = Number(/descendant=(\d+)/.exec(result.stdout)?.[1]);
     expect(descendant).toBeGreaterThan(0);
-    expect(isRunning(descendant)).toBe(false);
+    expect(await isRunning(descendant)).toBe(false);
     // The suite's own code runs beside this check, so it reads the public ref
     // and never holds the job's token, which can write commit statuses.
     expect(calls[0]).toBe(
@@ -250,6 +260,18 @@ describe("Workspace E2E run superseded before its test job", () => {
       expect(calls.length).toBeGreaterThan(1);
     }
   );
+
+  test("ignores a branch whose name only ends like the PR ref", async () => {
+    const { calls, result } = await runSuite(
+      shaB,
+      "#!/usr/bin/env bash\nsleep 0.5\n",
+      shaB,
+      prNumber,
+      `${shaA}\trefs/heads/x/refs/pull/${prNumber}/head\n`
+    );
+    expect(result.exitCode).toBe(0);
+    expect(calls.length).toBeGreaterThan(1);
+  });
 
   test("never stops the suite on a failed head lookup", async () => {
     const { calls, result } = await runSuite(

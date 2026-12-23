@@ -107,6 +107,20 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # The production release ends by running this script after nothing but
+      # an install and this command. Both steps stay directly after the
+      # install, before anything else generates files the script could miss.
+      - name: Generate the translations the campaign text move needs
+        run: bun turbo i18n:compile --filter=deskohub-workspace
+
+      - name: Run the campaign text move as a release does
+        working-directory: apps/deskohub-workspace
+        env:
+          DATABASE_URL: postgresql://workspace:workspace@127.0.0.1:5432/workspace
+        run: |
+          bun run db:migrate
+          bun scripts/move-campaign-texts.ts
+
       - name: Report TypeScript compiler versions
         run: bun tsc --version && bun tsc6 --version
 
