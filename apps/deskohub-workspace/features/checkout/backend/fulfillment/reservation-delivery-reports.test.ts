@@ -218,7 +218,7 @@ describe("customer access delivery reports", () => {
 
     expect(await Effect.runPromise(Effect.flip(result))).toMatchObject({
       _tag: "DeliveryRequestError",
-      errorCode: "resend_webhook_payload_invalid",
+      errorCode: "delivery_report_email_id_missing",
       eventId,
     });
     expect(recordDelivery).not.toHaveBeenCalled();
@@ -260,32 +260,32 @@ describe("customer access delivery reports", () => {
     [
       "delivery_unattached",
       "email.delivered",
-      "resend_webhook_delivery_unattached",
-      "Resend webhook referenced the customer delivery before it was attached to a reservation.",
+      "delivery_report_unattached",
+      "Delivery report referenced the customer delivery before it was attached to a reservation.",
     ],
     [
       "reservation_load_failed",
       "email.delivered",
-      "resend_webhook_reservation_load_failed",
-      "Resend webhook could not load the reservation for the delivered email.",
+      "delivery_report_reservation_load_failed",
+      "Delivery report could not load the reservation for the delivered email.",
     ],
     [
       "invoice_processing_failed",
       "email.delivered",
-      "resend_webhook_invoice_processing_failed",
-      "Resend webhook invoice processing failed.",
+      "delivery_report_invoice_processing_failed",
+      "Delivery report invoice processing failed.",
     ],
     [
       "reservation_update_failed",
       "email.delivered",
-      "resend_webhook_reservation_update_failed",
-      "Resend webhook could not mark reservation fulfilled.",
+      "delivery_report_reservation_update_failed",
+      "Delivery report could not mark reservation fulfilled.",
     ],
     [
       "reservation_update_failed",
       "email.failed",
-      "resend_webhook_reservation_update_failed",
-      "Resend webhook could not mark reservation fulfillment failed.",
+      "delivery_report_reservation_update_failed",
+      "Delivery report could not mark reservation fulfillment failed.",
     ],
   ] as const)(
     "maps an unapplied %s report to its webhook error",

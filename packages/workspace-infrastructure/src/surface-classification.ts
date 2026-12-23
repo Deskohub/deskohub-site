@@ -26,7 +26,7 @@ const alchemy = (resourceType: string) =>
   ({ kind: "alchemy", resourceType }) as const;
 const bootstrap = {
   kind: "owner-bootstrap",
-  path: "packages/workspace-infrastructure/scripts/bootstrap-sandbox-wif.sh",
+  path: "packages/workspace-infrastructure/scripts/bootstrap-production-wif.sh",
 } as const;
 
 export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [

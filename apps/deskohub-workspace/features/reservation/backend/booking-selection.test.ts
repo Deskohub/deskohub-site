@@ -101,7 +101,7 @@ describe("resolveBookingQuoteSelection Team Table", () => {
     endTime: "15:30",
   } as const satisfies BookingSelectionInput;
 
-  test("quotes a slot whose end is still in the future on an exact capacity", async () => {
+  test("quotes a party that a table fits for a slot whose end is still in the future", async () => {
     const table = Schema.decodeSync(DotyposTableSchema)({
       _cloudId: "cloud",
       display: true,

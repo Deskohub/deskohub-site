@@ -277,6 +277,7 @@ test("lists the published emails the composer offers", async () => {
     {
       emailId: EmailId.make("email-1"),
       title: "Synthetic newsletter",
+      purpose: "marketing",
       locales: ["cs-CZ"],
       compatibleWithOnce: true,
       compatibleWithAutomated: false,

@@ -11,6 +11,7 @@ import { TestClock } from "effect/testing";
 import { ImageDigest } from "../config/stack-config";
 import { sandboxConfig } from "../config/stack-config.test-utils";
 import { refusedCredentials } from "../google-credentials.test-utils";
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   type FakeCloudStorage,
   fakeAccessToken,
@@ -36,6 +37,8 @@ import {
   ReleaseStoreUnavailable,
   runReleaseStep,
 } from "./release-record-store";
+
+runOnRealClock();
 
 const location = releaseRecordLocation(sandboxConfig);
 const objectPath = `/storage/v1/b/${sandboxConfig.stateBucket}/o/workspace-release-record.sandbox.json`;

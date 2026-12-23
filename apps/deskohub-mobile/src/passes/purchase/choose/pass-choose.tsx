@@ -33,6 +33,8 @@ type PassChooseProps = {
   readonly datesFailed?: boolean;
   readonly openSpaceDayHours?: CoworkDayHours;
   readonly selection: PassChooseSelection;
+  /** Shows the selection without letting it change. */
+  readonly disabled?: boolean;
   readonly onChange: (patch: Partial<PassChooseSelection>) => void;
   readonly locale: AppLocale;
 };
@@ -73,6 +75,7 @@ export function PassChoose({
   datesFailed = false,
   openSpaceDayHours,
   selection,
+  disabled = false,
   onChange,
   locale,
 }: PassChooseProps) {
@@ -81,6 +84,7 @@ export function PassChoose({
       <EntryPackChoices
         catalog={catalog}
         selection={selection}
+        disabled={disabled}
         onChange={onChange}
         locale={locale}
         {...(openSpaceDayHours && { openSpaceDayHours })}
@@ -113,7 +117,7 @@ export function PassChoose({
         ),
         content: (
           <>
-            <View style={styles.pricePanel}>
+            <View style={[styles.pricePanel, disabled && styles.onDisabled]}>
               <Text variant="hint" tone="muted">
                 <Text variant="dialogTitle" tone="positive" numeric>
                   {formatMoney(unlimited.price, locale)}
@@ -126,7 +130,14 @@ export function PassChoose({
               tone="muted"
               style={styles.tierDescription}
             >
-              <Text style={styles.descriptionHighlight}>{description}</Text>
+              <Text
+                style={[
+                  styles.descriptionHighlight,
+                  disabled && styles.onDisabled,
+                ]}
+              >
+                {description}
+              </Text>
             </Text>
           </>
         ),
@@ -157,6 +168,7 @@ export function PassChoose({
         label={label}
         options={tierOptions}
         selected={selection.tier}
+        disabled={disabled}
         onSelect={selectTier}
       />
       <UnlimitedChoices
@@ -164,6 +176,7 @@ export function PassChoose({
         dates={dates}
         datesFailed={datesFailed}
         selection={selection}
+        disabled={disabled}
         onChange={onChange}
         locale={locale}
       />
@@ -173,7 +186,7 @@ export function PassChoose({
 
 export type PassOptionProps = Pick<
   PassChooseProps,
-  "catalog" | "selection" | "onChange" | "locale"
+  "catalog" | "selection" | "disabled" | "onChange" | "locale"
 >;
 
 const styles = StyleSheet.create({
@@ -187,4 +200,6 @@ const styles = StyleSheet.create({
   },
   tierDescription: { alignSelf: "flex-start", maxWidth: "62%" },
   descriptionHighlight: { backgroundColor: color.surface },
+  // The text covers the artwork with the disabled card's own colour.
+  onDisabled: { backgroundColor: color.disabledField },
 });

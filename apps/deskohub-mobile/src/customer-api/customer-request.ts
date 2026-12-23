@@ -170,6 +170,18 @@ const unconfirmedOnceSent = <F>({
   );
 
 /**
+ * The handlers (`Effect.catchTags`) of a write's answers that don't say
+ * whether it was applied: `settle` reads the server state to find out. The
+ * Workspace also answers "unavailable" when a step after the write failed.
+ */
+export const whenUnclear = <A, E, R>(
+  settle: (cause: unknown) => Effect.Effect<A, E, R>
+) => ({
+  CustomerServiceUnavailable: settle,
+  CustomerWriteUnconfirmed: settle,
+});
+
+/**
  * Runs `then` once the server may hold a new state: after success and after
  * an unconfirmed write. A refused write changed nothing and runs nothing.
  */

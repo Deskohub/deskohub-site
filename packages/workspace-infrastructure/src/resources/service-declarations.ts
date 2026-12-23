@@ -152,7 +152,7 @@ const plainBackendEnvironment = (config: WorkspaceStackConfig) =>
  * serves `/rpc` and the API never serves worker paths. Telemetry goes from
  * the app to PostHog directly; no collector runs beside it.
  */
-const containers = (
+export const containers = (
   config: WorkspaceStackConfig,
   workload: WorkspaceWorkload,
   imageDigest: ImageDigest

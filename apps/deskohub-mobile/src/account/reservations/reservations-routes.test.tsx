@@ -473,9 +473,10 @@ test.each(["author", "customer", "missing history"] as const)(
       expect(
         workspace.calls.filter((call) => call === "getStatus")
       ).toHaveLength(2);
+      // The list names the Team Table, so only an unlisted one is looked up.
       expect(
         workspace.calls.filter((call) => call === "getReservationStatus")
-      ).toHaveLength(1);
+      ).toHaveLength(viewer === "missing history" ? 1 : 0);
       expect(root.container().textContent).toContain(email);
       expect(addButton()).toBeUndefined();
     } finally {
@@ -484,6 +485,104 @@ test.each(["author", "customer", "missing history"] as const)(
     }
   }
 );
+
+test.each([
+  ["before its end", 1, true],
+  ["once it has ended", -1, false],
+] as const)(
+  "a Team Table shortened to an end between slots offers the invitee form %s",
+  async (_name, minutesLeft, offered) => {
+    const screen = await fixture("upcoming");
+    const { registry, workspace } = screen;
+    const orderId = sampleOrderIds.teamTable;
+    const locale = { locale: "en-US" } as const;
+    const endsAt = new Date(Date.now() + minutesLeft * 60_000).toISOString();
+    const listed = workspace.data.orders.get(orderId);
+    if (listed?.teamTable === undefined)
+      throw new Error("Expected the sample Team Table");
+    const { product: _product, ...teamTable } = listed.teamTable;
+    workspace.data = {
+      ...workspace.data,
+      orders: new Map(workspace.data.orders).set(orderId, {
+        ...listed,
+        teamTable: { ...teamTable, endsAt, inviteeAdditionEndsAt: endsAt },
+      }),
+      history: {
+        ...workspace.data.history,
+        current: [
+          {
+            ...sampleTeamTableReservation(new Date()),
+            product: { kind: "other", family: "table" },
+          },
+        ],
+      },
+    };
+    registry.refresh(reservationHistoryAtom);
+    await settle(registry, reservationHistoryAtom);
+    params = { orderId };
+    runFocusEffects = true;
+    try {
+      await screen.render(360, <ReservationStatusRoute />, 2);
+      await act(async () => {
+        await settle(registry, orderStatusAtoms.status(orderId));
+      });
+      expect(root.container().querySelector("input") !== null).toBe(offered);
+      expect(root.container().textContent).toContain(
+        m.reservations_seats({ count: 3 }, locale)
+      );
+    } finally {
+      runFocusEffects = false;
+      await screen.dispose();
+    }
+  }
+);
+
+test("a refused invitee keeps the address and says why after the booking is read again", async () => {
+  const screen = await fixture("upcoming");
+  const { registry, workspace } = screen;
+  const orderId = sampleOrderIds.teamTable;
+  const locale = { locale: "en-US" } as const;
+  const email = testEmailAddress("team.table.guest");
+  params = { orderId };
+  runFocusEffects = true;
+  try {
+    await screen.render(360, <ReservationStatusRoute />, 2);
+    await act(async () => {
+      await settle(registry, orderStatusAtoms.status(orderId));
+    });
+    const input = root.container().querySelector("input");
+    if (!input) throw new Error("Expected the invitee email field");
+    await act(async () => {
+      input.value = email;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submit = Array.from(pressables()).find(
+      (button) =>
+        button.textContent === m.reservations_table_add_invitee({}, locale)
+    );
+    if (!submit) throw new Error("Expected Add invitee");
+    const statusReads = () =>
+      workspace.calls.filter((call) => call === "getStatus").length;
+    const readsBefore = statusReads();
+    await act(async () => {
+      submit.click();
+      await Effect.runPromise(
+        eventually(
+          () =>
+            statusReads() > readsBefore &&
+            !registry.get(orderStatusAtoms.status(orderId)).waiting
+        )
+      );
+    });
+    expect(root.container().querySelector("input")).toBe(input);
+    expect(root.container().textContent).toContain(
+      m.reservations_table_invitee_duplicate({}, locale)
+    );
+  } finally {
+    runFocusEffects = false;
+    await screen.dispose();
+  }
+});
 
 test("selecting another wide booking replaces the route and payment return closes to Reservations", async () => {
   const screen = await fixture("upcoming");

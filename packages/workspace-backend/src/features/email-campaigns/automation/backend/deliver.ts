@@ -64,6 +64,7 @@ import {
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
   resolveEmailDocumentLocale,
+  writtenCampaignContent,
 } from "../../backend/campaign-published-email";
 import {
   deliverVerdictOf,
@@ -357,7 +358,12 @@ export const makeDeliverHandler = Effect.gen(function* () {
           : getCampaignEmailVersion(db, version.frozenEmailVersionId).pipe(
               Effect.flatMap((loaded) =>
                 loaded
-                  ? Effect.succeed(Option.some(loaded.document))
+                  ? Effect.succeed(
+                      // A written email is sent as a campaign's own texts.
+                      Option.liftPredicate(loaded.document, (document) =>
+                        Option.isNone(writtenCampaignContent(document))
+                      )
+                    )
                   : Effect.fail(
                       new AutomationUnitFetchFailure({
                         code: "email-version-missing",

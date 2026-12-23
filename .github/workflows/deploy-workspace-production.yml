@@ -114,7 +114,6 @@ jobs:
       WORKSPACE_CACHE_INVALIDATION_ENABLED: ${{ vars.WORKSPACE_CACHE_INVALIDATION_ENABLED }}
       WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: ${{ vars.WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN }}
       WORKSPACE_WEBHOOKS_ORIGIN: ${{ vars.WORKSPACE_WEBHOOKS_ORIGIN }}
-      WORKSPACE_CAPABILITIES_TRANSPORT: ${{ vars.WORKSPACE_CAPABILITIES_TRANSPORT }}
       GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION: ${{ vars.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION }}
       GCP_PRODUCTION_ALERT_CHANNELS: ${{ vars.GCP_PRODUCTION_ALERT_CHANNELS }}
       GCP_PRODUCTION_FIO_RECEIVING_ACCOUNTS_VERSION: ${{ vars.GCP_PRODUCTION_FIO_RECEIVING_ACCOUNTS_VERSION }}
@@ -167,6 +166,12 @@ jobs:
       - *checkout
       - *setup-bun
       - *install
+
+      # Every later job waits for this one, so a missing setting stops the
+      # release before anything is built, migrated or deployed.
+      - name: Verify the deploy job supplies every setting the backend needs
+        working-directory: packages/workspace-infrastructure
+        run: bun scripts/production-stack-config.ts > /dev/null
 
       - &verify-gcp
         name: Verify the approved production deployment target
@@ -298,7 +303,7 @@ jobs:
           set -euo pipefail
           WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
           export WORKSPACE_STACK_CONFIG
-          bun run release foundation
+          exec bun release.run.ts foundation
 
       - name: Build and push the checked-out commit
         id: image
@@ -431,7 +436,7 @@ jobs:
     # Keep the running job alive so ordinary cancellation reaches both finalizers.
     if: always() && needs.migrate-and-verify.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 135
+    timeout-minutes: 145
     environment: ${{ needs.vercel-baseline.outputs.backend-deploy == 'true' && 'workspace-gcp-production' || 'Production – deskohub-workspace-site' }}
     permissions: *gcp-permissions
     env: *gcp-env
@@ -502,7 +507,10 @@ jobs:
           export WORKSPACE_STACK_CONFIG
           bun run release verify-cutover-evidence --baseline "$baseline" --staged "$staged"
           echo "possibly_started=true" >> "$GITHUB_OUTPUT"
-          bun run release promote --expected-generation "$generation" --release-id "$release_id"
+          # A cancelled or timed out step signals only this shell. Replacing
+          # it lets the release stop its deploy and mark the lock in doubt,
+          # which the rollback below needs to take over.
+          exec bun release.run.ts promote --expected-generation "$generation" --release-id "$release_id"
 
       - name: Mint a health check token for Cloud Run
         id: health-auth
@@ -620,7 +628,8 @@ jobs:
       - name: Restore and verify the recorded Cloud Run baseline
         id: restore-gcp
         if: *restore-gcp-condition
-        timeout-minutes: 12
+        # Covers waiting for a rollout or state lease the promotion left.
+        timeout-minutes: 20
         working-directory: packages/workspace-infrastructure
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.recovery-auth.outputs.access_token || steps.gcp.outputs.access_token }}
@@ -628,7 +637,7 @@ jobs:
           set -euo pipefail
           WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
           export WORKSPACE_STACK_CONFIG
-          bun run release restore \
+          exec bun release.run.ts restore \
             --baseline "$RUNNER_TEMP/workspace-gcp-baseline.json" \
             --staged "$RUNNER_TEMP/workspace-gcp-staged.json"
 
