@@ -16,6 +16,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import {
   ImageDigest,
@@ -61,6 +62,7 @@ import {
 } from "./release-image-pins.test-utils";
 import {
   ReleaseImagePins,
+  ReleaseReadbackUnavailable,
   ReleaseServiceApply,
   ReleaseServiceApplyFailed,
   ReleaseServiceReadback,
@@ -76,6 +78,7 @@ import {
 import {
   makeInMemoryReleaseRecordStore,
   ReleaseRecordStore,
+  ReleaseStoreUnavailable,
   runReleaseStep,
 } from "./release-record-store";
 import {
@@ -492,7 +495,32 @@ const setup = (
   registryOptions?: FakeImageRegistryOptions
 ) =>
   Effect.gen(function* () {
-    const store = yield* makeInMemoryReleaseRecordStore(emptyReleaseRecord);
+    const reachable = yield* makeInMemoryReleaseRecordStore(emptyReleaseRecord);
+    /** How many of the next calls Google Cloud does not answer. */
+    const outages = { store: 0, readback: 0, lostAnswers: 0 };
+    const answers = (service: "store" | "readback") => {
+      outages[service] = Math.max(0, outages[service] - 1);
+      return outages[service] === 0;
+    };
+    const storeDown = (operation: "read" | "write") =>
+      new ReleaseStoreUnavailable({
+        operation,
+        status: 503,
+        reason: "Cloud Storage answered 503",
+      });
+    const store = ReleaseRecordStore.of({
+      read: Effect.suspend(() =>
+        answers("store") ? reachable.read : Effect.fail(storeDown("read"))
+      ),
+      write: (record, version) =>
+        Effect.suspend(() => {
+          if (!answers("store")) return Effect.fail(storeDown("write"));
+          const written = reachable.write(record, version);
+          if (outages.lostAnswers === 0) return written;
+          outages.lostAnswers -= 1;
+          return Effect.andThen(written, Effect.fail(storeDown("write")));
+        }),
+    });
     const cloudRun = yield* makeFakeCloudRun(options).pipe(
       Effect.provideService(ReleaseRecordStore, store)
     );
@@ -520,11 +548,26 @@ const setup = (
       effect.pipe(
         Effect.provideService(ReleaseRecordStore, store),
         Effect.provideService(ReleaseServiceApply, apply),
-        Effect.provideService(ReleaseServiceReadback, cloudRun.readback),
+        Effect.provideService(ReleaseServiceReadback, {
+          ...cloudRun.readback,
+          service: (workload) =>
+            Effect.suspend(() =>
+              answers("readback")
+                ? cloudRun.readback.service(workload)
+                : Effect.fail(
+                    new ReleaseReadbackUnavailable({
+                      resource: workload,
+                      status: 503,
+                      reason: "Cloud Run answered HTTP 503",
+                    })
+                  )
+            ),
+        }),
         Effect.provideService(ReleaseImagePins, registry.registry)
       );
     return {
       store,
+      outages,
       events,
       registry,
       applies: cloudRun.applies,
@@ -3102,12 +3145,91 @@ describe("a release whose checks never finished", () => {
             cutover.confirm.pipe(withReleaseWriter(sandboxConfig, "restore"))
           )
           .pipe(Effect.map(({ exit }) => errorOf(exit)));
-        expect(locked).toMatchObject({ _tag: "ReleaseWriterBusy" });
+        expect(locked).toMatchObject({ _tag: "ReleaseCheckResultUnrecorded" });
         cutover.faults.webhooksAbsent = true;
         expect(errorOf((yield* cutover.confirm).exit)).toMatchObject({
-          _tag: "ReleaseApplyNotObserved",
+          _tag: "ReleaseNoLongerServes",
         });
         expect(yield* cutover.record).toEqual(cutover.promoted);
+      })
+    ));
+
+  test("is confirmed once a long outage of the store or of Cloud Run ends", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        for (const service of ["store", "readback"] as const) {
+          const cutover = yield* unverifiedB(directory);
+          cutover.outages[service] = 12;
+          const confirmed = yield* cutover.confirm;
+          expect(Exit.isSuccess(confirmed.exit), service).toBe(true);
+          expect((yield* cutover.record).active?.imageDigest).toBe(digestB);
+        }
+      })
+    ));
+
+  test("is confirmed when its write landed but every answer was lost", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        cutover.outages.lostAnswers = 1;
+        expect(Exit.isSuccess((yield* cutover.confirm).exit)).toBe(true);
+        const recorded = yield* cutover.store.read;
+        // Confirming it once more changes nothing.
+        expect(Exit.isSuccess((yield* cutover.confirm).exit)).toBe(true);
+        expect(yield* cutover.store.read).toEqual(recorded);
+        // Unless it stopped serving since.
+        cutover.faults.webhooksAbsent = true;
+        expect(errorOf((yield* cutover.confirm).exit)).toMatchObject({
+          _tag: "ReleaseNoLongerServes",
+        });
+      })
+    ));
+
+  test("stays live and refused when the outage never ends", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        for (const service of ["store", "readback"] as const) {
+          const cutover = yield* unverifiedB(directory);
+          const deploys = [...cutover.applies];
+          cutover.outages[service] = Number.POSITIVE_INFINITY;
+          expect(errorOf((yield* cutover.confirm).exit)).toMatchObject({
+            _tag: "ReleaseCheckResultUnrecorded",
+          });
+          cutover.outages[service] = 0;
+          expect(yield* cutover.record).toEqual(cutover.promoted);
+          expect(cutover.applies).toEqual(deploys);
+          expect(
+            errorOf((yield* cutover.run(["baseline"])).exit)
+          ).toMatchObject({ unverified: true });
+        }
+      })
+    ));
+
+  test("is reported as gone when someone restored Cloud Run, whose rollback then has nothing left to do", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        yield* cutover.run([
+          "restore",
+          "--release-id",
+          cutover.promoted.active?.releaseId ?? "",
+          "--expected-generation",
+          String(cutover.promoted.generation),
+        ]);
+        const failed = errorOf((yield* cutover.confirm).exit);
+        expect(failed).toMatchObject({ _tag: "ReleaseNoLongerServes" });
+        // The workflow reads this exit code to return Vercel as well.
+        expect(Runtime.getErrorExitCode(failed)).toBe(3);
+        const deploys = [...cutover.applies];
+        const rollback = yield* cutover.rollback;
+        expect(Exit.isSuccess(rollback.exit)).toBe(true);
+        expect(cutover.applies).toEqual(deploys);
+        // It proves that the baseline serves; it never assumes it.
+        cutover.faults.webhooksAbsent = true;
+        expect(errorOf((yield* cutover.rollback).exit)).toMatchObject({
+          _tag: "CoordinatedReleaseState",
+        });
+        expect(cutover.applies).toEqual(deploys);
       })
     ));
 

@@ -45,6 +45,8 @@ for check in \
   settleAsGood:FailedReleaseNeverBecomesBaseline \
   settleAsGood:OnlyCheckedReleaseIsGood \
   confirmUnchecked:OnlyCheckedReleaseIsGood \
+  rollBackChecked:CheckedReleaseStaysLive \
+  vercelFirst:VercelFollowsCloudRun \
   withdrawRollback:FailedReleaseNeverBecomesBaseline \
   unmarkedRollback:FailedReleaseNeverBecomesBaseline \
   refuseInDoubt:RollbackRefusedOnlyWhileHeld \

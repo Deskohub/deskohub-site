@@ -500,15 +500,28 @@ describe("an unverified release", () => {
     expect(refusal(second.unverified, first.releaseId)).toMatchObject(
       unconfirmable
     );
-    // Never seen serving, or confirmed already.
+    // Never seen serving.
     expect(refusal(second.pending, second.releaseId)).toMatchObject(
-      unconfirmable
-    );
-    expect(refusal(second.settled, second.releaseId)).toMatchObject(
       unconfirmable
     );
     expect(
       refusal(second.unverified, second.releaseId, landedTraffic(first.pending))
+    ).toMatchObject({ _tag: "ReleaseApplyNotObserved" });
+  });
+
+  test("can be confirmed twice, but only while it serves", () => {
+    const again = { releaseId: second.releaseId, now: later(9) };
+    const serving = landedTraffic(second.unverified);
+    expect(
+      run(confirmPromotion(second.settled, { ...again, ...serving }))
+    ).toBe(second.settled);
+    expect(
+      failure(
+        confirmPromotion(second.settled, {
+          ...again,
+          ...landedTraffic(first.pending),
+        })
+      )
     ).toMatchObject({ _tag: "ReleaseApplyNotObserved" });
   });
 

@@ -510,7 +510,7 @@ export interface SettleInput {
 
 const servesPendingApply = (
   input: Pick<SettleInput, "readback" | "workers">,
-  pending: PendingApply
+  pending: Pick<PendingApply, "target" | "trafficGeneration">
 ) =>
   input.readback.servingRevision === pending.target.revision &&
   input.readback.servingImageDigest === pending.target.imageDigest &&
@@ -521,7 +521,7 @@ const servesPendingApply = (
 
 const requireServesPendingApply = (
   input: Pick<SettleInput, "readback" | "workers">,
-  pending: PendingApply
+  pending: Pick<PendingApply, "target" | "trafficGeneration">
 ) =>
   servesPendingApply(input, pending)
     ? Effect.void
@@ -625,11 +625,19 @@ export interface ConfirmInput extends Omit<SettleInput, "expectedGeneration"> {
 /**
  * Record that an unverified release passed its checks: from now on it is the
  * release to return to. The caller vouches for the checks; readback proves
- * that the release still serves.
+ * that the release still serves. A release that is confirmed already leaves
+ * the record as it is, so a write whose answer was lost is safe to repeat.
  */
 export const confirmPromotion = Effect.fn("WorkspaceRelease.confirmPromotion")(
   function* (record: ReleaseRecord, input: ConfirmInput) {
     const pending = record.pendingApply;
+    if (pending === null && record.active?.releaseId === input.releaseId) {
+      yield* requireServesPendingApply(input, {
+        target: record.active,
+        trafficGeneration: record.trafficGeneration,
+      });
+      return record;
+    }
     if (
       pending === null ||
       !isUnverifiedPromotion(pending) ||

@@ -2,6 +2,7 @@ import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Runtime from "effect/Runtime";
 import * as Schedule from "effect/Schedule";
 import type {
   ImageDigest,
@@ -56,7 +57,7 @@ import type {
   VerifiedDeployment,
 } from "./release-record";
 import { emptyReleaseRecord, isUnverifiedPromotion } from "./release-record";
-import { ReleaseRecordStore, runReleaseStep } from "./release-record-store";
+import { ReleaseRecordStore } from "./release-record-store";
 import {
   applyAsWriter,
   clearReleaseRecoveryNeeded,
@@ -673,6 +674,47 @@ export const restoreRelease = Effect.fn("WorkspaceRelease.restore")(function* (
 });
 
 /**
+ * A release passed its checks, but that could not be recorded, or it is
+ * unknown whether it was: Google Cloud stayed unreachable, or another run
+ * holds the release lock. The release itself is fine and stays live.
+ */
+export class ReleaseCheckResultUnrecorded extends Data.TaggedError(
+  "ReleaseCheckResultUnrecorded"
+)<{
+  readonly releaseId: ReleaseId;
+  readonly reason: string;
+}> {
+  override get message() {
+    return `Could not record that ${this.releaseId} passed its checks. ${this.reason} It stays live and nothing was rolled back. Later releases refuse to start until it is recorded. Once the cause is gone, run "bun run release confirm --release-id ${this.releaseId}" again: repeating it is safe. Then follow "Passed, but not recorded" in the verify-production-deploy-rollback skill.`;
+  }
+}
+
+/**
+ * The exit code of `confirm` when the release it names is live no longer.
+ * The production workflow returns both providers to the baseline on it.
+ */
+export const releaseNoLongerServesExitCode = 3;
+
+/**
+ * Cloud Run answered, and it does not serve the release that passed its
+ * checks, or the record names another one: something else changed production.
+ */
+export class ReleaseNoLongerServes extends Data.TaggedError(
+  "ReleaseNoLongerServes"
+)<{
+  readonly releaseId: ReleaseId;
+  readonly reason: string;
+}> {
+  override readonly [Runtime.errorExitCode] = releaseNoLongerServesExitCode;
+  override get message() {
+    return `${this.releaseId} passed its checks but is no longer the live release, so it was not recorded as good. ${this.reason}`;
+  }
+}
+
+/** How long `confirm` keeps trying; the workflow step allows for more. */
+const confirmationBudget = Duration.minutes(5);
+
+/**
  * Record that a promoted release passed its checks, which makes it the
  * release a later rollback returns to. The caller has run the checks; this
  * proves that the release still serves.
@@ -680,6 +722,11 @@ export const restoreRelease = Effect.fn("WorkspaceRelease.restore")(function* (
  * It applies nothing, so it takes no writer lock: a compare-and-set on the
  * version it read keeps every writer out, and a run killed here leaves the
  * record either unverified or confirmed.
+ *
+ * Whatever may pass, such as an outage, lagging readback or another run's
+ * lock, is tried again for a few minutes. After that the two failures differ
+ * in what the caller must do: `ReleaseCheckResultUnrecorded` leaves a good
+ * release live, `ReleaseNoLongerServes` says that it is not live any more.
  */
 export const confirmRelease = Effect.fn("WorkspaceRelease.confirmRelease")(
   function* (
@@ -688,24 +735,42 @@ export const confirmRelease = Effect.fn("WorkspaceRelease.confirmRelease")(
     policy: ReleaseReadbackPolicy = defaultReleaseReadbackPolicy
   ) {
     yield* refusePreview(config);
-    const confirmed = yield* runReleaseStep(
-      Effect.fn("WorkspaceRelease.confirmRecord")(function* (
-        record: ReleaseRecord
-      ) {
-        if (record.writer !== null) {
-          return yield* releaseLockedBy(record.writer);
-        }
-        const traffic = yield* readReleaseTraffic(config, {
-          withoutWebhooks: false,
-        });
-        const next = yield* confirmPromotion(record, {
-          releaseId,
-          ...traffic,
-          now: yield* DateTime.now,
-        });
-        return { record: next, result: next };
+    const store = yield* ReleaseRecordStore;
+    const confirmed = yield* Effect.gen(function* () {
+      const { record, version } = yield* store.read;
+      if (record.writer !== null) {
+        return yield* releaseLockedBy(record.writer);
+      }
+      const traffic = yield* readReleaseTraffic(config, {
+        withoutWebhooks: false,
+      });
+      const next = yield* confirmPromotion(record, {
+        releaseId,
+        ...traffic,
+        now: yield* DateTime.now,
+      });
+      if (next !== record) {
+        yield* store.write(next, version);
+      }
+      return next;
+    }).pipe(
+      Effect.retry({
+        while: (error) => error._tag !== "ReleaseNotUnverified",
+        schedule: Schedule.spaced(policy.spacing).pipe(
+          Schedule.upTo({
+            duration: confirmationBudget,
+            times: Math.max(0, policy.attempts - 1),
+          })
+        ),
+      }),
+      Effect.mapError((error) => {
+        const failure = { releaseId, reason: error.message };
+        return error._tag === "ReleaseNotUnverified" ||
+          error._tag === "ReleaseApplyNotObserved"
+          ? new ReleaseNoLongerServes(failure)
+          : new ReleaseCheckResultUnrecorded(failure);
       })
-    ).pipe(Effect.retry(retryWhile(policy, "ReleaseApplyNotObserved")));
+    );
     return servingReleaseOf(confirmed);
   }
 );
@@ -991,7 +1056,9 @@ export interface CoordinatedRestoreInput {
  * - `promoting`: it decided one, whose release may serve unverified.
  * - `withdrawn`: it took the decision back, because nothing was applied.
  * - `confirmed`: its checks passed and that was recorded, but the workflow
- *   did not learn of it or was cancelled just after.
+ *   did not learn of it, or an operator undoes it later.
+ * - `restored`: the baseline is active again, with nothing left of the
+ *   cutover, because an earlier restore finished.
  */
 const cutoverStage = (
   record: ReleaseRecord,
@@ -1024,10 +1091,17 @@ const cutoverStage = (
     }
     return steps === 2 ? "withdrawn" : null;
   }
-  return steps === 2 &&
+  if (
+    steps === 2 &&
     record.active?.releaseId === staged.releaseId &&
     matchesBaseline(record.previous)
-    ? "confirmed"
+  ) {
+    return "confirmed";
+  }
+  return steps > 0 &&
+    record.candidate === null &&
+    matchesBaseline(record.active)
+    ? "restored"
     : null;
 };
 
@@ -1053,7 +1127,8 @@ export const restoreCoordinatedRelease = Effect.fn(
           'The release record shows another decision than this cutover made, so it was not rolled back automatically. Nothing was changed. Compare "bun run release status" with the recorded baseline.',
       });
     }
-    const nothingApplied = reached === "staged" || reached === "withdrawn";
+    const nothingApplied =
+      reached === "staged" || reached === "withdrawn" || reached === "restored";
     if (reached === "confirmed") {
       // The record names the release to undo as active, with nothing pending.
       // Until the restore is recorded or done, only the lock refuses the next
@@ -1104,6 +1179,12 @@ export const restoreCoordinatedRelease = Effect.fn(
         servesActiveRelease(record, observed)
       ) {
         return servingReleaseOf(record);
+      }
+      if (reached === "restored") {
+        return yield* new CoordinatedReleaseState({
+          reason:
+            'The baseline was restored already, but Cloud Run no longer serves it, so something else changed it since. Nothing was changed. Compare "bun run release status" with the live services.',
+        });
       }
     }
     const now = yield* DateTime.now;

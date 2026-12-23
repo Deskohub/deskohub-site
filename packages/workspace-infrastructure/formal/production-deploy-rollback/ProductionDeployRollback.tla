@@ -1,6 +1,6 @@
 ---- MODULE ProductionDeployRollback ----
 CONSTANT Fault
-VARIABLES phase, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed,
+VARIABLES phase, undo, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed,
           lock, doubt, pending, recorded, refused, stolen, unreached
 \* The Cloud Run release record and its writer lock:
 \* - lock: "free", "inDoubt" (its holder recorded that it ended without a
@@ -13,7 +13,10 @@ VARIABLES phase, mode, migrated, staged, attempted, live, healthy, checked, rest
 \* - refused, stolen: a rollback was refused, or took a held lock over.
 \* - unreached: a rollback failed before it could take the lock.
 release == <<lock, doubt, pending, recorded, refused, stolen, unreached>>
-vars == <<phase, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed, release>>
+\* undo: why a recovery runs. "auto" is a cutover whose checks did not all
+\* pass. "gone" is Cloud Run no longer serving a release that passed them, and
+\* "byHand" an operator undoing such a release.
+vars == <<phase, undo, mode, migrated, staged, attempted, live, healthy, checked, restoreFailed, release>>
 VC == "Vercel"
 GCP == "GCP"
 Baseline(side) == IF side = GCP /\ mode = "first" THEN "absent" ELSE "previous"
@@ -21,6 +24,7 @@ Sides == IF mode = "disabled" THEN {VC} ELSE {VC, GCP}
 
 Init ==
   /\ phase = "prepare"
+  /\ undo = "auto"
   /\ mode \in {"disabled", "existing", "first"}
   /\ migrated = FALSE
   /\ staged = FALSE
@@ -102,9 +106,11 @@ Smoke ==
   /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, restoreFailed, release>>
 
 \* One compare-and-set, without the lock. Without Cloud Run there is no
-\* record to write.
+\* record to write. The command retries an outage, and repeating it after a
+\* write that landed changes nothing.
 Confirm ==
   /\ phase = "confirm"
+  /\ undo = "auto"
   /\ phase' = "released"
   /\ IF mode = "disabled" THEN UNCHANGED release ELSE Confirmed
   /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
@@ -135,7 +141,7 @@ FailedGCPPromotion ==
 
 \* An interrupted mutation may apply before the caller knows its result.
 Fail ==
-  /\ phase \in {"prepare", "migrate", "stageVercel", "promoteGCP", "checkGCP", "promoteVercel", "smoke", "confirm"}
+  /\ phase \in {"prepare", "migrate", "stageVercel", "promoteGCP", "checkGCP", "promoteVercel", "smoke"}
   /\ phase' = "recover"
   /\ CASE phase = "promoteGCP" ->
             /\ attempted' = attempted \cup {GCP}
@@ -144,15 +150,45 @@ Fail ==
             /\ attempted' = attempted \cup {VC}
             /\ live' \in {live, [live EXCEPT ![VC] = "candidate"]}
             /\ UNCHANGED release
-       [] phase = "confirm" ->
-            /\ UNCHANGED <<attempted, live>>
-            /\ \/ UNCHANGED release
-               \/ mode # "disabled" /\ Confirmed
        [] OTHER ->
             /\ attempted' = IF Fault = "silentFailure" /\ phase = "smoke"
                             THEN attempted \ {GCP} ELSE attempted
             /\ UNCHANGED <<live, release>>
   /\ UNCHANGED <<mode, migrated, staged, healthy, checked, restoreFailed>>
+
+\* The result cannot be recorded, or the answer to a write that landed was
+\* lost. Every check passed, so both providers stay on the candidate.
+FailToConfirm ==
+  /\ phase = "confirm"
+  /\ undo = "auto"
+  /\ mode # "disabled"
+  /\ phase' = IF Fault = "rollBackChecked" THEN "recover" ELSE "unconfirmed"
+  /\ \/ UNCHANGED release
+     \/ Confirmed
+  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, checked, restoreFailed>>
+
+\* Someone restored Cloud Run by hand meanwhile, or moved its traffic without
+\* the record. Confirming then finds that the release serves no longer.
+MoveAway ==
+  /\ phase = "confirm"
+  /\ undo = "auto"
+  /\ mode # "disabled"
+  /\ undo' = "gone"
+  /\ phase' = "recover"
+  /\ \/ /\ live' = [live EXCEPT ![GCP] = Baseline(GCP)]
+        /\ recorded' = Baseline(GCP)
+        /\ pending' = FALSE
+     \/ /\ live' = [live EXCEPT ![GCP] = "partial"]
+        /\ UNCHANGED <<recorded, pending>>
+  /\ UNCHANGED <<lock, doubt, refused, stolen, unreached>>
+  /\ UNCHANGED <<mode, migrated, staged, attempted, healthy, checked, restoreFailed>>
+
+\* The skill's steps for undoing a release that passed its checks.
+UndoByHand ==
+  /\ phase = "unconfirmed"
+  /\ phase' = "recover"
+  /\ undo' = "byHand"
+  /\ UNCHANGED <<mode, migrated, staged, attempted, live, healthy, checked, restoreFailed, release>>
 
 Restored(side) ==
   [live EXCEPT ![side] =
@@ -222,12 +258,21 @@ RestoreGCP ==
              /\ pending' = TRUE
              /\ UNCHANGED recorded
 
-\* Each pending side gets its own restore outcome, even after another fails.
+\* After a failed check each side gets its own restore outcome, even after
+\* another fails. A release that passed its checks works on both sides, so
+\* there Vercel follows Cloud Run and stays if Cloud Run could not return.
+VercelMayFollow == undo = "auto" \/ Fault = "vercelFirst" \/ GCP \notin attempted
+VercelStays == undo # "auto" /\ GCP \in restoreFailed /\ Fault # "vercelFirst"
+
 Restore ==
   /\ phase = "recover"
   /\ \E side \in attempted:
+       /\ side = VC => VercelMayFollow
        /\ attempted' = attempted \ {side}
-       /\ IF side = GCP THEN RestoreGCP ELSE RestoreVercel
+       /\ IF side = GCP THEN RestoreGCP
+          ELSE IF VercelStays
+          THEN restoreFailed' = restoreFailed \cup {VC} /\ UNCHANGED <<live, release>>
+          ELSE RestoreVercel
   /\ UNCHANGED <<phase, mode, migrated, staged, healthy, checked>>
 
 ReportRecovery ==
@@ -259,19 +304,24 @@ Lose ==
         /\ UNCHANGED live
 
 Done ==
-  /\ phase \in {"released", "restored", "recoveryNeeded", "lost"}
+  /\ phase \in {"released", "unconfirmed", "restored", "recoveryNeeded", "lost"}
   /\ Fault # "deadlock"
   /\ UNCHANGED vars
 
-Next == Prepare \/ Migrate \/ ProbeStagedVercel \/ PromoteGCP \/ CheckGCP
-        \/ PromoteVercel \/ Smoke \/ Confirm \/ Fail \/ Lose \/ Restore
-        \/ ReportRecovery \/ Done
+Next ==
+  \/ MoveAway
+  \/ UndoByHand
+  \/ /\ UNCHANGED undo
+     /\ \/ Prepare \/ Migrate \/ ProbeStagedVercel \/ PromoteGCP \/ CheckGCP
+        \/ PromoteVercel \/ Smoke \/ Confirm \/ FailToConfirm \/ Fail \/ Lose
+        \/ Restore \/ ReportRecovery \/ Done
 
 NoPreMigrationLiveTraffic ==
   ~migrated => \A side \in Sides: live[side] = Baseline(side)
 
 NoSilentBrokenOrSplitTerminalState ==
-  /\ phase = "released" => \A side \in Sides: live[side] = "candidate"
+  /\ phase \in {"released", "unconfirmed"} =>
+       \A side \in Sides: live[side] = "candidate"
   /\ phase = "restored" =>
        /\ restoreFailed = {}
        /\ attempted = {}
@@ -281,7 +331,7 @@ NoSilentBrokenOrSplitTerminalState ==
 NoPromotedUntestedRelease ==
   /\ (live[VC] = "candidate" /\ phase \notin {"recover", "recoveryNeeded", "lost"}) =>
        staged /\ (mode = "disabled" \/ healthy)
-  /\ phase = "released" => checked
+  /\ phase \in {"released", "unconfirmed"} => checked
 
 RollbackTargetsRecordedBaseline ==
   \A side \in Sides:
@@ -310,13 +360,22 @@ OnlyCheckedReleaseIsGood ==
 
 \* A cutover that ended without releasing never leaves its own release to a
 \* next release as the one to roll back to. The exception passed every check:
-\* the workflow was lost, or its rollback never reached the record, right
-\* after the confirmation landed.
+\* the workflow was lost right after the confirmation landed, or a restore by
+\* hand of a confirmed release never reached the record.
 FailedReleaseNeverBecomesBaseline ==
   (NextMayStart /\ phase \in {"restored", "recoveryNeeded", "lost"}) =>
     /\ live[GCP] = recorded
     /\ \/ recorded = Baseline(GCP)
-       \/ checked /\ (unreached \/ phase = "lost")
+       \/ checked /\ (unreached /\ undo = "byHand" \/ phase = "lost")
+
+\* Nothing rolls back by itself a release that passed every check and serves.
+CheckedReleaseStaysLive ==
+  (checked /\ phase \in {"recover", "restored", "recoveryNeeded"}) => undo # "auto"
+
+\* Undoing a release that passed its checks never puts the old website on the
+\* new backend.
+VercelFollowsCloudRun ==
+  (undo # "auto" /\ live[VC] = Baseline(VC)) => live[GCP] = Baseline(GCP)
 
 \* The automatic rollback runs unless the failed promotion may still be
 \* running, and then it touches nothing.
