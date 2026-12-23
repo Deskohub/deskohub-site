@@ -299,6 +299,11 @@ export async function PassAdministrationAudit({
     reassign: m.passActionsReassign,
     validity: m.passActionsValidity,
   };
+  const lostDayNotices = [
+    ["givenAway", m.passActionsBookingsGivenAway],
+    ["cancelled", m.passActionsBookingsCancelled],
+    ["passed", m.passActionsBookingsPassed],
+  ] as const;
   if (!audit.length) return null;
   const formatDates = (dates: readonly string[]) =>
     dates.map((date) => formatAdministrationPlainDate(date, locale)).join(", ");
@@ -340,14 +345,16 @@ export async function PassAdministrationAudit({
                 )}
               </AdministrationAlert>
             )}
-            {!!event.transferProgress?.givenAway?.length && (
-              <AdministrationAlert status="warning">
-                {m.passActionsBookingsGivenAway(
-                  { dates: formatDates(event.transferProgress.givenAway) },
-                  { locale }
-                )}
-              </AdministrationAlert>
-            )}
+            {lostDayNotices.map(([reason, message]) => {
+              const dates = event.transferProgress?.[reason];
+              return (
+                !!dates?.length && (
+                  <AdministrationAlert key={reason} status="warning">
+                    {message({ dates: formatDates(dates) }, { locale })}
+                  </AdministrationAlert>
+                )
+              );
+            })}
           </li>
         ))}
       </ul>

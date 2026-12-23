@@ -12,13 +12,14 @@ import {
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { asc, eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Data, Effect, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   type passPurchases,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../../db/schema";
+import type { LostPassDayReason } from "../../../db/schema/pass-administration-changes";
 import { decodeBookedStart } from "../../reservation/backend/booked-reservation";
 import { isAttachedPassDayBooking } from "./match-unlimited-pass-day-hold";
 import { endReleasedPassDay } from "./unlimited-pass-day-transitions";
@@ -73,7 +74,7 @@ export const passAccessEnd = ({
 /** The dates of the days a change books, which its rollback cancels. */
 export type BookedByChange = ReadonlySet<PlainDate>;
 
-type SettleOptions = {
+export type SettleOptions = {
   readonly booked?: BookedByChange;
   /** The new holder, who may already have some bookings of a pending transfer. */
   readonly recipientId?: DotyposCustomerId;
@@ -88,9 +89,10 @@ export type HeldPassDay = {
   readonly bookedOn: PlainDate;
 };
 
-type EndedPassDay = {
-  readonly _tag: "cancelled" | "passed" | "another-customer";
-};
+/** Staff changed the booking after the change read it, so the next try judges it again. */
+export class PassDayBookingChanged extends Data.TaggedError(
+  "PassDayBookingChanged"
+) {}
 
 /**
  * Judges one booking of a pass day. Every change to a pass uses this answer,
@@ -102,7 +104,7 @@ export const judgePassDayBooking = (
   booking: DotyposReservation | undefined,
   now: Temporal.Instant,
   { booked, recipientId }: SettleOptions = {}
-): HeldPassDay | EndedPassDay => {
+): HeldPassDay | { readonly _tag: LostPassDayReason } => {
   if (!booking || booking.status === "CANCELLED") return { _tag: "cancelled" };
   const bookedOn = Option.match(decodeBookedStart(booking), {
     onNone: () => day.serviceDate,
@@ -132,7 +134,7 @@ export const judgePassDayBooking = (
   );
   return isTheirs
     ? { _tag: "held", day, booking, bookedOn }
-    : { _tag: "another-customer" };
+    : { _tag: "givenAway" };
 };
 
 const readBookings = Effect.fnUntraced(function* (
@@ -158,14 +160,17 @@ const readBookings = Effect.fnUntraced(function* (
   return found;
 });
 
+type LostPassDay = {
+  readonly day: AttachedPassDay;
+  readonly reason: LostPassDayReason;
+};
+
 /**
- * The first step of every change to a pass, its rollbacks and its retries,
- * under the pass fulfillment section. Reads the live booking of each day and
- * ends the days whose booking is cancelled, has passed, or belongs to another
- * customer, without writing to Dotypos. The change works only from the days
- * this returns, and fails here when Dotypos cannot be read.
+ * Reads the live booking of each day of a pass and judges it, without writing
+ * anything. Fails when Dotypos cannot be read. `endLostPassDays` must end the
+ * lost days before a change works from the others.
  */
-export const settleUnlimitedPassDays = Effect.fn("settleUnlimitedPassDays")(
+export const judgeUnlimitedPassDays = Effect.fn("judgeUnlimitedPassDays")(
   function* (purchase: Purchase, options: SettleOptions = {}) {
     const active = (yield* readUnlimitedPassDays(purchase.id)).filter(
       (day) => !isEndedPassDay(day)
@@ -178,7 +183,7 @@ export const settleUnlimitedPassDays = Effect.fn("settleUnlimitedPassDays")(
     );
     const now = yield* currentInstant;
     const held: HeldPassDay[] = [];
-    const givenAway: PlainDate[] = [];
+    const lost: LostPassDay[] = [];
     for (const day of attached) {
       const judged = judgePassDayBooking(
         purchase,
@@ -187,30 +192,81 @@ export const settleUnlimitedPassDays = Effect.fn("settleUnlimitedPassDays")(
         now,
         options
       );
-      if (judged._tag === "held") {
-        held.push(judged);
-        continue;
-      }
-      if (judged._tag === "another-customer") {
-        givenAway.push(day.serviceDate);
-        yield* Effect.logWarning(
-          "Unlimited pass day booking belongs to another customer"
-        );
-      }
-      yield* endReleasedPassDay(day, day.dotyposReservationId, now, {
-        bookingPassed: judged._tag === "passed",
-      });
+      if (judged._tag === "held") held.push(judged);
+      else lost.push({ day, reason: judged._tag });
     }
     return {
       held,
+      lost,
       /** Days whose booking number is not stored, so nothing can be read. */
       unattached: active.filter((day) => day.dotyposReservationId === null),
-      /** Dates whose booking staff gave to another customer: it stays. */
-      givenAway,
     };
   }
 );
 
-export type SettledPassDays = Effect.Success<
-  ReturnType<typeof settleUnlimitedPassDays>
+export type SettledPassDays = Omit<
+  Effect.Success<ReturnType<typeof judgeUnlimitedPassDays>>,
+  "lost"
 >;
+
+export type LostPassDates = Readonly<
+  Record<LostPassDayReason, readonly PlainDate[]>
+>;
+
+/**
+ * The only place that ends a day the member lost: its booking was cancelled,
+ * has passed, or belongs to another customer. `record` stores why in the same
+ * transaction, so a day never ends without its reason. Dotypos is not written.
+ */
+export const endLostPassDays = Effect.fn("endLostPassDays")(function* <A, E, R>(
+  lost: readonly LostPassDay[],
+  record: (dates: LostPassDates) => Effect.Effect<A, E, R>
+) {
+  const { transaction } = yield* WorkspaceDatabase;
+  return yield* transaction(
+    Effect.gen(function* () {
+      const now = yield* currentInstant;
+      for (const { day, reason } of lost) {
+        const ended = yield* endReleasedPassDay(
+          day,
+          day.dotyposReservationId,
+          now,
+          { bookingPassed: reason === "passed" }
+        );
+        if (!ended) return yield* new PassDayBookingChanged();
+      }
+      const datesLost = (why: LostPassDayReason) =>
+        lost.flatMap(({ day, reason }) => {
+          // A change was already cancelling this day, so it is no surprise to
+          // staff unless its booking stays with another customer.
+          const isExpected =
+            reason !== "givenAway" && day.reservationState === "cancelling";
+          return reason === why && !isExpected ? [day.serviceDate] : [];
+        });
+      return yield* record({
+        givenAway: datesLost("givenAway"),
+        cancelled: datesLost("cancelled"),
+        passed: datesLost("passed"),
+      });
+    })
+  );
+});
+
+/**
+ * The first step of every change to a pass, its rollbacks and its retries,
+ * under the pass fulfillment section. The change works only from the days this
+ * returns, and fails here when Dotypos cannot be read.
+ */
+export const settleUnlimitedPassDays = Effect.fn("settleUnlimitedPassDays")(
+  function* <A, E, R>(
+    purchase: Purchase,
+    options: SettleOptions,
+    record: (dates: LostPassDates) => Effect.Effect<A, E, R>
+  ) {
+    const { lost, ...settled } = yield* judgeUnlimitedPassDays(
+      purchase,
+      options
+    );
+    return { settled, recorded: yield* endLostPassDays(lost, record) };
+  }
+);

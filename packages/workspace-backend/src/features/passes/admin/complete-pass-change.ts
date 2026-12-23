@@ -31,7 +31,11 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
-import { emptyPassTransferProgress } from "../../../db/schema/pass-administration-changes";
+import {
+  emptyPassTransferProgress,
+  type LostPassDayReason,
+  type PassTransferProgress,
+} from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
@@ -42,6 +46,7 @@ import {
   isEndedPassDay,
   readUnlimitedPassDays,
   type SettledPassDays,
+  type SettleOptions,
   settleUnlimitedPassDays,
 } from "../backend/settle-unlimited-pass-days";
 import { syncPassUnlimitedAutoRenewalDate } from "../backend/unlimited-auto-renewal-ledger";
@@ -49,7 +54,6 @@ import {
   attemptUnlimitedPassHolds,
   confirmUnlimitedPassDays,
   releaseSettledPassDays,
-  releaseUnlimitedPassDays,
 } from "../backend/unlimited-pass-holds";
 import { requireUnlimitedPassWindow } from "../backend/unlimited-pass-orders";
 import { savePassHolder } from "./apply-pass-adjustment";
@@ -68,7 +72,13 @@ const finishPassChange = Effect.fn("finishPassChange")(function* (
   const now = yield* currentInstant;
   const [settled] = yield* db
     .update(passAdministrationChanges)
-    .set(status === "completed" ? { completedAt: now } : { failedAt: now })
+    .set({
+      ...(status === "completed" ? { completedAt: now } : { failedAt: now }),
+      // Nothing is left to check, but the reasons days were lost stay.
+      ...(record.transferProgress && {
+        transferProgress: { ...record.transferProgress, conflicts: [] },
+      }),
+    })
     .where(
       and(
         eq(passAdministrationChanges.requestId, record.requestId),
@@ -126,14 +136,15 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
   return yield* transaction(finishPassChange(record, "completed"));
 });
 
-const hasUnsettledDayMoves = Effect.fn("hasUnsettledDayMoves")(function* (
+/** The dates of days whose automatic move to another table is unfinished. */
+const readMovingDates = Effect.fn("readMovingDates")(function* (
   passId: Purchase["id"],
   range: DayRange
 ) {
   const { db } = yield* WorkspaceDatabase;
   const moveJournal = passDayMoveJournal(db);
-  const [unsettledMove] = yield* db
-    .select({ id: moveJournal.reservationId })
+  const moving = yield* db
+    .select({ date: workspaceReservations.serviceDate })
     .from(moveJournal)
     .innerJoin(
       workspaceReservations,
@@ -147,39 +158,61 @@ const hasUnsettledDayMoves = Effect.fn("hasUnsettledDayMoves")(function* (
         isNull(moveJournal.settledAt)
       )
     )
-    .limit(1);
-  return unsettledMove !== undefined;
+    .orderBy(asc(workspaceReservations.serviceDate));
+  return moving.flatMap(({ date }) => date ?? []);
 });
 
-type DayNotices = {
-  /** Days whose booking staff gave to another customer. */
-  readonly givenAway?: readonly PlainDate[];
-  /** Days that hold the change up until staff check their booking. */
-  readonly conflicts?: readonly PlainDate[];
-};
-
-/** Shows staff the days they should know about in the change history. */
-const saveDayNotices = Effect.fn("saveDayNotices")(function* (
+const saveProgress = Effect.fn("saveProgress")(function* (
   record: ChangeRecord,
-  { givenAway = [], conflicts }: DayNotices
+  changes: Partial<PassTransferProgress>
 ) {
-  const progress = record.transferProgress ?? emptyPassTransferProgress;
-  if (
-    givenAway.length === 0 &&
-    (!conflicts || conflicts.length + progress.conflicts.length === 0)
-  )
-    return record;
   const { db } = yield* WorkspaceDatabase;
   const transferProgress = {
-    ...progress,
-    conflicts: conflicts ?? progress.conflicts,
-    givenAway: [...new Set([...(progress.givenAway ?? []), ...givenAway])],
+    ...(record.transferProgress ?? emptyPassTransferProgress),
+    ...changes,
   };
   yield* db
     .update(passAdministrationChanges)
     .set({ transferProgress })
     .where(eq(passAdministrationChanges.requestId, record.requestId));
   return { ...record, transferProgress };
+});
+
+/** Shows staff which days hold the change up, until a later try resolves them. */
+const saveUnresolvedDays = (
+  record: ChangeRecord,
+  conflicts: readonly PlainDate[]
+) =>
+  conflicts.length + (record.transferProgress?.conflicts.length ?? 0) === 0
+    ? Effect.succeed(record)
+    : saveProgress(record, { conflicts });
+
+/** Settles the days, and shows staff in the change history why any were lost. */
+const settleChangedPassDays = Effect.fn("settleChangedPassDays")(function* (
+  record: ChangeRecord,
+  purchase: Purchase,
+  options: SettleOptions
+) {
+  const { settled, recorded } = yield* settleUnlimitedPassDays(
+    purchase,
+    options,
+    (dates) => {
+      const add = (reason: LostPassDayReason) => [
+        ...new Set([
+          ...(record.transferProgress?.[reason] ?? []),
+          ...dates[reason],
+        ]),
+      ];
+      return Object.values(dates).every(({ length }) => length === 0)
+        ? Effect.succeed(record)
+        : saveProgress(record, {
+            givenAway: add("givenAway"),
+            cancelled: add("cancelled"),
+            passed: add("passed"),
+          });
+    }
+  );
+  return { settled, record: recorded };
 });
 
 /** Releases every day booked on or after the date the member's access ends. */
@@ -190,15 +223,12 @@ const endPassDays = Effect.fn("endPassDays")(function* (
   range: DayRange
 ) {
   const { transaction } = yield* WorkspaceDatabase;
-  if (yield* hasUnsettledDayMoves(purchase.id, range)) return record;
-  const { released, missing } = yield* releaseSettledPassDays(
-    purchase,
-    settled
-  );
-  const saved = yield* saveDayNotices(record, { conflicts: missing });
-  return released
-    ? yield* transaction(finishPassChange(saved, "completed"))
-    : saved;
+  const moving = yield* readMovingDates(purchase.id, range);
+  if (moving.length > 0) return yield* saveUnresolvedDays(record, moving);
+  const unresolved = yield* releaseSettledPassDays(purchase, settled);
+  return unresolved.length > 0
+    ? yield* saveUnresolvedDays(record, unresolved)
+    : yield* transaction(finishPassChange(record, "completed"));
 });
 
 const transferPassDays = Effect.fn("transferPassDays")(function* (
@@ -218,7 +248,8 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
     return yield* new PassChangeRefused({ reason: "changed" });
   }
   const range = { from: purchase.validFrom, until: purchase.validUntil };
-  if (yield* hasUnsettledDayMoves(purchase.id, range)) return record;
+  const moving = yield* readMovingDates(purchase.id, range);
+  if (moving.length > 0) return yield* saveUnresolvedDays(record, moving);
   const now = yield* currentInstant;
   const initial = record.transferProgress ?? emptyPassTransferProgress;
   let progress = initial;
@@ -289,8 +320,11 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
         (outcome.failure._tag === "DotyposRejected" &&
           (outcome.failure.reason === "not-found" ||
             outcome.failure.reason === "invalid-request"));
-      if (permanentConflict)
-        yield* save({ ...progress, rollingBack: true, conflicts: [day] });
+      yield* save({
+        ...progress,
+        rollingBack: permanentConflict,
+        conflicts: [day],
+      });
       return record;
     }
     yield* save(
@@ -310,11 +344,10 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
     });
     return record;
   }
-  if (rollback && progress.conflicts.length > 0)
-    yield* save({ ...progress, conflicts: [] });
+  const latestRecord = { ...record, transferProgress: progress };
   return yield* transaction(
     Effect.gen(function* () {
-      if (rollback) return yield* finishPassChange(record, "failed");
+      if (rollback) return yield* finishPassChange(latestRecord, "failed");
       const finalizedAt = yield* currentInstant;
       // Reconciliation reverses the provider changes if midnight passed while transferring.
       if (getWorkspaceDate(finalizedAt).toString() >= purchase.validFrom)
@@ -347,7 +380,7 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
           )
         );
       yield* savePassHolder(latest, change.holderAccountId, finalizedAt);
-      return yield* finishPassChange(record, "completed");
+      return yield* finishPassChange(latestRecord, "completed");
     })
   );
 });
@@ -369,16 +402,17 @@ const rollbackPassChangeHolds = Effect.fn("rollbackPassChangeHolds")(function* (
       .set({ holdRollbackAt: now })
       .where(eq(passAdministrationChanges.requestId, record.requestId));
   }
-  if (yield* hasUnsettledDayMoves(purchase.id, range)) return record;
-  const { released, givenAway, missing } = yield* releaseUnlimitedPassDays(
+  const moving = yield* readMovingDates(purchase.id, range);
+  if (moving.length > 0) return yield* saveUnresolvedDays(record, moving);
+  // The change may have booked days since it started, so settle again.
+  const { settled, record: saved } = yield* settleChangedPassDays(
+    record,
     purchase,
-    booked
+    { booked }
   );
-  const saved = yield* saveDayNotices(record, {
-    givenAway,
-    conflicts: missing,
-  });
-  if (!released) return saved;
+  const unresolved = yield* releaseSettledPassDays(purchase, settled, booked);
+  if (unresolved.length > 0)
+    return yield* saveUnresolvedDays(saved, unresolved);
   return yield* transaction(
     Effect.gen(function* () {
       if (grant) {
@@ -472,7 +506,16 @@ const confirmPassChangeDays = Effect.fn("confirmPassChangeDays")(function* (
           day.reservationHoldExpiresAt &&
           Temporal.Instant.compare(now, day.reservationHoldExpiresAt) >= 0)
     );
-    return shouldRelease ? yield* rollback : record;
+    if (shouldRelease) return yield* rollback;
+    // Workspace asked for these bookings but cannot tell which they are.
+    return yield* saveUnresolvedDays(
+      record,
+      days.flatMap((day) =>
+        day.passDayHoldRequestedAt && !day.dotyposReservationId
+          ? [day.serviceDate]
+          : []
+      )
+    );
   }
   return yield* transaction(
     Effect.gen(function* () {
@@ -572,15 +615,16 @@ export const completePassChange = Effect.fn("completePassChange")(function* (
     const booked = booking
       ? new Set(current.transferProgress?.booked ?? datesIn(booking))
       : undefined;
-    const settled = yield* settleUnlimitedPassDays(purchase, {
-      booked,
-      ...(change._tag === "reassign" && {
-        recipientId: change.holderCustomerId,
-      }),
-    });
-    const saved = yield* saveDayNotices(current, {
-      givenAway: settled.givenAway,
-    });
+    const { settled, record: saved } = yield* settleChangedPassDays(
+      current,
+      purchase,
+      {
+        booked,
+        ...(change._tag === "reassign" && {
+          recipientId: change.holderCustomerId,
+        }),
+      }
+    );
     if (booking && booked) {
       const grant = change._tag === "grant";
       return yield* confirmPassChangeDays(

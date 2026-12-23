@@ -18,16 +18,20 @@ import { sensitiveText } from "../sensitive-text";
 import { customerAccounts } from "./customer-accounts";
 import { passPurchases } from "./pass-purchases";
 
+/** Why a day left the pass although no change to the pass released it. */
+export type LostPassDayReason = "givenAway" | "cancelled" | "passed";
+
 export type PassTransferProgress = {
   readonly rollingBack: boolean;
   readonly attempted: readonly PlainDate[];
   readonly transferred: readonly PlainDate[];
-  /** Days a transfer could not give back, which staff must check first. */
+  /** Days still unresolved, whose booking staff may have to check. */
   readonly conflicts: readonly PlainDate[];
   /** The days an extension books. A rollback cancels these and no others. */
   readonly booked?: readonly PlainDate[];
-  /** Days Workspace ended because staff gave the booking to another customer. */
-  readonly givenAway?: readonly PlainDate[];
+} & {
+  /** Days that left the pass, by reason: another customer has the booking, staff cancelled it, or it has passed. */
+  readonly [Reason in LostPassDayReason]?: readonly PlainDate[];
 };
 
 export const emptyPassTransferProgress: PassTransferProgress = {
