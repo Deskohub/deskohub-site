@@ -104,6 +104,7 @@ const runAttempt = async ({
         GITHUB_REPOSITORY: "example/workspace",
         GITHUB_RUN_ATTEMPT: String(attempt),
         GITHUB_RUN_ID: runId,
+        GITHUB_SERVER_URL: "https://github.com",
         GITHUB_STEP_SUMMARY: summaryPath,
         GITHUB_WORKFLOW_SHA: "f".repeat(40),
         PATH: `${bin}:${process.env.PATH}`,
@@ -148,6 +149,18 @@ const runAttempt = async ({
   };
 };
 
+/** What a summary lists for each attempt; each row links to its attempt. */
+const history = ({ summary }: Awaited<ReturnType<typeof runAttempt>>) =>
+  [
+    ...summary.matchAll(
+      /^\| \[(\d+)\]\(https:\/\/github\.com\/example\/workspace\/actions\/runs\/\d+\/attempts\/\1\) \| (\S+)[^|]* \| (.*) \|$/gm
+    ),
+  ].map(([, attempt, failure, subject]) => {
+    if (failure === "Nexi") return `${attempt} Nexi: ${subject}`;
+    if (failure === "**Not") return `${attempt} ours: ${subject}`;
+    return `${attempt} unknown`;
+  });
+
 const settledTests = ({ settled }: Awaited<ReturnType<typeof runAttempt>>) =>
   Object.values(settled).flatMap(({ tests }) => tests);
 
@@ -183,10 +196,8 @@ describe("passed tests across attempts of one run", () => {
     });
     expect(third.exitCode).toBe(0);
     // The summary keeps every Nexi failure and each pass's own attempt.
-    expect(third.summary).toContain(
-      "| 1 | Nexi sandbox (`nexi_hosted_continue_provider_error_page`) | `b` |"
-    );
-    expect(third.summary).toContain("| 2 | Nexi sandbox");
+    expect(history(third)).toEqual(["1 Nexi: `b`", "2 Nexi: `b`"]);
+    expect(third.summary).toContain("nexi_hosted_continue_provider_error_page");
     expect(third.summary).toContain("Passed in attempt 1 (2)");
     expect(third.summary).toContain("Passed in attempt 3 (1)");
   });
@@ -252,7 +263,7 @@ describe("passed tests across attempts of one run", () => {
     });
     expect(settledTests(third)).toEqual([]);
     expect(third.exitCode).toBe(0);
-    expect(third.summary).toContain("| 2 | **Not Nexi's** | `b` |");
+    expect(history(third)).toEqual(["1 Nexi: `b`", "2 ours: `b`"]);
   });
 
   test("start from zero when a Nexi failure and another failure share an attempt", async () => {
@@ -348,15 +359,69 @@ describe("passed tests across attempts of one run", () => {
         outcome: "success",
       });
       expect(second.exitCode).toBe(0);
-      expect(
-        [
-          ...second.summary.matchAll(
-            /^\| 1 \| \*\*Not Nexi's\*\* \| `(.+)` \|$/gm
-          ),
-        ].map(([, subject]) => subject)
-      ).toEqual(ours);
+      expect(history(second).filter((row) => row.startsWith("1 ours"))).toEqual(
+        ours.map((subject) => `1 ours: \`${subject}\``)
+      );
     });
   }
+
+  const passes = {
+    checkout: { a: "passed", b: "passed", c: "skipped" },
+    navigation: { n: "passed" },
+    outcome: "success",
+  } as const satisfies Omit<Attempt, "attempt">;
+  const testFailed = {
+    ...onlyNexiStopped,
+    checkout: { ...onlyNexiStopped.checkout, a: "failed" },
+  } as const satisfies Attempt;
+  // Each ends with an attempt that passes. `undefined` is an attempt that
+  // failed before this script ran.
+  const endings: Readonly<
+    Record<
+      string,
+      [readonly (Omit<Attempt, "attempt"> | undefined)[], string[]]
+    >
+  > = {
+    "the tests of one never started": [
+      [onlyNexiStopped, { outcome: "skipped" }],
+      ["1 Nexi: `b`", "2 unknown"],
+    ],
+    "one failed before this script ran": [
+      [testFailed, undefined],
+      ["1 unknown", "2 unknown"],
+    ],
+    "one passed its tests but failed afterwards": [
+      [testFailed, passes],
+      ["1 unknown", "2 unknown"],
+    ],
+    "the commit is older than the report": [
+      [{ outcome: "failure" }, { outcome: "failure" }],
+      ["1 unknown", "2 unknown"],
+    ],
+    "all were recorded": [
+      [testFailed, onlyNexiStopped],
+      ["1 Nexi: `b`", "1 ours: `a`", "2 Nexi: `b`"],
+    ],
+  };
+  for (const [name, [attempts, rows]] of Object.entries(endings)) {
+    test(`do not hide an earlier attempt when ${name}`, async () => {
+      for (const [index, attempt] of attempts.entries())
+        if (attempt) await runAttempt({ ...attempt, attempt: index + 1 });
+      const third = await runAttempt({ ...passes, attempt: 3 });
+      expect(third.exitCode).toBe(0);
+      expect(history(third).sort()).toEqual(rows);
+    });
+  }
+
+  test("name every earlier attempt after all jobs were re-run", async () => {
+    await runAttempt(testFailed);
+    const second = await runAttempt({
+      ...passes,
+      attempt: 2,
+      resolvedAttempt: 2,
+    });
+    expect(history(second)).toEqual(["1 unknown"]);
+  });
 
   const others: Readonly<Record<string, Partial<Attempt>>> = {
     commit: { env: { TARGET_SHA: "b".repeat(40) } },
@@ -433,13 +498,14 @@ describe("a run that exits successfully", () => {
 
     const third = await runAttempt({ ...onlyNexiStopped, attempt: 3 });
     expect(settledTests(third)).toEqual([]);
-    expect(third.summary).toContain("| 1 | Nexi sandbox");
-    expect(third.summary).toContain("| 2 | **Not Nexi's**");
+    expect(history(third).slice(0, 2)).toEqual(["1 Nexi: `b`", "2 unknown"]);
   });
 
   test("passes for a head that predates the report and ran everything", async () => {
-    const run = await runAttempt({ attempt: 1, outcome: "success" });
+    await runAttempt({ attempt: 1, outcome: "failure" });
+    const run = await runAttempt({ attempt: 2, outcome: "success" });
     expect(run.exitCode).toBe(0);
+    expect(history(run)).toEqual(["1 unknown"]);
   });
 });
 

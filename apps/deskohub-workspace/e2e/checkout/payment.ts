@@ -715,11 +715,15 @@ export const observePayRequest = (session: E2EBrowserSession) =>
   });
 
 /**
- * Whether the app gave up on Nexi's payment session. The app stores a new
- * attempt just before it asks Nexi, and answers the Pay request once Nexi's
- * request limit is over. So the attempt has no session, and the time from its
- * creation to that answer is the limit itself. Less or more time means that
- * the app failed on its own, before, after or instead of waiting for Nexi.
+ * Whether the app seems to have given up on Nexi's payment session. The app
+ * stores a new attempt just before it asks Nexi, and answers the Pay request
+ * once Nexi's request limit is over. So the attempt has no session, and the
+ * time from its creation to that answer fits the limit. Any other time counts
+ * as the app's own failure.
+ *
+ * The creation time is the start of the transaction that stores the attempt.
+ * Slow work of the app inside that transaction, or between it and the answer,
+ * is therefore part of the measured time and could by coincidence fit as well.
  */
 export const isNexiPaymentSessionUnanswered = (
   { answeredAt }: PayRequestObservation,

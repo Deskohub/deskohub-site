@@ -274,6 +274,46 @@ const addAttempt = (earlier, report) => {
 /** @param {string} id */
 const code = (id) => `\`${id.replaceAll("`", "'").replaceAll("|", "\\|")}\``;
 
+/** @param {number} attempt */
+const attemptLink = (attempt) =>
+  `[${attempt}](${requiredEnv("GITHUB_SERVER_URL")}/${requiredEnv("GITHUB_REPOSITORY")}/actions/runs/${requiredEnv("GITHUB_RUN_ID")}/attempts/${attempt})`;
+
+/**
+ * One row for each known failure and one for each earlier attempt without any,
+ * so that no attempt of this run is left out.
+ *
+ * @param {Pick<Progress, "attempt" | "incidents">} progress
+ */
+const formatHistory = ({ attempt, incidents }) => {
+  const rows = incidents.map(
+    ({ attempt: failedIn, code: diagnostic, kind, subject }) => {
+      const failure =
+        kind === "failed"
+          ? "**Not Nexi's**"
+          : `Nexi sandbox${diagnostic ? ` (${code(diagnostic)})` : ""}`;
+      return { cells: `${failure} | ${code(subject)}`, failedIn };
+    }
+  );
+  for (let earlier = 1; earlier < attempt; earlier++) {
+    if (!rows.some(({ failedIn }) => failedIn === earlier))
+      rows.push({
+        cells: "Unknown | Left no complete record, see its log",
+        failedIn: earlier,
+      });
+  }
+  if (rows.length === 0) return [];
+  return [
+    "| Attempt | Failure | Test or reason |",
+    "| --- | --- | --- |",
+    ...rows
+      .sort((a, b) => a.failedIn - b.failedIn)
+      .map(({ cells, failedIn }) => `| ${attemptLink(failedIn)} | ${cells} |`),
+    "",
+    "An attempt may have failed in more ways than this table lists, for example in a step after its tests. Its log shows them.",
+    "",
+  ];
+};
+
 /** @param {Progress} progress @param {string} verdict */
 const formatSummary = ({ attempt, incidents, suites }, verdict) => {
   const recorded = Object.values(suites);
@@ -287,22 +327,7 @@ const formatSummary = ({ attempt, incidents, suites }, verdict) => {
       ""
     );
   }
-  if (incidents.length > 0) {
-    lines.push("| Attempt | Failure | Test or reason |", "| --- | --- | --- |");
-    for (const {
-      attempt: failedIn,
-      code: diagnostic,
-      kind,
-      subject,
-    } of incidents) {
-      const failure =
-        kind === "failed"
-          ? "**Not Nexi's**"
-          : `Nexi sandbox${diagnostic ? ` (${code(diagnostic)})` : ""}`;
-      lines.push(`| ${failedIn} | ${failure} | ${code(subject)} |`);
-    }
-    lines.push("");
-  }
+  lines.push(...formatHistory({ attempt, incidents }));
   /** @param {string} title @param {string[]} ids */
   const list = (title, ids) =>
     lines.push(
@@ -426,10 +451,14 @@ const record = () => {
   if (!earlier) throw new Error("The restored E2E progress is missing");
   const output = join(directory, "progress.json");
 
-  // The tests never started, so this attempt neither proved nor broke
-  // anything and the next one continues from the same point.
+  // The tests never started, so this attempt proved nothing against them and
+  // the next one continues from the same point. Without an incident, later
+  // summaries say that this attempt left no complete record.
   if (outcome === "skipped") {
     writeJson(output, earlier);
+    summarize(
+      formatSummary(earlier, "The tests of this attempt never started.")
+    );
     return;
   }
 
@@ -437,18 +466,36 @@ const record = () => {
   if (outcome === "success" && !report) {
     // A head older than this report runs every test and exits non-zero when
     // one fails. It never leaves a test out, so its exit code is the proof.
-    if (Object.keys(earlier.suites).length === 0) return;
-    const missing = "the attempt left no report";
-    writeJson(output, { ...addFailure(earlier, missing), suites: {} });
-    throw new Error(`The E2E run passed, but ${missing}`);
+    if (Object.keys(earlier.suites).length === 0) {
+      summarize(
+        formatSummary(
+          earlier,
+          "The run passed on this commit and preview. This commit does not list its tests."
+        )
+      );
+      return;
+    }
+    writeJson(output, { ...earlier, suites: {} });
+    throw new Error("The E2E run passed, but the attempt left no report");
   }
 
+  // Nothing tells whose fault this was, as on a head older than the report.
+  if (outcome === "failure" && !report) {
+    writeJson(output, { ...earlier, suites: {} });
+    summarize(
+      formatSummary(
+        { ...earlier, suites: {} },
+        "This attempt left no report, so its cause is unknown; see its log. The next attempt runs every test again."
+      )
+    );
+    printLine("WORKSPACE E2E NOT RESUMABLE: the attempt left no report");
+    return;
+  }
+
+  const unfinished = "the attempt did not finish";
   const { progress: added, reason } =
     outcome === "cancelled" || !report
-      ? {
-          progress: addFailure(earlier, "the attempt did not finish"),
-          reason: "the attempt did not finish",
-        }
+      ? { progress: addFailure(earlier, unfinished), reason: unfinished }
       : addAttempt(earlier, report);
   const complete =
     !reason &&
