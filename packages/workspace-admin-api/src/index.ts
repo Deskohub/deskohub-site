@@ -429,6 +429,11 @@ export {
   campaignsMinimumDhwVersion,
 } from "./email-campaigns";
 export {
+  EmailValueFormat,
+  EmailValueFormats,
+  emailCustomerValueFormats,
+} from "./email-customer-field-format";
+export {
   EmailCustomerField,
   EmailCustomerSelection,
   EmailCustomerSelectionInvalid,

@@ -635,6 +635,7 @@
   "reservationMonitor2x32FourKDescription": "Zwei 32-Zoll-4K-Monitore für die größte scharfe Arbeitsfläche.",
   "reservationPurposeLabel": "Zweck der Reservierung",
   "reservationPurposeBusinessLabel": "Geschäftliche Nutzung",
+  "reservationPurposePersonalLabel": "Private Nutzung",
   "reservationBusinessUseTooltip": "Bei geschäftlicher Nutzung gelten für uns als Anbieter andere EU-Vorschriften.",
   "reservationCreateInvoiceLabel": "Rechnung erstellen",
   "reservationBillingDetailsLabel": "Rechnungsdaten",
