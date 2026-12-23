@@ -24,14 +24,17 @@ const { AccountIndexScreen } = await import("./account-index-screen");
 test("refreshing the Account tab reads the pass catalogue, the held passes and the renewals again", async () => {
   const { registry, workspace } = makeFakeCustomerData("linked");
   workspace.fail("listPassOffers", "rate-limited");
-  const atoms = [
-    passCatalogAtom,
-    heldPassesAtom("en-US"),
-    unlimitedAutoRenewalsAtom("en-US"),
-  ] as const;
-  const unmounts = atoms.map((atom) => registry.mount(atom));
+  const heldPasses = heldPassesAtom("en-US");
+  const renewals = unlimitedAutoRenewalsAtom("en-US");
+  const unmounts = [
+    registry.mount(passCatalogAtom),
+    registry.mount(heldPasses),
+    registry.mount(renewals),
+  ];
   const settleAll = async () => {
-    for (const atom of atoms) await settle(registry, atom);
+    await settle(registry, passCatalogAtom);
+    await settle(registry, heldPasses);
+    await settle(registry, renewals);
   };
   const reads = () => ({
     catalog: workspace.calls.filter((call) => call === "listPassOffers").length,
