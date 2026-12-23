@@ -91,7 +91,7 @@ const markScrolled = ({ currentTarget }: React.UIEvent<HTMLElement>) => {
  * Scrolls to a control that Tab or Shift+Tab moves focus to within the panel.
  * Radix wraps focus around the panel's ends without scrolling, and the close
  * button at the end is always in view, so the first control could take focus
- * out of sight. Focus moved by a press or a script never scrolls the panel: a
+ * out of sight. Focus moved by a press or a script is left to the browser: a
  * pressed control must stay under the pointer.
  */
 const useTabReveal = () => {
@@ -108,7 +108,13 @@ const useTabReveal = () => {
         pendingTab.current = shiftKey ? "backwards" : "forwards";
     },
     onKeyUpCapture: forgetTab,
-    onPointerDownCapture: forgetTab,
+    onPointerDownCapture: ({
+      currentTarget: panel,
+    }: React.PointerEvent<HTMLElement>) => {
+      forgetTab();
+      // Browsers would also apply it to a press or drag in a text field.
+      panel.style.removeProperty("scroll-padding");
+    },
     onFocus: (event: React.FocusEvent<HTMLElement>) => {
       const { currentTarget: panel, relatedTarget, target } = event;
       const tab = pendingTab.current;
@@ -128,11 +134,10 @@ const useTabReveal = () => {
         panel.contains(relatedTarget) &&
         target.parentElement !== panel
       ) {
-        // Keeps the control clear of the close button. Only for this scroll:
-        // Firefox also applies it to a press or drag in a text field.
+        // Keeps the control clear of the close button. It stays until the next
+        // press, because WebKit scrolls to a focused field again a moment later.
         panel.style.scrollPadding = "3.25rem 0 0.75rem";
         target.scrollIntoView({ block: "nearest", inline: "nearest" });
-        panel.style.removeProperty("scroll-padding");
       }
     },
   };

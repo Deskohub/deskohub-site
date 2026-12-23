@@ -214,6 +214,7 @@ createRoot(root).render(
         <DialogTitle>Tall form</DialogTitle>
         <DialogDescription>Choose a reservation option.</DialogDescription>
         <input aria-label="First field" className="h-10 w-full" />
+        <input aria-label="Second field" className="h-10 w-full" />
         <div className="h-400" />
         <DialogFooter>
           <Button>Last action</Button>

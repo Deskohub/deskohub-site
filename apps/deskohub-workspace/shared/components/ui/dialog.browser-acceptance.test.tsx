@@ -305,6 +305,59 @@ for (const engine of [chromium, firefox, webkit]) {
   );
 
   test.skipIf(!available)(
+    `Shift+Tab leaves a field clear of the close button in ${engine.name()}`,
+    async () => {
+      const engineBrowser = await engine.launch({ headless: true });
+      try {
+        await withPage(async (page) => {
+          await page.setViewportSize({ width: 667, height: 375 });
+          await page
+            .getByRole("button", { name: "Open tall form", exact: true })
+            .click();
+          const panel = page.getByRole("dialog", { name: "Tall form" });
+          const field = panel.getByLabel("First field");
+          const close = panel.getByRole("button", {
+            name: "Close",
+            exact: true,
+          });
+          await panel.evaluate((node) =>
+            Promise.all(node.getAnimations().map(({ finished }) => finished))
+          );
+          await panel
+            .getByLabel("Second field")
+            .evaluate((node) => node.focus({ preventScroll: true }));
+
+          // The field sits level with the close button.
+          await field.evaluate((node) => {
+            const scroller = node.closest('[role="dialog"]');
+            if (!scroller) throw new Error("The panel is missing.");
+            scroller.scrollTop +=
+              node.getBoundingClientRect().top -
+              scroller.getBoundingClientRect().top -
+              20;
+          });
+          await page.waitForTimeout(300);
+          await page.keyboard.press("Shift+Tab");
+          await expectInBrowser(field).toBeFocused();
+          // WebKit scrolls to a focused field again a moment later.
+          await page.waitForTimeout(500);
+          const [fieldBox, closeBox] = await Promise.all([
+            field.boundingBox(),
+            close.boundingBox(),
+          ]);
+          if (!fieldBox || !closeBox)
+            throw new Error("The field or the close button is not visible.");
+          expect(fieldBox.y).toBeGreaterThanOrEqual(
+            closeBox.y + closeBox.height
+          );
+        }, engineBrowser);
+      } finally {
+        await engineBrowser.close();
+      }
+    }
+  );
+
+  test.skipIf(!available)(
     `a pop-up stays still when a press or a script moves focus in ${engine.name()}`,
     async () => {
       const engineBrowser = await engine.launch({ headless: true });
@@ -323,7 +376,13 @@ for (const engine of [chromium, firefox, webkit]) {
           });
           const scrollTop = () => panel.evaluate((node) => node.scrollTop);
           await field.fill("Winter sale offer 2027");
-          // A Tab press that is over must not count for the focus below.
+          // Tab presses that are over must not count for the focus below.
+          await page.keyboard.press("Shift+Tab");
+          await expectInBrowser(close).toBeFocused();
+          await page.keyboard.press("Tab");
+          await expectInBrowser(field).toBeFocused();
+          // Clears the selection Tab makes, which a press would try to drag.
+          await page.keyboard.press("End");
           await page.keyboard.press("Shift+Tab");
           await expectInBrowser(close).toBeFocused();
 
