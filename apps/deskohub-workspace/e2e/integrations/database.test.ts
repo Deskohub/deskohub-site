@@ -614,6 +614,7 @@ const makeCheckoutRow = (
   provider_order_id: null,
   security_token: null,
   payment_attempt_state: null,
+  payment_attempt_created_at: null,
   amount_value: null,
   amount_exponent: null,
   currency: null,

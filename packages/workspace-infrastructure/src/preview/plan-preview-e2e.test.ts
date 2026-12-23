@@ -10,7 +10,7 @@ const {
   dispatchFixture,
   completeConfirmedRun,
   updateApprovalLedger,
-  waitNextSecond,
+  enterNextSecond,
 } = await import(
   new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
 );
@@ -228,7 +228,7 @@ test("superseded runs do not count as coverage and preserve prior-start proofs a
   const f = await dispatchFixture();
   const superseded = f.history.make({ state: "superseded", flows: "admin" });
   expect(await plan(f.options)).toEqual({ state: "missing", flows: "admin" });
-  await waitNextSecond(superseded.run.updated_at);
+  enterNextSecond(superseded.run.updated_at);
   await completeConfirmedRun(f);
   expect(await plan(f.options)).toEqual({ state: "covered" });
   f.pr.body = "## E2E flows\n- admin\n- payments\n";

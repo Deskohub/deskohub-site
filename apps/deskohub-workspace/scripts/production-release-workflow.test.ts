@@ -74,7 +74,7 @@ describe("deploy-workspace-production workflow", () => {
     // The foundation pins the serving and rollback images before the new
     // image is pushed, so the push can never age either out of retention.
     expect(stepByName("Apply the foundation").run).toContain(
-      "release foundation"
+      "release.run.ts foundation"
     );
     expect(stepIndexOfName("Apply the foundation")).toBeLessThan(
       stepIndexOfName("Build and push the checked-out commit")
@@ -85,6 +85,30 @@ describe("deploy-workspace-production workflow", () => {
     expect(stepIndexOfName("Migrate production database")).toBeLessThan(
       stepIndexOfName("Promote the staged Cloud Run release")
     );
+  });
+
+  test("checks the backend settings before anything is built, migrated or deployed", () => {
+    const name =
+      "Verify the deploy job supplies every setting the backend needs";
+    const check = stepByName(name);
+    expect(
+      doc.jobs["gcp-baseline"].steps?.some((step) => step.name === name)
+    ).toBe(true);
+    expect(check.if).toBeUndefined();
+    expect(check["continue-on-error"]).toBeUndefined();
+    expect(check.run).toContain("bun scripts/production-stack-config.ts");
+    // Only a deliberately skipped baseline lets the build go on without it.
+    expect(doc.jobs["vercel-build"].if).toContain(
+      "needs.gcp-baseline.result == 'success'"
+    );
+    for (const later of [
+      "Capture the live Cloud Run rollback baseline",
+      "Build staged production deployment",
+      "Apply the foundation",
+      "Migrate production database",
+    ]) {
+      expect(stepIndexOfName(name)).toBeLessThan(stepIndexOfName(later));
+    }
   });
 
   test("typechecks the Workspace on the runner because the Vercel build only builds", () => {
@@ -164,7 +188,7 @@ describe("deploy-workspace-production workflow", () => {
     ).toBeLessThan(promoteScript.indexOf("possibly_started=true"));
     expect(promoteScript.indexOf("possibly_started=true")).toBeGreaterThan(-1);
     expect(promoteScript.indexOf("possibly_started=true")).toBeLessThan(
-      promoteScript.indexOf("release promote")
+      promoteScript.indexOf("release.run.ts promote")
     );
 
     const vercelRestore = stepByName(
@@ -205,6 +229,22 @@ describe("deploy-workspace-production workflow", () => {
     expect(recoveryError.if).toContain("steps.restore-vercel.outcome");
     expect(recoveryError.if).toContain("steps.restore-gcp.outcome");
     expect(recoveryError.run).toContain("recovery-needed");
+  });
+
+  test("lets a cancelled release step record how it ended", () => {
+    // GitHub signals only the step's own process, so the release has to be
+    // that process: any command after it would need the shell to stay.
+    for (const [name, command] of [
+      ["Apply the foundation", "foundation"],
+      ["Promote the staged Cloud Run release", "promote"],
+      ["Restore and verify the recorded Cloud Run baseline", "restore"],
+    ] as const) {
+      const [before, after] = (stepByName(name).run ?? "").split(
+        `exec bun release.run.ts ${command}`
+      );
+      expect(before, name).toBeTruthy();
+      expect(after?.replaceAll("\\\n", "").trim(), name).not.toContain("\n");
+    }
   });
 
   test("promotes Cloud Run, verifies both providers, and commits before IndexNow", () => {
@@ -265,16 +305,61 @@ describe("deploy-workspace-production workflow", () => {
     expect(rawWorkflow.includes("BETTER_AUTH")).toBe(false);
   });
 
-  test("exposes the Neon API key only to the production migration", () => {
+  test("moves campaign texts only after a committed cutover, and can't undo or hide it", () => {
+    const move = doc.jobs["move-campaign-texts"];
+    expect(move.needs).toBe("cutover");
+    // A skipped Cloud Run job must not skip the move silently.
+    expect(move.if).toBe(
+      "$" + "{{ !cancelled() && needs.cutover.result == 'success' }}"
+    );
+    const step = stepByName("Move campaign texts to the Email Library");
+    expect(move.steps).toContainEqual(step);
+    expect(step["continue-on-error"]).toBeUndefined();
+    expect(step["timeout-minutes"]).toBeGreaterThan(0);
+    for (const job of Object.values(doc.jobs))
+      expect([job.needs].flat()).not.toContain("move-campaign-texts");
+  });
+
+  test("Workspace CI runs the campaign text move from a clean install, as the release does", () => {
+    const install = "bun install --frozen-lockfile";
+    const afterInstall = (steps: readonly WorkflowStep[] = []) =>
+      steps.slice(steps.findIndex(({ run }) => run === install) + 1);
+    const [generate, move] = afterInstall(
+      doc.jobs["move-campaign-texts"].steps
+    );
+    expect(move).toBe(stepByName("Move campaign texts to the Email Library"));
+
+    const ci = parseWorkflow(
+      resolve(import.meta.dir, "../../../.github/workflows/workspace-tests.yml")
+    );
+    // Any step between them could generate what the release job lacks.
+    const [ciGenerate, ciMove] = afterInstall(
+      ci.jobs["validate-workspace"]?.steps
+    );
+    expect(ciGenerate?.run).toBeDefined();
+    expect(ciGenerate?.run).toBe(generate?.run);
+    expect(ciMove?.["working-directory"]).toBe(move?.["working-directory"]);
+    const script = "bun scripts/move-campaign-texts.ts";
+    for (const step of [move, ciMove]) {
+      expect(step?.run?.trim()).toEndWith(script);
+      expect(step?.["continue-on-error"]).toBeUndefined();
+    }
+  });
+
+  test("exposes the Neon API key only to the steps that write the production database", () => {
     // Dependency install and the Next build run third-party code, so the
-    // database-admin credential stays scoped to the one step that uses it.
+    // database-admin credential stays scoped to the steps that use it.
+    const databaseSteps = [
+      "Migrate production database",
+      "Move campaign texts to the Email Library",
+    ];
     for (const job of Object.values(doc.jobs)) {
       expect(Object.keys(job.env ?? {})).not.toContain("NEON_API_KEY");
     }
-    const keyOutsideMigration = allSteps
-      .filter((step) => step.name !== "Migrate production database")
+    const keyOutsideDatabaseSteps = allSteps
+      .filter((step) => !databaseSteps.includes(step.name ?? ""))
       .some((step) => JSON.stringify(step.env ?? {}).includes("NEON_API_KEY"));
-    expect(keyOutsideMigration).toBe(false);
+    expect(keyOutsideDatabaseSteps).toBe(false);
   });
 
   test("never sends a production magic link as a release probe", () => {

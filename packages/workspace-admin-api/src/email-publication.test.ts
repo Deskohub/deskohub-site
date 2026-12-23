@@ -1124,3 +1124,63 @@ describe("discount values", () => {
     ).toBe(true);
   });
 });
+
+describe("a written body", () => {
+  const body = {
+    formatVersion: 1 as const,
+    doc: { type: "doc" as const, content: [] },
+  };
+  const written = (bodies: Readonly<Record<string, typeof body>>) =>
+    draft({
+      purpose: "operational",
+      templateKey: "workspace",
+      structure: [{ _tag: "WrittenBody", id: "body", bodies }],
+      translations: Object.fromEntries(
+        ["cs-CZ", "en-US"].map((locale) => [
+          locale,
+          { subject: [{ _tag: "Text", text: "Synthetic" }] },
+        ])
+      ),
+      values: [],
+    });
+
+  test("needs a body in every language the email has", () => {
+    expect(emailDraftProblems(written({ "cs-CZ": body }))).toEqual([
+      expect.objectContaining({
+        _tag: "TextMissing",
+        locale: "en-US",
+        componentId: "body",
+      }),
+    ]);
+    expect(
+      emailDraftProblems(written({ "cs-CZ": body, "en-US": body }))
+    ).toEqual([]);
+  });
+
+  test("needs no Czech when the body is all the email has", () => {
+    const german = {
+      subject: [{ _tag: "Text" as const, text: "Synthetisch" }],
+    };
+    const only = (structure: NonNullable<EmailDraft["structure"]>) =>
+      draft({
+        purpose: "operational",
+        templateKey: "workspace",
+        structure,
+        translations: { "de-DE": german },
+        values: [],
+      });
+    const component = {
+      _tag: "WrittenBody" as const,
+      id: "body",
+      bodies: { "de-DE": body },
+    };
+    const missing = expect.objectContaining({ _tag: "LanguageMissing" });
+    expect(emailDraftProblems(only([component]))).toEqual([]);
+    expect(
+      emailDraftProblems(only([component, { _tag: "Divider", id: "rule" }]))
+    ).toContainEqual(missing);
+    expect(
+      emailDraftProblems({ ...only([component]), translations: {} })
+    ).toContainEqual(missing);
+  });
+});

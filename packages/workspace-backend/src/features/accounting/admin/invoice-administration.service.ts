@@ -59,6 +59,7 @@ import type {
   AdministrationSource,
 } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { defaultPhoneRegion } from "@deskohub/workspace-domain/features/i18n/phone-region";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   defaultWorkspaceCurrencyCode,
@@ -99,6 +100,7 @@ import { renderInvoicePdf, renderInvoicePdfFile } from "../backend/invoice-pdf";
 import { toDotyposCustomerBillingDetails } from "../billing-identity";
 import {
   type Invoice,
+  type InvoicedPass,
   InvoiceRepository,
   type UnreadableInvoice,
 } from "../invoice.repository";
@@ -195,6 +197,8 @@ export type InvoiceAdministrationListItem = {
   readonly currency: string;
   readonly paymentStatus: AdministrationInvoicePaymentStatusType;
   readonly source: InvoiceAdministrationSource;
+  /** The product a pass purchase's invoice bills; `null` for any other. */
+  readonly passProduct: InvoicedPass["product"] | null;
   readonly actor: string | null;
   readonly delivery: InvoiceAdministrationDelivery;
   readonly needsAttention: boolean;
@@ -248,7 +252,7 @@ export type InvoiceAdministrationCancellation = {
 /** What cancelling the live invoice would do: the confirmation's warnings. */
 export type InvoiceAdministrationCancellationPlan = Pick<
   InvoiceCancellationPlan,
-  "customerNotice" | "reservation"
+  "customerNotice" | "passStaysActive" | "reservation"
 >;
 
 export type InvoiceAdministrationDetail = InvoiceAdministrationListItem & {
@@ -422,14 +426,16 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       cancellationRecords.findMany(
         stored.flatMap(({ cancellation, id }) => (cancellation ? [id] : []))
       ),
+      invoices.findInvoicedPasses(stored),
       currentPragueDate,
     ]).pipe(
-      Effect.map(([statuses, cancellations, today]) =>
+      Effect.map(([statuses, cancellations, passes, today]) =>
         stored.map((invoice) =>
           toListItem(
             invoice,
             statuses.get(invoice.id) ?? noInvoiceDeliveries,
             cancellations.get(invoice.id) ?? null,
+            passes,
             today
           )
         )
@@ -557,7 +563,9 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       plan && {
         customerNotice: plan.customerNotice,
         reservation: plan.reservation,
+        passStaysActive: plan.passStaysActive,
       },
+      yield* invoices.findInvoicedPasses([stored]),
       yield* currentPragueDate
     );
   });
@@ -1218,6 +1226,7 @@ const toListItem = (
   invoice: Invoice,
   { customer, internal, needsAttention }: InvoiceDeliverySummary,
   cancellationRecord: InvoiceCancellationRecord | null,
+  passes: ReadonlyMap<OrderId, InvoicedPass>,
   today: PlainDate
 ): InvoiceAdministrationListItem => {
   const document = invoice.document;
@@ -1240,6 +1249,9 @@ const toListItem = (
     source: isEntryPackInvoiceDocument(document)
       ? "pass-purchase"
       : (document.provenance?.source ?? "legacy"),
+    passProduct: isEntryPackInvoiceDocument(document)
+      ? (passes.get(document.orderId)?.product ?? null)
+      : null,
     actor: manual ? document.provenance.actor : null,
     delivery: { customer, internal },
     // A cancelled invoice's own email no longer needs attention; its
@@ -1263,10 +1275,11 @@ const toDetail = (
   delivery: InvoiceDeliverySummary,
   cancellationRecord: InvoiceCancellationRecord | null,
   cancellationPlan: InvoiceAdministrationCancellationPlan | null,
+  passes: ReadonlyMap<OrderId, InvoicedPass>,
   today: PlainDate
 ): InvoiceAdministrationDetail => {
   const summary = {
-    ...toListItem(invoice, delivery, cancellationRecord, today),
+    ...toListItem(invoice, delivery, cancellationRecord, passes, today),
     cancellationPlan,
   };
   const document = invoice.document;
@@ -1376,7 +1389,9 @@ export const sortInvoiceAdministrationItems = <
         BigDecimal.fromStringUnsafe(right.total)
       ),
       paymentStatus: left.paymentStatus.localeCompare(right.paymentStatus),
-      source: left.source.localeCompare(right.source),
+      source:
+        left.source.localeCompare(right.source) ||
+        (left.passProduct ?? "").localeCompare(right.passProduct ?? ""),
       delivery: Number(left.needsAttention) - Number(right.needsAttention),
     }[query.sort];
     return compared * direction || left.id.localeCompare(right.id);

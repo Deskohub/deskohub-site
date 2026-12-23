@@ -216,7 +216,7 @@
   "administrationCustomerSearchUnavailable": "Vyhledávání zákazníků je dočasně nedostupné.",
   "administrationCustomerSearching": "Hledání…",
   "administrationCustomerListDateFilterUnavailable": "Data rezervací jsou dočasně nedostupná, proto zákazníky nelze filtrovat podle data rezervace. Zkuste to prosím znovu za chvíli.",
-  "administrationCustomerListEmpty": "Zatím žádný zákazník nemá rezervaci.",
+  "administrationCustomerListEmpty": "Zatím žádný zákazník nemá rezervaci ani permanentku.",
   "administrationCustomerListEmptyFiltered": "Těmto filtrům neodpovídá žádný zákazník.",
   "administrationCustomerListItemSummary": [
     {
@@ -310,7 +310,7 @@
   "administrationOperationColumnOperation": "Operace",
   "administrationOperationColumnOrder": "Objednávka",
   "administrationOperationColumnOrigin": "Původ",
-  "administrationOperationColumnReservation": "Rezervace",
+  "administrationOperationColumnReservation": "Rezervace nebo permanentka",
   "administrationOperationColumnResult": "Výsledek",
   "administrationOperationColumnType": "Typ",
   "administrationOperationCount": [
@@ -354,7 +354,7 @@
   "administrationOrderColumnLastOperation": "Poslední operace",
   "administrationOrderColumnOrder": "Objednávka",
   "administrationOrderColumnReconciliation": "Párování",
-  "administrationOrderColumnReservation": "Rezervace",
+  "administrationOrderColumnReservation": "Rezervace nebo permanentka",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -466,6 +466,7 @@
   "administrationPaymentAttemptStatePending": "Čeká na platbu",
   "administrationPaymentInvalidProviderTime": "Neplatný čas od poskytovatele",
   "administrationPaymentNeedsRefund": "Vyžaduje vrácení peněz",
+  "administrationPaymentNoRefundRecorded": "Bez záznamu o vrácení peněz",
   "administrationPaymentNexiOrder": "Objednávka Nexi",
   "administrationPaymentNoLocalAttempt": "Bez místního pokusu o platbu",
   "administrationPaymentNotReported": "Neuvedeno",
@@ -499,6 +500,7 @@
   "administrationProviderResultThreeDSecureFailed": "Ověření 3-D Secure selhalo",
   "administrationProviderResultThreeDSecureValidated": "Ověřeno přes 3-D Secure",
   "administrationProviderResultVoided": "Stornováno",
+  "administrationPaymentRelatedPass": "Permanentka",
   "administrationPaymentReservationOrdersEmpty": "K této rezervaci není připojena žádná objednávka Nexi.",
   "administrationPaymentStateAbandoned": "Nedokončeno",
   "administrationPaymentStatePaid": "Zaplaceno",
@@ -528,6 +530,7 @@
   "administrationPaymentTimelineStartedDescription": "Pokus o platbu {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Platba zahájena",
   "administrationPaymentTimelineUnsuccessfulTitle": "Platba se nezdařila",
+  "administrationPaymentViewPass": "Zobrazit permanentku",
   "administrationRefundAttentionDescription": "Platba za ně byla přijata, ale rezervaci se nepodařilo poskytnout nebo byla zrušena. Peníze se nevracejí automaticky. Vraťte je v Nexi; ze seznamu zmizí, jakmile Nexi vrácení peněz nahlásí.",
   "administrationRefundAttentionReview": "Zkontrolovat vrácení peněz",
   "administrationRefundAttentionTitle": [

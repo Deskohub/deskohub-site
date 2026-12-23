@@ -1008,7 +1008,8 @@ describe("invoice cancellation tools through the assistant API", () => {
     total: "1000",
     currency: "CZK",
     paymentStatus: "paid",
-    source: "admin-ui",
+    source: "pass-purchase",
+    passProduct: "unlimited",
     actor: null,
     delivery: { customer: "accepted", internal: "accepted" },
     needsAttention: false,
@@ -1033,7 +1034,11 @@ describe("invoice cancellation tools through the assistant API", () => {
       },
     },
     pdfUrl: `/admin/invoices/${invoiceId}/pdf`,
-    cancellationPlan: { customerNotice: "owed", reservation: "none" },
+    cancellationPlan: {
+      customerNotice: "owed",
+      reservation: "none",
+      passStaysActive: "unlimited",
+    },
   });
   const serveInvoices = () => {
     const changes: Array<{
@@ -1108,7 +1113,12 @@ describe("invoice cancellation tools through the assistant API", () => {
           current: {
             "administration.getInvoice": {
               id: invoiceId,
-              cancellationPlan: detail.cancellationPlan,
+              passProduct: "unlimited",
+              cancellationPlan: {
+                customerNotice: "owed",
+                reservation: "none",
+                passStaysActive: "unlimited",
+              },
             },
           },
         },

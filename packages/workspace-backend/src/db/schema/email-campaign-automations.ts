@@ -150,7 +150,7 @@ export const emailCampaignAutomationVersions = pgTable(
     ),
     check(
       "email_campaign_automation_versions_published_email_check",
-      sql`(${t.emailId} is null) = (${t.frozenEmailVersionId} is null) and (${t.emailId} is null or (${t.purpose} = 'marketing' and ${t.content} = '{}'::jsonb))`
+      sql`(${t.emailId} is null) = (${t.frozenEmailVersionId} is null) and (${t.emailId} is null or ${t.content} = '{}'::jsonb)`
     ),
   ]
 );
