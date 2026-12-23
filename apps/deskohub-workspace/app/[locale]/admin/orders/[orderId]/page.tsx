@@ -27,6 +27,7 @@ import { getProviderValueLabel } from "@/features/administration/payment-present
 import { OperationTable } from "@/features/administration/payment-tables";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
+import { passHref } from "@/features/passes/admin/pass-presentation";
 
 export default function OrderAdministrationDetailPage({
   params,
@@ -59,6 +60,7 @@ async function OrderAdministrationDetailScreen({
 
 type Order = Awaited<ReturnType<typeof loadAdministrationOrder>>;
 type OrderPayment = NonNullable<ReturnType<typeof getOrderPayment>>;
+type PassLink = NonNullable<Order["passLink"]>;
 type ProviderOrder = NonNullable<Order["provider"]>;
 
 export async function OrderAdministrationDetail({
@@ -260,7 +262,7 @@ function OrderRelatedRecord({
   reservationId,
 }: {
   readonly locale: Locale;
-  readonly passId?: string | undefined;
+  readonly passId?: PassLink["passId"] | undefined;
   readonly reservationId: string | undefined;
 }) {
   return (
@@ -282,9 +284,7 @@ function OrderRelatedRecord({
       )}
       {passId && (
         <RelatedRecordLink
-          href={administrationHref("/[locale]/admin/passes/[passId]", {
-            passId,
-          })}
+          href={passHref(passId)}
           id={passId}
           label={m.administrationPaymentViewPass({}, { locale })}
         />

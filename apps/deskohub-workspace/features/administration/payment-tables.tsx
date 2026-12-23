@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import type { Locale } from "@/features/i18n";
+import { passHref } from "@/features/passes/admin/pass-presentation";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { AdministrationLink as Link } from "./admin-link";
@@ -79,7 +80,7 @@ function LinkedRecord({
 }: {
   readonly locale: Locale;
   readonly notLinkedLabel: string;
-  readonly passId: string | null | undefined;
+  readonly passId: AdministrationOperation["linkedPassId"] | undefined;
   readonly reservationId: string | null | undefined;
   readonly reservationLabel: string;
 }) {
@@ -98,7 +99,7 @@ function LinkedRecord({
   }
   if (passId) {
     return link(
-      administrationHref("/[locale]/admin/passes/[passId]", { passId }),
+      passHref(passId),
       m.administrationPaymentViewPass({}, { locale })
     );
   }

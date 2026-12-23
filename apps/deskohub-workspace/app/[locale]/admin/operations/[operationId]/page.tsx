@@ -22,6 +22,7 @@ import {
 import { getProviderValueLabel } from "@/features/administration/payment-presentation";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
+import { passHref } from "@/features/passes/admin/pass-presentation";
 
 export default function OperationAdministrationDetailPage({
   params,
@@ -213,9 +214,7 @@ function OperationRelatedRecords({
       />
       {linkedPassId ? (
         <RelatedEntity
-          href={administrationHref("/[locale]/admin/passes/[passId]", {
-            passId: linkedPassId,
-          })}
+          href={passHref(linkedPassId)}
           label={linkedPassId}
           title={m.administrationPaymentRelatedPass({}, { locale })}
         />
