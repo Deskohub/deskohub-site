@@ -114,7 +114,6 @@ jobs:
       WORKSPACE_CACHE_INVALIDATION_ENABLED: ${{ vars.WORKSPACE_CACHE_INVALIDATION_ENABLED }}
       WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: ${{ vars.WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN }}
       WORKSPACE_WEBHOOKS_ORIGIN: ${{ vars.WORKSPACE_WEBHOOKS_ORIGIN }}
-      WORKSPACE_CAPABILITIES_TRANSPORT: ${{ vars.WORKSPACE_CAPABILITIES_TRANSPORT }}
       GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION: ${{ vars.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION }}
       GCP_PRODUCTION_ALERT_CHANNELS: ${{ vars.GCP_PRODUCTION_ALERT_CHANNELS }}
       GCP_PRODUCTION_FIO_RECEIVING_ACCOUNTS_VERSION: ${{ vars.GCP_PRODUCTION_FIO_RECEIVING_ACCOUNTS_VERSION }}
@@ -167,6 +166,12 @@ jobs:
       - *checkout
       - *setup-bun
       - *install
+
+      # Every later job waits for this one, so a missing setting stops the
+      # release before anything is built, migrated or deployed.
+      - name: Verify the deploy job supplies every setting the backend needs
+        working-directory: packages/workspace-infrastructure
+        run: bun scripts/production-stack-config.ts > /dev/null
 
       - &verify-gcp
         name: Verify the approved production deployment target

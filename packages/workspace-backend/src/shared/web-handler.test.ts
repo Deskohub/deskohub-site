@@ -35,7 +35,7 @@ test("the web handler builds both the host and the API with the supplied configu
       HttpRouter.add("GET", "/", Effect.succeed(HttpServerResponse.empty()))
     ),
     {
-      configuration,
+      configuration: ConfigProvider.layer(configuration),
       layer: observe("host"),
       memoMap: Layer.makeMemoMapUnsafe(),
     }

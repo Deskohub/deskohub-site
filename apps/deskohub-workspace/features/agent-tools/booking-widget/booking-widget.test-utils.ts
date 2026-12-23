@@ -26,10 +26,11 @@ export const bookingTeamTableOffering: AgentOffering = {
   name: "Team Table",
   description: "An exclusive table in Open Space.",
   usage: "Book in 15-minute increments.",
-  price: czk(320),
+  price: czk(400),
   price_unit: "booking",
-  advertised_price: czk(320),
+  advertised_price: czk(400),
   discount: czk(0),
+  seat_price: czk(100),
   add_ons: [],
   reservation_url: `${siteOrigin}/reservation/table?seats=4`,
 };

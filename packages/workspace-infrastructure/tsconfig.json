@@ -11,6 +11,7 @@
     "scripts/**/*.ts",
     "alchemy.run.ts",
     "backend-preview.alchemy.ts",
-    "release.run.ts"
+    "release.run.ts",
+    "test-clock.preload.ts"
   ]
 }
