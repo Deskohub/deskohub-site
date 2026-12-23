@@ -66,7 +66,7 @@ const seeds =
         { length: Number(count) },
         (_, index) => Number(firstSeed) + index
       )
-    : [2049, 2051, 2052, 2053, 2054, 2055, 2057, 3027, 3031, 3062, 3134];
+    : [2049, 2051, 2052, 2053, 2054, 2055, 2057, 3027, 3031, 3062, 3134, 4295];
 const changesPerSequence = 5;
 
 /** mulberry32: the same seed always gives the same sequence. */
