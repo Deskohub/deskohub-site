@@ -106,9 +106,12 @@
   `backend/held-customer-account-link.ts`) resolve in this order, for the
   account the enclosing section holds:
   1. An existing durable link wins.
-  2. One unique active exact-email Dotypos profile gets linked.
-  3. Reserve a unique expired profile before reactivating it. Only a
-     confirmed activation promotes the reservation to a link.
+  2. One unique active exact-email Dotypos profile gets linked, even beside
+     expired ones: a booking or gift may have created it after an account
+     deletion.
+  3. With none active, reserve the profile that expired last before
+     reactivating it. Only a confirmed activation promotes the reservation to
+     a link. A retry keeps the reserved profile, even beside an active one.
   4. No match requires profile completion; create the Dotypos profile only
      after the customer completes it.
   5. Ambiguous, deleted, unusable, or already-claimed profiles return the
@@ -121,6 +124,9 @@
   A create reserves its ID as soon as it is known.
   Reconcile pending work before retry. A matching email alone cannot prove
   a lost write. Do not send another create on an inconclusive search.
+- Run the held steps inside `CustomerAccountSections.withCustomerEmail` for
+  the login email, entered after the account section, so bookings and gifts
+  can't create another customer meanwhile.
 - Claim links through database uniqueness and conflict rereads, so same-account
   races converge and a customer claimed by another account is rejected. Only
   the call that inserted a link reports `created`. A signup referral passed to
