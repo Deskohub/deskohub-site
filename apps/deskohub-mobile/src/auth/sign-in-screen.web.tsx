@@ -408,7 +408,10 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
   );
   const refusal = refusedSessionStanding(
     session.status,
-    failure?.reason ?? googleReturnFailure
+    failure ??
+      (googleReturnFailure === undefined
+        ? undefined
+        : { reason: googleReturnFailure })
   );
   // Signing out of the refused account failed. While the refusal still
   // tries, the page keeps showing the sign-in it checks.

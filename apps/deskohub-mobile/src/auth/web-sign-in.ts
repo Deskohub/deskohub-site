@@ -316,9 +316,12 @@ const notConfirmed = (
     | "account-switch"
     | "reauthentication-unconfirmed"
     | "reauthentication-not-signed-out"
-  >
+  >,
+  signedOut: boolean
 ) =>
-  Effect.fail(new WebSignInFailure({ operation: "confirm-account", reason }));
+  Effect.fail(
+    new WebSignInFailure({ operation: "confirm-account", reason, signedOut })
+  );
 
 /**
  * Accepts the session of the account a reauthentication started from and
@@ -334,13 +337,13 @@ const settleWebAccount =
     return Effect.sync(() => {
       if (current !== null) refuseSession(current.session.id);
     }).pipe(
-      Effect.andThen(endRefusedSession),
-      Effect.ignore,
-      Effect.andThen(
+      Effect.andThen(Effect.isSuccess(endRefusedSession)),
+      Effect.flatMap((signedOut) =>
         notConfirmed(
           expectedUserId === undefined || current === null
             ? "reauthentication-unconfirmed"
-            : "account-switch"
+            : "account-switch",
+          signedOut
         )
       )
     );
@@ -365,13 +368,13 @@ export const confirmWebAccount = (expectation: WebAccountExpectation) => {
       onFailure: () =>
         endRefusedSession.pipe(
           Effect.matchEffect({
-            onSuccess: () => notConfirmed("reauthentication-unconfirmed"),
+            onSuccess: () => notConfirmed("reauthentication-unconfirmed", true),
             onFailure: () =>
               readWebSession.pipe(
                 Effect.matchEffect({
                   onSuccess: settle,
                   onFailure: () =>
-                    notConfirmed("reauthentication-not-signed-out"),
+                    notConfirmed("reauthentication-not-signed-out", false),
                 })
               ),
           })

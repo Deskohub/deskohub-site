@@ -151,7 +151,7 @@ export function AuthCallbackScreen() {
 
   const refusal = refusedSessionStanding(
     session.status,
-    firstFailure(handoff.state, verify.state)?.reason
+    firstFailure(handoff.state, verify.state)
   );
   // The link signed in to a refused account and signing out failed.
   if (refusal.asksToSignOut && verify.state.status === "failed") {
