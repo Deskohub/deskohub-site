@@ -13,7 +13,7 @@ import type {
   WorkspaceCoworkCurrentTier,
   WorkspaceProductMonitorOption,
 } from "@/features/checkout/product-catalog";
-import { getWorkspaceProductByTier } from "@/features/checkout/product-catalog";
+import { getWorkspaceProductTierTitle } from "@/features/checkout/product-catalog.i18n";
 import {
   getMeetingRoomReservationDurationKey,
   isMeetingRoomWholeDayReservationDuration,
@@ -808,8 +808,8 @@ const makeCoworkSelectionLabel = (
   monitorOption: WorkspaceProductMonitorOption | undefined
 ) =>
   monitorOption
-    ? `${getWorkspaceProductByTier(entryTier).label} with monitor:${monitorOption}`
-    : getWorkspaceProductByTier(entryTier).label;
+    ? `${getWorkspaceProductTierTitle(entryTier, "en-US")} with monitor:${monitorOption}`
+    : getWorkspaceProductTierTitle(entryTier, "en-US");
 
 const getTouchedDates = (slot: MeetingRoomCheckoutSlot) => {
   const dates = [slot.date];

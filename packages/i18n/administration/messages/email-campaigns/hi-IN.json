@@ -315,8 +315,6 @@
   "emailCampaignsAudienceProductChoose": "चुनें",
   "emailCampaignsAudienceProductChooseValueError": "कम से कम एक मान चुनें।",
   "emailCampaignsAudienceProductFamilyCowork": "कोवर्किंग",
-  "emailCampaignsAudienceProductFamilyMeetingRoom": "मीटिंग रूम",
-  "emailCampaignsAudienceProductFamilyOffice": "ऑफ़िस",
   "emailCampaignsAudienceProductLabel": "प्रोडक्ट",
   "emailCampaignsAudienceProductPropertyCoffee": "कॉफ़ी",
   "emailCampaignsAudienceProductPropertyDays": "दिनों की संख्या",

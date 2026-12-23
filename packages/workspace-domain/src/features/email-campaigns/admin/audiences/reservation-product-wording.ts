@@ -1,6 +1,10 @@
 import * as m from "@deskohub/i18n/administration/paraglide/messages";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
 import type { ReservationProductFilterType } from "@deskohub/workspace-admin-api";
+import {
+  getWorkspaceMeetingRoomProductTitle,
+  getWorkspaceOfficeProductTitle,
+} from "@deskohub/workspace-domain/features/checkout/product-catalog.i18n";
 import type { AudienceMessage } from "@deskohub/workspace-domain/features/email-campaigns/admin/audiences/audience-attribute-wording";
 import type { ReservationProductPropertyIds } from "@deskohub/workspace-domain/features/reservation/reservation-product-descriptor";
 import { nounInSentence } from "@deskohub/workspace-domain/shared/utils/text-case";
@@ -14,11 +18,12 @@ type PropertyWording = {
 type CampaignReservationFamily = ReservationProductFilterType["family"];
 
 const familyLabels: Readonly<
-  Record<CampaignReservationFamily, AudienceMessage>
+  Record<CampaignReservationFamily, (locale: Locale) => string>
 > = {
-  cowork: m.emailCampaignsAudienceProductFamilyCowork,
-  "meeting-room": m.emailCampaignsAudienceProductFamilyMeetingRoom,
-  office: m.emailCampaignsAudienceProductFamilyOffice,
+  cowork: (locale) =>
+    m.emailCampaignsAudienceProductFamilyCowork({}, { locale }),
+  "meeting-room": getWorkspaceMeetingRoomProductTitle,
+  office: getWorkspaceOfficeProductTitle,
 };
 
 const propertyWordings: {
@@ -56,7 +61,7 @@ const propertyWording = (
 export const reservationProductFamilyLabel = (
   family: CampaignReservationFamily,
   locale: Locale
-) => familyLabels[family]({}, { locale });
+) => familyLabels[family](locale);
 
 /** A product property's Admin UI label ("Seats"), or its ID if unknown. */
 export const reservationProductPropertyLabel = (
