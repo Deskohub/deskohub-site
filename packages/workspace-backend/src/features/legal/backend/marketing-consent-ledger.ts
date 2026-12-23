@@ -2,16 +2,25 @@ import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { MarketingConsentGrantSource } from "@deskohub/workspace-domain/features/legal/marketing-consent-grant-source";
 import type { MarketingConsentStatus } from "@deskohub/workspace-domain/features/legal/marketing-consent-status";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   currentInstant,
   currentPreciseInstant,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { Context, Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { qualifiedColumn } from "../../../db/qualified-column";
-import { customerMarketingConsents } from "../../../db/schema";
+import {
+  customerMarketingConsents,
+  customerReplacedMarketingConsents,
+} from "../../../db/schema";
+import {
+  type ReadLimitExceededError,
+  readLimitSentinel,
+  requireWithinReadLimit,
+} from "../../../shared/backend/read-limit";
 
 /** The marketing consent ledger could not be read or written. */
 export class MarketingConsentUnavailable extends Data.TaggedError(
@@ -51,6 +60,17 @@ export interface CustomerMarketingConsent {
   readonly grantSource: MarketingConsentGrantSource | null;
 }
 
+/** A consent as it stood when a later grant replaced it. */
+export interface ReplacedMarketingConsent extends CustomerMarketingConsent {
+  readonly replacedAt: Temporal.Instant;
+}
+
+/**
+ * How long proof of a replaced consent is kept after its withdrawal, or after
+ * its replacement when the customer renewed it without withdrawing.
+ */
+const replacedConsentRetention = { years: 3 } as const;
+
 export interface IMarketingConsentLedger {
   /**
    * Records the choice for the supplied document hash at the current instant.
@@ -71,6 +91,25 @@ export interface IMarketingConsentLedger {
     customerId: DotyposCustomerId
   ) => Effect.Effect<
     CustomerMarketingConsent | null,
+    MarketingConsentUnavailable
+  >;
+  /**
+   * The customer's earlier consents that later grants replaced, oldest first.
+   * More rows than `limit` fail the read.
+   */
+  readonly listReplaced: (input: {
+    readonly customerId: DotyposCustomerId;
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly ReplacedMarketingConsent[],
+    MarketingConsentUnavailable | ReadLimitExceededError
+  >;
+  /**
+   * Deletes the replaced consents whose retention has ended and reports how
+   * many. Current consents are never deleted.
+   */
+  readonly deleteExpiredReplaced: Effect.Effect<
+    number,
     MarketingConsentUnavailable
   >;
   /**
@@ -116,7 +155,9 @@ const unavailable = (cause: unknown) =>
 /**
  * A customer's marketing consent: one row per Dotypos customer, holding the
  * version of the marketing document the current grant was given for, when and
- * where it was given, and when it was withdrawn.
+ * where it was given, and when it was withdrawn. The database copies a row a
+ * new grant replaces to the replaced consents, which prove what the customer
+ * had agreed to before.
  */
 export class MarketingConsentLedger extends Context.Service<
   MarketingConsentLedger,
@@ -229,6 +270,56 @@ export class MarketingConsentLedger extends Context.Service<
             .limit(1);
           return consent ?? null;
         }, Effect.mapError(unavailable)),
+        listReplaced: Effect.fn("MarketingConsentLedger.listReplaced")(
+          function* ({ customerId, limit }) {
+            const rows: readonly ReplacedMarketingConsent[] = yield* db
+              .select({
+                grantedAt: customerReplacedMarketingConsents.grantedAt,
+                withdrawnAt: customerReplacedMarketingConsents.withdrawnAt,
+                locale: customerReplacedMarketingConsents.locale,
+                documentHash: customerReplacedMarketingConsents.documentHash,
+                grantSource: customerReplacedMarketingConsents.grantSource,
+                replacedAt: customerReplacedMarketingConsents.replacedAt,
+              })
+              .from(customerReplacedMarketingConsents)
+              .where(
+                eq(
+                  customerReplacedMarketingConsents.dotyposCustomerId,
+                  customerId
+                )
+              )
+              .orderBy(
+                asc(customerReplacedMarketingConsents.replacedAt),
+                asc(customerReplacedMarketingConsents.id)
+              )
+              .limit(readLimitSentinel(limit))
+              .pipe(Effect.mapError(unavailable));
+            return yield* requireWithinReadLimit(rows, limit);
+          }
+        ),
+        deleteExpiredReplaced: Effect.gen(function* () {
+          const now = yield* currentInstant;
+          const keptSince = now
+            .toZonedDateTimeISO(workspaceSiteConstants.location.timeZone)
+            .subtract(replacedConsentRetention)
+            .toInstant();
+          const deleted = yield* db
+            .delete(customerReplacedMarketingConsents)
+            .where(
+              lte(
+                sql`coalesce(${customerReplacedMarketingConsents.withdrawnAt}, ${customerReplacedMarketingConsents.replacedAt})`,
+                sql.param(
+                  keptSince,
+                  customerReplacedMarketingConsents.replacedAt
+                )
+              )
+            )
+            .returning({ id: customerReplacedMarketingConsents.id });
+          return deleted.length;
+        }).pipe(
+          Effect.mapError(unavailable),
+          Effect.withSpan("MarketingConsentLedger.deleteExpiredReplaced")
+        ),
         withdrawActive: Effect.fn("MarketingConsentLedger.withdrawActive")(
           function* (customerId) {
             // One-click unsubscribe has always recorded the millisecond.

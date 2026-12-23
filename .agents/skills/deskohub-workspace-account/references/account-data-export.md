@@ -84,7 +84,7 @@ is customer-or-author.
 | `payments.json` | `PaymentAttemptRepository.listForReservations`, `LatePaymentRecoveryRepository.listForReservations` |
 | `discount-applications.json` | `DiscountApplicationRepository.listForReservations` |
 | `invoices.json` | `InvoiceRepository.listMetadataForCustomer` (never decrypts), `InvoiceEmailDeliveryRepository.listForCustomer` (customer audience only) |
-| `consents.json` | `MarketingConsentLedger.find`, `AnalyticsConsentLedger.listForAccount({ accountId, limit })` (`analyticsConsentDecisions`: decision, source, decidedAt, locale, documentHash), `LegalEvidenceEventRepository.listForReservations` (stored document hash per event; null-reservation events excluded) |
+| `consents.json` | `MarketingConsentLedger.find` (`marketingConsent`, the current consent), `MarketingConsentLedger.listReplaced` (`replacedMarketingConsents`, the earlier ones with `replacedAt`; failures use the `marketing-consent` code), `AnalyticsConsentLedger.listForAccount({ accountId, limit })` (`analyticsConsentDecisions`: decision, source, decidedAt, locale, documentHash), `LegalEvidenceEventRepository.listForReservations` (stored document hash per event; null-reservation events excluded) |
 | `access-grants.json` | `ReservationAccessRepository.listForReservations` |
 | `withdrawals.json` | `WithdrawalRepository.listRecordsForAccount` (by customer account, not Dotypos customer; no receipt email stored) |
 
@@ -138,13 +138,14 @@ section, never one reservation's share.
 | Discount applications | 2000 |
 | Invoices | 500 |
 | Invoice deliveries | 500 |
+| Replaced marketing consents | 500 |
 | Legal evidence events | 2000 |
 | Access grants | 500 |
 | Passkeys | 500 |
 | Connected assistants | 500 |
 | Analytics consent decisions | 2000 |
 
-The profile and the marketing consent are single records. Invoice and
+The profile and the current marketing consent are single records. Invoice and
 credit-note PDFs share the invoices limit: at most 500 invoices, and one
 credit note per cancelled invoice.
 

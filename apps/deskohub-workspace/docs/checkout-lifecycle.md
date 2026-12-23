@@ -181,7 +181,7 @@ Paid fulfillment creates and durably records a time-limited front-door AlgoPIN f
 
 The reservation page always explains the privacy policy. Privacy-policy acknowledgement is not treated as marketing consent.
 
-Marketing consent is optional and belongs to the customer rather than one reservation. Checking the option grants consent; leaving it unchecked does not withdraw an earlier grant. A withdrawal is a separate deliberate action. A customer booking for themselves who already consents is not shown the option again. Booking for someone else never asks, because consent belongs to the account's own customer and the booker can't grant it for another person.
+Marketing consent is optional and belongs to the customer rather than one reservation. Checking the option grants consent; leaving it unchecked does not withdraw an earlier grant. A withdrawal is a separate deliberate action. When a customer consents again, the earlier consent and its withdrawal are kept as proof for 3 years after the withdrawal. A customer booking for themselves who already consents is not shown the option again. Booking for someone else never asks, because consent belongs to the account's own customer and the booker can't grant it for another person.
 
 Payment uses one affirmative checkout choice to accept the current terms and operating rules. When the service begins inside the statutory withdrawal period, that same visible choice also includes the customer's express request for the service on the reserved date, within the withdrawal period, and acknowledgement that the withdrawal right ends once the service is fully provided. The terms explain that a proportionate amount may be due after partial performance.
 
