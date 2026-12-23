@@ -16,6 +16,7 @@
       "packages/**/*.cts",
       "apps/deskohub-workspace/**/*.mts",
       "apps/deskohub-workspace/**/*.cts",
+      ".github/actions/workspace-e2e-flows/**/*.mjs",
       "**/*.json",
       "!**/.vercel",
       "!**/.turbo",
@@ -127,6 +128,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": [".github/actions/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noUndeclaredEnvVars": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["packages/**", "!packages/**/generated/**"],
       "plugins": ["./lint/no-type-assertions.grit"],
