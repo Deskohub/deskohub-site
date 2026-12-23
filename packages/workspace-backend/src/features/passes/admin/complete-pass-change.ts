@@ -28,6 +28,7 @@ import { syncPassUnlimitedAutoRenewalDate } from "../backend/unlimited-auto-rene
 import {
   attemptUnlimitedPassHolds,
   confirmUnlimitedPassDays,
+  isReleasedPassDay,
   type PassDayRelease,
   readUnlimitedPassDays,
   releaseUnlimitedPassDays,
@@ -159,13 +160,16 @@ const releasePassChangeDays = Effect.fn("releasePassChangeDays")(function* (
   release: PassDayRelease
 ) {
   if (yield* hasUnsettledDayMoves(purchase.id, range)) return false;
-  const { heldByOthers } = yield* releaseUnlimitedPassDays(purchase, release);
+  const { heldByOthers, keptDayIds } = yield* releaseUnlimitedPassDays(
+    purchase,
+    release
+  );
   yield* saveBookingConflicts(record, heldByOthers);
   const rows = yield* readUnlimitedPassDays(purchase.id);
   return rows.every(
     (row) =>
-      row.reservationState === "cancelled" ||
-      row.reservationState === "hold_expired" ||
+      isReleasedPassDay(row) ||
+      keptDayIds.has(row.id) ||
       (row.reservationState !== "cancelling" &&
         (row.serviceDate < range.from || row.serviceDate >= range.until))
   );
@@ -226,14 +230,16 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
   });
   if (rollback && !initial.rollingBack)
     yield* save({ ...initial, rollingBack: true });
+  const isCovered = ({ serviceDate }: { readonly serviceDate: PlainDate }) =>
+    serviceDate >= purchase.validFrom && serviceDate < purchase.validUntil;
+  // A day the pass no longer covers can still be booked on a date the member keeps.
   const days = (yield* readUnlimitedPassDays(purchase.id)).filter(
-    ({ serviceDate }) =>
-      serviceDate >= purchase.validFrom && serviceDate < purchase.validUntil
+    (day) => isCovered(day) || !isReleasedPassDay(day)
   );
   const expectedDays = Temporal.PlainDate.from(purchase.validFrom).until(
     purchase.validUntil
   ).days;
-  if (!rollback && days.length !== expectedDays)
+  if (!rollback && days.filter(isCovered).length !== expectedDays)
     return yield* new PassChangeRefused({ reason: "changed" });
   const conflicts: PlainDate[] = [];
   for (const row of days) {
@@ -344,8 +350,12 @@ const rollbackPassChangeHolds = Effect.fn("rollbackPassChangeHolds")(function* (
       .set({ holdRollbackAt: now })
       .where(eq(passAdministrationChanges.requestId, record.requestId));
   }
-  if (!(yield* releasePassChangeDays(record, purchase, range, { range })))
-    return record;
+  // An extension can cover a day whose booking the member already kept.
+  const released = yield* releasePassChangeDays(record, purchase, range, {
+    endsOn: range.from,
+    storedIn: range,
+  });
+  if (!released) return record;
   return yield* transaction(
     Effect.gen(function* () {
       if (grant) {
@@ -412,7 +422,8 @@ const confirmPassChangeDays = Effect.fn("confirmPassChangeDays")(function* (
     const shouldRelease = days.some(
       (day) =>
         day.reservationState === "hold_expired" ||
-        (day.reservationHoldExpiresAt &&
+        (day.reservationState !== "confirmed" &&
+          day.reservationHoldExpiresAt &&
           Temporal.Instant.compare(now, day.reservationHoldExpiresAt) >= 0)
     );
     return shouldRelease

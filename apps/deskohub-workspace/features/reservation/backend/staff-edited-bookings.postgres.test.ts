@@ -724,8 +724,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             completed: true,
             conflicts: [],
             dotypos: ["CONFIRMED", "CANCELLED", "CONFIRMED"],
-            // The pass no longer covers the day it was booked for.
-            workspace: ["confirmed", "cancelled", "cancelled"],
+            // Its booking is still held, so Workspace keeps following it.
+            workspace: ["confirmed", "cancelled", "confirmed"],
           }
         );
       });

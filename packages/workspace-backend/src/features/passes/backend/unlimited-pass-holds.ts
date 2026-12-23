@@ -436,18 +436,21 @@ class PassDayHeldByAnotherCustomer extends Data.TaggedError(
 ) {}
 
 /** Staff moved the booking of a day being released to a date the member keeps. */
-class PassDayKeptByMember extends Data.TaggedError("PassDayKeptByMember")<
-  Record<never, never>
-> {}
+class PassDayKeptByMember extends Data.TaggedError("PassDayKeptByMember")<{
+  readonly passed: boolean;
+}> {}
 
-/** Which days to release: every day still held, or only the ones selected. */
-export type PassDayRelease =
-  /** Days stored in the range, wherever staff moved their bookings. */
-  | { readonly range: PassDayRange; readonly endsOn?: undefined }
-  /** Days booked in Dotypos on or after the date the member's access ends. */
-  | { readonly range?: undefined; readonly endsOn: PlainDate };
+/**
+ * Releases the days booked in Dotypos on or after the date the member's access
+ * ends, or only those of them stored in the range.
+ */
+export type PassDayRelease = {
+  readonly endsOn: PlainDate;
+  readonly storedIn?: PassDayRange;
+};
 
-const isReleasedPassDay = ({ reservationState }: PassDay) =>
+/** Whether Workspace no longer holds the day, so nothing of it is left to release. */
+export const isReleasedPassDay = ({ reservationState }: PassDay) =>
   reservationState === "cancelled" || reservationState === "hold_expired";
 
 const checkPassDayCustomer = (row: PassDay, live: DotyposReservation) =>
@@ -461,14 +464,18 @@ const checkPassDayCustomer = (row: PassDay, live: DotyposReservation) =>
 const checkReleasablePassDay = Effect.fnUntraced(function* (
   row: PassDay,
   live: DotyposReservation,
-  endsOn: PlainDate | undefined
+  endsOn: PlainDate | undefined,
+  now: Temporal.Instant
 ) {
   yield* checkPassDayCustomer(row, live);
   const bookedOn = Option.match(decodeBookedStart(live), {
     onNone: () => row.serviceDate,
     onSome: (start) => getWorkspaceDate(start).toString(),
   });
-  if (endsOn && bookedOn < endsOn) return yield* new PassDayKeptByMember();
+  if (endsOn && bookedOn < endsOn)
+    return yield* new PassDayKeptByMember({
+      passed: bookedOn < getWorkspaceDate(now).toString(),
+    });
 });
 
 /** The customer's Dotypos bookings that start once the member's access ended. */
@@ -489,8 +496,11 @@ const listBookingIdsFrom = Effect.fnUntraced(function* (
 
 /**
  * Under the pass fulfillment section, keeps uncertain POST claims allocated
- * until observed. Returns the days whose booking staff gave to another
- * customer: those stay booked and need staff.
+ * until observed. A day whose booking staff moved to a date the member keeps
+ * stays active until a later release cancels it or its date has passed.
+ *
+ * Returns the ids of those kept days, and the dates whose booking staff gave to
+ * another customer: those stay booked and need staff.
  */
 export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
   function* (purchase: Purchase, release?: PassDayRelease) {
@@ -502,9 +512,13 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
     }
     const { db } = yield* WorkspaceDatabase;
     const dotypos = yield* DotyposService;
-    const { range, endsOn } = release ?? {
-      endsOn: purchase.accessEndsOn ?? undefined,
-    };
+    const accessEndsOn = release?.endsOn ?? purchase.accessEndsOn;
+    // The member keeps no date of a pass that ends before it starts.
+    const endsOn =
+      accessEndsOn && accessEndsOn > purchase.validFrom
+        ? accessEndsOn
+        : undefined;
+    const storedIn = release?.storedIn;
     const held = (yield* readUnlimitedPassDays(purchase.id)).filter(
       (day) =>
         !isReleasedPassDay(day) && day.failureCode !== ambiguousPassDayHoldCode
@@ -512,12 +526,14 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
     const [firstHeld] = held;
     // Staff may have moved a day the member keeps past the end of the access.
     const bookedAfterEnd =
-      endsOn && firstHeld
+      endsOn && firstHeld && !storedIn
         ? yield* listBookingIdsFrom(firstHeld.dotyposCustomerId, endsOn)
         : undefined;
     const rows = held.filter((day) => {
-      if (range)
-        return day.serviceDate >= range.from && day.serviceDate < range.until;
+      if (storedIn)
+        return (
+          day.serviceDate >= storedIn.from && day.serviceDate < storedIn.until
+        );
       return (
         !endsOn ||
         day.serviceDate >= endsOn ||
@@ -565,6 +581,7 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
       attachedMoves.map((move) => [move.targetId, move])
     );
     const heldByOthers: PlainDate[] = [];
+    const keptDayIds = new Set<PassDay["id"]>();
     yield* Effect.forEach(
       rows,
       Effect.fnUntraced(
@@ -579,7 +596,7 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
           const releasedId = row.dotyposReservationId ?? released?.id;
           if (!releasedId && row.passDayHoldRequestedAt) return;
           let attempt = row;
-          let bookingStays = false;
+          let kept: PassDayKeptByMember | undefined;
           if (releasedId) {
             // Fence provider cancellation and keep the id if the request is interrupted.
             const [claimed] = yield* db
@@ -611,30 +628,34 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
                   blockingDates: [row.serviceDate],
                 });
             }
-            bookingStays = yield* dotypos
+            kept = yield* dotypos
               .setReservationStatusIf({
                 reservationId: releasedId,
                 status: "CANCELLED",
-                check: (live) => checkReleasablePassDay(row, live, endsOn),
+                check: (live) => checkReleasablePassDay(row, live, endsOn, now),
               })
               .pipe(
-                Effect.as(false),
+                Effect.as(undefined),
                 Effect.catchIf(
                   (error) =>
                     error._tag === "DotyposRejected" &&
                     error.reason === "not-found",
-                  () => Effect.succeed(false)
+                  () => Effect.succeed(undefined)
                 ),
-                Effect.catchTag("PassDayKeptByMember", () =>
-                  Effect.succeed(true)
+                Effect.catchTag("PassDayKeptByMember", (keptDay) =>
+                  Effect.succeed(keptDay)
                 )
               );
           }
-          if (bookingStays && endsOn && row.serviceDate < endsOn)
-            return yield* keepClaimedPassDay(attempt, now);
-          // The pass gives up a day it no longer covers even if staff moved
-          // its booking to a date the member keeps.
-          yield* endReleasedPassDay(attempt, releasedId, now, { bookingStays });
+          const isCovered = endsOn && row.serviceDate < endsOn;
+          if (kept && (isCovered || !kept.passed)) {
+            yield* keepClaimedPassDay(attempt, now);
+            keptDayIds.add(row.id);
+            return;
+          }
+          yield* endReleasedPassDay(attempt, releasedId, now, {
+            bookingPassed: kept !== undefined,
+          });
         },
         (effect, row) =>
           effect.pipe(
@@ -659,7 +680,7 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
       { concurrency: 2, discard: true }
     );
     if (Result.isFailure(lookup)) return yield* lookup.failure;
-    return { heldByOthers: heldByOthers.toSorted() };
+    return { heldByOthers: heldByOthers.toSorted(), keptDayIds };
   }
 );
 

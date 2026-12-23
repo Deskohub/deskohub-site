@@ -94,7 +94,11 @@ export const bookPassDay = Effect.fn("bookPassDay")(function* (
   );
 });
 
-/** Gives back a claimed day that turned out to be booked on a date the member keeps. */
+/**
+ * Gives back a claimed day whose booking stays, on a date the member keeps. The
+ * day remains active for as long as Dotypos holds its booking, so a later change
+ * to the pass finds it again.
+ */
 export const keepClaimedPassDay = Effect.fn("keepClaimedPassDay")(function* (
   attempt: PassDayAttempt &
     Pick<WorkspaceReservationRow, "reservationConfirmedAt">,
@@ -104,9 +108,7 @@ export const keepClaimedPassDay = Effect.fn("keepClaimedPassDay")(function* (
   yield* db
     .update(workspaceReservations)
     .set({
-      reservationState: attempt.reservationConfirmedAt
-        ? "confirmed"
-        : "confirming",
+      reservationState: attempt.reservationConfirmedAt ? "confirmed" : "held",
       updatedAt: now,
     })
     .where(matchesPassDayAttempt(attempt));
@@ -116,13 +118,13 @@ export const keepClaimedPassDay = Effect.fn("keepClaimedPassDay")(function* (
  * Ends a released pass day: cancelled when it had a provider hold, else
  * expired. Only a booked day's cancellation is a customer event, recorded
  * with it; a day another writer moved on records nothing. Nor does a day whose
- * booking stays in Dotypos, on a date the member keeps.
+ * booking has passed and stays in Dotypos.
  */
 export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
   attempt: PassDayAttempt,
   releasedId: DotyposReservationId | undefined,
   now: Temporal.Instant,
-  { bookingStays = false }: { readonly bookingStays?: boolean } = {}
+  { bookingPassed = false }: { readonly bookingPassed?: boolean } = {}
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
   yield* transaction(
@@ -143,7 +145,7 @@ export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
           dotyposCustomerId: workspaceReservations.dotyposCustomerId,
           reservationConfirmedAt: workspaceReservations.reservationConfirmedAt,
         });
-      if (releasedId && !bookingStays && released?.reservationConfirmedAt) {
+      if (releasedId && !bookingPassed && released?.reservationConfirmedAt) {
         yield* recordCustomerEvent({
           kind: "reservation-cancelled",
           occurredAt: now,

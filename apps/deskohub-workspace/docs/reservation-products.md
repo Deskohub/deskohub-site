@@ -148,7 +148,7 @@ Staff can change a held or confirmed booking directly in Dotypos. Workspace then
 
 A member whose Unlimited day staff moved to another table keeps access for that day. If staff move the day to another date, cancel it, or give it to another customer, access for the original day stops.
 
-Cancelling or shortening a membership cancels the days booked in Dotypos on or after the date it ends. The date shown in Dotypos decides: a day staff moved past the end is cancelled, and a day staff moved to an earlier date the member keeps stays booked. Workspace never cancels or confirms a booking that staff gave to another customer. The change then stays unfinished, and the membership's change history names the days staff must check in Dotypos.
+Cancelling or shortening a membership cancels the days booked in Dotypos on or after the date it ends. The date shown in Dotypos decides: a day staff moved past the end is cancelled, and a day staff moved to an earlier date the member keeps stays booked. Workspace keeps following a day that stays until it is cancelled or its new date has passed. A later cancellation, shortening, withdrawal, or change of holder therefore includes it, and extending the membership over its original date does not book that day again. When a membership ends before it starts, all its days are cancelled. Workspace never cancels or confirms a booking that staff gave to another customer. The change then stays unfinished, and the membership's change history names the days staff must check in Dotypos.
 
 ## Cross-family rules
 
