@@ -983,6 +983,19 @@ describe("prepare_reservation site tool", () => {
     expect(executeAsync).not.toHaveBeenCalled();
   });
 
+  test("asks to try again when the quote's connection drops, since nothing was submitted", async () => {
+    endpoint.restore();
+    endpoint = mockAgentToolEndpoint(() =>
+      Promise.reject(new TypeError("Failed to fetch"))
+    );
+    await renderForm({ typed: typedContact });
+
+    await expect(
+      runTool({ family: "cowork", date: "2099-07-31" })
+    ).rejects.toThrow(m.siteToolRequestFailed({}, { locale: "en-US" }));
+    expect(executeAsync).not.toHaveBeenCalled();
+  });
+
   test("for another family, opens its reservation page and prepares the reservation on the form there", async () => {
     endpoint.restore();
     endpoint = quoteEndpoint(quoteFor("meeting-room", "2099-08-03"));

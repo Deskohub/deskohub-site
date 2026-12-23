@@ -3,6 +3,7 @@ import type { InvoiceCancellationFact } from "@deskohub/workspace-domain/feature
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { passPurchases } from "../../db/schema";
 import type {
   InvoiceDocument,
   ReservationInvoiceDocument,
@@ -41,6 +42,12 @@ export interface UnreadableInvoice {
   readonly replacesInvoiceId: InvoiceId | null;
   readonly replacedByInvoiceId: InvoiceId | null;
 }
+
+/** The pass an invoice bills, as it stands now. */
+export type InvoicedPass = Pick<
+  typeof passPurchases.$inferSelect,
+  "product" | "status" | "validUntil"
+>;
 
 /**
  * An issued invoice's numbering and source references, read without its

@@ -74,7 +74,6 @@ export const workspaceProductMonitorOptionTableTags = Record.map(
 
 type WorkspaceProductCatalogItem = {
   readonly tier: WorkspaceCoworkProductTier;
-  readonly label: string;
   readonly price: Money;
   readonly coffeeAddon: CoworkCoffeeAddonAvailability;
   readonly workstationAddon: CoworkWorkstationAddonAvailability;
@@ -84,7 +83,6 @@ type WorkspaceProductCatalogItem = {
 const workspaceCoworkProductsByTier = {
   basic: {
     tier: "basic",
-    label: "Basic Day Pass",
     price: currencyCZK(35_000),
     coffeeAddon: "optional",
     workstationAddon: "unavailable",
@@ -92,7 +90,6 @@ const workspaceCoworkProductsByTier = {
   },
   plus: {
     tier: "plus",
-    label: "Cowork Plus",
     price: currencyCZK(49_000),
     coffeeAddon: "included",
     workstationAddon: "unavailable",
@@ -100,7 +97,6 @@ const workspaceCoworkProductsByTier = {
   },
   profi: {
     tier: "profi",
-    label: "Profi Workstation",
     price: currencyCZK(55_000),
     coffeeAddon: "included",
     workstationAddon: "required",
@@ -108,7 +104,6 @@ const workspaceCoworkProductsByTier = {
   },
   "open-space": {
     tier: "open-space",
-    label: "Open Space",
     price: currencyCZK(29_000),
     coffeeAddon: "optional",
     workstationAddon: "unavailable",
@@ -116,7 +111,6 @@ const workspaceCoworkProductsByTier = {
   },
   "reserved-desk": {
     tier: "reserved-desk",
-    label: "Reserved Desk",
     price: currencyCZK(41_000),
     coffeeAddon: "included",
     workstationAddon: "optional",

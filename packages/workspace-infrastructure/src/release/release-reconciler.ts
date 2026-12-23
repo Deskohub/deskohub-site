@@ -22,28 +22,48 @@ export class StaleReleaseGeneration extends Data.TaggedError(
 )<{
   readonly expectedGeneration: number;
   readonly currentGeneration: number;
-}> {}
+}> {
+  override get message() {
+    return `This step was decided at release generation ${this.expectedGeneration}, but the record is now at ${this.currentGeneration}. Nothing was changed. Read "bun run release status" and decide again.`;
+  }
+}
 
 export class ReleaseApplyPending extends Data.TaggedError(
   "ReleaseApplyPending"
 )<{
   readonly releaseId: ReleaseId;
-}> {}
+}> {
+  override get message() {
+    return `An earlier run left the traffic change to ${this.releaseId} unfinished. Nothing was changed. Finish it with "bun run release recover", or return to an earlier release with "bun run release restore".`;
+  }
+}
 
 /** The candidate revision's readback does not match the staged release. */
 export class CandidateNotVerified extends Data.TaggedError(
   "CandidateNotVerified"
 )<{
   readonly releaseId: ReleaseId;
-}> {}
+}> {
+  override get message() {
+    return `Cloud Run does not show ${this.releaseId} ready with its own image and no traffic, so it was not promoted. The previous release keeps serving. Check the revision's logs, then release again.`;
+  }
+}
 
 export class NoPendingReleaseApply extends Data.TaggedError(
   "NoPendingReleaseApply"
-) {}
+) {
+  override get message() {
+    return "The release record has no traffic change to settle. Nothing was changed.";
+  }
+}
 
 export class ReleaseNotStaged extends Data.TaggedError("ReleaseNotStaged")<{
   readonly releaseId: ReleaseId;
-}> {}
+}> {
+  override get message() {
+    return `${this.releaseId} is not the staged release, so it cannot be promoted. Nothing was changed. Stage it first.`;
+  }
+}
 
 /**
  * Restore accepts only the active release, the previous one, or an
@@ -53,7 +73,11 @@ export class ReleaseNotRestorable extends Data.TaggedError(
   "ReleaseNotRestorable"
 )<{
   readonly releaseId: ReleaseId;
-}> {}
+}> {
+  override get message() {
+    return `${this.releaseId} is neither the active nor the previous release, nor one still kept for open pages, so it cannot be restored. Nothing was changed.`;
+  }
+}
 
 /**
  * Readback does not show the intended target serving on the API service
@@ -75,7 +99,15 @@ export class ReleaseApplyNotObserved extends Data.TaggedError(
   readonly observed: Readonly<
     Partial<Record<WorkspaceWorkload, TrafficReadback>>
   >;
-}> {}
+}> {
+  override get message() {
+    const observed = Object.entries(this.observed).map(
+      ([workload, { servingRevision, servingImageDigest }]) =>
+        `${workload} serves ${servingRevision ?? "no single revision"} (${servingImageDigest ?? "no known image"})`
+    );
+    return `The deploy ended, but Cloud Run does not show ${this.intended} serving everywhere: ${observed.join("; ")}. The traffic change stays pending. Finish it with "bun run release recover", or return to an earlier release with "bun run release restore".`;
+  }
+}
 
 /** What the platform actually serves, read back after an apply. */
 export interface TrafficReadback {
@@ -400,6 +432,28 @@ export const restore = Effect.fn("WorkspaceRelease.restore")(function* (
       trafficGeneration: record.trafficGeneration + 1,
       startedAt: isoOf(input.now),
     },
+  } satisfies ReleaseRecord;
+});
+
+/**
+ * Take back a decision whose apply is proven never to have started, so the
+ * record again says what the platform still runs. The generation keeps
+ * advancing. The traffic generation returns to its earlier value, the one
+ * the live service carries: no apply ever stamped the withdrawn one.
+ */
+export const withdraw = Effect.fn("WorkspaceRelease.withdraw")(function* (
+  record: ReleaseRecord,
+  input: {
+    readonly expectedGeneration: number;
+    /** The record the decision replaced. */
+    readonly replaced: ReleaseRecord;
+  }
+) {
+  yield* fence(record, input.expectedGeneration);
+  return {
+    ...input.replaced,
+    generation: record.generation + 1,
+    writer: record.writer,
   } satisfies ReleaseRecord;
 });
 

@@ -48,6 +48,10 @@ export class CustomerTeamTableUnavailable extends Schema.TaggedError<CustomerTea
   static schema = this.pipe(HttpApiSchema.status("NotFound"));
 }
 
+const isoInstant = Schema.String.annotate({
+  description: "ISO 8601 instant.",
+});
+
 const seatsFromQuery = Schema.FiniteFromString.pipe(
   Schema.decodeTo(CustomerTeamTableSeats)
 );
@@ -116,6 +120,11 @@ export const CustomerTeamTableStatus = Schema.Struct({
   kind: Schema.Literal("table"),
   product: Schema.optionalKey(CustomerTeamTableProduct),
   tableName: Schema.optionalKey(Schema.String),
+  /**
+   * The exclusive end of adding invitees; null while nobody can be added.
+   * Older servers omit it; clients then derive it from the booking.
+   */
+  inviteeAdditionEndsAt: Schema.optionalKey(Schema.NullOr(isoInstant)),
 }).annotate({ identifier: "CustomerTeamTableStatus" });
 export type CustomerTeamTableStatus = typeof CustomerTeamTableStatus.Type;
 

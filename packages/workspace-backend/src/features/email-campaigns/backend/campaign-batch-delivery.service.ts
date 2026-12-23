@@ -80,6 +80,7 @@ import {
   type RenderedEmailContent,
   renderEmailContent,
 } from "../../emails/body/email-content";
+import { onceEmailContentLocale } from "../../emails/email-content-locale";
 import { CustomerValues } from "../../emails/values/customer/customer-values.service";
 import { EmailDiscountValues } from "../../emails/values/discount/email-discount-values.service";
 import { EmailRecipientPreparation } from "../../emails/values/preparation/email-recipient-preparation.service";
@@ -618,7 +619,10 @@ export class CampaignBatchDelivery extends Context.Service<
       const renderMessage = (input: {
         readonly send: DeliveredAttempt;
         readonly recipient: ReachableRecipient;
-        readonly personalizedContent?: RenderedEmailContent;
+        readonly personalized?: {
+          readonly locale: Locale;
+          readonly content: RenderedEmailContent;
+        };
       }) =>
         Effect.succeed(input).pipe(
           Effect.let("recipientTags", ({ send, recipient }) => ({
@@ -642,31 +646,24 @@ export class CampaignBatchDelivery extends Context.Service<
               Match.exhaustive
             )
           ),
-          Effect.let(
-            "localized",
-            ({ send, recipient, personalizedContent }) => {
-              if (personalizedContent) {
-                return {
-                  locale: recipient.locale,
-                  content: personalizedContent,
-                  sensitive: true,
-                };
-              }
-              const rendered = send.campaign.renderedByCustomer?.get(
-                recipient.dotyposCustomerId
-              );
-              if (rendered) {
-                return { ...rendered, sensitive: true };
-              }
-              return {
-                ...campaignContentForRecipient(
-                  send.campaign.content,
-                  recipient.locale
-                ),
-                sensitive: false,
-              };
+          Effect.let("localized", ({ send, recipient, personalized }) => {
+            if (personalized) {
+              return { ...personalized, sensitive: true };
             }
-          ),
+            const rendered = send.campaign.renderedByCustomer?.get(
+              recipient.dotyposCustomerId
+            );
+            if (rendered) {
+              return { ...rendered, sensitive: true };
+            }
+            return {
+              ...campaignContentForRecipient(
+                send.campaign.content,
+                recipient.locale
+              ),
+              sensitive: false,
+            };
+          }),
           Effect.flatMap(
             ({ send, recipient, recipientTags, audience, localized }) =>
               campaignEmailMessage({
@@ -775,16 +772,23 @@ export class CampaignBatchDelivery extends Context.Service<
             });
             continue;
           }
+          const contentLocale = onceEmailContentLocale(
+            version.document,
+            locale
+          );
           const content = renderEmailContent({
             document: version.document,
-            locale,
+            locale: contentLocale,
             values: Object.fromEntries(values),
           });
           const message = yield* Result.isSuccess(content)
             ? renderMessage({
                 send,
                 recipient,
-                personalizedContent: content.success,
+                personalized: {
+                  locale: contentLocale,
+                  content: content.success,
+                },
               }).pipe(
                 Effect.catchTags({
                   EmailServiceError: () => Effect.undefined,
@@ -1597,11 +1601,11 @@ export class CampaignBatchDelivery extends Context.Service<
               EmailVersionInvalid: () => Effect.fail(payloadChanged()),
             }),
             Effect.filterOrFail(
-              (content) => content !== undefined,
+              (personalized) => personalized !== undefined,
               payloadChanged
             ),
-            Effect.flatMap((personalizedContent) =>
-              renderMessage({ send, recipient, personalizedContent })
+            Effect.flatMap((personalized) =>
+              renderMessage({ send, recipient, personalized })
             )
           )
         );
