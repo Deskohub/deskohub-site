@@ -464,8 +464,9 @@ possible, so:
   own. A complimentary pass, a claimed gift, and an administrator's pass change
   have no payment and send nothing.
 - Revenue is gross. A refund sends nothing, for passes and reservations alike.
-  A late capture that is refunded because its pass can't be delivered is never
-  counted.
+  A late capture that is refunded before its order becomes paid is never counted.
+  A late Unlimited payment can become paid and be counted, and then be refunded
+  because its days can't be confirmed.
 
 #### Find and delete a pass payment's events
 
@@ -486,7 +487,7 @@ get lost. Never take the nearest one instead.
    | `payment started` | An attempt whose payment page opened. An automatic renewal and a fully discounted pass have none | `payment_attempts.provider_order_created_at` | Within two minutes after it |
    | `payment failed` | A declined attempt, or one whose payment page never opened | `payment_attempts.updated_at` while the attempt is still `failed` | Within two minutes after it |
    | `payment abandoned` | A cancelled or expired attempt. Often missing: the status page and the reconciliation job can end an attempt without sending it | `payment_attempts.updated_at` while the attempt is still `cancelled` or `expired` | Within two minutes after it |
-   | `payment completed` | A paid order, including one recovered late, an automatic renewal, and a fully discounted pass (revenue 0). A late payment refunded because its pass can't be delivered has none | `orders.paid_at`, the paid time on the pass page | From it until two minutes after `orders.fulfilled_at`, or after `paid_at` if that's empty |
+   | `payment completed` | A paid order, including one recovered late, an automatic renewal, and a fully discounted pass (revenue 0). An order whose `payment_state` never became `paid` has none, even if a refunded late payment set `paid_at` | `orders.paid_at`, the paid time on the pass page | From it until two minutes after `orders.fulfilled_at`, or after `paid_at` if that's empty |
 
    One attempt can have up to three: started, then failed or abandoned, then
    completed after a late recovery. A recovery overwrites the time the attempt
@@ -506,7 +507,9 @@ get lost. Never take the nearest one instead.
    leave it alone. For `payment failed` and `payment abandoned`, an attempt that
    is now `paid` also fits if it was created up to a day before the event arrived
    and its order wasn't paid yet then, because a recovery hides when it first
-   ended.
+   ended. An attempt has at most one event of each kind, so if more than one still
+   fits, leave them all alone. Another customer's event that arrives very late can
+   still be mistaken for a missing one.
 5. Ask PostHog support to delete each remaining event by its `uuid`. Once the
    deletion has run, confirm with a HogQL count of those `uuid`s.
 6. Tell the customer what was deleted. If you left an event alone because it also

@@ -335,7 +335,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "23 грудня 2026 р.",
+    updatedAt: "16 грудня 2026 р.",
     sections: [
       {
         heading: "1. Контролер",
