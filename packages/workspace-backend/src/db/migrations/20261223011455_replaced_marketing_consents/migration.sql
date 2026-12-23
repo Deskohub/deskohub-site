@@ -62,4 +62,5 @@ $function$;--> statement-breakpoint
 CREATE TRIGGER "customer_replaced_marketing_consents_append_only"
 BEFORE UPDATE ON "customer_replaced_marketing_consents"
 FOR EACH STATEMENT
-EXECUTE FUNCTION "reject_replaced_marketing_consent_update"();
+EXECUTE FUNCTION "reject_replaced_marketing_consent_update"();--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

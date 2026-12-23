@@ -7,7 +7,18 @@ import {
   currentInstant,
   currentPreciseInstant,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, asc, eq, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { Context, Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
@@ -95,7 +106,8 @@ export interface IMarketingConsentLedger {
   >;
   /**
    * The customer's earlier consents that later grants replaced, oldest first.
-   * More rows than `limit` fail the read.
+   * A replaced refusal is not a consent and is left out. More rows than
+   * `limit` fail the read.
    */
   readonly listReplaced: (input: {
     readonly customerId: DotyposCustomerId;
@@ -283,9 +295,17 @@ export class MarketingConsentLedger extends Context.Service<
               })
               .from(customerReplacedMarketingConsents)
               .where(
-                eq(
-                  customerReplacedMarketingConsents.dotyposCustomerId,
-                  customerId
+                and(
+                  eq(
+                    customerReplacedMarketingConsents.dotyposCustomerId,
+                    customerId
+                  ),
+                  // A first choice that was a refusal has no grant source and
+                  // equal times. It never was a consent.
+                  or(
+                    isNotNull(customerReplacedMarketingConsents.grantSource),
+                    sql`${customerReplacedMarketingConsents.withdrawnAt} is distinct from ${customerReplacedMarketingConsents.grantedAt}`
+                  )
                 )
               )
               .orderBy(

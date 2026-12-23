@@ -559,6 +559,51 @@ describe.skipIf(!testDatabase)(
       ]);
     });
 
+    test("lists no earlier consent for a first choice that was a refusal", async () => {
+      const refusedId = uniqueCustomerId();
+      const unknownSourceId = uniqueCustomerId();
+      const renewedUnknownSourceId = uniqueCustomerId();
+
+      // Consents given before their source was stored must stay listed.
+      await Effect.runPromise(
+        connectedTestDatabase()
+          .db.insert(customerMarketingConsents)
+          .values(
+            [
+              {
+                dotyposCustomerId: unknownSourceId,
+                withdrawnAt: Temporal.Instant.from("2026-08-02T10:00:00Z"),
+              },
+              { dotyposCustomerId: renewedUnknownSourceId, withdrawnAt: null },
+            ].map((consent) => ({
+              ...consent,
+              documentHash: "document",
+              locale: "en-US" as const,
+              grantedAt: Temporal.Instant.from("2026-08-01T10:00:00Z"),
+            }))
+          )
+      );
+      await runLedger((ledger) =>
+        Effect.gen(function* () {
+          yield* recordAt("2026-08-01T10:00:00Z", withdraw(refusedId))(ledger);
+          for (const customerId of [
+            refusedId,
+            unknownSourceId,
+            renewedUnknownSourceId,
+          ]) {
+            yield* recordAt(
+              "2026-09-01T10:00:00Z",
+              grant(customerId, "explicit", { channel: "account" })
+            )(ledger);
+          }
+        })
+      );
+
+      expect(await replacedConsents(refusedId)).toEqual([]);
+      expect(await replacedConsents(unknownSourceId)).toHaveLength(1);
+      expect(await replacedConsents(renewedUnknownSourceId)).toHaveLength(1);
+    });
+
     test("copies nothing when no grant replaces the consent", async () => {
       const customerId = uniqueCustomerId();
 

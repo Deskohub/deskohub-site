@@ -1888,6 +1888,37 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
     }
   );
 
+  test("leaves out a first refusal the customer replaced with a consent", async () => {
+    const customer = await seedCustomer("refused-first");
+    const refusedAt = at("2026-07-01T09:00:00Z");
+    await run(
+      database().insert(customerMarketingConsents).values({
+        dotyposCustomerId: customer.customerId,
+        documentHash: sha256Hex(),
+        locale: "en-US",
+        grantedAt: refusedAt,
+        withdrawnAt: refusedAt,
+      })
+    );
+    await run(
+      database()
+        .update(customerMarketingConsents)
+        .set({
+          grantedAt: at("2026-07-02T09:00:00Z"),
+          withdrawnAt: null,
+          grantSource: "account",
+        })
+        .where(
+          eq(customerMarketingConsents.dotyposCustomerId, customer.customerId)
+        )
+    );
+
+    const archive = await archiveFor(customer);
+
+    expect(archive.marketingConsent).not.toBeNull();
+    expect(archive.replacedMarketingConsents).toEqual([]);
+  });
+
   describe("the archive byte budget", () => {
     let customer: SeededCustomer;
     /** The bytes of the customer's PDFs in an export within the budget. */
