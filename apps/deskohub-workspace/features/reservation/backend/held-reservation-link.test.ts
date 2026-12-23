@@ -7,11 +7,17 @@ import {
   type DotyposReservation,
   DotyposService,
 } from "@deskohub/dotypos";
+import { reservationPaymentAuthorization } from "@deskohub/workspace-backend/features/checkout/reopen-payment-page-rpc";
 import { issueReservationInvitationCookie } from "@deskohub/workspace-backend/features/reservation/backend/reservation-invitation-capability";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { CustomerAccountAccessError } from "@/features/account";
+import { WorkspaceDatabase } from "@/db/database.service";
+import {
+  CurrentCustomerAccount,
+  CustomerAccountAccessError,
+} from "@/features/account";
+import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -139,6 +145,10 @@ const provideVisit = ({ now, live, removedGuest = false }: Visit) => {
     Layer.provide(dependencies)
   );
   return Layer.mergeAll(
+    dependencies,
+    Layer.mock(CurrentCustomerAccount, { requireActive: signedOut }),
+    Layer.mock(CustomerAccountLinkRepository, {}),
+    Layer.mock(WorkspaceDatabase, {}),
     authorization,
     ReservationAccessService.Default.pipe(
       Layer.provide(Layer.merge(dependencies, authorization))
@@ -146,43 +156,44 @@ const provideVisit = ({ now, live, removedGuest = false }: Visit) => {
   );
 };
 
-/** Opens the access page, with the application and the cookie at one time. */
-const visit = async (input: Visit) => {
+/** Runs with the cookies' clock at `now`. */
+const atTime = async <A>(now: Temporal.Instant, run: () => Promise<A>) => {
   const realNow = Date.now;
-  Date.now = () => input.now.epochMilliseconds;
+  Date.now = () => now.epochMilliseconds;
   try {
-    return await TestClock.setTime(input.now.epochMilliseconds).pipe(
+    return await run();
+  } finally {
+    Date.now = realNow;
+  }
+};
+
+/** Opens the access page, with the application and the cookie at one time. */
+const visit = (input: Visit) =>
+  atTime(input.now, () =>
+    TestClock.setTime(input.now.epochMilliseconds).pipe(
       Effect.andThen(
-        ReservationAccessService.use((service) =>
+        Effect.flatMap(ReservationAccessService, (service) =>
           service.getAccess({ orderId, locale: "en-US", ...input.cookie })
         )
       ),
       Effect.provide(provideVisit(input)),
       Effect.provide(TestClock.layer()),
       Effect.runPromise
-    );
-  } finally {
-    Date.now = realNow;
-  }
-};
+    )
+  );
 
 /** Opens the status page, which only the customer's link does. */
-const seesStatus = async (input: Visit) => {
-  const realNow = Date.now;
-  Date.now = () => input.now.epochMilliseconds;
-  try {
-    return await ReservationAuthorizationService.use((service) =>
+const seesStatus = (input: Visit) =>
+  atTime(input.now, () =>
+    Effect.flatMap(ReservationAuthorizationService, (service) =>
       service.isAuthorized({
         orderId,
         locale: "en-US",
         permission: "view-status",
         ...input.cookie,
       })
-    ).pipe(Effect.provide(provideVisit(input)), Effect.runPromise);
-  } finally {
-    Date.now = realNow;
-  }
-};
+    ).pipe(Effect.provide(provideVisit(input)), Effect.runPromise)
+  );
 
 describe.each(viewers)("a %s who opened their emailed link", (viewer) => {
   test("comes back days later until the booking ends", async () => {
@@ -262,4 +273,18 @@ test("the customer's link opens the status page until the booking ends or is can
       live: { status: "CANCELLED" },
     })
   ).toBe(false);
+});
+
+test("the backend's status and payment reads follow the same rule", async () => {
+  const cookie = await setCookieOf("customer");
+  const mayRead = (now: Temporal.Instant) =>
+    atTime(now, () =>
+      Effect.flatMap(reservationPaymentAuthorization, (authorize) =>
+        authorize({ orderId, ...cookie })
+      ).pipe(Effect.provide(provideVisit({ now, cookie })), Effect.runPromise)
+    );
+
+  expect(await mayRead(openedAt.add({ hours: 1 }))).toBe(true);
+  expect(await mayRead(openingDay)).toBe(true);
+  expect(await mayRead(at(booking.endDate))).toBe(false);
 });

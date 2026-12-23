@@ -11,6 +11,7 @@ import { CustomerAccountLinkRepository } from "../account/backend/customer-accou
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { requireLinkedCustomerAccount } from "../account/backend/linked-customer-account";
+import { openHeldReservationLink } from "../reservation/backend/held-reservation-link";
 import {
   getReservationAccessCookieName,
   openReservationAccessCookie,
