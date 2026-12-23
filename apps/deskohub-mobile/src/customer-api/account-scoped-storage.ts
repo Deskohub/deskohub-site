@@ -36,7 +36,7 @@ export const isAccountStorageKey = (key: string, accountId: string) =>
   isExitClearedKey(key) && key.endsWith(`.${encodeURIComponent(accountId)}`);
 
 /** One sign-in of an account, told apart by when it started. */
-export interface AccountSignIn {
+interface AccountSignIn {
   readonly accountId: string;
   readonly sessionStartedAt: number;
 }
