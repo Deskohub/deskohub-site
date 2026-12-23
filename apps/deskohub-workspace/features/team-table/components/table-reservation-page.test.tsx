@@ -99,7 +99,7 @@ test.each([
   },
   { capacities: [4], expectedSeats: 0, startTime: "", endTime: "" },
 ])(
-  "requires an explicit replacement when a held Team Table size is retired: $capacities",
+  "keeps a held Team Table party only while a table fits it: $capacities",
   async ({ capacities, expectedSeats, startTime, endTime }) => {
     const preloads = recordReservationPagePreloads();
     const hold = verifiedHold(date);
