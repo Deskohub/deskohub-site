@@ -304,27 +304,57 @@ describe("registerSiteTools", () => {
       }
     );
 
-    test("gives up on a purchase the gateway never answers, having sent it once", async () => {
-      useEndpoint(
-        () => new Promise<Response>(() => undefined),
-        ({ path }) =>
-          agentToolEventStream(
-            isSessionPath(path) ? { tools: [startPurchase] } : publicListing
-          )
-      );
-      await register();
-      jest.useFakeTimers();
-      try {
-        const outcome = modelContext
-          .getTool("start_pass_purchase")
-          .execute({})
-          .then(
-            () => "answered",
-            () => "rejected"
-          );
+    describe("over time", () => {
+      const listOnly = ({ path }: { readonly path: string }) =>
+        agentToolEventStream(
+          isSessionPath(path) ? { tools: [startPurchase] } : publicListing
+        );
+      const callPurchase = () =>
+        modelContext.getTool("start_pass_purchase").execute({});
+      const pass = async (seconds: number) => {
+        for (let second = 0; second < seconds; second += 1) {
+          await flushMicrotasks();
+          jest.advanceTimersByTime(1000);
+        }
         await flushMicrotasks();
-        jest.advanceTimersByTime(60_000);
+      };
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      test("returns the link of a purchase that takes almost as long as the server allows", async () => {
+        const answer = Promise.withResolvers<Response>();
+        useEndpoint(() => answer.promise, listOnly);
+        await register();
+        jest.useFakeTimers();
+
+        const result = callPurchase().then(
+          (value) => value,
+          () => "rejected"
+        );
+        await pass(299);
+        answer.resolve(
+          agentToolEventStream({
+            structuredContent: { pay_url: "https://deskohub.test/pay" },
+          })
+        );
         await flushMicrotasks();
+        jest.useRealTimers();
+
+        expect(await result).toEqual({ pay_url: "https://deskohub.test/pay" });
+      });
+
+      test("reports an unknown outcome for a purchase never answered, having sent it once", async () => {
+        useEndpoint(() => new Promise<Response>(() => undefined), listOnly);
+        await register();
+        jest.useFakeTimers();
+
+        const outcome = callPurchase().then(
+          () => "answered",
+          (error: Error) => error.message
+        );
+        await pass(330);
         jest.useRealTimers();
 
         expect(
@@ -332,12 +362,30 @@ describe("registerSiteTools", () => {
             outcome,
             new Promise((resolve) => setTimeout(resolve, 100, "still waiting")),
           ])
-        ).toBe("rejected");
+        ).toBe(m.siteToolOutcomeUnknown({}, { locale: "cs-CZ" }));
         expect(callsTo("start_pass_purchase")).toHaveLength(1);
         expect(callsTo("start_pass_purchase")[0]?.signal?.aborted).toBe(true);
-      } finally {
-        jest.useRealTimers();
-      }
+      });
+
+      test.each([
+        ["always fails", 3, () => new Response(null, { status: 503 })],
+        ["is unreadable", 1, () => new Response("<html></html>")],
+        ["never answers", 3, () => new Promise<Response>(() => undefined)],
+      ] as const)(
+        "stops asking for a listing that %s after %p request(s)",
+        async (_, requests, answer) => {
+          useEndpoint(undefined, answer);
+          jest.useFakeTimers();
+
+          const registering = register();
+          await pass(200);
+          jest.useRealTimers();
+          await registering;
+
+          expect(endpoint.requests).toHaveLength(requests);
+          expect(modelContext.registered.size).toBe(0);
+        }
+      );
     });
   });
 

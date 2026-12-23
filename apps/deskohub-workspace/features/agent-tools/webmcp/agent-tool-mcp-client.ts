@@ -2,24 +2,37 @@ import {
   agentToolAccessMetaKey,
   registersAsSiteTool,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-metadata";
-import { Data, Duration, Effect, Exit, Schedule, Schema } from "effect";
+import { Cause, Data, Duration, Effect, Exit, Schedule, Schema } from "effect";
 
 const agentToolEndpoint = "/api/mcp";
 /** Serves the tools of the browser's signed-in session. */
 const sessionToolEndpoint = "/api/mcp/web";
 
-// A call that outlives this fails for the agent instead of hanging. It covers
-// the slower provider timeouts outside production.
-const requestTimeout = Duration.seconds(45);
+// A listing only reads, so the page gives up on it early and asks again.
+const listingTimeout = Duration.seconds(45);
+
+// A call may take as long as the server lets it: an Unlimited purchase makes
+// its bookings inside the call. The Workspace API stops a request after 300
+// seconds (`apiTemplateSpec` in workspace-infrastructure), so the page never
+// gives up on a call the server is still working on.
+const callTimeout = Duration.seconds(310);
 
 /** A request to an agent tool endpoint failed in transport, HTTP, or JSON-RPC. */
 export class AgentToolRequestError extends Data.TaggedError(
   "AgentToolRequestError"
 )<{ readonly cause?: unknown; readonly status?: number }> {}
 
-/** No answer, a rate limit, or a server failure may pass; a refusal won't. */
-const mayPass = ({ status }: AgentToolRequestError) =>
-  status === undefined || status === 429 || status >= 500;
+/**
+ * Whether asking again can help: no answer, a rate limit, or a server failure
+ * may pass; a refusal or an answer the page can't read won't.
+ */
+const mayPass = ({ cause, status }: AgentToolRequestError) =>
+  !Schema.isSchemaError(cause) &&
+  (status === undefined || status === 429 || status >= 500);
+
+/** The server never answered in time, so what the call did is unknown. */
+export const hasUnknownOutcome = ({ cause }: AgentToolRequestError) =>
+  Cause.isTimeoutError(cause);
 
 // JSON object members a schema doesn't name, kept as they arrive.
 const otherMembers = [Schema.Record(Schema.String, Schema.Json)] as const;
@@ -98,7 +111,8 @@ const listTools = (endpoint: string) =>
     toolsListResponseSchema,
     "tools/list",
     {},
-    endpoint
+    endpoint,
+    listingTimeout
   ).pipe(
     Effect.retry({
       schedule: Schedule.exponential("1 second"),
@@ -147,7 +161,8 @@ export const quotePassForPreparation = (input: Schema.JsonObject) =>
   postResponse(
     preparationQuoteResponse,
     `${sessionToolEndpoint}/prepare-quote`,
-    input
+    input,
+    callTimeout
   ).pipe(
     Effect.map((result) =>
       "quote" in result
@@ -164,27 +179,30 @@ const callTool = (name: string, input: Schema.JsonObject, endpoint: string) =>
       name,
       arguments: input,
     },
-    endpoint
+    endpoint,
+    callTimeout
   ).pipe(Effect.map(({ result }) => result));
 
 function postAgentToolRequest<S extends Schema.Top>(
   responseSchema: S,
   method: string,
   params: Schema.JsonObject,
-  endpoint: string
+  endpoint: string,
+  timeout: Duration.Duration
 ) {
-  return postResponse(responseSchema, endpoint, {
-    jsonrpc: "2.0",
-    id: 1,
-    method,
-    params,
-  });
+  return postResponse(
+    responseSchema,
+    endpoint,
+    { jsonrpc: "2.0", id: 1, method, params },
+    timeout
+  );
 }
 
 function postResponse<S extends Schema.Top>(
   responseSchema: S,
   endpoint: string,
-  body: Schema.JsonObject
+  body: Schema.JsonObject,
+  timeout: Duration.Duration
 ) {
   // One controller spans the headers and the body, so an interruption or
   // failure before the body is read aborts the request.
@@ -220,7 +238,7 @@ function postResponse<S extends Schema.Top>(
       })
     ),
     Effect.scoped,
-    Effect.timeout(requestTimeout),
+    Effect.timeout(timeout),
     Effect.map(getJsonRpcMessage),
     Effect.flatMap((message) =>
       Schema.decodeUnknownEffect(Schema.fromJsonString(responseSchema))(message)

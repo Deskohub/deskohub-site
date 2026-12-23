@@ -9,6 +9,7 @@ import {
   type AgentToolRequestError,
   callAgentTool,
   callSessionTool,
+  hasUnknownOutcome,
   isSiteTool,
   listAgentTools,
   listSessionTools,
@@ -140,14 +141,21 @@ const toSiteTool = (
 
 /**
  * Runs a tool call for the agent: a tool's typed error is part of the result,
- * while a request failure rejects with a localized `Error`.
+ * while a request failure rejects with a localized `Error`, which says so when
+ * the outcome is unknown.
  */
 export const runSiteToolCall =
   (operation: string, locale: Locale, signal: AbortSignal | undefined) =>
   <A>(call: Effect.Effect<A, AgentToolRequestError>) =>
     call.pipe(
       Effect.mapError(
-        (cause) => new Error(m.siteToolRequestFailed({}, { locale }), { cause })
+        (cause) =>
+          new Error(
+            hasUnknownOutcome(cause)
+              ? m.siteToolOutcomeUnknown({}, { locale })
+              : m.siteToolRequestFailed({}, { locale }),
+            { cause }
+          )
       ),
       runWorkspaceBrowserEffect(operation, { signal })
     );

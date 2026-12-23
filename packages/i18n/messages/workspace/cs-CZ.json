@@ -1584,6 +1584,7 @@
   "siteToolGetQuoteTitle": "Spočítat cenu rezervace v DH Workspace",
   "siteToolPrepareReservationTitle": "Připravit rezervaci v DH Workspace",
   "siteToolRequestFailed": "Nástroj webu se nepodařilo spojit s DH Workspace. Zkus to prosím za chvíli znovu.",
+  "siteToolOutcomeUnknown": "Nástroj webu nedostal odpověď včas, takže výsledek není známý a akce mohla proběhnout. Zkontroluj zákazníkovy vstupy, členství nebo rezervace, případně požadavek zopakuj se stejným ID. Nezačínej nový.",
   "siteToolContactDetailsRequired": "Doplň prosím v rezervačním formuláři chybějící kontaktní údaje a zkus to znovu.",
   "siteToolEmailVerificationRequired": "Na e-mail z rezervačního formuláře jsme poslali odkaz pro přihlášení. Po jeho potvrzení rezervace pokračuje k platbě.",
   "siteToolFormNotReady": "Rezervační formulář ještě načítá cenu nebo dostupnost. Zkus to prosím za chvíli znovu.",

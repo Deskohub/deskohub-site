@@ -118,6 +118,8 @@ test("finishes a started purchase after the tab closes, running it once", async 
   expect(await purchase.outcome.promise).toBe("finished");
   await closed;
   expect(purchase.runs()).toBe(1);
+  // The transport around the handler kept running too.
+  expect((await response).status).toBe(200);
 });
 
 test("finishes a started purchase when only the reply's body is cancelled", async () => {
