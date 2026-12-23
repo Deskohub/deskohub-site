@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Record from "effect/Record";
 import * as Redacted from "effect/Redacted";
-
+import { runOnRealClock } from "../real-clock.test-utils";
 import type { PreviewQueueTopic } from "./preview-environment-queues";
 import {
   etagOf,
@@ -25,6 +25,8 @@ import {
   type PreviewPublishingRequest,
   previewPublishingProvider,
 } from "./preview-publishing-provider";
+
+runOnRealClock();
 
 const prNumber = 1878;
 // The token the installed provider's test environment sends.

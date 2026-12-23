@@ -6,7 +6,7 @@ const { requestedFlows } = await import(
 const { publishFixture } = await import(
   new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
 );
-const { completeConfirmedRun, dispatchFixture, waitNextSecond } = await import(
+const { completeConfirmedRun, dispatchFixture, enterNextSecond } = await import(
   new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
 );
 const {
@@ -78,7 +78,7 @@ test("protected dispatch sees the covered selection on a later page and refuses 
   expect(f.starts.uploads()).toHaveLength(1);
   expect(f.posts).toHaveLength(1);
   delete f.history.hooks.page;
-  await waitNextSecond(run.updated_at);
+  enterNextSecond(run.updated_at);
   expect(await dispatch(f.options)).toMatchObject({
     state: "dispatched",
     flows: "payments",
