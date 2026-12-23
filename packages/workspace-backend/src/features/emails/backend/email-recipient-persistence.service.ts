@@ -10,7 +10,7 @@ import type { CampaignSendId } from "@deskohub/workspace-domain/features/email-c
 import type { EmailIssuanceParameters } from "@deskohub/workspace-domain/features/emails/values/discount/email-discount-value";
 import { canonicalJson } from "@deskohub/workspace-domain/shared/utils/canonical-json";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
@@ -309,8 +309,7 @@ export class EmailRecipientPersistence extends Context.Service<
           return yield* transaction(
             Effect.gen(function* () {
               const current = yield* lockedPreparation(preparationId);
-              if (current.state !== "selected" && current.state !== "preparing")
-                return current;
+              if (current.state !== "selected") return current;
               if (outcome.state !== "ready" && outcome.valueName) {
                 // Snapshot inserts lock this row too, so this read sees any committed value.
                 const [stored] = yield* db
@@ -365,7 +364,7 @@ export class EmailRecipientPersistence extends Context.Service<
             .where(
               and(
                 eq(emailPreparations.id, preparationId),
-                inArray(emailPreparations.state, ["selected", "preparing"])
+                eq(emailPreparations.state, "selected")
               )
             )
             .returning();

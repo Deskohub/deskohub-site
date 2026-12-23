@@ -312,7 +312,7 @@ describe("ingestDeliveryReport dispatch", () => {
 
     expect(await ingestError(request)).toMatchObject({
       _tag: "DeliveryRequestError",
-      errorCode: "resend_webhook_payload_invalid",
+      errorCode: "delivery_report_email_id_missing",
       eventId,
     });
     expect(noteReports).toEqual([]);
