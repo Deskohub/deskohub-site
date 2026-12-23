@@ -122,6 +122,30 @@ describe("get_quote", () => {
     });
   });
 
+  test("prices a Team Table per person and rejects a group larger than every table", async () => {
+    const services = makeAgentToolTestServices({
+      teamTableEnabled: true,
+      teamTableSizes: [4, 6],
+      liveReservations: [],
+    });
+    const group = (seats: number) => ({
+      family: "table",
+      date: workspaceDateFromToday(1),
+      seats,
+      start_time: "09:15",
+      end_time: "10:45",
+    });
+
+    const totals = await Promise.all(
+      [2, 3, 4, 5].map((seats) => quote(group(seats), services))
+    );
+    expect(totals.map(({ total }) => total.amount)).toEqual([
+      200, 300, 400, 500,
+    ]);
+    const failure = await quoteFailure(group(7), services);
+    expect(failure.details).toEqual({ code: "invalid_input", field: "seats" });
+  });
+
   test("declines a Team Table quote when the live interval is occupied", async () => {
     const date = workspaceDateFromToday(1);
     const services = makeAgentToolTestServices({

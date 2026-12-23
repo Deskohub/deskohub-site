@@ -165,8 +165,7 @@ const requireIssuable = ({ reference, preparation }: IssuanceRequest) =>
   Effect.succeed(preparation).pipe(
     Effect.filterOrFail(
       ({ deliveryOutcome, state }) =>
-        deliveryOutcome === "pending" &&
-        (state === "selected" || state === "preparing"),
+        deliveryOutcome === "pending" && state === "selected",
       () => unavailable(reference, "delivery-started")
     ),
     Effect.filterOrFail(
