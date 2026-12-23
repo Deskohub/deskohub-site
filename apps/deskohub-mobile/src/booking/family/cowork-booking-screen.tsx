@@ -88,7 +88,7 @@ import { advertisedPriceOn, selectionRate } from "./advertised-price";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import {
-  availabilityNoticeMessage,
+  availabilityNoticesMessage,
   bookingQueryMessage,
 } from "./booking-family-copy";
 import {
@@ -897,9 +897,7 @@ function CoworkSelection({
                     tone="info"
                     message={
                       [
-                        ...enablement.notices.map((notice) =>
-                          availabilityNoticeMessage(notice, locale)
-                        ),
+                        availabilityNoticesMessage(enablement.notices, locale),
                         ...(activePack === undefined
                           ? []
                           : [
@@ -931,7 +929,9 @@ function CoworkSelection({
                                   ]),
                               m.booking_pass_final_dates({}, { locale }),
                             ]),
-                      ].join(" ") || undefined
+                      ]
+                        .filter((line) => line !== undefined)
+                        .join(" ") || undefined
                     }
                   />
                 </View>
