@@ -22,7 +22,7 @@ Code sync commit `819d5b97e6f687455da5246f4524cbb4e014670f`.
 - `apps/deskohub-workspace/scripts/production-release.ts` functions `emitRollbackTarget`, `verifyCutoverInputs`, `promoteStagedDeployment`, `assertAuthSessionReady`, `assertEmailPreferencesRpcReady`, `verifyCanonicalAliasServes`, and `assertCanonicalLandingReady` implement the Vercel verification and recovery boundaries.
 - `apps/deskohub-workspace/scripts/production-release-workflow.test.ts` checks the real job dependencies, step order, rollback guards, recovery targets and timeout budget.
 - `packages/workspace-infrastructure/src/release/release-command.ts` commands `baseline`, `foundation`, `stage`, `verify-cutover-evidence`, `promote`, `confirm`, and `restore` connect the workflow to the release record and Cloud Run.
-- `packages/workspace-infrastructure/src/release/release-delivery.ts` functions `releaseBaseline`, `applyReleaseFoundation`, `stageRelease`, `promoteRelease`, `confirmRelease`, and `restoreCoordinatedRelease` check baseline and candidate readback and fence traffic changes. `release-reconciler.ts` functions `stage`, `promote`, `restore`, `settleApply`, and `confirmPromotion` govern those record transitions. A promotion that serves stays pending, marked `unverifiedSince`, until `confirm` records that its checks passed. So the record's `active` is always the last good release, and every release refuses to start over an unverified one. `confirm` retries an outage for about five minutes, and confirming a release twice changes nothing. It exits with 3 only when Cloud Run answered and no longer serves the release, or the record names something else. The workflow then returns both providers to the baseline, Cloud Run first. Every other failure rolls nothing back.
+- `packages/workspace-infrastructure/src/release/release-delivery.ts` functions `releaseBaseline`, `applyReleaseFoundation`, `stageRelease`, `promoteRelease`, `confirmRelease`, and `restoreCoordinatedRelease` check baseline and candidate readback and fence traffic changes. `release-reconciler.ts` functions `stage`, `promote`, `restore`, `settleApply`, and `confirmPromotion` govern those record transitions. A promotion that serves stays pending, marked `unverifiedSince`, until `confirm` records that its checks passed. So the record's `active` is always the last good release, and every release refuses to start over an unverified one. Every release command first reads the state bucket's location and sits out an outage of that read for about five minutes. `confirm` then retries its own reads and write as long, and confirming a release twice changes nothing. It exits with 3 at once when the record names something else, and after the retries when the last answer from Cloud Run doesn't show the release serving. One such answer at the end of an outage is enough. The workflow then returns both providers to the baseline, Cloud Run first. Every other failure rolls nothing back.
 - `packages/workspace-infrastructure/src/release/alchemy-service-apply.ts` function `alchemyStackCommand` limits resource selection. `packages/workspace-infrastructure/src/workspace-stack.ts` function `declareRecordedWorkspaceServices` enforces the generation fence and declares absence for first-release rollback. `release-writer.ts` functions `withReleaseWriter` and `applyAsWriter` plan each deploy as a run of its own, keep an unresolved deploy locked, and let only the restore of the same cutover take over an in-doubt lock. `release-reconciler.ts` function `withdraw` takes back a promotion whose deploy never started. A restore of a good release is never taken back, because the release it undoes still serves. `interrupted-release.test.ts` interrupts a real process the way GitHub does.
 - `packages/workspace-infrastructure/src/workspace-stack.ts` function `declareWorkspaceFoundation` declares the Cloud Scheduler jobs, which `packages/workspace-infrastructure/scripts/production-stack-config.ts` enables in production. The `gcp-stage` job applies the foundation before migration. The jobs call the scheduler worker's service URL, so they reach whichever revision serves.
 - `packages/workspace-infrastructure/formal/production-deploy-rollback/ProductionDeployRollback.tla` models the production pipeline. Both providers begin on their recorded baseline. Cloud Run has disabled, existing, and first-deploy modes. A first backend is absent until its promotion after migration.
@@ -50,9 +50,39 @@ The model covers one serialized workflow invocation with one release candidate a
 
 Cloud Run recovery also assumes the recorded baseline image still exists in Artifact Registry. Cleanup (`artifactRepositoryProps`) deletes images older than 14 days outside the 10 newest, but keeps every image tagged `pinned-<digest hex>`. Under the writer lock, `pinReleaseImages` in `release-image-pins.ts` pins the pending target, active, and previous images before each apply, and `unpinStaleReleaseImages` removes the pins of images the record no longer names after a settle, the foundation, a stack deploy, or a restore to absence. A missing target fails before the traffic change is recorded. An active or previous image pruned before its pin existed only logs a warning, and restoring that release then ends recovery-needed. A registry API that cannot answer fails other operations before their apply, but `restore` and `recover` log it and continue. Releases in their compatible window aren't pinned.
 
+### Commands by hand against production
+
+Every `bun run release` command by hand needs the production stack configuration and a Google access token. You need read access to this repository's GitHub variables, and a Google account that may read and write the production state bucket and read Cloud Run. A restore or `recover` also deploys, so it needs the deployer's rights. The variables hold plain settings and secret version numbers, never secret values. The access token is a secret: never print it, paste it, or turn on `set -x`.
+
+1. Check out the commit of the release you work on, and run `bun install --frozen-lockfile` in the repository root.
+2. Sign in with `gh auth login` and `gcloud auth login`, if you aren't yet.
+3. Start a shell of its own with `bash`, so that nothing stays behind afterwards.
+4. In that shell, from the repository root, load the settings as the workflow does. Values of the environment win over those of the repository. Nothing is printed:
+
+   ```sh
+   cd packages/workspace-infrastructure
+   as_exports='.[] | "export \(.name)=\(.value | @sh)"'
+   eval "$(gh variable list --repo Deskohub/deskohub-site --json name,value --jq "$as_exports")"
+   eval "$(gh variable list --repo Deskohub/deskohub-site --env workspace-gcp-production --json name,value --jq "$as_exports")"
+   export GOOGLE_PROJECT_ID=deskohub-workspace-production
+   ```
+
+5. Build the configuration and get a token. The token lasts up to an hour, so repeat its line when a command reports 401:
+
+   ```sh
+   WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)" && export WORKSPACE_STACK_CONFIG
+   GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)" && export GOOGLE_ACCESS_TOKEN
+   ```
+
+   An error about a missing backend setting names the variable that step 4 didn't load.
+6. Run `bun run release status`. It only reads. Its `active` and `pendingApply` must match the release you work on. If they do, the shell is ready.
+7. When you are done, leave the shell with `exit`.
+
+### Out-of-band recovery
+
 For out-of-band recovery, use the staged and baseline identity artifacts from the same run attempt, in the protected production context:
 
-1. From `packages/workspace-infrastructure`, run `bun run release restore --baseline workspace-gcp-baseline.json --staged workspace-gcp-staged.json` with the production stack configuration and authentication. This checks the recorded API revision and worker digests or verifies that the services are absent for a first deployment.
+1. From `packages/workspace-infrastructure`, run `bun run release restore --baseline workspace-gcp-baseline.json --staged workspace-gcp-staged.json` in a shell set up as in "Commands by hand against production". This checks the recorded API revision and worker digests or verifies that the services are absent for a first deployment.
 2. From `apps/deskohub-workspace`, run `bun scripts/production-release.ts rollback --url <baseline-url> --id <baseline-id>` to restore and verify Vercel. If the release had passed its checks, wait until step 1 succeeded: both providers still work together, and going back halfway would not. If a check had failed, do this step even when step 1 fails.
 
 The restore is safe to repeat: once the baseline is active and nothing is pending, it only proves that the baseline serves. It refuses once an earlier restore has recorded its traffic change. Then finish that one with `bun run release recover`. It also refuses, without moving traffic, when Cloud Run no longer has the baseline's revision.
@@ -71,7 +101,7 @@ Keep the incident marked recovery-needed until both providers verify their basel
 | A rollback that took the lock but could not record its restore, or failed while planning the removal of a first release | Free, but the release stays unverified | The same. If the baseline's image or revision is gone, follow "The last good release cannot serve". |
 | A restore by hand that failed before it took the lock, after the checks had been recorded | Free, and the release counts as good | The next release would start from it. Before any other release, run the same `restore` command again until it succeeds. Otherwise keep the release, and put Vercel back on its staged deployment if Vercel had already returned. |
 | A restore by hand that took the lock but could not record itself, after the checks had been recorded | In doubt | The record names the release as active, but you gave it up. Unlock, then run the same `restore` command again. Release first only if the baseline can no longer serve. |
-| Recording that the checks passed, although all did | Free, but the release usually stays unverified | Both providers stay live and the run is red. Don't roll back. Follow "Passed, but not recorded". |
+| Recording that the checks passed, although all did | Free, but the release usually stays unverified | The run rolls nothing back and is red. Don't roll back. Follow "Passed, but not recorded". |
 | Nothing failed, but the run ended before it recorded that the checks passed, such as a runner lost during them | Free, but the release stays unverified | The next release refuses. Follow "A release that stays unverified". |
 | A promotion's deploy, or a cancelled or timed out promotion | In doubt | The workflow's rollback takes the lock over, waits for running rollouts to end, restores the baseline and frees the lock. |
 | A foundation or stage deploy | In doubt | Releases stay locked. Live traffic didn't move. |
@@ -84,7 +114,7 @@ Never treat a failure as safe to retry unless its error says that no resource ch
 
 ## A release that stays locked
 
-Run these from `packages/workspace-infrastructure` in the protected production context, with the production stack configuration and authentication.
+Run these in a shell set up as in "Commands by hand against production".
 
 1. Run `bun run release status`. Note the lock's `holder`, `operation` and `acquiredAt`, and the record's `pendingApply` and `active`.
 2. Find the workflow run that started the operation at that time. Confirm that it has ended.
@@ -111,10 +141,10 @@ A pending `promote` without `unverifiedSince` never got that far, or older relea
 
 ### Passed, but not recorded
 
-The run is red with a `release-unverified` error, or `confirm` failed with `ReleaseCheckResultUnrecorded`. Every check passed, both providers serve the new release, and nothing was rolled back. Don't restore either provider.
+The run is red with a `release-unverified` error, or `confirm` failed with `ReleaseCheckResultUnrecorded`. Every check passed while both providers served the new release, and the run rolled nothing back. What serves now is not known until `confirm` succeeds. Don't restore either provider before that.
 
 1. Read the cause in the `Record that the release passed its checks` step. If another run holds the lock, follow "A release that stays locked" first. For an outage, wait until it is over.
-2. From `packages/workspace-infrastructure`, run `bun run release confirm --release-id <id>`. The ID is in the error. If the first write had landed after all, this only proves that the release still serves.
+2. Set up a shell as in "Commands by hand against production". There, run `bun run release confirm --release-id <id>`. The ID is in the error. If the first write had landed after all, this only proves that the release still serves.
 3. Run `bun run release status`. `writer` and `pendingApply` must be null, and `active` must be this release.
 4. Start "Deploy Workspace Production" again from `main` (Run workflow). The red run skipped what follows the cutover: the `move-campaign-texts` job and the IndexNow submission. "Re-run failed jobs" can't run them, because it repeats the cutover without that attempt's artifacts. The new run releases current `main` and then runs both. Any later successful release does the same, so you can skip this step when one is about to start.
 

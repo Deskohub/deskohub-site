@@ -641,11 +641,12 @@ jobs:
         timeout-minutes: 1
         run: |
           release_id="$(jq -r .releaseId "$RUNNER_TEMP/workspace-gcp-staged.json")"
-          echo "::error title=release-unverified::$release_id is live on Vercel and Cloud Run and passed every check, but that could not be recorded. Nothing was rolled back. Later releases refuse to start until it is recorded."
+          echo "::error title=release-unverified::$release_id passed every check, but that could not be recorded. It was live on Vercel and Cloud Run during the checks. What serves now was not checked. This run rolled nothing back. While the release serves unrecorded, later releases refuse to start."
           echo "What to do, once the cause shown in the step above is gone:"
-          echo "1. In packages/workspace-infrastructure, with the production stack configuration: bun run release confirm --release-id $release_id"
+          echo "1. Set up a shell as in 'Commands by hand against production' in the verify-production-deploy-rollback skill, then run: bun run release confirm --release-id $release_id"
+          echo "   It shows whether the release still serves. If it fails with ReleaseNoLongerServes, stop here and follow the skill."
           echo "2. Then start this workflow again from main (Run workflow). It runs what this run skipped after the cutover."
-          echo "Do not restore or roll back either provider. Details: 'Passed, but not recorded' in the verify-production-deploy-rollback skill."
+          echo "Do not restore or roll back either provider before that. Details: 'Passed, but not recorded' in the verify-production-deploy-rollback skill."
           exit 1
 
       # These finalizers must remain independent so both providers are tried

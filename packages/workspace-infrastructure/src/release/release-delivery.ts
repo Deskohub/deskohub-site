@@ -102,6 +102,20 @@ export const defaultReleaseReadbackPolicy: ReleaseReadbackPolicy = {
   spacing: Duration.seconds(10),
 };
 
+/**
+ * How long to sit out an outage: about five minutes. The workflow's steps
+ * allow for more.
+ */
+export const outageSchedule = (
+  policy: ReleaseReadbackPolicy = defaultReleaseReadbackPolicy
+) =>
+  Schedule.spaced(policy.spacing).pipe(
+    Schedule.upTo({
+      duration: Duration.minutes(5),
+      times: Math.max(0, policy.attempts - 1),
+    })
+  );
+
 const retryWhile = <E extends { readonly _tag: string }>(
   policy: ReleaseReadbackPolicy,
   tag: E["_tag"]
@@ -676,7 +690,8 @@ export const restoreRelease = Effect.fn("WorkspaceRelease.restore")(function* (
 /**
  * A release passed its checks, but that could not be recorded, or it is
  * unknown whether it was: Google Cloud stayed unreachable, or another run
- * holds the release lock. The release itself is fine and stays live.
+ * holds the release lock. Nothing was rolled back, and whether the release
+ * still serves is not known.
  */
 export class ReleaseCheckResultUnrecorded extends Data.TaggedError(
   "ReleaseCheckResultUnrecorded"
@@ -685,7 +700,7 @@ export class ReleaseCheckResultUnrecorded extends Data.TaggedError(
   readonly reason: string;
 }> {
   override get message() {
-    return `Could not record that ${this.releaseId} passed its checks. ${this.reason} It stays live and nothing was rolled back. Later releases refuse to start until it is recorded. Once the cause is gone, run "bun run release confirm --release-id ${this.releaseId}" again: repeating it is safe. Then follow "Passed, but not recorded" in the verify-production-deploy-rollback skill.`;
+    return `Could not record that ${this.releaseId} passed its checks. ${this.reason} Nothing was rolled back, and whether it still serves was not established. While it serves unrecorded, later releases refuse to start. Once the cause is gone, run "bun run release confirm --release-id ${this.releaseId}" again: repeating it is safe, and it shows whether the release still serves. Then follow "Passed, but not recorded" in the verify-production-deploy-rollback skill.`;
   }
 }
 
@@ -711,9 +726,6 @@ export class ReleaseNoLongerServes extends Data.TaggedError(
   }
 }
 
-/** How long `confirm` keeps trying; the workflow step allows for more. */
-const confirmationBudget = Duration.minutes(5);
-
 /**
  * Record that a promoted release passed its checks, which makes it the
  * release a later rollback returns to. The caller has run the checks; this
@@ -724,9 +736,9 @@ const confirmationBudget = Duration.minutes(5);
  * record either unverified or confirmed.
  *
  * Whatever may pass, such as an outage, lagging readback or another run's
- * lock, is tried again for a few minutes. After that the two failures differ
- * in what the caller must do: `ReleaseCheckResultUnrecorded` leaves a good
- * release live, `ReleaseNoLongerServes` says that it is not live any more.
+ * lock, is tried again for a few minutes. After that the last answer decides
+ * between two failures, which differ in what the caller must do: `ReleaseCheckResultUnrecorded` rolls
+ * nothing back, `ReleaseNoLongerServes` says that it is not live any more.
  */
 export const confirmRelease = Effect.fn("WorkspaceRelease.confirmRelease")(
   function* (
@@ -756,12 +768,7 @@ export const confirmRelease = Effect.fn("WorkspaceRelease.confirmRelease")(
     }).pipe(
       Effect.retry({
         while: (error) => error._tag !== "ReleaseNotUnverified",
-        schedule: Schedule.spaced(policy.spacing).pipe(
-          Schedule.upTo({
-            duration: confirmationBudget,
-            times: Math.max(0, policy.attempts - 1),
-          })
-        ),
+        schedule: outageSchedule(policy),
       }),
       Effect.mapError((error) => {
         const failure = { releaseId, reason: error.message };

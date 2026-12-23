@@ -15,7 +15,7 @@ import {
   type WorkspaceStackConfig,
 } from "../config/stack-config";
 import { standaloneAlchemyAuth, workspaceGoogleApiAccess } from "../gcp-access";
-import { verifyStackTarget } from "../stack-target";
+import { isStateBucketOutage, verifyStackTarget } from "../stack-target";
 import { alchemyServiceApply } from "./alchemy-service-apply";
 import { artifactRegistryImagePinsLayer } from "./artifact-registry-image-pins";
 import { cloudRunServiceReadbackLayer } from "./cloud-run-readback";
@@ -28,6 +28,7 @@ import {
   CoordinatedReleaseState,
   confirmRelease,
   deliverRelease,
+  outageSchedule,
   promoteRelease,
   recoverRelease,
   releaseBaseline,
@@ -359,13 +360,25 @@ export type ReleaseCloudAccess =
  * region are the config's (`verifyStackTarget`), so one stage's
  * credentials never touch another stage's record, and a lock is never
  * taken, cleared or recovered while Cloud Run is read in another region.
+ *
+ * Every command starts with that check, so it sits out a Cloud Storage
+ * outage as long as `confirm` does. Failing at once would leave a release
+ * that passed its checks unrecorded.
  */
 export const releaseRuntime = <E, R>(
   config: WorkspaceStackConfig,
   access: Layer.Layer<ReleaseCloudAccess, E, R>
 ) => {
   const verified = Layer.effectDiscard(
-    verifyStackTarget(config).pipe(Effect.provideService(Stage, config.stage))
+    verifyStackTarget(config).pipe(
+      Effect.provideService(Stage, config.stage),
+      Effect.tapError((error) =>
+        isStateBucketOutage(error)
+          ? Effect.logWarning(error.message)
+          : Effect.void
+      ),
+      Effect.retry({ while: isStateBucketOutage, schedule: outageSchedule() })
+    )
   );
   const platform = Layer.mergeAll(
     gcsReleaseRecordStoreLayer(releaseRecordLocation(config)),
