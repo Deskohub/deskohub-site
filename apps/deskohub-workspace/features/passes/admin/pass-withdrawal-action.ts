@@ -1,14 +1,16 @@
 "use server";
 
 import { CliServiceUnavailable } from "@deskohub/workspace-admin-api";
-import { PassWithdrawalNotFoundError } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { AdminPassesUnavailable } from "@deskohub/workspace-rpc";
 import { Layer, Schema } from "effect";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { orderIdSchema } from "@/features/order";
-import { retryAdministrationPassWithdrawal as retryWhereTransportPlaces } from "./pass-withdrawals-transport.server";
+import {
+  PassWithdrawalNotFoundError,
+  retryAdministrationPassWithdrawal as retryWhereTransportPlaces,
+} from "./pass-withdrawals-transport.server";
 
 const action = defineAdministrationAction(
   {

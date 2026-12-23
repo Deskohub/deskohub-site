@@ -17,6 +17,8 @@ import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.serv
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 
+export { PassWithdrawalNotFoundError };
+
 /** Held-up pass withdrawals, wired to the workspace app's adapters. */
 export class PassWithdrawalAdministration extends PassWithdrawals {
   static Live = this.Default.pipe(
