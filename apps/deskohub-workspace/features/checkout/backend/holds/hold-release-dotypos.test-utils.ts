@@ -1,4 +1,5 @@
 import type {
+  DotyposReadFailure,
   DotyposReservation,
   DotyposReservationId,
   DotyposReservationStatus,
@@ -16,7 +17,7 @@ import { dotyposHoldFixture } from "@/features/reservation/backend/workspace-res
 export const holdReleaseDotypos = <
   Read extends (
     id: DotyposReservationId
-  ) => Effect.Effect<DotyposReservationStatus, DotyposWriteFailure>,
+  ) => Effect.Effect<DotyposReservationStatus, DotyposReadFailure>,
   Cancel extends (
     id: DotyposReservationId
   ) => Effect.Effect<void, DotyposWriteFailure>,
