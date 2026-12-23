@@ -51,6 +51,7 @@ import {
   emailCampaignAutomationVersions as versions,
 } from "../../../../db/schema";
 import { isDatabaseQueryError } from "../../../../db/sql-constraint";
+import { resolveEmailDocumentLocale } from "../../../emails/email-content-locale";
 import {
   type ReservationVisit,
   ReservationVisits,
@@ -63,7 +64,6 @@ import {
 import {
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
-  resolveEmailDocumentLocale,
   writtenCampaignContent,
 } from "../../backend/campaign-published-email";
 import {

@@ -58,6 +58,7 @@ import {
 } from "./invoice-reads";
 import type {
   Invoice,
+  InvoicedPass,
   InvoiceMetadata,
   ReservationInvoice,
   UnreadableInvoice,
@@ -78,6 +79,7 @@ import {
 
 export type {
   Invoice,
+  InvoicedPass,
   InvoiceMetadata,
   ReservationInvoice,
   UnreadableInvoice,
@@ -262,6 +264,13 @@ export interface IInvoiceRepository {
       readonly invoiceId: InvoiceId;
       readonly customerId: DotyposCustomerId;
     }[],
+    EffectDrizzleQueryError
+  >;
+  /** The passes the given invoices bill, by order; none for other invoices. */
+  readonly findInvoicedPasses: (
+    stored: readonly Pick<Invoice, "document">[]
+  ) => Effect.Effect<
+    ReadonlyMap<OrderId, InvoicedPass>,
     EffectDrizzleQueryError
   >;
   /** Decrypts every manual invoice to read who issued it, and through what. */

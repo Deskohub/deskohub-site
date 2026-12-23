@@ -64,7 +64,8 @@ interface INativeAuth {
   readonly origin: string;
   /**
    * Claims a magic-link token for a new session. An account it creates gets
-   * `locale` as its language.
+   * `locale` as its language. The request names the app's own session, so
+   * the server refuses another account's link before using it up.
    */
   readonly verifyMagicLink: (
     token: string,
@@ -184,12 +185,21 @@ const makeNativeAuth = (
   return {
     origin: options.origin,
     verifyMagicLink: (token, locale) =>
-      openSession("verify-magic-link", (signIn, signal) =>
-        signIn.magicLink.verify({
+      openSession("verify-magic-link", async (signIn, signal) => {
+        // Only this request carries the app's session. The sign-in's own
+        // storage never holds it, so ending the new session can't end it.
+        const cookie = await client.getCookie();
+        return signIn.magicLink.verify({
           query: { token },
-          fetchOptions: { signal, headers: signInLocaleHeaders(locale) },
-        })
-      ),
+          fetchOptions: {
+            signal,
+            headers: {
+              ...signInLocaleHeaders(locale),
+              ...(cookie === "" ? {} : { cookie }),
+            },
+          },
+        });
+      }),
     exchangeHandoff: ({ code, codeVerifier, returnUri }) =>
       openSession("exchange-handoff", (signIn, signal) =>
         signIn.$fetch("/native-handoff/exchange", {

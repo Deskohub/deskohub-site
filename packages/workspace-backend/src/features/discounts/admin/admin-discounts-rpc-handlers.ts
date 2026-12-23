@@ -8,6 +8,7 @@ import {
   type AdminVoucher as AdminVoucherWire,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import { answerUnavailable } from "../../../shared/answer-unavailable";
 import {
   CalendarResourceConfigLive,
   WorkspaceGoogleCalendarLayer,
@@ -81,11 +82,9 @@ const dashboardToWire = <Page extends Partial<DiscountAdminDashboard>>(
 });
 
 /** Storage, Dotypos, and calendar failures, and defects, read as discounts being unavailable. */
-const unavailableUnlessAnswered = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(() => new AdminDiscountsUnavailable()),
-    Effect.catchDefect(() => Effect.fail(new AdminDiscountsUnavailable()))
-  );
+const unavailableUnlessAnswered = answerUnavailable(
+  () => new AdminDiscountsUnavailable()
+);
 
 const found = <A>(record: A) => ({ kind: "found" as const, record });
 const absentWhenMissing = <A, E, R>(
@@ -200,13 +199,13 @@ export const adminDiscountsRpcHandlersOver = <E, R>(
           ),
           // The Admin UI settles its own pages and calendar source.
           Effect.map((result) => ({ result, invalidated: [] })),
-          Effect.mapError((cause) => {
-            const refusal = discountMutationRefusal(cause);
-            return refusal === undefined
-              ? new AdminDiscountsUnavailable()
-              : new AdminDiscountMutationRefused(refusal);
-          }),
-          Effect.catchDefect(() => Effect.fail(new AdminDiscountsUnavailable()))
+          answerUnavailable(
+            () => new AdminDiscountsUnavailable(),
+            (failure) => {
+              const refusal = discountMutationRefusal(failure);
+              return refusal && new AdminDiscountMutationRefused(refusal);
+            }
+          )
         ),
     })
   );

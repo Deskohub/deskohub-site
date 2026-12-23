@@ -140,6 +140,7 @@ type EndpointName =
   | "listPassOffers"
   | "listPasses"
   | "getPassPurchaseStatus"
+  | "resendPassInvitation"
   | "getUnlimitedAutoRenewals"
   | "cancelUnlimitedAutoRenewal";
 
@@ -265,6 +266,8 @@ export class FakeWorkspace {
   withdrawalQuoteDelay: Promise<void> | undefined;
   /** Awaited before a withdrawal is recorded, as a slow response. */
   withdrawalDelay: Promise<void> | undefined;
+  /** Awaited once an uploaded avatar is stored, as a slow answer. */
+  avatarAnswerDelay: Promise<void> | undefined;
   passList: CustomerPassList | undefined;
   passPurchaseStatus: CustomerPassPurchaseStatus | undefined;
   /** Synthetic renewal state for app subscription controls. */
@@ -786,7 +789,14 @@ const serverLayer = (workspace: FakeWorkspace) => {
               return update((data) => ({
                 ...data,
                 account: { ...current, avatar: { kind: "available", avatar } },
-              })).pipe(Effect.as(avatar));
+              })).pipe(
+                Effect.andThen(
+                  Effect.promise(
+                    () => workspace.avatarAnswerDelay ?? Promise.resolve()
+                  )
+                ),
+                Effect.as(avatar)
+              );
             })
           )
         )
@@ -945,10 +955,29 @@ const serverLayer = (workspace: FakeWorkspace) => {
               });
             }
             const now = Date.now();
-            return {
+            const sent = {
               invitationSentAt: new Date(now).toISOString(),
               resendAvailableAt: new Date(now + 5 * 60_000).toISOString(),
             };
+            const people = {
+              ...found.state.people,
+              invitees: found.state.people.invitees.map((invitee) =>
+                invitee.id === params.inviteeId
+                  ? { ...invitee, ...sent }
+                  : invitee
+              ),
+            };
+            yield* update((data) => ({
+              ...data,
+              orders: new Map(data.orders).set(params.orderId, {
+                ...found,
+                state: { ...found.state, people },
+                ...(found.teamTable !== undefined && {
+                  teamTable: { ...found.teamTable, people },
+                }),
+              }),
+            }));
+            return sent;
           })
         )
         .handle("getReservationStatus", ({ params }) =>
@@ -1169,7 +1198,32 @@ const serverLayer = (workspace: FakeWorkspace) => {
         .handle("getPassBookingOptions", passesUnavailable)
         .handle("getUnlimitedAccess", passesUnavailable)
         .handle("getReservationPassFunding", passesUnavailable)
-        .handle("resendPassInvitation", passesUnavailable)
+        // Queues a gift's invitation, which then can't be sent again for now.
+        .handle("resendPassInvitation", ({ params }) =>
+          Effect.suspend(
+            (): Effect.Effect<
+              { readonly status: "queued" | "unavailable" },
+              CustomerPassesUnavailable
+            > => {
+              const list = workspace.passList;
+              if (list === undefined) return passesUnavailable();
+              const gift = list.boughtForOthers.find(
+                ({ passId }) => passId === params.passId
+              );
+              if (gift?.canResend !== true)
+                return Effect.succeed({ status: "unavailable" });
+              workspace.passList = {
+                ...list,
+                boughtForOthers: list.boughtForOthers.map((entry) =>
+                  entry === gift
+                    ? { ...gift, invitation: "pending", canResend: false }
+                    : entry
+                ),
+              };
+              return Effect.succeed({ status: "queued" });
+            }
+          )
+        )
         .handle("getUnlimitedAutoRenewals", () =>
           Effect.succeed(workspace.autoRenewals)
         )

@@ -660,3 +660,42 @@ jobs:
         timeout-minutes: 2
         working-directory: apps/deskohub-workspace
         run: bun scripts/submit-indexnow.ts
+
+  # Runs only once the cutover is committed, so a release that rolls back
+  # moves nothing. It is a job of its own: a failure leaves production live
+  # and shows as a red job, which "Re-run failed jobs" starts again.
+  move-campaign-texts:
+    needs: cutover
+    # Runs also when a release skips the Cloud Run jobs the cutover follows.
+    if: ${{ !cancelled() && needs.cutover.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: Production – deskohub-workspace-site
+    steps:
+      - *checkout
+      - *setup-bun
+      - *install
+
+      # Gitignored, and the move imports them. Workspace CI runs the same
+      # steps from a clean install.
+      - name: Generate the translations the move needs
+        timeout-minutes: 5
+        run: bun turbo i18n:compile --filter=deskohub-workspace
+
+      - name: Move campaign texts to the Email Library
+        timeout-minutes: 10
+        working-directory: apps/deskohub-workspace
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+
+          database_url="$(bunx neonctl@2.30.1 connection-string \
+            --project-id "$NEON_PROJECT_ID" \
+            --role-name neondb_owner \
+            --database-name neondb \
+            --api-key "$NEON_API_KEY")"
+          echo "::add-mask::$database_url"
+
+          DATABASE_URL="$database_url" bun scripts/move-campaign-texts.ts
