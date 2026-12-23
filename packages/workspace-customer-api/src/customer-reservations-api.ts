@@ -91,7 +91,7 @@ export class CustomerPaymentPageClosed extends Schema.TaggedError<CustomerPaymen
 /**
  * Why the order's payment can't be tried again in place. The order is
  * `paid`; its `payment_in_progress` may still complete; a `late_payment` of
- * it is being checked; a newer booking `superseded` it; its reservation was
+ * it is being checked; another booking `superseded` it; its reservation was
  * cancelled (`reservation_cancelled`) or has ended (`reservation_ended`);
  * its details can't be rebuilt (`details_unavailable`) or need a person to
  * look at them (`needs_review`); the reserved spot was taken meanwhile

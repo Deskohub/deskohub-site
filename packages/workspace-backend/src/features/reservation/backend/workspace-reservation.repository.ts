@@ -78,6 +78,7 @@ import type { DiscountClaimError } from "../../discounts/errors";
 import { PromotionClaims } from "../../discounts/promotion-claims";
 import {
   checkEntryPackClaim,
+  checkReleasedEntryPackClaim,
   type EntryPackRedemption,
   type EntryPackUnavailableError,
   type EntryPackWithdrawalCancellation,
@@ -365,6 +366,13 @@ export interface IWorkspaceReservationRepository {
   readonly checkEntryPackAvailable: (
     id: WorkspaceReservationId,
     entryPack: EntryPackRedemption
+  ) => Effect.Effect<
+    void,
+    EffectDrizzleQueryError | EntryPackUnavailableError | SqlError.SqlError
+  >;
+  /** Fails when the reservation's released Entry claim can't be taken again. */
+  readonly checkReleasedEntryPackAvailable: (
+    id: WorkspaceReservationId
   ) => Effect.Effect<
     void,
     EffectDrizzleQueryError | EntryPackUnavailableError | SqlError.SqlError
@@ -1678,6 +1686,8 @@ export class WorkspaceReservationRepository extends Context.Service<
         findEntryPackClaim: (id) => findReservationEntryClaim(db, id),
         checkEntryPackAvailable: (id, entryPack) =>
           transaction(checkEntryPackClaim(id, entryPack)),
+        checkReleasedEntryPackAvailable: (id) =>
+          transaction(checkReleasedEntryPackClaim(id)),
         claimHoldCreation: Effect.fn("workspaceReservations.claimHoldCreation")(
           function* (id) {
             const updated = yield* db

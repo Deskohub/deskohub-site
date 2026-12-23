@@ -70,11 +70,12 @@ export { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
  * Why an order's payment can't be tried again in place; booking the same
  * selection again is the way on. The order is `paid`; its payment is still
  * open or under way (`payment_in_progress`); a `late_payment` of it is being
- * checked; a newer booking in its checkout `superseded` it; its reservation
+ * checked; another booking in its checkout `superseded` it; its reservation
  * was cancelled for another reason than its unpaid hold
  * (`reservation_cancelled`) or has ended (`reservation_ended`); its details
- * can't be rebuilt from the records that own them, or it was payable by QR
- * too, whose one payment window admits no retry (`details_unavailable`);
+ * can't be rebuilt from the records that own them, it was payable by QR too,
+ * whose one payment window admits no retry, or its Entry pack can't cover it
+ * again (`details_unavailable`);
  * or its records disagree in a way a person must look at (`needs_review`).
  */
 type PaymentRetryRefusalReason =
@@ -293,7 +294,7 @@ export const makeCheckoutPaymentRetry = <R>(
       /**
        * Why the order can't be paid again, read from its records as they are
        * now; undefined while it still can be. A released hold is no reason: the
-       * retry books it again unless a newer booking of its checkout took over.
+       * retry books it again unless another booking of its checkout took over.
        */
       const findOrderRefusal = Effect.fnUntraced(function* (
         order: WorkspaceReservation
@@ -497,6 +498,9 @@ export const makeCheckoutPaymentRetry = <R>(
               return yield* new PaymentRetryUnavailableError({
                 message: "The order's hold is being released right now.",
               });
+            }
+            if (hold.reason === "entry_pack_unavailable") {
+              return refused("details_unavailable");
             }
             return yield* explainHoldRefusal({
               orderId: order.id,

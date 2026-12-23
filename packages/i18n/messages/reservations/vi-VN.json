@@ -54,7 +54,7 @@
   "reservationPaymentRetryPaid": "Đặt chỗ này đã được thanh toán. Bạn không cần thanh toán lại.",
   "reservationPaymentRetryInProgress": "Đặt chỗ này đang có một khoản thanh toán được xử lý. Hãy kiểm tra trạng thái trước khi thanh toán lại.",
   "reservationPaymentRetryLatePayment": "Khoản thanh toán trước cho đặt chỗ này đến muộn. Vui lòng không thanh toán lại: trạng thái đặt chỗ sẽ cho biết bước tiếp theo.",
-  "reservationPaymentRetrySuperseded": "Đặt chỗ này đã được thay bằng đặt chỗ mới hơn nên không thể thanh toán nữa.",
+  "reservationPaymentRetrySuperseded": "Đặt chỗ này đã được thay bằng một đặt chỗ khác nên không thể thanh toán nữa.",
   "reservationPaymentRetryCancelled": "Đặt chỗ này đã bị hủy nên không thể thanh toán nữa.",
   "reservationPaymentRetryEnded": "Thời gian của đặt chỗ này đã qua. Hãy chọn thời gian khác để đặt lại.",
   "reservationPaymentRetryUnavailable": "Không thể thanh toán lại đặt chỗ này. Hãy tạo đặt chỗ mới hoặc liên hệ với chúng tôi nếu bạn cần trợ giúp.",

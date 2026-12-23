@@ -259,6 +259,7 @@ describe.skipIf(!testDatabase)(
     const makeRetry = (
       options: {
         readonly spotTaken?: true;
+        readonly passesOpen?: false;
         readonly whileAskingTheBank?: Effect.Effect<unknown, unknown>;
         readonly whileBooking?: Effect.Effect<unknown, unknown>;
         readonly reprice?: (quote: RepricedPayment["quote"]) => RepricedPayment;
@@ -306,7 +307,7 @@ describe.skipIf(!testDatabase)(
         repositories,
         dotypos,
         WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
-        CoworkPassesReleaseGate.fromDecision(true),
+        CoworkPassesReleaseGate.fromDecision(options.passesOpen ?? true),
         Layer.mock(WorkspaceAvailabilityService, {
           ensureAvailable: () =>
             options.spotTaken
@@ -528,29 +529,134 @@ describe.skipIf(!testDatabase)(
       expect((await orderOf(order.id)).activePaymentAttemptId).toBe(paying.id);
     });
 
-    test("asks to accept a price that rose since the released hold", async () => {
-      const order = await orderToRetry(releasedHold());
-      const higher = {
-        ...quote.payment.expectedPrice,
-        value: quote.payment.expectedPrice.value + 1000,
+    test.each([
+      ["rose", 1000],
+      ["fell", -1000],
+    ] as const)(
+      "asks to accept a price that %s since the released hold",
+      async (_change, difference) => {
+        const order = await orderToRetry(releasedHold());
+        const changed = {
+          ...quote.payment.expectedPrice,
+          value: quote.payment.expectedPrice.value + difference,
+        };
+        const retry = makeRetry({
+          reprice: (signed) => ({
+            quote: {
+              ...signed,
+              fingerprint: "repriced",
+              payment: { ...signed.payment, expectedPrice: changed },
+            },
+            commitment,
+          }),
+        });
+
+        const prepared = ready(await retry.prepare(order));
+
+        expect(prepared.checkout.changedKeys).toBeDefined();
+        const { state } = await retry.openPayPage(prepared);
+        expect(state.changedKeys).toEqual(prepared.checkout.changedKeys);
+        expect(state.acceptedTotal).toEqual(changed);
+      }
+    );
+
+    describe("an order covered by an Entry pack", () => {
+      /**
+       * A released order and the pack its entry went back to; `usedSameDay`
+       * spends that pack on another booking of the order's date.
+       */
+      const withEntryPack = async (
+        input: {
+          readonly pack: "active" | "cancelled";
+          readonly usedSameDay?: true;
+        },
+        use: (order: RetriedOrder) => Promise<void>
+      ) => {
+        // Its own holder: one entry a day counts across all a holder's packs.
+        const holder = await run(workspaceFixtures(db).customerAccount({}));
+        const ofHolder = { ...releasedHold(), authorAccountId: holder };
+        const order = await orderToRetry(ofHolder);
+        const packId = crypto.randomUUID();
+        const { pool } = testDatabase;
+        await pool.query(
+          `insert into orders
+            (id, kind, dotypos_customer_id, payment_state, fulfillment_state, paid_at)
+            values ($1, 'pass-purchase', 'fixture-buyer', 'paid', 'not_started', now())`,
+          [packId]
+        );
+        const claim = (id: WorkspaceReservationId, status: string) =>
+          pool.query(
+            `insert into pass_entry_claims (reservation_id, pass_id, date, status)
+              values ($1, $2, '2099-01-01', $3)`,
+            [id, packId, status]
+          );
+        try {
+          await pool.query(
+            `insert into pass_purchases
+              (id, buyer_account_id, holder_account_id, product, tier, entry_count, status, valid_from, valid_until, quote, locale, created_at)
+              values ($1, $2, $2, 'entry-pack', 'open-space', 5, $3, '2098-12-01', '2099-07-01', '{}', 'en-US', now())`,
+            [packId, holder, input.pack]
+          );
+          await claim(order.id, "released");
+          if (input.usedSameDay) {
+            await claim((await orderToRetry(ofHolder)).id, "reserved");
+          }
+          await use(order);
+        } finally {
+          for (const statement of [
+            "delete from pass_entry_claims where pass_id = $1",
+            "delete from pass_purchases where id = $1",
+            "delete from orders where id = $1",
+          ]) {
+            await pool.query(statement, [packId]);
+          }
+        }
       };
-      const retry = makeRetry({
-        reprice: (signed) => ({
-          quote: {
-            ...signed,
-            fingerprint: "repriced",
-            payment: { ...signed.payment, expectedPrice: higher },
-          },
-          commitment,
-        }),
-      });
 
-      const prepared = ready(await retry.prepare(order));
+      test("takes the entry again with the spot", () =>
+        withEntryPack({ pack: "active" }, async (order) => {
+          const retry = makeRetry();
 
-      expect(prepared.checkout.changedKeys).toBeDefined();
-      const { state } = await retry.openPayPage(prepared);
-      expect(state.changedKeys).toEqual(prepared.checkout.changedKeys);
-      expect(state.acceptedTotal).toEqual(higher);
+          ready(await retry.prepare(order));
+
+          expect(retry.booked.size).toBe(1);
+          const { rows } = await testDatabase.pool.query(
+            "select status from pass_entry_claims where reservation_id = $1",
+            [order.id]
+          );
+          expect(rows).toEqual([{ status: "reserved" }]);
+        }));
+
+      test.each([
+        { name: "was cancelled", pack: { pack: "cancelled" }, gate: {} },
+        {
+          name: "was used that day",
+          pack: { pack: "active", usedSameDay: true },
+          gate: {},
+        },
+        {
+          name: "can't be used while passes are off",
+          pack: { pack: "active" },
+          gate: { passesOpen: false },
+        },
+      ] as const)(
+        "books nothing and never says the free spot is gone when the pack $name",
+        ({ pack, gate }) =>
+          withEntryPack(pack, async (order) => {
+            const retry = makeRetry(gate);
+
+            expect(await retry.prepare(order)).toEqual({
+              state: "not_retryable",
+              reason: "details_unavailable",
+            });
+
+            expect(retry.createReservation).not.toHaveBeenCalled();
+            expect(await orderOf(order.id)).toMatchObject({
+              reservationState: "cancelled",
+              cancellationCause: "hold_expired",
+            });
+          })
+      );
     });
 
     describe("a late payment of the first attempt", () => {
