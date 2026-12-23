@@ -105,6 +105,7 @@ const widePinCardPadding = space.xxl;
  */
 interface AccessBooking
   extends Pick<ReservationListRow, "product" | "startsAt" | "endsAt"> {
+  readonly seats?: ReservationListRow["seats"];
   /** The booker's name on an invited person's screen. */
   readonly bookedBy: Option.Option<string>;
 }
@@ -114,8 +115,9 @@ const accessBookingOf = (
   invited: Option.Option<CustomerInvitedReservation>
 ): Option.Option<AccessBooking> =>
   Option.orElse(
-    Option.map(own, ({ product, startsAt, endsAt }) => ({
+    Option.map(own, ({ product, seats, startsAt, endsAt }) => ({
       product,
+      seats,
       startsAt,
       endsAt,
       bookedBy: Option.none<string>(),
@@ -300,6 +302,7 @@ function AccessDetails({
   const bookAgain = teamTable
     ? teamTableRebookingHref({
         product: product?.kind === "other" ? product.teamTable : undefined,
+        seats: found?.seats,
         startsAt: found?.startsAt,
         endsAt: found?.endsAt,
       })

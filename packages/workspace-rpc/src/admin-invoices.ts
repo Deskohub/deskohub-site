@@ -185,6 +185,11 @@ export const AdminInvoiceCancellation = Schema.Struct({
   notices: AdminInvoiceNotices,
 });
 
+/** The pass product named; absent from backends that predate it. */
+const passProduct = Schema.optionalKey(
+  Schema.NullOr(Schema.Literals(["entry-pack", "unlimited"]))
+);
+
 export const AdminInvoiceCancellationPlan = Schema.Struct({
   customerNotice: Schema.Literals(["owed", "not_owed"]),
   reservation: Schema.Literals([
@@ -193,6 +198,7 @@ export const AdminInvoiceCancellationPlan = Schema.Struct({
     "already_cancelled",
     "cancellation_in_progress",
   ]),
+  passStaysActive: passProduct,
 });
 
 /** A readable invoice as the Admin UI lists it. */
@@ -215,6 +221,7 @@ export const AdminInvoiceListItem = Schema.Struct({
     "assistant",
     "legacy",
   ]),
+  passProduct,
   actor: Schema.NullOr(Schema.String),
   delivery: Schema.Struct({
     customer: DeliveryStatus,
@@ -379,6 +386,7 @@ export const AdminInvoiceCancellationPreview = Schema.Union([
     invoiceNumber: Schema.String,
     customerNotice: AdminInvoiceCancellationPlan.fields.customerNotice,
     reservation: Schema.NullOr(AdminInvoiceCancelledReservation),
+    passStaysActive: passProduct,
   }),
 ]);
 

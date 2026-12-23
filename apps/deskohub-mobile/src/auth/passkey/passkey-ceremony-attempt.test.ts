@@ -19,7 +19,7 @@ const pausedCeremonies = () => {
   const settle = Deferred.makeUnsafe<void, PasskeyFailure>();
   const api: PasskeyCeremonyApi = {
     isSupported: Effect.succeed(true),
-    signIn: Deferred.await(settle),
+    signIn: Effect.andThen(Deferred.await(settle), Effect.succeedNone),
     addPasskey: () => Effect.die("not used"),
   };
   const runtime = ManagedRuntime.make(Layer.succeed(PasskeyCeremonies, api));

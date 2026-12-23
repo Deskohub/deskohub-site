@@ -1,8 +1,9 @@
-import { Cache, ConfigProvider, Effect, Exit, Layer } from "effect";
+import { Cache, Effect, Exit, Layer } from "effect";
 import {
   postHogManagementConnection,
   postHogRuntimeConfig,
 } from "../../../shared/backend/config/posthog.config";
+import type { Configuration } from "../../../shared/env/inherited-configuration";
 import {
   classifyWorkspaceFeatureFlags,
   makeWorkspaceFeatureFlagEvaluationMode,
@@ -58,19 +59,13 @@ const processClassificationCache: WorkspaceFeatureFlagClassificationCache = {
  * worker: the classification shared in the process for
  * {@link standaloneClassificationLifetime}, evaluations shared across the
  * request, PostHog settings read from configuration when first needed. A
- * given configuration provider replaces the process environment.
+ * given configuration replaces the process environment.
  */
 export const makeStandaloneFeatureFlagSources = (
-  configProvider?: ConfigProvider.ConfigProvider
+  configuration?: Configuration
 ): WorkspaceFeatureFlagSources => {
   const configured = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    configProvider
-      ? Effect.provideService(
-          effect,
-          ConfigProvider.ConfigProvider,
-          configProvider
-        )
-      : effect;
+    configuration ? Effect.provide(effect, configuration) : effect;
   const settings = configured(standaloneFeatureFlagSettings);
 
   let classifications:

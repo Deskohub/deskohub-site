@@ -71,7 +71,7 @@ export const startReservationTool = defineSignedInAgentTool({
   name: "start_reservation",
   title: "Start a Deskohub Workspace booking",
   description:
-    "Holds a complete selection for the signed-in customer and returns a pay_url. Accepts the same selection as get_quote, including exact start and end times and the seat count for a Team Table. A meeting room also accepts early_setup. Give the pay_url to the customer so they can check the order, accept the terms, and pay on the website before the link expires. The customer's account profile is the contact. Calling again with the same selection returns the same held order and pay_url until the link expires; a different selection replaces your previous unpaid hold unless payment has started. Holds from other assistants stay in place.",
+    "Holds a complete selection for the signed-in customer and returns a pay_url. Accepts the same selection as get_quote, including exact start and end times and the number of people as seats for a Team Table. A meeting room also accepts early_setup. Give the pay_url to the customer so they can check the order, accept the terms, and pay on the website before the link expires. The customer's account profile is the contact. Calling again with the same selection returns the same held order and pay_url until the link expires; a different selection replaces your previous unpaid hold unless payment has started. Holds from other assistants stay in place.",
   scope: "reservations:create",
   scopeWhenArgument: passFundingScope,
   accountBudget: startReservationAccountBudget,

@@ -13,10 +13,7 @@ import { LoginEmailCard } from "../profile/login-email-card";
 import { ProfileTextFields } from "../profile/profile-fields";
 import { invalidOf, useFocusFirstInvalid } from "../profile/profile-form";
 import { ProfileSubmitState } from "../profile/profile-save";
-import {
-  type CompletionRequiredAccount,
-  useOnboardingDraft,
-} from "./onboarding-draft";
+import { type OnboardingAccount, useOnboardingDraft } from "./onboarding-draft";
 import { OnboardingForm } from "./onboarding-form";
 import { OnboardingGate } from "./onboarding-gate";
 import { useOnboardingLayout } from "./onboarding-layout";
@@ -38,11 +35,7 @@ export function AboutYouScreen() {
   );
 }
 
-function AboutYouForm({
-  account,
-}: {
-  readonly account: CompletionRequiredAccount;
-}) {
+function AboutYouForm({ account }: { readonly account: OnboardingAccount }) {
   const locale = useAppLocale();
   const router = useRouter();
   const { isWide, pairFields } = useOnboardingLayout();

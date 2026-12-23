@@ -1,14 +1,4 @@
-import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
-import {
-  ConfigProvider,
-  Context,
-  Effect,
-  Layer,
-  Logger,
-  Option,
-  Predicate,
-  References,
-} from "effect";
+import { Context, Effect, Layer, Logger, Option, References } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -17,6 +7,7 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { inheritedConfiguration } from "../../shared/env/inherited-configuration";
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -67,7 +58,10 @@ import { ReservationInvitees } from "../reservation-invitees/backend/reservation
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
-import { AgentToolLegacyRequests } from "./agent-tool-mcp-handler";
+import {
+  AgentToolLegacyRequests,
+  rejectEventStreams,
+} from "./agent-tool-mcp-handler";
 import { AgentToolViewDocuments } from "./agent-tool-view";
 import { AgentToolsGateway } from "./agent-tools-gateway";
 import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
@@ -103,39 +97,6 @@ const signedOut = Layer.succeed(CustomerAuthentication, {
 });
 
 /**
- * Refuses a request the MCP server would answer with a stream that stays
- * open, such as `subscriptions/listen`: the EdgeGateway buffers each
- * response, so such a request would hold its exchange open until the client
- * gives up.
- */
-export const rejectEventStreams = (request: Request) =>
-  readMcpRequest(request).pipe(
-    Effect.map(({ messages }) =>
-      Option.map(
-        Option.fromNullishOr(
-          messages.find(
-            (message) =>
-              Predicate.hasProperty(message, "method") &&
-              message.method === "subscriptions/listen"
-          )
-        ),
-        (message) =>
-          Response.json(
-            {
-              jsonrpc: "2.0",
-              id: Predicate.hasProperty(message, "id") ? message.id : null,
-              error: {
-                code: -32601,
-                message: "Method not found: subscriptions/listen",
-              },
-            },
-            { status: 404, headers: { "cache-control": "no-store" } }
-          )
-      )
-    )
-  );
-
-/**
  * Serves the customer MCP server in the Workspace API behind the
  * EdgeGateway, once Better Auth is configured; otherwise the surface answers
  * 503. Its services and every provider they reach build for each request,
@@ -151,7 +112,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
   AgentToolsGateway,
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
-    const configuration = yield* ConfigProvider.ConfigProvider;
+    const configuration = yield* inheritedConfiguration;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
     const processContext = yield* Effect.context<
@@ -307,7 +268,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
             })
           ),
           withWorkspaceRequestContext(request.headers),
-          Effect.provideService(ConfigProvider.ConfigProvider, configuration),
+          Effect.provide(configuration),
           Effect.catchCause((cause) =>
             Effect.logError("Agent tool MCP request failed", { cause }).pipe(
               Effect.as(new Response(null, { status: 500 }))
