@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { currencyCZK } from "@/shared/money/currencies";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
+  attributePassRefunds,
   getPassCancellationRefund,
   getPassShorteningRefund,
   remainingPassRefundValue,
@@ -67,6 +68,33 @@ describe("pass adjustment refunds", () => {
         ],
       })
     ).toBe(10_000);
+  });
+
+  test("spends a direct refund once and credits it to the days it paid for", () => {
+    const unlimited = {
+      product: "unlimited" as const,
+      paid: currencyCZK(3_000_00),
+      validFrom: date("2026-11-01"),
+    };
+    const refunds = attributePassRefunds({
+      ...unlimited,
+      refunded: 80_000,
+      shortenings: [
+        { from: date("2026-11-28"), until: date("2026-12-01"), value: 0 },
+        { from: date("2026-11-23"), until: date("2026-11-28"), value: 30_000 },
+      ],
+    });
+    expect(refunds.unassignedRefund).toBe(0);
+    // Both shortenings were extended back, then the same days removed at once.
+    expect(
+      getPassShorteningRefund({
+        ...unlimited,
+        validUntil: date("2026-12-01"),
+        newValidUntil: date("2026-11-23"),
+        credits: refunds.refundCredits,
+        unassignedRefund: refunds.unassignedRefund,
+      })
+    ).toBe(0);
   });
 
   test("takes a refund no earlier shortening explains off the suggestion", () => {

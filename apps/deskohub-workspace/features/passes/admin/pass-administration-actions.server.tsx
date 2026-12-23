@@ -4,12 +4,13 @@ import {
   hasPassSuccessor,
   readUnlimitedPassLatestLastDay,
 } from "@deskohub/workspace-backend/features/passes/admin/pass-change-availability";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { connection } from "next/server";
 import { cache } from "react";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
+  customerAccounts,
   orders,
   passAdministrationChanges,
   passEntryClaims,
@@ -37,6 +38,7 @@ import {
 } from "../backend/cowork-passes-release-gate";
 import { GrantPassDialog, PassAdjustmentDialogs } from "./pass-action-dialogs";
 import {
+  attributePassRefunds,
   getPassCancellationRefund,
   passValidityEnd,
   remainingPassRefundValue,
@@ -52,12 +54,13 @@ export const readPassActionData = Effect.fn("readPassActionData")(function* (
     Effect.mapError(() => new AdministrationRecordNotFound())
   );
   const { db } = yield* WorkspaceDatabase;
-  const [row, claims, audit, creditRecords] = yield* Effect.all(
+  const [row, claims, audit, validityChanges] = yield* Effect.all(
     [
       db
         .select({
           pass: passPurchases,
           order: orders,
+          holderDeletedAt: customerAccounts.deletedAt,
           attempt: {
             provider: paymentAttempts.provider,
             amount: paymentAttempts.amountValue,
@@ -70,6 +73,10 @@ export const readPassActionData = Effect.fn("readPassActionData")(function* (
         })
         .from(passPurchases)
         .innerJoin(orders, eq(orders.id, passPurchases.id))
+        .leftJoin(
+          customerAccounts,
+          eq(customerAccounts.id, passPurchases.holderAccountId)
+        )
         .leftJoin(
           paymentAttempts,
           and(
@@ -110,15 +117,19 @@ export const readPassActionData = Effect.fn("readPassActionData")(function* (
         .where(
           and(
             eq(passAdministrationChanges.passId, id),
-            sql`${passAdministrationChanges.change}->>'_tag' = 'validity' and (${passAdministrationChanges.change}->>'refundValue')::integer > 0`
+            sql`${passAdministrationChanges.change}->>'_tag' = 'validity'`
           )
+        )
+        .orderBy(
+          asc(passAdministrationChanges.requestedAt),
+          asc(passAdministrationChanges.requestId)
         ),
     ],
     { concurrency: "unbounded" }
   );
   const [details] = row;
   if (!details) return yield* new AdministrationRecordNotFound();
-  const { pass, order, attempt } = details;
+  const { pass, order, attempt, holderDeletedAt } = details;
   const today = plainDateStringSchema.make(
     getWorkspaceDate(yield* currentInstant).toString()
   );
@@ -139,11 +150,17 @@ export const readPassActionData = Effect.fn("readPassActionData")(function* (
     pass.product === "unlimited" && (yield* hasPassSuccessor(db, id))
       ? ("successor-present" as const)
       : null;
+  // The server admits an Unlimited pass's new period against its holder's account.
+  const validityRefusal =
+    pass.product === "unlimited" && holderDeletedAt
+      ? ("holder-unavailable" as const)
+      : successorRefusal;
+  const expired = pass.product === "entry-pack" && today >= pass.validUntil;
   const reassignable =
     pass.status === "active" &&
     (pass.product === "unlimited"
       ? today < pass.validFrom
-      : claims.length === 0 && today < pass.validUntil);
+      : claims.length === 0 && !expired);
   const awaitsClaim = claims.some(({ status }) => status === "reserved");
   const captured =
     attempt && attempt.currency === "CZK" && attempt.exponent === 2
@@ -181,23 +198,22 @@ export const readPassActionData = Effect.fn("readPassActionData")(function* (
       ),
     });
   }
-  const refundCredits = creditRecords.flatMap(({ change }) =>
-    change._tag === "validity" && change.refundValue > 0
-      ? [
-          {
-            from: passValidityEnd(change.lastDay),
-            until: change.expectedValidUntil,
-            value: change.refundValue,
-          },
-        ]
-      : []
-  );
+  const shortenings = validityChanges.flatMap(({ change }) => {
+    if (change._tag !== "validity") return [];
+    const from = passValidityEnd(change.lastDay);
+    return from < change.expectedValidUntil
+      ? [{ from, until: change.expectedValidUntil, value: change.refundValue }]
+      : [];
+  });
   // What Nexi already refunded, or still owes, whoever asked for it.
   const earlierRefunds = paid.value - refundLimit;
-  const recordedRefunds = refundCredits.reduce(
-    (total, credit) => total + credit.value,
-    0
-  );
+  const { refundCredits, unassignedRefund } = attributePassRefunds({
+    product: pass.product,
+    paid,
+    validFrom: pass.validFrom,
+    refunded: earlierRefunds,
+    shortenings,
+  });
   const canAdjust =
     (pass.status === "active" ||
       (pass.product === "entry-pack" && pass.status === "depleted")) &&
@@ -219,13 +235,14 @@ export const readPassActionData = Effect.fn("readPassActionData")(function* (
           refundable: payable !== null,
           refundLimit,
           refundCredits,
-          unassignedRefund: Math.max(0, earlierRefunds - recordedRefunds),
+          unassignedRefund,
           cancellationRefund: Math.max(
             0,
             rawCancellationRefund - earlierRefunds
           ),
+          offersReassignment: !expired || claims.length > 0,
           refusals: {
-            validity: successorRefusal,
+            validity: validityRefusal,
             reassign: reassignable ? successorRefusal : ("first-use" as const),
             cancel: awaitsClaim ? ("pending-claims" as const) : null,
           },

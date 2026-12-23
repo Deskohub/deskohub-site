@@ -13,6 +13,7 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { orderIdSchema } from "@/features/order";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
+import { currencyCZK } from "@/shared/money/currencies";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
@@ -20,6 +21,7 @@ import {
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
+import { getPassShorteningRefund, passValidityEnd } from "./pass-adjustments";
 import { readPassActionData } from "./pass-administration-actions.server";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
@@ -163,6 +165,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     const offered = async (passId: string) =>
       (await run(readPassActionData(passId))).adjustment;
 
+    /** What the form suggests for a new last day, from what the page gives it. */
+    const suggested = async (passId: string, lastDay: string) => {
+      const pass = await offered(passId);
+      return Math.min(
+        pass.refundLimit,
+        getPassShorteningRefund({
+          ...pass,
+          paid: currencyCZK(pass.paidValue),
+          newValidUntil: passValidityEnd(plainDateStringSchema.make(lastDay)),
+          credits: pass.refundCredits,
+        })
+      );
+    };
+
     const refusalOf = (reason: string) => ({
       _tag: "Failure",
       failure: { _tag: "PassChangeRefused", reason },
@@ -232,6 +248,98 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
       await refundInNexi(attemptId, 50_000);
       expect(await offered(passId)).toMatchObject(suggestion);
+    });
+
+    test.each([
+      ["part of the first step", [26, 18], [30_000, 80_000]],
+      ["all of the first step", [29, 24, 18], [0, 50_000, 60_000]],
+      ["several whole steps", [32, 30, 18], [0, 0, 110_000]],
+    ])(
+      "a refund made in Nexi that covers %s is taken off only once",
+      async (_covers, lastDays, amounts) => {
+        const { id } = await seedHolder();
+        const { passId, attemptId } = await seedPass(id, {
+          product: "unlimited",
+          from: 5,
+          until: 35,
+        });
+        await refundInNexi(attemptId, 50_000);
+        expect(await suggested(passId, day(18))).toBe(110_000);
+
+        const accepted: number[] = [];
+        let validUntil = 35;
+        for (const lastDay of lastDays) {
+          const refundValue = await suggested(passId, day(lastDay));
+          expect(
+            await change({
+              _tag: "validity",
+              passId,
+              expectedValidUntil: day(validUntil),
+              lastDay: day(lastDay),
+              refundValue,
+            })
+          ).toMatchObject({ success: { status: "completed" } });
+          accepted.push(refundValue);
+          validUntil = lastDay + 1;
+        }
+        expect(accepted).toEqual(amounts);
+      }
+    );
+
+    test("a deleted holder's Unlimited pass offers reassignment and cancellation, not a new last day", async () => {
+      const holder = await seedHolder();
+      const passId = await grantUnlimited(holder.email, 5);
+      const pack = await seedPass(holder.id, {
+        product: "entry-pack",
+        from: -10,
+        until: 50,
+      });
+      await database.pool.query(
+        "update customer_accounts set deleted_at = now(), dotypos_customer_id = null where id = $1",
+        [holder.id]
+      );
+      expect((await offered(passId)).refusals).toEqual({
+        validity: "holder-unavailable",
+        reassign: null,
+        cancel: null,
+      });
+      for (const lastDay of [day(30), day(36)]) {
+        expect(
+          await change({
+            _tag: "validity",
+            passId,
+            expectedValidUntil: day(35),
+            lastDay,
+            refundValue: 0,
+          })
+        ).toMatchObject(refusalOf("holder-unavailable"));
+      }
+      expect((await offered(pack.passId)).refusals.validity).toBeNull();
+      const recipient = await seedHolder();
+      expect(
+        await change({
+          _tag: "reassign",
+          passId,
+          email: recipient.email,
+          expectedHolderAccountId: holder.id,
+          expectedHolderVersion: 0,
+        })
+      ).toMatchObject({ _tag: "Success" });
+    });
+
+    test("an expired Entry pack nobody used isn't offered for reassignment", async () => {
+      const { id } = await seedHolder();
+      const { passId } = await seedPass(id, {
+        product: "entry-pack",
+        from: -40,
+        until: 0,
+      });
+      expect((await offered(passId)).offersReassignment).toBe(false);
+      await claimEntry(passId, id, -20, "consumed");
+      expect(await offered(passId)).toMatchObject({
+        offersReassignment: true,
+        refusals: { reassign: "first-use" },
+      });
     });
 
     test("a renewed Unlimited pass offers only cancellation", async () => {

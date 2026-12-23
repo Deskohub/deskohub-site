@@ -46,6 +46,7 @@ const pass: Pass = {
   refundCredits: [],
   unassignedRefund: 0,
   cancellationRefund: 240_000,
+  offersReassignment: true,
   refusals: { validity: null, reassign: null, cancel: null },
 };
 
@@ -143,4 +144,62 @@ test("a change the server would refuse shows its reason instead of the form", ()
     expect(dialog.querySelector("form")).toBeNull();
     fireEvent.keyDown(dialog, { key: "Escape" });
   }
+});
+
+test.each([
+  ["shortening", m.passActionsValidity],
+  ["reassignment", m.passActionsReassign],
+] as const)(
+  "a saved %s clears the amounts typed in every dialog",
+  async (_change, action) => {
+    const view = render(dialogs());
+    const open = (name: string) =>
+      fireEvent.click(view.getByRole("button", { name }));
+    const close = () =>
+      fireEvent.keyDown(view.getByRole("dialog"), { key: "Escape" });
+    const chooseLastDay = (value: string) => {
+      const field = view.getByRole("combobox");
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    const refund = () =>
+      elementOf(view.getByRole("spinbutton"), HTMLInputElement);
+
+    open(m.passActionsCancel({}, { locale }));
+    fireEvent.change(refund(), { target: { value: "2300" } });
+    close();
+    open(m.passActionsValidity({}, { locale }));
+    chooseLastDay("2026-12-19");
+    fireEvent.change(refund(), { target: { value: "100" } });
+    close();
+
+    open(action({}, { locale }));
+    const form = view.getByRole("dialog").querySelector("form");
+    fireEvent.submit(elementOf(form, HTMLFormElement));
+    await act(async () =>
+      submitted[0]?.onSuccess({
+        data: { passId: pass.passId, status: "completed" },
+      })
+    );
+    view.rerender(
+      dialogs({ refundLimit: 245_000, cancellationRefund: 185_000 })
+    );
+
+    open(m.passActionsCancel({}, { locale }));
+    expect(refund().value).toBe("1850");
+    close();
+    open(m.passActionsValidity({}, { locale }));
+    chooseLastDay("2026-12-19");
+    // 11 of the pass's 60 days, at CZK 3,000.
+    expect(refund().value).toBe("550");
+  }
+);
+
+test("a pass that can't move to another holder has no reassignment", () => {
+  const view = render(dialogs({ offersReassignment: false }));
+  expect(
+    view.queryAllByRole("button", {
+      name: m.passActionsReassign({}, { locale }),
+    })
+  ).toHaveLength(0);
 });

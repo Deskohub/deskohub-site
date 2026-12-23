@@ -63,6 +63,7 @@ type AdjustmentProps = {
   readonly refundCredits: readonly PassRefundCredit[];
   readonly unassignedRefund: number;
   readonly cancellationRefund: number;
+  readonly offersReassignment: boolean;
   /** Why the server would refuse each change, or null when it's on offer. */
   readonly refusals: Record<
     "validity" | "reassign" | "cancel",
@@ -277,10 +278,20 @@ function RefundField({
   );
 }
 
+/** A refund the operator typed over the suggestion, kept until a change is saved. */
+type RefundEntry = {
+  readonly typedRefund: string | undefined;
+  readonly onTypeRefund: (value: string) => void;
+  readonly onSaved: () => void;
+};
+
 function ValidityDialog({
   pass,
   range,
-}: {
+  typedRefund,
+  onTypeRefund,
+  onSaved,
+}: RefundEntry & {
   readonly pass: AdjustmentProps;
   readonly range: NonNullable<AdjustmentProps["validityRange"]>;
 }) {
@@ -290,7 +301,6 @@ function ValidityDialog({
     .subtract({ days: 1 })
     .toString();
   const [lastDay, setLastDay] = useState(previousLastDay);
-  const [edited, setEdited] = useState<string>();
   const shortening = lastDay !== "" && lastDay < previousLastDay;
   const suggested =
     shortening && pass.paidValue !== null
@@ -314,8 +324,7 @@ function ValidityDialog({
           : m.passActionsValidityDescription({}, { locale })
       }
       submitLabel={m.passActionsSave({}, { locale })}
-      // The next change starts from its own suggestion.
-      onSaved={() => setEdited(undefined)}
+      onSaved={onSaved}
       adjustment={(data) =>
         lastDay
           ? {
@@ -345,10 +354,10 @@ function ValidityDialog({
       {shortening && pass.refundable && (
         <RefundField
           value={
-            edited ??
+            typedRefund ??
             String(Math.floor(Math.min(suggested, pass.refundLimit) / 100))
           }
-          onChange={setEdited}
+          onChange={onTypeRefund}
           limit={pass.refundLimit}
         />
       )}
@@ -356,10 +365,14 @@ function ValidityDialog({
   );
 }
 
-function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
+function CancelDialog({
+  pass,
+  typedRefund,
+  onTypeRefund,
+  onSaved,
+}: RefundEntry & { readonly pass: AdjustmentProps }) {
   const notifyId = useId();
   const locale = useRouteLocale();
-  const [edited, setEdited] = useState<string>();
   return (
     <PassActionDialog
       destructive
@@ -378,6 +391,7 @@ function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
           : m.passActionsPackCancelDescription({}, { locale })
       }
       submitLabel={m.passActionsCancel({}, { locale })}
+      onSaved={onSaved}
       adjustment={(data) => ({
         _tag: "cancel",
         passId: pass.passId,
@@ -401,14 +415,14 @@ function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
           {pass.refundable && (
             <RefundField
               value={
-                edited ??
+                typedRefund ??
                 String(
                   Math.floor(
                     Math.min(pass.refundLimit, pass.cancellationRefund) / 100
                   )
                 )
               }
-              onChange={setEdited}
+              onChange={onTypeRefund}
               limit={pass.refundLimit}
             />
           )}
@@ -478,27 +492,51 @@ export function PassAdjustmentDialogs({
   readonly pass: AdjustmentProps;
 }) {
   const locale = useRouteLocale();
+  const [typedRefunds, setTypedRefunds] = useState<{
+    readonly validity?: string;
+    readonly cancel?: string;
+  }>({});
+  // Any saved change moves the suggestions and the limit of the next one.
+  const onSaved = () => setTypedRefunds({});
   return (
     <div className="flex flex-wrap gap-2">
       {pass.validityRange && (
-        <ValidityDialog pass={pass} range={pass.validityRange} />
+        <ValidityDialog
+          pass={pass}
+          range={pass.validityRange}
+          typedRefund={typedRefunds.validity}
+          onTypeRefund={(validity) =>
+            setTypedRefunds((typed) => ({ ...typed, validity }))
+          }
+          onSaved={onSaved}
+        />
       )}
-      <PassActionDialog
-        refusal={pass.refusals.reassign}
-        title={m.passActionsReassign({}, { locale })}
-        description={m.passActionsReassignDescription({}, { locale })}
-        submitLabel={m.passActionsReassignSubmit({}, { locale })}
-        adjustment={(data) => ({
-          _tag: "reassign",
-          passId: pass.passId,
-          expectedHolderAccountId: pass.holderAccountId,
-          expectedHolderVersion: pass.holderVersion,
-          ...recipientFrom(data),
-        })}
-      >
-        <RecipientFields />
-      </PassActionDialog>
-      <CancelDialog pass={pass} />
+      {pass.offersReassignment && (
+        <PassActionDialog
+          refusal={pass.refusals.reassign}
+          onSaved={onSaved}
+          title={m.passActionsReassign({}, { locale })}
+          description={m.passActionsReassignDescription({}, { locale })}
+          submitLabel={m.passActionsReassignSubmit({}, { locale })}
+          adjustment={(data) => ({
+            _tag: "reassign",
+            passId: pass.passId,
+            expectedHolderAccountId: pass.holderAccountId,
+            expectedHolderVersion: pass.holderVersion,
+            ...recipientFrom(data),
+          })}
+        >
+          <RecipientFields />
+        </PassActionDialog>
+      )}
+      <CancelDialog
+        pass={pass}
+        typedRefund={typedRefunds.cancel}
+        onTypeRefund={(cancel) =>
+          setTypedRefunds((typed) => ({ ...typed, cancel }))
+        }
+        onSaved={onSaved}
+      />
     </div>
   );
 }

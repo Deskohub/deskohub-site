@@ -6,7 +6,7 @@
   "passActionsFirstUse": "The pass has already been used or has a booking in progress.",
   "passActionsPendingClaims": "Wait for the outstanding Entry pack booking to settle, then try again.",
   "passActionsPendingChange": "An earlier pass change is still processing.",
-  "passActionsHolderUnavailable": "The recipient’s account or Dotypos customer could not be resolved.",
+  "passActionsHolderUnavailable": "The holder’s or recipient’s account, or its Dotypos customer, could not be found.",
   "passActionsCapacity": "The selected days do not have capacity for this pass.",
   "passActionsSuccessorPresent": "This pass already has a renewal. Changing its validity or holder would break the renewal.",
   "passActionsOverlappingPass": "The holder already has another Unlimited pass on some of these days.",
