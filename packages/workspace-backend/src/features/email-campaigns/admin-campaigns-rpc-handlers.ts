@@ -5,7 +5,11 @@ import {
   AdminCampaignsUnavailable,
   type CampaignOperationRequest,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer } from "effect";
+import { Cause, Effect, Layer } from "effect";
+import {
+  answerUnavailable,
+  logUnavailableCause,
+} from "../../shared/answer-unavailable";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import {
   ContainerCalendarResources,
@@ -58,6 +62,8 @@ const operationsLive = Layer.mergeAll(
   PublishedCampaignEmails.Default
 );
 
+const orUnavailable = answerUnavailable(() => new AdminCampaignsUnavailable());
+
 /** Runs one call through the port, with the port's failure as data. */
 const runOperation = Effect.fn("AdminCampaigns.runOperation")(function* (
   call: typeof CampaignOperationRequest.Type
@@ -81,7 +87,12 @@ const runOperation = Effect.fn("AdminCampaigns.runOperation")(function* (
       OperationInputInvalid: (error) => failureOf(error),
       OperationConflict: (error) => failureOf(error),
       OperationNotFound: (error) => failureOf(error),
-      OperationUnavailable: (error) => failureOf(error),
+      // The encoded failure carries no cause, so this is the last to know it.
+      OperationUnavailable: (error) =>
+        Effect.andThen(
+          logUnavailableCause(error, Cause.fail(error)),
+          failureOf(error)
+        ),
       OperationInProgress: (error) => failureOf(error),
     })
   );
@@ -115,16 +126,16 @@ const handlersWith = <Provided = never, ProvisionError = never>(
               withPort
             )
           ),
-          Effect.catchCause(() => Effect.fail(new AdminCampaignsUnavailable()))
+          orUnavailable
         ),
       "AdminCampaigns.listPublishedEmails": () =>
         withPort(PublishedCampaignEmails.use((emails) => emails.list)).pipe(
-          Effect.catchCause(() => Effect.fail(new AdminCampaignsUnavailable())),
+          orUnavailable,
           Effect.withSpan("AdminCampaigns.listPublishedEmails")
         ),
       "AdminCampaigns.listDiscountGroups": () =>
         withPort(listAudienceDiscountGroups).pipe(
-          Effect.catchCause(() => Effect.fail(new AdminCampaignsUnavailable())),
+          orUnavailable,
           Effect.withSpan("AdminCampaigns.listDiscountGroups")
         ),
     })

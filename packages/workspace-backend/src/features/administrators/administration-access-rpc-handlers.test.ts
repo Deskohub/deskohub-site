@@ -4,9 +4,16 @@ import {
   AdministrationAccessRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { WorkspaceSessionAuthority } from "../account/auth/rpc-session";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
@@ -41,11 +48,12 @@ const currentAccess = ({
   grantFails = false,
 }: Scenario) => {
   const grantReads: string[] = [];
+  const log = capturedCloudLog();
   let sessionReads = 0;
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => {
       sessionReads += 1;
-      if (sessionFails) throw new Error("Synthetic session failure");
+      if (sessionFails) throw crash();
       if (stale) return null;
       return {
         user: {
@@ -67,13 +75,7 @@ const currentAccess = ({
     has: ({ accountId }) => {
       grantReads.push(accountId);
       return grantFails
-        ? Effect.fail(
-            new EffectDrizzleQueryError({
-              query: "",
-              params: [],
-              cause: new Error("Synthetic grant failure"),
-            })
-          )
+        ? Effect.fail(databaseFailure())
         : Effect.succeed(granted);
     },
   });
@@ -96,10 +98,18 @@ const currentAccess = ({
           layerCallerContextClient(
             cookie === "" ? anonymous : { ...anonymous, cookie }
           )
-        ).pipe(Layer.provide(Layer.merge(session, reviewers)))
+        ).pipe(
+          Layer.provide(Layer.merge(session, reviewers)),
+          Layer.merge(log.layer)
+        )
       )
     )
-  ).then((result) => ({ result, grantReads, sessionReads }));
+  ).then((result) => ({
+    result,
+    grantReads,
+    sessionReads,
+    lines: log.lines,
+  }));
 };
 
 test("answers signed-out without a session cookie or a grant read", async () => {
@@ -160,15 +170,34 @@ test("refuses a pending deletion before reading the grant", async () => {
 });
 
 test.each([
-  { name: "session", scenario: { sessionFails: true } },
-  { name: "grant", scenario: { grantFails: true } },
-])("fails closed when the $name read fails", async ({ scenario }) => {
-  const { result } = await currentAccess(scenario);
-  expect(result).toEqual(
-    expect.objectContaining({
-      failure: expect.objectContaining({
-        _tag: "AdministrationAccessUnavailable",
-      }),
-    })
-  );
-});
+  {
+    name: "session",
+    scenario: { sessionFails: true },
+    answer: "CallerAuthenticationUnavailable",
+    causes: ["UnknownError", ...crashCauses.slice(1)],
+  },
+  {
+    name: "grant",
+    scenario: { grantFails: true },
+    answer: "AdministrationAccessUnavailable",
+    causes: databaseFailureCauses,
+  },
+])(
+  "fails closed when the $name read fails",
+  async ({ scenario, answer, causes }) => {
+    const { result, lines } = await currentAccess(scenario);
+    expect(result).toEqual(
+      expect.objectContaining({
+        failure: expect.objectContaining({
+          _tag: "AdministrationAccessUnavailable",
+        }),
+      })
+    );
+    // Logged where the read failed, and only there.
+    expectFailureLogged(lines, {
+      rpc: "AdminAccess.currentAccess",
+      answer,
+      causes,
+    });
+  }
+);

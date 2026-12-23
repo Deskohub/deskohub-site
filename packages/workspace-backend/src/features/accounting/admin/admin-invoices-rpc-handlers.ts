@@ -11,7 +11,8 @@ import {
   AdminInvoicesRpcs,
   AdminInvoicesUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Cause, Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
+import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
@@ -60,13 +61,9 @@ const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
  */
 const refusedOrUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
-    Effect.mapError((error) =>
-      isWireRefusal(error) ? error : new AdminInvoicesUnavailable()
-    ),
-    Effect.catchDefect((defect) =>
-      Effect.logError("Admin invoices RPC defect", Cause.die(defect)).pipe(
-        Effect.andThen(Effect.fail(new AdminInvoicesUnavailable()))
-      )
+    answerUnavailable(
+      () => new AdminInvoicesUnavailable(),
+      (failure) => (isWireRefusal(failure) ? failure : undefined)
     )
   );
 
@@ -296,7 +293,7 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
                       message: error.message,
                     })
                   )
-                : Effect.fail(new AdminInvoicesUnavailable());
+                : Effect.fail(error);
             },
           }),
           refusedOrUnavailable

@@ -19,11 +19,16 @@ import {
   workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
-import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
-import { Effect, Layer, Logger, Option, Result } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
 import { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../../shared/cache-invalidation";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  expectFailureLogged,
+} from "../../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -88,7 +93,7 @@ const run = (
   ) => Effect.Effect<unknown, unknown>
 ) => {
   const calls: unknown[] = [];
-  const logs: unknown[] = [];
+  const log = capturedCloudLog();
   const invoices = Layer.mock(InvoiceAdministrationService)({
     archive: (input) => {
       calls.push({ archive: input });
@@ -106,7 +111,7 @@ const run = (
             new InvoiceAdministrationNotFoundError({ invoiceId })
           );
         case "defect":
-          return Effect.die(new Error("Synthetic defect"));
+          return Effect.die(crash());
         default:
           return Effect.succeed({
             invoiceId,
@@ -203,19 +208,9 @@ const run = (
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(call(client))),
       Effect.scoped,
-      Effect.provide(
-        Layer.merge(
-          layer,
-          Logger.layer([
-            Logger.make((options) => {
-              const { message, cause } = censorLoggerOptions(options);
-              logs.push({ message, reasons: cause.reasons });
-            }),
-          ])
-        )
-      )
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, calls, logs }));
+  ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
 const makeClient = () =>
@@ -260,22 +255,15 @@ test("words an archive refusal and a missing invoice for the Admin UI", async ()
 });
 
 test("reads a defect as the invoices being unavailable", async () => {
-  const { result, logs } = await run({ archive: "defect" }, (client) =>
+  const { result, lines } = await run({ archive: "defect" }, (client) =>
     client("AdminInvoices.archiveInvoice", { invoiceId })
   );
   expect(outcomeOf(result)).toMatchObject({ _tag: "AdminInvoicesUnavailable" });
-  expect(logs).toContainEqual(
-    expect.objectContaining({
-      message: ["Admin invoices RPC defect"],
-      reasons: [
-        expect.objectContaining({
-          _tag: "Die",
-          defect: expect.objectContaining({ errorType: "Error" }),
-        }),
-      ],
-    })
-  );
-  expect(JSON.stringify(logs)).not.toContain("Synthetic defect");
+  expectFailureLogged(lines, {
+    rpc: "AdminInvoices.archiveInvoice",
+    answer: "AdminInvoicesUnavailable",
+    causes: crashCauses,
+  });
 });
 
 test("explains a reservation cancellation refusal, not a restoration one", async () => {
@@ -298,6 +286,11 @@ test("explains a reservation cancellation refusal, not a restoration one", async
   );
   expect(outcomeOf(restoration.result)).toMatchObject({
     _tag: "AdminInvoicesUnavailable",
+  });
+  expectFailureLogged(restoration.lines, {
+    rpc: "AdminInvoices.cancelInvoice",
+    answer: "AdminInvoicesUnavailable",
+    causes: ["ReservationAdministrationError"],
   });
 });
 

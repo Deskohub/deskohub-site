@@ -7,9 +7,16 @@ import {
   RequireAdministrator,
   RequireCustomer,
 } from "@deskohub/workspace-rpc";
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Option, Schema } from "effect";
 import { Rpc, RpcGroup, RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
@@ -43,7 +50,8 @@ const runProtected = (
     readonly authorityUnavailable?: boolean;
     readonly grantsUnavailable?: boolean;
   },
-  role: "customer" | "admin"
+  role: "customer" | "admin",
+  log = capturedCloudLog()
 ) => {
   const caller = layerCallerContextClient({
     correlationId: crypto.randomUUID(),
@@ -58,8 +66,7 @@ const runProtected = (
         "__Secure-better-auth.session_token=synthetic-session"
       );
       expect(query).toEqual({ disableRefresh: true, disableCookieCache: true });
-      if (options.authorityUnavailable)
-        throw new Error("Synthetic authority failure");
+      if (options.authorityUnavailable) throw crash();
       return options.session
         ? {
             user: {
@@ -83,13 +90,7 @@ const runProtected = (
       expect(String(accountId)).toBe("synthetic-account");
       expect(role).toBe("administrator");
       return options.grantsUnavailable
-        ? Effect.fail(
-            new EffectDrizzleQueryError({
-              query: "",
-              params: [],
-              cause: new Error("Synthetic grant lookup failure"),
-            })
-          )
+        ? Effect.fail(databaseFailure())
         : Effect.succeed(options.granted === true);
     },
   });
@@ -107,7 +108,7 @@ const runProtected = (
       ),
       Effect.result,
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(handlers, caller, middleware))
+      Effect.provide(Layer.mergeAll(handlers, caller, middleware, log.layer))
     )
   );
 };
@@ -176,13 +177,29 @@ test("checks the active account's administrator grant on each RPC", async () => 
 });
 
 test("distinguishes authority and role lookup failures from authorization decisions", async () => {
-  for (const [options, role] of [
-    [{ authorityUnavailable: true }, "customer"],
-    [{ session: true, grantsUnavailable: true }, "admin"],
+  for (const [options, role, rpc, causes] of [
+    [
+      { authorityUnavailable: true },
+      "customer",
+      "Customer",
+      crashCauses.slice(1),
+    ],
+    [
+      { session: true, grantsUnavailable: true },
+      "admin",
+      "Administrator",
+      databaseFailureCauses,
+    ],
   ] as const) {
-    expect(await runProtected(options, role)).toMatchObject({
+    const log = capturedCloudLog();
+    expect(await runProtected(options, role, log)).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "CallerAuthenticationUnavailable" },
+    });
+    expectFailureLogged(log.lines, {
+      rpc,
+      answer: "CallerAuthenticationUnavailable",
+      causes,
     });
   }
 });
