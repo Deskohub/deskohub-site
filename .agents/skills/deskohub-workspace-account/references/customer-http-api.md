@@ -111,8 +111,8 @@ The app's client and data layer are in the `deskohub-mobile` skill
   booking, `CustomerReservationLayers` for reservation services), so a Layer
   that can't be built fails only the requests that use it, as unavailable.
   Provide every set that carries a release gate, directly or nested (pricing's
-  discount gates, a status refresh's seating-map gate), with
-  `providePerRequest`, so its `…ForRun` gate decides for that request alone;
+  discount gates, a status refresh's seating-map gate), inside its own
+  handler, so its `…ForRun` gate decides for that request alone;
   see the Effect skill's "Request state in HTTP APIs". Tests swap the Layers
   service for fakes, and an endpoint that reads a gate has an overlapping
   test with `answerInEachReleaseCohort`.

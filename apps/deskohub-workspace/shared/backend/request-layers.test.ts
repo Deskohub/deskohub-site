@@ -8,7 +8,6 @@ import {
   HttpApiEndpoint,
   HttpApiGroup,
 } from "effect/http-api";
-import { providePerRequest } from "./provide-per-request";
 import { toWorkspaceWebHandler } from "./workspace-effect";
 
 const instances = { handler: 0, request: 0, nested: 0 };
@@ -34,7 +33,7 @@ class RequestOwn extends Context.Service<
   );
 }
 
-/** A service the request provides again with a plain `Effect.provide`. */
+/** A service the request provides again, inside its own Layers. */
 class NestedOwn extends Context.Service<NestedOwn, { readonly id: number }>()(
   "test/NestedOwn"
 ) {
@@ -48,15 +47,14 @@ const Answer = Schema.Struct({
 });
 const Api = HttpApi.make("test").add(
   HttpApiGroup.make("instances").add(
-    HttpApiEndpoint.get("plain", "/plain", { success: Answer }),
-    HttpApiEndpoint.get("perRequest", "/per-request", { success: Answer })
+    HttpApiEndpoint.get("answer", "/answer", { success: Answer })
   )
 );
 
 const overlapping = 3;
 
 /**
- * The API under one handler. Each endpoint holds every request until
+ * The API under one handler. The endpoint holds every request until
  * `overlapping` of them are running, so they all overlap.
  */
 const serveInstances = () => {
@@ -73,11 +71,7 @@ const serveInstances = () => {
     return { handler: request.handler, request: request.id, nested: nested.id };
   });
   const handlers = HttpApiBuilder.group(Api, "instances", (group) =>
-    group
-      .handle("plain", () => answer.pipe(Effect.provide(RequestOwn.Live)))
-      .handle("perRequest", () =>
-        answer.pipe(providePerRequest(RequestOwn.Live))
-      )
+    group.handle("answer", () => answer.pipe(Effect.provide(RequestOwn.Live)))
   );
   const handle = toWorkspaceWebHandler(
     HttpApiBuilder.layer(Api).pipe(
@@ -85,21 +79,23 @@ const serveInstances = () => {
       Layer.provide(HandlerOwn.Live)
     )
   );
-  return (path: string) =>
+  return () =>
     Promise.all(
       Array.from({ length: overlapping }, async () =>
         Schema.decodeUnknownSync(Answer)(
           await (
-            await handle(new Request(`https://workspace.deskohub.test${path}`))
+            await handle(new Request("https://workspace.deskohub.test/answer"))
           ).json()
         )
       )
     );
 };
 
-describe("providePerRequest", () => {
-  test("gives each of several overlapping API requests its own Layers over what the handler built", async () => {
-    const answers = await serveInstances()("/per-request");
+// Release gates and caches rely on this. Effect 4.0.0-beta.85 built into
+// the enclosing memo map, so overlapping requests shared one instance.
+describe("Layers an API endpoint provides", () => {
+  test("are built for each of several overlapping requests, over what the handler built", async () => {
+    const answers = await serveInstances()();
 
     expect(new Set(answers.map(({ handler }) => handler)).size).toBe(1);
     expect(new Set(answers.map(({ request }) => request)).size).toBe(
@@ -108,23 +104,11 @@ describe("providePerRequest", () => {
     expect(new Set(answers.map(({ nested }) => nested)).size).toBe(overlapping);
   });
 
-  // Effect 4.1's Layer.build forks the enclosing memo map; beta.85 shared it,
-  // so overlapping requests shared one instance.
-  test("a plain provide also builds per overlapping API request", async () => {
-    const answers = await serveInstances()("/plain");
-
-    expect(new Set(answers.map(({ handler }) => handler)).size).toBe(1);
-    expect(new Set(answers.map(({ request }) => request)).size).toBe(
-      overlapping
-    );
-    expect(new Set(answers.map(({ nested }) => nested)).size).toBe(overlapping);
-  });
-
-  test("reuses a Layer the enclosing memo map already built", async () => {
+  test("reuse a Layer the enclosing run already built", async () => {
     const reused = await Effect.gen(function* () {
       const outer = yield* HandlerOwn;
       const inner = yield* Effect.map(HandlerOwn, ({ id }) => id).pipe(
-        providePerRequest(HandlerOwn.Live)
+        Effect.provide(HandlerOwn.Live)
       );
       return [outer.id, inner];
     }).pipe(Effect.provide(HandlerOwn.Live), Effect.runPromise);
