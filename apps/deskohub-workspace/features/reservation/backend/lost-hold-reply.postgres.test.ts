@@ -139,7 +139,7 @@ describe.skipIf(!postgresDatabase)(
             );
         return {
           ...repository,
-          claimHoldCreation: (id) =>
+          claimHoldCreation: (id: Row["id"]) =>
             repository
               .claimHoldCreation(id)
               .pipe(
@@ -147,7 +147,9 @@ describe.skipIf(!postgresDatabase)(
                   claimedAt ? pauses.claimed : Effect.void
                 )
               ),
-          releaseHoldCreation: (input) =>
+          releaseHoldCreation: (
+            input: Parameters<typeof repository.releaseHoldCreation>[0]
+          ) =>
             repository
               .releaseHoldCreation(input)
               .pipe(Effect.tap(() => pauses.released)),
