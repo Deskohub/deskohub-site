@@ -205,6 +205,20 @@ export class WorkspaceReservationSessionTakenError extends Data.TaggedError(
 export const entryPackAttachCancellationFailureCode =
   "entry_pack_attach_failed_cancel_failed";
 
+/**
+ * The `failure_code` of a `creating_hold` reservation whose Dotypos creation
+ * ended without a clear answer: Dotypos may hold its booking.
+ */
+export const unconfirmedHoldCreationCode = "dotypos_create_unconfirmed";
+
+/**
+ * The `failure_code` of a `cancellation_failed` reservation whose booking,
+ * found after a lost reply, staff changed or repeated in Dotypos. Only staff
+ * may cancel it.
+ */
+export const unconfirmedHoldLeftForStaffCode =
+  "dotypos_create_unconfirmed_staff";
+
 /** The payment facts of a restored reservation, read in its restore. */
 type RestoredReservationPaymentAttempt = Pick<
   PaymentAttemptRow,
@@ -371,6 +385,22 @@ export interface IWorkspaceReservationRepository {
     void,
     EffectDrizzleQueryError | WorkspaceReservationStateError
   >;
+  /**
+   * Records that a creation ended without a clear answer from Dotypos, with
+   * the deadline its hold would have had. False when the creation already has
+   * an outcome.
+   */
+  readonly markHoldCreationUnconfirmed: (input: {
+    readonly id: WorkspaceReservationId;
+    readonly reservationHoldExpiresAt: Temporal.Instant;
+  }) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  /** Ends an unconfirmed creation for which Dotypos never showed a booking. */
+  readonly expireHoldCreation: (input: {
+    readonly id: WorkspaceReservationId;
+    /** The `updatedAt` the caller read; a changed reservation is left alone. */
+    readonly attemptedAt: Temporal.Instant;
+    readonly expiredAt: Temporal.Instant;
+  }) => Effect.Effect<void, EffectDrizzleQueryError>;
   readonly attachHold: (input: {
     readonly id: WorkspaceReservationId;
     readonly dotyposReservationId: DotyposReservationId;
@@ -655,6 +685,17 @@ export interface IWorkspaceReservationRepository {
     EffectDrizzleQueryError | SqlError.SqlError | WorkspaceReservationStateError
   >;
   readonly selectExpiredHolds: (input: {
+    readonly now: Temporal.Instant;
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly WorkspaceReservation[],
+    EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
+  >;
+  /**
+   * Reservations past their hold deadline still in `creating_hold`, oldest
+   * first. Team Tables settle through their own claims.
+   */
+  readonly selectOverdueHoldCreations: (input: {
     readonly now: Temporal.Instant;
     readonly limit: number;
   }) => Effect.Effect<
@@ -1718,6 +1759,46 @@ export class WorkspaceReservationRepository extends Context.Service<
             "Only unattached creating_hold reservations can be released."
           );
         }),
+        markHoldCreationUnconfirmed: Effect.fn(
+          "workspaceReservations.markHoldCreationUnconfirmed"
+        )(function* (input) {
+          const updated = yield* db
+            .update(workspaceReservations)
+            .set({
+              failureCode: unconfirmedHoldCreationCode,
+              reservationHoldExpiresAt: input.reservationHoldExpiresAt,
+              updatedAt: Temporal.Now.instant(),
+            })
+            .where(
+              and(
+                eq(workspaceReservations.id, input.id),
+                eq(workspaceReservations.reservationState, "creating_hold"),
+                isNull(workspaceReservations.dotyposReservationId)
+              )
+            )
+            .returning({ id: workspaceReservations.id });
+          return updated.length > 0;
+        }),
+        expireHoldCreation: Effect.fn(
+          "workspaceReservations.expireHoldCreation"
+        )(function* (input) {
+          yield* db
+            .update(workspaceReservations)
+            .set({
+              reservationState: "hold_expired",
+              failureCode: unconfirmedHoldCreationCode,
+              reservationHoldExpiredAt: input.expiredAt,
+              updatedAt: Temporal.Now.instant(),
+            })
+            .where(
+              and(
+                eq(workspaceReservations.id, input.id),
+                eq(workspaceReservations.reservationState, "creating_hold"),
+                isNull(workspaceReservations.dotyposReservationId),
+                eq(workspaceReservations.updatedAt, input.attemptedAt)
+              )
+            );
+        }),
         attachHold: Effect.fn("workspaceReservations.attachHold")(
           function* (input) {
             const { entryPack } = input;
@@ -1728,7 +1809,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                 reservationState: "held",
                 reservationCreatedAt: input.reservationCreatedAt,
                 reservationHoldExpiresAt: input.reservationHoldExpiresAt,
-                ...(entryPack && { failureCode: null }),
+                failureCode: null,
                 updatedAt: Temporal.Now.instant(),
               })
               .where(
@@ -2419,6 +2500,31 @@ export class WorkspaceReservationRepository extends Context.Service<
           },
           (effect, input) => effect.pipe(Effect.annotateLogs(input))
         ),
+        selectOverdueHoldCreations: Effect.fn(
+          "workspaceReservations.selectOverdueHoldCreations"
+        )(function* (input) {
+          const reservations = yield* db
+            .select()
+            .from(workspaceReservations)
+            .where(
+              and(
+                isNull(workspaceReservations.passId),
+                eq(workspaceReservations.reservationState, "creating_hold"),
+                ne(storedReservationKind, "table"),
+                lte(workspaceReservations.reservationHoldExpiresAt, input.now)
+              )
+            )
+            .orderBy(
+              asc(workspaceReservations.reservationHoldExpiresAt),
+              asc(workspaceReservations.id)
+            )
+            .limit(input.limit)
+            .pipe(retryDatabaseRead);
+          return yield* Effect.forEach(
+            reservations,
+            decodeWorkspaceReservation
+          );
+        }),
         selectTeamTableDotyposReservationIds: Effect.fn(
           "workspaceReservations.selectTeamTableDotyposReservationIds"
         )(function* (ids) {

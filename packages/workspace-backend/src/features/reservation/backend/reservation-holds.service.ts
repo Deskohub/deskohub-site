@@ -55,6 +55,10 @@ import {
 } from "../../checkout/backend/checkout/checkout-lookup-keys.server";
 import { DotyposHoldRelease } from "../../checkout/backend/holds/dotypos-hold-release.service";
 import { ReservationHoldCleanupScheduleService } from "../../checkout/backend/holds/reservation-hold-cleanup-scheduler";
+import {
+  findUnconfirmedHold,
+  isUnconfirmedHoldCreation,
+} from "../../checkout/backend/holds/unconfirmed-hold-creation";
 import { UnpaidHoldRelease } from "../../checkout/backend/holds/unpaid-hold-release.service";
 import {
   createWorkspaceDotyposReservation,
@@ -254,12 +258,13 @@ const selectCheckoutAttempt = Effect.fnUntraced(function* (
     } satisfies AgentCheckout;
   }
   return yield* resolveAgentCheckout({
+    bookedAt: booking.bookedAt,
+    entryPack: request.entryPack,
     selectionKey: booking.agent.selectionKey,
     clientId: booking.agent.clientId,
     authorAccountId: booking.author,
     checkoutSessionId: request.checkout.sessionId,
     reservation,
-    ...(request.entryPack && { entryPackId: request.entryPack.passId }),
   });
 });
 
@@ -420,6 +425,32 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
   );
 
   /**
+   * After a lost reply or an interrupted request, keeps the creation for the
+   * customer's next try or hold cleanup to settle. Does nothing when the
+   * creation already released, attached or failed with an outcome.
+   */
+  const markHoldCreationUnconfirmed = Effect.fnUntraced(
+    function* (id: WorkspaceReservationId) {
+      const marked = yield* reservations.markHoldCreationUnconfirmed({
+        id,
+        reservationHoldExpiresAt: holdExpiresAt,
+      });
+      if (!marked) return;
+      yield* Effect.logWarning(
+        "Workspace reservation hold creation left unconfirmed"
+      );
+      yield* enqueueReservationHoldCleanup({
+        orderId: id,
+        reservationHoldExpiresAt: holdExpiresAt,
+      });
+    },
+    Effect.tapError((cause) =>
+      Effect.logError("Unconfirmed hold creation marker failed", { cause })
+    ),
+    Effect.ignore
+  );
+
+  /**
    * Another request claimed the draft's hold creation: reuses the hold it
    * created for an immediate retry, or reports the conflict.
    */
@@ -427,13 +458,22 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
     reservationDraft: WorkspaceReservation,
     checkoutSessionId: CheckoutSessionId
   ) {
-    const claimConflictReservation =
+    const settledReservation =
       reservation.kind === "table"
         ? yield* reservations.findById(reservationDraft.id)
         : yield* waitForPendingReservationTransition({
             reservations,
             reservationId: reservationDraft.id,
           });
+    const claimConflictReservation =
+      settledReservation && isUnconfirmedNow(settledReservation)
+        ? yield* adoptUnconfirmedHold({
+            reservations,
+            reservation: settledReservation,
+            reservationHoldExpiresAt: holdExpiresAt,
+            ...(request.entryPack && { entryPack: request.entryPack }),
+          })
+        : settledReservation;
     // A missing reservation keeps the draft's fields.
     yield* Effect.annotateLogsScoped({
       claimConflictReservationFound: claimConflictReservation !== null,
@@ -608,7 +648,13 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
                 Effect.map((claim) => claim !== undefined),
                 Effect.orElseSucceed(() => true)
               ));
-            if (!retained) yield* releaseHoldCreation(reservationDraft.id);
+            // Dotypos may hold the booking after an unclear answer, so the
+            // draft isn't free: the exit below marks it unconfirmed.
+            const unconfirmed =
+              Predicate.isTagged(cause, "DotyposUncertain") &&
+              checkoutDetails.reservation.kind !== "table";
+            if (!retained && !unconfirmed)
+              yield* releaseHoldCreation(reservationDraft.id);
           })
         )
       );
@@ -738,11 +784,14 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
             ? book.pipe(Effect.uninterruptible)
             : withWorkspaceReservationCapacity(interval, book);
         return yield* restore(capacity).pipe(
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit) && waitingForCapacity
-              ? releaseHoldCreation(reservationDraft.id)
-              : Effect.void
-          )
+          Effect.onExit((exit) => {
+            if (Exit.isSuccess(exit)) return Effect.void;
+            if (waitingForCapacity)
+              return releaseHoldCreation(reservationDraft.id);
+            return request.checkoutDetails.reservation.kind === "table"
+              ? Effect.void
+              : markHoldCreationUnconfirmed(reservationDraft.id);
+          })
         );
       })
     );
@@ -903,7 +952,8 @@ const waitForPendingReservationTransition = Effect.fn(
       Effect.flatMap((reservation) => {
         if (
           !reservation ||
-          !pendingStates.includes(reservation.reservationState)
+          !pendingStates.includes(reservation.reservationState) ||
+          isUnconfirmedNow(reservation)
         ) {
           return Effect.succeed(reservation);
         }
@@ -1087,6 +1137,11 @@ const getSessionReservationAction = (
     reservation.failureCode === entryPackUnavailableFailureCode
   )
     return "rotate";
+  if (
+    isUnconfirmedNow(reservation) &&
+    !isAnotherAccountsReservation(reservation, authorAccountId)
+  )
+    return "adopt";
   if (isSessionReservationPending(reservation)) return "wait";
   if (
     mustRotateCheckoutSession(reservation) ||
@@ -1175,6 +1230,47 @@ const findSessionHoldToSupersede = Effect.fnUntraced(function* (
   }
 });
 
+const isUnconfirmedNow = (reservation: WorkspaceReservation) =>
+  isUnconfirmedHoldCreation(reservation, Temporal.Now.instant());
+
+/**
+ * Attaches the booking Dotypos made for a creation whose reply was lost, and
+ * returns the reservation as it then stands. It stays unconfirmed when Dotypos
+ * shows no booking, or one staff changed, confirmed or cancelled. The caller
+ * then books under another reservation, so a booking that arrives late still
+ * names only this one, which hold cleanup settles.
+ */
+const adoptUnconfirmedHold = Effect.fn("ReservationHolds.adoptUnconfirmedHold")(
+  function* (input: {
+    readonly reservations: IWorkspaceReservationRepository;
+    readonly reservation: WorkspaceReservation;
+    readonly reservationHoldExpiresAt: Temporal.Instant;
+    readonly entryPack?: EntryPackRedemption;
+  }) {
+    const { reservations, reservation, entryPack } = input;
+    const hold = yield* findUnconfirmedHold(reservation);
+    if (hold.kind !== "found" || hold.record.status !== "NEW") {
+      return reservation;
+    }
+    yield* reservations
+      .attachHold({
+        id: reservation.id,
+        dotyposReservationId: hold.record.id,
+        reservationCreatedAt: Temporal.Now.instant(),
+        reservationHoldExpiresAt: input.reservationHoldExpiresAt,
+        ...(entryPack && { entryPack }),
+      })
+      .pipe(
+        Effect.tap(() =>
+          Effect.logInfo("Unconfirmed workspace reservation hold adopted")
+        ),
+        // A concurrent try or hold cleanup settled it first.
+        Effect.catchTag("WorkspaceReservationStateError", () => Effect.void)
+      );
+    return (yield* reservations.findById(reservation.id)) ?? reservation;
+  }
+);
+
 /** The attempt's own reservation, once no hold transition is in flight. */
 const attachTeamTableCheckoutHold = Effect.fn(
   "ReservationHolds.attachTeamTableHold"
@@ -1248,7 +1344,8 @@ const attachTeamTableCheckoutHold = Effect.fn(
 
 const findSettledAttemptReservation = Effect.fnUntraced(function* (
   reservations: IWorkspaceReservationRepository,
-  checkoutAttemptKeys: CheckoutAttemptKeys
+  checkoutAttemptKeys: CheckoutAttemptKeys,
+  request: Pick<ReservationDraftRequest, "draft" | "entryPack">
 ) {
   let existingAttempt = yield* reservations.findByAttemptKeys(
     checkoutAttemptKeys.accepted
@@ -1304,6 +1401,14 @@ const findSettledAttemptReservation = Effect.fnUntraced(function* (
     });
   }
 
+  if (existingAttempt && isUnconfirmedNow(existingAttempt)) {
+    return yield* adoptUnconfirmedHold({
+      reservations,
+      reservation: existingAttempt,
+      reservationHoldExpiresAt: request.draft.reservationHoldExpiresAt,
+      ...(request.entryPack && { entryPack: request.entryPack }),
+    });
+  }
   if (isHoldTransitionPending(existingAttempt)) {
     return yield* new CheckoutAttemptUnavailableError({
       reservation: existingAttempt,
@@ -1359,7 +1464,10 @@ const awaitSessionReservation = Effect.fnUntraced(function* (
     reservationId: currentReservation.id,
     pendingStates: ["draft", "creating_hold", "cancelling"],
   });
-  if (isSessionReservationPending(settledReservation)) {
+  if (
+    isSessionReservationPending(settledReservation) &&
+    !isUnconfirmedNow(settledReservation)
+  ) {
     return yield* new CheckoutAttemptUnavailableError({
       reservation: settledReservation,
     });
@@ -1476,7 +1584,23 @@ const resolveSessionReservation = Effect.fnUntraced(function* (input: {
     );
   }
 
-  if (action === "rotate") {
+  // The found booking becomes the session's hold, which the next pass
+  // supersedes. A Team Table submission leaves the lookup to hold cleanup.
+  if (action === "adopt" && request.reservation.kind !== "table") {
+    const adopted = yield* adoptUnconfirmedHold({
+      reservations: input.services.reservations,
+      reservation: currentReservation,
+      reservationHoldExpiresAt: request.draft.reservationHoldExpiresAt,
+    });
+    if (!isUnconfirmedNow(adopted)) {
+      return {
+        kind: "retry",
+        checkoutSessionId,
+      } satisfies ReservationDraftStep;
+    }
+  }
+
+  if (action === "adopt" || action === "rotate") {
     if (currentReservation.reservationState !== "draft") {
       yield* Effect.logInfo(
         "Checkout session rotated before reservation creation",
@@ -1552,7 +1676,8 @@ const prepareDraftInSession = Effect.fnUntraced(function* (
 
   const existingAttempt = yield* findSettledAttemptReservation(
     reservations,
-    checkoutAttemptKeys
+    checkoutAttemptKeys,
+    request
   );
   if (existingAttempt) {
     return yield* continueExistingAttempt(
@@ -1800,7 +1925,8 @@ const resolveAgentCheckout = Effect.fn("preparePayState.resolveAgentCheckout")(
     readonly authorAccountId: CustomerAccountId;
     readonly checkoutSessionId: CheckoutSessionId;
     readonly reservation: NormalizedReservationOrder;
-    readonly entryPackId?: EntryPackRedemption["passId"];
+    readonly bookedAt: Temporal.Instant;
+    readonly entryPack: EntryPackRedemption | undefined;
   }) {
     const reservations = yield* WorkspaceReservationRepository;
     const [latestFound, previous] =
@@ -1820,10 +1946,21 @@ const resolveAgentCheckout = Effect.fn("preparePayState.resolveAgentCheckout")(
       } satisfies AgentCheckout);
     if (!latestFound) return yield* startNextAttempt();
 
-    const latest =
+    const settled =
       input.reservation.kind === "table"
         ? latestFound
         : yield* settleLatestAgentReservation(reservations, latestFound);
+    const latest = isUnconfirmedNow(settled)
+      ? yield* adoptUnconfirmedHold({
+          reservations,
+          reservation: settled,
+          reservationHoldExpiresAt: getReservationHoldExpiresAt(input.bookedAt),
+          ...(input.entryPack && { entryPack: input.entryPack }),
+        })
+      : settled;
+    // Nothing to adopt: the repeat is a new attempt, which hold preparation
+    // moves past the unconfirmed reservation.
+    if (isUnconfirmedNow(latest)) return yield* startNextAttempt(latest);
     const checkoutAttemptId = deriveAgentCheckoutAttemptId(
       input.selectionKey,
       previous?.id
@@ -1849,7 +1986,7 @@ const resolveAgentCheckout = Effect.fn("preparePayState.resolveAgentCheckout")(
       checkoutSessionId,
       checkoutAttemptId,
       reservation: input.reservation,
-      ...(input.entryPackId && { entryPackId: input.entryPackId }),
+      ...(input.entryPack && { entryPackId: input.entryPack.passId }),
     });
     if (isAcceptedLookupKey(latest.checkoutAttemptKey, attemptKeys.accepted)) {
       return {

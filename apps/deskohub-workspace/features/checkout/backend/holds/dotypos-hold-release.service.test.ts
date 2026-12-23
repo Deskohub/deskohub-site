@@ -6,15 +6,18 @@ import {
   DotyposReservationIdSchema,
   DotyposService,
   DotyposUnavailable,
+  DotyposVersionConflict,
 } from "@deskohub/dotypos";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Exit, Layer } from "effect";
+import { dotyposHoldFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   type EffectTrace,
   recordEffectTrace,
   startEffectTrace,
 } from "@/shared/testing/effect-trace.test-utils";
+import { holdReleaseDotypos } from "./hold-release-dotypos.test-utils";
 
 mock.module("server-only", () => ({}));
 
@@ -81,8 +84,11 @@ const release = async (input: {
             Layer.mock(
               DotyposService,
               trace.recordCalls("dotypos", {
-                getReservationStatus: succeed("NEW"),
-                cancelReservation: succeed(undefined),
+                ...holdReleaseDotypos({
+                  getReservationStatus: succeed("NEW"),
+                  cancelReservation: succeed(undefined),
+                  ...input.dotypos,
+                }),
                 ...input.dotypos,
               })
             )
@@ -118,8 +124,8 @@ describe("DotyposHoldRelease.release", () => {
     expect(trace).toMatchInlineSnapshot(`
       [
         "span dotyposHoldRelease.release",
-        "call dotypos.getReservationStatus(dotypos-reservation-id)",
-        "call dotypos.cancelReservation(dotypos-reservation-id)",
+        "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
+        "call dotypos.setReservationStatusIfMatches(reservationId=dotypos-reservation-id, expectedBooking=<Object>, expectedNoteLine=Synthetic hold, expectedCurrentStatus=NEW, status=CANCELLED)",
       ]
     `);
   });
@@ -134,7 +140,7 @@ describe("DotyposHoldRelease.release", () => {
     expect(trace).toMatchInlineSnapshot(`
       [
         "span dotyposHoldRelease.release",
-        "call dotypos.getReservationStatus(dotypos-reservation-id)",
+        "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
       ]
     `);
   });
@@ -150,7 +156,7 @@ describe("DotyposHoldRelease.release", () => {
     expect(trace).toMatchInlineSnapshot(`
       [
         "span dotyposHoldRelease.release",
-        "call dotypos.getReservationStatus(dotypos-reservation-id)",
+        "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
         "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=checkout_supersession_cancel_failed)",
       ]
     `);
@@ -167,7 +173,7 @@ describe("DotyposHoldRelease.release", () => {
     expect(trace).toMatchInlineSnapshot(`
       [
         "span dotyposHoldRelease.release",
-        "call dotypos.getReservationStatus(dotypos-reservation-id)",
+        "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
         "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=checkout_supersession_cancel_failed)",
       ]
     `);
@@ -215,11 +221,78 @@ describe("DotyposHoldRelease.release", () => {
     expect(trace).toMatchInlineSnapshot(`
       [
         "span dotyposHoldRelease.release",
-        "call dotypos.getReservationStatus(dotypos-reservation-id)",
-        "call dotypos.cancelReservation(dotypos-reservation-id)",
+        "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
+        "call dotypos.setReservationStatusIfMatches(reservationId=dotypos-reservation-id, expectedBooking=<Object>, expectedNoteLine=Synthetic hold, expectedCurrentStatus=NEW, status=CANCELLED)",
         "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=dotypos_cancel_failed)",
         "Error Reservation cancellation failure marker failed (orderId=reservation-id, failureCode=dotypos_cancel_failed, cause=<EffectDrizzleQueryError>) {} in dotyposHoldRelease.release",
       ]
     `);
+  });
+
+  const changedMeanwhile = new DotyposVersionConflict({
+    operation: "setReservationStatusIfMatches",
+    message: "changed",
+  });
+  const callsOf = (trace: readonly string[]) =>
+    trace.flatMap((entry) => /^call \w+\.(\w+)/.exec(entry)?.[1] ?? []);
+
+  test("reads a hold that changed under the cancel again, then cancels it", async () => {
+    const cancelReservation = mock<
+      typeof DotyposService.Service.cancelReservation
+    >(() => Effect.void);
+    let conflicts = 1;
+    const { outcome, trace } = await release({
+      liveStatus: "require_new",
+      dotypos: {
+        setReservationStatusIfMatches: ({ reservationId }) =>
+          conflicts-- > 0
+            ? Effect.fail(changedMeanwhile)
+            : cancelReservation(reservationId).pipe(
+                Effect.as(dotyposHoldFixture(reservationId))
+              ),
+      },
+    });
+
+    expect(outcome).toBe("cancelled");
+    expect(cancelReservation).toHaveBeenCalledTimes(1);
+    expect(callsOf(trace)).toEqual([
+      "getReservationWithoutCustomer",
+      "setReservationStatusIfMatches",
+      "getReservationWithoutCustomer",
+      "setReservationStatusIfMatches",
+    ]);
+  });
+
+  test("keeps a hold that changes under both cancels", async () => {
+    const { outcome, trace } = await release({
+      liveStatus: "require_new",
+      dotypos: {
+        setReservationStatusIfMatches: () => Effect.fail(changedMeanwhile),
+      },
+    });
+
+    expect(outcome).toEqual({ refused: "NEW" });
+    expect(callsOf(trace).slice(-2)).toEqual([
+      "getReservationStatus",
+      "markCancellationFailed",
+    ]);
+  });
+
+  test("keeps a hold whose note staff cleared", async () => {
+    const { outcome, trace } = await release({
+      liveStatus: "require_new",
+      dotypos: {
+        getReservationWithoutCustomer: succeed({
+          ...dotyposHoldFixture("dotypos-reservation-id"),
+          note: " \n",
+        }),
+      },
+    });
+
+    expect(outcome).toEqual({ refused: "NEW" });
+    expect(callsOf(trace)).toEqual([
+      "getReservationWithoutCustomer",
+      "markCancellationFailed",
+    ]);
   });
 });

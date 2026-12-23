@@ -34,6 +34,7 @@ import {
   ReservationHoldCleanupService,
   UnpaidHoldRelease,
 } from "@/features/checkout/backend/holds";
+import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
@@ -252,8 +253,7 @@ describe.skipIf(!postgresDatabase)(
       > = mock(() => Effect.void);
       const provider = Layer.mock(DotyposService, {
         createReservation: dotypos.createReservation,
-        cancelReservation: dotypos.cancelReservation,
-        getReservationStatus: dotypos.getReservationStatus,
+        ...holdReleaseDotypos(dotypos),
         ...options.providerReads,
         ...(options.conditionalCancel && {
           setReservationStatusIfMatches: options.conditionalCancel,
@@ -1491,7 +1491,7 @@ describe.skipIf(!postgresDatabase)(
               Layer.mock(PaymentLifecycleRepository, {}),
               Layer.mock(ProviderPaymentFinalizationService, {}),
               recordCheckoutAnalytics().layer,
-              Layer.mock(DotyposService, dotypos)
+              Layer.mock(DotyposService, holdReleaseDotypos(dotypos))
             )
           )
         );

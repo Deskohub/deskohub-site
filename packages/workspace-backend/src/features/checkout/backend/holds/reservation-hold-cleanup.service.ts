@@ -1,16 +1,26 @@
-import type { DotyposWriteFailure } from "@deskohub/dotypos";
+import { DotyposService, type DotyposWriteFailure } from "@deskohub/dotypos";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import {
   findReservationOrderId,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Data, Effect, Layer, Match, Option, Predicate } from "effect";
+import {
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Result,
+} from "effect";
 import { toStoredInstant } from "../../../../db/instant";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
 import {
   type ExpectedReservationHold,
   reservationLogFields,
+  unconfirmedHoldLeftForStaffCode,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "../../../reservation/backend/workspace-reservation.repository";
@@ -24,6 +34,10 @@ import {
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
 import { paymentAbandonedAfterProviderCutoffFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
+import {
+  findUnconfirmedHold,
+  isUnconfirmedHoldCreation,
+} from "./unconfirmed-hold-creation";
 import {
   HoldCancellationInProgress,
   UnpaidHoldRelease,
@@ -40,6 +54,19 @@ class ReservationHoldCleanupError extends Data.TaggedError(
       new ReservationHoldCleanupError({ message, cause });
   }
 }
+
+/**
+ * Dotypos shows no booking yet for a creation whose reply was lost. It may
+ * still arrive, so cleanup looks again at `recheckAt`.
+ */
+export class HoldCreationUnconfirmed extends Data.TaggedClass(
+  "HoldCreationUnconfirmed"
+)<{
+  readonly recheckAt: Temporal.Instant;
+}> {}
+
+/** How long after a lost reply a booking may still appear in Dotypos. */
+const unconfirmedHoldCreationLifetime = { hours: 24 } as const;
 
 /** A provider payment belongs to the order the reservation is mirrored into. */
 const requireReservationOrderId = (reservationId: WorkspaceReservationId) =>
@@ -80,6 +107,7 @@ const dueHold = (
     !reservation ||
     !dueReservationStates.has(reservation.reservationState) ||
     reservation.paymentState === "paid" ||
+    reservation.failureCode === unconfirmedHoldLeftForStaffCode ||
     !reservation.dotyposReservationId ||
     !reservation.reservationHoldExpiresAt ||
     !toStoredInstant(reservation.reservationHoldExpiresAt).equals(
@@ -100,11 +128,14 @@ const dueHold = (
  *   for, so it did nothing.
  * - `HoldCancellationInProgress`: another run's fresh claim is releasing the
  *   hold; cleanup comes back once that claim is stale.
+ * - `HoldCreationUnconfirmed`: the reply to the hold's creation was lost and
+ *   Dotypos shows no booking yet; cleanup looks again later.
  */
 export type ReservationHoldCleanupOutcome =
   | "cancelled"
   | ProviderPaymentDeferral
   | HoldCancellationInProgress
+  | HoldCreationUnconfirmed
   | "not_due"
   | "skipped";
 
@@ -159,6 +190,7 @@ function makeReservationHoldCleanupServiceLayer(
       const holdRelease = yield* UnpaidHoldRelease;
       const checkoutAnalytics = yield* CheckoutAnalytics;
       const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
+      const dotypos = yield* DotyposService;
 
       const loadOrder = (orderId: WorkspaceReservationId) =>
         reservations
@@ -424,6 +456,75 @@ function makeReservationHoldCleanupServiceLayer(
         return "cancelled" as const;
       });
 
+      // Settles a creation whose reply was lost. The booking Dotypos made is
+      // attached as the reservation's expired hold, so the ordinary release
+      // below decides about it: `NEW` is cancelled, a confirmed one is kept
+      // for staff. Nothing here cancels.
+      const settleUnconfirmedCreation = Effect.fnUntraced(
+        function* (
+          reservation: WorkspaceReservation,
+          holdExpiresAt: Temporal.Instant,
+          checkedAt: Temporal.Instant
+        ) {
+          const { id, updatedAt: attemptedAt } = reservation;
+          const hold = yield* findUnconfirmedHold(reservation).pipe(
+            Effect.provideService(DotyposService, dotypos)
+          );
+          if (hold.kind === "none") {
+            const lostSince = attemptedAt.until(checkedAt);
+            if (
+              Temporal.Duration.compare(
+                lostSince,
+                unconfirmedHoldCreationLifetime
+              ) < 0
+            ) {
+              yield* Effect.logInfo(
+                "Unconfirmed reservation hold not found in Dotypos yet"
+              );
+              // Each wait doubles the time since the lost reply.
+              return new HoldCreationUnconfirmed({
+                recheckAt: checkedAt.add(lostSince),
+              });
+            }
+            yield* reservations.expireHoldCreation({
+              id,
+              attemptedAt,
+              expiredAt: checkedAt,
+            });
+            yield* Effect.logInfo(
+              "Unconfirmed reservation hold never appeared"
+            );
+            return "skipped" as const;
+          }
+          if (hold.kind === "staff") {
+            yield* reservations.markAttachFailedCancellationRequired({
+              id,
+              dotyposReservationId: hold.record.id,
+              reservationCreatedAt: checkedAt,
+              failureCode: unconfirmedHoldLeftForStaffCode,
+            });
+            return "skipped" as const;
+          }
+          yield* reservations.attachHold({
+            id,
+            dotyposReservationId: hold.record.id,
+            reservationCreatedAt: checkedAt,
+            reservationHoldExpiresAt: holdExpiresAt,
+          });
+          yield* Effect.logInfo("Unconfirmed reservation hold found");
+          return undefined;
+        },
+        // The customer's retry settled it first; the due check decides.
+        Effect.catchTag("WorkspaceReservationStateError", () =>
+          Effect.succeed(undefined)
+        ),
+        Effect.mapError(
+          ReservationHoldCleanupError.fromError(
+            "Unconfirmed reservation hold could not be settled."
+          )
+        )
+      );
+
       const cancelOrderHold = Effect.fn(
         "reservationHoldCleanup.cancelOrderHold"
       )(
@@ -434,12 +535,25 @@ function makeReservationHoldCleanupServiceLayer(
         }) {
           yield* Effect.logInfo("Reservation hold cancellation started");
 
-          const active = yield* loadOrder(input.orderId);
+          const checkedAt = input.checkedAt ?? Temporal.Now.instant();
+          let active = yield* loadOrder(input.orderId);
+          if (
+            active &&
+            isUnconfirmedHoldCreation(active, checkedAt) &&
+            Temporal.Instant.compare(input.holdExpiresAt, checkedAt) <= 0
+          ) {
+            const outcome = yield* settleUnconfirmedCreation(
+              active,
+              input.holdExpiresAt,
+              checkedAt
+            );
+            if (outcome) return outcome;
+            active = yield* loadOrder(input.orderId);
+          }
           yield* Effect.annotateLogsScoped(reservationLogFields(active));
           yield* Effect.logDebug(
             "Reservation hold cancellation active reservation loaded"
           );
-          const checkedAt = input.checkedAt ?? Temporal.Now.instant();
           const window =
             qrPayments && active
               ? yield* qrPayments
@@ -567,18 +681,32 @@ function makeReservationHoldCleanupServiceLayer(
           function* (input) {
             yield* Effect.logInfo("Expired reservation hold sweep started");
 
-            const orders = yield* reservations.selectExpiredHolds(input).pipe(
-              Effect.tapError((cause) =>
-                Effect.logError("Expired reservation hold selection failed", {
-                  cause,
-                })
-              ),
-              Effect.mapError(
-                ReservationHoldCleanupError.fromError(
-                  "Expired reservation holds could not be selected."
+            const expiredHolds = yield* reservations
+              .selectExpiredHolds(input)
+              .pipe(
+                Effect.tapError((cause) =>
+                  Effect.logError("Expired reservation hold selection failed", {
+                    cause,
+                  })
+                ),
+                Effect.mapError(
+                  ReservationHoldCleanupError.fromError(
+                    "Expired reservation holds could not be selected."
+                  )
                 )
-              )
-            );
+              );
+            const overdueCreations = yield* reservations
+              .selectOverdueHoldCreations(input)
+              .pipe(
+                Effect.tapError((cause) =>
+                  Effect.logError("Overdue hold creation selection failed", {
+                    cause,
+                  })
+                ),
+                // The expired holds still get their sweep.
+                Effect.orElseSucceed(() => [])
+              );
+            const orders = [...expiredHolds, ...overdueCreations];
             yield* Effect.annotateLogsScoped({ orderCount: orders.length });
             yield* Effect.logInfo(
               "Expired reservation hold sweep selection completed",
@@ -637,6 +765,14 @@ function makeReservationHoldCleanupServiceLayer(
                 ),
                 Match.exhaustive
               );
+              // Each unconfirmed creation costs a lookup, so an unreachable
+              // Dotypos ends them; the next sweep continues.
+              if (
+                Result.isFailure(result) &&
+                order.reservationState === "creating_hold"
+              ) {
+                break;
+              }
             }
 
             const summary = { cancelled, skipped, failed };

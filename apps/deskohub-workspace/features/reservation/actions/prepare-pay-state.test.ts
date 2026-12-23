@@ -78,6 +78,7 @@ import {
   CheckoutPricingServiceMock,
   customerQuotePricingFrom,
 } from "@/features/checkout/backend/checkout/checkout-pricing.service.mock";
+import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import {
   checkoutAttemptIdSchema,
@@ -978,8 +979,7 @@ const runReusableReservationScenario = async (input: {
     recordCheckoutAnalytics().layer,
     Layer.mock(DotyposService, {
       findOrCreateCustomer,
-      getReservationStatus,
-      cancelReservation,
+      ...holdReleaseDotypos({ getReservationStatus, cancelReservation }),
       createReservation,
     })
   );
