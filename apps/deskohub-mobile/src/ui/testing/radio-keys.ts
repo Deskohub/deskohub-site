@@ -13,7 +13,9 @@ export const attachRadios = (radios: ReadonlyArray<HostProps>) =>
 export const pressKey = (
   radio: HostProps | undefined,
   key: string,
-  modifiers: Partial<Record<"altKey" | "ctrlKey" | "metaKey", boolean>> = {}
+  modifiers: Partial<
+    Record<"altKey" | "ctrlKey" | "metaKey" | "repeat", boolean>
+  > = {}
 ) => {
   const event = {
     nativeEvent: { key, ...modifiers },

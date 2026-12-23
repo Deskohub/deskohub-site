@@ -18,7 +18,7 @@ type OptionElement = ComponentRef<typeof Pressable>;
  * events, and an option taken out of the tab order there also loses its
  * click action, so a hardware keyboard's Enter could not choose it.
  */
-export function useChoiceGroup<Value extends string>({
+export function useChoiceGroup<Value extends string | number>({
   options,
   selected,
   onSelect,
@@ -61,9 +61,16 @@ export function useChoiceGroup<Value extends string>({
         else elements.current.delete(value);
       },
       tabIndex: value === tabStop ? 0 : -1,
-      onBlur: () => setReached(undefined),
+      onBlur: () => {
+        // The browser window losing focus also blurs the option, which stays
+        // the active element and gets the focus back with the window.
+        if (Object.is(document.activeElement, elements.current.get(value))) {
+          return;
+        }
+        setReached(undefined);
+      },
       onKeyDown: (event) => {
-        const { key, altKey, ctrlKey, metaKey } = event.nativeEvent;
+        const { key, altKey, ctrlKey, metaKey, repeat } = event.nativeEvent;
         // A browser shortcut, such as Alt+Left to go back.
         if (altKey || ctrlKey || metaKey) return;
         const index = choiceIndexForKey(
@@ -77,6 +84,8 @@ export function useChoiceGroup<Value extends string>({
         event.preventDefault();
         const next = enabled[index];
         if (disabled || next === undefined) return;
+        // Holding Space is one press, as holding Enter is.
+        if (key === " " && repeat) return;
         elements.current.get(next)?.focus();
         setReached(next);
         if (key === " " || (arrowKeys === "choose" && next !== selected)) {
