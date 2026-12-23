@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { PreviewDiscountCodeInput } from "@deskohub/workspace-backend/features/discounts/discount.service";
-import { logDiscountFailure } from "@deskohub/workspace-backend/features/discounts/log-discount-failure";
 import { Effect, Option, Schema } from "effect";
 import { reservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -19,6 +18,7 @@ import {
 } from "./contracts";
 import type { DiscountReleaseGates } from "./discount-release-gate.service";
 import { DiscountProviderError, PromotionCodeUnavailableError } from "./errors";
+import { logDiscountResolutionFailure } from "./resolution-logging";
 
 /*
  * The discount service's read adapters: they select where a discount read
@@ -64,9 +64,8 @@ export const readAdvertisedDiscounts = Effect.fnUntraced(function* (
         })
       ),
       Effect.tapError((cause) =>
-        logDiscountFailure({
+        logDiscountResolutionFailure({
           cause,
-          reason: cause.reason,
           operation: "discover_advertised_discounts",
           provider: "calendar",
         })
