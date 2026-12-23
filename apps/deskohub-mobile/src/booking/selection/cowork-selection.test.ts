@@ -186,9 +186,11 @@ describe("coworkDraftFromSelection", () => {
   });
 
   test("leaves out coffee the tier no longer sells", () => {
+    const offering = coworkOffering("open-space");
+    if (offering.family !== "cowork") throw new Error("Expected a cowork desk");
     const draft = coworkDraftFromSelection(
       { family: "cowork", tier: "open-space", date: today, coffee: true },
-      [{ ...coworkOffering("open-space"), addOns: [] }]
+      [{ ...offering, addOns: [] }]
     );
 
     expect(Option.map(draft, ({ coffee }) => coffee)).toEqual(

@@ -121,9 +121,22 @@ const settledMeetingRoomDraftAtom = Atom.debounce(
   "250 millis"
 );
 
-const blockerMessage = (blocker: MeetingRoomBlocker, locale: AppLocale) =>
+/** What a booking without a date still needs. */
+const dateRequiredMessage = (
+  duration: CustomerMeetingRoomDuration | undefined,
+  locale: AppLocale
+) =>
+  duration === undefined
+    ? m.booking_meeting_room_reason_date({}, { locale })
+    : m.booking_choose_date_reason({}, { locale });
+
+const blockerMessage = (
+  blocker: MeetingRoomBlocker,
+  duration: CustomerMeetingRoomDuration | undefined,
+  locale: AppLocale
+) =>
   ({
-    DateRequired: () => m.booking_meeting_room_reason_date({}, { locale }),
+    DateRequired: () => dateRequiredMessage(duration, locale),
     DateOutOfRange: () => m.booking_error_date_out_of_range({}, { locale }),
     DurationRequired: () =>
       m.booking_meeting_room_reason_length({}, { locale }),
@@ -144,7 +157,8 @@ const earlySetupTime = (startTime: string) => {
 
 /**
  * Meeting room: a date, then a length, then a start for the hourly lengths,
- * with early setup; opened empty or on a booked selection ("Book again").
+ * with early setup; opened empty or on a booked selection ("Book again"),
+ * whose length shows before a date is chosen.
  */
 export function MeetingRoomBookingScreen() {
   useBookingStarted("meeting-room");
@@ -165,9 +179,7 @@ export function MeetingRoomBookingScreen() {
         ? { unit: m.booking_price_unit_per_hour({}, { locale }) }
         : {},
     reason:
-      date === undefined
-        ? m.booking_meeting_room_reason_date({}, { locale })
-        : undefined,
+      date === undefined ? dateRequiredMessage(duration, locale) : undefined,
   };
   return (
     <View style={styles.screen}>
@@ -365,7 +377,7 @@ function MeetingRoomSelection({
   const hourly = chosenDuration !== undefined && chosenDuration !== "day:1";
 
   const blocked = enablement.blockers.flatMap((blocker) => {
-    const message = blockerMessage(blocker, locale);
+    const message = blockerMessage(blocker, chosenDuration, locale);
     return message === undefined ? [] : [message];
   });
   const freshQuote = Option.flatMap(quote, freshValue);
@@ -398,8 +410,8 @@ function MeetingRoomSelection({
   const quoteFailure =
     failedQuote?.kind === "failed" && !quoteRepeats ? failedQuote : undefined;
 
-  // Before a length: the hourly price. Once a date and a length are chosen,
-  // that length's price under the date, until the start completes it.
+  // Before a length: the hourly price. Once a length is chosen, that length's
+  // price, until the date and start complete it.
   const hourOffering = lengthOf("hour:1") ?? first;
   const chosenOffering =
     chosenDuration === undefined ? undefined : lengthOf(chosenDuration);
@@ -438,11 +450,10 @@ function MeetingRoomSelection({
       chosenDate !== undefined && { title: shortDate(chosenDate) }),
     ...(detail !== undefined && { detail }),
     ...(incomplete &&
-      chosenDate !== undefined &&
       chosenOffering !== undefined && {
         price: {
           kind: "from",
-          amount: advertisedPriceOn(chosenOffering, chosenDate).price,
+          amount: advertisedPriceOn(chosenOffering, chosenDate ?? today).price,
         },
       }),
   };
@@ -566,7 +577,7 @@ function MeetingRoomSelection({
                   />
                 </View>
               </View>
-              {chosenDate !== undefined && (
+              {(chosenDate !== undefined || chosenDuration !== undefined) && (
                 <View style={tracks && chooseStyles.track}>
                   <BookingSectionHeading
                     first={tracks}
@@ -574,7 +585,11 @@ function MeetingRoomSelection({
                       {},
                       { locale }
                     )}
-                    aside={shortDate(chosenDate)}
+                    aside={
+                      chosenDate === undefined
+                        ? undefined
+                        : shortDate(chosenDate)
+                    }
                   />
                   <MeetingRoomLengths
                     label={m.booking_meeting_room_duration_heading(
@@ -746,7 +761,11 @@ const barDetail = ({
   readonly lengthLabel: (duration: CustomerMeetingRoomDuration) => string;
   readonly locale: AppLocale;
 }) => {
-  if (chosenDate === undefined) return undefined;
+  if (chosenDate === undefined) {
+    return chosenDuration === undefined
+      ? undefined
+      : lengthLabel(chosenDuration);
+  }
   if (chosenDuration === undefined || chosenDuration === "day:1") return name;
   if (earlyFrom !== undefined) {
     return `${name} · ${m.booking_meeting_room_in_from({ time: earlyFrom }, { locale })}`;
@@ -841,7 +860,7 @@ function MeetingRoomSkeleton({
           />
           <MonthCalendarSkeleton locale={locale} label={label} date={date} />
         </View>
-        {date !== undefined && (
+        {(date !== undefined || duration !== undefined) && (
           <View style={tracks && chooseStyles.track}>
             <BookingSectionHeading
               first={tracks}
