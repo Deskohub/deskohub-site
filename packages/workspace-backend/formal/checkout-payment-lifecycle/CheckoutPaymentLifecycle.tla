@@ -10,7 +10,7 @@ vars == <<booking, cause, operatorCancelled, payState, active, att, nexi, seen,
           shared, due, windowOpen, recovery, task>>
 
 Attempts == {"A", "B"}
-Ended == {"failed", "expired", "cancelled"}
+Ended == {"failed", "expired", "unfinished", "cancelled"}
 
 \* booking: the Dotypos hold as workspace_reservations.reservation_state records it,
 \* "releaseFailed" being cancellation_failed after Dotypos kept a released hold.
@@ -18,7 +18,8 @@ Ended == {"failed", "expired", "cancelled"}
 \* forced pending-payment cancellation; "none" covers a release's own causes.
 \* operatorCancelled: an operator cancelled the order, whatever the claim recorded.
 \* payState, active: workspace_reservations.payment_state and active_payment_attempt_id.
-\* att: payment_attempts.state. nexi: what Nexi holds for the attempt's page.
+\* att: payment_attempts.state, "unfinished" being expired with the failure code
+\* payment_unfinished_at_bank_step. nexi: what Nexi holds for the attempt's page.
 \* seen: the outcome Workspace accepted for a captured payment.
 \* shared: the hold deadline equals reservation_payment_windows.expires_at.
 \* recovery: late_payment_recoveries.state, "refund" being refund_required.
@@ -50,9 +51,16 @@ StartRecovery(a, crash) ==
   /\ IF crash THEN UNCHANGED task ELSE Enqueue(a)
   /\ seen' = [seen EXCEPT ![a] = IF crash THEN "none" ELSE "recovery"]
 
-\* repositories/payment-lifecycle.repository.ts canRecoverPublicReservation.
+\* Cleanup gave the attempt's spot up while the bank had neither confirmed nor
+\* refused the payment: a capture that still arrives is only refunded.
+\* Fault recoverUnfinishedBankStep books it again instead.
+GivenUp(a) == att[a] = "unfinished" /\ Fault # "recoverUnfinishedBankStep"
+
+\* repositories/payment-lifecycle.repository.ts canRecoverPublicReservation and
+\* the attempt update in admitLatePublicSettlement.
 CanRecoverPublic ==
   /\ booking # "confirmed"
+  /\ ~GivenUp("A")
   /\ active = "A"
   /\ payState # "paid"
   /\ cause = "none"
@@ -197,6 +205,17 @@ Release ==
   /\ UNCHANGED <<cause, operatorCancelled, active, nexi, seen, shared, due,
                  windowOpen, task>>
 
+\* A payment the customer started and the bank left open keeps the hold, until
+\* 24 hours after the attempt began. Then, unless Nexi reports money, cleanup
+\* ends the attempt and releases the hold. The model does not count hours.
+KeepOrGiveUp(a) ==
+  \/ UNCHANGED vars
+  \/ /\ payState = "pending"
+     /\ att' = [att EXCEPT ![a] = "unfinished"]
+     /\ payState' = "expired"
+     /\ Release
+     /\ UNCHANGED recovery
+
 \* holds/reservation-hold-cleanup.service.ts, shared branch: look up only the
 \* window card, then expirePublicPaymentWindow and releaseExpiredHold.
 SharedCleanup ==
@@ -216,8 +235,7 @@ SharedCleanup ==
       /\ \E crash \in BOOLEAN: SettleWindowCard(crash)
       /\ UNCHANGED <<cause, operatorCancelled, nexi, shared, due, windowOpen>>
   ELSE IF cardCheck /\ nexi["A"] = "authorized" THEN
-    \* The payment outcome is unconfirmed: the hold stays for reconciliation.
-    UNCHANGED vars
+    KeepOrGiveUp("A")
   ELSE IF recovery[active] # "none" THEN
     UNCHANGED vars
   ELSE IF payState # "pending" THEN
@@ -238,7 +256,7 @@ OwnCleanup ==
       /\ SettleOtherCard(active)
       /\ UNCHANGED <<cause, operatorCancelled, nexi, shared, due, windowOpen>>
     ELSE IF nexi[active] = "authorized" THEN
-      UNCHANGED vars
+      KeepOrGiveUp(active)
     ELSE
       /\ att' = [att EXCEPT ![active] = "expired"]
       /\ payState' = "expired"
@@ -303,7 +321,8 @@ ClaimRecovery(a) ==
                  nexi, seen, shared, due, windowOpen, task>>
 
 \* Right after the claim, unrecoverablePaymentFailureCode refunds a superseded
-\* attempt or any operator cancellation, forced or not. Otherwise
+\* attempt or any operator cancellation, forced or not. An attempt cleanup gave
+\* up on is refunded too, after its hold is released. Otherwise
 \* recoverClaimedReservation reuses or releases the hold and
 \* recreateReservation books the accepted reservation again, or refunds when
 \* the spot is gone. LatePaymentRecoveryRepository.settle also refuses
@@ -322,6 +341,10 @@ FinishRecovery(a) ==
         \/ cause = "operator" /\ Fault # "recoverOperatorCancellation" THEN
        /\ recovery' = [recovery EXCEPT ![a] = "refund"]
        /\ UNCHANGED <<booking, payState, att>>
+     ELSE IF GivenUp(a) THEN
+       /\ recovery' = [recovery EXCEPT ![a] = "refund"]
+       /\ booking' = IF booking = "held" THEN "released" ELSE booking
+       /\ UNCHANGED <<payState, att>>
      ELSE
        \E spotFree \in BOOLEAN:
          IF spotFree THEN
@@ -407,6 +430,11 @@ OperatorCancellationStands ==
 \* A forced pending-payment cancellation stands.
 ForcedCancellationStands ==
   cause = "forced" => booking = "cancelled" /\ payState # "paid"
+
+\* An attempt cleanup gave up on is never settled or recovered afterwards.
+UnfinishedBankStepStaysEnded ==
+  \A a \in Attempts:
+    [](att[a] = "unfinished" => [](att[a] = "unfinished"))
 
 \* A pending late-payment recovery always ends, recovered or refunded.
 PendingRecoveryResolves ==

@@ -239,6 +239,7 @@ describe("ProviderPaymentFinalizationService.finalizePendingProviderPayment trac
       Effect.succeed<PaymentVerification>({
         status: "failure",
         hasActivity: true,
+        hasMoney: false,
         mismatches: [],
         failureCode: "mock_payment_failed",
         providerStatus: "declined",

@@ -62,6 +62,7 @@ checks=(
   recoverForcedCancellation:ForcedCancellationStands:INVARIANT
   recoverOperatorCancellation:OperatorCancellationStands:INVARIANT
   reclaimKeepsReleaseCause:OperatorCancellationStands:INVARIANT
+  recoverUnfinishedBankStep:UnfinishedBankStepStaysEnded:PROPERTY
   cancelKeepsPendingRecovery:PendingRecoveryResolves:PROPERTY
   ackFailedRecoveryTask:PendingRecoveryResolves:PROPERTY
   deadlock:deadlock:DEADLOCK

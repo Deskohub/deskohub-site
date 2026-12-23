@@ -74,6 +74,11 @@ export function step(action, from, to) {
   const attempt = changed(from, to, "seen") ?? changed(from, to, "recovery");
   const outcome = attempt && to.seen[attempt];
   if (action === "HoldCleanup") {
+    if (Object.values(to.att).includes("unfinished")) {
+      return to.booking === "released"
+        ? "cleanup gives up on the unfinished bank step and releases the hold"
+        : "cleanup gives up on the unfinished bank step, but Dotypos keeps the hold";
+    }
     if (to.booking === "released") return "cleanup releases the hold";
     if (to.booking === "releaseFailed") return "cleanup tries to release the hold, but Dotypos keeps it";
     if (!attempt) return "cleanup queues the recovery again";

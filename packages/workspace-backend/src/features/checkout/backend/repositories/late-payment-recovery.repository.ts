@@ -1,7 +1,19 @@
 import type { DotyposReservationId } from "@deskohub/dotypos";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, asc, desc, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getColumns,
+  gt,
+  inArray,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
@@ -103,6 +115,15 @@ export class LatePaymentRecoveryCancelledError extends Data.TaggedError(
 export const latePaymentAfterAdministrationCancellationFailureCode =
   "late_payment_after_administration_cancellation";
 
+/** Why a payment is refunded after its unfinished bank step cost the booking. */
+export const latePaymentAfterUnfinishedBankStepFailureCode =
+  "late_payment_after_unfinished_bank_step";
+
+/** A recovery a run claimed, with why its payment attempt ended unpaid. */
+export type ClaimedLatePaymentRecovery = LatePaymentRecovery & {
+  readonly attemptFailureCode?: string | null;
+};
+
 type LatePaymentProviderFacts = {
   /** Absent when the status page's provider verification found the payment. */
   readonly webhookEventId?: string;
@@ -173,7 +194,10 @@ export interface ILatePaymentRecoveryRepository {
   readonly claim: (input: {
     readonly paymentAttemptId: PaymentAttemptId;
     readonly staleProcessingBefore: Temporal.Instant;
-  }) => Effect.Effect<LatePaymentRecovery | null, EffectDrizzleQueryError>;
+  }) => Effect.Effect<
+    ClaimedLatePaymentRecovery | null,
+    EffectDrizzleQueryError
+  >;
   readonly hasNewerActiveReservation: (
     workspaceReservationId: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
@@ -410,7 +434,12 @@ export class LatePaymentRecoveryRepository extends Context.Service<
                   )
                 )
               )
-              .returning();
+              .returning({
+                ...getColumns(latePaymentRecoveries),
+                attemptFailureCode: sql<
+                  string | null
+                >`(select ${paymentAttempts.failureCode} from ${paymentAttempts} where ${paymentAttempts.id} = ${latePaymentRecoveries.paymentAttemptId})`,
+              });
             return claimed ?? null;
           }
         ),

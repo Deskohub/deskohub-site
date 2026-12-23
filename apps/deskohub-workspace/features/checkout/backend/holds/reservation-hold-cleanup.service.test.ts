@@ -273,126 +273,142 @@ describe("ReservationHoldCleanupService", () => {
     expect(cancelReservation).not.toHaveBeenCalled();
   });
 
-  test("expires a verified abandoned payment attempt before cancelling the hold", async () => {
-    const { PaymentLifecycleRepository } = await import(
-      "../repositories/payment-lifecycle.repository"
-    );
-    const { ProviderPaymentFinalizationService } = await import(
-      "../payment/provider-payment-finalization.service"
-    );
-    const { ReservationHoldCleanupService } = await import(
-      "./reservation-hold-cleanup.service"
-    );
-    const { UnpaidHoldRelease } = await import("./unpaid-hold-release.service");
-    const { WorkspaceReservationRepository } = await import(
-      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
-    );
-    const { recordCheckoutAnalytics } = await import(
-      "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
-    );
+  test.each([
+    {
+      verification: "abandoned",
+      failureCode: "payment_abandoned_after_provider_cutoff",
+    },
+    {
+      verification: "bank_step_unfinished",
+      failureCode: "payment_unfinished_at_bank_step",
+    },
+  ] as const)(
+    "expires a payment attempt verified as $verification before cancelling the hold",
+    async ({ verification, failureCode }) => {
+      const { PaymentLifecycleRepository } = await import(
+        "../repositories/payment-lifecycle.repository"
+      );
+      const { ProviderPaymentFinalizationService } = await import(
+        "../payment/provider-payment-finalization.service"
+      );
+      const { ReservationHoldCleanupService } = await import(
+        "./reservation-hold-cleanup.service"
+      );
+      const { UnpaidHoldRelease } = await import(
+        "./unpaid-hold-release.service"
+      );
+      const { WorkspaceReservationRepository } = await import(
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
+      );
+      const { recordCheckoutAnalytics } = await import(
+        "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
+      );
 
-    const orderId = workspaceReservationIdSchema.make(
-      "0198c1a2-eb5e-70fc-815d-10d00be06855"
-    );
-    const attemptId = paymentAttemptIdSchema.make("attempt-cleanup-abandoned");
-    const checkedAt = Temporal.Instant.from("2026-06-02T10:00:00.000Z");
-    const claimed = payableReservationFixture({
-      ...storedHold,
-      id: orderId,
-      reservationState: "cancelling",
-      paymentState: "expired",
-      dotyposCustomerId: DotyposCustomerIdSchema.make("dotypos-customer-id"),
-      updatedAt: claimStamp,
-    });
-    const claimCancellation = mock(() => Effect.succeed(claimed));
-    const cancelReservation = mock(() => Effect.void);
-    const markCancelled = mock(() => Effect.void);
-    const markTerminalForReservation = mock(() =>
-      Effect.succeed(
-        expiredPaymentTransitionFixture(
-          orderId,
-          attemptId,
-          Temporal.Now.instant()
-        )
-      )
-    );
-    const analytics = recordCheckoutAnalytics();
-    await Effect.gen(function* () {
-      const cleanup = yield* ReservationHoldCleanupService;
-      return yield* cleanup.cancelOrderHold({
-        orderId,
-        holdExpiresAt,
-        checkedAt,
+      const orderId = workspaceReservationIdSchema.make(
+        "0198c1a2-eb5e-70fc-815d-10d00be06855"
+      );
+      const attemptId = paymentAttemptIdSchema.make(
+        "attempt-cleanup-abandoned"
+      );
+      const checkedAt = Temporal.Instant.from("2026-06-02T10:00:00.000Z");
+      const claimed = payableReservationFixture({
+        ...storedHold,
+        id: orderId,
+        reservationState: "cancelling",
+        paymentState: "expired",
+        dotyposCustomerId: DotyposCustomerIdSchema.make("dotypos-customer-id"),
+        updatedAt: claimStamp,
       });
-    }).pipe(
-      Effect.provide(
-        ReservationHoldCleanupService.Default.pipe(
-          Layer.provide(UnpaidHoldRelease.Default),
-          Layer.provide(makeRecordingAdvisoryLock().layer),
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(ProviderPaymentFinalizationService, {
-                finalizePendingProviderPayment: mock(() =>
-                  Effect.succeed("abandoned" as const)
-                ),
-              } satisfies IProviderPaymentFinalizationService),
-              Layer.mock(PaymentLifecycleRepository, {
-                markTerminal: markTerminalForReservation,
-              }),
-              Layer.mock(WorkspaceReservationRepository, {
-                findById: mock(() =>
-                  Effect.succeed(
-                    payableReservationFixture({
-                      id: orderId,
-                      paymentState: "pending",
-                      activePaymentAttemptId: attemptId,
-                      ...storedHold,
-                    })
-                  )
-                ),
-                claimCancellation,
-                markCancelled,
-              }),
-              analytics.layer,
-              Layer.mock(DotyposService, {
-                getReservationStatus: mock(() =>
-                  Effect.succeed("NEW" as const)
-                ),
-                cancelReservation,
-              })
-            )
+      const claimCancellation = mock(() => Effect.succeed(claimed));
+      const cancelReservation = mock(() => Effect.void);
+      const markCancelled = mock(() => Effect.void);
+      const markTerminalForReservation = mock(() =>
+        Effect.succeed(
+          expiredPaymentTransitionFixture(
+            orderId,
+            attemptId,
+            Temporal.Now.instant()
           )
         )
-      ),
-      Effect.runPromise
-    );
+      );
+      const analytics = recordCheckoutAnalytics();
+      await Effect.gen(function* () {
+        const cleanup = yield* ReservationHoldCleanupService;
+        return yield* cleanup.cancelOrderHold({
+          orderId,
+          holdExpiresAt,
+          checkedAt,
+        });
+      }).pipe(
+        Effect.provide(
+          ReservationHoldCleanupService.Default.pipe(
+            Layer.provide(UnpaidHoldRelease.Default),
+            Layer.provide(makeRecordingAdvisoryLock().layer),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ProviderPaymentFinalizationService, {
+                  finalizePendingProviderPayment: mock(() =>
+                    Effect.succeed(verification)
+                  ),
+                } satisfies IProviderPaymentFinalizationService),
+                Layer.mock(PaymentLifecycleRepository, {
+                  markTerminal: markTerminalForReservation,
+                }),
+                Layer.mock(WorkspaceReservationRepository, {
+                  findById: mock(() =>
+                    Effect.succeed(
+                      payableReservationFixture({
+                        id: orderId,
+                        paymentState: "pending",
+                        activePaymentAttemptId: attemptId,
+                        ...storedHold,
+                      })
+                    )
+                  ),
+                  claimCancellation,
+                  markCancelled,
+                }),
+                analytics.layer,
+                Layer.mock(DotyposService, {
+                  getReservationStatus: mock(() =>
+                    Effect.succeed("NEW" as const)
+                  ),
+                  cancelReservation,
+                })
+              )
+            )
+          )
+        ),
+        Effect.runPromise
+      );
 
-    expect(markTerminalForReservation).toHaveBeenCalledWith({
-      id: attemptId,
-      orderId,
-      state: "expired",
-      failureCode: "payment_abandoned_after_provider_cutoff",
-    });
+      expect(markTerminalForReservation).toHaveBeenCalledWith({
+        id: attemptId,
+        orderId,
+        state: "expired",
+        failureCode,
+      });
 
-    expect(claimCancellation).toHaveBeenCalledWith({
-      id: orderId,
-      expectedHold: dueHold,
-      cause: "hold_expired",
-    });
-    expect(cancelReservation).toHaveBeenCalledWith("dotypos-reservation-id");
-    expect(markCancelled).toHaveBeenCalledWith({
-      id: orderId,
-      claimedAt: claimStamp,
-      cancelledAt: expect.any(Temporal.Instant),
-      holdExpiredAt: checkedAt,
-    });
-    expect(analytics.messages).toContainEqual(
-      expect.objectContaining({
-        distinctId: orderId,
-        event: "reservation abandoned",
-      })
-    );
-  });
+      expect(claimCancellation).toHaveBeenCalledWith({
+        id: orderId,
+        expectedHold: dueHold,
+        cause: "hold_expired",
+      });
+      expect(cancelReservation).toHaveBeenCalledWith("dotypos-reservation-id");
+      expect(markCancelled).toHaveBeenCalledWith({
+        id: orderId,
+        claimedAt: claimStamp,
+        cancelledAt: expect.any(Temporal.Instant),
+        holdExpiredAt: checkedAt,
+      });
+      expect(analytics.messages).toContainEqual(
+        expect.objectContaining({
+          distinctId: orderId,
+          event: "reservation abandoned",
+        })
+      );
+    }
+  );
 
   test("does not cancel an expired hold when provider verification fails transiently", async () => {
     const { PaymentLifecycleRepository } = await import(

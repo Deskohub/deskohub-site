@@ -15,7 +15,10 @@ import {
   NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
   NEXI_HPP_REQUEST_NOT_SENT_STATUS,
 } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
-import { hasProviderPaymentActivity } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
+import {
+  hasProviderPaymentActivity,
+  hasProviderPaymentMoney,
+} from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import { Effect, Schema } from "effect";
 import { CheckoutError } from "../checkout/checkout-error";
 import { NexiAmountFromWorkspaceMoney } from "./nexi-amount.codec";
@@ -213,6 +216,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
         mismatches: verification.mismatches,
         providerOrderStatus: verification.provider.orderStatus,
         hasActivity: hasProviderPaymentActivity(verification.provider),
+        hasMoney: hasProviderPaymentMoney(verification.provider),
       };
       if (verification.status === "failure") {
         return {
