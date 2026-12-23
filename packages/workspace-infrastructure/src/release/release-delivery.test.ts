@@ -2131,7 +2131,7 @@ describe("release plan after a release command", () => {
     const checkpoints = await Effect.runPromise(
       Effect.gen(function* () {
         // The third delivery's staging apply (generation 7) is interrupted.
-        const { store, stackRuns, faults, provide } = yield* setup({
+        const { store, stackRuns, provide } = yield* setup({
           interruptApplyOf: new Set([7]),
         });
         const checkpoints: Array<{

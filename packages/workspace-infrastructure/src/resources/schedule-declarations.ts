@@ -1,5 +1,4 @@
 import type { JobProps } from "@alchemy.run/gcp/CloudScheduler";
-import * as Duration from "effect/Duration";
 import type { WorkspaceStackConfig } from "../config/stack-config";
 import {
   type ScheduleContract,
