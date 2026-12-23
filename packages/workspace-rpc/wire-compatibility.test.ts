@@ -5008,6 +5008,34 @@ test("Unlimited card replacement survives the account exit and older clients can
   );
 });
 
+test.each(["deleted-account", "withdrawn-account"])(
+  "a forwarded exchange reports the person of a %s",
+  (reason) => {
+    const tag = "EdgeGateway.forward";
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error("Missing gateway RPC");
+    const response = {
+      status: 200,
+      headers: [],
+      body: new TextEncoder().encode("{}"),
+    };
+    const reporting = {
+      ...response,
+      personAnonymisation: { reason, accountId: "synthetic-account" },
+    };
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+    // A reader from before the field drops it.
+    expect<unknown>(readBaseline(tag, "success", bytes)).toEqual(response);
+  }
+);
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(

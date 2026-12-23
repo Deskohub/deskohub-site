@@ -653,6 +653,20 @@ subject ([campaign email through PostHog](#campaign-email-through-posthog)).
   skill's
   [analytics consent](../../deskohub-workspace-domain/references/analytics-consent.md)
   reference.
+- The backend can't run work after its response, so it reports the person and
+  the website runs the anonymisation (`person-anonymisation.server.ts`). An
+  account or legal RPC returns `personAnonymisation`; a request forwarded
+  through `EdgeGateway.forward`, such as the app's, returns it on
+  `HttpExchangeResponse`, and `forwarded-person-anonymisation.server.ts`
+  settles it. When a forwarded answer shows a deletion or opt-out that
+  reported no person, the website logs
+  `account.deletion.forwarded-anonymisation-missing` or
+  `account.analytics-withdrawal.forwarded-anonymisation-missing`; a request
+  that can't be scheduled logs the matching `…-failed`. The backend reports
+  Better Auth's `delete-user` but doesn't yet report the customer API's
+  deletion and opt-out, so the app's log as missing until it does. Production
+  promotes the backend before the website: ship a new reason in the website's
+  reader one release before the backend sends it.
 - A withdrawal's deletion re-reads the ledger before each attempt and sends
   nothing unless the account's current decision is still a withdrawal. A
   later grant, an empty ledger (its rows went with a deleted account), or a
