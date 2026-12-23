@@ -44,7 +44,7 @@ const show = (isFocused: boolean) =>
 
 beforeAll(() => {
   spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
-    changeAppState = listener;
+    changeAppState = listener as (state: AppStateStatus) => void;
     return { remove: () => undefined } as never;
   });
 });

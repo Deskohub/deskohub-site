@@ -1009,7 +1009,7 @@ describe("CheckoutStatusPage", () => {
       expect(view.getByText(/Nov 18, 2026.*9:15.*10:45/)).toBeDefined();
       expect(
         view.getByText(
-          "Invitees have access to the shared door PIN, so they can't be removed."
+          m.checkoutStatusTableInviteeRemovalNote({}, { locale: "en-US" })
         )
       ).toBeDefined();
 
