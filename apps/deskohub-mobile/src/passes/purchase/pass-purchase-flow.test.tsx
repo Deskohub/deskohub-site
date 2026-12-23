@@ -627,11 +627,13 @@ for (const { language, kind } of [
     expect(beginCalls[0]).toEqual(beginCalls[1]);
 
     if (kind === "entry-pack") {
-      // The first request may still arrive, so even a refusal of the resent one
-      // keeps the order locked, and nothing asks for a change to it.
-      expect(notice()).toBe(unconfirmedNotice);
+      // The refusal says why. The first request may still arrive, so the order
+      // stays locked, and the choose step explains that.
+      expect(notice()).toBeTruthy();
+      expect(notice()).not.toBe(unconfirmedNotice);
       await press("back");
       expect(choice()).toEqual({ locked: "true", explained: true });
+      expect(notice()).toBe(unconfirmedNotice);
       await press("continue");
       await press("gift");
       await press("continue");

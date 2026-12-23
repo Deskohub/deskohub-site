@@ -589,12 +589,7 @@ function PassPurchaseFlow({
       setStage("choose");
       refreshDates();
     }
-    // Locked, the form shows its own message: a refusal can ask for an edit.
-    setNotice(
-      attempt.current?.unconfirmed
-        ? undefined
-        : purchaseErrorMessage(error, locale)
-    );
+    setNotice(purchaseErrorMessage(error, locale));
   };
 
   const changeCode = async (submittedCode: string | undefined) => {
