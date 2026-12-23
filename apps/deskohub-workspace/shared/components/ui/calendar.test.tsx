@@ -13,21 +13,20 @@ const { Calendar, getCalendarLocale } = await import("./calendar");
 afterEach(cleanup);
 afterAll(unregisterWorkspaceComponentTestEnv);
 
-// 4 and 5 January 2099 are a Sunday and a Monday.
-const sunday = new Date(2099, 0, 4, 12);
+// 5 January 2099 is a Monday.
 const monday = new Date(2099, 0, 5, 12);
 // Czech, Slovak and Ukrainian decline a month beside a day, so these are the
 // names a month has on its own.
-const expected = {
-  "cs-CZ": { month: "leden", weekStart: monday },
-  "de-DE": { month: "januar", weekStart: monday },
-  "en-US": { month: "january", weekStart: sunday },
-  "hi-IN": { month: "जनवरी", weekStart: sunday },
-  "sk-SK": { month: "január", weekStart: monday },
-  "uk-UA": { month: "січень", weekStart: monday },
-  "vi-VN": { month: "tháng một", weekStart: monday },
-} satisfies Record<Locale, { month: string; weekStart: Date }>;
-const locales = Object.keys(expected).filter(isLocale);
+const monthNames = {
+  "cs-CZ": "leden",
+  "de-DE": "januar",
+  "en-US": "january",
+  "hi-IN": "जनवरी",
+  "sk-SK": "január",
+  "uk-UA": "січень",
+  "vi-VN": "tháng một",
+} satisfies Record<Locale, string>;
+const locales = Object.keys(monthNames).filter(isLocale);
 
 const renderCalendar = (locale: Locale) =>
   render(
@@ -48,26 +47,31 @@ const spokenNames = (locale: Locale) => {
 };
 
 describe("Calendar in the page's language", () => {
-  test.each(locales)("%s names its month, weekdays and days", (locale) => {
-    const view = renderCalendar(locale);
-    const weekdayName = (date: Date) =>
-      new Intl.DateTimeFormat(locale, { weekday: "long" })
-        .format(date)
-        .toLowerCase();
+  test.each(locales)(
+    "%s names its month and days and starts the week on Monday",
+    (locale) => {
+      const view = renderCalendar(locale);
+      const weekdayName = (date: Date) =>
+        new Intl.DateTimeFormat(locale, { weekday: "long" })
+          .format(date)
+          .toLowerCase();
 
-    const grid = view.getByRole("grid").getAttribute("aria-label") ?? "";
-    expect(grid.toLowerCase()).toContain(expected[locale].month);
+      const grid = view.getByRole("grid").getAttribute("aria-label") ?? "";
+      expect(grid.toLowerCase()).toContain(monthNames[locale]);
 
-    const weekday = view.container.querySelector("thead th");
-    expect(weekday?.getAttribute("aria-label")?.toLowerCase()).toBe(
-      weekdayName(expected[locale].weekStart)
-    );
+      const weekday = view.container.querySelector("thead th");
+      expect(weekday?.getAttribute("aria-label")?.toLowerCase()).toBe(
+        weekdayName(monday)
+      );
 
-    const day = view.container.querySelector('[data-day="2099-01-05"] button');
-    expect(day?.getAttribute("aria-label")?.toLowerCase()).toContain(
-      weekdayName(monday)
-    );
-  });
+      const day = view.container.querySelector(
+        '[data-day="2099-01-05"] button'
+      );
+      expect(day?.getAttribute("aria-label")?.toLowerCase()).toContain(
+        weekdayName(monday)
+      );
+    }
+  );
 
   test("each language has its own spoken month buttons", () => {
     const names = locales.map((locale) => spokenNames(locale).join("|"));

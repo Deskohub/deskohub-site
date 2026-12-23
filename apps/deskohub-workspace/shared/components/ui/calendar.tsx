@@ -26,8 +26,8 @@ const calendarLocales = {
 } satisfies Record<Locale, typeof enUS>;
 
 /**
- * The calendar locale of a site locale: its month, weekday and day names,
- * its spoken labels, and the day its weeks start on.
+ * The calendar locale of a site locale: its month, weekday and day names and
+ * its spoken labels.
  */
 export const getCalendarLocale = (locale: string) =>
   calendarLocales[isLocale(locale) ? locale : baseLocale];
@@ -87,6 +87,8 @@ export function Calendar({
         ...components,
       }}
       {...props}
+      // Weeks start on Monday in every language, as in the app.
+      weekStartsOn={1}
     />
   );
 }
