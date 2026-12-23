@@ -35,7 +35,7 @@ function Ticket({
 }) {
   const recovery = usePaymentRecovery(
     order,
-    order.bookedSelection && { selection: order.bookedSelection.selection },
+    { selection: { family: "cowork", date: "2099-01-01", tier: "open-space" } },
     { onCheckAgain, onPaymentPageLeft: () => undefined }
   );
   return (
