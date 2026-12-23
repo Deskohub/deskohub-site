@@ -20,7 +20,7 @@ import {
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { readPassActionData } from "./pass-action-data.server";
+import { readPassActionData } from "./pass-administration-actions.server";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "changes the pass page offers on disposable PostgreSQL",
