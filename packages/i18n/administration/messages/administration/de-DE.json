@@ -519,7 +519,23 @@
   "administrationPaymentTimelineStartedTitle": "Zahlung gestartet",
   "administrationPaymentTimelineUnsuccessfulTitle": "Zahlung nicht erfolgreich",
   "administrationPaymentViewPass": "Pass anzeigen",
-  "administrationRefundAttentionDescription": "Für diese Reservierungen wurde eine Zahlung empfangen, aber die Reservierung konnte nicht erbracht werden oder wurde storniert. Beträge werden nicht automatisch erstattet. Erstatten Sie sie in Nexi; sie verschwinden aus der Liste, sobald Nexi die Erstattung meldet.",
+  "administrationReservationAttentionDescription": "Hier muss etwas entschieden oder behoben werden, zum Beispiel eine Zahlung geprüft oder Zugangsdaten erneut gesendet, die nicht angekommen sind. Was genau, zeigt der Status in der Liste.",
+  "administrationReservationAttentionReview": "Reservierungen prüfen",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} Reservierung erfordert Aufmerksamkeit.",
+        "countPlural=other": "{formattedCount} Reservierungen erfordern Aufmerksamkeit."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "Für jede davon muss eine Zahlung erstattet werden, was nicht automatisch geschieht. Erstatten Sie Kartenzahlungen in Nexi. Überweisen Sie QR-Zahlungen über Fio zurück und erfassen Sie die Erstattung bei der Bestellung. Eine Reservierung verschwindet aus der Liste, sobald die Erstattung gemeldet oder erfasst ist.",
   "administrationRefundAttentionReview": "Erstattungen prüfen",
   "administrationRefundAttentionTitle": [
     {
@@ -676,13 +692,13 @@
   "administrationReservationLifecycleStageHeld": "Vorgemerkt",
   "administrationReservationLifecycleStageHeldNote": "Die Reservierung ist vorgemerkt",
   "administrationReservationLifecycleStageHoldExpired": "Reservierungsfrist abgelaufen",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Warten auf Aufhebung der Vormerkung",
+  "administrationReservationLifecycleStageHoldExpiredNote": "Die Frist endete, bevor eine Buchung angelegt wurde",
   "administrationReservationLifecycleStagePaid": "Bezahlt",
   "administrationReservationLifecycleStagePaidNote": "Die Zahlung wurde erfasst",
   "administrationReservationLifecycleStageReached": "Erreicht",
   "administrationReservationLifecycleStageStarted": "Gestartet",
   "administrationReservationLifecycleStageStartedNote": "Der Bestellprozess wurde erstellt",
-  "administrationReservationLifecycleWaitingForCleanup": "Wartet auf Aufhebung der Vormerkung",
+  "administrationReservationLifecycleExpiredUnbooked": "Vor der Buchung abgelaufen",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -844,7 +860,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "Die Reservierungsfrist der vorgemerkten Reservierung ist abgelaufen.",
   "administrationReservationTimelineHoldExpiredTitle": "Reservierungsfrist abgelaufen",
   "administrationReservationTimelineLabel": "Verlauf der Reservierung",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi hat die Zahlung erst gemeldet, nachdem Workspace die Reservierung freigegeben hatte. Die Reservierung wurde nicht abgewickelt, und die Zahlung muss manuell erstattet werden.",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub hat die abgeschlossene Zahlung erfasst.",
   "administrationReservationTimelinePaymentFailedDescription": "Ein Versuch der Online-Zahlung ist fehlgeschlagen.",
   "administrationReservationTimelinePaymentFailedTitle": "Zahlung fehlgeschlagen",

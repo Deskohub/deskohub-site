@@ -541,7 +541,25 @@
   "administrationPaymentTimelineStartedTitle": "Platba začatá",
   "administrationPaymentTimelineUnsuccessfulTitle": "Platba sa nepodarila",
   "administrationPaymentViewPass": "Zobraziť permanentku",
-  "administrationRefundAttentionDescription": "Platba za ne bola prijatá, ale rezerváciu sa nepodarilo poskytnúť alebo bola zrušená. Peniaze sa nevracajú automaticky. Vráťte ich v systéme Nexi; zo zoznamu zmiznú, keď Nexi vrátenie peňazí nahlási.",
+  "administrationReservationAttentionDescription": "Treba pri nich niečo rozhodnúť alebo opraviť, napríklad preveriť platbu alebo znova poslať prístupové údaje, ktoré zákazníkovi neprišli. Čo presne, hovorí stav v zozname.",
+  "administrationReservationAttentionReview": "Skontrolovať rezervácie",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} rezervácia vyžaduje pozornosť.",
+        "countPlural=few": "{formattedCount} rezervácie vyžadujú pozornosť.",
+        "countPlural=many": "{formattedCount} rezervácie vyžaduje pozornosť.",
+        "countPlural=other": "{formattedCount} rezervácií vyžaduje pozornosť."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "Pri každej z nich treba vrátiť platbu, čo sa nestane automaticky. Platbu kartou vráťte v systéme Nexi. Platbu cez QR kód vráťte z Fio a vrátenie zaznamenajte pri objednávke. Rezervácia zo zoznamu zmizne, keď je vrátenie nahlásené alebo zaznamenané.",
   "administrationRefundAttentionReview": "Skontrolovať vrátenie peňazí",
   "administrationRefundAttentionTitle": [
     {
@@ -700,13 +718,13 @@
   "administrationReservationLifecycleStageHeld": "Blokované",
   "administrationReservationLifecycleStageHeldNote": "Rezervácia je blokovaná",
   "administrationReservationLifecycleStageHoldExpired": "Blokácia vypršala",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Čaká sa na uvoľnenie blokovanej rezervácie",
+  "administrationReservationLifecycleStageHoldExpiredNote": "Blokácia sa skončila skôr, než vznikla rezervácia v Dotypose",
   "administrationReservationLifecycleStagePaid": "Zaplatené",
   "administrationReservationLifecycleStagePaidNote": "Platba bola zaznamenaná",
   "administrationReservationLifecycleStageReached": "Dosiahnuté",
   "administrationReservationLifecycleStageStarted": "Začaté",
   "administrationReservationLifecycleStageStartedNote": "Objednávkový proces bol vytvorený",
-  "administrationReservationLifecycleWaitingForCleanup": "Čaká na uvoľnenie blokácie",
+  "administrationReservationLifecycleExpiredUnbooked": "Vypršalo skôr, než vznikla rezervácia",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -870,7 +888,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "Blokovaná rezervácia dosiahla čas vypršania.",
   "administrationReservationTimelineHoldExpiredTitle": "Blokácia rezervácie vypršala",
   "administrationReservationTimelineLabel": "História rezervácie",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi nahlásilo platbu až potom, ako Workspace rezerváciu uvoľnil. Rezervácia nebola vybavená a platbu treba ručne vrátiť.",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub zaznamenal dokončenú platbu.",
   "administrationReservationTimelinePaymentFailedDescription": "Pokus o online platbu zlyhal.",
   "administrationReservationTimelinePaymentFailedTitle": "Platba zlyhala",

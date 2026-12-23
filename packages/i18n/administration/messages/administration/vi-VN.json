@@ -508,7 +508,22 @@
   "administrationPaymentTimelineStartedTitle": "Đã bắt đầu thanh toán",
   "administrationPaymentTimelineUnsuccessfulTitle": "Thanh toán không thành công",
   "administrationPaymentViewPass": "Xem thẻ",
-  "administrationRefundAttentionDescription": "Đã nhận thanh toán cho các đặt chỗ này, nhưng không thể cung cấp đặt chỗ hoặc đặt chỗ đã bị hủy. Tiền không được hoàn tự động. Vui lòng hoàn tiền trong Nexi; đặt chỗ sẽ rời khỏi danh sách khi Nexi báo đã hoàn tiền.",
+  "administrationReservationAttentionDescription": "Các đặt chỗ này cần được quyết định hoặc khắc phục, chẳng hạn kiểm tra một khoản thanh toán hoặc gửi lại thông tin ra vào chưa đến được khách hàng. Trạng thái trong danh sách cho biết cần làm gì.",
+  "administrationReservationAttentionReview": "Kiểm tra đặt chỗ",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{formattedCount} lượt đặt chỗ cần chú ý."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "Mỗi đặt chỗ này có một khoản thanh toán cần hoàn lại và việc này không diễn ra tự động. Hoàn khoản thanh toán bằng thẻ trong Nexi. Với thanh toán bằng mã QR, chuyển trả từ Fio rồi ghi nhận khoản hoàn tiền trong đơn hàng. Đặt chỗ sẽ rời khỏi danh sách khi khoản hoàn tiền được báo hoặc được ghi nhận.",
   "administrationRefundAttentionReview": "Kiểm tra hoàn tiền",
   "administrationRefundAttentionTitle": [
     {
@@ -664,13 +679,13 @@
   "administrationReservationLifecycleStageHeld": "Đang giữ chỗ",
   "administrationReservationLifecycleStageHeldNote": "Đặt chỗ đang được giữ",
   "administrationReservationLifecycleStageHoldExpired": "Hết thời gian giữ chỗ",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Đang chờ giải phóng đặt chỗ đang được giữ",
+  "administrationReservationLifecycleStageHoldExpiredNote": "Thời gian giữ chỗ kết thúc trước khi đặt chỗ được tạo",
   "administrationReservationLifecycleStagePaid": "Đã thanh toán",
   "administrationReservationLifecycleStagePaidNote": "Đã ghi nhận thanh toán",
   "administrationReservationLifecycleStageReached": "Đã đạt",
   "administrationReservationLifecycleStageStarted": "Đã bắt đầu",
   "administrationReservationLifecycleStageStartedNote": "Đã tạo quy trình đặt hàng",
-  "administrationReservationLifecycleWaitingForCleanup": "Đang chờ giải phóng giữ chỗ",
+  "administrationReservationLifecycleExpiredUnbooked": "Hết hạn trước khi tạo đặt chỗ",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -831,7 +846,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "Đặt chỗ đang được giữ đã đến thời điểm hết hạn.",
   "administrationReservationTimelineHoldExpiredTitle": "Hết thời gian giữ chỗ",
   "administrationReservationTimelineLabel": "Lịch sử đặt chỗ",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi báo có thanh toán sau khi Workspace đã giải phóng đặt chỗ. Đặt chỗ không được xử lý và khoản thanh toán cần được hoàn tiền thủ công.",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub đã ghi nhận khoản thanh toán hoàn tất.",
   "administrationReservationTimelinePaymentFailedDescription": "Lần thanh toán trực tuyến đã thất bại.",
   "administrationReservationTimelinePaymentFailedTitle": "Thanh toán thất bại",

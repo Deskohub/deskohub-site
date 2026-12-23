@@ -447,6 +447,7 @@ describe("Workspace Admin API", () => {
         sourceInputs.push(input);
         return Effect.succeed(overview);
       },
+      countReservationsNeedingAttention: () => Effect.succeed(6),
       countReservationsNeedingRefund: () => Effect.succeed(4),
     });
 
@@ -473,6 +474,7 @@ describe("Workspace Admin API", () => {
           },
         ],
       },
+      attention: { unavailable: false, value: 6 },
       refundAttention: { unavailable: false, value: 4 },
     });
   });

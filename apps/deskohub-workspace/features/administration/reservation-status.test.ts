@@ -400,7 +400,7 @@ describe("administration reservation status", () => {
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePayment: true,
+        latePaymentRefundOwed: true,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -417,32 +417,61 @@ describe("administration reservation status", () => {
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePayment: true,
+        latePaymentRefunded: true,
         paymentState: "expired",
-        refunded: true,
         reservationState: "cancelled",
       })
     ).toEqual({ group: "cancelled", code: "refunded", label: "Refunded" });
   });
 
   test.each([
-    ["pending", "recovering_payment", "Recovering payment"],
-    ["processing", "recovering_payment", "Recovering payment"],
-    ["review_required", "recovery_review", "Recovery review"],
-  ] as const)(
-    "flags %s late-payment recovery",
-    (latePaymentRecovery, code, label) => {
-      expect(
-        getAdministrationReservationStatus({
-          fulfillmentState: "not_started",
-          fulfilledAt: null,
-          latePaymentRecovery,
-          paymentState: "expired",
-          reservationState: "cancelled",
-        })
-      ).toEqual({ group: "attention", code, label });
-    }
-  );
+    ["latePaymentRecovering", "recovering_payment", "Recovering payment"],
+    ["latePaymentNeedsReview", "recovery_review", "Recovery review"],
+  ] as const)("flags a late payment with %s", (fact, code, label) => {
+    expect(
+      getAdministrationReservationStatus({
+        fulfillmentState: "not_started",
+        fulfilledAt: null,
+        [fact]: true,
+        paymentState: "expired",
+        reservationState: "cancelled",
+      })
+    ).toEqual({ group: "attention", code, label });
+  });
+
+  test("keeps the status of a booking whose extra payment was refunded", () => {
+    expect(
+      getAdministrationReservationStatus({
+        fulfillmentState: "fulfilled",
+        fulfilledAt: deliveredAt,
+        latePaymentRefunded: true,
+        paymentState: "paid",
+        reservationState: "confirmed",
+      })
+    ).toMatchObject({ group: "complete", code: "complete" });
+  });
+
+  test("flags a hold kept because its payment needs a review", () => {
+    const hold = {
+      failureCode: "payment_outcome_unconfirmed_before_cleanup",
+      fulfillmentState: "not_started",
+      fulfilledAt: null,
+      paymentState: "pending",
+      reservationState: "held",
+    } as const;
+    expect(getAdministrationReservationStatus(hold)).toMatchObject({
+      group: "attention",
+      code: "payment_pending",
+    });
+    // The code outlives the review: the payment went through after it.
+    expect(
+      getAdministrationReservationStatus({
+        ...hold,
+        paymentState: "paid",
+        reservationState: "confirmed",
+      })
+    ).toMatchObject({ group: "in_progress", code: "confirming" });
+  });
 });
 
 describe("administration reservation lifecycle", () => {
@@ -504,7 +533,7 @@ describe("administration reservation lifecycle", () => {
       "cancellation_failed",
       "attention",
     ],
-    ["hold_expired", "expired", "not_started", "hold_expired", "attention"],
+    ["hold_expired", "expired", "not_started", "hold_expired", "neutral"],
   ] as const)(
     "%s / %s / %s places the journey at %s",
     (reservationState, paymentState, fulfillmentState, currentStage, tone) => {
@@ -534,6 +563,17 @@ describe("administration reservation lifecycle", () => {
       reachedStages: ["started", "held", "paid"],
       tone: "neutral",
     });
+  });
+
+  test("does not place a hold that never booked at the held stage", () => {
+    expect(
+      getAdministrationReservationLifecycle({
+        fulfillmentState: "not_started",
+        fulfilledAt: null,
+        paymentState: "not_started",
+        reservationState: "hold_expired",
+      }).reachedStages
+    ).toEqual(["started", "hold_expired"]);
   });
 
   test("does not claim an expired payment cancelled a live hold", () => {
@@ -594,7 +634,7 @@ describe("administration reservation lifecycle", () => {
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePayment: true,
+        latePaymentRefundOwed: true,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -611,9 +651,8 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePayment: true,
+        latePaymentRefunded: true,
         paymentState: "expired",
-        refunded: true,
         reservationState: "cancelled",
       })
     ).toEqual({
@@ -630,7 +669,7 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePaymentRecovery: "processing",
+        latePaymentRecovering: true,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -646,7 +685,7 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePaymentRecovery: "review_required",
+        latePaymentNeedsReview: true,
         paymentState: "paid",
         reservationState: "held",
       })
@@ -663,7 +702,7 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePaymentRecovery: "pending",
+        latePaymentRecovering: true,
         paymentState: "paid",
         reservationState: "held",
       })
@@ -679,7 +718,7 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
         fulfilledAt: null,
-        latePayment: true,
+        latePaymentRefundOwed: true,
         paymentState: "pending",
         reservationState: "held",
       })

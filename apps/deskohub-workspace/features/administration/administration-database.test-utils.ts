@@ -1,3 +1,4 @@
+import { reservationRecordFactsSelection } from "@deskohub/workspace-backend/features/administration/reservation-status-facts";
 import type { WorkspaceReservationRow } from "@/db/schema";
 
 export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
@@ -19,11 +20,10 @@ export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
     row.paidAt?.toString() ?? null,
     row.fulfilledAt?.toString() ?? null,
     row.fulfillmentFailedAt?.toString() ?? null,
-    // Whether its new access details are not getting through.
-    false,
     row.failureCode,
     row.createdAt.toString(),
     row.updatedAt.toString(),
+    ...Object.keys(reservationRecordFactsSelection).map(() => false),
   ] as const;
 
 export const reservationDetailRowValues = (row: WorkspaceReservationRow) =>
