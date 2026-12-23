@@ -506,7 +506,6 @@
   "passes_load_failed": "Không tải được gói lượt vào và gói thành viên.",
   "passes_reserved_desk": "Bàn đặt riêng",
   "passes_reserved_workstation": "Bàn đặt riêng có trạm làm việc",
-  "passes_same_desk": "Cùng một bàn mỗi ngày",
   "passes_starts_on": "Bắt đầu ngày {date}",
   "passes_tier_desk": "{tier} · Bàn {desk}",
   "passes_to_book": "Có thể đặt: {count}",

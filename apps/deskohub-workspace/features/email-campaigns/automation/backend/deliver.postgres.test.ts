@@ -1,7 +1,11 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { DotyposCustomerIdSchema, DotyposUnavailable } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposService,
+  DotyposUnavailable,
+} from "@deskohub/dotypos";
 import type { EmailProviderFakeResponse } from "@deskohub/email/testing";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
 import type { EmailDocument } from "@deskohub/workspace-admin-api";
@@ -200,6 +204,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       Layer.provide(
         Layer.mergeAll(
           database.layer,
+          Layer.mock(DotyposService, {}),
           Layer.mock(AdvisoryAvailabilityInventory, {
             tables: Effect.succeed([]),
           })

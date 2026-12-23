@@ -511,7 +511,6 @@
   "passes_load_failed": "Couldn’t load packs and memberships.",
   "passes_reserved_desk": "Reserved Desk",
   "passes_reserved_workstation": "Reserved Desk with workstation",
-  "passes_same_desk": "The same desk every day",
   "passes_starts_on": "Starts {date}",
   "passes_tier_desk": "{tier} · Desk {desk}",
   "passes_to_book": "{count} to book",

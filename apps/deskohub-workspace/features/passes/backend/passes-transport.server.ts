@@ -21,6 +21,7 @@ import { CustomerProfileService } from "@/features/account/backend/customer-prof
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
+import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -119,7 +120,8 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
           Layer.mergeAll(
             CurrentCustomerAccount.Live,
             WorkspaceDatabase.Default,
-            SharedAvailabilityInventoryLive
+            SharedAvailabilityInventoryLive,
+            WorkspaceDotyposLayer
           )
         )
       );

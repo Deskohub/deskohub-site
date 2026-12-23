@@ -65,6 +65,7 @@ import {
   requirePassPurchasesEnabled,
 } from "./entry-pack-purchase";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
+import { readPassDesksToKeep } from "./pass-desks";
 import { readUnlimitedPassDays } from "./settle-unlimited-pass-days";
 import {
   offersUnlimitedAutoRenewal,
@@ -77,7 +78,6 @@ import {
 } from "./unlimited-pass-holds";
 import {
   findPendingUnlimitedRenewal,
-  readUnlimitedPassDesk,
   readUnlimitedPassRenewal,
   readUnlimitedPassSelection,
   recordUnlimitedPassOrder,
@@ -449,10 +449,9 @@ const continueUnlimitedPassPurchase = Effect.fn(
             reason: "renewal-unavailable",
           });
         }
-        const preferredDeskId =
-          renewsPassId && input.selection.tier !== "open-space"
-            ? yield* readUnlimitedPassDesk(renewsPassId)
-            : undefined;
+        const preferredDeskIds = renewsPassId
+          ? yield* readPassDesksToKeep(renewsPassId)
+          : [];
         const contacts = yield* CustomerAccountContactService;
         const standing = yield* current.peek;
         let buyerCustomerId: DotyposCustomerId | undefined;
@@ -510,7 +509,7 @@ const continueUnlimitedPassPurchase = Effect.fn(
           ...(referralCode !== undefined && { referralCode }),
         });
         purchase = yield* withUnlimitedPassCapacity(
-          { selection, startDate, ...(preferredDeskId && { preferredDeskId }) },
+          { selection, startDate, preferredDeskIds },
           ({ days }) =>
             transaction(
               recordUnlimitedPassOrder({

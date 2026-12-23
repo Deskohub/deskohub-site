@@ -860,7 +860,11 @@ export class AutomationDryRun extends Context.Service<
         AutomationEvaluationFacts.Live,
         CampaignCandidateRepository.Live,
         WorkspaceDotyposLayer,
-        PassReminderReads.Default.pipe(Layer.provide(WorkspaceDatabase.Default))
+        PassReminderReads.Default.pipe(
+          Layer.provide(
+            Layer.merge(WorkspaceDatabase.Default, WorkspaceDotyposLayer)
+          )
+        )
       )
     )
   );

@@ -521,7 +521,6 @@
   "passes_load_failed": "Balíky a členstvá sa nepodarilo načítať.",
   "passes_reserved_desk": "Rezervovaný stôl",
   "passes_reserved_workstation": "Rezervovaný stôl s pracovnou stanicou",
-  "passes_same_desk": "Každý deň ten istý stôl",
   "passes_starts_on": "Začína {date}",
   "passes_tier_desk": "{tier} · Stôl {desk}",
   "passes_to_book": "Na rezerváciu: {count}",

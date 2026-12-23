@@ -136,9 +136,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         tables: [original, moved, third, lounge],
       });
       const unavailable = (operation: "getReservationsByIds" | "getTables") =>
-        Effect.fail(
-          new DotyposUnavailable({ operation, reason: "network" })
-        );
+        Effect.fail(new DotyposUnavailable({ operation, reason: "transport" }));
       const session = {
         ...testSessionProfile,
         accountId,
@@ -330,7 +328,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         cards: async () => [await accountCard(), await customerList()],
         /** The desk administration names for each day of the pass. */
         adminDays: async () => {
-          const detail = Option.getOrThrow(await run(readAdminPassView(passId)));
+          const detail = Option.getOrThrow(
+            await run(readAdminPassView(passId))
+          );
           const labels = new Map(
             detail.deskLabels.map(({ tableId, label }) => [tableId, label])
           );
@@ -391,11 +391,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               })
             )
           );
-          return result._tag === "Failure"
-            ? "reason" in result.failure
-              ? result.failure.reason
-              : result.failure._tag
-            : desksOf(passId, validUntil);
+          if (result._tag === "Success") return desksOf(passId, validUntil);
+          const { failure } = result;
+          return "reason" in failure ? failure.reason : failure._tag;
         },
         /** The midnight job renews the pass; stops before it charges the card. */
         renewAutomatically: async () => {
@@ -439,17 +437,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 Effect.succeed({
                   unlimitedAutoRenewalOffered: true,
                   termsAndConditions: { hash: termsHash, path: "/terms" },
-                } as never),
+                }),
             }),
             Layer.mock(AccountingDocumentSnapshots, {
               findPassPurchase: () =>
                 Effect.succeed({
                   product: { kind: "unlimited", tier: "reserved-desk" },
                   billing: { purpose: "personal", invoice: "none" },
-                } as never),
+                }),
             }),
             Layer.mock(CustomerDotyposAdapter, {
-              readCustomerProfile: () => Effect.succeed(person as never),
+              readCustomerProfile: () => Effect.succeed(person),
             }),
             Layer.mock(NexiService, {
               listCustomerContracts: () =>
@@ -458,7 +456,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     contractId: "synthetic-contract",
                     contractType: "MIT_SCHEDULED",
                   },
-                ] as never),
+                ]),
             }),
             Layer.succeed(OrderPaymentHandlers, {
               byKind: {
@@ -466,7 +464,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   admitProvider: () => Effect.fail("stop before the charge"),
                 },
               },
-            } as never)
+            })
           );
           await run(
             atInstant(now)(

@@ -1,4 +1,4 @@
-import type { DotyposService } from "@deskohub/dotypos";
+import { DotyposService } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { PassReminderReads } from "@/features/passes/backend/pass-reminder-reads.service";
@@ -17,8 +17,9 @@ export const passReminderReadsTestLayer = (
 ) =>
   PassReminderReads.Default.pipe(
     Layer.provide(
-      Layer.merge(
+      Layer.mergeAll(
         database.layer,
+        Layer.mock(DotyposService, {}),
         Layer.mock(AdvisoryAvailabilityInventory, {
           tables: Effect.die(
             new Error("An automation dry run must not read desk labels.")
