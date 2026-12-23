@@ -6,6 +6,10 @@ import {
 import { WORKSPACE_SITE_TIME_ZONE } from "@deskohub/workspace-admin-api/site-time-zone";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
+import {
+  localDateTimeToInstant,
+  temporalInstantToPlainDate,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { collectSpanMetadata } from "../observability/span-metadata";
 import {
@@ -260,11 +264,16 @@ const addressEvent = (
  * The instant that stands for a whole Prague day. Noon falls on the same date
  * in UTC, and within the 23 hours PostHog accepts an event ahead of its clock.
  */
-const noonOfPragueDay = (instant: Temporal.Instant) =>
-  instant
-    .toZonedDateTimeISO(WORKSPACE_SITE_TIME_ZONE)
-    .withPlainTime("12:00")
-    .toInstant();
+const noonOfPragueDay = (instant: Temporal.Instant) => {
+  const day = temporalInstantToPlainDate({
+    instant,
+    timeZone: WORKSPACE_SITE_TIME_ZONE,
+  });
+  return localDateTimeToInstant({
+    dateTime: `${day}T12:00`,
+    timeZone: WORKSPACE_SITE_TIME_ZONE,
+  });
+};
 
 /** Only scalar values are sent; anything else, undefined included, is not. */
 const isSentProperty = (
