@@ -345,7 +345,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: "16. prosince 2026",
+    updatedAt: "23. prosince 2026",
     sections: [
       {
         heading: "1. Správce",
@@ -515,6 +515,15 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             profilem vašeho účtu. Neobsahují vaše jméno ani kontaktní údaje.
           </>,
           <>
+            Platby za balíčky vstupů a neomezené členství počítáme ve
+            statistikách bez určení, kdo platil, a to bez ohledu na analytický
+            souhlas. Poskytovateli analytických služeb předáváme pouze to, zda
+            byla platba zahájena, dokončena, neúspěšná nebo opuštěná, případný
+            důvod neúspěchu, částku, měnu, čas a použitou platební službu. Tento
+            záznam neobsahuje vaše jméno, kontaktní údaje ani číslo objednávky a
+            nespojujeme jej s vaším účtem ani analytickým profilem.
+          </>,
+          <>
             Vybrané zákaznické údaje z našeho rezervačního systému Dotypos také
             předáváme našemu analytickému poskytovateli, abychom porozuměli
             tomu, jak zákazníci využívají naše služby a jak to souvisí s jejich
@@ -642,7 +651,10 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
           <>
             Záznam o vašem marketingovém souhlasu, včetně jeho odvolání,
             uchováváme u vašeho zákaznického záznamu, abychom mohli doložit, jak
-            jste se rozhodli.
+            jste se rozhodli. Pokud marketingový souhlas udělíte znovu, záznam o
+            vaší předchozí volbě uchováváme ještě tři roky od odvolání nebo
+            odmítnutí souhlasu. Pokud jste předchozí souhlas neodvolali, tři
+            roky běží od jeho nahrazení novým souhlasem.
           </>,
         ],
       },

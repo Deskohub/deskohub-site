@@ -8,6 +8,7 @@ import {
   NexiService,
 } from "@deskohub/nexi";
 import type { PaymentAttemptRow } from "@deskohub/workspace-backend/db/schema";
+import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
 import type {
   OrderPaymentHandler,
   PaymentOrder,
@@ -81,7 +82,11 @@ const order = (overrides: Partial<NexiOrder> = {}): NexiOrder => ({
   ...overrides,
 });
 
-const runSettlement = async (providerOrder: NexiOrder) => {
+const runSettlement = async (
+  providerOrder: NexiOrder,
+  paid: PaymentLifecycleTransition = transition
+) => {
+  const paymentCompleted = mock(() => Effect.void);
   const scheduleFulfillment = mock(() => Effect.void);
   const paymentOrder = {
     id: orderId,
@@ -93,7 +98,7 @@ const runSettlement = async (providerOrder: NexiOrder) => {
   } satisfies PaymentOrder;
   const markPaid = mock(
     (_input: Parameters<OrderPaymentHandler["markPaid"]>[0]) =>
-      Effect.succeed(transition)
+      Effect.succeed(paid)
   );
   const markTerminal = mock(
     (_input: Parameters<OrderPaymentHandler["markTerminal"]>[0]) =>
@@ -134,13 +139,20 @@ const runSettlement = async (providerOrder: NexiOrder) => {
           Layer.mock(NexiService, {
             getOrder: () => Effect.succeed(providerOrder),
           }),
-          Layer.succeed(OrderPaymentHandlers, handlers)
+          Layer.succeed(OrderPaymentHandlers, handlers),
+          Layer.mock(CheckoutAnalytics, { paymentCompleted })
         )
       ),
       Effect.provideService(ConfigProvider.ConfigProvider, config)
     )
   );
-  return { result, markPaid, markTerminal, scheduleFulfillment };
+  return {
+    result,
+    markPaid,
+    markTerminal,
+    paymentCompleted,
+    scheduleFulfillment,
+  };
 };
 
 test("settles Nexi's implicit-capture AUTHORIZATION EXECUTED response as paid", async () => {
@@ -160,6 +172,20 @@ test("settles Nexi's implicit-capture AUTHORIZATION EXECUTED response as paid", 
     orderId,
     paymentAttemptId: attemptId,
   });
+});
+
+test("counts a renewal payment only when it became paid now", async () => {
+  const paid = await runSettlement(order());
+  expect(paid.paymentCompleted.mock.calls).toEqual([
+    [{ attempt: transition.attempt, timestamp: transition.timestamp }],
+  ]);
+
+  const repeated = await runSettlement(order(), {
+    ...transition,
+    changed: false,
+  });
+  expect(repeated.result).toBe("paid");
+  expect(repeated.paymentCompleted).not.toHaveBeenCalled();
 });
 
 test("marks a decline terminal only when Nexi reports no moved or ambiguous funds", async () => {

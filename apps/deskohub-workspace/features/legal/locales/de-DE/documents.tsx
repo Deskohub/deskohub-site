@@ -338,7 +338,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "16. Dezember 2026",
+    updatedAt: "23. Dezember 2026",
     sections: [
       {
         heading: "1. Verantwortlicher",
@@ -517,6 +517,17 @@ const legalDocuments = {
             verknüpft. Sie enthalten weder Ihren Namen noch Ihre Kontaktdaten.
           </>,
           <>
+            Zahlungen für Eintrittspakete und Unbegrenzte Mitgliedschaften
+            zählen wir unabhängig von der Analyse-Einwilligung in unseren
+            Statistiken, ohne festzustellen, wer gezahlt hat. Dem
+            Analysedienstleister übermitteln wir nur, ob die Zahlung begonnen,
+            abgeschlossen, fehlgeschlagen oder abgebrochen wurde, gegebenenfalls
+            den Grund des Fehlschlags, den Betrag, die Währung, den Zeitpunkt
+            und den verwendeten Zahlungsdienst. Diese Aufzeichnung enthält weder
+            Ihren Namen noch Ihre Kontaktdaten oder die Bestellnummer, und wir
+            verknüpfen sie weder mit Ihrem Konto noch mit Ihrem Analyseprofil.
+          </>,
+          <>
             Ausgewählte Kundendaten aus unserem Reservierungssystem Dotypos
             übermitteln wir außerdem an unseren Analysedienstleister, um zu
             verstehen, wie Kunden unsere Leistungen nutzen und wie dies mit
@@ -651,7 +662,12 @@ const legalDocuments = {
           <>
             Die Aufzeichnung Ihrer Marketing-Einwilligung, einschließlich ihres
             Widerrufs, speichern wir bei Ihrem Kundendatensatz, damit wir
-            nachweisen können, wie Sie sich entschieden haben.
+            nachweisen können, wie Sie sich entschieden haben. Wenn Sie die
+            Marketing-Einwilligung erneut erteilen, speichern wir die
+            Aufzeichnung Ihrer früheren Entscheidung noch drei Jahre ab dem
+            Widerruf oder der Ablehnung der Einwilligung. Haben Sie die frühere
+            Einwilligung nicht widerrufen, laufen die drei Jahre ab dem
+            Zeitpunkt, zu dem die neue Einwilligung sie ersetzt hat.
           </>,
         ],
       },

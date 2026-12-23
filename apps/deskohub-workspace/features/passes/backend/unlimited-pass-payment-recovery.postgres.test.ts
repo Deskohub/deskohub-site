@@ -91,7 +91,11 @@ import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoi
 import { AccountingRecordUnavailable } from "@/features/accounting/backend/sealed-accounting-json";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
+import {
+  CheckoutAnalytics,
+  type ICheckoutAnalytics,
+} from "@/features/checkout/backend/analytics/checkout-analytics.service";
+import { silentCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
@@ -266,7 +270,10 @@ const recordAttempt = (
     return id;
   });
 
-const servicesFor = (dotypos: typeof DotyposService.Service) => {
+const servicesFor = (
+  dotypos: typeof DotyposService.Service,
+  analytics: ICheckoutAnalytics = silentCheckoutAnalytics
+) => {
   const db = requireTestDatabase(database);
   return Layer.mergeAll(
     db.layer,
@@ -279,6 +286,7 @@ const servicesFor = (dotypos: typeof DotyposService.Service) => {
     Layer.mock(CustomerAccountSections, {}),
     Layer.mock(EmailConfigTag, {}),
     Layer.mock(EmailServiceTag, {}),
+    Layer.succeed(CheckoutAnalytics, analytics),
     Layer.mock(AccountingDocumentSnapshots, {
       findPassPurchase: () => Effect.undefined,
       recordPassPurchase: () => Effect.void,
@@ -1282,6 +1290,7 @@ it("recovers a verified capture after an interrupted read of replacement holds",
       Effect.provide(requireTestDatabase(database).layer)
     )
   );
+  const paymentCompleted = mock(() => Effect.void);
   const services = servicesFor(
     withInterruptedHoldRead({
       ...provider.service,
@@ -1298,7 +1307,8 @@ it("recovers a verified capture after an interrupted read of replacement holds",
           expect(order?.paidAt?.toString()).toBe(now.toString());
           return yield* provider.service.getTables();
         }),
-    })
+    }),
+    { ...silentCheckoutAnalytics, paymentCompleted }
   );
 
   await Effect.runPromise(
@@ -1323,6 +1333,7 @@ it("recovers a verified capture after an interrupted read of replacement holds",
       expect(interrupted).toMatchObject({
         failure: { _tag: "DotyposRejected", operation: "getReservationsByIds" },
       });
+      expect(paymentCompleted).not.toHaveBeenCalled();
       const recorded = yield* readState(purchase.id);
       expect(recorded.order?.paymentState).toBe("expired");
       expect(recorded.purchase?.status).toBe("pending_payment");
@@ -1357,6 +1368,19 @@ it("recovers a verified capture after an interrupted read of replacement holds",
           limit: 1,
         }).pipe(Effect.provideService(OrderPaymentHandlers, registry))
       ).toMatchObject({ recoveriesRetried: 1 });
+      // Resuming a recovery that already made the pass paid counts nothing
+      // more. Its delivery has no invoice in this fixture.
+      yield* handler
+        .resumeRecovery({ orderId: purchase.id, paymentAttemptId: attemptId })
+        .pipe(Effect.ignore);
+      expect(paymentCompleted.mock.calls).toEqual([
+        [
+          {
+            attempt: expect.objectContaining({ id: attemptId, amount: price }),
+            timestamp: now,
+          },
+        ],
+      ]);
       const recovered = yield* readState(purchase.id);
       expect(recovered.order?.paymentState).toBe("paid");
       expect(recovered.order?.paidAt?.toString()).toBe(now.toString());

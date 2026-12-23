@@ -345,6 +345,8 @@ analytics consent, to the account's analytics profile, and hold no name or
 contact details. Section 2's automated-traffic paragraph also discloses that
 they carry the traffic category and the name of a recognized assistant.
 
+Everything below except [pass payments](#pass-payments) is about reservations.
+
 - Each event is either person-linked or reservation-keyed. A person-linked
   event (`ServerAnalytics` subject `account`) has the distinct ID
   `workspace-account:<authorAccountId>` from `getPostHogAccountDistinctId`,
@@ -421,6 +423,36 @@ they carry the traffic category and the name of a recognized assistant.
   [account identity contract](#account-identity-contract)); PostHog has not
   confirmed it can erase events for a deleted person, so promise no outcome.
 
+### Pass payments
+
+An Entry pack or Unlimited payment has no reservation
+(`workspaceReservationId` is null). It sends the same four `payment` events,
+so revenue insights over `payment completed` include it, but with the
+`ServerAnalytics` subject `unlinked`: a random distinct ID and UUID per event,
+`process_person_profile: false`, and no agent or trace fields. Its only own
+properties are `revenue`, `currency`, `provider`, and `failure_reason` on
+`payment failed`. The privacy policy says in section 3 that these payments are
+counted without identifying who paid and lists exactly what is sent, so:
+
+- Never add an order, payment attempt, provider order, account, customer, or
+  pass identifier, or a trace ID: records and logs hold those beside the buyer.
+  A new property needs a notice change first.
+- An event without `reservation_id` is a pass payment. Nothing links a pass's
+  `payment started` to its `payment completed`, so compare their counts instead
+  of building a funnel, and nothing in PostHog can answer an access or erasure
+  request for one.
+- `payment completed` goes out once, when the stored payment becomes paid
+  (`changed` on the transition), so a repeated callback, a status refresh, or a
+  retry sends nothing more. The pass payment handler captures it for a payment
+  that a late recovery makes paid.
+- A gift counts once, as its buyer's payment. A fully discounted pass counts
+  with revenue 0, as such a reservation does. A renewal is a payment of its
+  own. A complimentary pass, a claimed gift, and an administrator's pass change
+  have no payment and send nothing.
+- Revenue is gross. A refund sends nothing, for passes and reservations alike.
+  A late capture that is refunded because its pass can't be delivered is never
+  counted.
+
 ## Funnel insights
 
 Filter every step to `deployment.environment.name = production`.
@@ -448,8 +480,9 @@ Filter every step to `deployment.environment.name = production`.
   whose subject policy sets the distinct ID, UUID, agent fields,
   `$session_id`, and person processing: `account` (a person-linked
   lifecycle event), `record` (a reservation-keyed lifecycle event), the
-  request's consented `visitor` (skipped without one), or `anonymous` (a
-  random distinct ID per event). `CheckoutAnalytics` picks `account` or
+  request's consented `visitor` (skipped without one), `anonymous` (a
+  random distinct ID per event), or `unlinked` (as `anonymous`, without agent
+  or trace fields, for [pass payments](#pass-payments)). `CheckoutAnalytics` picks `account` or
   `record` by the capture-time rule. `EmailFallbackAnalyticsObserver`
   captures `email provider fallback` with the `anonymous` subject whatever
   the consent, and only `stream` (`transactional` or `marketing`),

@@ -349,7 +349,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: "16 December 2026",
+    updatedAt: "23 December 2026",
     sections: [
       {
         heading: "1. Controller",
@@ -515,6 +515,16 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             analytics profile. They don't include your name or contact details.
           </>,
           <>
+            We count payments for Entry packs and Unlimited memberships in our
+            statistics without identifying who paid, whether or not you give
+            analytics consent. We send our analytics provider only whether the
+            payment was started, completed, failed, or abandoned, the reason if
+            it failed, the amount, the currency, the time, and the payment
+            service used. This record doesn't include your name, contact
+            details, or order number, and we don't link it to your account or
+            analytics profile.
+          </>,
+          <>
             We also send selected customer data from our booking system Dotypos
             to our analytics provider to understand how customers use our
             services and how that relates to their activity on the website: the
@@ -642,7 +652,10 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
           <>
             We keep the record of your marketing consent, including any
             withdrawal, with your customer record so that we can show what you
-            chose.
+            chose. If you give marketing consent again, we keep the record of
+            your earlier choice for three years after you withdrew or refused
+            consent. If you hadn't withdrawn the earlier consent, the three
+            years run from when the new consent replaced it.
           </>,
         ],
       },

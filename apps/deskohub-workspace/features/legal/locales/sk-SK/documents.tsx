@@ -331,7 +331,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "16. decembra 2026",
+    updatedAt: "23. decembra 2026",
     sections: [
       {
         heading: "1. Prevádzkovateľ",
@@ -495,6 +495,15 @@ const legalDocuments = {
             údaje.
           </>,
           <>
+            Platby za balíky vstupov a neobmedzené členstvo počítame v
+            štatistikách bez určenia, kto platil, a to bez ohľadu na analytický
+            súhlas. Poskytovateľovi analytických služieb odovzdávame iba to, či
+            bola platba začatá, dokončená, neúspešná alebo opustená, prípadný
+            dôvod neúspechu, sumu, menu, čas a použitú platobnú službu. Tento
+            záznam neobsahuje vaše meno, kontaktné údaje ani číslo objednávky a
+            nespájame ho s vaším účtom ani analytickým profilom.
+          </>,
+          <>
             Vybrané zákaznícke údaje z nášho rezervačného systému Dotypos tiež
             odovzdávame nášmu analytickému poskytovateľovi, aby sme porozumeli
             tomu, ako zákazníci využívajú naše služby a ako to súvisí s ich
@@ -614,7 +623,10 @@ const legalDocuments = {
           <>
             Záznam o vašom marketingovom súhlase vrátane jeho odvolania
             uchovávame pri vašom zákazníckom zázname, aby sme mohli preukázať,
-            ako ste sa rozhodli.
+            ako ste sa rozhodli. Ak marketingový súhlas udelíte znova, záznam o
+            vašej predchádzajúcej voľbe uchovávame ešte tri roky od odvolania
+            alebo odmietnutia súhlasu. Ak ste predchádzajúci súhlas neodvolali,
+            tri roky plynú od jeho nahradenia novým súhlasom.
           </>,
         ],
       },

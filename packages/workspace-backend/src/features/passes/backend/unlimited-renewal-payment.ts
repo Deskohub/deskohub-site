@@ -9,6 +9,7 @@ import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Schema } from "effect";
+import { CheckoutAnalytics } from "../../checkout/backend/analytics/checkout-analytics.service";
 import { NexiAmountFromWorkspaceMoney } from "../../checkout/backend/payment/nexi-amount.codec";
 import { nexiCurrencyOverride } from "../../checkout/backend/payment/nexi-currency";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
@@ -98,6 +99,13 @@ export const settleUnlimitedRenewalPayment = Effect.fn(
         providerStatus: executedPayment.operationResult,
         paidAt: yield* currentPreciseInstant,
       });
+      if (transition.changed) {
+        const analytics = yield* CheckoutAnalytics;
+        yield* analytics.paymentCompleted({
+          attempt: transition.attempt,
+          timestamp: transition.timestamp,
+        });
+      }
       yield* handler.scheduleFulfillment({
         orderId: input.orderId,
         paymentAttemptId: input.attemptId,

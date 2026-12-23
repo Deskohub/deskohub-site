@@ -334,7 +334,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "16 tháng 12, 2026",
+    updatedAt: "23 tháng 12, 2026",
     sections: [
       {
         heading: "1. Bên Kiểm soát dữ liệu cá nhân",
@@ -510,6 +510,17 @@ const legalDocuments = {
             khách.
           </>,
           <>
+            Chúng tôi tính các khoản thanh toán cho gói lượt vào và gói thành
+            viên không giới hạn vào số liệu thống kê mà không xác định ai là
+            người thanh toán, bất kể có sự đồng ý phân tích hay không. Chúng tôi
+            chỉ chuyển cho nhà cung cấp dịch vụ phân tích thông tin về việc
+            khoản thanh toán đã bắt đầu, đã hoàn tất, không thành công hay bị bỏ
+            dở, lý do nếu không thành công, số tiền, loại tiền tệ, thời điểm và
+            dịch vụ thanh toán được sử dụng. Bản ghi này không chứa tên, thông
+            tin liên hệ hay số đơn hàng của Quý khách, và chúng tôi không liên
+            kết bản ghi này với tài khoản hay hồ sơ phân tích của Quý khách.
+          </>,
+          <>
             Chúng tôi cũng chuyển một số dữ liệu khách hàng được chọn lọc từ hệ
             thống đặt chỗ Dotypos của chúng tôi cho nhà cung cấp dịch vụ phân
             tích, để hiểu cách khách hàng sử dụng dịch vụ của chúng tôi và điều
@@ -641,7 +652,12 @@ const legalDocuments = {
           <>
             Chúng tôi lưu bản ghi về sự đồng ý nhận thông tin tiếp thị của Quý
             khách, bao gồm cả việc rút lại sự đồng ý, cùng với bản ghi khách
-            hàng của Quý khách, để có thể chứng minh lựa chọn của Quý khách.
+            hàng của Quý khách, để có thể chứng minh lựa chọn của Quý khách. Nếu
+            Quý khách đồng ý nhận thông tin tiếp thị một lần nữa, chúng tôi lưu
+            bản ghi về lựa chọn trước đó của Quý khách thêm ba năm kể từ khi Quý
+            khách rút lại hoặc từ chối sự đồng ý. Nếu Quý khách chưa rút lại sự
+            đồng ý trước đó, thời hạn ba năm được tính từ khi sự đồng ý mới thay
+            thế sự đồng ý đó.
           </>,
         ],
       },

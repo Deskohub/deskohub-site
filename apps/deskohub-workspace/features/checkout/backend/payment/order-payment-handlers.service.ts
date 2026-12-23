@@ -17,6 +17,7 @@ import {
 } from "@/features/passes/backend/entry-pack-order-payment-handler";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
+import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-queue.service";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
@@ -53,6 +54,7 @@ const passDelivery = Layer.mergeAll(
 ).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
 
 const handlerDependencies = Layer.mergeAll(
+  CheckoutAnalytics.Live,
   WorkspaceReservationRepository.Default,
   GoogleCalendarWorkspaceLimitationsService.Live,
   livePaymentLifecycleRepository,

@@ -116,12 +116,25 @@ export const CheckoutAnalyticsDefault = Layer.effect(
         properties: ServerEventProperties = {}
       ) =>
         attempt.workspaceReservationId === null
-          ? Effect.void
+          ? // Only pass purchases pay without a reservation. Nothing sent
+            // leads back to the buyer: not even the attempt's own ID, which
+            // the order records and logs hold beside theirs.
+            analytics.capture({
+              name: event,
+              subject: { kind: "unlinked" },
+              properties: { ...paymentProperties(attempt), ...properties },
+              timestamp,
+            })
           : captureLifecycleEvent({
               event,
               reservationId: attempt.workspaceReservationId,
               occurrenceId: attempt.id,
-              properties: { ...paymentProperties(attempt), ...properties },
+              properties: {
+                ...paymentProperties(attempt),
+                reservation_id: attempt.workspaceReservationId,
+                payment_attempt_id: attempt.id,
+                ...properties,
+              },
               timestamp,
             });
 
@@ -190,7 +203,5 @@ const paymentProperties = (
 ): ServerEventProperties => ({
   currency: attempt.amount.currency,
   revenue: moneyMajorAmount(attempt.amount),
-  reservation_id: attempt.workspaceReservationId,
-  payment_attempt_id: attempt.id,
   provider: attempt.provider,
 });
