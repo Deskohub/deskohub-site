@@ -16,12 +16,11 @@ import { expireCacheTags } from "./cache-tag-expiry";
  * uncertain, so its error channel tells it from a read.
  */
 type DotyposWrite = {
-  [Operation in keyof IDotyposService]: Extract<
-    Effect.Error<ReturnType<IDotyposService[Operation]>>,
-    DotyposUncertain
-  > extends never
-    ? never
-    : Operation;
+  [Operation in keyof IDotyposService]: DotyposUncertain extends Effect.Error<
+    ReturnType<IDotyposService[Operation]>
+  >
+    ? Operation
+    : never;
 }[keyof IDotyposService];
 
 /**
