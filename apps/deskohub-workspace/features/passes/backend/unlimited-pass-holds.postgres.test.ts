@@ -23,6 +23,10 @@ import {
   CustomerPassLayers,
 } from "@deskohub/workspace-backend/features/customer-api/customer-pass-layers";
 import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
+import {
+  makeUnlimitedDraftProvider,
+  unlimitedPurchaseTestLayer,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -120,10 +124,6 @@ import {
   beginUnlimitedPassPurchase as beginUnlimitedPassPurchaseWithDisposition,
   loadUnlimitedCheckoutContinuation,
 } from "./unlimited-pass-purchase";
-import {
-  makeUnlimitedDraftProvider,
-  unlimitedPurchaseTestLayer,
-} from "./unlimited-pass-purchase.test-utils";
 import { prepareUnlimitedPassRecovery } from "./unlimited-pass-recovery";
 
 // The tool's production dependencies are replaced by the suite's PostgreSQL
@@ -1661,12 +1661,15 @@ const unlimitedNewDraftLayer = (
   email: string,
   dotypos: typeof DotyposService.Service
 ) =>
-  unlimitedPurchaseTestLayer({
-    testDatabase: requireTestDatabase(database),
-    accountId,
-    email,
-    dotypos,
-  });
+  Layer.mergeAll(
+    unlimitedPurchaseTestLayer({
+      testDatabase: requireTestDatabase(database),
+      accountId,
+      email,
+      dotypos,
+    }),
+    passCheckoutTestServices(Effect.succeed(true))
+  );
 
 it("starts a renewal at the source's exclusive end and rejects a replay with a changed source", async () => {
   const provider = makeUnlimitedDraftProvider();

@@ -4,21 +4,20 @@ import {
   DotyposTableSchema,
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
 import { Effect, Layer, Schema } from "effect";
-import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
-import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
-import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import { DiscountService } from "@/features/discounts/discount.service";
-import { currencyCZK } from "@/shared/money/currencies";
-import type { WorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { passCheckoutTestServices } from "./pass-checkout.test-utils";
+import type { WorkspaceDatabase } from "../../../db/database.service";
+import type { DatabasePool } from "../../../db/database-client";
+import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
+import { CustomerAccountContactService } from "../../account/backend/customer-account-contact.service";
+import { CustomerAccountLinkRepository } from "../../account/backend/customer-account-link.repository";
+import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
+import { CustomerAuthentication } from "../../account/backend/customer-authentication.service";
+import { DiscountService } from "../../discounts/discount.service";
+import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/backend/google-calendar-workspace-limitations.service";
+import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 
 const customerId = DotyposCustomerIdSchema.make("123");
 
@@ -42,7 +41,8 @@ export const makeUnlimitedDraftProvider = (
 
 /**
  * What an Unlimited purchase needs, over a real database with its real locks.
- * Discounts and the signed-in, linked buyer are fixtures.
+ * Discounts and the signed-in, linked buyer are fixtures. The caller adds the
+ * release gate and payment services of its deployment.
  */
 export function unlimitedPurchaseTestLayer({
   testDatabase,
@@ -50,13 +50,18 @@ export function unlimitedPurchaseTestLayer({
   email,
   dotypos,
 }: {
-  readonly testDatabase: WorkspacePostgresTestDatabase;
+  readonly testDatabase: {
+    readonly layer: Layer.Layer<WorkspaceDatabase>;
+    readonly databasePool: DatabasePool;
+  };
   readonly accountId: CustomerAccountId;
   readonly email: string;
   readonly dotypos: typeof DotyposService.Service;
 }) {
   const session = {
-    ...testSessionProfile,
+    displayName: null,
+    accountCreatedAt: Temporal.Instant.from("2026-01-05T09:00:00Z"),
+    accountUpdatedAt: Temporal.Instant.from("2026-01-05T09:00:00Z"),
     accountId,
     email,
     deletionRequested: false,
@@ -102,7 +107,6 @@ export function unlimitedPurchaseTestLayer({
       ])
     ),
     Layer.mock(CustomerAccountContactService, {}),
-    passCheckoutTestServices(Effect.succeed(true)),
     Layer.mock(DiscountService, {
       quote: ({ product, discountableSubtotal }) =>
         Effect.succeed({

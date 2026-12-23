@@ -25,6 +25,7 @@ import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/featur
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
+import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
@@ -159,7 +160,6 @@ import {
   readPassCheckoutHandoffForPage,
   sealPassCheckoutHandoff,
 } from "./pass-checkout-handoff";
-import { makeUnlimitedDraftProvider } from "./unlimited-pass-purchase.test-utils";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Entry pack purchase",

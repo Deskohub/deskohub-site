@@ -7,9 +7,13 @@ import {
   DotyposUncertain,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  makeUnlimitedDraftProvider,
+  unlimitedPurchaseTestLayer,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { eq } from "drizzle-orm";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Layer, Result, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   customerAccounts,
@@ -29,10 +33,7 @@ import {
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { unlimitedPassDays } from "../pass-offer";
 import { beginPurchase, purchaseStartDates } from "./customer-pass-purchase";
-import {
-  makeUnlimitedDraftProvider,
-  unlimitedPurchaseTestLayer,
-} from "./unlimited-pass-purchase.test-utils";
+import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { readUnlimitedPassStartDates } from "./unlimited-pass-start-dates";
 
 let database: WorkspacePostgresSuiteDatabase | null;
@@ -55,12 +56,15 @@ const buyerOn = (dotypos: typeof DotyposService.Service) => {
   const accountId = customerAccountIdSchema.make(crypto.randomUUID());
   return {
     accountId,
-    services: unlimitedPurchaseTestLayer({
-      testDatabase: requireTestDatabase(database),
-      accountId,
-      email: testEmailAddress(`unlimited-restart-${accountId}`),
-      dotypos,
-    }),
+    services: Layer.mergeAll(
+      unlimitedPurchaseTestLayer({
+        testDatabase: requireTestDatabase(database),
+        accountId,
+        email: testEmailAddress(`unlimited-restart-${accountId}`),
+        dotypos,
+      }),
+      passCheckoutTestServices(Effect.succeed(true))
+    ),
     signUp: Effect.flatMap(WorkspaceDatabase, ({ db }) =>
       db.insert(customerAccounts).values({ id: accountId })
     ),
