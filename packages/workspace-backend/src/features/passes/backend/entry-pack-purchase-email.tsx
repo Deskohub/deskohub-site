@@ -44,6 +44,8 @@ export const sendEntryPackPurchaseEmail = Effect.fn(
   readonly paymentAttemptId: PaymentAttemptId;
   readonly buyer: EmailRecipient;
   readonly holderEmail: string | null;
+  /** The desk an assigned-desk pass starts at; absent when unknown. */
+  readonly deskLabel?: string | undefined;
   readonly gift?: boolean;
   readonly invitationSent?: boolean;
   readonly invoiceRequested: boolean;
@@ -80,6 +82,7 @@ export const sendEntryPackPurchaseEmail = Effect.fn(
         }
       }
       holderEmail={input.holderEmail}
+      deskLabel={input.deskLabel}
       gift={input.gift}
       invitationSent={input.invitationSent}
       quote={input.price.quote}

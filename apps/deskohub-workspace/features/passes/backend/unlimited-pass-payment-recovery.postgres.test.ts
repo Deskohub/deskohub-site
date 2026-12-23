@@ -165,12 +165,13 @@ mock.module("./cowork-unlimited-auto-renewal-release-gate", () => ({
 }));
 const customerId = DotyposCustomerIdSchema.make("123");
 const tableId = DotyposTableIdSchema.make("42");
+const assignedDeskName = "Synthetic reserved desk";
 const table = Schema.decodeUnknownSync(DotyposTableSchema)({
   id: tableId,
   _cloudId: "1",
   display: true,
   enabled: true,
-  name: "Synthetic reserved desk",
+  name: assignedDeskName,
   seats: "1",
   tags: ["cowork:reserved-desk"],
 });
@@ -2875,6 +2876,7 @@ for (const [result, year, customer] of [
               ).toBe("cancelled");
               return;
             }
+            expect(messageContent).toContain(assignedDeskName);
             expect(invoiceMail).toHaveLength(1);
             expect(
               (yield* listUnlimitedAutoRenewals(accountId)).get(successor.id)

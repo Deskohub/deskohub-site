@@ -84,9 +84,12 @@ the day after the current membership ends. It is offered only when no later
 membership already covers those days and the new start date is within the
 booking calendar. A Reserved Desk extension keeps one desk for all
 30 days: the desk of the membership's last day if it is free, otherwise the
-most recent other desk of the membership that is free. If none of them is free,
-an extension the holder buys uses any free desk. An automatic renewal or an
-administrator's extension doesn't go ahead at a desk the member never had.
+most recent other desk of the membership that is free, and last the desk
+Workspace first booked. If none of them is free, an extension the holder buys
+uses any free desk, but an automatic renewal or an administrator's extension
+doesn't go ahead. The exception is a membership with every day cancelled in
+Dotypos: it has no desk to keep, so an administrator's extension uses any free
+desk and an automatic renewal still doesn't go ahead.
 
 Prepaid access is the default. Where automatic renewal is available, a
 customer buying Unlimited for themselves may separately authorize a charge
@@ -106,7 +109,9 @@ uses the buyer's first-booking benefit if the buyer applies it, and it counts
 as a paid booking for referral rules. [Referrals](referrals.md)
 
 The pass becomes active when payment is confirmed, and the buyer receives a
-confirmation email. An unsuccessful payment releases the discounts it held.
+confirmation email. For a Reserved Desk membership, including an automatic
+renewal, that email names the desk of the first day when Dotypos can confirm
+it. An unsuccessful payment releases the discounts it held.
 An Unlimited checkout holds every day of the membership for a limited time,
 and the quote lapses when that hold ends or when the first day is over. If a
 late payment can still be applied to the order with the buyer's original

@@ -1,8 +1,10 @@
-import type {
-  DotyposCustomerId,
-  DotyposReservation,
-  DotyposReservationId,
-  DotyposTableId,
+import {
+  type DotyposCustomerId,
+  type DotyposReservation,
+  type DotyposReservationId,
+  DotyposService,
+  type DotyposTable,
+  type DotyposTableId,
 } from "@deskohub/dotypos";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -40,6 +42,29 @@ type StoredPassDay = {
 type PassDayBookings = ReadonlyMap<string, DotyposReservation>;
 
 /**
+ * The live booking of a pass day that is still the member's, on any date. None
+ * when staff cancelled it or gave it to another customer.
+ */
+const getMemberBooking = (
+  { dotyposReservationId, dotyposCustomerId }: StoredPassDay,
+  bookings: PassDayBookings
+): DotyposReservation | undefined => {
+  const booking =
+    dotyposReservationId === null
+      ? undefined
+      : bookings.get(dotyposReservationId);
+  return dotyposReservationId !== null &&
+    booking !== undefined &&
+    booking.status !== "CANCELLED" &&
+    isAttachedPassDayBooking(booking, {
+      reservationId: dotyposReservationId,
+      customerId: dotyposCustomerId,
+    })
+    ? booking
+    : undefined;
+};
+
+/**
  * The table the member has on a pass day's own date. Once the day has a
  * booking number, staff may move it, so Dotypos decides. The stored table
  * counts only before that, and while staff leave the booking without a table.
@@ -50,16 +75,8 @@ export const getPassDayTableId = (
   bookings: PassDayBookings
 ): DotyposTableId | undefined => {
   if (!day.dotyposReservationId) return day.passDayTableId;
-  const booking = bookings.get(day.dotyposReservationId);
-  if (
-    !booking ||
-    booking.status === "CANCELLED" ||
-    !isAttachedPassDayBooking(booking, {
-      reservationId: day.dotyposReservationId,
-      customerId: day.dotyposCustomerId,
-    }) ||
-    passDayBookedOn(day, booking) !== day.serviceDate
-  )
+  const booking = getMemberBooking(day, bookings);
+  if (!booking || passDayBookedOn(day, booking) !== day.serviceDate)
     return undefined;
   return booking._tableId ?? day.passDayTableId;
 };
@@ -67,16 +84,26 @@ export const getPassDayTableId = (
 /**
  * The desks a continued pass should keep, best first: the last day's desk,
  * where the member sits when the new days begin, then the pass's other desks
- * from the most recent. `days` are in date order.
+ * from the most recent. The desks Workspace booked come last, because staff may
+ * have moved every day to a table that can't be sold for the pass. Only days
+ * the member still has count. `days` are in date order.
  */
 export const getPassDesksToKeep = (
   days: readonly StoredPassDay[],
   bookings: PassDayBookings
-): readonly DotyposTableId[] => [
-  ...new Set(
-    days.toReversed().flatMap((day) => getPassDayTableId(day, bookings) ?? [])
-  ),
-];
+): readonly DotyposTableId[] => {
+  const latestFirst = days.toReversed();
+  return [
+    ...new Set([
+      ...latestFirst.flatMap((day) => getPassDayTableId(day, bookings) ?? []),
+      ...latestFirst.flatMap((day) =>
+        !day.dotyposReservationId || getMemberBooking(day, bookings)
+          ? day.passDayTableId
+          : []
+      ),
+    ]),
+  ];
+};
 
 /** The days with an assigned desk that each pass still covers, in date order. */
 const readDeskDays = Effect.fnUntraced(function* (passIds: readonly OrderId[]) {
@@ -125,13 +152,17 @@ const bookingIds = (days: readonly StoredPassDay[]) =>
 
 /**
  * The desks an extension or renewal of this pass should keep, best first.
- * Fails when Dotypos cannot be read, so no new days are booked on a guess.
+ * Fails when Dotypos still cannot be read after retries, so no new days are
+ * booked on a guess.
  */
 export const readPassDesksToKeep = Effect.fn("readPassDesksToKeep")(function* (
   passId: OrderId
 ) {
   const days = (yield* readDeskDays([passId])).get(passId) ?? [];
-  return getPassDesksToKeep(days, yield* readPassDayBookings(bookingIds(days)));
+  return getPassDesksToKeep(
+    days,
+    yield* readPassDayBookings(bookingIds(days), { retried: true })
+  );
 });
 
 /**
@@ -143,7 +174,8 @@ const readDeskLabels = Effect.fn("readPassDeskLabels")(
   function* (
     passIds: readonly OrderId[],
     /** The days to look at, most wanted first. */
-    preferredDays: (days: readonly StoredPassDay[]) => readonly StoredPassDay[]
+    preferredDays: (days: readonly StoredPassDay[]) => readonly StoredPassDay[],
+    readTables: Effect.Effect<readonly DotyposTable[], unknown>
   ) {
     const passes = [...(yield* readDeskDays(passIds))].map(
       ([passId, days]) => [passId, preferredDays(days)] as const
@@ -151,10 +183,7 @@ const readDeskLabels = Effect.fn("readPassDeskLabels")(
     if (passes.length === 0) return new Map<OrderId, string>();
     const { tables, bookings } = yield* Effect.all(
       {
-        tables: Effect.flatMap(
-          AdvisoryAvailabilityInventory,
-          (inventory) => inventory.tables
-        ),
+        tables: readTables,
         bookings: readPassDayBookings(
           passes.flatMap(([, days]) => bookingIds(days))
         ),
@@ -188,14 +217,31 @@ export const readNextPassDeskLabels = (
   passIds: readonly OrderId[],
   today: PlainDate
 ) =>
-  readDeskLabels(passIds, (days) => {
-    const upcoming = days.filter(({ serviceDate }) => serviceDate >= today);
-    return upcoming.length > 0 ? upcoming : days.slice(-1);
-  });
+  Effect.flatMap(AdvisoryAvailabilityInventory, ({ tables }) =>
+    readDeskLabels(
+      passIds,
+      (days) => {
+        const upcoming = days.filter(({ serviceDate }) => serviceDate >= today);
+        return upcoming.length > 0 ? upcoming : days.slice(-1);
+      },
+      tables
+    )
+  );
 
 /** The desk of the pass's last day, which an extension keeps when it is free. */
 export const readLastPassDeskLabel = (passId: OrderId) =>
   Effect.map(
-    readDeskLabels([passId], (days) => days.toReversed()),
+    Effect.flatMap(AdvisoryAvailabilityInventory, ({ tables }) =>
+      readDeskLabels([passId], (days) => days.toReversed(), tables)
+    ),
+    (labels) => labels.get(passId)
+  );
+
+/** The desk a new pass starts at, for its receipt. */
+export const readFirstPassDeskLabel = (passId: OrderId) =>
+  Effect.map(
+    Effect.flatMap(DotyposService, (dotypos) =>
+      readDeskLabels([passId], (days) => days, dotypos.getTables())
+    ),
     (labels) => labels.get(passId)
   );

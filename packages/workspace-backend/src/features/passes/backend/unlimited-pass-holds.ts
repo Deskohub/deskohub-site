@@ -1,4 +1,8 @@
-import { type DotyposReservation, DotyposService } from "@deskohub/dotypos";
+import {
+  type DotyposReservation,
+  DotyposService,
+  retryDotyposRead,
+} from "@deskohub/dotypos";
 import { passValidityEnd } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
 import {
   ambiguousPassDayHoldCode,
@@ -154,7 +158,7 @@ export const reconfirmUnlimitedPassHolds = Effect.fn(
       holds.map((hold) => hold.dotyposReservationId),
       { concurrency: 1 }
     )
-    .pipe(Effect.result);
+    .pipe(retryDotyposRead, Effect.result);
   if (hasUnlimitedPassFirstDayEnded(purchase, yield* currentInstant)) {
     return yield* new UnlimitedPassHoldsUnavailable({ reason: "changed" });
   }

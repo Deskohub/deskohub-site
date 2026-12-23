@@ -41,6 +41,7 @@ export type EntryPackPurchaseEmailProps = {
   readonly paidAt: Temporal.Instant;
   readonly quote: DiscountQuote;
   readonly holderEmail: string | null;
+  readonly deskLabel?: string | undefined;
   readonly gift?: boolean;
   readonly invitationSent?: boolean;
   readonly invoiceRequested: boolean;
@@ -150,16 +151,25 @@ const getPurchaseEmailOrderDetails = ({
   locale,
   orderId,
   holderEmail,
+  deskLabel,
   paidAt,
 }: Pick<
   EntryPackPurchaseEmailProps,
-  "locale" | "orderId" | "holderEmail" | "paidAt"
+  "locale" | "orderId" | "holderEmail" | "deskLabel" | "paidAt"
 >) => {
   const options = { locale };
   return [
     { label: m.checkoutSummarySectionOrder({}, options), value: orderId },
     ...(holderEmail
       ? [{ label: m.passEmailFor({}, options), value: holderEmail }]
+      : []),
+    ...(deskLabel
+      ? [
+          {
+            label: m.accountReservationAssignedDesk({}, options),
+            value: deskLabel,
+          },
+        ]
       : []),
     {
       label: m.passEmailPaidOn({}, options),

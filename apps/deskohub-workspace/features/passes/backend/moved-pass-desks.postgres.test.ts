@@ -39,7 +39,8 @@ import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-b
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Fiber, Layer, Option, Random, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
@@ -67,6 +68,26 @@ import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { PassReminderReads } from "./pass-reminder-reads.service";
+
+/**
+ * Moves the test clock on slowly enough for real database work, so a retry's
+ * wait ends well inside the renewal's ten minutes.
+ */
+const letRetriesWait = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(effect);
+    while (fiber.pollUnsafe() === undefined) {
+      yield* Effect.promise(() => Bun.sleep(20));
+      yield* TestClock.adjust("100 millis");
+    }
+    return yield* Fiber.join(fiber);
+  }).pipe(
+    // Without jitter the clock stays on whole milliseconds.
+    Effect.provideService(Random.Random, {
+      nextDoubleUnsafe: () => 0.5,
+      nextIntUnsafe: () => 0,
+    })
+  );
 
 const makeDesk = (id: string, ...tags: string[]) =>
   Schema.decodeUnknownSync(DotyposTableSchema)({
@@ -134,6 +155,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
       let tables = [original];
       let bookingsUnreadable = false;
+      let readToFail: number | undefined;
+      let bookingReads = 0;
+      let chargeReached = false;
       let tablesUnreadable = false;
       let renewalId: OrderId | undefined;
       const provider = makeInMemoryDotypos({
@@ -158,9 +182,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               ? unavailable("getTables")
               : Effect.succeed(tables),
           getReservationsByIds: (...input) =>
-            bookingsUnreadable
-              ? unavailable("getReservationsByIds")
-              : provider.service.getReservationsByIds(...input),
+            Effect.suspend(() =>
+              bookingsUnreadable || ++bookingReads === readToFail
+                ? unavailable("getReservationsByIds")
+                : provider.service.getReservationsByIds(...input)
+            ),
         }),
         WorkspaceReservationRepository.Default.pipe(
           Layer.provide(database.layer)
@@ -299,15 +325,22 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         ).rows.map(({ desk }) => desk);
 
-      const accountCard = async () => {
-        const held = await run(readAccountUnlimitedPassHoldings());
+      const accountCard = async (
+        instant = Temporal.Now.instant(),
+        id: string = passId
+      ) => {
+        const held = await run(
+          atInstant(instant)(readAccountUnlimitedPassHoldings())
+        );
         assert(held !== "unavailable");
-        const seating = held.find(({ orderId }) => orderId === passId)?.seating;
+        const seating = held.find(({ orderId }) => orderId === id)?.seating;
         assert(seating?.kind === "assigned");
         return seating.name;
       };
-      const customerList = async () => {
-        const { held } = await run(listCustomerPasses("en-US"));
+      const customerList = async (instant = Temporal.Now.instant()) => {
+        const { held } = await run(
+          atInstant(instant)(listCustomerPasses("en-US"))
+        );
         const pass = held.find((item) => item.passId === passId);
         assert(pass?.kind === "unlimited");
         return pass.seatLabel;
@@ -327,6 +360,35 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         },
         hideTable: (id: string) => {
           tables = tables.filter((table) => table.id !== id);
+        },
+        /** Dotypos fails one of its next reads of bookings by number, once. */
+        failRead: (which: number) => {
+          readToFail = bookingReads + which;
+        },
+        chargeReached: () => chargeReached,
+        /** Early access end, as after a withdrawal. */
+        endEarly: (accessEndsOn: string) =>
+          pool.query(
+            "update pass_purchases set status = 'withdrawn', access_ends_on = $2 where id = $1",
+            [passId, accessEndsOn]
+          ),
+        /** `cards` at an instant. */
+        cardsAt: async (instant: Temporal.Instant) => [
+          await accountCard(instant),
+          await customerList(instant),
+        ],
+        /** The website's card for the paid renewal at an instant. */
+        renewalCard: async (instant: Temporal.Instant) => {
+          assert(renewalId);
+          await pool.query(
+            "update orders set payment_state = 'paid', paid_at = now() where id = $1",
+            [renewalId]
+          );
+          await pool.query(
+            "update pass_purchases set status = 'active', holder_account_id = $2 where id = $1",
+            [renewalId, accountId]
+          );
+          return accountCard(instant, renewalId);
         },
         /** The website's pass card, then the app's pass list. */
         cards: async () => [await accountCard(), await customerList()],
@@ -493,18 +555,23 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             Layer.succeed(OrderPaymentHandlers, {
               byKind: {
                 "pass-purchase": {
-                  admitProvider: () => Effect.fail("stop before the charge"),
+                  admitProvider: () => {
+                    chargeReached = true;
+                    return Effect.fail("stop before the charge");
+                  },
                 },
               },
             })
           );
           await run(
             atInstant(now)(
-              runScheduledUnlimitedRenewals({
-                now,
-                limit: 5,
-                salesOpen: true,
-              })
+              letRetriesWait(
+                runScheduledUnlimitedRenewals({
+                  now,
+                  limit: 5,
+                  salesOpen: true,
+                })
+              )
             ).pipe(Effect.provide(renewalServices))
           );
           const { rows } = await pool.query<{ id: string }>(
@@ -573,6 +640,30 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await pass.staffEdit(0, { _tableId: undefined });
         expect(await pass.cards()).toEqual(["Desk 14", "Desk 14"]);
       });
+    });
+
+    test("changes on the card at midnight in Prague", async () => {
+      const pass = await holdPass();
+      await pass.staffMove(moved, 4);
+      await pass.staffMove(third, 5);
+      const midnight = Temporal.PlainDate.from(at(5))
+        .toZonedDateTime("Europe/Prague")
+        .toInstant();
+      expect(
+        await pass.cardsAt(midnight.subtract({ milliseconds: 1 }))
+      ).toEqual(["Desk 15", "Desk 15"]);
+      expect(await pass.cardsAt(midnight)).toEqual(["Desk 16", "Desk 16"]);
+    });
+
+    test("stays the last allowed day's desk on the card of a pass that ended early", async () => {
+      const pass = await holdPass();
+      await pass.staffMove(moved, 2);
+      await pass.staffMove(third, 3, lastIndex);
+      await pass.endEarly(at(3));
+      const noon = (index: number) =>
+        Temporal.Instant.from(`${at(index)}T11:00:00Z`);
+      expect(await pass.cardsAt(noon(2))).toEqual(["Desk 15", "Desk 15"]);
+      expect((await pass.cardsAt(noon(5)))[0]).toBe("Desk 15");
     });
 
     describe("when Dotypos cannot say which desk it is", () => {
@@ -683,6 +774,58 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await pass.renew()).toEqual(["14"]);
       await pass.staffMove(moved, 10, lastIndex);
       expect(await pass.recoverRenewal()).toEqual(["15"]);
+    });
+
+    describe("when staff moved every day to a table no pass can use", () => {
+      test.each([
+        ["the holder's extension", "renew"],
+        ["the automatic renewal", "renewAutomatically"],
+        ["an administrator's extension", "extend"],
+      ] as const)("is the booked desk again in %s", async (_label, next) => {
+        const pass = await holdPass();
+        await pass.staffMove(lounge, 0, lastIndex);
+        await pass.occupy(moved, at(40));
+        expect(await pass[next]()).toEqual(["14"]);
+      });
+
+      test("is not another desk while the booked one is taken", async () => {
+        const pass = await holdPass();
+        await pass.staffMove(lounge, 0, lastIndex);
+        await pass.occupy(original, at(30));
+        expect(await pass.extend()).toBe("capacity");
+        expect(await pass.renewAutomatically()).toBe("not renewed");
+      });
+    });
+
+    test("is any free desk in an administrator's extension once staff cancelled every day", async () => {
+      const pass = await holdPass();
+      for (let index = 0; index <= lastIndex; index++)
+        await pass.staffEdit(index, { status: "CANCELLED" });
+      await pass.occupy(original, at(30));
+      expect(await pass.renewAutomatically()).toBe("not renewed");
+      expect(await pass.extend()).toEqual(["15"]);
+    });
+
+    test.each([
+      ["choosing the desk", 1],
+      ["checking the held days before the charge", 2],
+    ])(
+      "survives a brief Dotypos error while %s in the automatic renewal",
+      async (_label, read) => {
+        const pass = await holdPass();
+        await pass.staffMove(moved, 10, lastIndex);
+        pass.failRead(read);
+        expect(await pass.renewAutomatically()).toEqual(["15"]);
+        expect(pass.chargeReached()).toBe(true);
+      }
+    );
+
+    test("is named on the card from the first day of a renewal that had to change it", async () => {
+      const pass = await holdPass();
+      await pass.occupy(original, at(40));
+      expect(await pass.renew()).toEqual(["15"]);
+      const firstDay = Temporal.Instant.from(`${at(30)}T11:00:00Z`);
+      expect(await pass.renewalCard(firstDay)).toBe("Desk 15");
     });
 
     test("is free to change in the holder's extension only when none of the pass's desks is free", async () => {
