@@ -145,7 +145,7 @@ The reservation timeline reconstructs operations from durable milestones and bes
 
 ## Record of administrator changes
 
-Every change an administrator makes on the website, with `dhw` or through an AI agent is recorded with the administrator, the time, the action, the channel and, when the change concerns one record, that record's identifier. The record is written before the change starts and completed with its outcome afterwards. If it cannot be written, the change does not happen. A change that failed is marked as failed, and one whose outcome was never recorded stays marked as started. The record never holds access codes, message content or other details of the change. Reading and previewing are not recorded here.
+Every change an administrator makes on the website, with `dhw` or through an AI agent is recorded with the administrator, the time, the action, the channel and, when the change concerns one record, that record's identifier. The record is written before the change starts and completed with its outcome afterwards. If it cannot be written, the change does not happen. A change that failed is marked as failed, also when the administrator got an answer that says so. A request that changed nothing, because the record was already as asked, is marked as a repeat rather than a success. A change that was accepted but is not final yet counts as a success. One whose outcome was never recorded stays marked as started. The record never holds access codes, message content or other details of the change. Reading and previewing are not recorded here, and neither is connecting or disconnecting an AI assistant.
 
 ## Reservation audit trail
 

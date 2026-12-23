@@ -18,6 +18,7 @@ import type {
   StandaloneAccessCodeProviderVariance,
 } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import { standaloneAccessCodeAttemptStaleAfterMilliseconds } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
+import { reportAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import type { AdministrationSource } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
@@ -475,7 +476,13 @@ export class StandaloneAccessCodeAdministration extends Context.Service<
                       "Both standalone access codes are in use for this device and window."
                     )
                   ),
-              })
+              }),
+              Effect.tap(({ outcome }) =>
+                reportAnswer(outcome, {
+                  created: "changed",
+                  "already-created": "unchanged",
+                })
+              )
             );
           }
         ),

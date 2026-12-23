@@ -12,6 +12,7 @@ import type {
   AutomationPreviewStatusType as AutomationPreviewStatus,
   AutomationDryRunType as DryRunReport,
 } from "@deskohub/workspace-admin-api";
+import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import { automationPageCursor } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-page-cursor";
 import { automationTickAtOrAfter } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
@@ -612,7 +613,8 @@ export class AutomationDryRun extends Context.Service<
             ),
             Effect.flatMap(({ draft, now, reusable, occurrence }) =>
               Option.match(reusable, {
-                onSome: Effect.succeed,
+                onSome: (preview) =>
+                  Effect.as(reportVerdict("unchanged"), preview),
                 onNone: () =>
                   createPreview(
                     {
@@ -624,7 +626,7 @@ export class AutomationDryRun extends Context.Service<
                       now,
                     },
                     occurrence
-                  ),
+                  ).pipe(Effect.tap(() => reportVerdict("changed"))),
               })
             ),
             Effect.map(previewStatus)

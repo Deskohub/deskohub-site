@@ -1,4 +1,5 @@
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { reportAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -29,6 +30,15 @@ const admissionRefusals = {
   UnlimitedPassAdmissionError["reason"],
   PassChangeRefused["reason"]
 >;
+
+const passChangeStatus = (change: {
+  readonly completedAt: Temporal.Instant | null;
+  readonly failedAt: Temporal.Instant | null;
+}) => {
+  if (change.completedAt) return "completed" as const;
+  if (change.failedAt) return "failed" as const;
+  return "pending" as const;
+};
 
 /**
  * Grants, reassigns, shortens or cancels a pass as the current administrator
@@ -122,8 +132,11 @@ export const changePass = Effect.fn("changePass")(function* (
           Effect.timeout("16 seconds"),
           Effect.orElseSucceed(() => record)
         );
-  const passId = result.passId;
-  if (result.completedAt) return { passId, status: "completed" as const };
-  if (result.failedAt) return { passId, status: "failed" as const };
-  return { passId, status: "pending" as const };
+  const status = passChangeStatus(result);
+  yield* reportAnswer(status, {
+    completed: "changed",
+    pending: "under-way",
+    failed: { failed: "PassChangeFailed" },
+  });
+  return { passId: result.passId, status };
 });

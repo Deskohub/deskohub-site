@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
+import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { Context, Data, Effect, Layer, Predicate, Schema } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
@@ -198,6 +199,7 @@ describe("defineAdministrationAction", () => {
         Effect.gen(function* () {
           yield* outcome;
           const notebook = yield* Notebook;
+          yield* reportVerdict("changed");
           return { owner: notebook.owner() };
         }).pipe(Effect.ensuring(Effect.sync(() => (settledRuns += 1))))
     );

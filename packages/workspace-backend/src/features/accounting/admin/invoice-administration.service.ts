@@ -51,6 +51,10 @@ import {
   type ManualInvoiceProvenance,
   toManualInvoiceProvenance,
 } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  reportAnsweredFailure,
+  reportChanged,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationHref } from "@deskohub/workspace-domain/features/administration/administration-href";
 import type { AdministrationCustomerName } from "@deskohub/workspace-domain/features/administration/customer-name";
 import { getAdministrationPagination } from "@deskohub/workspace-domain/features/administration/listing";
@@ -734,6 +738,7 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
           })
         )
       );
+    yield* reportChanged(issuance.changed);
     return {
       invoiceId: AdministrationInvoiceId.make(issuance.invoice.id),
       invoiceNumber: issuance.invoice.invoiceNumber,
@@ -759,6 +764,10 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       : null;
     if (stored.cancellation) {
       const delivery = yield* cancellation.retryNotices(stored.id);
+      yield* reportInvoiceRetry({
+        changed: delivery.changed,
+        needsAttention: delivery.notices.needsAttention,
+      });
       return {
         invoiceId: AdministrationInvoiceId.make(id),
         changed: delivery.changed,
@@ -768,10 +777,14 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       } satisfies InvoiceAdministrationRetryResult;
     }
     const result = yield* deliveries.deliverByInvoiceId({ invoiceId: id });
-    return {
-      invoiceId: AdministrationInvoiceId.make(id),
+    const retried = {
       changed: result.status === "delivered" && result.changed,
       needsAttention: yield* needsAttention(stored.id),
+    };
+    yield* reportInvoiceRetry(retried);
+    return {
+      invoiceId: AdministrationInvoiceId.make(id),
+      ...retried,
       notices: null,
       reservationId,
     } satisfies InvoiceAdministrationRetryResult;
@@ -793,87 +806,99 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
    * cancellation, so the reservation's confirmation is required; every other
    * invoice is cancelled alone. A replay answers `already_cancelled`.
    */
-  const cancel = Effect.fn("InvoiceAdministrationService.cancel")(function* (
-    input: InvoiceAdministrationCancelInput
-  ) {
-    const id = invoiceIdSchema.make(
-      yield* decodeInvoiceAdministrationId(input.invoiceId)
-    );
-    const plan = yield* cancellation.plan(id).pipe(
-      Effect.catchIf(
-        (cause) => cause.code === "not_found",
-        () =>
-          Effect.fail(
-            new InvoiceAdministrationNotFoundError({
-              invoiceId: input.invoiceId,
-            })
-          )
-      )
-    );
-    const cancelAlone = () =>
-      cancellation
-        .cancelStandalone({
+  const cancelPlanned = Effect.fn("InvoiceAdministrationService.cancelPlanned")(
+    function* (input: InvoiceAdministrationCancelInput) {
+      const id = invoiceIdSchema.make(
+        yield* decodeInvoiceAdministrationId(input.invoiceId)
+      );
+      const plan = yield* cancellation.plan(id).pipe(
+        Effect.catchIf(
+          (cause) => cause.code === "not_found",
+          () =>
+            Effect.fail(
+              new InvoiceAdministrationNotFoundError({
+                invoiceId: input.invoiceId,
+              })
+            )
+        )
+      );
+      const cancelAlone = () =>
+        cancellation
+          .cancelStandalone({
+            invoiceId: id,
+            actor: input.actor,
+            confirmedCustomerNotice: input.confirmedCustomerNotice,
+          })
+          .pipe(Effect.map((outcome) => toCancelResult(outcome, null)));
+      if (plan.invoice.cancelled) return yield* cancelAlone();
+      if (plan.reservation === "cancellation_in_progress") {
+        return yield* new InvoiceCancellationError({
+          code: "reservation_cancellation_in_progress",
           invoiceId: id,
-          actor: input.actor,
-          confirmedCustomerNotice: input.confirmedCustomerNotice,
-        })
-        .pipe(Effect.map((outcome) => toCancelResult(outcome, null)));
-    if (plan.invoice.cancelled) return yield* cancelAlone();
-    if (plan.reservation === "cancellation_in_progress") {
-      return yield* new InvoiceCancellationError({
-        code: "reservation_cancellation_in_progress",
-        invoiceId: id,
-        message:
-          "The invoice's reservation is being cancelled. Try again once that finishes.",
+          message:
+            "The invoice's reservation is being cancelled. Try again once that finishes.",
+        });
+      }
+      if (
+        plan.reservation !== "cancels_reservation" ||
+        !plan.invoice.reservationId
+      )
+        return yield* cancelAlone();
+      if (!input.reservation) {
+        return yield* new InvoiceCancellationError({
+          code: "reservation_confirmation_required",
+          invoiceId: id,
+          message:
+            "Cancelling this invoice also cancels its reservation. Confirm the reservation cancellation too.",
+        });
+      }
+      const reservationId: WorkspaceReservationId = plan.invoice.reservationId;
+      const cancelled = yield* reservationAdministration.cancel({
+        ...input.reservation,
+        reservationId,
+        actor: input.actor,
+        confirmedConsequences: {
+          invoice: true,
+          customerNotice: input.confirmedCustomerNotice,
+        },
       });
-    }
-    if (
-      plan.reservation !== "cancels_reservation" ||
-      !plan.invoice.reservationId
-    )
-      return yield* cancelAlone();
-    if (!input.reservation) {
-      return yield* new InvoiceCancellationError({
-        code: "reservation_confirmation_required",
-        invoiceId: id,
-        message:
-          "Cancelling this invoice also cancels its reservation. Confirm the reservation cancellation too.",
-      });
-    }
-    const reservationId: WorkspaceReservationId = plan.invoice.reservationId;
-    const cancelled = yield* reservationAdministration.cancel({
-      ...input.reservation,
-      reservationId,
-      actor: input.actor,
-      confirmedConsequences: {
-        invoice: true,
-        customerNotice: input.confirmedCustomerNotice,
-      },
-    });
-    const reservation = {
-      reservationId: AdministrationWorkspaceReservationId.make(reservationId),
-      outcome: cancelled.outcome,
-      email: cancelled.email,
-    };
-    const record = yield* cancellationRecords.find(id);
-    // The reservation was cancelled meanwhile without this invoice, as a
-    // legacy cancellation left it: it is cancelled alone now.
-    if (!record) {
-      return yield* cancelAlone().pipe(
-        Effect.map((result) => ({ ...result, reservation }))
+      const reservation = {
+        reservationId: AdministrationWorkspaceReservationId.make(reservationId),
+        outcome: cancelled.outcome,
+        email: cancelled.email,
+      };
+      const record = yield* cancellationRecords.find(id);
+      // The reservation was cancelled meanwhile without this invoice, as a
+      // legacy cancellation left it: it is cancelled alone now.
+      if (!record) {
+        return yield* cancelAlone().pipe(
+          Effect.map((result) => ({ ...result, reservation }))
+        );
+      }
+      return toCancelResult(
+        {
+          outcome:
+            cancelled.invoice?.invoiceId === id
+              ? cancelled.invoice.outcome
+              : "already_cancelled",
+          cancellation: record,
+        },
+        reservation
       );
     }
-    return toCancelResult(
-      {
-        outcome:
-          cancelled.invoice?.invoiceId === id
-            ? cancelled.invoice.outcome
-            : "already_cancelled",
-        cancellation: record,
-      },
-      reservation
-    );
-  });
+  );
+
+  const cancel = Effect.fn("InvoiceAdministrationService.cancel")(
+    (input: InvoiceAdministrationCancelInput) =>
+      cancelPlanned(input).pipe(
+        // The invoice's verdict, over the one its reservation reported.
+        Effect.tap(({ outcome, reservation }) =>
+          reportChanged(
+            outcome === "cancelled" || reservation?.outcome === "cancelled"
+          )
+        )
+      )
+  );
 
   /**
    * Hides a cancelled invoice from the Admin UI. It stays retained and
@@ -903,6 +928,7 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
               )
           )
         );
+      yield* reportChanged(archived.changed);
       return {
         invoiceId: AdministrationInvoiceId.make(id),
         archivedAt: archived.archive.archivedAt.toString(),
@@ -941,6 +967,15 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     searchCustomers,
   };
 });
+
+/** A retry that leaves an email undelivered did nothing for the customer. */
+const reportInvoiceRetry = (retried: {
+  readonly changed: boolean;
+  readonly needsAttention: boolean;
+}) =>
+  !retried.changed && retried.needsAttention
+    ? reportAnsweredFailure("InvoiceEmailNotDelivered")
+    : reportChanged(retried.changed);
 
 export class InvoiceAdministrationService extends Context.Service<
   InvoiceAdministrationService,

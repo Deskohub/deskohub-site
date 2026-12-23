@@ -5,11 +5,14 @@ import { Context, Effect, Option } from "effect";
  * whether state changed: a request that failed or was interrupted may still
  * have changed something before it ended.
  *
- * - `started`: still running, or it ended without a recorded outcome.
- * - `succeeded`: the operation returned its result.
- * - `replayed`: the administration mutation ledger returned the stored
- *   result of an earlier request with the same request ID.
- * - `failed`: the operation failed with a declared error.
+ * - `started`: still running, or it ended without a known outcome.
+ * - `succeeded`: the operation made the change, or accepted one that is still
+ *   under way.
+ * - `replayed`: the request changed nothing, because what it asked for already
+ *   held: an earlier request with the same request ID made the change, or the
+ *   record was already in that state.
+ * - `failed`: the operation failed with a declared error, or its answer says
+ *   that it failed.
  * - `defect` and `interrupted`: it died or was interrupted.
  */
 export const administrationActionOutcomes = [
@@ -24,6 +27,21 @@ export type AdministrationActionOutcome =
   (typeof administrationActionOutcomes)[number];
 
 /**
+ * What a change that returned an answer did:
+ *
+ * - `changed`: it made the change;
+ * - `unchanged`: it had nothing to do, as what it asked for already held;
+ * - `under-way`: it accepted the change, which isn't final yet;
+ * - `failed`: the change wasn't made. The value is a fixed error tag or
+ *   outcome, never a message.
+ */
+export type AdministrationVerdict =
+  | "changed"
+  | "unchanged"
+  | "under-way"
+  | { readonly failed: string };
+
+/**
  * The administration action the current request records. The code that runs
  * the change reports through it what the request alone doesn't show.
  */
@@ -31,12 +49,14 @@ export class CurrentAdministrationAction extends Context.Service<
   CurrentAdministrationAction,
   {
     readonly id: string;
-    /** The mutation ledger answered with an earlier request's result. */
+    /** See {@link reportReplayedAnswer}. */
     readonly markReplayed: Effect.Effect<void>;
     /** See {@link nameChangedRecord}. */
     readonly nameRecord: (recordId: string) => Effect.Effect<void>;
-    /** See {@link reportAnsweredFailure}. */
-    readonly reportFailure: (failure: string) => Effect.Effect<void>;
+    /** See {@link reportVerdict}. */
+    readonly reportVerdict: (
+      verdict: AdministrationVerdict
+    ) => Effect.Effect<void>;
   }
 >()("@deskohub-workspace/admin-cli/CurrentAdministrationAction") {}
 
@@ -60,10 +80,40 @@ export const nameChangedRecord = (recordId: string) =>
   onCurrentAction((action) => action.nameRecord(recordId));
 
 /**
+ * Reports what the current administration action did, for an answer that
+ * doesn't show it to its record by failing. The last report counts, so a
+ * change that runs another change reports after it. Does nothing outside a
+ * recorded action.
+ */
+export const reportVerdict = (verdict: AdministrationVerdict) =>
+  onCurrentAction((action) => action.reportVerdict(verdict));
+
+/**
+ * {@link reportVerdict} for an answer that is one of a set of outcomes.
+ * `verdicts` needs an entry for each, so a new outcome doesn't compile until
+ * it says what it means.
+ */
+export const reportAnswer = <Answer extends string>(
+  answer: Answer,
+  verdicts: { readonly [Outcome in NoInfer<Answer>]: AdministrationVerdict }
+) => reportVerdict(verdicts[answer]);
+
+/** {@link reportVerdict} for an answer that says whether it changed anything. */
+export const reportChanged = (changed: boolean) =>
+  reportVerdict(changed ? "changed" : "unchanged");
+
+/**
  * Reports that the current administration action failed although its answer
  * carries the failure as data, so its record doesn't read as a success.
- * `failure` is a fixed error tag or outcome, never a message. Does nothing
- * outside a recorded action.
  */
 export const reportAnsweredFailure = (failure: string) =>
-  onCurrentAction((action) => action.reportFailure(failure));
+  reportVerdict({ failed: failure });
+
+/**
+ * Reports that an earlier request with the same request ID made this change,
+ * and this one answers with its result. Unless the answer is a failure, the
+ * record says `replayed`, whatever else the change reports.
+ */
+export const reportReplayedAnswer = onCurrentAction(
+  (action) => action.markReplayed
+);

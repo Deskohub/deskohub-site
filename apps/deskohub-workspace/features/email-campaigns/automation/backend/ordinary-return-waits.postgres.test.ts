@@ -9,6 +9,10 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Option } from "effect";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -278,6 +282,27 @@ describe.skipIf(!database)(
       ).toMatchObject({ _tag: "Advance" });
       await scenario.tick(lateAt);
       await expectSent(active, lateAt);
+    });
+
+    test("a repeated pause, resume or archive is recorded as having changed nothing", async () => {
+      const active = await begin(instant("2026-02-10T07:30:00Z"));
+      const ends: RecordedEnd[] = [];
+      for (const transition of ["pause", "resume", "archive"] as const) {
+        for (const at of ["2026-02-10T08:00:00Z", "2026-02-10T08:01:00Z"]) {
+          await scenario.lifecycle(
+            (lifecycle) =>
+              recordingEnd(
+                `automations.${transition}Automation`,
+                lifecycle[transition](active.campaignId),
+                ends
+              ),
+            instant(at)
+          );
+        }
+      }
+
+      const twice = [{ outcome: "succeeded" }, { outcome: "replayed" }];
+      expect(ends).toEqual([...twice, ...twice, ...twice]);
     });
 
     test("a Duration wait missed during a pause can still reach today's 10:00", async () => {

@@ -20,7 +20,11 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { WORKSPACE_SITE_TIME_ZONE } from "@deskohub/workspace-admin-api/site-time-zone";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import {
+  nameChangedRecord,
+  reportAnswer,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import {
   addCalendarDuration,
@@ -261,6 +265,7 @@ export class CliAuthentication extends Context.Service<
         yield* nameChangedRecord(result.request.id);
         const current = toApprovalRequest(result, now);
         if (current.state !== "pending") {
+          yield* reportApprovalNotGiven(current.state);
           return current;
         }
 
@@ -307,8 +312,12 @@ export class CliAuthentication extends Context.Service<
               message: "This authentication request is invalid or has expired.",
             });
           }
-          return toApprovalRequest(latest, now);
+          const settled = toApprovalRequest(latest, now);
+          yield* reportApprovalNotGiven(settled.state);
+          return settled;
         }
+
+        yield* reportVerdict("changed");
 
         return toApprovalRequest(
           { request: approved, revokedAt: null, sessionExpiresAt: null },
@@ -505,6 +514,7 @@ export class CliAuthentication extends Context.Service<
         const revoked = yield* revokeCliSessions(input).pipe(
           Effect.provideService(WorkspaceDatabase, database)
         );
+        yield* reportSessionChange(revoked);
         return revoked.length > 0;
       });
 
@@ -524,6 +534,7 @@ export class CliAuthentication extends Context.Service<
               )
             )
             .returning({ id: cliSessions.id });
+          yield* reportSessionChange(renamed);
           return renamed.length > 0;
         }
       );
@@ -668,6 +679,26 @@ const toApprovedGrantStatus = (
   }
   return undefined;
 };
+
+/**
+ * This request approved nothing. An approval that already stood was given for
+ * its own lifetime, perhaps by another administrator, so this isn't a repeat
+ * of it.
+ */
+const reportApprovalNotGiven = (state: CliApprovalRequest["state"]) =>
+  reportAnswer(state, {
+    pending: { failed: "CliApprovalNotGiven" },
+    approved: { failed: "CliApprovalAlreadyGiven" },
+    granted: { failed: "CliApprovalAlreadyGiven" },
+    revoked: { failed: "CliApprovalAlreadyGiven" },
+    expired: { failed: "CliApprovalExpired" },
+  });
+
+/** The administrator has no such session, or it already ended. */
+const reportSessionChange = (changed: readonly unknown[]) =>
+  reportVerdict(
+    changed.length > 0 ? "changed" : { failed: "CliSessionNotFound" }
+  );
 
 const toApprovalRequest = (
   result: {

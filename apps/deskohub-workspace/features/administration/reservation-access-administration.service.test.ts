@@ -2,6 +2,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { AlgoPinSchema } from "@deskohub/igloohome";
+import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Context, Effect, Layer } from "effect";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import {
@@ -77,6 +81,7 @@ const runMutation = (
       stateAfterRemoval: "expired" | "failed" = "failed"
     ) => Effect.succeed({ ...grant, state: stateAfterRemoval })
   );
+  const ends: RecordedEnd[] = [];
   let loadCount = 0;
   const loadGrant = mock(() =>
     Effect.succeed(
@@ -85,17 +90,22 @@ const runMutation = (
   );
 
   return {
+    ends,
     issueForReservation,
     fulfillPaidOrder,
     confirmProviderCredentialRemoved,
     result: Effect.gen(function* () {
       const administration = yield* ReservationAccessAdministration;
-      return yield* resume
-        ? administration.resumeInterruptedMutation(
-            mutation.reservationId,
-            mutation.kind
-          )
-        : administration.mutate(mutation);
+      return yield* recordingEnd(
+        `administration.mutateReservationAccess.${mutation.kind}`,
+        resume
+          ? administration.resumeInterruptedMutation(
+              mutation.reservationId,
+              mutation.kind
+            )
+          : administration.mutate(mutation),
+        ends
+      );
     }).pipe(
       Effect.provide(
         ReservationAccessAdministration.Default.pipe(
@@ -318,6 +328,45 @@ describe("ReservationAccessAdministration", () => {
     expect((await harness.result).state).toBe("issued");
     expect(harness.issueForReservation).not.toHaveBeenCalled();
   });
+
+  test.each([
+    ["mutation", false],
+    ["resumed mutation", true],
+  ] as const)(
+    "records whether a %s changed the grant",
+    async (_kind, resume) => {
+      const recordedEnds = async (
+        kind:
+          | "retry-failed"
+          | "reissue"
+          | "confirm-provider-credential-removed",
+        state: ReservationAccessGrant["state"]
+      ) => {
+        const harness = runMutation(
+          { kind, reservationId },
+          { ...baseGrant, state },
+          Effect.void,
+          Effect.succeed(reservation),
+          resume
+        );
+        await harness.result;
+        return harness.ends;
+      };
+
+      expect(await recordedEnds("retry-failed", "failed")).toEqual([
+        { outcome: "succeeded" },
+      ]);
+      expect(await recordedEnds("reissue", "issued")).toEqual([
+        { outcome: "succeeded" },
+      ]);
+      expect(await recordedEnds("retry-failed", "issued")).toEqual([
+        { outcome: "replayed" },
+      ]);
+      expect(
+        await recordedEnds("confirm-provider-credential-removed", "expired")
+      ).toEqual([{ outcome: "replayed" }]);
+    }
+  );
 
   test("allows reconciliation only after a provisioning claim is stale", async () => {
     const fresh = runMutation(

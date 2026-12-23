@@ -2,6 +2,10 @@ import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import type { AdministrationReservationAuditPage } from "@deskohub/workspace-admin-api";
 import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  reportChanged,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Context, Effect, Layer, Match, Option, Result } from "effect";
@@ -614,6 +618,7 @@ export class ReservationAdministrationService extends Context.Service<
               });
             }
             if (current.reservationState === "cancelled") {
+              yield* reportVerdict("unchanged");
               return {
                 outcome: "already_cancelled",
                 email: "not_requested",
@@ -688,20 +693,20 @@ export class ReservationAdministrationService extends Context.Service<
             if (email === "sent") {
               yield* recordCancellationEmail({ id: claimed.id, cancelledAt });
             }
-            return {
-              outcome: "cancelled",
-              email,
-              invoice: yield* deliverInvoiceNotices(invoiceRecording),
-            };
+            const invoice = yield* deliverInvoiceNotices(invoiceRecording);
+            yield* reportVerdict("changed");
+            return { outcome: "cancelled", email, invoice };
           }
         ),
         restore: Effect.fn("ReservationAdministrationService.restore")(
           function* (input) {
             const restored = yield* restoration.restore(input);
-            return {
-              ...restored,
-              invoice: yield* issueReplacementInvoice(input.reservationId),
-            };
+            const invoice = yield* issueReplacementInvoice(input.reservationId);
+            // A repeated restore can still issue the invoice it owes.
+            yield* reportChanged(
+              restored.outcome === "restored" || invoice?.outcome === "issued"
+            );
+            return { ...restored, invoice };
           }
         ),
       } satisfies IReservationAdministrationService;

@@ -1,9 +1,16 @@
+import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type AdministrationOperationReference,
+  CurrentAdministrationCaller,
+} from "@deskohub/workspace-admin-api";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer } from "effect";
 import {
   type AdministrationActionEnd,
   AdministrationActionLog,
 } from "../../features/admin-cli/administration-action-log.service";
+import { recordAdministrationAction } from "../../features/admin-cli/administration-action-record";
 
 type ActionStart = Parameters<AdministrationActionLog["Service"]["start"]>[0];
 
@@ -53,3 +60,48 @@ export const inMemoryAdministrationActionLog = () => {
     }),
   };
 };
+
+/** How a record says its change ended, or undefined while it doesn't say. */
+export type RecordedEnd = AdministrationActionEnd | undefined;
+
+/**
+ * Runs `change` as the recorded `operation` and adds to `ends` how its record
+ * says it ended. The result is the change's own. An undefined end means that
+ * the change reported no verdict although its operation needs one.
+ */
+export const recordingEnd = Effect.fnUntraced(function* <A, E, R>(
+  operation: AdministrationOperationReference,
+  change: Effect.Effect<A, E, R>,
+  ends: RecordedEnd[]
+) {
+  const log = inMemoryAdministrationActionLog();
+  return yield* recordAdministrationAction(
+    { operation, changedRecordId: null },
+    change,
+    Effect.orDie
+  ).pipe(
+    Effect.provide(log.layer),
+    Effect.provideService(CurrentAdministrationCaller, {
+      actor: {
+        accountId: customerAccountIdSchema.make("recorded-administrator"),
+        email: testEmailAddress("recorded-administrator"),
+      },
+      channel: { _tag: "AdminUi" },
+    }),
+    Effect.onExit(() =>
+      Effect.sync(() => {
+        ends.push(log.actions()[0]?.end);
+      })
+    )
+  );
+});
+
+/** {@link recordingEnd} for a test that needs only the recorded end. */
+export const recordedEndOf = Effect.fnUntraced(function* <A, E, R>(
+  operation: AdministrationOperationReference,
+  change: Effect.Effect<A, E, R>
+) {
+  const ends: RecordedEnd[] = [];
+  yield* Effect.exit(recordingEnd(operation, change, ends));
+  return ends[0];
+});

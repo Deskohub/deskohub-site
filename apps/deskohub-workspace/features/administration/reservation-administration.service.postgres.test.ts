@@ -27,7 +27,10 @@ import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/in
 import { InvoiceCancellationNotices } from "@/features/accounting/backend/invoice-cancellation-notices";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
-import { CurrentAdministrationAction } from "@/features/admin-cli/administration-action";
+import {
+  type AdministrationVerdict,
+  CurrentAdministrationAction,
+} from "@/features/admin-cli/administration-action";
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
@@ -188,7 +191,8 @@ const makeCancellation = (
   );
   const cancel = (
     input: ReservationCancellationInput,
-    actionId = crypto.randomUUID()
+    actionId = crypto.randomUUID(),
+    verdicts: AdministrationVerdict[] = []
   ) =>
     Effect.runPromise(
       ReservationAdministrationService.pipe(
@@ -197,7 +201,10 @@ const makeCancellation = (
           id: actionId,
           markReplayed: Effect.void,
           nameRecord: () => Effect.void,
-          reportFailure: () => Effect.void,
+          reportVerdict: (verdict) =>
+            Effect.sync(() => {
+              verdicts.push(verdict);
+            }),
         }),
         Effect.provide(layer)
       )
@@ -905,13 +912,22 @@ describe.skipIf(!testDatabase)(
     test("an already cancelled reservation answers already_cancelled without touching its invoice", async () => {
       const { invoice, reservation } =
         await requireKit().issueReservationInvoice();
+      const verdicts: AdministrationVerdict[] = [];
       const first = makeCancellation();
-      await first.cancel(await cancellationInput(reservation.id));
+      await first.cancel(
+        await cancellationInput(reservation.id),
+        undefined,
+        verdicts
+      );
       const replay = makeCancellation();
 
       const result = await replay.cancel(
-        await cancellationInput(reservation.id)
+        await cancellationInput(reservation.id),
+        undefined,
+        verdicts
       );
+
+      expect(verdicts).toEqual(["changed", "unchanged"]);
 
       expect(result).toEqual({
         outcome: "already_cancelled",

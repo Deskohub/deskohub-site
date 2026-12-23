@@ -1,3 +1,7 @@
+import {
+  reportAnswer,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   isReservationAccessProvisioningStale,
@@ -108,6 +112,7 @@ export class ReservationAccessAdministration extends Context.Service<
               message: "Recovered reservation access could not be loaded.",
             });
           }
+          yield* reportRecovery(recovered);
           return recovered;
         }
       );
@@ -132,7 +137,7 @@ export class ReservationAccessAdministration extends Context.Service<
         ) {
           return yield* access
             .confirmProviderCredentialRemoved(reservationId, "expired")
-            .pipe(mapRecoveryFailure);
+            .pipe(mapRecoveryFailure, Effect.tap(reportRecovery));
         }
         if (!removalRecorded) {
           yield* access
@@ -163,13 +168,13 @@ export class ReservationAccessAdministration extends Context.Service<
               }
               return yield* recover(mutation.reservationId);
             }
-            if (grant.state === "issued") return grant;
+            if (grant.state === "issued") return yield* alreadyDone(grant);
 
             if (
               grant.state === "expired" &&
               mutation.kind === "confirm-provider-credential-removed"
             ) {
-              return grant;
+              return yield* alreadyDone(grant);
             }
 
             yield* Match.value(mutation).pipe(
@@ -215,13 +220,15 @@ export class ReservationAccessAdministration extends Context.Service<
             });
           }
           if (grant.state === "issued") {
-            return kind === "reissue" ? yield* recover(reservationId) : grant;
+            return kind === "reissue"
+              ? yield* recover(reservationId)
+              : yield* alreadyDone(grant);
           }
           if (
             grant.state === "expired" &&
             kind === "confirm-provider-credential-removed"
           )
-            return grant;
+            return yield* alreadyDone(grant);
           if (grant.state !== "failed" && grant.state !== "pending") {
             return yield* invalidState(
               "Interrupted access recovery requires operator reconciliation."
@@ -266,6 +273,20 @@ export class ReservationAccessAdministration extends Context.Service<
 const hasRecordedProviderRemoval = (grant: ReservationAccessGrant) =>
   grant.state === "failed" &&
   grant.failureCode === "provider_credential_removed";
+
+/** The grant already has the state the mutation would give it. */
+const alreadyDone = (grant: ReservationAccessGrant) =>
+  Effect.as(reportVerdict("unchanged"), grant);
+
+const reportRecovery = ({ state }: ReservationAccessGrant) =>
+  reportAnswer(state, {
+    issued: "changed",
+    expired: "changed",
+    pending: "under-way",
+    provisioning: "under-way",
+    uncertain: { failed: "ReservationAccessUncertain" },
+    failed: { failed: "ReservationAccessNotIssued" },
+  });
 
 const invalidState = (message: string) =>
   Effect.fail(

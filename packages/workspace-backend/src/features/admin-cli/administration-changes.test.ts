@@ -6,13 +6,16 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { staffApiReference } from "@deskohub/workspace-ports";
 import { RequireAdministrator, WorkspaceRpcs } from "@deskohub/workspace-rpc";
-import { Option } from "effect";
+import { Option, type Schema, SchemaAST } from "effect";
+import { HttpApi } from "effect/http-api";
 import {
   administrationChange,
   administrationRpcChange,
   administrationRpcs,
+  changeAnswers,
   changedRecordSources,
   isAdministrationRpc,
+  reportsItsVerdict,
   storableRecordId,
 } from "./administration-changes";
 
@@ -37,7 +40,92 @@ const answersAsMutation = ({
 }: (typeof administratorRpcs)[number]) =>
   JSON.stringify(successSchema.ast).includes('"invalidated"');
 
+/**
+ * The top-level fields of a change's answer that take one of several fixed
+ * values, such as an outcome or whether anything changed.
+ */
+const varyingFields = (ast: SchemaAST.AST): readonly string[] => {
+  const encoded = SchemaAST.toEncoded(ast);
+  if (SchemaAST.isUnion(encoded)) return encoded.types.flatMap(varyingFields);
+  if (!SchemaAST.isObjects(encoded)) return [];
+  const mutated = encoded.propertySignatures.find(
+    ({ name }) => name === "result"
+  );
+  if (mutated) return varyingFields(mutated.type);
+  return encoded.propertySignatures
+    .filter(
+      ({ type }) =>
+        SchemaAST.isBoolean(type) ||
+        (SchemaAST.isUnion(type) &&
+          type.types.filter(SchemaAST.isLiteral).length > 1)
+    )
+    .map(({ name }) => String(name));
+};
+
+/** Each change's answer schemas, by the operation or its variants' parent. */
+const answerSchemas = () => {
+  const schemas: (readonly [string, Schema.Top])[] = administratorRpcs.flatMap(
+    ({ _tag, successSchema }) =>
+      isAdministrationRpc(_tag) && administrationRpcs[_tag] !== "read"
+        ? [[staffApiReference(_tag), successSchema] as const]
+        : []
+  );
+  HttpApi.reflect(WorkspaceAdminApi, {
+    onGroup: () => undefined,
+    onEndpoint: ({ endpoint, group }) => {
+      for (const success of endpoint.success) {
+        schemas.push([`${group.identifier}.${endpoint.identifier}`, success]);
+      }
+    },
+  });
+  return schemas;
+};
+
+/** Fields that describe the record an answer returns, not what was done. */
+const recordFields = new Map([
+  ["administration.mutateDiscounts", ["kind"]],
+  ["campaigns.createCampaign", ["purpose", "delivery", "status"]],
+  ["campaigns.updateCampaign", ["purpose", "delivery", "status"]],
+  ["campaigns.duplicateCampaign", ["purpose", "delivery", "status"]],
+  ["automations.updateAutomationFlow", ["status", "pendingChanges"]],
+]);
+
 describe("administration changes", () => {
+  test("report their verdict when their answer can say that nothing changed", () => {
+    const silent = answerSchemas().flatMap(([reference, schema]) => {
+      const trusted = Object.entries(changeAnswers)
+        .filter(
+          ([operation, answer]) =>
+            (operation === reference ||
+              operation.startsWith(`${reference}.`)) &&
+            answer === "changes-or-fails"
+        )
+        .map(([operation]) => operation);
+      const described = recordFields.get(reference) ?? [];
+      const outcomes = varyingFields(schema.ast).filter(
+        (field) => !described.includes(field)
+      );
+      return outcomes.length > 0
+        ? trusted.map((operation) => ({ operation, outcomes }))
+        : [];
+    });
+
+    // The walk sees outcomes behind a `Mutation` and in a plain answer.
+    const seen = new Map(
+      answerSchemas().map(([reference, { ast }]) => [
+        reference,
+        varyingFields(ast),
+      ])
+    );
+    expect(seen.get("administration.cancelReservation")).toContain("outcome");
+    expect(seen.get("AdminPasses.changePass")).toEqual(["status"]);
+    expect(silent).toEqual([]);
+  });
+
+  test("hold an operation nobody classified to report its verdict", () => {
+    expect(reportsItsVerdict("administration.notInTheCatalogue")).toBe(true);
+  });
+
   test("classify every RPC an administrator can call", () => {
     expect(administratorRpcs.length).toBeGreaterThan(0);
     expect(

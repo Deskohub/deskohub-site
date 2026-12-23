@@ -1,7 +1,10 @@
 import { beforeEach, expect, test } from "bun:test";
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
 import { CurrentCustomerSession } from "@deskohub/workspace-customer-api";
-import { reportAnsweredFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import {
+  reportAnsweredFailure,
+  reportChanged,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import {
   CallerContext,
   layerCallerContextClient,
@@ -66,13 +69,13 @@ const handlers = ProtectedRpcs.toLayer({
 const actionLog = inMemoryAdministrationActionLog();
 /** The recorded ends each time the change's handler ran. */
 const ranWhileRecorded: unknown[] = [];
-let changeOutcome: Effect.Effect<string, SyntheticRefusal> =
-  Effect.succeed("changed");
+const changed = Effect.as(reportChanged(true), "changed");
+let changeOutcome: Effect.Effect<string, SyntheticRefusal> = changed;
 
 beforeEach(() => {
   actionLog.reset();
   ranWhileRecorded.length = 0;
-  changeOutcome = Effect.succeed("changed");
+  changeOutcome = changed;
 });
 
 const runProtected = (
@@ -305,6 +308,20 @@ test("records how a change that didn't succeed ended", async () => {
   expect(actionLog.actions().map(({ end }) => end)).toEqual([
     { outcome: "failed", failure: "SyntheticRefusal" },
     { outcome: "failed", failure: "OperationConflict" },
+  ]);
+});
+
+test("records a change that had nothing to do, and one that doesn't say what it did", async () => {
+  changeOutcome = Effect.as(reportChanged(false), "unchanged");
+  await runProtected(administrator, "admin-change");
+  changeOutcome = Effect.succeed("silent");
+  const silent = await runProtected(administrator, "admin-change");
+
+  // The silent one keeps its answer, but its record never reads as a success.
+  expect(silent).toMatchObject({ _tag: "Success", success: "silent" });
+  expect(actionLog.actions().map(({ end }) => end)).toEqual([
+    { outcome: "replayed" },
+    undefined,
   ]);
 });
 

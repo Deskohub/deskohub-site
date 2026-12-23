@@ -7,6 +7,7 @@ import { PassReservationCanceller } from "@deskohub/workspace-backend/features/p
 import { CoworkPassesReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -452,6 +453,48 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           refusalOf("overlapping-pass")
         );
       }
+    });
+
+    test("a pass change that failed is recorded as failed, and a repeated one as a repeat", async () => {
+      const holder = await seedHolder();
+      const { passId } = await seedPass(holder.id, {
+        product: "entry-pack",
+        from: 0,
+        until: 90,
+      });
+      const { adjustment } = await run(readPassActionData(passId));
+      const requestId = crypto.randomUUID();
+      const cancel = () =>
+        run(
+          recordedEndOf(
+            "AdminPasses.changePass.cancel",
+            changePass(
+              {
+                requestId,
+                reason: "Fixture change",
+                change: {
+                  _tag: "cancel",
+                  passId,
+                  expectedValidUntil: adjustment.validUntil,
+                  refundValue: 0,
+                  sendCancellationEmail: false,
+                },
+              },
+              "en-US"
+            )
+          )
+        );
+
+      expect(await cancel()).toEqual({ outcome: "succeeded" });
+      expect(await cancel()).toEqual({ outcome: "replayed" });
+      await database.pool.query(
+        "update pass_administration_changes set completed_at = null, failed_at = now() where request_id = $1",
+        [requestId]
+      );
+      expect(await cancel()).toEqual({
+        outcome: "failed",
+        failure: "PassChangeFailed",
+      });
     });
 
     test("an ended Unlimited pass has no last day to offer", async () => {

@@ -12,6 +12,8 @@ import {
   AdministrationInvoiceId,
   administrationInputParseOptions,
 } from "@deskohub/workspace-admin-api";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
+import { reportChanged } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { Effect, Layer, Logger, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -455,6 +457,34 @@ describe("InvoiceAdministrationService", () => {
       });
     });
 
+    test("records a retry that left the email undelivered as failed", async () => {
+      const recorded = (
+        delivery: InvoiceEmailDeliveryResult,
+        summary?: InvoiceDeliverySummary
+      ) =>
+        Effect.runPromise(
+          recordedEndOf(
+            "administration.resendInvoice",
+            retryWith(invoice, delivery, summary).run
+          )
+        );
+      const undelivered = {
+        customer: "failed",
+        internal: "accepted",
+        needsAttention: true,
+      } as const;
+
+      expect(await recorded({ status: "delivered", changed: true })).toEqual({
+        outcome: "succeeded",
+      });
+      expect(
+        await recorded({ status: "delivered", changed: false }, undelivered)
+      ).toEqual({ outcome: "failed", failure: "InvoiceEmailNotDelivered" });
+      expect(await recorded({ status: "not_issued" })).toEqual({
+        outcome: "replayed",
+      });
+    });
+
     test("reports no change when the delivery found nothing to send", async () => {
       const { run } = retryWith(invoice, { status: "not_issued" });
 
@@ -855,6 +885,82 @@ describe("InvoiceAdministrationService cancellation", () => {
       },
       reservation: { reservationId, outcome: "cancelled", email: "sent" },
     });
+  });
+
+  test("records the invoice's own verdict over its reservation's", async () => {
+    const recorded = (options: {
+      readonly invoice: "cancelled" | "already_cancelled";
+      readonly reservation?: "cancelled" | "already_cancelled";
+    }) => {
+      const service = makeService({
+        plan: planOf(options.reservation ? "cancels_reservation" : "none"),
+      });
+      service.cancelStandalone.mockImplementation(() =>
+        Effect.succeed({ outcome: options.invoice, cancellation: record })
+      );
+      service.cancelReservation.mockImplementation(() =>
+        // The nested cancellation reports its own verdict first.
+        reportChanged(options.reservation === "cancelled").pipe(
+          Effect.as({
+            outcome: options.reservation,
+            email: "sent",
+            invoice: null,
+          })
+        )
+      );
+      return service.run((administration) =>
+        recordedEndOf(
+          "administration.cancelInvoice",
+          administration.cancel({
+            invoiceId,
+            actor: issuer,
+            confirmedCustomerNotice: true,
+            reservation: reservationConfirmation,
+          })
+        )
+      );
+    };
+
+    expect(await recorded({ invoice: "cancelled" })).toEqual({
+      outcome: "succeeded",
+    });
+    expect(await recorded({ invoice: "already_cancelled" })).toEqual({
+      outcome: "replayed",
+    });
+    expect(
+      await recorded({ invoice: "already_cancelled", reservation: "cancelled" })
+    ).toEqual({ outcome: "succeeded" });
+    expect(
+      await recorded({
+        invoice: "already_cancelled",
+        reservation: "already_cancelled",
+      })
+    ).toEqual({ outcome: "replayed" });
+  });
+
+  test("records an invoice that was already archived as unchanged", async () => {
+    const service = makeService({ plan: planOf("none") });
+    const archive = () =>
+      service.run((administration) =>
+        recordedEndOf(
+          "administration.archiveInvoice",
+          administration.archive({ invoiceId, actor: issuer })
+        )
+      );
+
+    expect(await archive()).toEqual({ outcome: "succeeded" });
+    service.archive.mockImplementation(() =>
+      Effect.succeed({
+        changed: false,
+        archive: {
+          invoiceId,
+          archivedAt: Temporal.Instant.from("2026-11-15T11:00:00Z"),
+          source: "admin-ui",
+          actor: record.actor,
+        },
+      })
+    );
+    expect(await archive()).toEqual({ outcome: "replayed" });
   });
 
   for (const plan of [

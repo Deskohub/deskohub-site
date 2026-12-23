@@ -104,6 +104,28 @@ describe.skipIf(!testDatabase)(
       ]);
     });
 
+    test("granting the role leaves a row naming the account, not its email", async () => {
+      const granted = await Effect.runPromise(
+        workspaceFixtures(db).account("change-record-granted")
+      );
+      const grant = () =>
+        actions.administrators.grantAdministrator({ email: granted.email });
+      const expected = {
+        operation: "administrators.grantAdministrator",
+        changedRecordId: granted.accountId,
+        failure: null,
+      };
+
+      expect((await grant()).data).toMatchObject({ changed: true });
+      const [first] = await recorded();
+      expect(first).toMatchObject({ ...expected, outcome: "succeeded" });
+
+      expect((await grant()).data).toMatchObject({ changed: false });
+      const [repeat] = await recorded();
+      expect(repeat).toMatchObject({ ...expected, outcome: "replayed" });
+      expect(JSON.stringify([first, repeat])).not.toContain(granted.email);
+    });
+
     test("removing an administrator leaves a row naming the removed account", async () => {
       const removed = await Effect.runPromise(
         workspaceFixtures(db).account("change-record-removed", {

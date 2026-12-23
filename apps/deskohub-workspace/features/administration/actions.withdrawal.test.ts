@@ -141,7 +141,7 @@ describe("settleAdministrationReservationWithdrawal", () => {
     });
     expect(finish).toHaveBeenCalledWith(
       "admin-action",
-      { outcome: "succeeded" },
+      { outcome: "failed", failure: "WithdrawalSettlementFailed" },
       undefined
     );
     expect(settled).toEqual([{ kind: "reservation", id: reservationId }]);

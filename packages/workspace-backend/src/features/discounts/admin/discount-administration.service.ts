@@ -8,6 +8,10 @@ import type {
   GoogleCalendarEventId,
   GoogleCalendarICalUid,
 } from "@deskohub/google-calendar";
+import {
+  reportChanged,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Match, Option, Schema } from "effect";
@@ -936,6 +940,10 @@ export class DiscountAdministration extends Context.Service<
           )
       );
 
+      const audienceMember = {
+        customerId: promotionCodeCustomers.dotyposCustomerId,
+      };
+
       const addCodeCustomer = Effect.fn(
         "DiscountAdministration.addCodeCustomer"
       )(function* (input: {
@@ -958,13 +966,15 @@ export class DiscountAdministration extends Context.Service<
               kind: "discount code",
               id: input.codeId,
             });
-            yield* db
+            const added = yield* db
               .insert(promotionCodeCustomers)
               .values({
                 promotionCodeId: code.promotionCodeId,
                 dotyposCustomerId: input.customerId,
               })
-              .onConflictDoNothing();
+              .onConflictDoNothing()
+              .returning(audienceMember);
+            yield* reportChanged(added.length > 0);
           })
         );
       });
@@ -1056,11 +1066,13 @@ export class DiscountAdministration extends Context.Service<
               kind: "discount code",
               id: input.codeId,
             });
-            yield* db
+            const removed = yield* db
               .delete(promotionCodeCustomers)
               .where(
                 eq(promotionCodeCustomers.promotionCodeId, code.promotionCodeId)
-              );
+              )
+              .returning(audienceMember);
+            yield* reportChanged(removed.length > 0);
           })
         )
       );
@@ -1101,7 +1113,9 @@ export class DiscountAdministration extends Context.Service<
                   dotyposCustomerId: input.customerId,
                 })
                 .onConflictDoNothing()
-            )
+                .returning(audienceMember)
+            ),
+            Effect.tap((added) => reportChanged(added.length > 0))
           )
         );
       });
@@ -1173,7 +1187,10 @@ export class DiscountAdministration extends Context.Service<
                 .where(
                   eq(promotionCodeCustomers.promotionCodeId, promotionCodeId)
                 )
-            )
+                .returning(audienceMember)
+            ),
+            Effect.tap((removed) => reportChanged(removed.length > 0)),
+            Effect.asVoid
           )
         )
       );
@@ -1211,6 +1228,7 @@ export class DiscountAdministration extends Context.Service<
         const customer = yield* loadActiveCustomer(input.customerId);
         if (input.discountGroupId !== null) {
           if (customer._discountGroupId === input.discountGroupId) {
+            yield* reportVerdict("unchanged");
             return;
           }
           yield* requireAssignableDiscountGroup(input.discountGroupId);
@@ -1218,6 +1236,9 @@ export class DiscountAdministration extends Context.Service<
         yield* dotypos.setCustomerDiscountGroup(
           input.customerId,
           input.discountGroupId
+        );
+        yield* reportChanged(
+          (customer._discountGroupId ?? null) !== input.discountGroupId
         );
       });
 

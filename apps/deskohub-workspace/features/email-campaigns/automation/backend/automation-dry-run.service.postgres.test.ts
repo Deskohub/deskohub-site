@@ -22,6 +22,10 @@ import {
   type DatePeriodType,
   type EmailVersionId,
 } from "@deskohub/workspace-admin-api";
+import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { and, asc, count, eq, inArray, like } from "drizzle-orm";
 import { Array as Arr, Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -307,9 +311,15 @@ describe.skipIf(!testDatabase)(
     const query = <A, E>(effect: Effect.Effect<A, E>) =>
       Effect.runPromise(effect);
 
-    const start = (campaignId: CampaignId) =>
+    const start = (campaignId: CampaignId, ends: RecordedEnd[] = []) =>
       run(
-        Effect.flatMap(AutomationDryRun, (dryRun) => dryRun.start(campaignId))
+        Effect.flatMap(AutomationDryRun, (dryRun) =>
+          recordingEnd(
+            "automations.dryRunAutomation",
+            dryRun.start(campaignId),
+            ends
+          )
+        )
       );
     const read = (
       previewId: AutomationPreviewId,
@@ -2752,8 +2762,13 @@ describe.skipIf(!testDatabase)(
         const campaignId = await seedAutomation({
           flow: scheduleFlow("tuesday"),
         });
-        const first = await start(campaignId);
-        expect((await start(campaignId)).previewId).toBe(first.previewId);
+        const ends: RecordedEnd[] = [];
+        const first = await start(campaignId, ends);
+        expect((await start(campaignId, ends)).previewId).toBe(first.previewId);
+        expect(ends).toEqual([
+          { outcome: "succeeded" },
+          { outcome: "replayed" },
+        ]);
 
         await editFlow(campaignId, scheduleFlow("tuesday", "vip-only"));
         const second = await start(campaignId);

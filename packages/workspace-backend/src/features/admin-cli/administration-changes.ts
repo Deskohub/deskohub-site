@@ -156,6 +156,96 @@ export const changedRecordSources = {
     ChangedRecordSource
   >;
 
+/**
+ * Whether a change can return an answer without having changed anything:
+ *
+ * - `reports-its-verdict`: it can, because the record was already as asked or
+ *   the answer carries a failure, so the code that makes the answer reports
+ *   what it did with `reportAnswer`, `reportChanged` or `reportVerdict`;
+ * - `changes-or-fails`: it can't. It fails whenever it doesn't make the
+ *   change.
+ */
+type ChangeAnswer = "reports-its-verdict" | "changes-or-fails";
+
+/** Every administration change; the type demands an entry for each. */
+export const changeAnswers = {
+  "administration.cancelReservation": "reports-its-verdict",
+  "administration.restoreReservation": "reports-its-verdict",
+  "administration.retryReservationWithdrawal": "reports-its-verdict",
+  "administration.backfillReservationProductDetails": "reports-its-verdict",
+  "administration.mutateReservationAccess.retry-failed": "reports-its-verdict",
+  "administration.mutateReservationAccess.reissue": "reports-its-verdict",
+  "administration.mutateReservationAccess.confirm-provider-credential-removed":
+    "reports-its-verdict",
+  "administration.createInvoice": "reports-its-verdict",
+  "administration.resendInvoice": "reports-its-verdict",
+  "administration.cancelInvoice": "reports-its-verdict",
+  "administration.archiveInvoice": "reports-its-verdict",
+  "administration.createStandaloneAccessCode": "reports-its-verdict",
+  "administration.renameSession": "reports-its-verdict",
+  "administration.revokeSession": "reports-its-verdict",
+  "AdminCli.approveAuthentication": "reports-its-verdict",
+  "administration.mutateDiscounts.create-discount": "changes-or-fails",
+  "administration.mutateDiscounts.update-discount": "changes-or-fails",
+  "administration.mutateDiscounts.delete-discount": "changes-or-fails",
+  "administration.mutateDiscounts.create-code": "changes-or-fails",
+  "administration.mutateDiscounts.create-customer-code": "changes-or-fails",
+  "administration.mutateDiscounts.update-code": "changes-or-fails",
+  "administration.mutateDiscounts.delete-code": "changes-or-fails",
+  "administration.mutateDiscounts.add-code-customer": "reports-its-verdict",
+  "administration.mutateDiscounts.remove-code-customer": "changes-or-fails",
+  "administration.mutateDiscounts.make-code-unrestricted":
+    "reports-its-verdict",
+  "administration.mutateDiscounts.create-voucher": "changes-or-fails",
+  "administration.mutateDiscounts.create-customer-voucher": "changes-or-fails",
+  "administration.mutateDiscounts.update-voucher": "changes-or-fails",
+  "administration.mutateDiscounts.delete-voucher": "changes-or-fails",
+  "administration.mutateDiscounts.add-voucher-customer": "reports-its-verdict",
+  "administration.mutateDiscounts.remove-voucher-customer": "changes-or-fails",
+  "administration.mutateDiscounts.make-voucher-unrestricted":
+    "reports-its-verdict",
+  "administration.mutateDiscounts.set-customer-discount-group":
+    "reports-its-verdict",
+  "administrators.grantAdministrator": "reports-its-verdict",
+  "administrators.revokeAdministrator": "reports-its-verdict",
+  "administrators.backfillLegacyAdministrator": "reports-its-verdict",
+  "campaigns.createCampaignAudience": "changes-or-fails",
+  "campaigns.updateCampaignAudience": "changes-or-fails",
+  "campaigns.archiveCampaignAudience": "reports-its-verdict",
+  "campaigns.unarchiveCampaignAudience": "reports-its-verdict",
+  "campaigns.deleteCampaignAudience": "changes-or-fails",
+  "campaigns.createCampaign": "changes-or-fails",
+  "campaigns.updateCampaign": "changes-or-fails",
+  "campaigns.duplicateCampaign": "changes-or-fails",
+  "campaigns.deleteCampaign": "changes-or-fails",
+  "campaigns.testSendCampaign": "changes-or-fails",
+  "campaigns.sendCampaign": "changes-or-fails",
+  "campaigns.retryCampaign": "changes-or-fails",
+  "automations.updateAutomationFlow": "changes-or-fails",
+  "automations.dryRunAutomation": "reports-its-verdict",
+  "automations.activateAutomation": "reports-its-verdict",
+  "automations.pauseAutomation": "reports-its-verdict",
+  "automations.resumeAutomation": "reports-its-verdict",
+  "automations.archiveAutomation": "reports-its-verdict",
+  "AdminEmails.createReusableEmail": "changes-or-fails",
+  "AdminEmails.writeReusableEmail": "changes-or-fails",
+  "AdminEmails.authorizeImageUpload": "changes-or-fails",
+  "AdminPasses.changePass.grant": "reports-its-verdict",
+  "AdminPasses.changePass.reassign": "reports-its-verdict",
+  "AdminPasses.changePass.validity": "reports-its-verdict",
+  "AdminPasses.changePass.cancel": "reports-its-verdict",
+  "AdminPayments.recordFioManualRefund": "reports-its-verdict",
+} as const satisfies Record<keyof typeof changedRecordSources, ChangeAnswer>;
+
+const answers: ReadonlyMap<string, ChangeAnswer> = new Map(
+  Object.entries(changeAnswers)
+);
+
+/** An operation the catalogue doesn't know is held to report its verdict. */
+export const reportsItsVerdict = (
+  operation: AdministrationOperationReference
+) => answers.get(operation) !== "changes-or-fails";
+
 const recordSources: ReadonlyMap<string, ChangedRecordSource> = new Map(
   Object.entries(changedRecordSources)
 );

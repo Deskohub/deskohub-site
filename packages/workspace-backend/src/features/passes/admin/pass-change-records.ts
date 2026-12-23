@@ -1,4 +1,5 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { reportReplayedAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { remainingPassRefundValue } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
@@ -68,6 +69,7 @@ export const readPassChangeReplay = Effect.fn("readPassChangeReplay")(
       !sameChange(change.change, input.change)
     )
       return yield* new PassChangeRefused({ reason: "changed" });
+    if (change.completedAt) yield* reportReplayedAnswer;
     return change;
   }
 );
