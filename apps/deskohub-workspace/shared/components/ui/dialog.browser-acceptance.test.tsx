@@ -50,17 +50,21 @@ const withPage = async (check: (page: Page) => Promise<void>) => {
   }
 };
 
-test.skipIf(!chromiumAvailable)(
-  "the dialog and backdrop stay transparent when the exit animation finishes",
-  async () => {
+test
+  .skipIf(!chromiumAvailable)
+  .each(["dialog", "card", "compact", "wide", "sheet"])(
+  "the %s and its backdrop stay out of sight when the exit animation finishes",
+  async (surface) => {
     await withPage(async (page) => {
-      const trigger = page.getByRole("button", { name: "Open dialog" });
+      const trigger = page.getByRole("button", { name: `Open ${surface}` });
       await trigger.click();
-      const dialog = page.getByRole("dialog", { name: "Reservation dialog" });
-      const exitOpacity = await dialog.evaluate(async (panel) => {
+      const dialog = page.getByRole("dialog", {
+        name: `Reservation ${surface}`,
+      });
+      const exits = await dialog.evaluate(async (panel) => {
         const backdrop = panel.previousElementSibling;
-        if (!backdrop) throw new Error("The dialog backdrop is missing.");
-        const closeButton = panel.querySelector("button");
+        if (!backdrop) throw new Error("The backdrop is missing.");
+        const closeButton = panel.querySelector<HTMLElement>(":scope > button");
         if (!closeButton) throw new Error("The close button is missing.");
 
         const closed = new Promise<void>((resolve) => {
@@ -75,6 +79,9 @@ test.skipIf(!chromiumAvailable)(
         closeButton.click();
         await closed;
 
+        const inSight = (element: Element) =>
+          Number(getComputedStyle(element).opacity) > 0 &&
+          element.getBoundingClientRect().left < window.innerWidth;
         return [panel, backdrop].map((element) => {
           const [exit] = element.getAnimations();
           if (!exit?.effect) throw new Error("The exit animation is missing.");
@@ -82,19 +89,18 @@ test.skipIf(!chromiumAvailable)(
           // Sample the endpoint before Radix handles animationend and unmounts.
           exit.pause();
           exit.currentTime = endTime / 2;
-          const midpoint = Number(getComputedStyle(element).opacity);
+          const midpoint = inSight(element);
           exit.currentTime = endTime;
-          const end = Number(getComputedStyle(element).opacity);
+          const end = inSight(element);
           exit.currentTime = endTime / 2;
           exit.play();
           return { midpoint, end };
         });
       });
-      for (const { midpoint, end } of exitOpacity) {
-        expect(midpoint).toBeGreaterThan(0);
-        expect(midpoint).toBeLessThan(1);
-        expect(end).toBe(0);
-      }
+      expect(exits).toEqual([
+        { midpoint: true, end: false },
+        { midpoint: true, end: false },
+      ]);
       await expectInBrowser(dialog).toHaveCount(0);
       await expectInBrowser(trigger).toBeFocused();
     });
