@@ -262,8 +262,21 @@ glossary defines the customer account, reservation author, and tombstone.
   `account-created` event or referral, and B's migration enforces the result.
   Workspace rejects such a login's sessions until its owner signs in by link
   or code to that email, which verifies the same row. Account-created
-  reconciliation and campaign audiences count only verified logins. Nothing
-  creates unverified logins any more.
+  reconciliation and campaign audiences count only verified logins.
+- `ensurePassHolderAccount` gives a gift recipient or the holder of a granted
+  pass an unverified login for their address, so the pass has a holder. Its
+  first verified sign-in is the sign-up: the `user.update` hooks stamp the
+  login's creation instant, and `dateAccountFromLogin` moves the account's
+  `created_at` to it. A legacy account keeps its date. Google can't make that
+  first sign-in, because Better Auth refuses to link it to an unverified login.
+- The daily auth cleanup removes the login of a gift that ended unpaid
+  (`unused-gift-logins.ts`): never verified, no records of its own, and every
+  pass it holds unpaid, past its validity and without payment activity for
+  30 days. It tombstones the account and deletes the login, oldest first and
+  a bounded number per run. A new foreign key to a login or customer account
+  joins `accountRecordColumns`; a test enforces it. A transaction that names
+  an existing account as a pass holder takes `holdPassHolderAccount` or the
+  account lock first, so the cleanup can't remove the login meanwhile.
 
 ## Review accounts
 

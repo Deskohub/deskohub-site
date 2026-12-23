@@ -215,6 +215,11 @@ export const makeEmailProviderFake = ({
     respondWith: (next: (key: string) => EmailProviderFakeResponse) => {
       respond = next;
     },
+    /** Forgets every accepted key, as a provider does once its replay window ends. */
+    expireKeys: () => {
+      accepted.send.clear();
+      accepted.sendBatch.clear();
+    },
     beforeEachRequest: (check: () => Promise<void>) => {
       beforeRequest = check;
     },
