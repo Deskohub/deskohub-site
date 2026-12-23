@@ -197,7 +197,7 @@ export const planReachedStep = Effect.fn("automationReachedSteps.plan")(
               id: run.runId,
               campaignId: target.campaignId,
               versionId: target.versionId,
-              triggerKind: run.triggerKind,
+              trigger: run.trigger,
               skipsPassHolders: skipPassHolders === true,
             })),
             target.at

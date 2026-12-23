@@ -603,6 +603,59 @@ describe.skipIf(!database)("condition units on Postgres", () => {
     ]);
   });
 
+  test.each(["before planning", "after planning"] as const)(
+    "a run whose trigger can't be read %s ends failed and the others pass",
+    async (when) => {
+      const engine = await makeEngine();
+      const seeded = await automation(all(locale("cs-CZ")));
+      const label = when.replace(" ", "-");
+      const [unreadable, healthy] = await readyRuns(seeded, [
+        `${label}-unreadable`,
+        `${label}-healthy`,
+      ]);
+      // A kind a newer release could store. This release's check refuses it.
+      const storeUnknownKind = async () => {
+        const constraint = "email_campaign_automation_runs_trigger_kind_check";
+        const { rows } = await database.pool.query<{ def: string }>(
+          "select pg_get_constraintdef(oid) as def from pg_constraint where conname = $1",
+          [constraint]
+        );
+        await database.pool.query(
+          `alter table email_campaign_automation_runs drop constraint ${constraint}`
+        );
+        await database.pool.query(
+          "update email_campaign_automation_runs set trigger_kind = 'account-closed' where id = $1",
+          [unreadable]
+        );
+        return () =>
+          database.pool.query(
+            `alter table email_campaign_automation_runs add constraint ${constraint} ${requireValue(rows[0]).def} not valid`
+          );
+      };
+
+      let restore: () => Promise<unknown> = () => Promise.resolve();
+      try {
+        if (when === "before planning") restore = await storeUnknownKind();
+        await engine.plan();
+        if (when === "after planning") restore = await storeUnknownKind();
+        await engine.drain(at.add({ seconds: 5 }));
+      } finally {
+        await restore();
+      }
+
+      expect(
+        await readAutomationRun(database.db, requireValue(unreadable))
+      ).toMatchObject({
+        status: "ended",
+        outcome: "failed",
+        outcomeReason: "evaluation-unavailable",
+      });
+      expect(
+        await readAutomationRun(database.db, requireValue(healthy))
+      ).toMatchObject({ status: "active", stepId: "delay" });
+    }
+  );
+
   test("a saved audience deleted before planning ends the runs failed instead of planning them", async () => {
     const engine = await makeEngine();
     const audienceId = await insertAudience(audienceOf(locale("cs-CZ")));
