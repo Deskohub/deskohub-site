@@ -3547,6 +3547,111 @@ describe("DotyposService marked reservation transitions", () => {
   });
 });
 
+describe("DotyposService checked reservation status", () => {
+  test.each([
+    {
+      label: "cancels the version the check accepted",
+      status: "CANCELLED",
+      current: "CONFIRMED",
+      expected: "Success",
+      checked: 1,
+      etags: ['"reservation-v1"'],
+    },
+    {
+      label: "confirms the version the check accepted",
+      status: "CONFIRMED",
+      current: "NEW",
+      expected: "Success",
+      checked: 1,
+      etags: ['"reservation-v1"'],
+    },
+    {
+      label: "leaves a reservation the check refuses",
+      status: "CANCELLED",
+      current: "CONFIRMED",
+      refuse: true,
+      expected: "SyntheticRefusal",
+      checked: 1,
+      etags: [],
+    },
+    {
+      label: "leaves a confirmed reservation the check refuses to confirm",
+      status: "CONFIRMED",
+      current: "CONFIRMED",
+      refuse: true,
+      expected: "SyntheticRefusal",
+      checked: 1,
+      etags: [],
+    },
+    {
+      label: "keeps a reservation somebody changed after the check",
+      status: "CANCELLED",
+      current: "CONFIRMED",
+      patchStatus: 412,
+      expected: "DotyposVersionConflict",
+      checked: 1,
+      etags: ['"reservation-v1"'],
+    },
+    {
+      label: "settles an earlier cancellation",
+      status: "CANCELLED",
+      current: "CANCELLED",
+      refuse: true,
+      expected: "Success",
+      checked: 0,
+      etags: [],
+    },
+    {
+      label: "never revives a cancelled reservation",
+      status: "CONFIRMED",
+      current: "CANCELLED",
+      expected: "DotyposReservationCancelledError",
+      checked: 0,
+      etags: [],
+    },
+  ] as const)("$label", async (row) => {
+    const refused = "refuse" in row;
+    const etags: Array<string | null> = [];
+    const fetchMock = mockDotyposFetch(async (request) => {
+      if (new URL(request.url).pathname === "/signin/token")
+        return tokenResponse();
+      if (request.method === "GET")
+        return Response.json(reservation({ status: row.current }), {
+          headers: { ETag: '"reservation-v1"' },
+        });
+      expect(request.method).toBe("PATCH");
+      expect(await request.json()).toEqual({ status: row.status });
+      etags.push(request.headers.get("If-Match"));
+      return "patchStatus" in row
+        ? new Response(null, { status: row.patchStatus })
+        : Response.json(reservation({ status: row.status }));
+    });
+    const checked: string[] = [];
+    const result = await runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.setReservationStatusIf({
+          reservationId: dotyposReservationId("reservation-id"),
+          status: row.status,
+          check: ({ id }) => {
+            checked.push(id);
+            return refused
+              ? Effect.fail({ _tag: "SyntheticRefusal" as const })
+              : Effect.void;
+          },
+        })
+      ).pipe(Effect.result),
+      fetchMock
+    );
+    expect(result).toMatchObject(
+      row.expected === "Success"
+        ? { _tag: "Success", success: { status: row.status } }
+        : { _tag: "Failure", failure: { _tag: row.expected } }
+    );
+    expect(checked).toHaveLength(row.checked);
+    expect(etags).toEqual([...row.etags]);
+  });
+});
+
 describe("DotyposService reservation customer reassignment", () => {
   const input = {
     reservationId: dotyposReservationId("reservation-id"),

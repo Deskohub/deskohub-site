@@ -735,12 +735,12 @@ it("keeps a timed-out replacement claimed while only the cancelled original is v
       yield* releaseUnlimitedPassDays(replacement).pipe(
         Effect.provideService(DotyposService, {
           ...replacementService,
-          cancelReservation: (id) =>
-            provider.service.cancelReservation(id).pipe(
+          setReservationStatusIf: (input) =>
+            provider.service.setReservationStatusIf(input).pipe(
               Effect.andThen(
                 Effect.fail(
                   new DotyposUncertain({
-                    operation: "cancelReservation",
+                    operation: "setReservationStatusIf",
                     reason: "timeout",
                   })
                 )
@@ -2996,12 +2996,12 @@ it("records no event for an unbooked release or a superseded confirmation", asyn
         confirmUnlimitedPassDays(purchase).pipe(
           Effect.provideService(DotyposService, {
             ...provider.service,
-            confirmReservation: (id) =>
+            setReservationStatusIf: (input) =>
               provider.service
-                .confirmReservation(id)
+                .setReservationStatusIf(input)
                 .pipe(
                   Effect.tap(() =>
-                    id === superseded?.dotyposReservationId
+                    input.reservationId === superseded?.dotyposReservationId
                       ? Effect.promise(() =>
                           requireTestDatabase(database).pool.query(
                             "update workspace_reservations set reservation_state = 'cancelling' where id = $1",

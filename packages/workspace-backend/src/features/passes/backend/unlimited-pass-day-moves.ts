@@ -33,7 +33,10 @@ import {
 } from "../../checkout/backend/reservation/workspace-table-selection";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { movablePassDay } from "./movable-pass-day";
-import { getBookingsWithCapacityClaims } from "./pass-day-capacity-bookings";
+import {
+  getBookingsWithCapacityClaims,
+  locateOmittedPassDays,
+} from "./pass-day-capacity-bookings";
 import type { MovablePassDay, PassDayMovePlan } from "./pass-day-move-plan";
 import {
   createUnlimitedPassDayHold,
@@ -327,16 +330,19 @@ const makePassDayMoves = Effect.gen(function* () {
     if (Result.isFailure(capacity)) return "taken" as const;
     const excluded = new Set([...expired, move.targetReservationId]);
     const teamTableReservationIds = new Set(
-      records.length > 0
-        ? yield* reservations.selectTeamTableDotyposReservationIds(
-            records.map(({ id }) => id)
-          )
-        : []
+      yield* reservations.selectTeamTableDotyposReservationIds(
+        records.map(({ id }) => id)
+      )
+    );
+    const located = yield* locateOmittedPassDays(
+      dotypos.getReservationsByIds,
+      records,
+      claims
     );
     const bookings = getBookingsWithCapacityClaims(
-      records.filter(({ id }) => !excluded.has(id)),
+      located.records.filter(({ id }) => !excluded.has(id)),
       {
-        passDayIntents: claims.filter(
+        passDayIntents: located.intents.filter(
           (claim) =>
             !(
               claim.moveClaim &&

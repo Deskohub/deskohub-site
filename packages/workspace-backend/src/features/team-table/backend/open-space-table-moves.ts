@@ -47,7 +47,10 @@ import {
   isWorkspaceCoworkTableCandidate,
 } from "../../checkout/backend/reservation/workspace-table-selection";
 import { movablePassDay } from "../../passes/backend/movable-pass-day";
-import { getCapacityInventory } from "../../passes/backend/pass-day-capacity-bookings";
+import {
+  getCapacityInventory,
+  locateOmittedPassDays,
+} from "../../passes/backend/pass-day-capacity-bookings";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { getOrdinaryOpenSpaceMoveStanding } from "./team-table-inventory";
@@ -442,7 +445,12 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
     if (Result.isFailure(capacity)) return false;
 
     const ignored = new Set([...expired, move.targetReservationId]);
-    const observed = records.filter(({ id }) => !ignored.has(id));
+    const located = yield* locateOmittedPassDays(
+      dotypos.getReservationsByIds,
+      records,
+      claims
+    );
+    const observed = located.records.filter(({ id }) => !ignored.has(id));
     const startsAndEnds: Array<{ time: bigint; seats: number }> = [];
     const first = move.startsAt.epochNanoseconds;
     const last = move.endsAt.epochNanoseconds;
@@ -455,16 +463,14 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
       }
     };
     const inventory = getCapacityInventory(observed, {
-      passDayIntents: claims,
+      passDayIntents: located.intents,
       localTableClaims: pendingTargets.filter(
         ({ generation }) => generation !== move.generation
       ),
       teamTableReservationIds: new Set(
-        observed.length > 0
-          ? yield* reservations.selectTeamTableDotyposReservationIds(
-              observed.map(({ id }) => id)
-            )
-          : []
+        yield* reservations.selectTeamTableDotyposReservationIds(
+          observed.map(({ id }) => id)
+        )
       ),
     });
     if (

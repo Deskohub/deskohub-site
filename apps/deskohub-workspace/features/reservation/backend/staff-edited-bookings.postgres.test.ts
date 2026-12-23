@@ -14,6 +14,7 @@ import {
   DotyposCustomerIdSchema,
   type DotyposReservation,
   type DotyposReservationId,
+  DotyposService,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
@@ -22,6 +23,7 @@ import { completePassChange } from "@deskohub/workspace-backend/features/passes/
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { getBookableUnlimitedStarts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-capacity";
 import { createUnlimitedPassDayHold } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-dotypos-holds";
+import { confirmUnlimitedPassDays } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-holds";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
@@ -29,7 +31,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { passAdministrationChanges } from "@/db/schema";
+import { passAdministrationChanges, passPurchases } from "@/db/schema";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
@@ -112,14 +114,32 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     /** The booking paths the website, app, MCP and CLI share. */
     const makeWorld = (tables: readonly ReturnType<typeof makeTable>[]) => {
-      const provider = makeInMemoryDotypos({ tables });
+      const omitted = new Set<DotyposReservationId>();
+      let duringRequest = (_operation: string) => {};
+      const provider = makeInMemoryDotypos(
+        { tables },
+        {
+          onRequest: ({ operation }) =>
+            Effect.sync(() => duringRequest(operation)),
+        }
+      );
       const base = Layer.mergeAll(
         database.layer,
         WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
         WorkspaceReservationRepository.Default.pipe(
           Layer.provide(database.layer)
         ),
-        provider.layer,
+        Layer.succeed(DotyposService, {
+          ...provider.service,
+          listActiveReservationsOverlapping: (interval) =>
+            provider.service
+              .listActiveReservationsOverlapping(interval)
+              .pipe(
+                Effect.map((records) =>
+                  records.filter(({ id }) => !omitted.has(id))
+                )
+              ),
+        }),
         TeamTableReleaseGate.fromDecision(true),
         Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
           listLimitations: () => Effect.succeed([]),
@@ -249,7 +269,28 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         provider.reservations.set(id, { ...current, ...change });
       };
 
-      return { provider, run, book, openSpaceSeats, staffEdit };
+      return {
+        provider,
+        run,
+        book,
+        openSpaceSeats,
+        staffEdit,
+        /** Runs `change` once, just before Dotypos answers the first status write. */
+        duringFirstStatusWrite: (change: () => void) => {
+          duringRequest = (operation) => {
+            if (
+              operation !== "setReservationStatusIf" &&
+              operation !== "cancelReservation"
+            )
+              return;
+            duringRequest = () => {};
+            change();
+          };
+        },
+        omitFromLists: (ids: Iterable<DotyposReservationId>) => {
+          for (const id of ids) omitted.add(id);
+        },
+      };
     };
 
     describe("Team Table", () => {
@@ -334,25 +375,23 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const shared = makeTable("OS-A", "2", "cowork:open-space");
       const other = makeTable("OS-B", "1", "cowork:open-space");
 
-      const bookPassDay = async (tables = [shared, other]) => {
+      const stranger = DotyposCustomerIdSchema.make("1002");
+
+      /** A pass whose days run from `day`, one Dotypos booking each. */
+      const bookPassDay = async ({
+        tables = [shared, other],
+        days = 1,
+        confirmed = true,
+      }: {
+        readonly tables?: readonly ReturnType<typeof makeTable>[];
+        readonly days?: number;
+        readonly confirmed?: boolean;
+      } = {}) => {
         const world = makeWorld(tables);
+        const { provider } = world;
         const passId = orderIdSchema.make(crypto.randomUUID());
         const holder = crypto.randomUUID();
         const customerId = DotyposCustomerIdSchema.make("1001");
-        const generation = crypto.randomUUID();
-        const { id } = await world.run(
-          createUnlimitedPassDayHold({
-            passId,
-            customerId,
-            day: {
-              serviceDate: day,
-              tableId: shared.id,
-              interval: getCoworkReservationInterval("open-space", date),
-            },
-            generation,
-          })
-        );
-        await Effect.runPromise(world.provider.service.confirmReservation(id));
         const { pool } = database;
         await pool.query("insert into customer_accounts (id) values ($1)", [
           holder,
@@ -365,26 +404,61 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await pool.query(
           `insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier, status,
              valid_from, valid_until, quote, locale, created_at, unlimited_coffee)
-           values ($1, $2, $2, 'unlimited', 'open-space', 'active', $3::date, $3::date + 1, '{}', 'en-US', now(), false)`,
-          [passId, holder, date]
+           values ($1, $2, $2, 'unlimited', 'open-space', 'active', $3::date, $3::date + $4::int, '{}', 'en-US', now(), false)`,
+          [passId, holder, date, days]
         );
-        await pool.query(
-          `insert into workspace_reservations
-             (checkout_attempt_key, dotypos_customer_id, dotypos_reservation_id, author_account_id,
-              reservation_state, payment_state, fulfillment_state, reservation_details, locale,
-              pass_id, service_date, pass_day_table_id, pass_day_hold_requested_at, pass_day_hold_generation,
-              paid_at, fulfilled_at, reservation_confirmed_at)
-           values (uuid_generate_v7(), $1, $2, $3, 'confirmed', 'paid', 'fulfilled',
-             '{"kind":"cowork","entryTier":"open-space","coffee":false}',
-             'en-US', $4, $5, $6, now(), $7, now(), now(), now())`,
-          [customerId, id, holder, passId, date, shared.id, generation]
-        );
+        const ids: DotyposReservationId[] = [];
+        for (let index = 0; index < days; index++) {
+          const serviceDate = day.add({ days: index });
+          const generation = crypto.randomUUID();
+          const { id } = await world.run(
+            createUnlimitedPassDayHold({
+              passId,
+              customerId,
+              day: {
+                serviceDate,
+                tableId: shared.id,
+                interval: getCoworkReservationInterval(
+                  "open-space",
+                  serviceDate.toString()
+                ),
+              },
+              generation,
+            })
+          );
+          if (confirmed)
+            await Effect.runPromise(provider.service.confirmReservation(id));
+          ids.push(id);
+          await pool.query(
+            `insert into workspace_reservations
+               (checkout_attempt_key, dotypos_customer_id, dotypos_reservation_id, author_account_id,
+                reservation_state, payment_state, fulfillment_state, reservation_details, locale,
+                pass_id, service_date, pass_day_table_id, pass_day_hold_requested_at, pass_day_hold_generation,
+                paid_at, fulfilled_at, reservation_confirmed_at)
+             values (uuid_generate_v7(), $1, $2, $3, $8, 'paid', $9,
+               '{"kind":"cowork","entryTier":"open-space","coffee":false}',
+               'en-US', $4, $5, $6, now(), $7, now(), now(), now())`,
+            [
+              customerId,
+              id,
+              holder,
+              passId,
+              serviceDate.toString(),
+              shared.id,
+              generation,
+              confirmed ? "confirmed" : "confirming",
+              confirmed ? "fulfilled" : "processing",
+            ]
+          );
+        }
+        const statuses = () =>
+          ids.map((id) => provider.reservations.get(id)?.status);
         /** Runs the administrator's cancellation the way its request and retry job do. */
-        const cancelPass = async () => {
+        const cancelPass = async (accessEndsOn = date) => {
           const requestId = crypto.randomUUID();
           await pool.query(
             "update pass_purchases set status = 'cancelled', access_ends_on = $2 where id = $1",
-            [passId, date]
+            [passId, accessEndsOn]
           );
           await pool.query(
             `insert into pass_administration_changes
@@ -397,44 +471,65 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               testEmailAddress("staff-edits-admin"),
               {
                 _tag: "cancel",
-                expectedValidUntil: day.add({ days: 1 }).toString(),
+                expectedValidUntil: day.add({ days }).toString(),
                 refundValue: 0,
                 sendCancellationEmail: false,
               },
             ]
           );
-          const change = await world.run(
-            Effect.gen(function* () {
-              const { db } = yield* WorkspaceDatabase;
-              const [record] = yield* db
-                .select()
-                .from(passAdministrationChanges)
-                .where(eq(passAdministrationChanges.requestId, requestId));
-              assert(record);
-              return yield* completePassChange(record);
-            })
-          );
-          const { rows } = await pool.query<{ reservation_state: string }>(
-            "select reservation_state from workspace_reservations where pass_id = $1",
-            [passId]
-          );
-          return {
-            completed: change.completedAt !== null,
-            dotypos: world.provider.reservations.get(id)?.status,
-            workspace: rows[0]?.reservation_state,
+          const settle = async () => {
+            const change = await world.run(
+              Effect.gen(function* () {
+                const { db } = yield* WorkspaceDatabase;
+                const [record] = yield* db
+                  .select()
+                  .from(passAdministrationChanges)
+                  .where(eq(passAdministrationChanges.requestId, requestId));
+                assert(record);
+                return yield* completePassChange(record);
+              })
+            );
+            const { rows } = await pool.query<{
+              conflicts: string[] | null;
+              states: string[];
+            }>(
+              `select (select transfer_progress->'conflicts' from pass_administration_changes where request_id = $2) as conflicts,
+                 array_agg(reservation_state::text order by service_date) as states
+               from workspace_reservations where pass_id = $1`,
+              [passId, requestId]
+            );
+            return {
+              completed: change.completedAt !== null,
+              conflicts: rows[0]?.conflicts ?? [],
+              dotypos: statuses(),
+              workspace: rows[0]?.states,
+            };
           };
+          return { ...(await settle()), settle };
         };
-        const booked = world.provider.reservations.get(id);
+        const [firstId] = ids;
+        assert(firstId);
+        const booked = provider.reservations.get(firstId);
         assert(booked);
         return {
           ...world,
           booked,
           cancelPass,
-          edit: (change: Partial<DotyposReservation>) =>
-            world.staffEdit(id, change),
+          ids,
+          passId,
+          statuses,
+          edit: (change: Partial<DotyposReservation>, index = 0) => {
+            const id = ids[index];
+            assert(id);
+            world.staffEdit(id, change);
+          },
         };
       };
 
+      const onDate = (on: string) => ({
+        startDate: `${on}T09:00:00.000Z`,
+        endDate: `${on}T17:00:00.000Z`,
+      });
       const withoutMarker = { note: "Synthetic staff note" };
       const earlierEnd = {
         endDate: Temporal.Instant.from(
@@ -458,13 +553,25 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ["added a seat", { seats: "2" }, { "OS-B": 1 }],
         [
           "moved it to another date",
-          {
-            startDate: `${otherDate}T09:00:00.000Z`,
-            endDate: `${otherDate}T17:00:00.000Z`,
-          },
+          onDate(otherDate),
           { "OS-A": 2, "OS-B": 1 },
         ],
         ["cancelled it", { status: "CANCELLED" }, { "OS-A": 2, "OS-B": 1 }],
+        [
+          "gave it to another customer",
+          { _customerId: stranger },
+          { "OS-A": 1, "OS-B": 1 },
+        ],
+        [
+          "gave it to another customer at another table",
+          { _customerId: stranger, _tableId: other.id },
+          { "OS-A": 2 },
+        ],
+        [
+          "cleared its table",
+          { _tableId: undefined },
+          { "OS-A": 1, "OS-B": 1 },
+        ],
       ] as const)(
         "counts only its Dotypos booking after staff %s",
         async (_label, change, seats) => {
@@ -479,22 +586,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ["moved it", { _tableId: other.id }],
         ["replaced its note", withoutMarker],
         ["shortened it", earlierEnd],
-        [
-          "moved it to another date",
-          {
-            startDate: `${otherDate}T09:00:00.000Z`,
-            endDate: `${otherDate}T17:00:00.000Z`,
-          },
-        ],
+        ["moved it to another date", onDate(otherDate)],
       ] as const)(
         "is cancelled in Dotypos with its pass after staff %s",
         async (_label, change) => {
           const { cancelPass, edit, openSpaceSeats } = await bookPassDay();
           edit(change);
-          expect(await cancelPass()).toEqual({
+          expect(await cancelPass()).toMatchObject({
             completed: true,
-            dotypos: "CANCELLED",
-            workspace: "cancelled",
+            conflicts: [],
+            dotypos: ["CANCELLED"],
+            workspace: ["cancelled"],
           });
           expect(await openSpaceSeats()).toEqual({ "OS-A": 2, "OS-B": 1 });
         }
@@ -515,7 +617,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         } as const;
 
         test("moves automatically while it is as Workspace booked it", async () => {
-          const { book, provider } = await bookPassDay([teamTable, other]);
+          const { book, provider } = await bookPassDay({
+            tables: [teamTable, other],
+          });
           expect((await book(party)).outcome).toBe("created");
           const active = [...provider.reservations.values()]
             .filter(({ status }) => status !== "CANCELLED")
@@ -531,10 +635,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ] as const)(
           "never moves automatically after staff %s",
           async (_label, change) => {
-            const { book, booked, edit, provider } = await bookPassDay([
-              teamTable,
-              other,
-            ]);
+            const { book, booked, edit, provider } = await bookPassDay({
+              tables: [teamTable, other],
+            });
             edit(change);
             expect((await book(party)).outcome).toBe("unavailable");
             expect([...provider.reservations.values()]).toEqual([
@@ -544,14 +647,112 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         );
       });
 
-      test("is left alone when its Dotypos booking belongs to another customer", async () => {
-        const { cancelPass, edit } = await bookPassDay();
-        edit({ _customerId: DotyposCustomerIdSchema.make("1002") });
-        expect(await cancelPass()).toEqual({
+      test("keeps its seat while the Dotypos list omits it", async () => {
+        const { ids, omitFromLists, openSpaceSeats } = await bookPassDay();
+        omitFromLists(ids);
+        expect(await openSpaceSeats()).toEqual({ "OS-A": 1, "OS-B": 1 });
+      });
+
+      test("blocks its new table while the Dotypos list omits it", async () => {
+        const { edit, ids, omitFromLists, openSpaceSeats } =
+          await bookPassDay();
+        edit({ _tableId: other.id });
+        omitFromLists(ids);
+        expect(await openSpaceSeats()).toEqual({ "OS-A": 2 });
+      });
+
+      test("is left alone, and reported to staff, when its Dotypos booking belongs to another customer", async () => {
+        const { cancelPass, edit } = await bookPassDay({ days: 2 });
+        edit({ _customerId: stranger }, 1);
+        const { settle, ...refused } = await cancelPass();
+        expect(refused).toEqual({
           completed: false,
-          dotypos: "CONFIRMED",
-          workspace: "cancelling",
+          conflicts: [day.add({ days: 1 }).toString()],
+          dotypos: ["CANCELLED", "CONFIRMED"],
+          workspace: ["cancelled", "cancelling"],
         });
+
+        edit({ _customerId: DotyposCustomerIdSchema.make("1001") }, 1);
+        expect(await settle()).toEqual({
+          completed: true,
+          conflicts: [],
+          dotypos: ["CANCELLED", "CANCELLED"],
+          workspace: ["cancelled", "cancelled"],
+        });
+      });
+
+      test("is never cancelled once staff give it to another customer during the cancellation", async () => {
+        const { cancelPass, duringFirstStatusWrite, edit } = await bookPassDay({
+          days: 6,
+        });
+        duringFirstStatusWrite(() => edit({ _customerId: stranger }, 5));
+        const { conflicts, dotypos } = await cancelPass();
+        expect(dotypos.at(-1)).toBe("CONFIRMED");
+        expect(dotypos.slice(0, -1)).toEqual(Array(5).fill("CANCELLED"));
+        expect(conflicts).toEqual([day.add({ days: 5 }).toString()]);
+      });
+
+      test("is cancelled when staff moved it past the date the pass ends", async () => {
+        const { cancelPass, edit } = await bookPassDay({ days: 3 });
+        edit(onDate(otherDate));
+        expect(await cancelPass(day.add({ days: 1 }).toString())).toMatchObject(
+          {
+            completed: true,
+            dotypos: ["CANCELLED", "CANCELLED", "CANCELLED"],
+            workspace: ["cancelled", "cancelled", "cancelled"],
+          }
+        );
+      });
+
+      test("is cancelled when staff moved it past the end of a pass cancelled on its last day", async () => {
+        const { cancelPass, edit } = await bookPassDay({ days: 2 });
+        edit(onDate(otherDate));
+        expect(await cancelPass(day.add({ days: 2 }).toString())).toMatchObject(
+          {
+            completed: true,
+            dotypos: ["CANCELLED", "CONFIRMED"],
+            workspace: ["cancelled", "confirmed"],
+          }
+        );
+      });
+
+      test("stays booked when staff moved it to a date the member keeps", async () => {
+        const { cancelPass, edit } = await bookPassDay({ days: 3 });
+        edit(onDate(date), 2);
+        expect(await cancelPass(day.add({ days: 1 }).toString())).toMatchObject(
+          {
+            completed: true,
+            conflicts: [],
+            dotypos: ["CONFIRMED", "CANCELLED", "CONFIRMED"],
+            // The pass no longer covers the day it was booked for.
+            workspace: ["confirmed", "cancelled", "cancelled"],
+          }
+        );
+      });
+
+      test("is not confirmed once staff give it to another customer", async () => {
+        const { edit, passId, run, statuses } = await bookPassDay({
+          confirmed: false,
+        });
+        edit({ _customerId: stranger });
+        const confirmed = await run(
+          Effect.gen(function* () {
+            const { db } = yield* WorkspaceDatabase;
+            const [purchase] = yield* db
+              .select()
+              .from(passPurchases)
+              .where(eq(passPurchases.id, passId));
+            assert(purchase);
+            return yield* Effect.result(
+              confirmUnlimitedPassDays(purchase, {
+                from: purchase.validFrom,
+                until: purchase.validUntil,
+              })
+            );
+          })
+        );
+        expect(confirmed._tag).toBe("Failure");
+        expect(statuses()).toEqual(["NEW"]);
       });
     });
   }

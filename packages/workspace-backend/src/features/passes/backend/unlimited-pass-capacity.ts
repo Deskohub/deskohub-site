@@ -1,4 +1,4 @@
-import type { DotyposTableId } from "@deskohub/dotypos";
+import { DotyposService, type DotyposTableId } from "@deskohub/dotypos";
 import {
   type WorkspaceProductMonitorOption,
   workspaceProductMonitorOptions,
@@ -87,6 +87,7 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
   now: Temporal.Instant,
   supersedeOrderId?: OrderId
 ) {
+  const dotypos = yield* DotyposService;
   const inventory = yield* makeProviderInventory;
   const workspaceReservations = yield* WorkspaceReservationRepository;
   const first = Arr.headNonEmpty(dates);
@@ -103,6 +104,7 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
       tables: inventory.tables,
       observations: observeCapacityInventory(
         workspaceReservations,
+        dotypos.getReservationsByIds,
         inventory.listActiveReservationsOverlapping({
           startDate: new Date(
             getOccupancyWindow(

@@ -23,6 +23,7 @@ import { CurrentCustomerAccount } from "../../account/backend/current-customer-a
 import { hasVerifiedActiveLogin } from "../../account/backend/verified-active-login";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 import { ReservationAccessService } from "../../reservation-access/backend/reservation-access.service";
+import { isAttachedPassDayBooking } from "./match-unlimited-pass-day-hold";
 import { hasPendingPassChange } from "./pass-administration-pending";
 import { openUnlimitedAccessCookie } from "./unlimited-access-capability";
 import { hasUnlimitedRenewalOverlap } from "./unlimited-pass-window";
@@ -93,6 +94,7 @@ const readPassDay = Effect.fn("passes.unlimitedAccess.readDay")(function* (
       reservation: {
         id: workspaceReservations.id,
         dotyposId: workspaceReservations.dotyposReservationId,
+        customerId: workspaceReservations.dotyposCustomerId,
       },
     })
     .from(passPurchases)
@@ -214,6 +216,7 @@ const readPassAccess = Effect.fn("passes.unlimitedAccess.read")(function* (
     passId: access.id,
     reservationId: reservation.id,
     dotyposId: reservation.dotyposId,
+    customerId: reservation.customerId,
     holderAccountId: access.holderAccountId,
   } as const;
 });
@@ -229,6 +232,7 @@ const isSamePassDay = (expected: OpenAccessDay, actual: OpenAccessDay) =>
   expected.view.date.equals(actual.view.date) &&
   expected.reservationId === actual.reservationId &&
   expected.dotyposId === actual.dotyposId &&
+  expected.customerId === actual.customerId &&
   expected.bounds.startsAt.equals(actual.bounds.startsAt) &&
   expected.bounds.endsAt.equals(actual.bounds.endsAt);
 
@@ -307,10 +311,14 @@ export const loadUnlimitedAccess = Effect.fn("passes.unlimitedAccess.load")(
     const booked =
       record && Option.getOrUndefined(decodeBookedReservation(record).interval);
     // Staff may give the day another table or other hours in Dotypos. The pass
-    // still grants its whole day, unless they moved the booking off that day.
+    // still grants its whole day, unless they moved the booking off that day or
+    // gave it to another customer.
     const isBookedToday =
       record?.status === "CONFIRMED" &&
-      record.id === access.dotyposId &&
+      isAttachedPassDayBooking(record, {
+        reservationId: access.dotyposId,
+        customerId: access.customerId,
+      }) &&
       booked !== undefined &&
       Temporal.Instant.compare(booked.startsAt, access.bounds.endsAt) < 0 &&
       Temporal.Instant.compare(booked.endsAt, access.bounds.startsAt) > 0;

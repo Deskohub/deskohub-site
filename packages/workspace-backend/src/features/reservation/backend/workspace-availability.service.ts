@@ -1,7 +1,8 @@
-import type {
-  DotyposReservation,
-  DotyposReservationId,
-  DotyposReservationInterval,
+import {
+  type DotyposReservation,
+  type DotyposReservationId,
+  type DotyposReservationInterval,
+  DotyposService,
 } from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import type {
@@ -278,6 +279,7 @@ type MeetingRoomUnavailableDatesRequest = {
 
 const implementation = Effect.gen(function* () {
   const advisoryInventory = yield* AdvisoryAvailabilityInventory;
+  const dotypos = yield* DotyposService;
   const providerInventory = yield* makeProviderInventory;
   const workspaceReservations = yield* AvailabilityClaims;
   const gates = yield* AvailabilityGates;
@@ -325,6 +327,7 @@ const implementation = Effect.gen(function* () {
               inventory.tables,
               observeCapacityInventory(
                 workspaceReservations,
+                dotypos.getReservationsByIds,
                 readReservations,
                 passDayIntents
               ),

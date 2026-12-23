@@ -517,20 +517,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         const interrupted = {
           layer: Layer.succeed(DotyposService, {
             ...service,
-            cancelReservation: (id) =>
-              cancelAvailable
-                ? service.cancelReservation(id)
-                : Effect.fail(
-                    new DotyposVersionConflict({
-                      operation: "cancelReservation",
-                      message: "Fixture rollback was interrupted",
-                    })
-                  ),
-            confirmReservation: (id) =>
-              service.confirmReservation(id).pipe(
+            setReservationStatusIf: (input) => {
+              if (input.status === "CANCELLED")
+                return cancelAvailable
+                  ? service.setReservationStatusIf(input)
+                  : Effect.fail(
+                      new DotyposVersionConflict({
+                        operation: "setReservationStatusIf",
+                        message: "Fixture rollback was interrupted",
+                      })
+                    );
+              return service.setReservationStatusIf(input).pipe(
                 Effect.tap(() =>
                   Effect.promise(async () => {
-                    confirmAttempts.push(id);
+                    confirmAttempts.push(input.reservationId);
                     if (confirmAttempts.length === 1) {
                       await database.pool.query(
                         "update customer_accounts set deleted_at=now(), dotypos_customer_id=null where id=$1",
@@ -539,7 +539,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     }
                   })
                 )
-              ),
+              );
+            },
           }),
         };
         const pending = await run(completePassChange(change), interrupted);

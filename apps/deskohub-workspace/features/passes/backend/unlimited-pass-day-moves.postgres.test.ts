@@ -698,7 +698,13 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
       "update pass_purchases set status = 'withdrawn', access_ends_on = valid_from where id = $1",
       [day.passId]
     );
-    const layer = day.runtime();
+    let unconditionalCancellations = 0;
+    const layer = day.runtime({
+      cancelReservation: (id) => {
+        unconditionalCancellations++;
+        return provider.service.cancelReservation(id);
+      },
+    });
     const release = Effect.gen(function* () {
       const { db } = yield* WorkspaceDatabase;
       const [purchase] = yield* db
@@ -720,6 +726,7 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
     await Effect.runPromise(release.pipe(Effect.provide(layer)));
     expect((await day.readDay()).reservation_state).toBe("cancelled");
     expect((await day.getRecord(target.id)).status).toBe("CANCELLED");
+    expect(unconditionalCancellations).toBe(0);
   });
 
   test("a competing allocation waits for the move and sees the ordinary claim", async () => {

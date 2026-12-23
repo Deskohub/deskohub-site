@@ -277,6 +277,7 @@ export const makeAvailabilityClaims = (
   selectTeamTableDotyposReservationIds: Effect.fn(
     "workspaceReservations.selectTeamTableDotyposReservationIds"
   )(function* (ids) {
+    if (ids.length === 0) return [];
     const rows = yield* db
       .select({ id: workspaceReservations.dotyposReservationId })
       .from(workspaceReservations)

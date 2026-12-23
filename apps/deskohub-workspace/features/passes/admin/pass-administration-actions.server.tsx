@@ -288,7 +288,7 @@ export async function PassAdministrationAudit({
             )}
             {!!event.transferProgress?.conflicts.length && (
               <AdministrationAlert status="error">
-                {m.passActionsTransferConflict(
+                {m.passActionsBookingConflict(
                   {
                     dates: event.transferProgress.conflicts
                       .map((date) =>

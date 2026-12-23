@@ -94,15 +94,35 @@ export const bookPassDay = Effect.fn("bookPassDay")(function* (
   );
 });
 
+/** Gives back a claimed day that turned out to be booked on a date the member keeps. */
+export const keepClaimedPassDay = Effect.fn("keepClaimedPassDay")(function* (
+  attempt: PassDayAttempt &
+    Pick<WorkspaceReservationRow, "reservationConfirmedAt">,
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  yield* db
+    .update(workspaceReservations)
+    .set({
+      reservationState: attempt.reservationConfirmedAt
+        ? "confirmed"
+        : "confirming",
+      updatedAt: now,
+    })
+    .where(matchesPassDayAttempt(attempt));
+});
+
 /**
  * Ends a released pass day: cancelled when it had a provider hold, else
  * expired. Only a booked day's cancellation is a customer event, recorded
- * with it; a day another writer moved on records nothing.
+ * with it; a day another writer moved on records nothing. Nor does a day whose
+ * booking stays in Dotypos, on a date the member keeps.
  */
 export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
   attempt: PassDayAttempt,
   releasedId: DotyposReservationId | undefined,
-  now: Temporal.Instant
+  now: Temporal.Instant,
+  { bookingStays = false }: { readonly bookingStays?: boolean } = {}
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
   yield* transaction(
@@ -123,7 +143,7 @@ export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
           dotyposCustomerId: workspaceReservations.dotyposCustomerId,
           reservationConfirmedAt: workspaceReservations.reservationConfirmedAt,
         });
-      if (releasedId && released?.reservationConfirmedAt) {
+      if (releasedId && !bookingStays && released?.reservationConfirmedAt) {
         yield* recordCustomerEvent({
           kind: "reservation-cancelled",
           occurredAt: now,

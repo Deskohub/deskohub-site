@@ -292,12 +292,8 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
             .set({ status: "cancelled", accessEndsOn })
             .where(eq(passPurchases.id, passId));
           yield* cancelPassUnlimitedAutoRenewal(passId, now);
-          return yield* insertPassChange(
-            input,
-            actor,
-            now,
-            accessEndsOn < purchase.validUntil ? "pending" : "completed"
-          );
+          // Even on the last day, staff may have moved a booking past the end.
+          return yield* insertPassChange(input, actor, now, "pending");
         })
       ).pipe(WorkspaceLockSections.passPurchaseFulfillment(passId));
     }).pipe(WorkspaceLockSections.unlimitedPassRecovery(passId));

@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 import assert from "node:assert/strict";
 import {
+  DotyposCustomerIdSchema,
   DotyposRejected,
   type DotyposReservation,
   DotyposService,
@@ -215,6 +216,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                       return {
                         id,
                         _tableId: "14",
+                        _customerId: DotyposCustomerIdSchema.make("1"),
                         status: "CONFIRMED",
                         startDate: startsAt,
                         endDate: endsAt,
@@ -966,6 +968,26 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         deskLabel: "Desk 15",
       });
     });
+
+    test.each([
+      ["the customer", {}],
+      ["the customer and table", { _tableId: DotyposTableIdSchema.make("15") }],
+      ["the customer and hours", { endDate: "2030-03-31T14:00:00Z" }],
+    ])(
+      "withholds the code after staff change %s of the day",
+      async (_label, change) => {
+        const { orderId } = await seedPass("reserved-desk");
+        const access = await load(orderId, "reserved-desk", buyer, during, {
+          issue,
+          staffEdit: {
+            ...change,
+            _customerId: DotyposCustomerIdSchema.make("999999"),
+          },
+        });
+        expect(access.state).toBe("retry");
+        expect(access).not.toHaveProperty("code");
+      }
+    );
 
     test("opens for the whole pass day after staff change its hours", async () => {
       const { orderId } = await seedPass("open-space");

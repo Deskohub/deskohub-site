@@ -263,6 +263,7 @@ export class WorkspaceTableAssignmentService extends Context.Service<
             tables: dotypos.getTables(),
             observations: observeCapacityInventory(
               workspaceReservations,
+              dotypos.getReservationsByIds,
               dotypos.listActiveReservationsOverlapping(
                 getOccupancyWindowDates(window)
               ),

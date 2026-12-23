@@ -144,9 +144,11 @@ To make room on a future Prague date, Workspace can reassign unseated Open Space
 
 Availability includes a Team Table slot only when a table is clear or every blocker can be moved. Checkout checks live availability again and places the Team Table hold only after the moves have cleared its table. Reassignment preserves the Open Space booking, payment, and door code.
 
-Staff can change a held or confirmed booking directly in Dotypos. Workspace then follows the table, time, and seats shown there: a moved Team Table or Unlimited day blocks only its new table, and a cancelled booking frees its table. Automatic reassignment leaves alone any Unlimited day whose table, hours, or seats staff changed, or whose Workspace reference staff removed from the note.
+Staff can change a held or confirmed booking directly in Dotypos. Workspace then follows the table, time, and seats shown there: a moved Team Table or Unlimited day blocks only its new table, and a cancelled booking frees its table. Automatic reassignment leaves alone any Unlimited day whose table, hours, or seats staff changed, or whose Workspace reference staff removed from the note. If staff clear an Unlimited day's table, the day keeps its last table until staff set another, because the member can still enter.
 
-A member whose Unlimited day staff moved to another table keeps access for that day. If staff move the day to another date or cancel it, access for the original day stops. Cancelling the membership cancels its remaining days in Dotypos, including those staff changed. Workspace never cancels a booking that staff gave to another customer.
+A member whose Unlimited day staff moved to another table keeps access for that day. If staff move the day to another date, cancel it, or give it to another customer, access for the original day stops.
+
+Cancelling or shortening a membership cancels the days booked in Dotypos on or after the date it ends. The date shown in Dotypos decides: a day staff moved past the end is cancelled, and a day staff moved to an earlier date the member keeps stays booked. Workspace never cancels or confirms a booking that staff gave to another customer. The change then stays unfinished, and the membership's change history names the days staff must check in Dotypos.
 
 ## Cross-family rules
 

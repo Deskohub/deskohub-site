@@ -28,6 +28,7 @@ import { syncPassUnlimitedAutoRenewalDate } from "../backend/unlimited-auto-rene
 import {
   attemptUnlimitedPassHolds,
   confirmUnlimitedPassDays,
+  type PassDayRelease,
   readUnlimitedPassDays,
   releaseUnlimitedPassDays,
 } from "../backend/unlimited-pass-holds";
@@ -131,22 +132,53 @@ const hasUnsettledDayMoves = Effect.fn("hasUnsettledDayMoves")(function* (
   return unsettledMove !== undefined;
 });
 
-const releasePassChangeDays = Effect.fn("releasePassChangeDays")(function* (
-  purchase: Purchase,
-  range: DayRange
+/** Shows staff which days' bookings they must check in Dotypos. */
+const saveBookingConflicts = Effect.fn("saveBookingConflicts")(function* (
+  record: ChangeRecord,
+  conflicts: readonly PlainDate[]
 ) {
-  if (range.from >= range.until) return true;
+  if (!record.transferProgress && conflicts.length === 0) return;
+  const { db } = yield* WorkspaceDatabase;
+  yield* db
+    .update(passAdministrationChanges)
+    .set({
+      transferProgress: {
+        rollingBack: false,
+        attempted: [],
+        transferred: [],
+        conflicts,
+      },
+    })
+    .where(eq(passAdministrationChanges.requestId, record.requestId));
+});
+
+const releasePassChangeDays = Effect.fn("releasePassChangeDays")(function* (
+  record: ChangeRecord,
+  purchase: Purchase,
+  range: DayRange,
+  release: PassDayRelease
+) {
   if (yield* hasUnsettledDayMoves(purchase.id, range)) return false;
-  yield* releaseUnlimitedPassDays(purchase, range);
+  const { heldByOthers } = yield* releaseUnlimitedPassDays(purchase, release);
+  yield* saveBookingConflicts(record, heldByOthers);
   const rows = yield* readUnlimitedPassDays(purchase.id);
   return rows.every(
     (row) =>
-      row.serviceDate < range.from ||
-      row.serviceDate >= range.until ||
       row.reservationState === "cancelled" ||
-      row.reservationState === "hold_expired"
+      row.reservationState === "hold_expired" ||
+      (row.reservationState !== "cancelling" &&
+        (row.serviceDate < range.from || row.serviceDate >= range.until))
   );
 });
+
+/** Releases every day booked on or after the date the member's access ends. */
+const endPassDays = (
+  record: ChangeRecord,
+  purchase: Purchase,
+  endsOn: PlainDate,
+  until: PlainDate
+) =>
+  releasePassChangeDays(record, purchase, { from: endsOn, until }, { endsOn });
 
 const transferPassDays = Effect.fn("transferPassDays")(function* (
   record: ChangeRecord,
@@ -312,7 +344,8 @@ const rollbackPassChangeHolds = Effect.fn("rollbackPassChangeHolds")(function* (
       .set({ holdRollbackAt: now })
       .where(eq(passAdministrationChanges.requestId, record.requestId));
   }
-  if (!(yield* releasePassChangeDays(purchase, range))) return record;
+  if (!(yield* releasePassChangeDays(record, purchase, range, { range })))
+    return record;
   return yield* transaction(
     Effect.gen(function* () {
       if (grant) {
@@ -468,10 +501,12 @@ export const completePassChange = Effect.fn("completePassChange")(function* (
         if (!purchase.accessEndsOn)
           return yield* new PassChangeRefused({ reason: "changed" });
         if (
-          yield* releasePassChangeDays(purchase, {
-            from: purchase.accessEndsOn,
-            until: purchase.validUntil,
-          })
+          yield* endPassDays(
+            current,
+            purchase,
+            purchase.accessEndsOn,
+            purchase.validUntil
+          )
         ) {
           return yield* transaction(finishPassChange(current, "completed"));
         }
@@ -497,10 +532,7 @@ export const completePassChange = Effect.fn("completePassChange")(function* (
           );
         }
         if (
-          yield* releasePassChangeDays(purchase, {
-            from: end,
-            until: change.expectedValidUntil,
-          })
+          yield* endPassDays(current, purchase, end, change.expectedValidUntil)
         ) {
           return yield* transaction(finishPassChange(current, "completed"));
         }
