@@ -1,5 +1,6 @@
 import { ProviderRetryPolicy } from "@deskohub/provider-request";
-import { Config, Duration, Effect, Option, type Redacted } from "effect";
+import { servesProduction } from "@deskohub/provider-request/production-deployment";
+import { Duration, Effect, type Redacted } from "effect";
 
 /** How the package reaches one PostHog project's email API. */
 export interface PostHogEmailConnection {
@@ -42,13 +43,14 @@ const postHogEmailRequestTimeouts = {
   nonProduction: Duration.seconds(30),
 } as const;
 
-/** The per-attempt timeout of the deployment `VERCEL_ENV` names. */
-export const deploymentPostHogEmailRequestTimeout = Effect.gen(function* () {
-  const environment = yield* Config.option(Config.String("VERCEL_ENV"));
-  return Option.contains(environment, "production")
-    ? postHogEmailRequestTimeouts.production
-    : postHogEmailRequestTimeouts.nonProduction;
-}).pipe(Effect.orDie);
+/** The per-attempt timeout of the running deployment. */
+export const deploymentPostHogEmailRequestTimeout = Effect.map(
+  servesProduction,
+  (production) =>
+    production
+      ? postHogEmailRequestTimeouts.production
+      : postHogEmailRequestTimeouts.nonProduction
+);
 
 /** The connection's per-attempt timeout. */
 export const postHogEmailAttemptTimeout = (

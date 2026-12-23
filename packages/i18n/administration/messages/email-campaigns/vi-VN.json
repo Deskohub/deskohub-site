@@ -303,8 +303,6 @@
   "emailCampaignsAudienceProductChoose": "Chọn",
   "emailCampaignsAudienceProductChooseValueError": "Vui lòng chọn ít nhất một giá trị.",
   "emailCampaignsAudienceProductFamilyCowork": "Coworking",
-  "emailCampaignsAudienceProductFamilyMeetingRoom": "Phòng họp",
-  "emailCampaignsAudienceProductFamilyOffice": "Văn phòng",
   "emailCampaignsAudienceProductLabel": "Sản phẩm",
   "emailCampaignsAudienceProductPropertyCoffee": "Cà phê",
   "emailCampaignsAudienceProductPropertyDays": "Số ngày",
@@ -954,6 +952,7 @@
   "emailCampaignsComposerSaveContentInvalid": "Nội dung có lỗi. Vui lòng sửa các vấn đề được liệt kê rồi lưu chiến dịch.",
   "emailCampaignsComposerSaveDraft": "Lưu bản nháp",
   "emailCampaignsComposerSaveFailed": "Không thể lưu chiến dịch. Vui lòng thử lại.",
+  "emailCampaignsComposerSavePublishedEmailInvalid": "Chọn một email đã xuất bản và còn khả dụng. Nếu bạn vừa chọn, hãy tải lại trang rồi chọn lại.",
   "emailCampaignsComposerSaveReadOnly": "Chiến dịch này không còn là bản nháp và không thể chỉnh sửa.",
   "emailCampaignsComposerSaving": "Đang lưu…",
   "emailCampaignsComposerSingleLocaleAudienceCzech": "Nhóm người nhận chỉ gồm khách hàng nói tiếng Séc.",
@@ -972,7 +971,7 @@
   "emailCampaignsComposerTitleHint": "Chỉ quản trị viên mới thấy tên này.",
   "emailCampaignsComposerPublishedEmailLabel": "Nội dung email",
   "emailCampaignsComposerInlineEmail": "Viết trong chiến dịch",
-  "emailCampaignsComposerPublishedEmailInvalid": "Chọn một email tiếp thị đã xuất bản và còn khả dụng.",
+  "emailCampaignsComposerPublishedEmailInvalid": "Chọn một email đã xuất bản và còn khả dụng.",
   "emailCampaignsComposerPublishedEmailConsent": "Email này chỉ được gửi cho người đã đồng ý nhận email tiếp thị.",
   "emailCampaignsComposerTitleLabel": "Tên",
   "emailCampaignsComposerTitlePlaceholder": "Giờ mở cửa mùa xuân",
@@ -1267,5 +1266,6 @@
   "emailCampaignsSendingFailureRecipientsUnavailable": "Không thể xác định người nhận vì Dotypos hoặc cơ sở dữ liệu không khả dụng. Chưa có gì được gửi và mã vẫn còn hiệu lực; vui lòng thử lại sau ít phút.",
   "emailCampaignsSendingFailureEmailSetupMissing": "Email chiến dịch chưa được cấu hình cho bản triển khai này. Vui lòng yêu cầu nhà phát triển kiểm tra các biến môi trường cho email chiến dịch.",
   "emailCampaignsComposerEditPublishedEmail": "Chỉnh sửa email trong thư viện",
+  "emailCampaignsComposerPublishedEmailPurposeMismatch": "Mục đích của email này không còn khớp với chiến dịch. Mục đích quyết định người nhận có cần đồng ý nhận email tiếp thị hay không. Chọn email khác, hoặc chuyển sang “Viết trong chiến dịch”, lưu rồi chọn lại email này.",
   "emailCampaignsComposerPublishedEmailTriggerMismatch": "Email này dùng giá trị kích hoạt không khớp với điều kiện kích hoạt của tự động hóa này. Hãy chọn email phù hợp hoặc cập nhật luồng."
 }

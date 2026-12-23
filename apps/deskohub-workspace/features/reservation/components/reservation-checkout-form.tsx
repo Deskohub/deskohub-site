@@ -108,6 +108,8 @@ type ReservationCheckoutFormProps<
     readonly officeSelection?: OfficeReservationDetails;
     /** Some linked choices depend on information that the link cannot supply. */
     readonly canApply?: (searchParams: URLSearchParams) => boolean;
+    /** Runs when the site tool puts a link's selection on the form. */
+    readonly onApply?: (searchParams: URLSearchParams) => void;
     /** Visits each selection field a link's parameters set, in link order. */
     readonly fromSearchParams: (
       searchParams: URLSearchParams,
@@ -192,6 +194,7 @@ function useReservationFormSiteTool<Input extends FieldValues>({
       }),
     applySelection: (searchParams) => {
       if (selection.canApply?.(searchParams) === false) return false;
+      selection.onApply?.(searchParams);
       let changed = false;
       selection.fromSearchParams(searchParams, (name, value) => {
         if (Object.is(form.getValues(name), value)) return;

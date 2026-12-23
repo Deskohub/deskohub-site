@@ -12,7 +12,7 @@ const bookingWindow = {
 };
 
 describe("Team Table booking selection", () => {
-  test("opens a size from live inventory and keeps a valid linked date and slot", () => {
+  test("opens a party size that a live table fits and keeps a valid linked date and slot", () => {
     expect(
       getTableBookingSelection(
         { seats: 6, date: "2026-12-01", startTime: "09:15", endTime: "10:00" },
@@ -26,7 +26,7 @@ describe("Team Table booking selection", () => {
     });
   });
 
-  test("does not take a time from an unsupported size or out-of-range date", () => {
+  test("does not take a time from a party no table fits or out-of-range date", () => {
     expect(
       getTableBookingSelection(
         { seats: 7, date: "2027-05-28", startTime: "09:15", endTime: "10:00" },
@@ -59,7 +59,7 @@ describe("Team Table booking selection", () => {
     ).toBeUndefined();
   });
 
-  test("uses only the selected start's ends for the current size and date", () => {
+  test("uses only the selected start's ends for the current party size and date", () => {
     const available = {
       date: "2026-12-01",
       seats: 4,

@@ -5008,6 +5008,91 @@ test("Unlimited card replacement survives the account exit and older clients can
   );
 });
 
+const { reservationId: _, stateLabel, ...staffOrderPayment } = staffOrder.link;
+const staffPassId = "01980000-0000-7000-8000-0000000000bb";
+
+test.each([
+  {
+    tag: "AdminPayments.loadOrder",
+    before: { ...staffOrder, link: null },
+    added: {
+      passLink: {
+        ...staffOrderPayment,
+        passId: staffPassId,
+        statusLabel: stateLabel,
+      },
+    },
+  },
+  {
+    tag: "AdminPayments.loadOperation",
+    before: {
+      operationId: "synthetic-operation",
+      operation: staffOperation,
+      providerAvailable: true,
+      providerStatus: "available",
+      linkedReservationId: null,
+    },
+    added: { linkedPassId: staffPassId },
+  },
+])("$tag names the pass a payment bought", ({ added, before, tag }) => {
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const reporting = { ...before, ...added };
+  const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+  // A website from before the field drops it.
+  expect<unknown>(readAdminPaymentsBaseline(tag, "success", bytes)).toEqual(
+    before
+  );
+});
+
+test("an invoice names its pass product, which older websites drop", () => {
+  const recordedDetail = successValues["AdminInvoices.getInvoice"][0];
+  const recordedPreview =
+    successValues["AdminInvoices.previewInvoiceCancellation"][1];
+  if (!recordedDetail || !recordedPreview) throw new Error("Missing fixture");
+  const passStaysActive = "unlimited";
+  for (const { tag, before, reporting } of [
+    {
+      tag: "AdminInvoices.getInvoice",
+      before: recordedDetail,
+      reporting: {
+        ...recordedDetail,
+        passProduct: "unlimited",
+        cancellationPlan: {
+          ...recordedDetail.cancellationPlan,
+          passStaysActive,
+        },
+      },
+    },
+    {
+      tag: "AdminInvoices.previewInvoiceCancellation",
+      before: recordedPreview,
+      reporting: { ...recordedPreview, passStaysActive },
+    },
+  ]) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+    expect<unknown>(readAdminInvoicesBaseline(tag, "success", bytes)).toEqual(
+      before
+    );
+  }
+});
+
 test.each(["deleted-account", "withdrawn-account"])(
   "a forwarded exchange reports the person of a %s",
   (reason) => {
@@ -5035,6 +5120,30 @@ test.each(["deleted-account", "withdrawn-account"])(
     expect<unknown>(readBaseline(tag, "success", bytes)).toEqual(response);
   }
 );
+
+test("a published campaign email carries its purpose, which older websites drop", () => {
+  const tag = "AdminCampaigns.listPublishedEmails";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing published campaign emails RPC");
+  const [recorded] = successValues[tag];
+  if (!recorded) throw new Error("Missing published campaign emails fixture");
+  const response = recorded.map((email) => ({
+    ...email,
+    purpose: "operational",
+  }));
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(readAdminCampaignsBaseline(tag, "success", bytes)).toEqual(
+    recorded
+  );
+});
 
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {

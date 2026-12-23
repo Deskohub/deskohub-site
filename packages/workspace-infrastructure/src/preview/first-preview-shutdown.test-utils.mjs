@@ -11,7 +11,7 @@ import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-env
 import { recordPreviewDrain } from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
 import { immutableRepository, publishedCollection } from "../../../../.github/actions/workspace-backend-preview/registry.test-utils.mjs";
 import { firstPreviewPair, publishPreviewPair } from "./first-preview-publication.test-utils.mjs";
-import { drainStorageFixture, waitForPreviewClosure } from "./preview-drain.test-utils.mjs";
+import { drainStorageFixture, passPreviewClosure } from "./preview-drain.test-utils.mjs";
 import { removingQueues } from "./preview-queue-removal.test-utils.mjs";
 import { notFoundBody } from "./preview-registry-retirement.test-utils.ts";
 import { closingOptions } from "./preview-shutdown.test-utils.mjs";
@@ -138,7 +138,7 @@ export async function firstPreviewClosure({ merged = true, installed = false } =
   async function close() {
     storage.close(merged, false);
     // GitHub records closure to the second. Clean up in a later one.
-    await waitForPreviewClosure(pr);
+    passPreviewClosure(pr);
   }
   function removeIntegration() {
     assert.ok(world.branches.delete(branchId));

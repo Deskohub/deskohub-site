@@ -18,6 +18,7 @@
   "administratorsGrantGranted": "Das Konto {email} hat jetzt die Administratorrolle.",
   "administratorsGrantAlreadyAdministrator": "Das Konto {email} hat die Administratorrolle bereits. Es wurde nichts geändert.",
   "administratorsGrantAccountNotFound": "Mit dieser E-Mail-Adresse meldet sich kein Konto bei Deskohub an. Bitten Sie die Person, sich einmal mit dieser E-Mail-Adresse bei Deskohub anzumelden, und versuchen Sie es erneut.",
+  "administratorsGrantReviewAccount": "Diese E-Mail-Adresse gehört zu einem Prüfkonto für das App-Verzeichnis. Ein Prüfkonto kann die Administratorrolle nicht erhalten. Geben Sie eine andere E-Mail-Adresse ein.",
   "administratorsGrantFailed": "Die Administratorrolle konnte nicht vergeben werden. Versuchen Sie es erneut.",
   "administratorsEmailRequired": "Geben Sie eine E-Mail-Adresse ein.",
   "administratorsEmailInvalid": "Geben Sie eine gültige E-Mail-Adresse ein.",

@@ -124,6 +124,17 @@ describe("ChoiceList", () => {
       expect(onSelect.mock.calls).toEqual([["a"], ["b"]]);
     });
 
+    test("a held Space chooses once and never scrolls the page", () => {
+      const { radios, onSelect } = list();
+      attachRadios(radios);
+      pressKey(radios[1], " ");
+      for (let held = 0; held < 3; held++) {
+        const event = pressKey(radios[1], " ", { repeat: true });
+        expect(event.preventDefault).toHaveBeenCalled();
+      }
+      expect(onSelect.mock.calls).toEqual([["b"]]);
+    });
+
     test("other keys are left to the browser", () => {
       const { radios, onSelect } = list();
       attachRadios(radios);

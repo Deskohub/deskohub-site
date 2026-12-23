@@ -39,15 +39,20 @@ describe("getBookingLocale", () => {
 });
 
 describe("getInitialDraft", () => {
-  test("requires a choice when an explicit Team Table size is unavailable", () => {
+  test("opens a Team Table on the agent's number of people, else the smallest group", () => {
     const table = { ...start, offerings: [bookingTeamTableOffering] };
-    expect(
-      getInitialDraft({ ...table, selection: { family: "table", seats: 3 } })
-        .tableSeats
-    ).toBe("");
-    expect(
-      getInitialDraft({ ...table, selection: { family: "table" } }).tableSeats
-    ).toBe("4");
+    const tablePeople = (seats?: number) =>
+      getInitialDraft({
+        ...table,
+        selection: { family: "table", ...(seats !== undefined && { seats }) },
+      }).tablePeople;
+
+    expect(tablePeople(3)).toBe("3");
+    // An older tool description has agents send a table size.
+    expect(tablePeople(4)).toBe("4");
+    // Kept for the form to reject, so the group never shrinks unnoticed.
+    expect(tablePeople(9)).toBe("9");
+    expect(tablePeople()).toBe("2");
   });
   test("opens on the first family and options, today, one day and one seat", () => {
     expect(getInitialDraft(start)).toEqual({
@@ -60,7 +65,7 @@ describe("getInitialDraft", () => {
       tableEndTime: "",
       dayCount: "1",
       seats: "1",
-      tableSeats: "",
+      tablePeople: "2",
     });
   });
 
@@ -119,16 +124,20 @@ const messages = async (
   );
 
 describe("makeBookingDraftSchema", () => {
-  test("decodes an offered Team Table size and exact quarter-hour interval", async () => {
+  test("books a Team Table for any group from two people to the largest table", async () => {
     const tableStart = {
       ...start,
-      offerings: [...start.offerings, bookingTeamTableOffering],
+      offerings: [
+        ...start.offerings,
+        { ...bookingTeamTableOffering, seats: 6 },
+        bookingTeamTableOffering,
+      ],
     };
     const resolver = effectSchemaResolver(makeBookingDraftSchema(tableStart));
     const selection = {
       ...getInitialDraft(tableStart),
       family: "table" as const,
-      tableSeats: "4",
+      tablePeople: "3",
       tableStartTime: "09:15",
       tableEndTime: "10:45",
     };
@@ -138,19 +147,30 @@ describe("makeBookingDraftSchema", () => {
     ).toEqual({
       family: "table",
       date: bookingToday,
-      seats: 4,
+      seats: 3,
       start_time: "09:15",
       end_time: "10:45",
     });
-    expect(
-      (
-        await resolver(
-          { ...selection, tableSeats: "3" },
-          undefined,
-          resolverOptions
-        )
-      ).errors
-    ).toHaveProperty("tableSeats");
+    const accepts = async (tablePeople: string) => {
+      const { errors } = await resolver(
+        { ...selection, tablePeople },
+        undefined,
+        resolverOptions
+      );
+      return !("tablePeople" in errors);
+    };
+    expect(await Promise.all(["2", "4", "5", "6"].map(accepts))).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(await Promise.all(["", "1", "2.5", "7"].map(accepts))).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   test("builds the cowork arguments for one date and tier", async () => {

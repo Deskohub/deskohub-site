@@ -21,6 +21,10 @@ import {
   PreparedBatch,
   renderedMessagesOf,
 } from "./campaign-batch-delivery.service";
+import {
+  getCampaignEmailVersion,
+  writtenCampaignContent,
+} from "./campaign-published-email";
 import type { CampaignDeliveryAttempt } from "./campaign-send-queue.service";
 import { OnceCampaignLifecycle } from "./once-campaign-lifecycle";
 
@@ -132,14 +136,36 @@ export class CampaignDeliveryService extends Context.Service<
               if (
                 !emailId ||
                 !versionId ||
-                campaign.purpose !== "marketing" ||
                 Object.keys(campaign.content).length > 0
               )
                 return incomplete(attempt);
-              return Effect.succeedSome<DeliveredCampaign>({
-                ...campaign,
-                publication: { emailId, versionId },
-              });
+              return getCampaignEmailVersion(db, versionId).pipe(
+                Effect.flatMap((version) =>
+                  Option.match(
+                    Option.fromUndefinedOr(version).pipe(
+                      Option.flatMap(({ document }) =>
+                        writtenCampaignContent(document)
+                      )
+                    ),
+                    {
+                      onNone: () =>
+                        Effect.succeedSome<DeliveredCampaign>({
+                          ...campaign,
+                          publication: { emailId, versionId },
+                        }),
+                      onSome: (content) =>
+                        version?.emailId === emailId &&
+                        version.document.purpose === campaign.purpose &&
+                        version.document.templateKey === campaign.templateKey
+                          ? Effect.succeedSome<DeliveredCampaign>({
+                              ...campaign,
+                              content,
+                            })
+                          : incomplete(attempt),
+                    }
+                  )
+                )
+              );
             })
           );
 

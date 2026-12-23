@@ -45,6 +45,7 @@ import {
   loadCoworkCustomerPasses,
   unreadCoworkCustomerPasses,
 } from "../backend/cowork-customer-passes";
+import { isLinkedWorkstationAutoAdded } from "../cowork-workstation-origin-link";
 import {
   CoworkReservationForm,
   CoworkReservationFormFallback,
@@ -74,6 +75,8 @@ type CoworkReservationPageData = {
 type CoworkPageSelection = CoworkReservationInput & {
   readonly bookingPasses: CoworkEntryPacks;
   readonly initialEntryPack?: InitialCoworkEntryPack;
+  /** Whether the form had added the workstation it opens with. */
+  readonly initialWorkstationAutoAdded: boolean;
 };
 
 const applyEntryPack = (
@@ -82,7 +85,7 @@ const applyEntryPack = (
   passId: string | undefined,
   today: string,
   dateWasRequested: boolean
-): CoworkPageSelection => {
+): Omit<CoworkPageSelection, "initialWorkstationAutoAdded"> => {
   if (passId === undefined) return { ...values, bookingPasses };
 
   const pack = bookingPasses.packs.find(({ id }) => id === passId);
@@ -227,8 +230,15 @@ export const coworkReservationPage = createReservationPage({
       (values.entryTier === getEntryPackCoworkTier(restoredPack.tier) &&
         (restoredPack.tier !== "reserved-desk-workstation" ||
           values.monitorOption));
+    const restoredValues = keepsPackTier
+      ? values
+      : withOfferedStay(signedValues, pageData);
     const initialValues: CoworkPageSelection = {
-      ...(keepsPackTier ? values : withOfferedStay(signedValues, pageData)),
+      ...restoredValues,
+      initialWorkstationAutoAdded: isLinkedWorkstationAutoAdded(
+        searchParams,
+        restoredValues
+      ),
       date: values.date,
       bookingPasses,
       initialEntryPack: restoredPack
@@ -256,16 +266,27 @@ export const coworkReservationPage = createReservationPage({
       pageData
     );
     const { bookingPasses } = pageData;
+    const toPageSelection = (
+      values: Omit<CoworkPageSelection, "initialWorkstationAutoAdded">
+    ): CoworkPageSelection => ({
+      ...values,
+      initialWorkstationAutoAdded: isLinkedWorkstationAutoAdded(
+        searchParams,
+        values
+      ),
+    });
     const requestedPack = pageData.entryPackOffered
       ? getSearchParam(searchParams, "pass")
       : undefined;
     if (requestedPack !== undefined || !lastReservation) {
-      return applyEntryPack(
-        queryValues,
-        bookingPasses,
-        requestedPack,
-        today,
-        getSearchParam(searchParams, "date") === queryValues.date
+      return toPageSelection(
+        applyEntryPack(
+          queryValues,
+          bookingPasses,
+          requestedPack,
+          today,
+          getSearchParam(searchParams, "date") === queryValues.date
+        )
       );
     }
 
@@ -281,13 +302,13 @@ export const coworkReservationPage = createReservationPage({
       rememberedValues.coffee === queryValues.coffee &&
       rememberedValues.monitorOption === queryValues.monitorOption
     ) {
-      return { ...queryValues, bookingPasses };
+      return toPageSelection({ ...queryValues, bookingPasses });
     }
 
     const values = (yield* isRememberedCoworkOfferAvailable(rememberedValues))
       ? rememberedValues
       : queryValues;
-    return { ...values, bookingPasses };
+    return toPageSelection({ ...values, bookingPasses });
   }),
   // Every price and the initial availability render with the content, so no
   // option streams in later and resizes the form.
@@ -310,7 +331,12 @@ export const coworkReservationPage = createReservationPage({
       submittedCode,
     }),
   renderForm: ({
-    initialValues: { bookingPasses, initialEntryPack, ...initialValues },
+    initialValues: {
+      bookingPasses,
+      initialEntryPack,
+      initialWorkstationAutoAdded,
+      ...initialValues
+    },
     ...form
   }) => (
     <CoworkReservationForm
@@ -322,6 +348,7 @@ export const coworkReservationPage = createReservationPage({
       initialAvailability={form.initialAvailability}
       initialEntryPack={initialEntryPack}
       initialValues={initialValues}
+      initialWorkstationAutoAdded={initialWorkstationAutoAdded}
       locale={form.locale}
       overnightStayOffered={form.pageData.overnightStayOffered}
       passPurchaseOffered={form.pageData.passPurchaseOffered}
