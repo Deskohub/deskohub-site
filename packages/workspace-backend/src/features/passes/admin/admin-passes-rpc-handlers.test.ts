@@ -4,6 +4,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   AdminPassChangeRequest,
   AdminPassesRpcs,
@@ -251,7 +252,9 @@ test("refuses a pass change from a caller without an administrator grant", async
   });
 });
 
-const heldWithdrawal = {
+const heldWithdrawal: Effect.Success<
+  ReturnType<PassWithdrawalAdministration["Service"]["retry"]>
+>["withdrawal"] = {
   passId,
   product: "unlimited",
   submittedAt: "2026-12-01T08:00:00Z",
@@ -260,9 +263,15 @@ const heldWithdrawal = {
   steps: [],
   isHeldUp: true,
   blocker: null,
-  days: [{ date: "2026-12-10", reason: "two-bookings", bookedOn: null }],
+  days: [
+    {
+      date: plainDateStringSchema.make("2026-12-10"),
+      reason: "two-bookings",
+      bookedOn: null,
+    },
+  ],
   givenAwayDates: [],
-} as const;
+};
 
 test("retries a pass withdrawal and records who asked for it", async () => {
   const { result, recorded } = await run(
