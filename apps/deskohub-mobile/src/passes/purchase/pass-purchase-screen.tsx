@@ -1,3 +1,4 @@
+import { getLocaleDefinition } from "@deskohub/i18n/locale-registry";
 import type {
   BeginCustomerPassPurchase,
   CustomerAccountState,
@@ -500,7 +501,8 @@ function PassPurchaseFlow({
       kind,
       details,
       profile,
-      needsProfile
+      needsProfile,
+      getLocaleDefinition(locale).phoneRegion
     );
     if (!validated.ok) {
       setProblems(validated.problems);
