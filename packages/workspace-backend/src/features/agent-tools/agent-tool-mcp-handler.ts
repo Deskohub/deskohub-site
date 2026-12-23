@@ -452,26 +452,28 @@ const makeAgentToolMcpServer = <R>({
     const html = viewDocuments.get(view.uri);
     if (html === undefined) continue;
     const resourceMeta = getViewResourceMeta({ view, siteOrigin, client });
-    server.registerResource(
-      view.name,
-      view.uri,
-      {
-        title: view.title,
-        description: view.description,
-        mimeType: agentToolViewMimeType,
-        _meta: resourceMeta,
-      },
-      () => ({
-        contents: [
-          {
-            uri: view.uri,
-            mimeType: agentToolViewMimeType,
-            text: html,
-            _meta: resourceMeta,
-          },
-        ],
-      })
-    );
+    for (const uri of [view.uri, ...(view.replacedUris ?? [])]) {
+      server.registerResource(
+        view.name,
+        uri,
+        {
+          title: view.title,
+          description: view.description,
+          mimeType: agentToolViewMimeType,
+          _meta: resourceMeta,
+        },
+        () => ({
+          contents: [
+            {
+              uri,
+              mimeType: agentToolViewMimeType,
+              text: html,
+              _meta: resourceMeta,
+            },
+          ],
+        })
+      );
+    }
   }
   const callable = new Set(
     tools.filter((tool) => isAgentToolGranted(tool, caller)).map(toName)

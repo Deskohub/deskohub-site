@@ -69,7 +69,7 @@ const renderForm = ({
     onFindTableTimes: mock(
       (_selection: Parameters<FormProps["onFindTableTimes"]>[0]) => undefined
     ),
-    onTableDateOrSizeChange: mock(() => undefined),
+    onTableDateOrPeopleChange: mock(() => undefined),
     onReserve: mock(
       (
         _selection: Parameters<FormProps["onReserve"]>[0],
@@ -163,19 +163,35 @@ describe("BookingForm", () => {
       }),
       offerings: [...bookingOfferings(), bookingTeamTableOffering],
     };
-    const { onFindTableTimes, onCheck, onTableDateOrSizeChange, rerender } =
+    const { onFindTableTimes, onCheck, onTableDateOrPeopleChange, rerender } =
       renderForm({ start });
     const view = within(document.body);
-    fireEvent.click(
-      view.getByRole("button", {
-        name: m.bookingWidgetFindTimes({}, { locale }),
-      })
+    const people = view.getByRole("spinbutton", {
+      name: m.bookingWidgetTeamTablePeopleLabel({}, { locale }),
+    });
+    const findTimes = () =>
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.bookingWidgetFindTimes({}, { locale }),
+        })
+      );
+    fireEvent.change(people, { target: { value: "5" } });
+    findTimes();
+    await waitFor(() =>
+      expect(people.getAttribute("aria-invalid")).toBe("true")
     );
+    expect(onFindTableTimes).not.toHaveBeenCalled();
+
+    // Three people at a four-seat table book three seats.
+    fireEvent.change(people, { target: { value: "3" } });
+    expect(people.getAttribute("aria-invalid")).toBe("false");
+    onTableDateOrPeopleChange.mockClear();
+    findTimes();
     await waitFor(() =>
       expect(onFindTableTimes).toHaveBeenCalledWith({
         family: "table",
         date: bookingToday,
-        seats: 4,
+        seats: 3,
       })
     );
 
@@ -184,7 +200,7 @@ describe("BookingForm", () => {
       family: "table",
       table: {
         date: bookingToday,
-        seats: 4,
+        seats: 3,
         slotMinutes: 15,
         usableFrom: "00:00",
         usableUntil: null,
@@ -217,7 +233,7 @@ describe("BookingForm", () => {
       expect(onCheck).toHaveBeenCalledWith({
         family: "table",
         date: bookingToday,
-        seats: 4,
+        seats: 3,
         start_time: "23:45",
         end_time: "00:15",
       })
@@ -234,7 +250,7 @@ describe("BookingForm", () => {
     fireEvent.click(
       view.getByRole("radio", { name: bookingTeamTableOffering.name })
     );
-    expect(onTableDateOrSizeChange).toHaveBeenCalledTimes(1);
+    expect(onTableDateOrPeopleChange).toHaveBeenCalledTimes(1);
     expect(
       view.queryByRole("combobox", {
         name: m.bookingWidgetStartTimeLabel({}, { locale }),
