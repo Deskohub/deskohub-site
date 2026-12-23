@@ -157,7 +157,7 @@ const setUp = async () => {
     provider,
     cancel: () =>
       runtime.runPromise(
-        ReservationAdministrationService.use((service) =>
+        Effect.flatMap(ReservationAdministrationService, (service) =>
           service.cancel({
             actor,
             reservationId: reservation.id,
@@ -167,7 +167,7 @@ const setUp = async () => {
       ),
     restore: () =>
       runtime.runPromise(
-        ReservationAdministrationService.use((service) =>
+        Effect.flatMap(ReservationAdministrationService, (service) =>
           service.restore({
             actor,
             reservationId: reservation.id,
@@ -189,7 +189,7 @@ const setUp = async () => {
       );
       const { cancelled_at } = requireValue(stored, "Expected a reservation");
       await runtime.runPromise(
-        WorkspaceReservationEmailService.use((service) =>
+        Effect.flatMap(WorkspaceReservationEmailService, (service) =>
           service.sendCancellationEmail({
             reservation: details(),
             cancelledAt: Temporal.Instant.from(cancelled_at),
