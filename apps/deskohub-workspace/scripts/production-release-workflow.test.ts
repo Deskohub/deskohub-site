@@ -237,6 +237,7 @@ describe("deploy-workspace-production workflow", () => {
     for (const [name, command] of [
       ["Apply the foundation", "foundation"],
       ["Promote the staged Cloud Run release", "promote"],
+      ["Record that the release passed its checks", "confirm"],
       ["Restore and verify the recorded Cloud Run baseline", "restore"],
     ] as const) {
       const [before, after] = (stepByName(name).run ?? "").split(
@@ -256,6 +257,7 @@ describe("deploy-workspace-production workflow", () => {
       "Promote the staged Vercel deployment",
       "Verify canonical Vercel smoke",
       "Verify canonical Cloud Run health",
+      "Record that the release passed its checks",
       "Commit the verified production cutover",
       "Restore and verify the recorded Vercel baseline",
       "Restore and verify the recorded Cloud Run baseline",
@@ -270,11 +272,31 @@ describe("deploy-workspace-production workflow", () => {
     ).toBeUndefined();
     const commit = stepByName("Commit the verified production cutover");
     expect(commit.if).toContain("steps.smoke-vercel.outcome == 'success'");
-    expect(commit.if).toContain("steps.smoke-gcp.outcome == 'success'");
+    expect(commit.if).toContain("steps.confirm-gcp.outcome == 'success'");
     const indexNow = stepByName("Submit published pages to IndexNow");
     expect(indexNow.if).toBe("steps.verified.outcome == 'success'");
     expect(indexNow["continue-on-error"]).toBe(true);
     expect(indexNow["timeout-minutes"]).toBeGreaterThan(0);
+  });
+
+  test("records a good release only after every check of the cutover", () => {
+    const confirms = (step: WorkflowStep) =>
+      step.run?.includes("release.run.ts confirm") === true;
+    const steps = cutover.steps ?? [];
+    expect(allSteps.filter(confirms)).toHaveLength(1);
+    const confirm = steps.find(confirms);
+    // Without a status function, a step runs only while all before it passed.
+    expect(confirm?.if).toBe(
+      "needs.vercel-baseline.outputs.backend-deploy == 'true'"
+    );
+    const checks = steps.flatMap((step, index) =>
+      step.name?.startsWith("Verify") ? [index] : []
+    );
+    expect(checks.length).toBeGreaterThan(4);
+    expect(steps.findIndex(confirms)).toBeGreaterThan(Math.max(...checks));
+    for (const index of checks) {
+      expect(steps[index]?.["continue-on-error"]).toBeUndefined();
+    }
   });
 
   test("reserves time for both cutover finalizers", () => {

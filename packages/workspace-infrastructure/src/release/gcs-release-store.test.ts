@@ -677,7 +677,11 @@ describe("Cloud Storage release record store", () => {
         )
       )
     );
-    expect(settled.record.pendingApply).toBeNull();
-    expect(settled.record.active?.releaseId).toBe(target?.releaseId);
+    // The stored record says the release serves, but not that it is good.
+    expect(settled.record.pendingApply).toMatchObject({
+      target: { releaseId: target?.releaseId },
+      unverifiedSince: DateTime.formatIso(t0),
+    });
+    expect(settled.record.active).toBeNull();
   });
 });

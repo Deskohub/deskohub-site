@@ -26,6 +26,7 @@ import {
 import {
   applyReleaseFoundation,
   CoordinatedReleaseState,
+  confirmRelease,
   deliverRelease,
   promoteRelease,
   recoverRelease,
@@ -95,6 +96,23 @@ const promoteCommand = Command.make(
       })
     );
   })
+);
+
+const confirmCommand = Command.make(
+  "confirm",
+  { releaseId: releaseIdFlag },
+  Effect.fn("WorkspaceReleaseCommand.confirm")(function* ({ releaseId }) {
+    yield* printJson(
+      yield* confirmRelease(
+        yield* ReleaseStack,
+        yield* Schema.decodeEffect(ReleaseId)(releaseId)
+      )
+    );
+  })
+).pipe(
+  Command.withDescription(
+    "Record that a promoted release passed its checks, so later releases may return to it. Run it only after the checks"
+  )
 );
 
 const baselineCommand = Command.make("baseline", {}, () =>
@@ -193,7 +211,7 @@ const deliverCommand = Command.make(
   })
 ).pipe(
   Command.withDescription(
-    "Stage a digest-pinned build, verify its zero-traffic revision, promote and settle it"
+    'Stage a digest-pinned build, verify its zero-traffic revision and promote it. It serves unverified until "confirm" records that its checks passed'
   )
 );
 
@@ -315,6 +333,7 @@ export const releaseCommand = Command.make("workspace-release").pipe(
     foundationCommand,
     stageCommand,
     promoteCommand,
+    confirmCommand,
     verifyCutoverEvidenceCommand,
     restoreCommand,
     recoverCommand,

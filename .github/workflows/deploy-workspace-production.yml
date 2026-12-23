@@ -436,7 +436,7 @@ jobs:
     # Keep the running job alive so ordinary cancellation reaches both finalizers.
     if: always() && needs.migrate-and-verify.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 145
+    timeout-minutes: 155
     environment: ${{ needs.vercel-baseline.outputs.backend-deploy == 'true' && 'workspace-gcp-production' || 'Production – deskohub-workspace-site' }}
     permissions: *gcp-permissions
     env: *gcp-env
@@ -589,12 +589,36 @@ jobs:
           API_ID_TOKEN: ${{ steps.canonical-health-auth.outputs.id_token }}
         run: *verify-cloud-run-health
 
+      # The first token may have expired by now: it lasts an hour.
+      - name: Refresh production Google Cloud credentials to record the checks
+        id: confirm-auth
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        timeout-minutes: 2
+        uses: *production-access-action
+        with: *production-access-inputs
+
+      # Until this is recorded the release counts as unverified, so a run lost
+      # anywhere above never becomes the next release's rollback target.
+      - name: Record that the release passed its checks
+        id: confirm-gcp
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        timeout-minutes: 8
+        working-directory: packages/workspace-infrastructure
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.confirm-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          release_id="$(jq -er .releaseId "$RUNNER_TEMP/workspace-gcp-staged.json")"
+          WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
+          export WORKSPACE_STACK_CONFIG
+          exec bun release.run.ts confirm --release-id "$release_id"
+
       - name: Commit the verified production cutover
         id: verified
         if: >-
           success() && steps.smoke-vercel.outcome == 'success' &&
           (needs.vercel-baseline.outputs.backend-deploy == 'false' ||
-            steps.smoke-gcp.outcome == 'success')
+            steps.confirm-gcp.outcome == 'success')
         run: "true"
 
       # These finalizers must remain independent so both providers are tried
