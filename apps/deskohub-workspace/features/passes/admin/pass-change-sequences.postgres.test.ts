@@ -52,12 +52,21 @@ import {
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
 /**
- * Set these to explore other sequences; a failure names its own seed. The
- * default twelve include an extension over a lost booking, a failed extension
- * whose new booking staff moved, and a transfer after staff cancelled a day.
+ * Each default seed plays a sequence that an earlier version of the pass
+ * changes got wrong: an extension over a lost booking, a failed extension whose
+ * new booking staff moved, a booking nothing followed, or a day that ended
+ * without staff being told. Set both variables to explore other sequences; a
+ * failure names its own seed.
  */
-const seed = Number(process.env.PASS_SEQUENCES_SEED ?? 2049);
-const sequences = Number(process.env.PASS_SEQUENCES_COUNT ?? 12);
+const { PASS_SEQUENCES_SEED: firstSeed, PASS_SEQUENCES_COUNT: count } =
+  process.env;
+const seeds =
+  firstSeed && count
+    ? Array.from(
+        { length: Number(count) },
+        (_, index) => Number(firstSeed) + index
+      )
+    : [2049, 2051, 2052, 2053, 2054, 2055, 2057, 3027, 3031, 3062, 3134];
 const changesPerSequence = 5;
 
 /** mulberry32: the same seed always gives the same sequence. */
@@ -759,7 +768,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       return log;
     };
 
-    test.each(Array.from({ length: sequences }, (_, index) => seed + index))(
+    test.each(seeds)(
       "leaves Dotypos and the pass agreeing (seed %d)",
       playSequence
     );
