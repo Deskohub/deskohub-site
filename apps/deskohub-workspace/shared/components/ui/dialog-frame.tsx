@@ -4,6 +4,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import type * as React from "react";
+import { useRef } from "react";
 import { cn } from "@/shared/utils";
 import { buttonVariants } from "./button";
 
@@ -87,23 +88,54 @@ const markScrolled = ({ currentTarget }: React.UIEvent<HTMLElement>) => {
 };
 
 /**
- * Scrolls to a control that takes focus from within the panel. Radix wraps
- * focus around the panel's ends without scrolling, and the close button at the
- * end is always in view, so the first control could take focus out of sight.
+ * Scrolls to a control that Tab or Shift+Tab moves focus to within the panel.
+ * Radix wraps focus around the panel's ends without scrolling, and the close
+ * button at the end is always in view, so the first control could take focus
+ * out of sight. Focus moved by a press or a script never scrolls the panel: a
+ * pressed control must stay under the pointer.
  */
-const revealFocused = (event: React.FocusEvent<HTMLElement>) => {
-  const { currentTarget: panel, relatedTarget, target } = event;
-  // A popover opened from the panel reports its focus here too, a press moves
-  // focus to what is already under the pointer, and opening the panel has to
-  // leave its title in view. The panel and its close button never need it.
-  if (
-    target !== panel &&
-    panel.contains(target) &&
-    panel.contains(relatedTarget) &&
-    target.parentElement !== panel &&
-    target.matches(":focus-visible")
-  )
-    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+const useTabReveal = () => {
+  /** The Tab press whose focus move hasn't arrived yet. */
+  const pendingTab = useRef<"forwards" | "backwards" | null>(null);
+  const forgetTab = () => {
+    pendingTab.current = null;
+  };
+
+  return {
+    // Captured, because Radix wraps focus while it handles the key.
+    onKeyDownCapture: ({ key, shiftKey }: React.KeyboardEvent) => {
+      if (key === "Tab")
+        pendingTab.current = shiftKey ? "backwards" : "forwards";
+    },
+    onKeyUpCapture: forgetTab,
+    onPointerDownCapture: forgetTab,
+    onFocus: (event: React.FocusEvent<HTMLElement>) => {
+      const { currentTarget: panel, relatedTarget, target } = event;
+      const tab = pendingTab.current;
+      forgetTab();
+      if (!tab) return;
+      // Shift+Tab found nothing before the panel's own focus, and Radix brought
+      // it back, so it goes on to the end, as it does from the first control.
+      if (target === panel) {
+        if (tab === "backwards")
+          panel.querySelector<HTMLElement>(":scope > button")?.focus();
+        return;
+      }
+      // A popover opened from the panel reports its focus here too, and the
+      // close button is always in view.
+      if (
+        panel.contains(target) &&
+        panel.contains(relatedTarget) &&
+        target.parentElement !== panel
+      ) {
+        // Keeps the control clear of the close button. Only for this scroll:
+        // Firefox also applies it to a press or drag in a text field.
+        panel.style.scrollPadding = "3.25rem 0 0.75rem";
+        target.scrollIntoView({ block: "nearest", inline: "nearest" });
+        panel.style.removeProperty("scroll-padding");
+      }
+    },
+  };
 };
 
 /**
@@ -149,15 +181,16 @@ function OverlayPanel({
   onOpenAutoFocus,
   ...props
 }: OverlayPanelProps) {
+  const tabReveal = useTabReveal();
+
   return (
     <DialogPrimitive.Content
       className={cn(
-        // The scroll padding keeps a focused control clear of the close button.
-        "group/overlay flex scroll-pt-13 scroll-pb-3 flex-col overflow-y-auto overscroll-contain outline-none",
+        "group/overlay flex flex-col overflow-y-auto overscroll-contain outline-none",
         overlayMotion,
         className
       )}
-      onFocus={revealFocused}
+      {...tabReveal}
       onOpenAutoFocus={(event) => {
         onOpenAutoFocus?.(event);
         if (event.currentTarget instanceof HTMLElement)

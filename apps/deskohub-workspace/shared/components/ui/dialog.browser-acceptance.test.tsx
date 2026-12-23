@@ -279,6 +279,94 @@ for (const engine of [chromium, firefox, webkit]) {
       }
     }
   );
+
+  test.skipIf(!available)(
+    `a pop-up that opens on itself lets the first Shift+Tab reach its close button in ${engine.name()}`,
+    async () => {
+      const engineBrowser = await engine.launch({ headless: true });
+      try {
+        await withPage(async (page) => {
+          await page.setViewportSize({ width: 667, height: 375 });
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          await page
+            .getByRole("button", { name: "Open tall dialog", exact: true })
+            .click();
+          const panel = page.getByRole("dialog", { name: "Tall dialog" });
+          await expectInBrowser(panel).toBeFocused();
+          await page.keyboard.press("Shift+Tab");
+          await expectInBrowser(
+            panel.getByRole("button", { name: "Close", exact: true })
+          ).toBeFocused();
+        }, engineBrowser);
+      } finally {
+        await engineBrowser.close();
+      }
+    }
+  );
+
+  test.skipIf(!available)(
+    `a pop-up stays still when a press or a script moves focus in ${engine.name()}`,
+    async () => {
+      const engineBrowser = await engine.launch({ headless: true });
+      try {
+        await withPage(async (page) => {
+          await page.setViewportSize({ width: 667, height: 375 });
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          await page
+            .getByRole("button", { name: "Open tall form", exact: true })
+            .click();
+          const panel = page.getByRole("dialog", { name: "Tall form" });
+          const field = panel.getByLabel("First field");
+          const close = panel.getByRole("button", {
+            name: "Close",
+            exact: true,
+          });
+          const scrollTop = () => panel.evaluate((node) => node.scrollTop);
+          await field.fill("Winter sale offer 2027");
+          // A Tab press that is over must not count for the focus below.
+          await page.keyboard.press("Shift+Tab");
+          await expectInBrowser(close).toBeFocused();
+
+          // The field sits close under the panel's top edge.
+          await field.evaluate((node) => {
+            const scroller = node.closest('[role="dialog"]');
+            if (!scroller) throw new Error("The panel is missing.");
+            scroller.scrollTop +=
+              node.getBoundingClientRect().top -
+              scroller.getBoundingClientRect().top -
+              20;
+          });
+          const before = await scrollTop();
+          expect(before).toBeGreaterThan(0);
+
+          const box = await field.boundingBox();
+          if (!box) throw new Error("The field is not visible.");
+          const x = box.x + 60;
+          const y = box.y + box.height / 2;
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await expectInBrowser(field).toBeFocused();
+          await page.mouse.move(x + 1, y);
+          await page.mouse.up();
+          expect(await scrollTop()).toBe(before);
+          // The cursor stays where the press was, inside the text.
+          await page.keyboard.type("X");
+          expect((await field.inputValue()).indexOf("X")).toBeGreaterThan(0);
+
+          await close.focus();
+          await panel.evaluate((node) => {
+            node.scrollTop = node.scrollHeight;
+          });
+          const end = await scrollTop();
+          await field.evaluate((node) => node.focus({ preventScroll: true }));
+          await expectInBrowser(field).toBeFocused();
+          expect(await scrollTop()).toBe(end);
+        }, engineBrowser);
+      } finally {
+        await engineBrowser.close();
+      }
+    }
+  );
 }
 
 test.skipIf(!chromiumAvailable)(
