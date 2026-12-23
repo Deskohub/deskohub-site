@@ -132,7 +132,6 @@ export class CampaignDeliveryService extends Context.Service<
               if (
                 !emailId ||
                 !versionId ||
-                campaign.purpose !== "marketing" ||
                 Object.keys(campaign.content).length > 0
               )
                 return incomplete(attempt);

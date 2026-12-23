@@ -41,8 +41,8 @@ export type AutomatedCampaign = CampaignRow & {
 /**
  * An automated campaign's working copy as stored now: the campaign row, its
  * automation row with the decoded flow, its audience, its latest linked
- * library email publication (when linked), and the draft hash of what
- * activation would publish. The hash is none until a flow, an audience, and
+ * library email publication (when linked and still of the campaign's
+ * purpose), and the draft hash of what activation would publish. The hash is none until a flow, an audience, and
  * (when linked) an available published email exist.
  */
 export type AutomationWorkingCopy = {
@@ -82,7 +82,15 @@ export const loadAutomationWorkingCopy = (
         ? Effect.succeed(Option.none<CampaignEmailPublication>())
         : Effect.flatMap(WorkspaceTransaction, ({ db }) =>
             getCampaignEmailPublication(db, emailId).pipe(
-              Effect.map(Option.fromNullishOr)
+              Effect.map((publication) =>
+                Option.fromNullishOr(publication).pipe(
+                  // Publishing takes the purpose from the email, so a
+                  // republished one must not switch who may be mailed.
+                  Option.filter(
+                    ({ document }) => document.purpose === campaign.purpose
+                  )
+                )
+              )
             )
           );
     }),

@@ -1074,7 +1074,7 @@
   "emailCampaignsComposerTitleHint": "Назву видно лише в адмініструванні.",
   "emailCampaignsComposerPublishedEmailLabel": "Вміст листа",
   "emailCampaignsComposerInlineEmail": "Написати в кампанії",
-  "emailCampaignsComposerPublishedEmailInvalid": "Виберіть доступний опублікований маркетинговий лист.",
+  "emailCampaignsComposerPublishedEmailInvalid": "Виберіть доступний опублікований лист.",
   "emailCampaignsComposerPublishedEmailConsent": "Цей лист отримають лише ті, хто погодився на маркетингову розсилку.",
   "emailCampaignsComposerTitleLabel": "Назва",
   "emailCampaignsComposerTitlePlaceholder": "Весняні години роботи",

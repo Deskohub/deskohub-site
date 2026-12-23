@@ -1043,7 +1043,7 @@
   "emailCampaignsComposerTitleHint": "Only admins see the title.",
   "emailCampaignsComposerPublishedEmailLabel": "Email content",
   "emailCampaignsComposerInlineEmail": "Write in campaign",
-  "emailCampaignsComposerPublishedEmailInvalid": "Select an available published marketing email.",
+  "emailCampaignsComposerPublishedEmailInvalid": "Select an available published email.",
   "emailCampaignsComposerPublishedEmailConsent": "This email is sent only to recipients who have opted in to marketing.",
   "emailCampaignsComposerTitleLabel": "Title",
   "emailCampaignsComposerTitlePlaceholder": "Spring opening hours",

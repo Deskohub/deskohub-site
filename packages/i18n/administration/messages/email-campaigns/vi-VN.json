@@ -972,7 +972,7 @@
   "emailCampaignsComposerTitleHint": "Chỉ quản trị viên mới thấy tên này.",
   "emailCampaignsComposerPublishedEmailLabel": "Nội dung email",
   "emailCampaignsComposerInlineEmail": "Viết trong chiến dịch",
-  "emailCampaignsComposerPublishedEmailInvalid": "Chọn một email tiếp thị đã xuất bản và còn khả dụng.",
+  "emailCampaignsComposerPublishedEmailInvalid": "Chọn một email đã xuất bản và còn khả dụng.",
   "emailCampaignsComposerPublishedEmailConsent": "Email này chỉ được gửi cho người đã đồng ý nhận email tiếp thị.",
   "emailCampaignsComposerTitleLabel": "Tên",
   "emailCampaignsComposerTitlePlaceholder": "Giờ mở cửa mùa xuân",

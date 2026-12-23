@@ -1,5 +1,6 @@
 import {
   AdministrationCampaignLocale,
+  AdministrationCampaignPurpose,
   EmailId,
   EmailTriggerEvent,
   emailDocumentRequiredTriggers,
@@ -17,6 +18,7 @@ import {
 export const PublishedCampaignEmail = Schema.Struct({
   emailId: EmailId,
   title: Schema.String,
+  purpose: AdministrationCampaignPurpose,
   locales: Schema.Array(AdministrationCampaignLocale),
   compatibleWithOnce: Schema.Boolean,
   compatibleWithAutomated: Schema.Boolean,
@@ -34,6 +36,7 @@ export const listPublishedCampaignEmails = Effect.flatMap(
           ({ emailId, title, document }): PublishedCampaignEmail => ({
             emailId,
             title,
+            purpose: document.purpose,
             locales: campaignContentLocaleOrder.filter((locale) =>
               Object.hasOwn(document.translations, locale)
             ),

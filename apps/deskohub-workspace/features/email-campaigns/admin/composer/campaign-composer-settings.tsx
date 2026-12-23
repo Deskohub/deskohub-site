@@ -25,6 +25,7 @@ import { textLink } from "@/shared/components/ui/text-link";
 import type { CampaignPurpose } from "../../body/campaign-content";
 import type { CampaignDelivery } from "../../campaign-states";
 import type { AudienceOption } from "../audiences/audience-page-data.server";
+import { CampaignPurposeBadge } from "../campaign-list/campaign-badges";
 import type {
   CampaignComposerPublishedEmail,
   CampaignComposerTemplate,
@@ -341,6 +342,8 @@ function PublishedEmailField({
   readonly locale: Locale;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
 }) {
+  const purposeOf = (selected: string | undefined) =>
+    publishedEmails.find(({ emailId }) => emailId === selected)?.purpose;
   return (
     <FormField
       control={control}
@@ -376,16 +379,23 @@ function PublishedEmailField({
                     )}
                   </SelectItem>
                 )}
-              {publishedEmails.map(({ emailId, title }) => (
+              {publishedEmails.map(({ emailId, purpose, title }) => (
                 <SelectItem key={emailId} value={emailId}>
-                  {title}
+                  <span className="flex items-center gap-2">
+                    {title}
+                    <CampaignPurposeBadge locale={locale} purpose={purpose} />
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           {field.value && (
             <p className="text-navy-blue/55 text-xs">
-              {m.emailCampaignsComposerPublishedEmailConsent({}, { locale })}
+              {{
+                marketing: m.emailCampaignsComposerPublishedEmailConsent,
+                operational:
+                  m.emailCampaignsComposerPurposeOperationalDescription,
+              }[purposeOf(field.value) ?? "marketing"]({}, { locale })}
             </p>
           )}
         </FormItem>

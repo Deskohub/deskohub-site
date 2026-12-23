@@ -193,7 +193,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     if (!publication)
       return yield* new OperationInputInvalid({
         code: "published-email-invalid",
-        message: "Select an available published marketing email.",
+        message: "Select an available published email.",
       });
     const content = yield* sampleCampaignEmailContent(
       publication.document,

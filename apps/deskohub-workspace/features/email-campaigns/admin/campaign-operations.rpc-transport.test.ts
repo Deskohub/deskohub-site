@@ -286,6 +286,7 @@ describe("composer and audience lookups over the Workspace backend", () => {
       {
         emailId: "email-1",
         title: "Synthetic newsletter",
+        purpose: "marketing",
         locales: ["cs-CZ"],
         compatibleWithOnce: true,
         compatibleWithAutomated: false,
@@ -303,6 +304,7 @@ describe("composer and audience lookups over the Workspace backend", () => {
       {
         emailId: "email-1",
         title: "Synthetic newsletter",
+        purpose: "marketing",
         locales: ["xx-XX"],
         compatibleWithOnce: true,
         compatibleWithAutomated: false,

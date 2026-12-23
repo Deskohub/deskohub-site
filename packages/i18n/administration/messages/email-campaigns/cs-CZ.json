@@ -1040,7 +1040,7 @@
   "emailCampaignsComposerTitleHint": "Název vidí jen administrátoři.",
   "emailCampaignsComposerPublishedEmailLabel": "Obsah e-mailu",
   "emailCampaignsComposerInlineEmail": "Napsat v kampani",
-  "emailCampaignsComposerPublishedEmailInvalid": "Vyberte dostupný publikovaný marketingový e-mail.",
+  "emailCampaignsComposerPublishedEmailInvalid": "Vyberte dostupný publikovaný e-mail.",
   "emailCampaignsComposerPublishedEmailConsent": "E-mail dostanou pouze příjemci se souhlasem s marketingem.",
   "emailCampaignsComposerTitleLabel": "Název",
   "emailCampaignsComposerTitlePlaceholder": "Jarní otevírací doba",

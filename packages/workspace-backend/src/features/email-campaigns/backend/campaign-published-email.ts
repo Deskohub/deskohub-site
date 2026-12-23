@@ -92,7 +92,6 @@ export const isPublishedEmailCompatibleWithDelivery = (
   document: EmailDocument,
   delivery: CampaignDelivery
 ): boolean => {
-  if (document.purpose !== "marketing") return false;
   if (delivery === "once")
     return emailDocumentRequiredTriggers(document).length === 0;
   return automatedEmailValuesIssue(document) === undefined;
@@ -264,8 +263,7 @@ export const listCampaignEmailPublications = (db: WorkspaceDatabaseClient) =>
         rows.flatMap((row) =>
           Option.match(decodePublishedDocument(row.document), {
             onNone: () => [],
-            onSome: (document) =>
-              document.purpose === "marketing" ? [{ ...row, document }] : [],
+            onSome: (document) => [{ ...row, document }],
           })
         )
       )
@@ -289,8 +287,7 @@ export const getCampaignEmailPublication = Effect.fn(
     .limit(1);
   if (!row || row.archivedAt !== null) return undefined;
   const document = decodePublishedDocument(row.document);
-  if (Option.isNone(document) || document.value.purpose !== "marketing")
-    return undefined;
+  if (Option.isNone(document)) return undefined;
   return { ...row, document: document.value };
 });
 
@@ -308,8 +305,7 @@ export const getCampaignEmailVersion = Effect.fn("getCampaignEmailVersion")(
       .limit(1);
     if (!row) return undefined;
     const document = decodePublishedDocument(row.document);
-    if (Option.isNone(document) || document.value.purpose !== "marketing")
-      return undefined;
+    if (Option.isNone(document)) return undefined;
     return { ...row, document: document.value };
   }
 );
@@ -330,7 +326,9 @@ export const lockCampaignEmailPublication = Effect.fn(
 /**
  * Editable campaigns (one-off drafts and non-archived automations) follow the
  * latest publication; confirmed one-off sends and archived automations use
- * their frozen version.
+ * their frozen version. An email republished with another purpose no longer
+ * matches its campaigns until an administrator selects it again, since the
+ * purpose decides whether consent is required.
  */
 export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
   function* (db: WorkspaceDatabaseClient, campaigns: readonly CampaignRow[]) {
@@ -353,6 +351,7 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
         .selectDistinctOn([emailCampaigns.id], {
           campaignId: emailCampaigns.id,
           status: emailCampaigns.status,
+          purpose: emailCampaigns.purpose,
           templateKey: emailCampaigns.templateKey,
           document: emailVersions.document,
         })
@@ -384,8 +383,7 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
         .where(
           and(
             inArray(emailCampaigns.id, onceIds),
-            eq(emailCampaigns.delivery, "once"),
-            eq(emailCampaigns.purpose, "marketing")
+            eq(emailCampaigns.delivery, "once")
           )
         )
         .orderBy(emailCampaigns.id, desc(emailVersions.versionNumber));
@@ -394,7 +392,7 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
           decodePublishedDocument(row.document)
         );
         if (
-          document?.purpose === "marketing" &&
+          document?.purpose === row.purpose &&
           (row.status === "draft" || document.templateKey === row.templateKey)
         )
           documents.set(row.campaignId, { document });
@@ -406,6 +404,7 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
         .selectDistinctOn([emailCampaigns.id], {
           campaignId: emailCampaigns.id,
           status: emailCampaigns.status,
+          purpose: emailCampaigns.purpose,
           templateKey: emailCampaigns.templateKey,
           document: emailVersions.document,
         })
@@ -444,8 +443,7 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
         .where(
           and(
             inArray(emailCampaigns.id, automatedIds),
-            eq(emailCampaigns.delivery, "automated"),
-            eq(emailCampaigns.purpose, "marketing")
+            eq(emailCampaigns.delivery, "automated")
           )
         )
         .orderBy(emailCampaigns.id, desc(emailVersions.versionNumber));
@@ -453,7 +451,7 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
         const document = Option.getOrUndefined(
           decodePublishedDocument(row.document)
         );
-        if (document?.purpose === "marketing")
+        if (document?.purpose === row.purpose)
           documents.set(row.campaignId, { document });
       }
     }

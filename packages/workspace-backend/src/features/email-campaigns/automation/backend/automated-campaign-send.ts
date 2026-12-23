@@ -241,6 +241,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
   const frozenEmailPersonalization = (input: {
     readonly emailId: EmailId | null;
     readonly versionId: EmailVersionId | null;
+    readonly purpose: DeliveredCampaign["purpose"];
     readonly templateKey: DeliveredCampaign["templateKey"];
   }): Effect.Effect<FrozenEmailPersonalization, DatabaseQueryError> => {
     const { emailId, versionId } = input;
@@ -254,7 +255,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
         )
           return { _tag: "none" };
         return version.emailId === emailId &&
-          version.document.purpose === "marketing" &&
+          version.document.purpose === input.purpose &&
           version.document.templateKey === input.templateKey &&
           automatedEmailValuesIssue(version.document) === undefined
           ? { _tag: "personalized", publication: { emailId, versionId } }
@@ -297,6 +298,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
           return frozenEmailPersonalization({
             emailId,
             versionId: frozenEmailVersionId,
+            purpose: campaign.purpose,
             templateKey: campaign.templateKey,
           }).pipe(
             Effect.map((personalization) =>

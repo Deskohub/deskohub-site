@@ -30,12 +30,13 @@ export const CampaignOperationAnswer = Schema.Union([
 ]);
 
 /**
- * A published reusable email the composer offers. Locales and triggers are
- * the admin API's literals, which the website decodes.
+ * A published reusable email the composer offers. Purpose, locales and
+ * triggers are the admin API's literals, which the website decodes.
  */
 export const PublishedCampaignEmailEntry = Schema.Struct({
   emailId: Schema.NonEmptyString,
   title: Schema.String,
+  purpose: Schema.String,
   locales: Schema.Array(Schema.String),
   compatibleWithOnce: Schema.Boolean,
   compatibleWithAutomated: Schema.Boolean,

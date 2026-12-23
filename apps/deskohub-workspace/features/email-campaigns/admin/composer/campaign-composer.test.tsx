@@ -385,6 +385,7 @@ test("automated campaigns link compatible published emails, show Edit in library
     {
       emailId: entryPackEmailId,
       title: "Entry pack reminder email",
+      purpose: "marketing" as const,
       locales: ["cs-CZ", "en-US"] as const,
       compatibleWithOnce: false,
       compatibleWithAutomated: true,
@@ -393,6 +394,7 @@ test("automated campaigns link compatible published emails, show Edit in library
     {
       emailId: unlimitedEmailId,
       title: "Unlimited renewal email",
+      purpose: "marketing" as const,
       locales: ["cs-CZ", "en-US"] as const,
       compatibleWithOnce: false,
       compatibleWithAutomated: true,

@@ -12,7 +12,10 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
-import type { CampaignTemplateKey } from "../../body/campaign-content";
+import type {
+  CampaignPurpose,
+  CampaignTemplateKey,
+} from "../../body/campaign-content";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { CampaignDelivery } from "../../campaign-states";
 import { campaignFallbackLocale } from "../../recipient-locale";
@@ -47,6 +50,7 @@ export type CampaignComposerTemplate = {
 export type CampaignComposerPublishedEmail = {
   readonly emailId: EmailId;
   readonly title: string;
+  readonly purpose: CampaignPurpose;
   readonly locales: readonly Locale[];
   readonly compatibleWithOnce?: boolean;
   readonly compatibleWithAutomated?: boolean;
