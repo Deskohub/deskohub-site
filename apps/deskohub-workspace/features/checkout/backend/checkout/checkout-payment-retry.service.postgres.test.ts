@@ -78,11 +78,13 @@ const testDatabase = await connectWorkspacePostgresTestDatabase();
 const details = { entryTier: "open-space", coffee: true } as const;
 const customerEmail = testEmailAddress("payment-retry");
 const quote = buildCoworkReservationQuote(details);
-const commitment = makeDiscountCommitment({
-  product: { kind: "cowork", tier: details.entryTier },
-  firstServiceDate: "2099-01-01",
-  applications: [],
-});
+const commitmentFor = (firstServiceDate: string) =>
+  makeDiscountCommitment({
+    product: { kind: "cowork", tier: details.entryTier },
+    firstServiceDate,
+    applications: [],
+  });
+const commitment = commitmentFor("2099-01-01");
 
 const minutesFromNow = (minutes: number) =>
   Temporal.Now.instant().add({ minutes });
@@ -126,7 +128,7 @@ describe.skipIf(!testDatabase)(
         "delete from late_payment_recoveries where workspace_reservation_id = any($1)",
         "update workspace_reservations set active_payment_attempt_id = null where id = any($1)",
         // Snapshots may only be deleted once their attempt is terminal.
-        "update payment_attempts set state = 'expired', failure_code = 'synthetic_cleanup' where workspace_reservation_id = any($1) and state in ('created', 'pending')",
+        "update payment_attempts set state = 'expired', failure_code = 'synthetic_cleanup', refund_state = 'not_required', refund_target_value = null where workspace_reservation_id = any($1)",
         "delete from accounting_document_snapshots where workspace_reservation_id = any($1)",
         "delete from payment_attempts where workspace_reservation_id = any($1)",
         "delete from workspace_reservations where id = any($1)",
@@ -193,7 +195,7 @@ describe.skipIf(!testDatabase)(
             `order-${crypto.randomUUID()}`
           ),
           amount: quote.payment.expectedPrice,
-          commitment,
+          commitment: commitmentFor(options.date ?? "2099-01-01"),
           locale: "en-US",
           accountingSnapshot: snapshotFor(order, options.date ?? "2099-01-01"),
           ...(options.retriedAttempt && {
@@ -228,7 +230,7 @@ describe.skipIf(!testDatabase)(
       await run(
         db
           .update(workspaceReservations)
-          .set(overrides)
+          .set({ ...overrides, updatedAt: Temporal.Now.instant() })
           .where(eq(workspaceReservations.id, held.id))
       );
       return { id: held.id, attemptId: attempt.id };
@@ -281,6 +283,7 @@ describe.skipIf(!testDatabase)(
           booked.delete(id);
         })
       );
+      const fulfill = mock(() => Effect.void);
       const dotypos = Layer.mock(DotyposService, {
         createReservation,
         cancelReservation,
@@ -323,7 +326,7 @@ describe.skipIf(!testDatabase)(
           enqueueCleanup: () => Effect.void,
         }),
         Layer.mock(ReservationFulfillment, {
-          run: () => Effect.die("A refunded payment fulfills nothing."),
+          run: fulfill,
         }),
         TestSealedStateKeys
       );
@@ -379,6 +382,7 @@ describe.skipIf(!testDatabase)(
         booked,
         createReservation,
         cancelReservation,
+        fulfill,
         prepare: (order: RetriedOrder) => runRetry(prepare(order)),
         prepareTwice: (order: RetriedOrder) =>
           runRetry(
@@ -520,7 +524,7 @@ describe.skipIf(!testDatabase)(
             ),
           })
         )
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ _tag: "PaymentLifecycleStateError" });
       expect((await orderOf(order.id)).activePaymentAttemptId).toBe(paying.id);
     });
 
@@ -562,7 +566,7 @@ describe.skipIf(!testDatabase)(
         expect(retry.createReservation).not.toHaveBeenCalled();
       });
 
-      test("is refunded and blocks a second payment when it arrives while the spot is booked again", async () => {
+      test("keeps the reservation, and is the only payment, when it arrives while the spot is booked again", async () => {
         const order = await orderToRetry(releasedHold());
         const retry = makeRetry({
           whileBooking: recordLatePayment(order).pipe(
@@ -570,11 +574,48 @@ describe.skipIf(!testDatabase)(
           ),
         });
 
-        const prepared = await retry.prepare(order);
-        await expect(payAgain(retry, order, prepared)).rejects.toThrow();
-        expect(await retry.recover(order.attemptId)).toBe("refund_required");
+        expect(await retry.prepare(order)).toEqual({
+          state: "not_retryable",
+          reason: "late_payment",
+        });
+        // The retry gives back the hold it had just booked.
+        expect(retry.booked.size).toBe(0);
 
-        await expect(payAgain(retry, order, prepared)).rejects.toThrow();
+        const recovery = makeRetry();
+        expect(await recovery.recover(order.attemptId)).toBe("recovered");
+        expect(recovery.booked.size).toBe(1);
+        expect(recovery.fulfill).toHaveBeenCalledTimes(1);
+        expect(await recovery.prepare(order)).toEqual({
+          state: "not_retryable",
+          reason: "paid",
+        });
+        expect(await attemptsOf(order.id)).toMatchObject([
+          { id: order.attemptId, state: "paid", refundState: "not_required" },
+        ]);
+      });
+
+      test("is refunded and blocks a second payment when it arrives before the prepared retry pays", async () => {
+        const order = await orderToRetry(releasedHold());
+        const retry = makeRetry();
+        const prepared = ready(await retry.prepare(order));
+        const { retriedAttempt } = await retry.openPayPage(prepared);
+
+        await run(recordLatePayment(order));
+        const row = await orderOf(order.id);
+        const payPrepared = () =>
+          run(
+            startPayment(row, {
+              retriedAttempt: requireValue(retriedAttempt, "retried attempt"),
+            })
+          );
+
+        await expect(payPrepared()).rejects.toMatchObject({
+          _tag: "PaymentLifecycleStateError",
+        });
+        expect(await retry.recover(order.attemptId)).toBe("refund_required");
+        await expect(payPrepared()).rejects.toMatchObject({
+          _tag: "PaymentLifecycleStateError",
+        });
         expect(await attemptsOf(order.id)).toMatchObject([
           { id: order.attemptId, refundState: "required" },
         ]);
@@ -603,7 +644,7 @@ describe.skipIf(!testDatabase)(
 
         const kept = (await attemptsOf(order.id)).filter(
           ({ state, refundState }) =>
-            state === "paid" && refundState !== "required"
+            state === "paid" && refundState === "not_required"
         );
         expect(kept.map(({ id }) => id)).toEqual([attempt.id]);
         expect(await orderOf(order.id)).toMatchObject({
