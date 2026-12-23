@@ -51,7 +51,10 @@ import {
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { ReservationAdministrationService } from "./reservation-administration.service";
+import {
+  ReservationAdministrationService,
+  type ReservationCancellationInput,
+} from "./reservation-administration.service";
 import { ReservationRestorationService } from "./reservation-restoration.service";
 
 const testDatabase =
@@ -135,6 +138,13 @@ const setUp = async ({
   let status: "CONFIRMED" | "CANCELLED" = "CONFIRMED";
   let interval = getCoworkReservationInterval("open-space", day);
   let dotyposFailures = 0;
+  let dotyposCancellations = 0;
+  /** Dotypos versions a booking on every change. */
+  let version = Temporal.Instant.from("2026-01-01T08:00:00Z");
+  const changeInDotypos = (to: typeof status) => {
+    status = to;
+    version = version.add({ minutes: 1 });
+  };
   let duringRestore = async () => {};
   const dotyposReservation = () =>
     Schema.decodeSync(DotyposReservationSchema)({
@@ -183,13 +193,14 @@ const setUp = async ({
                   })
                 );
               }
-              status = "CANCELLED";
+              dotyposCancellations++;
+              changeInDotypos("CANCELLED");
               return Effect.void;
             }),
           getReservationWithoutCustomer: () => Effect.sync(dotyposReservation),
           restoreCancelledReservation: () =>
             Effect.promise(async () => {
-              status = "CONFIRMED";
+              changeInDotypos("CONFIRMED");
               await duringRestore();
               return RestoreCancelledReservationResult.Restored({
                 reservation: dotyposReservation(),
@@ -224,6 +235,7 @@ const setUp = async ({
                 reservedFrom: Temporal.Instant.from(interval.startsAt),
                 reservedUntil: Temporal.Instant.from(interval.endsAt),
                 providerStatus: status,
+                providerUpdatedAt: version.toString(),
               })
             ),
         }),
@@ -238,7 +250,7 @@ const setUp = async ({
       administration,
       passReservationCancellerOver(administration)
     ).pipe(
-      Layer.provide(WorkspaceReservationRepository.Default),
+      Layer.provideMerge(WorkspaceReservationRepository.Default),
       Layer.provideMerge(WorkspaceDatabaseAdvisoryLock.Default),
       Layer.provideMerge(kit.layer())
     )
@@ -256,12 +268,19 @@ const setUp = async ({
     query: kit.query,
     bookAnother,
     insertClaim,
-    cancel: ({ force = false } = {}) =>
+    cancel: ({
+      force = false,
+      dotyposCancellation,
+    }: Pick<
+      ReservationCancellationInput,
+      "force" | "dotyposCancellation"
+    > = {}) =>
       runtime.runPromise(
         Effect.flatMap(ReservationAdministrationService, (service) =>
           Effect.result(
             service.cancel({
               actor,
+              ...(dotyposCancellation && { dotyposCancellation }),
               force,
               reservationId: reservation.id,
               sendCancellationEmail: true,
@@ -319,6 +338,21 @@ const setUp = async ({
           })
         )
       ),
+    /** Staff change the booking in Dotypos, without Workspace. */
+    changeInDotypos,
+    dotyposVersion: () => version.toString(),
+    dotyposCancellations: () => dotyposCancellations,
+    /** What the Dotypos webhook records after reading the booking. */
+    see: (seenAt: Temporal.Instant) =>
+      runtime.runPromise(
+        Effect.flatMap(WorkspaceReservationRepository, (repository) =>
+          repository.recordDotyposCancellation({
+            id: reservation.id,
+            cancelled: status === "CANCELLED",
+            seenAt,
+          })
+        )
+      ),
     failDotyposOnce: () => {
       dotyposFailures = 1;
     },
@@ -368,6 +402,158 @@ const withBooking = async (
 const longDate = (day: string) =>
   formatPlainDate({ date: Temporal.PlainDate.from(day), locale: "cs-CZ" });
 const lastUsableDay = longDate("2099-01-31");
+
+/** An instant early on a Prague day. */
+const morningOf = (day: string) =>
+  Temporal.PlainDate.from(day)
+    .toZonedDateTime({ timeZone: "Europe/Prague", plainTime: "09:00" })
+    .toInstant();
+
+describe.skipIf(!testDatabase)(
+  "Bookings staff cancelled only in Dotypos, on disposable Postgres",
+  () => {
+    test("finishing one returns the entry and emails the customer without writing to Dotypos", () =>
+      withBooking({}, async (booking) => {
+        booking.changeInDotypos("CANCELLED");
+
+        expect(
+          await booking.cancel({
+            dotyposCancellation: { bookingUpdatedAt: booking.dotyposVersion() },
+          })
+        ).toMatchObject({ success: { outcome: "cancelled", email: "sent" } });
+
+        expect((await booking.readPack()).entriesLeft).toBe(5);
+        expect(Result.isSuccess(await booking.reserve(snapshotDay))).toBe(true);
+        expect(booking.mailed()[0]).toContain(lastUsableDay);
+        expect(booking.dotyposCancellations()).toBe(0);
+      }));
+
+    test("a client that predates the question finishes one seen in time", () =>
+      withBooking({ day: yesterday }, async (booking) => {
+        booking.changeInDotypos("CANCELLED");
+        await booking.see(morningOf(yesterday));
+
+        expect(Result.isSuccess(await booking.cancel())).toBe(true);
+
+        expect(await booking.readClaim()).toBe("released");
+      }));
+
+    test("keeps the first sighting", () =>
+      withBooking({ day: yesterday }, async (booking) => {
+        booking.changeInDotypos("CANCELLED");
+        const first = morningOf(yesterday);
+        await booking.see(first);
+        expect(
+          (await booking.see(Temporal.Now.instant()))?.epochMilliseconds
+        ).toBe(first.epochMilliseconds);
+      }));
+
+    test.each([
+      { cancelledInTime: true, claim: "released" },
+      { cancelledInTime: false, claim: "consumed" },
+    ])(
+      "asks about one first seen after the day, and follows the answer $cancelledInTime",
+      ({ cancelledInTime, claim }) =>
+        withBooking({ day: yesterday }, async (booking) => {
+          booking.changeInDotypos("CANCELLED");
+          await booking.see(Temporal.Now.instant());
+
+          expect(await booking.cancel()).toMatchObject({
+            failure: { reason: "cancelled_in_dotypos" },
+          });
+          expect((await booking.readState()).workspace).toBe("confirmed");
+          expect(booking.mailed()).toHaveLength(0);
+
+          expect(
+            Result.isSuccess(
+              await booking.cancel({
+                dotyposCancellation: {
+                  bookingUpdatedAt: booking.dotyposVersion(),
+                  cancelledInTime,
+                },
+              })
+            )
+          ).toBe(true);
+
+          expect(await booking.readClaim()).toBe(claim);
+          expect(booking.dotyposCancellations()).toBe(0);
+        })
+    );
+
+    test("asks about one nothing recorded until after the day", () =>
+      withBooking({ day: yesterday }, async (booking) => {
+        booking.changeInDotypos("CANCELLED");
+        expect(await booking.cancel()).toMatchObject({
+          failure: { reason: "cancelled_in_dotypos" },
+        });
+      }));
+
+    test("asks nothing when no entry can go back", async () => {
+      await withBooking({ day: yesterday }, async (booking) => {
+        await booking.query(
+          "delete from pass_entry_claims where reservation_id = $1",
+          [booking.reservationId]
+        );
+        booking.changeInDotypos("CANCELLED");
+        expect(Result.isSuccess(await booking.cancel())).toBe(true);
+      });
+      await withBooking({ day: yesterday }, async (booking) => {
+        await booking.cancelPack();
+        booking.changeInDotypos("CANCELLED");
+        expect(Result.isSuccess(await booking.cancel())).toBe(true);
+        expect(await booking.readClaim()).toBe("consumed");
+      });
+    });
+
+    test.each(["restored", "cancelled again"] as const)(
+      "leaves a booking %s in Dotypos since staff saw it",
+      (change) =>
+        withBooking({}, async (booking) => {
+          booking.changeInDotypos("CANCELLED");
+          await booking.see(Temporal.Now.instant());
+          const seen = booking.dotyposVersion();
+          booking.changeInDotypos("CONFIRMED");
+          if (change === "cancelled again") {
+            booking.changeInDotypos("CANCELLED");
+          }
+
+          expect(
+            await booking.cancel({
+              dotyposCancellation: { bookingUpdatedAt: seen },
+            })
+          ).toMatchObject({ failure: { reason: "changed" } });
+
+          expect((await booking.readState()).workspace).toBe("confirmed");
+          expect(await booking.readClaim()).toBe("consumed");
+          expect(booking.dotyposCancellations()).toBe(0);
+          expect(booking.mailed()).toHaveLength(0);
+        })
+    );
+
+    test("forgets a cancellation undone in Dotypos or restored by staff", () =>
+      withBooking({ day: yesterday }, async (booking) => {
+        booking.changeInDotypos("CANCELLED");
+        await booking.see(morningOf(yesterday));
+        booking.changeInDotypos("CONFIRMED");
+        expect(await booking.see(Temporal.Now.instant())).toBeNull();
+
+        booking.changeInDotypos("CANCELLED");
+        expect(await booking.cancel()).toMatchObject({
+          failure: { reason: "cancelled_in_dotypos" },
+        });
+      }));
+
+    test("a sighting never disturbs a cancellation that is running", () =>
+      withBooking({}, async (booking) => {
+        await booking.query(
+          "update workspace_reservations set reservation_state = 'cancelling' where id = $1",
+          [booking.reservationId]
+        );
+        booking.changeInDotypos("CANCELLED");
+        expect(await booking.see(Temporal.Now.instant())).toBeNull();
+      }));
+  }
+);
 
 describe.skipIf(!testDatabase)(
   "Entry pack entries of bookings staff cancel, on disposable Postgres",
@@ -522,6 +708,27 @@ describe.skipIf(!testDatabase)(
         expect((await booking.readPack()).status).toBe("cancelled");
         expect(booking.mailed()).toHaveLength(1);
         expect(booking.mailed()[0]).not.toContain(lastUsableDay);
+      }));
+
+    test("a cancelled pack gets no entry back for a booking of today", () =>
+      withBooking({ day: date(today.toString()) }, async (booking) => {
+        await booking.cancelPack();
+        expect(await booking.readClaim()).toBe("consumed");
+
+        expect(Result.isSuccess(await booking.cancel())).toBe(true);
+
+        expect(await booking.readClaim()).toBe("consumed");
+        expect((await booking.readPack()).status).toBe("cancelled");
+      }));
+
+    test("returns one entry when two staff cancel at once", () =>
+      withBooking({ usedBefore: 3 }, async (booking) => {
+        const results = await Promise.all([booking.cancel(), booking.cancel()]);
+
+        expect(results.some(Result.isSuccess)).toBe(true);
+        expect((await booking.readPack()).entriesLeft).toBe(2);
+        expect(booking.mailed()).toHaveLength(1);
+        expect(booking.dotyposCancellations()).toBe(1);
       }));
 
     test("tells the customer until when the returned entry can be used", () =>

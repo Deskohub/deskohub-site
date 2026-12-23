@@ -22,7 +22,7 @@ const administrationCalendarDate = Schema.String.check(
 const fieldWithDefault = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
   schema.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(value)));
 
-const nullableField = <S extends Schema.Top>(schema: S) =>
+export const nullableField = <S extends Schema.Top>(schema: S) =>
   Schema.NullOr(schema).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
   );
@@ -310,6 +310,22 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
     Schema.Struct({
       invoice: Schema.Boolean,
       customerNotice: Schema.Boolean,
+    })
+  ),
+  /**
+   * Finishes a cancellation staff made in Dotypos: the detail's
+   * `dotyposCancellation` as the operator saw it. The server refuses it when
+   * the booking changed in Dotypos since. Released `dhw` binaries omit it.
+   */
+  dotyposCancellation: Schema.optionalKey(
+    Schema.Struct({
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      /**
+       * Whether Dotypos cancelled the booking before the booked day ended in
+       * Prague, which returns its Entry pack entry. Needed when the detail
+       * says `asksCancelledInTime`; ask the operator, never assume it.
+       */
+      cancelledInTime: Schema.optionalKey(Schema.Boolean),
     })
   ),
 });

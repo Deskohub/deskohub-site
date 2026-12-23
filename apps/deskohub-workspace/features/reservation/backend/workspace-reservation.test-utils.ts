@@ -66,6 +66,7 @@ export const workspaceReservationFixture = (
     reservationCancelledAt: null,
     cancellationCause: null,
     cancellationEmailSentAt: null,
+    dotyposCancellationSeenAt: null,
     paidAt: createdAt,
     fulfilledAt: createdAt,
     fulfillmentFailedAt: null,

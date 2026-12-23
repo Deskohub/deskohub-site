@@ -29,6 +29,7 @@ import {
   AdministrationReservationWithdrawal,
   AdministrationWithdrawalRetryResult,
   AdministrationWorkspaceReservationId,
+  nullableField,
 } from "./admin-reservation-contract";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
@@ -323,6 +324,22 @@ const AdminReservationInvoice = Schema.Struct({
 export const AdminReservationDetail = Schema.Struct({
   author: Schema.NullOr(AdminReservationAuthor),
   canCancel: Schema.Boolean,
+  /**
+   * The booking is cancelled in Dotypos and Workspace still holds it, so
+   * cancelling the reservation finishes that cancellation without writing to
+   * Dotypos. Null otherwise, and from backends that predate finishing one.
+   */
+  dotyposCancellation: nullableField(
+    Schema.Struct({
+      /** The booking's Dotypos version, to send back when finishing. */
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      /**
+       * Workspace first saw the cancellation after the booked day, so staff
+       * must say whether it was made before the day ended.
+       */
+      asksCancelledInTime: Schema.Boolean,
+    })
+  ),
   withdrawal: Schema.NullOr(AdministrationReservationWithdrawal),
   canRestore: Schema.Boolean,
   restoration: Schema.NullOr(AdministrationReservationRestoration),

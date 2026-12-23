@@ -155,6 +155,7 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     reservationCancelledAt: null,
     cancellationCause: null,
     cancellationEmailSentAt: null,
+    dotyposCancellationSeenAt: null,
     paidAt: null,
     fulfilledAt: null,
     fulfillmentFailedAt: null,

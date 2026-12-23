@@ -41,6 +41,10 @@ import {
   type ReservationAuditAttempt,
   startReservationAudit,
 } from "../reservation/backend/reservation-audit";
+import {
+  asksCancelledInTime,
+  isByEndOfDay,
+} from "../reservation/backend/dotypos-cancellation";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import {
   type WorkspaceReservation,
@@ -120,8 +124,21 @@ type ReservationCancellationConfirmedConsequences = {
   readonly customerNotice: boolean;
 };
 
+/** The cancellation in Dotypos that staff saw and are finishing. */
+type SeenDotyposCancellation = {
+  /** The booking's Dotypos version staff saw; any later change refuses. */
+  readonly bookingUpdatedAt: string | null;
+  /** Staff's answer when Workspace first saw it after the booked day. */
+  readonly cancelledInTime?: boolean;
+};
+
 export type ReservationCancellationInput = {
   readonly actor: AdministrationActor;
+  /**
+   * Finishes a cancellation made in Dotypos, and only that: a booking Dotypos
+   * holds again is refused. Released `dhw` binaries omit it.
+   */
+  readonly dotyposCancellation?: SeenDotyposCancellation;
   readonly confirmedConsequences?: ReservationCancellationConfirmedConsequences;
   readonly force?: boolean;
   readonly reservationId: WorkspaceReservationId;
@@ -271,6 +288,58 @@ export class ReservationAdministrationService extends Context.Service<
       });
 
       /**
+       * Checks a cancellation already made in Dotypos before Workspace
+       * finishes it. Refuses a booking that changed there since staff saw it,
+       * and one whose Entry pack entry needs staff's answer. Returns whether
+       * Dotypos cancelled it before the booked day ended.
+       */
+      const checkDotyposCancellation = Effect.fnUntraced(function* (
+        input: ReservationCancellationInput,
+        current: WorkspaceReservation,
+        details: WorkspaceReservationDetails
+      ) {
+        const cancelled = details.providerStatus === "CANCELLED";
+        const seen = input.dotyposCancellation;
+        const seenAt =
+          cancelled || current.dotyposCancellationSeenAt
+            ? yield* reservations.recordDotyposCancellation({
+                id: current.id,
+                cancelled,
+                seenAt: Temporal.Now.instant(),
+              })
+            : null;
+        if (
+          seen &&
+          (!cancelled ||
+            seen.bookingUpdatedAt !== (details.providerUpdatedAt ?? null))
+        ) {
+          return yield* new ReservationAdministrationError({
+            code: "not_cancellable",
+            reason: "changed",
+            message:
+              "The booking changed in Dotypos since you opened it. Refresh and review it again.",
+          });
+        }
+        if (!cancelled || !seenAt) return false;
+        const bookedDay = getWorkspaceDate(details.reservedFrom);
+        const asks = yield* asksCancelledInTime(db, {
+          bookedDay,
+          reservation: current,
+          seenAt,
+        });
+        if (!asks) return isByEndOfDay(seenAt, bookedDay);
+        if (seen?.cancelledInTime === undefined) {
+          return yield* new ReservationAdministrationError({
+            code: "not_cancellable",
+            reason: "cancelled_in_dotypos",
+            message:
+              "Dotypos already cancelled this booking, and Workspace first saw that after the booked day. Confirm whether it was cancelled before the day ended, which decides if its Entry pack entry goes back.",
+          });
+        }
+        return seen.cancelledInTime;
+      });
+
+      /**
        * Records the completed cancellation and cancels the reservation's live
        * invoice in one transaction, so both happen or neither does. When that
        * fails, the claim is marked failed. Returns when the reservation was
@@ -279,6 +348,7 @@ export class ReservationAdministrationService extends Context.Service<
       const recordCancellation = Effect.fnUntraced(function* (
         claimed: WorkspaceReservation,
         details: WorkspaceReservationDetails,
+        cancelledInDotyposInTime: boolean,
         administrationForceCancellation: boolean,
         actor: AdministrationActor,
         audit: ReservationAuditAttempt
@@ -291,6 +361,7 @@ export class ReservationAdministrationService extends Context.Service<
                 audit,
                 id: claimed.id,
                 bookedDay: getWorkspaceDate(details.reservedFrom),
+                cancelledInDotyposInTime,
                 cancelledAt,
                 claimedAt: claimed.updatedAt,
                 failureCode: getCancellationFailureCode(
@@ -654,12 +725,26 @@ export class ReservationAdministrationService extends Context.Service<
                   )
                 )
               );
-            const refusal = getProviderStateRefusal(
+            const refusal = getPendingPaymentRefusal(
               current,
-              details,
               forcedPendingPayment
             );
             if (refusal) return yield* refusal;
+            const cancelledInDotyposInTime = yield* checkDotyposCancellation(
+              input,
+              current,
+              details
+            ).pipe(
+              Effect.mapError((cause) =>
+                isDatabaseQueryError(cause)
+                  ? cancellationFailed(
+                      "reservation_unavailable",
+                      "The booking's cancellation in Dotypos could not be recorded.",
+                      cause
+                    )
+                  : cause
+              )
+            );
             const audit = yield* startReservationAudit(input.actor);
             const claimed = yield* claimWithInvoiceConsequences(
               input,
@@ -683,6 +768,7 @@ export class ReservationAdministrationService extends Context.Service<
               yield* recordCancellation(
                 claimed,
                 details,
+                cancelledInDotyposInTime,
                 administrationForceCancellation,
                 input.actor,
                 audit
@@ -879,28 +965,16 @@ const getUncancellableReservationError = (
 };
 
 /**
- * Refuses a cancellation Dotypos already made outside Workspace, or one a
- * pending payment blocks unless the operator forced it for an active attempt.
+ * Refuses a cancellation a pending payment blocks, unless the operator forced
+ * it for an active attempt.
  */
-const getProviderStateRefusal = (
+const getPendingPaymentRefusal = (
   current: Pick<
     WorkspaceReservation,
-    "activePaymentAttemptId" | "paymentState" | "reservationState"
+    "activePaymentAttemptId" | "paymentState"
   >,
-  details: Pick<WorkspaceReservationDetails, "providerStatus">,
   forcedPendingPayment: boolean
 ) => {
-  if (
-    details.providerStatus === "CANCELLED" &&
-    !["cancelling", "cancellation_failed"].includes(current.reservationState)
-  ) {
-    return new ReservationAdministrationError({
-      code: "not_cancellable",
-      reason: "cancelled_in_dotypos",
-      message:
-        "Dotypos already reports this reservation as cancelled. Use the recovery workflow instead.",
-    });
-  }
   if (
     current.paymentState === "pending" &&
     (!forcedPendingPayment || !current.activePaymentAttemptId)

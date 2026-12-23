@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_reservations" ADD COLUMN "dotypos_cancellation_seen_at" timestamp with time zone;
