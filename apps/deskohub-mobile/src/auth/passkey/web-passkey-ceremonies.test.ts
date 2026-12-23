@@ -97,7 +97,6 @@ describe("web passkey ceremonies", () => {
     ["ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY", "PasskeyCancelled"],
     ["ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED", "PasskeyAlreadyRegistered"],
     ["ERROR_INVALID_DOMAIN", "PasskeyCeremonyFailed"],
-    ["UNKNOWN_ERROR", "PasskeyCeremonyFailed"],
   ])("maps the browser outcome %s to %s", async (code, tag) => {
     const ceremonies = setup({
       signIn: async () => failed(code),
@@ -142,23 +141,40 @@ describe("web passkey ceremonies", () => {
     expect(calls).toBe(0);
   });
 
-  test("reports a plugin call that rejected or resolved an unexpected shape", async () => {
+  test("reports a plugin call that rejected", async () => {
     const ceremonies = setup({
       signIn: async () => {
         throw new TypeError("Failed to fetch");
       },
-      addPasskey: async () => ({ data: { id: 7 }, error: null }),
     });
 
     expect(await failureOf(ceremonies.signIn)).toMatchObject({
       _tag: "PasskeyCeremonyFailed",
       step: "request",
     });
-    expect(await failureOf(ceremonies.addPasskey())).toMatchObject({
-      _tag: "PasskeyCeremonyFailed",
-      step: "response",
-    });
   });
+
+  test("reports an unknown error of a sign-in as a failed ceremony", async () => {
+    const ceremonies = setup({ signIn: async () => failed("UNKNOWN_ERROR") });
+    expect((await failureOf(ceremonies.signIn))._tag).toBe(
+      "PasskeyCeremonyFailed"
+    );
+  });
+
+  // The plugin answers a lost connection to the server as UNKNOWN_ERROR.
+  test.each([
+    failed("UNKNOWN_ERROR", 500),
+    { data: null, error: { status: 503 } },
+    { data: { id: 7 }, error: null },
+  ] satisfies ReadonlyArray<PasskeyPluginResult>)(
+    "a passkey the server may have saved stays unconfirmed (%#)",
+    async (answer) => {
+      const ceremonies = setup({ addPasskey: async () => answer });
+      expect((await failureOf(ceremonies.addPasskey()))._tag).toBe(
+        "PasskeyUnconfirmed"
+      );
+    }
+  );
 
   test("refuses a second ceremony until the plugin call settles, even after an interruption", async () => {
     const release = Deferred.makeUnsafe<void>();

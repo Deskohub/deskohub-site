@@ -21,6 +21,7 @@ import {
   PasskeyCeremonyFailed,
   PasskeyNotSupported,
   PasskeyRejected,
+  unconfirmedUnlessRefused,
 } from "./passkey-failure";
 
 /*
@@ -125,7 +126,7 @@ export const nativePasskeyCeremonies = Effect.Do.pipe(
             method: "POST",
             body: { name, response: toRegistrationResponseJSON(registration) },
             schema: VerifiedPasskey,
-          })
+          }).pipe(Effect.mapError(unconfirmedUnlessRefused))
         ),
         Effect.map(
           ({ passkey }): AddedPasskey => ({

@@ -29,6 +29,7 @@ import {
   PasskeyNoCredential,
   PasskeyNotSupported,
   PasskeyRejected,
+  PasskeyUnconfirmed,
 } from "./passkey-failure";
 
 /** The ceremonies the controls run; each test sets the ones it needs. */
@@ -151,6 +152,7 @@ describe("AddPasskeyAction", () => {
       onStart: () => steps.push("start"),
       onAdded: () => steps.push("added"),
       onSettled: () => steps.push("settled"),
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => steps.push("reauthenticate"),
     });
 
@@ -172,6 +174,7 @@ describe("AddPasskeyAction", () => {
       kind: "first",
       onStart: () => steps.push("start"),
       onSettled: () => steps.push("settled"),
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => steps.push("reauthenticate"),
     });
 
@@ -184,6 +187,7 @@ describe("AddPasskeyAction", () => {
     ceremonies = { ...ceremonies, addPasskey: notSupported };
     const action = await draw(AddPasskeyAction, {
       kind: "another",
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => undefined,
     });
     expect(action.notice()?.message).toBeUndefined();
@@ -199,10 +203,34 @@ describe("AddPasskeyAction", () => {
     expect(action.button()?.icon).toBe(RotateCcw);
   });
 
+  // The list read again may replace this control, so the screen says it.
+  test("a passkey that may be saved is left to the screen to announce", async () => {
+    const steps: Array<string> = [];
+    ceremonies = {
+      ...ceremonies,
+      addPasskey: () => Effect.fail(new PasskeyUnconfirmed({})),
+    };
+    const action = await draw(AddPasskeyAction, {
+      kind: "another",
+      onAdded: () => steps.push("added"),
+      onUnconfirmed: () => steps.push("unconfirmed"),
+      onReauthenticationRequired: () => undefined,
+    });
+
+    await action.press();
+
+    expect(steps).toEqual(["unconfirmed"]);
+    expect(action.notice()?.title).toBeUndefined();
+    expect(action.notice()?.message).toBeUndefined();
+    // Not a retry: the passkey may be there already.
+    expect(action.button()?.variant).toBe("secondary");
+  });
+
   test("a created passkey leaves no notice; the screen confirms it", async () => {
     ceremonies = { ...ceremonies, addPasskey: added };
     const action = await draw(AddPasskeyAction, {
       kind: "first",
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => undefined,
     });
 
@@ -321,6 +349,7 @@ describe("the pending passkey buttons", () => {
     ceremonies = { ...ceremonies, addPasskey: () => Effect.never };
     const action = await draw(AddPasskeyAction, {
       kind: "first",
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => undefined,
     });
     expect(action.busy()).toBe(false);
