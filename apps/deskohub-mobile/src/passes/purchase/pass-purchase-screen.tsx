@@ -559,6 +559,12 @@ function PassPurchaseFlow({
       reason === "invalid-selection"
     ) {
       attempt.current = undefined;
+    } else if (
+      reason === "holder-unavailable" ||
+      reason === "buyer-profile-required"
+    ) {
+      // The server only answers these when it holds no order for this request.
+      attempt.current = { ...pending, unconfirmed: false };
     }
 
     if (!ownsView()) return;

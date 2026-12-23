@@ -374,7 +374,14 @@ for (const { language, kind } of [
               expect(body).toMatchObject({
                 expectedBuyerAccountId: workspace.data.accountId,
               });
-              expect(payload.holderEmail).toBe(testEmailAddress("gift"));
+              // The entry pack's recipient is corrected after its refusal.
+              expect(payload.holderEmail).toBe(
+                testEmailAddress(
+                  kind === "entry-pack" && beginCalls.length === 3
+                    ? "change"
+                    : "gift"
+                )
+              );
               beginCalls.push(payload);
               quote = {
                 orderId: payload.orderId,
@@ -404,6 +411,24 @@ for (const { language, kind } of [
               if (beginCalls.length === 1) {
                 yield* Effect.promise(() => finishBegin.promise);
                 return HttpClientResponse.fromWeb(request, Response.json({}));
+              }
+              if (
+                kind === "entry-pack" &&
+                (beginCalls.length === 2 || beginCalls.length === 3)
+              ) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json(
+                    {
+                      _tag: "CustomerPassPurchaseRefused",
+                      reason:
+                        beginCalls.length === 2
+                          ? "purchase-conflict"
+                          : "holder-unavailable",
+                    },
+                    { status: 409 }
+                  )
+                );
               }
               if (kind === "unlimited" && beginCalls.length === 2) {
                 return HttpClientResponse.fromWeb(
@@ -611,6 +636,31 @@ for (const { language, kind } of [
     await press("continue");
     expect(beginCalls).toHaveLength(2);
     expect(beginCalls[0]).toEqual(beginCalls[1]);
+
+    if (kind === "entry-pack") {
+      // A conflict can mean that the order exists: it stays locked.
+      await press("back");
+      expect(choice()).toEqual({ locked: "true", explained: true });
+      await press("continue");
+      await press("continue");
+      expect(beginCalls).toHaveLength(3);
+      expect(beginCalls[2]).toEqual(beginCalls[1]);
+
+      // This refusal proves there is no order: the recipient can be corrected.
+      catalogAvailable = true;
+      await act(async () => {
+        registry.refresh(passCatalogAtom);
+        await settle(registry, passCatalogAtom);
+      });
+      expect(container().querySelector("#notice")).not.toBeNull();
+      await press("back");
+      expect(choice()).toEqual({ locked: "false", explained: false });
+      await press("continue");
+      await press("gift");
+      await press("continue");
+      expect(beginCalls).toHaveLength(4);
+      expect(beginCalls[3]?.orderId).not.toBe(beginCalls[2]?.orderId);
+    }
 
     if (kind === "unlimited") {
       // A definite refusal explains itself and unlocks the choice.
