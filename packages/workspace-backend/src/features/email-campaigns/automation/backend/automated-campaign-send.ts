@@ -10,16 +10,7 @@ import type {
   CampaignSendId,
 } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import {
-  and,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  notExists,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, type SQL } from "drizzle-orm";
 import { Data, Effect, Option, Result } from "effect";
 import {
   WorkspaceDatabase,
@@ -29,7 +20,6 @@ import {
 import {
   emailCampaignAutomationVersions,
   emailCampaignAutomationWorkUnits,
-  emailCampaignDeliveryBatches,
   emailCampaignRecipients,
   emailCampaignSends,
 } from "../../../../db/schema";
@@ -49,6 +39,7 @@ import {
   type PersonalizedBatchRequest,
   PreparedBatch,
   type RenderedCustomerEmail,
+  renderedMessagesOf,
   type WithCampaignDeliveryLease,
 } from "../../backend/campaign-batch-delivery.service";
 import {
@@ -474,36 +465,6 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
       );
 
   /**
-   * The send's recipients still `pending` that no batch carries: those a
-   * replanned personalized batch left behind.
-   */
-  const unbatchedPendingRecipients = (sendId: CampaignSendId) =>
-    db
-      .select({
-        dotyposCustomerId: emailCampaignRecipients.dotyposCustomerId,
-        locale: emailCampaignRecipients.locale,
-      })
-      .from(emailCampaignRecipients)
-      .where(
-        and(
-          eq(emailCampaignRecipients.sendId, sendId),
-          eq(emailCampaignRecipients.status, "pending"),
-          notExists(
-            db
-              .select({ sendId: emailCampaignDeliveryBatches.sendId })
-              .from(emailCampaignDeliveryBatches)
-              .where(
-                and(
-                  eq(emailCampaignDeliveryBatches.sendId, sendId),
-                  sql`${emailCampaignRecipients.dotyposCustomerId} = any(${emailCampaignDeliveryBatches.dotyposCustomerIds})`
-                )
-              )
-          )
-        )
-      )
-      .orderBy(emailCampaignRecipients.dotyposCustomerId);
-
-  /**
    * A personalized send's batch request: through the guard for a guarded
    * send, else its first request with the messages just prepared.
    */
@@ -543,7 +504,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
       const personalized = { send: input.send, withLease: input.lease };
       const outcomes: RequestedBatchOutcome[] = [];
       for (;;) {
-        const recipients = yield* unbatchedPendingRecipients(send.sendId);
+        const recipients = yield* batches.listUnbatched(send);
         if (recipients.length === 0) return outcomes;
         const prepared = yield* batches
           .prepare({
@@ -576,19 +537,9 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
           });
         const at = yield* currentInstant;
         const persisted = yield* input.lease(
-          unbatchedPendingRecipients(send.sendId).pipe(
-            Effect.filterOrFail(
-              (current) =>
-                recipients.every(({ dotyposCustomerId }) =>
-                  current.some(
-                    (row) => row.dotyposCustomerId === dotyposCustomerId
-                  )
-                ),
-              () =>
-                new CampaignDeliveryIncomplete(automatedAttempt(send.sendId))
-            ),
-            Effect.andThen(batches.persist({ prepared, at }))
-          )
+          batches
+            .ensureUnbatched(send, recipients)
+            .pipe(Effect.andThen(batches.persist({ prepared, at })))
         );
         if (Option.isNone(persisted)) continue;
         const batch = persisted.value;
@@ -607,13 +558,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
         const outcome = yield* batches.request(
           BatchRequest.First({
             batch,
-            messages: prepared.messages.filter((_, index) => {
-              const recipient = prepared.reachable[index];
-              return (
-                recipient !== undefined &&
-                batch.dotyposCustomerIds.includes(recipient.dotyposCustomerId)
-              );
-            }),
+            messages: renderedMessagesOf(prepared, batch),
             personalized,
           })
         );

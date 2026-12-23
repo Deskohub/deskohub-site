@@ -1054,7 +1054,6 @@
   "withdrawalNoticeNameMissing": "प्रोफ़ाइल में नाम नहीं है",
   "withdrawalNoticeRefundLabel": "वापस करें",
   "withdrawalNoticeCancellationLabel": "बुकिंग का रद्दीकरण",
-  "withdrawalNoticeCancelledAt": "{time} को रद्द किया गया",
   "withdrawalNoticeCancellationPending": "यह ईमेल भेजे जाने के बाद अपने-आप होता है",
   "withdrawalEmailAccountLabel": "ग्राहक खाता",
   "reservationRestorationEmailSubject": "Deskohub Workspace में आपकी बुकिंग फिर से मान्य है",

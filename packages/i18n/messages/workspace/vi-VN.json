@@ -1049,7 +1049,6 @@
   "withdrawalNoticeNameMissing": "Hồ sơ chưa có tên",
   "withdrawalNoticeRefundLabel": "Hoàn tiền",
   "withdrawalNoticeCancellationLabel": "Hủy đặt chỗ",
-  "withdrawalNoticeCancelledAt": "Đã hủy {time}",
   "withdrawalNoticeCancellationPending": "Tự động thực hiện sau khi gửi email này",
   "withdrawalEmailAccountLabel": "Tài khoản khách hàng",
   "reservationRestorationEmailSubject": "Đặt chỗ của bạn tại Deskohub Workspace có hiệu lực trở lại",

@@ -29,6 +29,7 @@ const counts = {
   agentClientAssertions: 0,
   agentRefreshReplays: 0,
   orphanedAccounts: 0,
+  unusedGiftLogins: 0,
 };
 const cleanupCalls: Date[] = [];
 let consentSweeps = 0;

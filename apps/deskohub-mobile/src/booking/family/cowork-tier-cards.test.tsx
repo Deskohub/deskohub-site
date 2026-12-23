@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { act, Children, isValidElement, type ReactNode } from "react";
 import { clientRoot } from "../../testing/client-root";
+import { asWebApp } from "../../testing/web-platform";
 import {
   elementTree,
   findAll,
@@ -9,6 +10,7 @@ import {
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
+import { attachRadios, pressKey } from "../../ui/testing/radio-keys";
 import { czk } from "../testing/sample-booking-catalog";
 import {
   type CoworkTierCard,
@@ -84,6 +86,35 @@ describe("CoworkTierCards", () => {
     expect(radios[1]?.disabled).toBe(true);
     press(radios[0]);
     expect(onSelect).toHaveBeenCalledWith("open-space");
+  });
+
+  describe("in a browser", () => {
+    asWebApp();
+
+    test("with a keyboard the tiers are one tab stop, arrows and Space choose", () => {
+      const onSelect = mock((_tier: CoworkTierCard["tier"]) => undefined);
+      const free = cards.map(({ unavailable, ...card }) => card);
+      const { radios } = render(onSelect, free);
+      expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1]);
+      const instances = attachRadios(radios);
+      pressKey(radios[0], "ArrowDown");
+      expect(instances[1]?.focus).toHaveBeenCalled();
+      pressKey(radios[0], " ");
+      expect(onSelect.mock.calls).toEqual([["reserved-desk"], ["open-space"]]);
+    });
+
+    test("the tab stop leaves a chosen tier that is unavailable", () => {
+      const [openSpace, reservedDesk] = cards as [
+        CoworkTierCard,
+        CoworkTierCard,
+      ];
+      const { unavailable, ...free } = reservedDesk;
+      const { radios } = render(undefined, [
+        { ...openSpace, unavailable: "Fully booked" },
+        free,
+      ]);
+      expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0]);
+    });
   });
 
   test("balances wrapped names and descriptions on both tiers", () => {

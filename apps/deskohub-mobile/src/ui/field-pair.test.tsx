@@ -28,6 +28,8 @@ describe("FieldPair", () => {
   test("shares a line at normal text sizes and stacks at large ones", () => {
     expect(directionAt(1)).toBe("row");
     expect(directionAt(1.3)).toBe("column");
+    // Android reports a chosen 130% as the nearest 32-bit number.
+    expect(directionAt(1.29999995)).toBe("column");
     expect(directionAt(2)).toBe("column");
   });
 });
