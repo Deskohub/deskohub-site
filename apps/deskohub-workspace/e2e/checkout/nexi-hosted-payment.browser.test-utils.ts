@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { Effect } from "effect";
 import type { BrowserStepDriver } from "../case-runner.browser.test-utils";
 import { workspaceE2ETimeouts } from "../timeouts";
 import { makeCoworkCheckoutData } from "./data";
@@ -285,7 +286,7 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
       driver: BrowserStepDriver,
       options: {
         challengeOutcome?: NexiChallengeOutcome;
-        onPaymentAuthorizationRequested?: () => void;
+        beforeAuthorization?: () => void;
         providerTransition?: number;
       } = {}
     ) =>
@@ -295,12 +296,10 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           : checkoutData,
         hostedPaymentPage,
         challengeOutcome: options.challengeOutcome,
-        onPaymentAuthorizationRequested: options.onPaymentAuthorizationRequested
-          ? () => {
-              state.authorizationActions.push([...state.actions]);
-              options.onPaymentAuthorizationRequested?.();
-            }
-          : undefined,
+        beforeAuthorization: Effect.sync(() => {
+          state.authorizationActions.push([...state.actions]);
+          options.beforeAuthorization?.();
+        }),
         session: driver.session,
         timeouts: {
           ...workspaceE2ETimeouts,

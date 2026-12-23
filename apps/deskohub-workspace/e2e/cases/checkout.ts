@@ -359,6 +359,16 @@ export type HostedCheckoutPaymentOptions = {
   readonly runStep: WorkspaceE2EStepRunner;
   readonly openSession: OpenE2EBrowserSession;
   readonly state: CheckoutFlowState;
+  /**
+   * Runs for the attempt about to be paid, after the provider accepted the
+   * card and just before it is asked to authorize the payment. An attempt
+   * never restarts once this started.
+   */
+  readonly beforeAuthorization?: (
+    row: HostedProviderSessionRow
+  ) => Effect.Effect<void, WorkspaceE2EError, E2EDatabase>;
+  /** Whether fallback mode may pay with mock after the restart is rejected. */
+  readonly mockAfterRejectedRestart?: boolean;
 };
 
 type HostedPaymentRejection = {
@@ -371,8 +381,8 @@ type HostedPaymentRejection = {
 type OpenedHostedCheckout = {
   readonly provider: E2EPaymentProvider;
   readonly complete: (
-    onAuthorizationRequested: () => void
-  ) => Effect.Effect<void, WorkspaceE2EError>;
+    beforeAuthorization: Effect.Effect<void, WorkspaceE2EError, E2EDatabase>
+  ) => Effect.Effect<void, WorkspaceE2EError, E2EDatabase>;
   readonly restart: (
     rejected: HostedPaymentRejection,
     fallback?: boolean
@@ -409,7 +419,7 @@ export const completeHostedCheckoutPayment = (
     return yield* hostedPaymentPermit.withPermit(
       "hosted checkout payment",
       Effect.gen(function* () {
-        const { config, runStep } = options;
+        const { config, mockAfterRejectedRestart = true, runStep } = options;
         const savedCardPayment = options.data.savedCard === true;
         const paymentProvider = initialE2EPaymentProvider(
           config.paymentProvider
@@ -437,7 +447,8 @@ export const completeHostedCheckoutPayment = (
           suffix: "-retry",
         });
         if (retry.kind === "completed") return retry.row;
-        if (config.paymentProvider !== "fallback") return yield* retry.error;
+        if (config.paymentProvider !== "fallback" || !mockAfterRejectedRestart)
+          return yield* retry.error;
 
         const fellBack = yield* (steps.restart ?? runStep)({
           execute: retry.checkout.restart(retry, true),
@@ -505,9 +516,12 @@ const runHostedPaymentAttempt = (
 
     let authorizationRequested = false;
     const rejected = yield* check({
-      execute: checkout.complete(() => {
-        authorizationRequested = true;
-      }),
+      execute: checkout.complete(
+        Effect.suspend(() => {
+          authorizationRequested = true;
+          return options.beforeAuthorization?.(row) ?? Effect.void;
+        })
+      ),
       id: stepId("complete-hosted-payment"),
       timeoutMs: config.timeouts.hostedPayment,
     }).pipe(
@@ -563,14 +577,14 @@ const openHostedCheckout = (
   }).pipe(
     Effect.map((hostedPaymentPage) => ({
       provider: hostedPaymentPage.provider,
-      complete: (onNexiAuthorizationRequested) =>
+      complete: (beforeAuthorization) =>
         Effect.flatMap(openSession, (session) =>
           completeHostedPayment({
+            beforeAuthorization,
             config,
             data,
             hostedPaymentPage,
             ...(outcome === undefined ? {} : { outcome }),
-            onNexiAuthorizationRequested,
             session,
           })
         ),

@@ -283,7 +283,7 @@ browserTest(
       "authorization",
       {},
       {
-        onPaymentAuthorizationRequested: () => {
+        beforeAuthorization: () => {
           calls += 1;
         },
       }
@@ -304,7 +304,7 @@ browserTest(
       "authorization-error",
       {},
       {
-        onPaymentAuthorizationRequested: () => {
+        beforeAuthorization: () => {
           calls += 1;
           throw new Error("Synthetic callback error");
         },
@@ -338,7 +338,7 @@ browserTest(
       "cancellation",
       { disabledChallenge: true },
       {
-        onPaymentAuthorizationRequested: () => {
+        beforeAuthorization: () => {
           calls += 1;
         },
       },
