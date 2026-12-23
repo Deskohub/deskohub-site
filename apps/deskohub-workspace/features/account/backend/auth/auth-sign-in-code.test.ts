@@ -3,6 +3,7 @@ import {
   digestVerificationKey,
   signInEmailLimit,
 } from "@deskohub/workspace-backend/features/account/auth/auth-options";
+import { renderMagicLinkEmail } from "@deskohub/workspace-backend/features/account/auth/magic-link-email";
 import { Effect, Schema } from "effect";
 import {
   BotDetectedError,
@@ -32,7 +33,6 @@ import {
   userIdForEmail,
   verifyMagicLink,
 } from "./auth-handler.test-utils";
-import { renderMagicLinkEmail } from "./magic-link-email";
 
 const database = () => requireTestDatabase(testDatabase);
 
