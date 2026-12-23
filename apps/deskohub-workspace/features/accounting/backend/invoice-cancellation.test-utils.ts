@@ -359,10 +359,7 @@ export const makeInvoiceCancellationTestKit = (
               validFrom,
               validUntil,
               quote: Schema.encodeSync(passPurchaseQuoteCodec)({
-                product:
-                  product.kind === "unlimited"
-                    ? { ...product, coffee: false }
-                    : product,
+                product,
                 ...quote,
               }),
               locale: "en-US",
