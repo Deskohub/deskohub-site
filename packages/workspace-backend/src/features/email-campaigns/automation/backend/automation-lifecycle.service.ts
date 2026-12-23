@@ -294,20 +294,16 @@ export class AutomationLifecycle extends Context.Service<
           readonly versionNumber: number;
         }) {
           return yield* transaction(
-            loadAutomationWorkingCopy(input.campaignId).pipe(
-              Effect.flatMap((copy) =>
-                selectVersions({
-                  campaignId: input.campaignId,
-                  activeVersionId: copy.automation.activeVersionId,
-                  versionNumber: input.versionNumber,
-                })
-              ),
-              Effect.flatMap(([version]) =>
-                version === undefined
-                  ? Effect.fail(new AutomationVersionNotFound(input))
-                  : loadVersionDetail(version)
-              )
-            )
+            Effect.gen(function* () {
+              const copy = yield* loadAutomationWorkingCopy(input.campaignId);
+              const [version] = yield* selectVersions({
+                campaignId: input.campaignId,
+                activeVersionId: copy.automation.activeVersionId,
+                versionNumber: input.versionNumber,
+              });
+              if (!version) return yield* new AutomationVersionNotFound(input);
+              return yield* loadVersionDetail(version);
+            })
           );
         }
       );
