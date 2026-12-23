@@ -261,6 +261,7 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             invoiceNumber: invoice.invoiceNumber,
             customerNotice: plan.customerNotice,
             reservation,
+            passStaysActive: plan.passStaysActive,
           };
         },
         Effect.provide(sources),

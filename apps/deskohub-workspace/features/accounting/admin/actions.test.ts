@@ -136,12 +136,15 @@ const invoicePaths = [
   administrationHref("/[locale]/admin/invoices/[invoiceId]", { invoiceId }),
 ];
 
-const liveDetail = (plan: InvoiceAdministrationCancellationPlan) =>
+const liveDetail = (
+  plan: Omit<InvoiceAdministrationCancellationPlan, "passStaysActive"> &
+    Partial<InvoiceAdministrationCancellationPlan>
+) =>
   invoiceAdministrationDetail({
     id: invoiceId,
     invoiceNumber: "2026000001",
     reservationId,
-    cancellationPlan: plan,
+    cancellationPlan: { passStaysActive: null, ...plan },
   });
 
 const reservationDetail = loadFixtureReservation("0198-admin-fixture-complete");
@@ -214,6 +217,28 @@ describe("previewAdministrationInvoiceCancellation", () => {
       expect(calls.map((call) => call.method)).toEqual(["get"]);
     }
   );
+
+  test("names the active pass the invoice bills", async () => {
+    invoices = {
+      get: () =>
+        Effect.succeed(
+          liveDetail({
+            customerNotice: "not_owed",
+            reservation: "none",
+            passStaysActive: "unlimited",
+          })
+        ),
+    };
+
+    const result = await previewAdministrationInvoiceCancellation({
+      invoiceId,
+    });
+
+    expect(result.data).toMatchObject({
+      state: "live",
+      passStaysActive: "unlimited",
+    });
+  });
 
   test("reports an invoice cancelled meanwhile", async () => {
     invoices = {

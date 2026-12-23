@@ -7,14 +7,20 @@ import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import type { PassStatus } from "@deskohub/workspace-domain/features/passes/pass";
+import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import type { Pool, QueryResultRow } from "pg";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { paymentAttempts } from "@/db/schema";
+import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
+import { orders, passPurchases, paymentAttempts } from "@/db/schema";
 import {
   accountingSnapshotKeyIdSchema,
   makeAccountingDocumentSnapshot,
+  workspaceAccountingSupplier,
 } from "@/features/accounting/accounting-document-snapshot";
 import type { InvoiceEmailDeliveryAudience } from "@/features/accounting/invoice-email-delivery";
 import {
@@ -32,8 +38,11 @@ import {
   requireTestDatabase,
   type WorkspacePostgresTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { temporalInstantToIsoString } from "@/shared/utils/temporal";
-import type { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
+import {
+  plainDateStringSchema,
+  temporalInstantToIsoString,
+} from "@/shared/utils/temporal";
+import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { recordAccountingDocumentSnapshot } from "./accounting-document-snapshots.test-utils";
 import {
   type AccountingSnapshotKey,
@@ -287,6 +296,136 @@ export const makeInvoiceCancellationTestKit = (
     return { ...paid, invoice };
   };
 
+  /** A paid pass purchase as it stands, with the invoice its buyer asked for. */
+  const issuePassInvoice = async (pass: {
+    readonly product: "entry-pack" | "unlimited";
+    readonly status: PassStatus;
+    readonly validFrom: string;
+    readonly validUntil: string;
+  }) => {
+    const orderId = orderIdSchema.make(randomUUID());
+    const paymentAttemptId = paymentAttemptIdSchema.make(randomUUID());
+    const dotyposCustomerId = DotyposCustomerIdSchema.make(
+      `invoice-cancellation-customer-${randomUUID()}`
+    );
+    const { accountId } = await Effect.runPromise(
+      workspaceFixtures(requireDatabase().db).account("pass-invoice-buyer")
+    );
+    const now = Temporal.Now.instant();
+    const price = currencyCZK(350_000);
+    const validFrom = plainDateStringSchema.make(pass.validFrom);
+    const validUntil = plainDateStringSchema.make(pass.validUntil);
+    const product =
+      pass.product === "unlimited"
+        ? ({ kind: "unlimited", tier: "open-space" } as const)
+        : ({ kind: "entry-pack", tier: "open-space", size: 5 } as const);
+    const quote = {
+      discountableSubtotal: price,
+      discountedSubtotal: price,
+      totalDiscount: currencyCZK(0),
+      discounts: [],
+    };
+    const purchase = {
+      orderId,
+      dotyposCustomerId,
+      paymentAttemptId,
+      amount: price,
+      locale: "en-US",
+    } as const;
+    const invoiceId = await run(
+      Effect.gen(function* () {
+        const { transaction } = yield* WorkspaceDatabase;
+        const snapshots = yield* AccountingDocumentSnapshots;
+        yield* transaction(
+          Effect.gen(function* () {
+            const { db } = yield* WorkspaceTransaction;
+            yield* db.insert(orders).values({
+              id: orderId,
+              kind: "pass-purchase",
+              dotyposCustomerId,
+              paymentState: "not_started",
+              fulfillmentState: "not_started",
+            });
+            yield* db.insert(passPurchases).values({
+              id: orderId,
+              product: pass.product,
+              tier: "open-space",
+              ...(pass.product === "unlimited"
+                ? { unlimitedCoffee: false }
+                : { entryCount: 5 as const }),
+              status: pass.status,
+              buyerAccountId: accountId,
+              holderAccountId: accountId,
+              validFrom,
+              validUntil,
+              quote: Schema.encodeSync(passPurchaseQuoteCodec)({
+                product:
+                  product.kind === "unlimited"
+                    ? { ...product, coffee: false }
+                    : product,
+                ...quote,
+              }),
+              locale: "en-US",
+              createdAt: now,
+            });
+            yield* db.insert(paymentAttempts).values({
+              id: paymentAttemptId,
+              orderId,
+              provider: "nexi",
+              providerOrderId: NexiOrderIdSchema.make(
+                `synthetic-order-${randomUUID()}`
+              ),
+              state: "created",
+              amountValue: price.value,
+              amountExponent: price.exponent,
+              currency: price.currency,
+            });
+            yield* snapshots.recordPassPurchase({
+              ...purchase,
+              snapshot: {
+                orderId,
+                dotyposCustomerId,
+                locale: "en-US",
+                supplier: workspaceAccountingSupplier,
+                buyer: { kind: "person", legalName: "Synthetic Pass Buyer" },
+                billing: {
+                  purpose: "personal",
+                  invoice: "requested",
+                  address: {
+                    line1: "Synthetic 1",
+                    city: "Praha",
+                    postalCode: "100 00",
+                    country: "CZ",
+                  },
+                },
+                delivery: { email: testEmailAddress("pass-invoice-buyer") },
+                product,
+                serviceDate: validFrom,
+                quote: { product, ...quote },
+              },
+            });
+            yield* db
+              .update(paymentAttempts)
+              .set({ state: "paid" })
+              .where(eq(paymentAttempts.id, paymentAttemptId));
+            yield* db
+              .update(orders)
+              .set({
+                paymentState: "paid",
+                paidAt: now,
+                activePaymentAttemptId: paymentAttemptId,
+              })
+              .where(eq(orders.id, orderId));
+          })
+        );
+        const invoices = yield* InvoiceRepository;
+        return yield* invoices.issueEntryPack({ orderId, paymentAttemptId });
+      })
+    );
+    if (!invoiceId) throw new Error("The pass fixture has no invoice.");
+    return { id: invoiceId, orderId };
+  };
+
   const cancel = (input: {
     readonly invoiceId: InvoiceId;
     readonly actor: AdministrationActor;
@@ -339,6 +478,7 @@ export const makeInvoiceCancellationTestKit = (
     cancel,
     createPaidReservation,
     issueManualInvoice,
+    issuePassInvoice,
     issueReservationInvoice,
     layer,
     makeActor,

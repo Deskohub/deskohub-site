@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { AdministrationInvoiceId } from "@deskohub/workspace-admin-api";
+import {
+  AdministrationDotyposCustomerId,
+  AdministrationInvoiceId,
+} from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import { invoicePreviewIdSchema } from "@deskohub/workspace-domain/features/accounting/admin/invoice-preview-id";
@@ -36,9 +39,11 @@ import {
 } from "../../administration/reservation-administration-error";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
+import { InvoiceSettlement } from "../invoice-settlement";
 import { adminInvoicesRpcHandlersOver } from "./admin-invoices-rpc-handlers";
 import {
   type InvoiceAdministrationCustomerErrorReason,
+  type InvoiceAdministrationDetail,
   InvoiceAdministrationService,
 } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
@@ -52,6 +57,50 @@ const previewId = invoicePreviewIdSchema.make(
 );
 const actorAccountId = customerAccountIdSchema.make("synthetic-actor");
 const reservationsTag = workspaceCacheTag(workspaceCacheTags.reservations);
+
+const passInvoice: InvoiceAdministrationDetail = {
+  id: invoiceId,
+  invoiceNumber: "2026000001",
+  issuedAt: "2026-11-30T10:00:00.000Z",
+  customerId: AdministrationDotyposCustomerId.make("synthetic-customer"),
+  customerName: "Synthetic Customer",
+  reservationId: null,
+  total: "3500",
+  currency: "CZK",
+  paymentStatus: "paid",
+  source: "pass-purchase",
+  passProduct: "unlimited",
+  actor: null,
+  delivery: { customer: "accepted", internal: "accepted" },
+  needsAttention: false,
+  cancellation: null,
+  archivedAt: null,
+  replacesInvoiceId: null,
+  replacedByInvoiceId: null,
+  cancellationPlan: {
+    customerNotice: "not_owed",
+    reservation: "none",
+    passStaysActive: "unlimited",
+  },
+  locale: "en-US",
+  serviceDate: "2026-11-30",
+  dueDate: null,
+  paidOn: null,
+  variableSymbol: null,
+  lines: [{ description: "Unlimited pass", price: "3500" }],
+  buyer: {
+    kind: "person",
+    legalName: "Synthetic Customer",
+    address: {
+      line1: "Test street 1",
+      city: "Prague",
+      postalCode: "100 00",
+      country: "CZ",
+    },
+  },
+  pdfUrl: `/admin/invoices/${invoiceId}/pdf`,
+  settlement: InvoiceSettlement.NothingDue({ statedDueDate: null }),
+};
 
 // The contract restates the domain's refusal codes, so a code added on
 // either side must be added on the other.
@@ -115,6 +164,7 @@ const run = (
           });
       }
     },
+    get: () => Effect.succeed(passInvoice),
     cancel: () =>
       Effect.flatMap(Effect.serviceOption(CacheInvalidation), (invalidation) =>
         Option.isSome(invalidation)
@@ -317,6 +367,19 @@ test("refuses a caller without the administrator grant", async () => {
   );
   expect(Result.isFailure(result)).toBe(true);
   expect(calls).toHaveLength(0);
+});
+
+test("previews the active pass a cancellation leaves active", async () => {
+  const { result } = await run({}, (client) =>
+    client("AdminInvoices.previewInvoiceCancellation", { invoiceId })
+  );
+  expect(outcomeOf(result)).toEqual({
+    state: "live",
+    invoiceNumber: "2026000001",
+    customerNotice: "not_owed",
+    reservation: null,
+    passStaysActive: "unlimited",
+  });
 });
 
 test("queues the cache tags a refused cancellation already invalidated", async () => {
