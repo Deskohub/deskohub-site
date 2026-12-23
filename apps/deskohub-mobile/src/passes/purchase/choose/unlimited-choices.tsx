@@ -64,6 +64,7 @@ export function UnlimitedChoices({
   dates,
   datesFailed,
   selection,
+  disabled = false,
   onChange,
   locale,
 }: PassOptionProps & {
@@ -125,6 +126,7 @@ export function UnlimitedChoices({
           today={dates.today}
           selected={selected}
           onSelect={selectDate}
+          disabled={disabled}
           range={
             selected
               ? {
@@ -153,6 +155,7 @@ export function UnlimitedChoices({
           days={days}
           price={catalog.unlimitedCoffeePrice}
           checked={selection.coffee}
+          disabled={disabled}
           onToggle={(coffee) => onChange({ coffee })}
           locale={locale}
         />
@@ -163,6 +166,7 @@ export function UnlimitedChoices({
           dates={dates}
           date={selected}
           selected={selectedMonitor}
+          disabled={disabled}
           onSelect={(monitorOption) => onChange({ monitorOption })}
           locale={locale}
         />
@@ -176,6 +180,7 @@ function MonitorChoices({
   dates,
   date,
   selected,
+  disabled,
   onSelect,
   locale,
 }: {
@@ -183,6 +188,7 @@ function MonitorChoices({
   readonly dates: CustomerUnlimitedStartDates;
   readonly date: string | undefined;
   readonly selected: CustomerMonitorOption | undefined;
+  readonly disabled: boolean;
   readonly onSelect: (option: CustomerMonitorOption) => void;
   readonly locale: AppLocale;
 }) {
@@ -193,6 +199,7 @@ function MonitorChoices({
       <ChooseCards
         label={label}
         selected={selected}
+        disabled={disabled}
         onSelect={onSelect}
         options={monitorOptions.map((option) => {
           const setup = monitorSetups[option];
@@ -219,12 +226,14 @@ function CoffeeChoice({
   days,
   price,
   checked,
+  disabled,
   onToggle,
   locale,
 }: {
   readonly days: number;
   readonly price: Money;
   readonly checked: boolean;
+  readonly disabled: boolean;
   readonly onToggle: (checked: boolean) => void;
   readonly locale: AppLocale;
 }) {
@@ -240,6 +249,7 @@ function CoffeeChoice({
         label={`${label}, ${addedPrice}`}
         icon={Coffee}
         checked={checked}
+        disabled={disabled}
         onToggle={onToggle}
         price={addedPrice}
       />

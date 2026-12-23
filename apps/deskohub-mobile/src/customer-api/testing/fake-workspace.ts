@@ -22,6 +22,7 @@ import {
   type CustomerInvoicesApi,
   CustomerMarketingPreferencesRejected,
   type CustomerOrderStatus,
+  type CustomerPassCatalog,
   CustomerPassesUnavailable,
   type CustomerPassList,
   type CustomerPassPurchaseStatus,
@@ -133,6 +134,7 @@ type EndpointName =
       | HttpApiGroup.Endpoints<typeof CustomerAuthEndpoints>
     >
   | "listPassOffers"
+  | "listPasses"
   | "getUnlimitedAutoRenewals"
   | "cancelUnlimitedAutoRenewal";
 
@@ -250,6 +252,8 @@ export class FakeWorkspace {
   withdrawalQuoteDelay: Promise<void> | undefined;
   /** Awaited before a withdrawal is recorded, as a slow response. */
   withdrawalDelay: Promise<void> | undefined;
+  /** What the pass shop sells; unset, the Workspace answers that passes are off. */
+  passCatalog: CustomerPassCatalog | undefined;
   passList: CustomerPassList | undefined;
   passPurchaseStatus: CustomerPassPurchaseStatus | undefined;
   /** Synthetic renewal state for app subscription controls. */
@@ -1119,7 +1123,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
     "passes",
     (handlers) =>
       handlers
-        .handle("listPassOffers", passesUnavailable)
+        .handle("listPassOffers", () =>
+          workspace.passCatalog
+            ? Effect.succeed(workspace.passCatalog)
+            : passesUnavailable()
+        )
         .handle("listPasses", () =>
           workspace.passList
             ? Effect.succeed(workspace.passList)

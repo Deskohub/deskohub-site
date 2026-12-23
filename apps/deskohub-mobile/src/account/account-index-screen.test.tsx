@@ -7,9 +7,11 @@ import { AvailableWidthContext } from "../ui/viewport";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
-const { makeFakeCustomerData } = await import(
+const { makeFakeCustomerData, settle } = await import(
   "../customer-api/testing/customer-data-test-registry"
 );
+const { accountAtom } = await import("../customer-api/customer-data-runtime");
+const { passCatalogAtom } = await import("../passes/pass-reads");
 const { FocusedStatusBar } = await import("../ui/focused-status-bar");
 const { Masthead } = await import("../ui/masthead");
 const { SignOutButton } = await import("./sign-out-button");
@@ -17,6 +19,30 @@ const { WorkspaceBrand } = await import("../ui/workspace-brand");
 const { ScrollScreen } = await import("../ui/scroll-screen");
 const { elementTree, find } = await import("../ui/testing/element-tree");
 const { AccountIndexScreen } = await import("./account-index-screen");
+
+test("refreshing the Account tab reads the pass catalogue again", async () => {
+  const { registry, workspace } = makeFakeCustomerData("linked");
+  workspace.fail("listPassOffers", "rate-limited");
+  const unmount = registry.mount(passCatalogAtom);
+  const catalogReads = () =>
+    workspace.calls.filter((call) => call === "listPassOffers").length;
+  try {
+    await settle(registry, accountAtom);
+    await settle(registry, passCatalogAtom);
+    expect(catalogReads()).toBe(1);
+    const screen = elementTree(AccountIndexScreen, {}, (children) => (
+      <RegistryContext value={registry}>
+        <AppLocaleProvider locale="en-US">{children}</AppLocaleProvider>
+      </RegistryContext>
+    ));
+    find(screen, ScrollScreen)?.props.onRefresh?.();
+    await settle(registry, passCatalogAtom);
+    expect(catalogReads()).toBe(2);
+  } finally {
+    unmount();
+    registry.dispose();
+  }
+});
 
 describe("Account overview status bar", () => {
   const overview = (activeSection?: "profile") => {

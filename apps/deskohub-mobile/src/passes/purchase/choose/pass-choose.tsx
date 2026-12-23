@@ -33,6 +33,8 @@ type PassChooseProps = {
   readonly datesFailed?: boolean;
   readonly openSpaceDayHours?: CoworkDayHours;
   readonly selection: PassChooseSelection;
+  /** Shows the selection without letting it change. */
+  readonly disabled?: boolean;
   readonly onChange: (patch: Partial<PassChooseSelection>) => void;
   readonly locale: AppLocale;
 };
@@ -73,6 +75,7 @@ export function PassChoose({
   datesFailed = false,
   openSpaceDayHours,
   selection,
+  disabled = false,
   onChange,
   locale,
 }: PassChooseProps) {
@@ -81,6 +84,7 @@ export function PassChoose({
       <EntryPackChoices
         catalog={catalog}
         selection={selection}
+        disabled={disabled}
         onChange={onChange}
         locale={locale}
         {...(openSpaceDayHours && { openSpaceDayHours })}
@@ -157,6 +161,7 @@ export function PassChoose({
         label={label}
         options={tierOptions}
         selected={selection.tier}
+        disabled={disabled}
         onSelect={selectTier}
       />
       <UnlimitedChoices
@@ -164,6 +169,7 @@ export function PassChoose({
         dates={dates}
         datesFailed={datesFailed}
         selection={selection}
+        disabled={disabled}
         onChange={onChange}
         locale={locale}
       />
@@ -173,7 +179,7 @@ export function PassChoose({
 
 export type PassOptionProps = Pick<
   PassChooseProps,
-  "catalog" | "selection" | "onChange" | "locale"
+  "catalog" | "selection" | "disabled" | "onChange" | "locale"
 >;
 
 const styles = StyleSheet.create({

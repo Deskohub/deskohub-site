@@ -690,6 +690,9 @@ function PassPurchaseFlow({
 
   const title = passTitle(kind, locale);
   const tier = passTierTitle(choice.tier, locale);
+  // The server may hold this order: until it answers the same request again,
+  // nothing in it can change.
+  const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
   const total =
     currentQuote?.price.total ?? advertisedPassPrice(kind, choice, catalog);
@@ -736,7 +739,7 @@ function PassPurchaseFlow({
   const action = {
     choose: {
       label: m.booking_continue({}, { locale }),
-      disabled: product === undefined && !attempt.current?.unconfirmed,
+      disabled: product === undefined && !unconfirmed,
       onPress: () => {
         setEdited(choice);
         setStage("details");
@@ -783,7 +786,7 @@ function PassPurchaseFlow({
             tone="warning"
             message={
               notice ??
-              (step === "details" && attempt.current?.unconfirmed
+              (unconfirmed
                 ? m.booking_checkout_unconfirmed({}, { locale })
                 : undefined)
             }
@@ -798,6 +801,7 @@ function PassPurchaseFlow({
                 {...(openSpaceDayHours && { openSpaceDayHours })}
                 {...(dates && { dates })}
                 locale={locale}
+                disabled={unconfirmed}
                 onChange={updateSelection}
               />
               {AsyncResult.isFailure(datesResult) && (
@@ -823,7 +827,7 @@ function PassPurchaseFlow({
               details={details}
               onChange={updateDetails}
               problems={problems}
-              busy={busy || attempt.current?.unconfirmed === true}
+              busy={busy || unconfirmed}
               locale={locale}
             />
           )}

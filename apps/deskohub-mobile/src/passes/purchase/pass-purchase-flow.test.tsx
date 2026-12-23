@@ -127,7 +127,10 @@ mock.module("../../ui/app-bar", () => ({
 mock.module("../../booking/ui/booking-steps", () => ({
   BookingSteps: () => null,
 }));
-mock.module("../../ui/notice", () => ({ Notice: () => null }));
+mock.module("../../ui/notice", () => ({
+  Notice: ({ message }: { message: string | undefined }) =>
+    message === undefined ? null : <div id="notice" />,
+}));
 mock.module("../../ui/scroll-screen", () => ({
   ScrollScreen: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
@@ -140,10 +143,12 @@ mock.module("./pass-purchase-skeleton", () => ({
 mock.module("./choose/pass-choose", () => ({
   PassChoose: ({
     selection,
+    disabled = false,
   }: {
     selection: { tier: string; size: number };
+    disabled?: boolean;
   }) => (
-    <output id="choice">
+    <output id="choice" aria-disabled={disabled}>
       {selection.tier}/{selection.size}
     </output>
   ),
@@ -572,6 +577,17 @@ for (const { language, kind } of [
     routeFocused = true;
     await renderCheckout();
     expect((await button("continue")).disabled).toBe(false);
+
+    // The order may exist: the choice is locked, and the step says why.
+    const choice = () => ({
+      locked: container()
+        .querySelector("#choice")
+        ?.getAttribute("aria-disabled"),
+      explained: container().querySelector("#notice") !== null,
+    });
+    await press("back");
+    expect(choice()).toEqual({ locked: "true", explained: true });
+    await press("continue");
     await press("gift");
 
     workspace.signedIn = false;
@@ -592,7 +608,8 @@ for (const { language, kind } of [
     expect(beginCalls[0]).toEqual(beginCalls[1]);
 
     if (kind === "unlimited") {
-      expect(container().querySelector("#choice")).not.toBeNull();
+      // A definite refusal explains itself and unlocks the choice.
+      expect(choice()).toEqual({ locked: "false", explained: true });
       catalogAvailable = true;
       await act(async () => {
         registry.refresh(passCatalogAtom);
