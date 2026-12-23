@@ -9,6 +9,7 @@
   "passActionsHolderUnavailable": "The recipient’s account or Dotypos customer could not be resolved.",
   "passActionsCapacity": "The selected days do not have capacity for this pass.",
   "passActionsSuccessorPresent": "This pass already has a renewal. Changing its validity or holder would break the renewal.",
+  "passActionsOverlappingPass": "The holder already has another Unlimited pass on some of these days.",
   "passActionsChanged": "The pass has changed. Refresh and try again.",
   "passActionsGrant": "Grant pass",
   "passActionsValidity": "Change validity",

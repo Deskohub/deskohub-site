@@ -35,6 +35,8 @@ export function getPassShorteningRefund(input: {
   readonly validUntil: PlainDate;
   readonly newValidUntil: PlainDate;
   readonly credits?: readonly PassRefundCredit[];
+  /** Refunds on the payment that no earlier shortening accounts for. */
+  readonly unassignedRefund?: number;
 }): number {
   const removedDays = daysBetween(input.newValidUntil, input.validUntil);
   const totalDays =
@@ -58,7 +60,7 @@ export function getPassShorteningRefund(input: {
           daysBetween(credit.from, credit.until)
       )
     );
-  }, 0);
+  }, input.unassignedRefund ?? 0);
   return Math.max(0, Number(wholeKoruna * 100n) - prior);
 }
 

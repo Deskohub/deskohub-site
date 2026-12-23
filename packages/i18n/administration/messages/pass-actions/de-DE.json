@@ -9,6 +9,7 @@
   "passActionsHolderUnavailable": "Das Konto des Empfängers oder der Kundeneintrag in Dotypos konnte nicht ermittelt werden.",
   "passActionsCapacity": "An den ausgewählten Tagen steht für diesen Pass kein Platz zur Verfügung.",
   "passActionsSuccessorPresent": "Für diesen Pass gibt es bereits eine Verlängerung. Eine Änderung der Gültigkeit oder des Inhabers würde sie unterbrechen.",
+  "passActionsOverlappingPass": "Der Passinhaber hat an einigen dieser Tage bereits einen anderen unbegrenzten Pass.",
   "passActionsChanged": "Der Pass wurde geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
   "passActionsGrant": "Pass verschenken",
   "passActionsValidity": "Gültigkeit ändern",

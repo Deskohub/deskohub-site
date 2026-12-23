@@ -68,4 +68,20 @@ describe("pass adjustment refunds", () => {
       })
     ).toBe(10_000);
   });
+
+  test("takes a refund no earlier shortening explains off the suggestion", () => {
+    const period = {
+      product: "unlimited" as const,
+      paid: currencyCZK(3_000_00),
+      validFrom: date("2026-11-01"),
+      validUntil: date("2026-12-01"),
+      newValidUntil: date("2026-11-21"),
+    };
+    expect(
+      getPassShorteningRefund({ ...period, unassignedRefund: 50_000 })
+    ).toBe(50_000);
+    expect(
+      getPassShorteningRefund({ ...period, unassignedRefund: 150_000 })
+    ).toBe(0);
+  });
 });

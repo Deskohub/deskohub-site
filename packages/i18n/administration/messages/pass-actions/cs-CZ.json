@@ -9,6 +9,7 @@
   "passActionsHolderUnavailable": "Účet příjemce nebo zákazníka v Dotykačce se nepodařilo dohledat.",
   "passActionsCapacity": "Ve vybraných dnech není pro tuto permanentku volné místo.",
   "passActionsSuccessorPresent": "Tato permanentka už má navazující prodloužení. Změna platnosti nebo držitele by jej narušila.",
+  "passActionsOverlappingPass": "Držitel už má na některé z těchto dnů jinou neomezenou permanentku.",
   "passActionsChanged": "Permanentka se mezitím změnila. Obnovte stránku a zkuste to znovu.",
   "passActionsGrant": "Darovat permanentku",
   "passActionsValidity": "Změnit platnost",

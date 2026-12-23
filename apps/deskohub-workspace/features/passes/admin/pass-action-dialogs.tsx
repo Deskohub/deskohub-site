@@ -36,6 +36,10 @@ import {
   type PassRefundCredit,
   passValidityEnd,
 } from "./pass-adjustments";
+import {
+  describePassChangeRefusal,
+  type PassChangeRefusalReason,
+} from "./pass-change-refusal";
 
 const field = "grid gap-1.5 text-sm font-medium";
 const select = "h-9 rounded-md border border-input bg-background px-3 text-sm";
@@ -47,15 +51,23 @@ type AdjustmentProps = {
   readonly product: "entry-pack" | "unlimited";
   readonly validFrom: PlainDate;
   readonly validUntil: PlainDate;
-  readonly earliestLastDay: PlainDate;
+  readonly validityRange: {
+    readonly earliest: PlainDate;
+    readonly latest: PlainDate | null;
+  } | null;
   readonly today: PlainDate;
   readonly paidValue: number | null;
   readonly complimentary: boolean;
   readonly refundable: boolean;
   readonly refundLimit: number;
   readonly refundCredits: readonly PassRefundCredit[];
+  readonly unassignedRefund: number;
   readonly cancellationRefund: number;
-  readonly canReassign: boolean;
+  /** Why the server would refuse each change, or null when it's on offer. */
+  readonly refusals: Record<
+    "validity" | "reassign" | "cancel",
+    PassChangeRefusalReason | null
+  >;
 };
 
 function PassActionDialog({
@@ -65,8 +77,9 @@ function PassActionDialog({
   children,
   beforeForm,
   adjustment,
+  onSaved,
   destructive = false,
-  blocked = false,
+  refusal = null,
 }: {
   readonly title: string;
   readonly description: string;
@@ -76,8 +89,10 @@ function PassActionDialog({
   readonly adjustment: (
     data: FormData
   ) => PassActionInput["change"] | undefined;
+  readonly onSaved?: () => void;
   readonly destructive?: boolean;
-  readonly blocked?: boolean;
+  /** Shown in place of the form when the pass can't change this way. */
+  readonly refusal?: PassChangeRefusalReason | null;
 }) {
   const locale = useRouteLocale();
   const router = useRouter();
@@ -99,6 +114,7 @@ function PassActionDialog({
           : m.passActionsCompleted({}, { locale })
       );
       setOpen(false);
+      onSaved?.();
       router.refresh();
     },
     onError: ({ error: failure }) =>
@@ -141,9 +157,13 @@ function PassActionDialog({
           <div className="-m-6 max-h-[90dvh] overflow-y-auto p-6">
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
-              <DialogDescription>{description}</DialogDescription>
+              <DialogDescription>
+                {refusal
+                  ? describePassChangeRefusal(refusal, locale)
+                  : description}
+              </DialogDescription>
             </DialogHeader>
-            {blocked ? (
+            {refusal ? (
               <DialogFooter>
                 <DialogClose asChild>
                   <Button type="button" variant="secondary">
@@ -257,7 +277,13 @@ function RefundField({
   );
 }
 
-function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
+function ValidityDialog({
+  pass,
+  range,
+}: {
+  readonly pass: AdjustmentProps;
+  readonly range: NonNullable<AdjustmentProps["validityRange"]>;
+}) {
   const locale = useRouteLocale();
   const id = useId();
   const previousLastDay = Temporal.PlainDate.from(pass.validUntil)
@@ -275,10 +301,12 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
           validUntil: pass.validUntil,
           newValidUntil: passValidityEnd(plainDateStringSchema.make(lastDay)),
           credits: pass.refundCredits,
+          unassignedRefund: pass.unassignedRefund,
         })
       : 0;
   return (
     <PassActionDialog
+      refusal={pass.refusals.validity}
       title={m.passActionsValidity({}, { locale })}
       description={
         pass.product === "unlimited"
@@ -286,6 +314,8 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
           : m.passActionsValidityDescription({}, { locale })
       }
       submitLabel={m.passActionsSave({}, { locale })}
+      // The next change starts from its own suggestion.
+      onSaved={() => setEdited(undefined)}
       adjustment={(data) =>
         lastDay
           ? {
@@ -307,7 +337,8 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
         id={id}
         label={m.passActionsEndDate({}, { locale })}
         required
-        minimum={pass.earliestLastDay}
+        minimum={range.earliest}
+        maximum={range.latest ?? undefined}
         value={lastDay}
         onChange={setLastDay}
       />
@@ -332,6 +363,7 @@ function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
   return (
     <PassActionDialog
       destructive
+      refusal={pass.refusals.cancel}
       title={m.passActionsCancel({}, { locale })}
       description={
         pass.product === "unlimited"
@@ -448,15 +480,13 @@ export function PassAdjustmentDialogs({
   const locale = useRouteLocale();
   return (
     <div className="flex flex-wrap gap-2">
-      <ValidityDialog pass={pass} />
+      {pass.validityRange && (
+        <ValidityDialog pass={pass} range={pass.validityRange} />
+      )}
       <PassActionDialog
-        blocked={!pass.canReassign}
+        refusal={pass.refusals.reassign}
         title={m.passActionsReassign({}, { locale })}
-        description={
-          pass.canReassign
-            ? m.passActionsReassignDescription({}, { locale })
-            : m.passActionsFirstUse({}, { locale })
-        }
+        description={m.passActionsReassignDescription({}, { locale })}
         submitLabel={m.passActionsReassignSubmit({}, { locale })}
         adjustment={(data) => ({
           _tag: "reassign",

@@ -9,6 +9,7 @@
   "passActionsHolderUnavailable": "Không tìm thấy tài khoản người nhận hoặc hồ sơ khách hàng trong Dotypos.",
   "passActionsCapacity": "Không còn chỗ cho thẻ này vào các ngày đã chọn.",
   "passActionsSuccessorPresent": "Thẻ đã có kỳ gia hạn. Thay đổi thời hạn hoặc người giữ thẻ sẽ làm gián đoạn kỳ gia hạn.",
+  "passActionsOverlappingPass": "Người giữ thẻ đã có một thẻ không giới hạn khác vào một số ngày này.",
   "passActionsChanged": "Thẻ đã thay đổi. Vui lòng tải lại trang và thử lại.",
   "passActionsGrant": "Tặng thẻ",
   "passActionsValidity": "Đổi thời hạn",

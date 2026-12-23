@@ -9,6 +9,7 @@
   "passActionsHolderUnavailable": "Не вдалося знайти обліковий запис одержувача або клієнта в Dotypos.",
   "passActionsCapacity": "На обрані дні немає вільних місць для цього абонемента.",
   "passActionsSuccessorPresent": "Цей абонемент уже має продовження. Зміна строку дії або власника порушить його.",
+  "passActionsOverlappingPass": "Власник уже має інший безлімітний абонемент на деякі з цих днів.",
   "passActionsChanged": "Абонемент змінився. Оновіть сторінку й спробуйте ще раз.",
   "passActionsGrant": "Подарувати абонемент",
   "passActionsValidity": "Змінити строк дії",
