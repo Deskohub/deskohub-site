@@ -1,5 +1,6 @@
 "use client";
 
+import Interpolate from "@doist/react-interpolate";
 import { CheckCircle2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type Locale, m } from "@/features/i18n";
@@ -21,14 +22,24 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import { Skeleton } from "@/shared/components/ui/skeleton";
+import { textLink } from "@/shared/components/ui/text-link";
 import { formatMoney } from "@/shared/money/money";
+import type { UnconfirmedChange } from "@/shared/utils/settle-unclear-action";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 /** What the withdrawal dialog shows, step by step. */
 export type WithdrawalDialogView =
   /** The quote is being read. */
   | { readonly step: "loading" }
-  /** The customer can't withdraw (any more), for `reason`. */
-  | { readonly step: "refused"; readonly reason: WithdrawalRefusal }
+  /**
+   * The customer can't withdraw (any more), for `reason`; `notReceived` after
+   * a submission that turned out not to be recorded.
+   */
+  | {
+      readonly step: "refused";
+      readonly reason: WithdrawalRefusal;
+      readonly notReceived: boolean;
+    }
   /** The quote couldn't be read; `message` is the server's, if any. */
   | { readonly step: "failed"; readonly message: string | undefined }
   /** The statement to confirm. */
@@ -37,8 +48,8 @@ export type WithdrawalDialogView =
       readonly quote: WithdrawalQuoteData;
       readonly refundChanged: boolean;
       readonly pending: boolean;
-      /** The last submission failed: the server's message, or a fallback. */
-      readonly submitError: string | undefined;
+      /** The last submission isn't recorded, or that couldn't be checked. */
+      readonly unsettled: UnsettledWithdrawal | undefined;
       /** The server asked for a typed name the profile couldn't supply. */
       readonly nameRequired: boolean;
     }
@@ -47,7 +58,32 @@ export type WithdrawalDialogView =
       readonly step: "received";
       readonly quote: WithdrawalQuoteData;
       readonly receipt: WithdrawalReceiptData;
-    };
+    }
+  /** The withdrawal is recorded, but its receipt couldn't be read. */
+  | { readonly step: "recorded"; readonly receiptEmail: string };
+
+type UnsettledWithdrawal =
+  | { readonly status: "not_received" }
+  | UnconfirmedChange;
+
+/** Withdrawal copy whose `emailLink` tag writes to the provider. */
+function WithdrawalContactCopy({ copy }: { readonly copy: string }) {
+  return (
+    <Interpolate
+      string={copy}
+      mapping={{
+        emailLink: (label) => (
+          <a
+            className={textLink({ tone: "inherit" })}
+            href={`mailto:${workspaceSiteConstants.contact.infoEmail}`}
+          >
+            {label}
+          </a>
+        ),
+      }}
+    />
+  );
+}
 
 function ContractRow({
   label,
@@ -201,9 +237,22 @@ function WithdrawalDialogBody({
       return (
         <WithdrawalNotice
           locale={locale}
-          message={(isPass ? passRefusalMessages : refusalMessages)[
-            view.reason
-          ]({}, { locale })}
+          message={
+            <>
+              {(isPass ? passRefusalMessages : refusalMessages)[view.reason](
+                {},
+                { locale }
+              )}
+              {view.notReceived && (
+                <>
+                  {" "}
+                  <WithdrawalContactCopy
+                    copy={m.withdrawalNotReceivedRefused({}, { locale })}
+                  />
+                </>
+              )}
+            </>
+          }
           onClose={onClose}
           title={(isPass
             ? m.withdrawalConfirmTitle
@@ -232,7 +281,19 @@ function WithdrawalDialogBody({
           quote={view.quote}
           reference={reference}
           refundChanged={view.refundChanged}
-          submitError={view.submitError}
+          unsettled={view.unsettled}
+        />
+      );
+    case "recorded":
+      return (
+        <WithdrawalNotice
+          locale={locale}
+          message={m.withdrawalRecorded(
+            { email: view.receiptEmail },
+            { locale }
+          )}
+          onClose={onClose}
+          title={m.withdrawalReceivedTitle({}, { locale })}
         />
       );
     case "received":
@@ -312,7 +373,7 @@ function WithdrawalNotice({
   title,
 }: {
   readonly locale: Locale;
-  readonly message: string;
+  readonly message: ReactNode;
   readonly onClose: () => void;
   readonly onRetry?: () => void;
   readonly title: string;
@@ -356,7 +417,7 @@ function WithdrawalStatementForm({
   quote,
   reference,
   refundChanged,
-  submitError,
+  unsettled,
 }: {
   readonly isPass: boolean;
   readonly locale: Locale;
@@ -367,7 +428,7 @@ function WithdrawalStatementForm({
   readonly quote: WithdrawalQuoteData;
   readonly reference: string;
   readonly refundChanged: boolean;
-  readonly submitError: string | undefined;
+  readonly unsettled: UnsettledWithdrawal | undefined;
 }) {
   // The name comes from the account; an input stands in only when the
   // account has none to show (its contact details couldn't be read).
@@ -510,7 +571,22 @@ function WithdrawalStatementForm({
           className="empty:hidden text-sm font-medium text-admin-danger"
           role="alert"
         >
-          {!pending && submitError}
+          {!pending && unsettled?.status === "not_received" && (
+            <WithdrawalContactCopy
+              copy={m.withdrawalNotReceived({}, { locale })}
+            />
+          )}
+          {!pending && unsettled?.status === "unconfirmed" && (
+            <>
+              {unsettled.reason && `${unsettled.reason} `}
+              <WithdrawalContactCopy
+                copy={m.withdrawalUnconfirmed(
+                  { email: quote.receiptEmail },
+                  { locale }
+                )}
+              />
+            </>
+          )}
         </p>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

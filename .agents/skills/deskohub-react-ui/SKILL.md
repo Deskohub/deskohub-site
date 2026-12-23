@@ -27,6 +27,7 @@ For date, time, or date-time fields, also read [references/date-time-controls.md
 - Don't key a component by server state that its own `router.refresh()` changes. The remount drops local feedback and focus. Adjust local state from changed props during render instead.
 - `useWorkspaceAction` reports a thrown (transport) action failure as `hasErrored` with no `serverError` and runs `onError` for it. Handle it in `onError`. If you also pass `onTransportError`, the hook skips `onError` for transport-only failures, so put the handling in one place.
 - The server already localizes `serverError`, so render `serverError ?? <your transport fallback copy>`. Don't match or translate its text on the client.
+- A write's `serverError` or lost request doesn't say whether the write happened. When the customer needs to know, wrap the action in `settleUnclearAction` (`shared/utils/settle-unclear-action.ts`) with a read of the current state, then say it's done, not done, or couldn't be checked, and what to do next. Never word an unclear answer as a failed change, and keep what the customer typed until the change is confirmed.
 
 ## Copy and locale
 

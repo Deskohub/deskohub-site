@@ -555,6 +555,12 @@ glossary defines the customer account, reservation author, and tombstone.
   send E.164. The Workspace reads it as a `CustomerProfileSave`, with the
   phone decoded to its `PhoneNumber`: the profile actions' schemas decode to
   it, and the customer API handlers read the payload into it.
+- A save can land and still answer as unavailable. The website's profile form
+  then reads the profile through `readCustomerProfile` and compares it with
+  `holdsProfileSave` (`components/profile-save-check.ts`), which compares
+  values as they're stored, not as typed. A completion counts as done only
+  when the linked profile holds the sent details, never because the account
+  has a profile.
 
 ## Deletion
 

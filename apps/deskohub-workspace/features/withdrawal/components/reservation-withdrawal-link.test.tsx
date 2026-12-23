@@ -286,7 +286,7 @@ describe("ReservationWithdrawalLink", () => {
     await act(async () => {
       fireEvent.click(await confirmButton(view));
     });
-    expect(await view.findByText("Temporary failure")).toBeTruthy();
+    expect(alertText(view)).not.toBe("");
     await act(async () => {
       fireEvent.click(await confirmButton(view));
     });
@@ -350,20 +350,155 @@ describe("ReservationWithdrawalLink", () => {
     expect(await confirmButton(view)).toBeTruthy();
   });
 
-  test("keeps the statement with an error when the withdrawal can't be sent", async () => {
+  /** Confirms a withdrawal whose answer is lost, then reads `quoted` back. */
+  const confirmUnclear = async (
+    quoted: () => Promise<ActionResult>,
+    customerName: string | null = "Alex Example"
+  ) => {
+    quoteContractWithdrawal
+      .mockImplementationOnce(() =>
+        Promise.resolve({
+          data: { status: "available", quote: quote(customerName) },
+        })
+      )
+      .mockImplementationOnce(quoted);
     withdrawFromContract.mockImplementationOnce(() =>
-      Promise.resolve({ serverError: "Withdrawal unavailable right now." })
+      Promise.resolve({ serverError: "unavailable" })
     );
     const view = await openDialog();
+    if (customerName === null) {
+      await act(async () => {
+        fireEvent.change(
+          view.getByLabelText(m.withdrawalConfirmNameLabel({}, { locale })),
+          { target: { value: "Sam Typed" } }
+        );
+      });
+    }
+    await act(async () => {
+      fireEvent.click(await confirmButton(view));
+    });
+    // Reading back never submits the statement again.
+    expect(withdrawFromContract).toHaveBeenCalledTimes(1);
+    expect(quoteContractWithdrawal).toHaveBeenCalledTimes(2);
+    return view;
+  };
+  const textOf = (copy: string) => copy.replaceAll(/<[^>]+>/g, "");
+  const alertText = (view: ReturnType<typeof render>) =>
+    view.getByRole("alert").textContent;
 
+  test("confirms a withdrawal recorded behind an unclear answer, then refreshes", async () => {
+    const view = await confirmUnclear(() =>
+      Promise.resolve({
+        data: { status: "refused", reason: "already_withdrawn" },
+      })
+    );
+
+    expect(
+      view.getByRole("heading", {
+        name: m.withdrawalReceivedTitle({}, { locale }),
+      })
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        m.withdrawalRecorded(
+          { email: testEmailAddress("customer") },
+          { locale }
+        )
+      )
+    ).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(
+        elementOf(
+          view.getAllByRole("button", {
+            name: m.withdrawalClose({}, { locale }),
+          })[0],
+          HTMLElement
+        )
+      );
+    });
+    expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps the statement and typed name when the withdrawal wasn't received", async () => {
+    const view = await confirmUnclear(
+      () =>
+        Promise.resolve({ data: { status: "available", quote: quote(null) } }),
+      null
+    );
+
+    expect(alertText(view)).toBe(
+      textOf(m.withdrawalNotReceived({}, { locale }))
+    );
+    expect(view.getByRole("alert").querySelector("a")?.href).toStartWith(
+      "mailto:"
+    );
+    await act(async () => {
+      fireEvent.click(await confirmButton(view));
+    });
+    expect(withdrawFromContract).toHaveBeenLastCalledWith({
+      contract,
+      customerName: "Sam Typed",
+      refundTermsKey: "two-days",
+    });
+  });
+
+  test("keeps asking for a name the server needed after an unclear answer", async () => {
+    withdrawFromContract
+      .mockImplementationOnce(() =>
+        Promise.resolve({ data: { status: "name_required" } })
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve({ serverError: "unavailable" })
+      );
+    const view = await openDialog();
+    await act(async () => {
+      fireEvent.click(await confirmButton(view));
+    });
+    const name = await view.findByLabelText<HTMLInputElement>(
+      m.withdrawalConfirmNameLabel({}, { locale })
+    );
+    await act(async () => {
+      fireEvent.change(name, { target: { value: "Sam Typed" } });
+    });
     await act(async () => {
       fireEvent.click(await confirmButton(view));
     });
 
-    expect(
-      await view.findByText("Withdrawal unavailable right now.")
-    ).toBeTruthy();
+    expect(alertText(view)).not.toBe("");
+    expect(name.isConnected).toBe(true);
+    expect(name.value).toBe("Sam Typed");
+  });
+
+  test("says what to do when a withdrawal can't be checked", async () => {
+    const view = await confirmUnclear(() =>
+      Promise.resolve({ serverError: "Session expired." })
+    );
+
+    expect(alertText(view)).toBe(
+      `Session expired. ${textOf(
+        m.withdrawalUnconfirmed(
+          { email: testEmailAddress("customer") },
+          { locale }
+        )
+      )}`
+    );
+    expect(view.getByRole("alert").querySelector("a")?.href).toStartWith(
+      "mailto:"
+    );
     expect(await confirmButton(view)).toBeTruthy();
     expect(workspaceRouterRefresh).not.toHaveBeenCalled();
+  });
+
+  test("says nothing was received when withdrawing online has closed since", async () => {
+    const view = await confirmUnclear(() =>
+      Promise.resolve({ data: { status: "refused", reason: "period_ended" } })
+    );
+
+    expect(view.getByRole("dialog").textContent).toContain(
+      `${m.withdrawalRefusedPeriodEnded({}, { locale })} ${textOf(
+        m.withdrawalNotReceivedRefused({}, { locale })
+      )}`
+    );
   });
 });

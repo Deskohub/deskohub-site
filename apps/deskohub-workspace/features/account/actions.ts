@@ -1,6 +1,6 @@
 "use server";
 
-import { Data, Effect, Match, Schema } from "effect";
+import { Data, Effect, Layer, Match, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
 import {
@@ -13,8 +13,12 @@ import {
 import type { AresBusinessBillingDraft } from "@/features/account/backend/ares-business-draft";
 import type { CompanyLookupOutcome } from "@/features/account/backend/company-lookup.service";
 import type { CustomerAccountDeletionResult } from "@/features/account/backend/current-account-deletion";
+import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
+import { peekLinkedCustomerAccount } from "@/features/account/backend/linked-customer-account";
 import { acknowledgeReferralNoticeWithTransport } from "@/features/account/backend/referrals-transport.server";
 import {
+  type CustomerProfile,
   completeCustomerProfileStandardSchema,
   updateCustomerProfileStandardSchema,
 } from "@/features/account/contracts";
@@ -66,9 +70,38 @@ const updateCustomerProfileAction = defineWorkspaceAction(
     )
 );
 
-const acknowledgeSignupReferralNoticeSchema = Schema.toStandardSchemaV1(
-  Schema.Struct({}),
-  { parseOptions: { errors: "all", onExcessProperty: "error" } }
+const noInputSchema = Schema.toStandardSchemaV1(Schema.Struct({}), {
+  parseOptions: { errors: "all", onExcessProperty: "error" },
+});
+
+/**
+ * Reads the profile the account holds now, for a form whose save got an
+ * unclear answer. An account without a linked customer holds none; the read
+ * never links or creates one.
+ */
+const readCustomerProfileAction = defineWorkspaceAction(
+  {
+    operation: "account.read-profile",
+    schema: noInputSchema,
+    logInput: false,
+  },
+  (_input, { locale }) =>
+    peekLinkedCustomerAccount.pipe(
+      Effect.flatMap((account) =>
+        Effect.flatMap(CustomerProfileService, (profiles) =>
+          profiles.load(account)
+        )
+      ),
+      Effect.catchIf(
+        ({ linkReason }) => linkReason === "not-found",
+        () => Effect.succeed(null)
+      ),
+      Effect.map((profile: CustomerProfile | null) => ({ profile })),
+      Effect.mapError(accountActionError(locale)),
+      Effect.provide(
+        Layer.merge(CurrentCustomerAccount.Live, CustomerProfileService.Live)
+      )
+    )
 );
 
 /**
@@ -78,7 +111,7 @@ const acknowledgeSignupReferralNoticeSchema = Schema.toStandardSchemaV1(
 const acknowledgeSignupReferralNoticeAction = defineWorkspaceAction(
   {
     operation: "account.acknowledge-signup-referral",
-    schema: acknowledgeSignupReferralNoticeSchema,
+    schema: noInputSchema,
     logInput: false,
   },
   (_input, { locale }) =>
@@ -222,6 +255,13 @@ export const updateCustomerProfile: typeof updateCustomerProfileAction = async (
 ) => {
   "use server";
   return await updateCustomerProfileAction(...args);
+};
+
+export const readCustomerProfile: typeof readCustomerProfileAction = async (
+  ...args: Parameters<typeof readCustomerProfileAction>
+) => {
+  "use server";
+  return await readCustomerProfileAction(...args);
 };
 
 export const updateLocalePreference: typeof updateLocalePreferenceAction =

@@ -10,10 +10,15 @@ import {
 } from "@/features/account/routes";
 import { verifyUnlimitedRenewalCardReplacement } from "@/features/account/saved-card-actions";
 import { subscriptionActions } from "@/features/account/subscription-actions";
+import { readAccountUnlimitedAutoRenewal } from "@/features/account/unlimited-auto-renewal-actions";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { Button } from "@/shared/components/ui/button";
 import { textLink } from "@/shared/components/ui/text-link";
+import {
+  settleUnclearAction,
+  type UnconfirmedChange,
+} from "@/shared/utils/settle-unclear-action";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
@@ -44,6 +49,47 @@ function getStoppedCopy({
     : m.accountUnlimitedAutoRenewalStoppedUntil({ date: endsOn }, { locale });
 }
 
+/** How an unclear cancellation turned out, once the renewal was read again. */
+type SettledCancellation =
+  | {
+      readonly status: "cancelled";
+      readonly reason?: "customer" | "replaced" | undefined;
+    }
+  | { readonly status: "not-stopped" }
+  | UnconfirmedChange;
+
+const settleCancellation = async ({
+  orderId,
+}: {
+  readonly orderId: OrderId;
+}): Promise<SettledCancellation> => {
+  const { data, serverError } = await readAccountUnlimitedAutoRenewal({
+    orderId,
+  });
+  if (data?.status === "cancelled") return data;
+  if (data?.status === "pending") return { status: "not-stopped" };
+  return { status: "unconfirmed", reason: serverError };
+};
+
+/** Renewal copy whose `emailLink` tag writes to support. */
+function RenewalSupportCopy({ copy }: { readonly copy: string }) {
+  return (
+    <Interpolate
+      string={copy}
+      mapping={{
+        emailLink: (label) => (
+          <a
+            href={`mailto:${workspaceSiteConstants.contact.infoEmail}`}
+            className={textLink({ tone: "inherit" })}
+          >
+            {label}
+          </a>
+        ),
+      }}
+    />
+  );
+}
+
 export function AccountUnlimitedAutoRenewalControls({
   autoRenewal,
   endsOn,
@@ -69,8 +115,8 @@ export function AccountUnlimitedAutoRenewalControls({
   >();
   const [replacementOrderId, setReplacementOrderId] = useState<string>();
   const [replacementError, setReplacementError] = useState<string>();
-  const { execute, hasErrored, isPending, result } = useWorkspaceAction(
-    subscriptionActions.cancelRenewal,
+  const { execute, isPending, result } = useWorkspaceAction(
+    settleUnclearAction(subscriptionActions.cancelRenewal, settleCancellation),
     {
       onSuccess: ({ data }) => {
         if (data.status === "cancelled") {
@@ -141,15 +187,28 @@ export function AccountUnlimitedAutoRenewalControls({
     });
     return () => cancelAnimationFrame(frame);
   }, [latestCardOrderId]);
-  const cancelledInSession = result.data?.status === "cancelled";
+  const cancellation =
+    result.data?.status === "cancelled" ? result.data : undefined;
+  const cancelledInSession = cancellation !== undefined;
   const pendingRenewal =
     autoRenewal.status === "pending" && !cancelledInSession
       ? autoRenewal
       : undefined;
   const loadedStopReason =
     autoRenewal.status === "cancelled" ? autoRenewal.reason : undefined;
-  const stopReason = cancelledInSession ? "customer" : loadedStopReason;
-  const permanentlyUnavailable = result.data?.status === "unavailable";
+  const stopReason = cancellation
+    ? ("reason" in cancellation && cancellation.reason) || "customer"
+    : loadedStopReason;
+  const unstoppedCopy =
+    result.data &&
+    {
+      cancelled: undefined,
+      unavailable: m.accountUnlimitedAutoRenewalCancelUnavailable,
+      "not-stopped": m.accountUnlimitedAutoRenewalNotStopped,
+      unconfirmed: m.accountUnlimitedAutoRenewalUnconfirmed,
+    }[result.data.status]?.({}, { locale });
+  const unconfirmedReason =
+    result.data?.status === "unconfirmed" ? result.data.reason : undefined;
   const replacementFlowCopy =
     replacementFeedback &&
     {
@@ -297,30 +356,12 @@ export function AccountUnlimitedAutoRenewalControls({
           role="alert"
         >
           {replacementError}
-          {pendingRenewal && !isPending && permanentlyUnavailable && (
-            <Interpolate
-              string={m.accountUnlimitedAutoRenewalCancelUnavailable(
-                {},
-                { locale }
-              )}
-              mapping={{
-                emailLink: (label) => (
-                  <a
-                    href={`mailto:${workspaceSiteConstants.contact.infoEmail}`}
-                    className={textLink({ tone: "inherit" })}
-                  >
-                    {label}
-                  </a>
-                ),
-              }}
-            />
+          {pendingRenewal && !isPending && unstoppedCopy && (
+            <>
+              {unconfirmedReason && `${unconfirmedReason} `}
+              <RenewalSupportCopy copy={unstoppedCopy} />
+            </>
           )}
-          {pendingRenewal &&
-            !isPending &&
-            !permanentlyUnavailable &&
-            hasErrored &&
-            (result.serverError ??
-              m.accountUnlimitedAutoRenewalError({}, { locale }))}
         </div>
       </div>
     </div>
