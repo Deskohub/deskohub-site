@@ -14,7 +14,7 @@ import { color } from "./tokens";
 
 type Value = "a" | "b" | "c";
 
-const list = (disabled?: boolean) => {
+const list = (disabled?: boolean, arrowKeys?: "choose" | "focus") => {
   const onSelect = mock((_value: Value) => undefined);
   const tree = hostTree(
     elementTree(ChoiceList<Value>, {
@@ -27,6 +27,7 @@ const list = (disabled?: boolean) => {
       selected: "a",
       onSelect,
       disabled,
+      arrowKeys,
     })
   );
   return {
@@ -128,6 +129,42 @@ describe("ChoiceList", () => {
       attachRadios(radios);
       expect(pressKey(radios[0], "Tab").preventDefault).not.toHaveBeenCalled();
       expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    test.each(["altKey", "ctrlKey", "metaKey"] as const)(
+      "a key pressed with %s stays the browser's shortcut",
+      (modifier) => {
+        const { radios, onSelect } = list();
+        const instances = attachRadios(radios);
+        for (const key of ["ArrowLeft", "ArrowRight", "Home", "End", " "]) {
+          const event = pressKey(radios[0], key, { [modifier]: true });
+          expect(event.preventDefault).not.toHaveBeenCalled();
+        }
+        expect(instances[1]?.focus).not.toHaveBeenCalled();
+        expect(onSelect).not.toHaveBeenCalled();
+      }
+    );
+
+    test("arrows, Home and End only move the focus when asked to; Space chooses", () => {
+      const { radios, onSelect } = list(false, "focus");
+      const instances = attachRadios(radios);
+      for (const key of ["ArrowDown", "End"]) {
+        expect(pressKey(radios[0], key).preventDefault).toHaveBeenCalled();
+      }
+      expect(instances[1]?.focus).toHaveBeenCalledTimes(2);
+      pressKey(radios[1], "Home");
+      expect(instances[0]?.focus).toHaveBeenCalledTimes(1);
+      expect(onSelect).not.toHaveBeenCalled();
+      pressKey(radios[1], " ");
+      expect(onSelect.mock.calls).toEqual([["b"]]);
+    });
+
+    test("a disabled group keeps its keys from scrolling the page", () => {
+      const { radios } = list(true);
+      for (const key of ["ArrowDown", "ArrowUp", "Home", "End", " "]) {
+        expect(pressKey(radios[0], key).preventDefault).toHaveBeenCalled();
+      }
+      expect(pressKey(radios[0], "Tab").preventDefault).not.toHaveBeenCalled();
     });
 
     test("a disabled group ignores keys and holds no tab stop", () => {

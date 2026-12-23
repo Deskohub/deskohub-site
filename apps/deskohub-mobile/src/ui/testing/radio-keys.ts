@@ -10,8 +10,15 @@ export const attachRadios = (radios: ReadonlyArray<HostProps>) =>
   });
 
 /** Presses a key on a radio; one that handles no keys leaves the event alone. */
-export const pressKey = (radio: HostProps | undefined, key: string) => {
-  const event = { nativeEvent: { key }, preventDefault: mock(() => undefined) };
+export const pressKey = (
+  radio: HostProps | undefined,
+  key: string,
+  modifiers: Partial<Record<"altKey" | "ctrlKey" | "metaKey", boolean>> = {}
+) => {
+  const event = {
+    nativeEvent: { key, ...modifiers },
+    preventDefault: mock(() => undefined),
+  };
   if (typeof radio?.onKeyDown === "function") radio.onKeyDown(event);
   return event;
 };

@@ -116,9 +116,10 @@ shows something none of them draws.
   `useFontScale` or `useViewport`, never `useWindowDimensions`: Android
   reports 130% as 1.29999995.
 - Radio groups spread `useChoiceGroup`'s props on their options. In a browser
-  the group is one tab stop with arrow keys and Space. Never set
-  `tabIndex={-1}` on a pressable on Android: React Native also makes it
-  unclickable for TalkBack.
+  the group is one tab stop with arrow keys and Space. Pass
+  `arrowKeys: "focus"` where a choice saves at once, as on Language. Never set
+  `tabIndex={-1}` on a pressable on Android: React Native also removes its
+  click action, so a hardware keyboard's Enter can't choose it.
 - Live regions: `Text` needs `accessibilityLiveRegion` beside `aria-live`, and
   a `View` that is empty or draws nothing needs `collapsable={false}`, or
   Android has no region to announce.
