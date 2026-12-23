@@ -253,7 +253,7 @@ export class EmailRecipientPersistence extends Context.Service<
                 const definition = version?.document.values.find(
                   (value) => value.name === valueName
                 );
-                if (!definition)
+                if (!version || !definition)
                   return yield* new EmailPreparationConflict({
                     preparationId,
                     reason: "invalid-snapshot",
