@@ -31,7 +31,6 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import type { CheckoutPricingService } from "../checkout/backend/checkout/checkout-pricing.service";
@@ -100,13 +99,13 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
     const withBookingRelease = <A, E, R>(booking: Effect.Effect<A, E, R>) =>
       requireCustomerTeamTableRelease.pipe(
         Effect.andThen(booking),
-        providePerRequest(teamTableRelease)
+        Effect.provide(teamTableRelease)
       );
 
     return handlers
       .handle("listOfferings", ({ query: { locale } }) =>
         listOfferings(locale, catalog).pipe(
-          providePerRequest(teamTableRelease),
+          Effect.provide(teamTableRelease),
           answerSessionApiFailure("customerApi.listTeamTableOfferings")
         )
       )
@@ -143,7 +142,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
                   headers[customerAvailabilityReplacementHeader],
               })
               .pipe(
-                providePerRequest(availability),
+                Effect.provide(availability),
                 answerTeamTableAvailabilityFailure(
                   "customerApi.getTeamTableAvailability"
                 )
@@ -173,7 +172,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
                   headers[customerAvailabilityReplacementHeader],
               })
               .pipe(
-                providePerRequest(availability),
+                Effect.provide(availability),
                 answerTeamTableAvailabilityFailure(
                   "customerApi.getTeamTableSlots"
                 )
@@ -184,7 +183,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
       .handle("getQuote", ({ query: { locale, ...selection } }) =>
         withBookingRelease(
           quoteTeamTable(selection, locale).pipe(
-            providePerRequest(quoting),
+            Effect.provide(quoting),
             answerTeamTableSelectionFailure("customerApi.getTeamTableQuote")
           )
         )
@@ -206,7 +205,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
       )
       .handle("addInvitees", ({ params: { orderId }, payload }) =>
         addAuthorizedReservationInvitees({ orderId, ...payload }).pipe(
-          providePerRequest(
+          Effect.provide(
             Layer.mergeAll(reservations.invitationAdd, authorization)
           ),
           Effect.catch(
@@ -297,7 +296,7 @@ const listOfferings = <E>(
     return {
       ...base,
       offerings: yield* loadTeamTableOfferings({ advertisedOn, locale }).pipe(
-        providePerRequest(catalog)
+        Effect.provide(catalog)
       ),
     } satisfies CustomerTeamTableOfferings;
   });

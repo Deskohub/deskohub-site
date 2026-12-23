@@ -3,7 +3,7 @@ import { teamTableRebookingHref } from "./team-table-rebooking";
 
 const product = { kind: "table", seats: 4, durationMinutes: 90 } as const;
 
-test("Book again keeps the Prague date, size and a slot crossing midnight", () => {
+test("Book again keeps the Prague date, party size and a slot crossing midnight", () => {
   expect(
     teamTableRebookingHref({
       product,

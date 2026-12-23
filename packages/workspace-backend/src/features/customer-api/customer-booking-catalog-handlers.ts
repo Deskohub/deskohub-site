@@ -36,7 +36,6 @@ import {
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer, Match, Option, Struct } from "effect";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerings";
@@ -81,7 +80,7 @@ export type CustomerBookingCatalogEndpointName =
  * offerings and the quote keep the price without it, as the booking pages
  * do. Offerings and availability read the same shared snapshots
  * the booking pages read. The offerings and the quote read release gates,
- * so they build their Layers per request with `providePerRequest`;
+ * so they provide their Layers inside the handler, built per request;
  * availability's Layers keep nothing for a request.
  *
  * The offerings list the meeting room only while its release gate is open,
@@ -156,7 +155,7 @@ export const handleCustomerBookingCatalog = <R>(
                 .map((offering) => toCustomerOffering(offering, listing)),
             })
           ),
-          providePerRequest(offerings),
+          Effect.provide(offerings),
           answerSessionApiFailure("customerApi.listOfferings")
         )
       )
@@ -226,7 +225,7 @@ export const handleCustomerBookingCatalog = <R>(
           query,
           entryPackQuote.pipe(Layer.provide(authentication))
         ).pipe(
-          providePerRequest(quoting),
+          Effect.provide(quoting),
           answerBookingSelectionFailure("customerApi.getQuote")
         )
       )
@@ -268,7 +267,7 @@ const quoteSelection = Effect.fn("customerApi.quoteSelection")(function* (
         reservation,
         passId: orderIdSchema.make(passId),
         locale,
-      }).pipe(providePerRequest(entryPackQuote))
+      }).pipe(Effect.provide(entryPackQuote))
     : yield* buildAdvertisedPrice(selection.request);
   if (advertised.kind === "table") {
     return yield* new CustomerBookingSelectionInvalid({ field: "family" });
@@ -328,7 +327,7 @@ const ensureAvailabilityStayOffered =
             () => new CustomerBookingSelectionInvalid({ field: "stay" })
           ),
           Effect.asVoid,
-          providePerRequest(overnightStayRelease)
+          Effect.provide(overnightStayRelease)
         )
       : Effect.void;
 

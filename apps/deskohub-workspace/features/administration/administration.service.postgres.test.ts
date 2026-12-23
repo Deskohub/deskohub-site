@@ -19,6 +19,10 @@ import {
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  getAdministrationReservationProduct,
+  getAdministrationReservationProductTitle,
+} from "@deskohub/workspace-domain/features/administration/reservation-product";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -2105,6 +2109,12 @@ describe.skipIf(!testDatabase)(
         );
       });
 
+      const nameOf = (details: StoredWorkspaceReservationDetails) =>
+        getAdministrationReservationProductTitle(
+          getAdministrationReservationProduct(details),
+          "en-US"
+        );
+
       const productsOf = (items: readonly { readonly id: string }[]) =>
         items.map(({ id }) => ids.get(workspaceReservationIdSchema.make(id)));
 
@@ -2125,7 +2135,7 @@ describe.skipIf(!testDatabase)(
         ]);
       });
 
-      test("sorts reservations by their product, with offices last", async () => {
+      test("sorts reservations by the product name staff see", async () => {
         const [ascending, descending] = await Promise.all(
           (["asc", "desc"] as const).map((direction) =>
             run((administration) =>
@@ -2138,22 +2148,14 @@ describe.skipIf(!testDatabase)(
           )
         );
 
-        expect(productsOf(ascending?.items ?? [])).toEqual([
-          "openSpace",
-          "retiredProfi",
-          "reservedDesk",
-          "meetingRoom",
-          "table",
-          "office",
-        ]);
-        expect(productsOf(descending?.items ?? [])).toEqual([
-          "office",
-          "table",
-          "meetingRoom",
-          "reservedDesk",
-          "retiredProfi",
-          "openSpace",
-        ]);
+        const byName = Object.entries(products)
+          .map(([product, details]) => ({ product, name: nameOf(details) }))
+          .sort((left, right) => left.name.localeCompare(right.name, "en"))
+          .map(({ product }) => product);
+        expect(productsOf(ascending?.items ?? [])).toEqual(byName);
+        expect(productsOf(descending?.items ?? [])).toEqual(
+          byName.toReversed()
+        );
       });
 
       test("names each reservation's product", async () => {
@@ -2177,32 +2179,32 @@ describe.skipIf(!testDatabase)(
           openSpace: {
             type: "cowork",
             product: { kind: "cowork", tier: "open-space" },
-            label: "Open Space",
+            label: nameOf(products.openSpace),
           },
           reservedDesk: {
             type: "cowork",
             product: { kind: "cowork", tier: "reserved-desk" },
-            label: "Reserved Desk",
+            label: nameOf(products.reservedDesk),
           },
           retiredProfi: {
             type: "cowork",
             product: { kind: "cowork", tier: "profi" },
-            label: "Profi Workstation",
+            label: nameOf(products.retiredProfi),
           },
           meetingRoom: {
             type: "meeting-room",
             product: { kind: "meeting-room" },
-            label: "Meeting Room",
+            label: nameOf(products.meetingRoom),
           },
           office: {
             type: "office",
             product: { kind: "office" },
-            label: "Private Office",
+            label: nameOf(products.office),
           },
           table: {
             type: "table",
             product: { kind: "table" },
-            label: "Team Table",
+            label: nameOf(products.table),
           },
         });
         expect(loaded).toEqual([
@@ -2230,15 +2232,15 @@ describe.skipIf(!testDatabase)(
           kind: "cowork",
           tier: "open-space",
         });
-        expect(mixed?.stats.favoriteProduct).toBe("Cowork Open-space");
+        expect(mixed?.stats.favoriteProduct).toBe(nameOf(products.openSpace));
         expect(offices?.stats.favoriteReservationProduct).toEqual({
           kind: "office",
         });
-        expect(offices?.stats.favoriteProduct).toBeNull();
+        expect(offices?.stats.favoriteProduct).toBe(nameOf(products.office));
         expect(tables?.stats.favoriteReservationProduct).toEqual({
           kind: "table",
         });
-        expect(tables?.stats.favoriteProduct).toBe("Team Table");
+        expect(tables?.stats.favoriteProduct).toBe(nameOf(products.table));
         expect(productsOf(mixed?.reservations ?? []).sort()).toEqual(
           Object.keys(products).sort()
         );

@@ -19,7 +19,7 @@ const roundTrip = (booked: CustomerBookedSelection) =>
   );
 
 describe("booking preselection", () => {
-  test("Team Table restores the exact size and overnight span", () => {
+  test("Team Table restores the party size and overnight span", () => {
     const selection = {
       family: "table",
       date: "2026-12-02",
