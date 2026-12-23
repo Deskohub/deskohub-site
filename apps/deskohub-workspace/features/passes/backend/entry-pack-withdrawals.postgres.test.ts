@@ -6,6 +6,7 @@ import {
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { returnSpentEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import {
@@ -37,10 +38,7 @@ import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-l
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { applyPackAdjustment } from "../admin/apply-pass-adjustment";
-import {
-  consumeEntryPackClaim,
-  returnSpentEntryPackClaim,
-} from "./entry-pack-redemption";
+import { consumeEntryPackClaim } from "./entry-pack-redemption";
 
 const database = await createWorkspacePostgresSuiteDatabase(
   "entry_pack_withdrawals"
