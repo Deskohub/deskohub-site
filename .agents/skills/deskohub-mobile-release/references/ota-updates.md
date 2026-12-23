@@ -113,7 +113,10 @@ behind the animated die. The die lands before Expo restarts with a matching
 reload image. `restartCount > 0` skips the OTA launch check. A late download
 or failed restart keeps the download available for required recovery and
 the next cold start. The optional restart prompt waits until the next eligible
-foreground OTA check and skips the running bundle. Keep native splash and
+foreground OTA check and skips the running bundle. `src/updates/pending-update.ts`
+is the one record of that download and of whether a restart is due: launch and
+required recovery `keep` a download without prompting, and only a foreground
+check (`checkedOnReturn`) makes the restart due. Keep native splash and
 reload fades off so the stationary mark cannot overlap the animated die.
 When the session is restored, `LaunchHost` reveals the mounted navigator once.
 

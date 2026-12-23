@@ -6,6 +6,7 @@ import type { AppStateSource } from "../platform/app-foreground";
 import { clientRoot } from "../testing/client-root";
 import { requirements } from "./app-version";
 import { type OtaUpdateSource, sharedOtaRequests } from "./ota-update";
+import { pendingUpdate } from "./pending-update";
 
 type FetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
 type CheckResult = Awaited<ReturnType<OtaUpdateSource["checkForUpdateAsync"]>>;
@@ -67,7 +68,7 @@ let launch: ReturnType<typeof useLaunchUpdate>;
 let offer: ReturnType<typeof useUpdatePrompt>;
 function Probe({ wait = 1 }: { readonly wait?: number }) {
   launch = useLaunchUpdate(wait);
-  offer = useUpdatePrompt(launch.lateReadyUpdate, launch.settled);
+  offer = useUpdatePrompt(launch.settled);
   return null;
 }
 afterEach(async () => {
@@ -88,16 +89,8 @@ const complete = async () => {
   });
 };
 
-test("a failed launch restart does not immediately ask for another restart", async () => {
-  failRestart = true;
-  await render(<Probe wait={15000} />);
-  await complete();
-  expect(calls).toEqual(["check", "fetch", "reload"]);
-  expect(launch.phase).toBe("done");
-  expect(offer.prompt).toBeUndefined();
-});
-
-test("a late launch download waits for an eligible foreground check even when that check is offline", async () => {
+/** Drives returns to the foreground and the clock that rate-limits checks. */
+const foreground = () => {
   const listeners = new Set<(status: AppStateStatus) => void>();
   const appState: AppStateSource = AppState;
   spyOn(appState, "addEventListener").mockImplementation((_, listener) => {
@@ -110,19 +103,36 @@ test("a late launch download waits for an eligible foreground check even when th
   });
   const start = Date.now();
   const clock = spyOn(Date, "now").mockReturnValue(start);
+  const resume = async () => {
+    await act(async () => {
+      for (const listener of listeners) listener("active");
+    });
+  };
+  return { resume, clock, start };
+};
+
+test("a failed launch restart does not immediately ask for another restart", async () => {
+  failRestart = true;
+  await render(<Probe wait={15000} />);
+  await complete();
+  expect(calls).toEqual(["check", "fetch", "reload"]);
+  expect(launch.phase).toBe("done");
+  expect(offer.prompt).toBeUndefined();
+});
+
+test("a late launch download waits for an eligible foreground check even when that check is offline", async () => {
+  const { resume, clock, start } = foreground();
   await render(<Probe />);
   await act(async () => {
     await Bun.sleep(20);
   });
   expect(launch.phase).toBe("done");
   await complete();
-  expect(launch.lateReadyUpdate).toEqual({ kind: "update", updateId: "new" });
+  expect(pendingUpdate.get()).toEqual({
+    ready: { kind: "update", updateId: "new" },
+    restartDue: false,
+  });
   expect(offer.prompt).toBeUndefined();
-  const resume = async () => {
-    await act(async () => {
-      for (const listener of listeners) listener("active");
-    });
-  };
   await resume();
   expect(offer.prompt).toBeUndefined();
   clock.mockReturnValue(start + 15 * 60 * 1000);
@@ -130,6 +140,39 @@ test("a late launch download waits for an eligible foreground check even when th
   expect(calls).toEqual(["check", "fetch", "check"]);
   expect(offer.prompt).toEqual({ kind: "ota-update", updateId: "new" });
 });
+
+test("a launch download that finishes after an offline foreground check still waits for the next check", async () => {
+  const { resume, clock, start } = foreground();
+  await render(<Probe />);
+  await act(async () => {
+    await Bun.sleep(20);
+  });
+  expect(launch.phase).toBe("done");
+  clock.mockReturnValue(start + 15 * 60 * 1000);
+  await resume();
+  expect(calls).toEqual(["check", "fetch", "check"]);
+  await complete();
+  expect(offer.prompt).toBeUndefined();
+  clock.mockReturnValue(start + 30 * 60 * 1000);
+  await resume();
+  expect(offer.prompt).toEqual({ kind: "ota-update", updateId: "new" });
+});
+
+test("mounting the app again in the same runtime doesn't bring back a restart prompt", async () => {
+  const { resume, clock, start } = foreground();
+  await render(<Probe />);
+  await act(async () => {
+    await Bun.sleep(20);
+  });
+  await complete();
+  clock.mockReturnValue(start + 15 * 60 * 1000);
+  await resume();
+  expect(offer.prompt).toBeDefined();
+  await render(null);
+  await render(<Probe />);
+  expect(offer.prompt).toBeUndefined();
+});
+
 test("a required JS update reuses a launch download after the UI timeout", async () => {
   spyOn(requirements, "get").mockReturnValue({
     _tag: "UpgradeRequired",
