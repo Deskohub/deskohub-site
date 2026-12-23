@@ -154,6 +154,31 @@ describe("public page Markdown route", () => {
     }
   );
 
+  describe.each([
+    ["home", undefined, m.landingOfferingPassesLink],
+    ["coworking", ["coworking"], m.coworkingComparePassesLink],
+    [
+      "coworking booking",
+      ["reservation", "cowork"],
+      m.passPurchaseOffersHeading,
+    ],
+  ] as const)("the %s page", (_page, segments, passesLabel) => {
+    test.each(["on", "off", "undecided"] as const)(
+      "links to the pass prices only when their global release is on (%s)",
+      async (release) => {
+        coworkPassesRelease = release;
+        const locale = "en-US";
+        const markdown = await (await getMarkdown(locale, segments)).text();
+
+        expect(
+          markdown.includes(
+            `[${passesLabel({}, { locale })}](https://workspace.deskohub.cz/pricing)`
+          )
+        ).toBe(release === "on");
+      }
+    );
+  });
+
   test("renders every page of the registry in every locale", async () => {
     for (const { pathname } of publicPages) {
       for (const locale of ["en-US", "cs-CZ"] as const) {
