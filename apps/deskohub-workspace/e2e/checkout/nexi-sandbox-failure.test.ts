@@ -19,6 +19,7 @@ test("recognizes the failures the Nexi sandbox itself shows", () => {
     "nexi_hosted_continue_card_submission_rejected",
     "nexi_hosted_continue_provider_server_error",
     "nexi_payment_session_unanswered",
+    "nexi_rejected_payment_unsettled",
   ] as const) {
     expect(findNexiSandboxFailure(failureWith(code))).toBe(code);
   }

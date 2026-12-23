@@ -22,6 +22,7 @@ export const isNexiWebhookDiagnosticCode = (
 
 const workspaceE2ERunnerDiagnosticCodes = [
   "nexi_payment_session_unanswered",
+  "nexi_rejected_payment_unsettled",
   "provider_session_row_read_failed_after_redirect",
   "provider_session_reservation_missing_after_redirect",
   "provider_session_active_attempt_missing_after_redirect",
