@@ -6,6 +6,8 @@ import {
   bookingPreselectionOf,
   teamTableBookAgainHref,
   teamTablePreselectionOf,
+  teamTableSeatsHref,
+  teamTableSeatsPreselectionOf,
 } from "./booking-preselection";
 
 /** The params expo-router hands a screen opened on `href`. */
@@ -19,7 +21,7 @@ const roundTrip = (booked: CustomerBookedSelection) =>
   );
 
 describe("booking preselection", () => {
-  test("Team Table restores the exact size and overnight span", () => {
+  test("Team Table restores the party size and overnight span", () => {
     const selection = {
       family: "table",
       date: "2026-12-02",
@@ -36,6 +38,17 @@ describe("booking preselection", () => {
       teamTablePreselectionOf({ ...paramsOf(href), startTime: "23:40" })
     ).toEqual(Option.none());
   });
+
+  test("Team Table restores its seats without a bookable time", () => {
+    const href = teamTableSeatsHref(4);
+    expect(teamTablePreselectionOf(paramsOf(href))).toEqual(Option.none());
+    expect(teamTableSeatsPreselectionOf(paramsOf(href))).toEqual(
+      Option.some(4)
+    );
+    expect(teamTableSeatsPreselectionOf({ seats: "1" })).toEqual(Option.none());
+    expect(teamTableSeatsPreselectionOf({})).toEqual(Option.none());
+  });
+
   test("a booked cowork selection opens its screen on the same selection", () => {
     const openSpace: CustomerBookedSelection = {
       selection: {

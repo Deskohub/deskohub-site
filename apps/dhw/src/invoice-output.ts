@@ -7,10 +7,23 @@ import type {
   AdministrationInvoiceListItemType,
   AdministrationInvoiceNoticesType,
   AdministrationInvoiceRetryResultType,
+  AdministrationPassProductType,
   AdministrationReservationCancellationResultType,
   AdministrationReservationDetailType,
   AdministrationReservationRestorationResultType,
 } from "@deskohub/workspace-admin-api";
+
+const passProductLabels = {
+  "entry-pack": "Entry pack",
+  unlimited: "Unlimited pass",
+} as const satisfies Record<AdministrationPassProductType, string>;
+
+/** Where the invoice came from; a pass purchase is named by its product. */
+export const getInvoiceSourceLabel = ({
+  passProduct,
+  source,
+}: Pick<AdministrationInvoiceListItemType, "passProduct" | "source">) =>
+  passProduct === null ? source : `${passProductLabels[passProduct]} purchase`;
 
 /**
  * What an invoice cancellation does beyond issuing the corrective document:
@@ -81,6 +94,11 @@ export const planInvoiceCancellation = ({
     },
     prompt: [
       `Cancel invoice ${invoiceNumber}? A credit note will be issued for it, and Deskohub's accounting will be emailed a copy.`,
+      ...(plan.passStaysActive === null
+        ? []
+        : [
+            `This invoice bills an active ${passProductLabels[plan.passStaysActive]}. The pass stays active, and its invoice can't be issued again automatically; a replacement has to be created by hand.`,
+          ]),
       ...consequences.map(describe),
     ].join("\n"),
   };

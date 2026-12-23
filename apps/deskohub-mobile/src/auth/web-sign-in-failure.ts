@@ -68,6 +68,8 @@ export interface WebSignInErrorAnswer {
 export class WebSignInFailure extends Data.TaggedError("WebSignInFailure")<{
   readonly operation: WebSignInOperation;
   readonly reason: WebSignInFailureReason;
+  /** The attempt refused the account it signed in to and signed it out. */
+  readonly signedOut?: boolean;
   /**
    * When the server next accepts a sign-in email for the address. Only an
    * address-limit failure whose answer names a valid instant carries it; an

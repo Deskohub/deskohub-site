@@ -4,8 +4,8 @@ import type {
   CoworkReservationData,
   CoworkReservationInput,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { useEffect, useRef } from "react";
-import type { UseFormReturn } from "react-hook-form";
+import { useEffect } from "react";
+import { type UseFormReturn, useWatch } from "react-hook-form";
 import {
   getCoworkTierCoffeeAddon,
   getCoworkTierWorkstationAddon,
@@ -19,6 +19,14 @@ type CoworkAddonSelection = Pick<
   CoworkReservationInput,
   "date" | "entryTier" | "monitorOption" | "stay"
 >;
+
+/**
+ * The form's record of whether it added the current workstation itself.
+ * Customer choices and tier changes reset it, and it is never submitted.
+ */
+export type CoworkWorkstationOriginValues = {
+  workstationAutoAdded?: boolean;
+};
 
 /**
  * Whether the form still holds the watched selection, so a normalization
@@ -51,7 +59,7 @@ export const useCoworkAddonNormalization = ({
   workstationIncluded = false,
 }: {
   readonly form: UseFormReturn<
-    CoworkReservationInput,
+    CoworkReservationInput & CoworkWorkstationOriginValues,
     unknown,
     CoworkReservationData
   >;
@@ -64,9 +72,10 @@ export const useCoworkAddonNormalization = ({
   const isCoffeeOptional = getCoworkTierCoffeeAddon(entryTier) === "optional";
   const isWorkstationOptional =
     getCoworkTierWorkstationAddon(entryTier) === "optional";
-  // Whether the form added the current workstation itself. Customer choices
-  // and tier changes reset it.
-  const autoAddedWorkstation = useRef(false);
+  const workstationAutoAdded = useWatch({
+    control: form.control,
+    name: "workstationAutoAdded",
+  });
 
   useEffect(() => {
     if (isWorkstationOptional) {
@@ -84,21 +93,22 @@ export const useCoworkAddonNormalization = ({
           origin: getCoworkWorkstationOrigin({
             autoAdded:
               !workstationIncluded &&
-              (workstationOnlyWhenRequired || autoAddedWorkstation.current),
+              (workstationOnlyWhenRequired ||
+                values.workstationAutoAdded === true),
             monitorOption,
           }),
         }
       );
       if (!normalized) return;
 
-      autoAddedWorkstation.current = normalized.origin === "auto-added";
+      form.setValue("workstationAutoAdded", normalized.origin === "auto-added");
       form.setValue("monitorOption", normalized.monitorOption, {
         shouldValidate: true,
       });
       return;
     }
 
-    autoAddedWorkstation.current = false;
+    form.setValue("workstationAutoAdded", false);
     form.setValue("monitorOption", undefined, { shouldValidate: true });
     if (!isCoffeeOptional) {
       form.setValue("coffee", true, { shouldValidate: true });
@@ -121,13 +131,14 @@ export const useCoworkAddonNormalization = ({
   return {
     isCoffeeOptional,
     isWorkstationOptional,
+    workstationAutoAdded: workstationAutoAdded === true,
     onManualWorkstationSelection: () => {
-      autoAddedWorkstation.current = false;
+      form.setValue("workstationAutoAdded", false);
     },
     /** Drops the addons the newly chosen tier doesn't offer as options. */
     onTierChange: (tier: CoworkReservationInput["entryTier"]) => {
       if (getCoworkTierWorkstationAddon(tier) !== "optional") {
-        autoAddedWorkstation.current = false;
+        form.setValue("workstationAutoAdded", false);
         form.setValue("monitorOption", undefined);
       }
       if (getCoworkTierCoffeeAddon(tier) !== "optional") {

@@ -39,6 +39,7 @@ import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import { loadAutomationEntryVersions } from "./automation-run-entry";
 import { AutomationRunTransitions } from "./automation-run-transitions";
 import { lockTriggeringReservations } from "./automation-triggering-reservations";
+import { automationUnitRequestCostLimit } from "./automation-unit-handler";
 import { planAutomationUnits } from "./automation-unit-planning";
 import { plannedIntakeUnit, triggeringVisitRequests } from "./intake";
 import { planPassReminderPages } from "./pass-reminder-planning";
@@ -106,9 +107,6 @@ const undoneCancellation = and(
     ne(workspaceReservations.reservationCancelledAt, runs.triggerAt)
   )
 );
-
-/** The most Dotypos requests one packed unit makes (§5.3). */
-const maxUnitRequestCost = 8;
 
 interface IAutomationIntakePlanning {
   /**
@@ -336,7 +334,7 @@ export class AutomationIntakePlanning extends Context.Service<
         > => {
           const requestCost = chunk.requestCost + revisitCost(chunk.customers);
           if (
-            requestCost <= maxUnitRequestCost ||
+            requestCost <= automationUnitRequestCostLimit ||
             chunk.customers.length === 1
           ) {
             return Effect.succeed([

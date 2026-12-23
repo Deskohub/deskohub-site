@@ -12,12 +12,17 @@ import {
 } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
 import {
   CustomerValueMissing,
+  type CustomerValueRead,
   CustomerValueRejected,
   CustomerValueSource,
   CustomerValueUnauthorized,
   CustomerValueUnavailable,
   type ICustomerValueSource,
 } from "@deskohub/workspace-backend/features/emails/customer-value-source";
+import {
+  customerActivityIn,
+  customerProfileIn,
+} from "@deskohub/workspace-backend/features/emails/values/customer/localized-customer-details";
 import type { WorkspaceReservationDetailsMalformedError } from "@deskohub/workspace-backend/features/reservation/backend/stored-reservation-details";
 import type { AdministrationListSourceUnavailableError } from "@deskohub/workspace-domain/features/administration/provider-read-policy";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
@@ -50,10 +55,10 @@ const customerValueLoaders = Effect.fn("CustomerValueSource.loaders")(
     const administration = yield* CustomerActivityReads;
     return {
       profile: Effect.fn("CustomerValueSource.profile")(
-        (input: { readonly customerId: DotyposCustomerId }) =>
+        ({ customerId, locale }: CustomerValueRead) =>
           authorize.pipe(
             Effect.andThen(() =>
-              discounts.loadCustomerProfile(input).pipe(
+              discounts.loadCustomerProfile({ customerId }).pipe(
                 Effect.mapError((error) =>
                   Match.value(error).pipe(
                     Match.tagsExhaustive({
@@ -76,6 +81,7 @@ const customerValueLoaders = Effect.fn("CustomerValueSource.loaders")(
                 )
               )
             ),
+            Effect.map((profile) => customerProfileIn(profile, locale)),
             Effect.map(customerProfileWireInput),
             Effect.flatMap((profile) =>
               Schema.decodeUnknownEffect(AdministrationCustomerProfile)(
@@ -89,7 +95,7 @@ const customerValueLoaders = Effect.fn("CustomerValueSource.loaders")(
           )
       ),
       activity: Effect.fn("CustomerValueSource.activity")(
-        ({ customerId }: { readonly customerId: DotyposCustomerId }) =>
+        ({ customerId, locale }: CustomerValueRead) =>
           authorize.pipe(
             Effect.andThen(() =>
               administration.loadCustomerActivityStrict(customerId).pipe(
@@ -107,6 +113,7 @@ const customerValueLoaders = Effect.fn("CustomerValueSource.loaders")(
                 )
               )
             ),
+            Effect.map((activity) => customerActivityIn(activity, locale)),
             Effect.flatMap((activity) =>
               Schema.decodeUnknownEffect(AdministrationCustomerActivity)(
                 activity
