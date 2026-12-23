@@ -1,6 +1,7 @@
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, test } from "bun:test";
+import { isCompletedReservation } from "@deskohub/workspace-backend/features/administration/reservation-status";
 import type {
   FulfillmentState,
   PaymentState,
@@ -12,7 +13,6 @@ import {
   getAdministrationReservationLifecycle,
   getAdministrationReservationStatus,
   getAdministrationReservationStatusNoteFields,
-  isCompletedReservation,
 } from "./reservation-status";
 
 const deliveredAt = Temporal.Instant.from("2026-11-01T12:00:00Z");
