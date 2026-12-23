@@ -338,7 +338,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "23. Dezember 2026",
+    updatedAt: "16. Dezember 2026",
     sections: [
       {
         heading: "1. Verantwortlicher",
@@ -438,7 +438,7 @@ const legalDocuments = {
             was Sie identifizieren würde, und diese Messung hängt nicht von der
             Analyse-Einwilligung ab. Diese Kategorie und den Namen des erkannten
             Assistenten fügen wir auch den in Abschnitt 3 beschriebenen
-            Aufzeichnungen über Reservierungen und Zahlungen hinzu.
+            Aufzeichnungen über Reservierungen und deren Zahlungen hinzu.
           </>,
           <>
             Wenn Sie in Analyse-Cookies oder vergleichbare Technologien
@@ -449,7 +449,7 @@ const legalDocuments = {
             Standard-Kampagnenparameter aus Links. Mit Ihrer
             Analyse-Einwilligung ordnen wir dem Analyseprofil Ihres Kontos auch
             die in Abschnitt 3 beschriebenen Aufzeichnungen über Ihre
-            Reservierungen und Zahlungen zu.
+            Reservierungen und deren Zahlungen zu.
           </>,
           <>
             Wenn Sie gesondert künftige Marketingnachrichten abonnieren,
@@ -522,10 +522,13 @@ const legalDocuments = {
             Statistiken, ohne festzustellen, wer gezahlt hat. Dem
             Analysedienstleister übermitteln wir nur, ob die Zahlung begonnen,
             abgeschlossen, fehlgeschlagen oder abgebrochen wurde, gegebenenfalls
-            den Grund des Fehlschlags, den Betrag, die Währung, den Zeitpunkt
-            und den verwendeten Zahlungsdienst. Diese Aufzeichnung enthält weder
-            Ihren Namen noch Ihre Kontaktdaten oder die Bestellnummer, und wir
+            den Grund des Fehlschlags, den Betrag, die Währung, den Tag und den
+            verwendeten Zahlungsdienst. Diese Aufzeichnung enthält weder Ihren
+            Namen noch Ihre Kontaktdaten oder die Bestellnummer, und wir
             verknüpfen sie weder mit Ihrem Konto noch mit Ihrem Analyseprofil.
+            Der Dienstleister speichert auch, wann er die Aufzeichnung erhalten
+            hat. Durch einen Abgleich mit unseren Bestelldaten ließe sie sich
+            daher weiterhin Ihrer Zahlung zuordnen.
           </>,
           <>
             Ausgewählte Kundendaten aus unserem Reservierungssystem Dotypos

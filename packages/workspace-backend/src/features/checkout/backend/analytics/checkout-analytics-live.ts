@@ -116,9 +116,10 @@ export const CheckoutAnalyticsDefault = Layer.effect(
         properties: ServerEventProperties = {}
       ) =>
         attempt.workspaceReservationId === null
-          ? // Only pass purchases pay without a reservation. Nothing sent
-            // leads back to the buyer: not even the attempt's own ID, which
-            // the order records and logs hold beside theirs.
+          ? // Only pass purchases pay without a reservation. The privacy
+            // notice says these events carry no identifier, so not even the
+            // attempt's own ID is sent: order records and logs hold it
+            // beside the buyer's.
             analytics.capture({
               name: event,
               subject: { kind: "unlinked" },

@@ -426,25 +426,45 @@ Everything below except [pass payments](#pass-payments) is about reservations.
 ### Pass payments
 
 An Entry pack or Unlimited payment has no reservation
-(`workspaceReservationId` is null). It sends the same four `payment` events,
-so revenue insights over `payment completed` include it, but with the
+(`workspaceReservationId` is null). It sends the same `payment` events, so
+revenue insights over `payment completed` include it, but with the
 `ServerAnalytics` subject `unlinked`: a random distinct ID and UUID per event,
-`process_person_profile: false`, and no agent or trace fields. Its only own
-properties are `revenue`, `currency`, `provider`, and `failure_reason` on
-`payment failed`. The privacy policy says in section 3 that these payments are
-counted without identifying who paid and lists exactly what is sent, so:
+`process_person_profile: false`, no agent or trace fields, and noon of the
+payment's Prague day as its time. Its only own properties are `revenue`,
+`currency`, `provider`, and `failure_reason` on `payment failed`. The privacy
+policy says in section 3 that these payments are counted without identifying
+who paid, lists what is sent, and says a match with our order records stays
+possible, so:
 
 - Never add an order, payment attempt, provider order, account, customer, or
-  pass identifier, or a trace ID: records and logs hold those beside the buyer.
-  A new property needs a notice change first.
+  pass identifier, a trace ID, or the exact time: records and logs hold those
+  beside the buyer. A new property needs a notice change first.
+- The event isn't anonymous beyond doubt. PostHog stores when it received it
+  (`created_at`), usually within seconds of the payment, and a day can have only
+  one pass sale. Someone with our order records or logs can often tell whose payment it
+  was. Never do that except to answer the buyer's own request.
 - An event without `reservation_id` is a pass payment. Nothing links a pass's
   `payment started` to its `payment completed`, so compare their counts instead
-  of building a funnel, and nothing in PostHog can answer an access or erasure
-  request for one.
+  of building a funnel. A breakdown by hour means nothing for them.
+- Section 4 of the notice lets a customer object to these records, and an
+  erasure request can cover them too. Never refuse because the event has no
+  identifier. Take the order's Prague day, amount, currency, provider, outcome,
+  and payment time. In project `204184`, look for `payment` events without
+  `reservation_id` that match them and whose `created_at` is close to that time.
+  Do the same for each payment attempt. If one event matches, ask PostHog
+  support to delete it by its `uuid`, and confirm with a HogQL count once the
+  deletion has run. If several match equally, tell the customer that we can't
+  tell which record is theirs and which data we compared. No setting keeps a
+  customer's later pass payments out of the statistics, so take an objection to
+  those to the project owner.
 - `payment completed` goes out once, when the stored payment becomes paid
   (`changed` on the transition), so a repeated callback, a status refresh, or a
   retry sends nothing more. The pass payment handler captures it for a payment
   that a late recovery makes paid.
+- A scheduled Unlimited renewal has no checkout, so it sends no
+  `payment started`, only how it ended. A checkout that the reconciliation job
+  ends without a payment sends no `payment abandoned`, for passes and
+  reservations alike.
 - A gift counts once, as its buyer's payment. A fully discounted pass counts
   with revenue 0, as such a reservation does. A renewal is a payment of its
   own. A complimentary pass, a claimed gift, and an administrator's pass change
@@ -482,7 +502,7 @@ Filter every step to `deployment.environment.name = production`.
   lifecycle event), `record` (a reservation-keyed lifecycle event), the
   request's consented `visitor` (skipped without one), `anonymous` (a
   random distinct ID per event), or `unlinked` (as `anonymous`, without agent
-  or trace fields, for [pass payments](#pass-payments)). `CheckoutAnalytics` picks `account` or
+  or trace fields and dated by its Prague day, for [pass payments](#pass-payments)). `CheckoutAnalytics` picks `account` or
   `record` by the capture-time rule. `EmailFallbackAnalyticsObserver`
   captures `email provider fallback` with the `anonymous` subject whatever
   the consent, and only `stream` (`transactional` or `marketing`),

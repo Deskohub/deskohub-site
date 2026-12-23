@@ -345,7 +345,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: "23. prosince 2026",
+    updatedAt: "16. prosince 2026",
     sections: [
       {
         heading: "1. Správce",
@@ -439,8 +439,8 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             asistenty to, který nástroj byl použit a zda uspěl. Nepředáváme nic,
             co by vás identifikovalo, a toto měření nezávisí na souhlasu s
             analytikou. Tuto kategorii a název rozpoznaného asistenta
-            připojujeme také k záznamům o rezervacích a platbách popsaným v bodě
-            3.
+            připojujeme také k záznamům o rezervacích a jejich platbách popsaným
+            v bodě 3.
           </>,
           <>
             Pokud udělíte souhlas s analytickými cookies nebo obdobnými
@@ -450,7 +450,7 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             údaje odvozené z IP adresy, typy událostí a standardní kampanové
             parametry z odkazů. S vaším analytickým souhlasem přiřazujeme k
             analytickému profilu vašeho účtu také záznamy o vašich rezervacích a
-            platbách popsané v bodě 3.
+            jejich platbách popsané v bodě 3.
           </>,
           <>
             Pokud se samostatně přihlásíte k odběru budoucích marketingových
@@ -519,9 +519,12 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             statistikách bez určení, kdo platil, a to bez ohledu na analytický
             souhlas. Poskytovateli analytických služeb předáváme pouze to, zda
             byla platba zahájena, dokončena, neúspěšná nebo opuštěná, případný
-            důvod neúspěchu, částku, měnu, čas a použitou platební službu. Tento
+            důvod neúspěchu, částku, měnu, den a použitou platební službu. Tento
             záznam neobsahuje vaše jméno, kontaktní údaje ani číslo objednávky a
-            nespojujeme jej s vaším účtem ani analytickým profilem.
+            nespojujeme jej s vaším účtem ani analytickým profilem. Poskytovatel
+            si k záznamu ukládá také čas, kdy jej přijal. Porovnáním s našimi
+            záznamy o objednávkách by proto záznam stále bylo možné přiřadit k
+            vaší platbě.
           </>,
           <>
             Vybrané zákaznické údaje z našeho rezervačního systému Dotypos také

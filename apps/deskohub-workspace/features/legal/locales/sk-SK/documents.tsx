@@ -331,7 +331,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "23. decembra 2026",
+    updatedAt: "16. decembra 2026",
     sections: [
       {
         heading: "1. Prevádzkovateľ",
@@ -422,7 +422,7 @@ const legalDocuments = {
             nástrojoch pre AI asistentov to, ktorý nástroj bol použitý a či bol
             úspešný. Neodovzdávame nič, čo by vás identifikovalo, a toto meranie
             nezávisí od súhlasu s analytikou. Túto kategóriu a názov
-            rozpoznaného asistenta pripájame aj k záznamom o rezerváciách a
+            rozpoznaného asistenta pripájame aj k záznamom o rezerváciách a ich
             platbách opísaným v bode 3.
           </>,
           <>
@@ -433,7 +433,7 @@ const legalDocuments = {
             údaje odvodené z IP adresy, typy udalostí a štandardné parametre
             kampaní z odkazov. S vaším analytickým súhlasom priraďujeme k
             analytickému profilu vášho účtu aj záznamy o vašich rezerváciách a
-            platbách opísané v bode 3.
+            ich platbách opísané v bode 3.
           </>,
           <>
             Ak sa samostatne prihlásite na odber budúcich marketingových správ,
@@ -499,9 +499,12 @@ const legalDocuments = {
             štatistikách bez určenia, kto platil, a to bez ohľadu na analytický
             súhlas. Poskytovateľovi analytických služieb odovzdávame iba to, či
             bola platba začatá, dokončená, neúspešná alebo opustená, prípadný
-            dôvod neúspechu, sumu, menu, čas a použitú platobnú službu. Tento
+            dôvod neúspechu, sumu, menu, deň a použitú platobnú službu. Tento
             záznam neobsahuje vaše meno, kontaktné údaje ani číslo objednávky a
-            nespájame ho s vaším účtom ani analytickým profilom.
+            nespájame ho s vaším účtom ani analytickým profilom. Poskytovateľ si
+            k záznamu ukladá aj čas, keď ho prijal. Porovnaním s našimi
+            záznamami o objednávkach by sa preto záznam stále dal priradiť k
+            vašej platbe.
           </>,
           <>
             Vybrané zákaznícke údaje z nášho rezervačného systému Dotypos tiež

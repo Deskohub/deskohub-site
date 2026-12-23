@@ -334,7 +334,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "23 tháng 12, 2026",
+    updatedAt: "16 tháng 12, 2026",
     sections: [
       {
         heading: "1. Bên Kiểm soát dữ liệu cá nhân",
@@ -432,7 +432,8 @@ const legalDocuments = {
             không. Chúng tôi không chuyển bất kỳ thông tin nào có thể nhận diện
             Quý khách, và việc đo lường này không phụ thuộc vào sự đồng ý phân
             tích. Chúng tôi cũng gắn nhóm này và tên của trợ lý được nhận diện
-            vào các bản ghi về đặt chỗ và thanh toán được mô tả tại mục 3.
+            vào các bản ghi về đặt chỗ và khoản thanh toán cho đặt chỗ đó được
+            mô tả tại mục 3.
           </>,
           <>
             Nếu Quý khách đồng ý với cookie phân tích hoặc các công nghệ tương
@@ -441,9 +442,9 @@ const legalDocuments = {
             lượt xem trang, thông tin về trình duyệt và thiết bị, dữ liệu kỹ
             thuật suy ra từ địa chỉ IP, loại sự kiện và các tham số chiến dịch
             tiêu chuẩn từ liên kết. Khi có sự đồng ý phân tích của Quý khách,
-            chúng tôi cũng gắn các bản ghi về đặt chỗ và thanh toán của Quý
-            khách được mô tả tại mục 3 vào hồ sơ phân tích của tài khoản Quý
-            khách.
+            chúng tôi cũng gắn các bản ghi về đặt chỗ của Quý khách và khoản
+            thanh toán cho đặt chỗ đó được mô tả tại mục 3 vào hồ sơ phân tích
+            của tài khoản Quý khách.
           </>,
           <>
             Nếu Quý khách đăng ký riêng để nhận thông tin tiếp thị trong tương
@@ -515,10 +516,13 @@ const legalDocuments = {
             người thanh toán, bất kể có sự đồng ý phân tích hay không. Chúng tôi
             chỉ chuyển cho nhà cung cấp dịch vụ phân tích thông tin về việc
             khoản thanh toán đã bắt đầu, đã hoàn tất, không thành công hay bị bỏ
-            dở, lý do nếu không thành công, số tiền, loại tiền tệ, thời điểm và
-            dịch vụ thanh toán được sử dụng. Bản ghi này không chứa tên, thông
-            tin liên hệ hay số đơn hàng của Quý khách, và chúng tôi không liên
-            kết bản ghi này với tài khoản hay hồ sơ phân tích của Quý khách.
+            dở, lý do nếu không thành công, số tiền, loại tiền tệ, ngày và dịch
+            vụ thanh toán được sử dụng. Bản ghi này không chứa tên, thông tin
+            liên hệ hay mã đơn hàng của Quý khách, và chúng tôi không liên kết
+            bản ghi này với tài khoản hay hồ sơ phân tích của Quý khách. Nhà
+            cung cấp cũng lưu thời điểm nhận được bản ghi, vì vậy việc đối chiếu
+            với hồ sơ đơn hàng của chúng tôi vẫn có thể cho biết bản ghi thuộc
+            về khoản thanh toán nào của Quý khách.
           </>,
           <>
             Chúng tôi cũng chuyển một số dữ liệu khách hàng được chọn lọc từ hệ

@@ -2516,7 +2516,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     );
 
-    test("counts one paid pass once when its payment callback repeats, without the buyer", async () => {
+    test("counts one paid pass once when its payment callback repeats, without an identifier or the stored time", async () => {
       const db = requireTestDatabase(database);
       const payment = await integration(db, 2_000);
       await payment.pay();
@@ -2544,6 +2544,19 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(identifier).toBeTruthy();
         expect(sent).not.toContain(identifier);
       }
+
+      const stored = await db.pool.query<{ readonly paid_at: string }>(
+        "select paid_at from orders where id = $1",
+        [payment.orderId]
+      );
+      const paidAt = Temporal.Instant.from(stored.rows[0].paid_at);
+      const completedAt = payment.analyticsMessages.at(-1)?.timestamp;
+      const inPrague = (instant?: Temporal.Instant) =>
+        instant?.toZonedDateTimeISO("Europe/Prague");
+      expect(inPrague(completedAt)?.toPlainTime().toString()).toBe("12:00:00");
+      expect(inPrague(completedAt)?.toPlainDate().toString()).toBe(
+        String(inPrague(paidAt)?.toPlainDate())
+      );
     });
 
     test("records a superseded capture for refund without replacing the current attempt", async () => {

@@ -124,17 +124,26 @@ export const settleUnlimitedRenewalPayment = Effect.fn(
       const decline = providerOrder.operations.at(-1);
       if (!decline) return "pending" as const;
       const providerStatus = decline.operationResult?.toUpperCase();
-      yield* handler.markTerminal({
+      const cancelled =
+        providerStatus === "CANCELED" || providerStatus === "CANCELLED";
+      const transition = yield* handler.markTerminal({
         orderId: input.orderId,
         id: input.attemptId,
-        state:
-          providerStatus === "CANCELED" || providerStatus === "CANCELLED"
-            ? "cancelled"
-            : "failed",
-        failureCode: "nexi_payment_failed",
+        state: cancelled ? "cancelled" : "failed",
+        failureCode,
         providerOperationId: decline.operationId,
         providerStatus: decline.operationResult,
       });
+      if (transition.changed) {
+        const analytics = yield* CheckoutAnalytics;
+        const event = {
+          attempt: transition.attempt,
+          timestamp: transition.timestamp,
+        };
+        yield* cancelled
+          ? analytics.paymentAbandoned(event)
+          : analytics.paymentFailed({ ...event, failureReason: failureCode });
+      }
       return "failed" as const;
     }
 
@@ -148,6 +157,8 @@ export const settleUnlimitedRenewalPayment = Effect.fn(
       })
     )
 );
+
+const failureCode = "nexi_payment_failed";
 
 const isAbsentOrZero = (value: string | undefined) =>
   value === undefined || /^0+(?:\.0+)?$/.test(value.trim());

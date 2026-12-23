@@ -32,8 +32,8 @@ interface PaymentEventInput {
  * regardless of consent: under the author's account person while the
  * author's current analytics consent decision is a grant, otherwise under
  * the reservation's ID with no person. A pass purchase's payment, which has
- * no reservation, goes out with its amount and nothing that leads to the
- * buyer. The inputs take only the reservation ID and the payment attempt
+ * no reservation, goes out with its amount and Prague day, and no identifier.
+ * The inputs take only the reservation ID and the payment attempt
  * fields. Request events go out only for the request's consented visitor.
  *
  * Each call sends an event, and PostHog doesn't merge repeats: capture a

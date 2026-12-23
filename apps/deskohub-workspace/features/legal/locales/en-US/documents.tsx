@@ -349,7 +349,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: "23 December 2026",
+    updatedAt: "16 December 2026",
     sections: [
       {
         heading: "1. Controller",
@@ -440,8 +440,8 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             for our booking tools for AI assistants, which tool was used and
             whether it worked. We send nothing that identifies you, and this
             does not depend on analytics consent. We also add the category and
-            the name of a recognized assistant to the reservation and payment
-            records described in section 3.
+            the name of a recognized assistant to the records of reservations
+            and their payments described in section 3.
           </>,
           <>
             If you consent to analytics cookies or similar technologies, we and
@@ -449,7 +449,7 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             campaign measurement data, such as pageviews, browser and device
             information, IP-derived technical data, event types, and standard
             campaign parameters from links. With your analytics consent, we also
-            add the records of your reservations and payments described in
+            add the records of your reservations and their payments described in
             section 3 to your account's analytics profile.
           </>,
           <>
@@ -519,10 +519,12 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             statistics without identifying who paid, whether or not you give
             analytics consent. We send our analytics provider only whether the
             payment was started, completed, failed, or abandoned, the reason if
-            it failed, the amount, the currency, the time, and the payment
+            it failed, the amount, the currency, the day, and the payment
             service used. This record doesn't include your name, contact
             details, or order number, and we don't link it to your account or
-            analytics profile.
+            analytics profile. The provider also stores when it received the
+            record, so comparing it with our order records could still match it
+            to your payment.
           </>,
           <>
             We also send selected customer data from our booking system Dotypos

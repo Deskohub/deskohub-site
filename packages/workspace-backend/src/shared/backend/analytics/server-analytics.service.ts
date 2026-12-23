@@ -3,6 +3,7 @@ import {
   PostHogEventId,
   type PostHogSessionId,
 } from "@deskohub/analytics-posthog/identifiers";
+import { WORKSPACE_SITE_TIME_ZONE } from "@deskohub/workspace-admin-api/site-time-zone";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
@@ -71,9 +72,10 @@ type ServerEventSubject =
       readonly agentTraffic: ServerEventProperties;
     }
   /**
-   * No one, and nothing that leads back to someone: a random distinct ID and
-   * UUID per event, without the request's agent traffic or trace, whose logs
-   * name records and accounts.
+   * No one, for an event our own records and logs could match to someone: a
+   * random distinct ID and UUID per event, without the request's agent traffic
+   * or trace, and with the Prague day instead of the time. PostHog still stores
+   * when it received the event, so a match by that time stays possible.
    */
   | { readonly kind: "unlinked" };
 
@@ -244,12 +246,25 @@ const addressEvent = (
             ...(subject.kind === "anonymous" && subject.agentTraffic),
             $process_person_profile: false,
           },
-          timestamp: event.timestamp,
+          timestamp:
+            subject.kind === "unlinked"
+              ? noonOfPragueDay(event.timestamp)
+              : event.timestamp,
           uuid: PostHogEventId.make(crypto.randomUUID()),
         })
       );
   }
 };
+
+/**
+ * The instant that stands for a whole Prague day. Noon falls on the same date
+ * in UTC, and within the 23 hours PostHog accepts an event ahead of its clock.
+ */
+const noonOfPragueDay = (instant: Temporal.Instant) =>
+  instant
+    .toZonedDateTimeISO(WORKSPACE_SITE_TIME_ZONE)
+    .withPlainTime("12:00")
+    .toInstant();
 
 /** Only scalar values are sent; anything else, undefined included, is not. */
 const isSentProperty = (

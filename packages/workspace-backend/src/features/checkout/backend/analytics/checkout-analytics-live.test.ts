@@ -82,7 +82,7 @@ describe("Checkout analytics over Workspace server analytics", () => {
     });
   });
 
-  test("sends a pass payment's amount and nothing that leads to its buyer", async () => {
+  test("sends a pass payment's amount and day, without an identifier", async () => {
     const attempt = {
       id: Schema.decodeSync(paymentAttemptIdSchema)(
         "019edbd2-82f7-7cc0-8536-f2b3874d62d5"
@@ -92,7 +92,7 @@ describe("Checkout analytics over Workspace server analytics", () => {
       provider: "nexi" as const,
       amount: { value: 115_000, exponent: 2, currency: "CZK" },
     };
-    const timestamp = Temporal.Instant.from("2026-12-23T12:00:00.000Z");
+    const timestamp = Temporal.Instant.from("2026-12-22T23:30:11.393118Z");
     const { layer, messages } = recordCheckoutAnalytics();
 
     await Effect.flatMap(CheckoutAnalytics, (analytics) =>
@@ -130,6 +130,10 @@ describe("Checkout analytics over Workspace server analytics", () => {
       ["payment abandoned", sent],
       ["payment failed", { ...sent, failure_reason: "nexi_payment_failed" }],
     ]);
+    // The stored instant would find the order. In Prague it's the 23rd.
+    expect(messages.map((message) => message.timestamp.toString())).toEqual(
+      Array.from({ length: 4 }, () => "2026-12-23T11:00:00Z")
+    );
     // No two events share an identity, so they can't be linked either.
     const identities = messages.flatMap(({ distinctId, uuid }) => [
       distinctId,
