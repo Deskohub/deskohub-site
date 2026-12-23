@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { StyleSheet } from "react-native";
+import { asWebApp } from "../testing/web-platform";
 import { ChoiceList } from "./choice-list";
 import {
   elementTree,
@@ -8,6 +9,7 @@ import {
   type HostProps,
   hostTree,
 } from "./testing/element-tree";
+import { attachRadios, pressKey } from "./testing/radio-keys";
 import { color } from "./tokens";
 
 type Value = "a" | "b" | "c";
@@ -92,6 +94,59 @@ describe("ChoiceList", () => {
     const { radios, onSelect } = list();
     (radios[1]?.onPress as (() => void) | undefined)?.();
     expect(onSelect).toHaveBeenCalledWith("b");
+  });
+
+  describe("in a browser", () => {
+    asWebApp();
+
+    test("with a keyboard the group is one tab stop and arrows skip a disabled card", () => {
+      const { radios, onSelect } = list();
+      expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
+      const instances = attachRadios(radios);
+      expect(
+        pressKey(radios[1], "ArrowDown").preventDefault
+      ).toHaveBeenCalled();
+      expect(instances[0]?.focus).toHaveBeenCalled();
+      // The first card is already the chosen one, so nothing changes.
+      expect(onSelect).not.toHaveBeenCalled();
+      pressKey(radios[0], "ArrowDown");
+      expect(instances[1]?.focus).toHaveBeenCalled();
+      expect(onSelect.mock.calls).toEqual([["b"]]);
+      expect(instances[2]?.focus).not.toHaveBeenCalled();
+    });
+
+    test("Space acts like a press, on the chosen card too", () => {
+      const { radios, onSelect } = list();
+      attachRadios(radios);
+      expect(pressKey(radios[0], " ").preventDefault).toHaveBeenCalled();
+      expect(pressKey(radios[1], " ").preventDefault).toHaveBeenCalled();
+      expect(onSelect.mock.calls).toEqual([["a"], ["b"]]);
+    });
+
+    test("other keys are left to the browser", () => {
+      const { radios, onSelect } = list();
+      attachRadios(radios);
+      expect(pressKey(radios[0], "Tab").preventDefault).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    test("a disabled group ignores keys and holds no tab stop", () => {
+      const { radios, onSelect } = list(true);
+      const instances = attachRadios(radios);
+      expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, -1, -1]);
+      pressKey(radios[0], "ArrowDown");
+      pressKey(radios[1], " ");
+      expect(instances[1]?.focus).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
+  test("in the installed app every card keeps the system's own focus and TalkBack's press", () => {
+    for (const radio of list().radios) {
+      expect(radio.tabIndex).toBeUndefined();
+      expect(radio.focusable).toBeUndefined();
+      expect(radio.onKeyDown).toBeUndefined();
+    }
   });
 
   test("a disabled group disables every card", () => {

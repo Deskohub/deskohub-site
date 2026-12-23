@@ -1,11 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import Coffee from "lucide-react-native/icons/coffee";
+import { asWebApp } from "../../testing/web-platform";
 import {
   elementTree,
   findAll,
   flatStyle,
   hostTree,
 } from "../../ui/testing/element-tree";
+import { attachRadios, pressKey } from "../../ui/testing/radio-keys";
 import { AddonOptions, AddonToggle } from "./addon-toggle";
 
 /** Presses a pressable's props; a missing handler fails the test. */
@@ -77,6 +79,21 @@ describe("AddonOptions", () => {
     const resolved =
       typeof style === "function" ? style({ pressed: false }) : style;
     expect(flatStyle(resolved).flexBasis).toBe("45%");
+  });
+
+  describe("in a browser", () => {
+    asWebApp();
+
+    test("with a keyboard arrows move past a taken option and Space chooses", () => {
+      const onSelect = mock((_value: string) => undefined);
+      const options = render(onSelect);
+      expect(options.map((option) => option.tabIndex)).toEqual([0, -1, -1]);
+      const instances = attachRadios(options);
+      pressKey(options[0], "ArrowRight");
+      expect(instances[2]?.focus).toHaveBeenCalled();
+      pressKey(options[2], " ");
+      expect(onSelect.mock.calls).toEqual([["c"], ["c"]]);
+    });
   });
 
   test("an option taken that day can't be chosen", () => {

@@ -37,7 +37,7 @@ shows something none of them draws.
   `Checkbox`, `Switch` (optionally with a `label` before the track, grey off
   and orange on, and an `icon` its thumb always holds, as the Date heading's
   Overnight switch),
-  `ToggleRow`, the radio card pieces in `radio-card.tsx`, `SegmentedChoice`, `ChoiceGroup`, `ChoiceList`.
+  `ToggleRow`, the radio card pieces in `radio-card.tsx`, `SegmentedChoice`, `ChoiceList`.
 - Overlays: `Dialog`, `ConfirmDialog`, `BottomSheet` (an optional fixed
   `header`, such as a `SearchField`; it stays above the keyboard), and the
   toast. A pick list in a sheet marks the chosen `ListRow` with `selected`.
@@ -112,7 +112,16 @@ shows something none of them draws.
   scrolls to end 16 dp above what follows. A new error alone moves nothing.
 - Text: `Text` with a `typeScale` variant and a tone. Labels wrap or shrink;
   never truncate a label. Every screen holds at 360 dp, with text 30% longer
-  and at 200% font size.
+  and at 200% font size. A layout that changes at a text size reads
+  `useFontScale` or `useViewport`, never `useWindowDimensions`: Android
+  reports 130% as 1.29999995.
+- Radio groups spread `useChoiceGroup`'s props on their options. In a browser
+  the group is one tab stop with arrow keys and Space. Never set
+  `tabIndex={-1}` on a pressable on Android: React Native also makes it
+  unclickable for TalkBack.
+- Live regions: `Text` needs `accessibilityLiveRegion` beside `aria-live`, and
+  a `View` that is empty or draws nothing needs `collapsable={false}`, or
+  Android has no region to announce.
 - Names and formats: product names are the catalog's (the website's) names,
   with short seat labels for the entry pack picker and its summary. Use
   the same label in both places, including `Pracovní stanice` in Czech.

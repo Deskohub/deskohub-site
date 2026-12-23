@@ -5,6 +5,7 @@ import {
   radioCardStyle,
   radioGroupStyle,
 } from "./radio-card";
+import { useChoiceGroup } from "./use-choice-group";
 
 export interface Choice<Value extends string> {
   readonly value: Value;
@@ -36,6 +37,14 @@ export function ChoiceList<Value extends string>({
   readonly onSelect: (value: Value) => void;
   readonly disabled?: boolean;
 }) {
+  const option = useChoiceGroup({
+    options: choices.map((choice) => ({
+      value: choice.value,
+      disabled: disabled || choice.disabled === true,
+    })),
+    selected,
+    onSelect,
+  });
   return (
     <View role="radiogroup" aria-label={label} style={radioGroupStyle}>
       {choices.map((choice) => {
@@ -44,11 +53,7 @@ export function ChoiceList<Value extends string>({
         return (
           <Pressable
             key={choice.value}
-            role="radio"
-            aria-checked={isSelected}
-            aria-disabled={isDisabled}
-            disabled={isDisabled}
-            onPress={() => onSelect(choice.value)}
+            {...option(choice.value)}
             style={({ pressed }) =>
               radioCardStyle({
                 checked: isSelected,
