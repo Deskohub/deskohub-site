@@ -601,6 +601,8 @@
   "profile_fix_one_field": "Fix 1 field to save",
   "profile_fix_fields": "Fix {count} fields to save",
   "profile_save_failed": "We couldn't save your profile. Try again.",
+  "profile_save_not_saved": "Your details haven't been saved yet. We've kept what you entered. Try again.",
+  "profile_save_unknown": "We couldn't check whether your details were saved. We've kept what you entered. Try again.",
   "profile_link_required": "We couldn't save because your account needs attention. We've loaded it again.",
   "profile_unsaved_title": "Discard your changes?",
   "profile_unsaved_discard": "Discard changes",

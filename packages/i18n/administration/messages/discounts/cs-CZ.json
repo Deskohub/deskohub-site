@@ -205,8 +205,6 @@
   "discountsVoucherCreditHint": "Kredit se zadává v nejmenších jednotkách měny: 10000 = 100,00. Pokud vydaný kredit později navýšíte, dosavadní uplatnění zůstanou v historii.",
   "discountsProductAllCoworkTiers": "Všechny úrovně coworku",
   "discountsProductCoworkTierOnly": "Pouze {product}",
-  "discountsProductMeetingRoom": "Zasedačka",
-  "discountsProductPrivateOffice": "Soukromá kancelář",
   "discountsValidationMinorUnitsRequired": "Zadejte hodnotu v nejmenších jednotkách měny.",
   "discountsValidationMinorUnitsWhole": "Zadejte celé číslo v nejmenších jednotkách měny, alespoň 1.",
   "discountsValidationUsesWhole": "Zadejte počet použití jako celé číslo.",

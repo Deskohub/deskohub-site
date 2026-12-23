@@ -607,6 +607,8 @@
   "profile_fix_one_field": "Oprav 1 pole a ulož",
   "profile_fix_fields": "Oprav pole a ulož (počet: {count})",
   "profile_save_failed": "Profil se nepodařilo uložit. Zkus to znovu.",
+  "profile_save_not_saved": "Údaje zatím nejsou uložené. Ve formuláři ti zůstaly. Zkus to znovu.",
+  "profile_save_unknown": "Nepodařilo se ověřit, jestli se údaje uložily. Ve formuláři ti zůstaly. Zkus to znovu.",
   "profile_link_required": "Uložit to nešlo, protože tvůj účet potřebuje pozornost. Načetli jsme ho znovu.",
   "profile_unsaved_title": "Zahodit změny?",
   "profile_unsaved_discard": "Zahodit změny",

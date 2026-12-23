@@ -121,6 +121,9 @@ The app's client and data layer are in the `deskohub-mobile` skill
   (`accountAccessApiFailure`), anything else to 503
   `CustomerServiceUnavailable`, and only fixed codes reach the log. Never put
   provider messages, identifiers, or customer data in a public error.
+  A 503 to a write doesn't say whether it was applied: a later step, such as
+  reading the profile back, may have failed. A client reads the state again
+  before it says that nothing changed.
 - Mutations run to completion when the client disconnects: the route serves
   every method with `continue-after-disconnect` and passes every method but
   GET and HEAD through `continueMutationsAfterDisconnect`.
