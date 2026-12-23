@@ -3,7 +3,7 @@ import {
   type CustomerReservationAccess,
   CustomerReservationOrderId,
 } from "@deskohub/workspace-customer-api";
-import { Duration, Effect, Layer, Option } from "effect";
+import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
@@ -135,7 +135,7 @@ describe("reservationAccessAtom", () => {
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") {
       expect(toCustomerViewError(result.failure)).toEqual(
-        CustomerViewError.AccessCodeUnavailable()
+        CustomerViewError.AccessCodeUnavailable({})
       );
     }
   });
@@ -157,7 +157,7 @@ describe("accessErrorMessage", () => {
       CustomerViewError.InvoiceNotIssued(),
       CustomerViewError.Unexpected(),
       // A missing PIN is the screen's own No PIN state, not an error line.
-      CustomerViewError.AccessCodeUnavailable(),
+      CustomerViewError.AccessCodeUnavailable({}),
     ]) {
       expect(accessErrorMessage(error, "en-US")).toBeUndefined();
     }
@@ -413,6 +413,23 @@ describe("accessScreenStateOf", () => {
       withAccess(workspace, undefined)
     );
     expect(accessScreenStateOf(result)).toEqual(AccessScreenState.NoPin());
+  });
+
+  test("a PIN that shows later says from when, and never carries the PIN", async () => {
+    const result = await firstRead((workspace) =>
+      withAccess(workspace, {
+        code: pin,
+        accessStartsAt: "2099-03-29T10:00:00Z",
+        accessEndsAt: "2099-03-29T12:00:00Z",
+      })
+    );
+    expect(accessScreenStateOf(result)).toEqual(
+      AccessScreenState.Upcoming({
+        shownFrom: DateTime.makeUnsafe("2099-03-28T23:00:00Z"),
+      })
+    );
+    expect(accessHeaderTone(accessScreenStateOf(result))).toBe("paper");
+    expect(JSON.stringify(result)).not.toContain(pin);
   });
 
   test("a PIN withdrawn on refresh turns into the No PIN state", async () => {

@@ -2,7 +2,15 @@ import type {
   CustomerReservationAccess,
   CustomerReservationOrderId,
 } from "@deskohub/workspace-customer-api";
-import { Cause, Data, Duration, Effect, Option, Stream } from "effect";
+import {
+  Cause,
+  Data,
+  type DateTime,
+  Duration,
+  Effect,
+  Option,
+  Stream,
+} from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
@@ -14,6 +22,7 @@ import {
 } from "../../customer-api/customer-view-error";
 import { Clipboard } from "../../customer-api/device-capabilities";
 import type { AppLocale } from "../../i18n/app-locale";
+import { parseInstant } from "../../i18n/date-time-format";
 import { m } from "../../i18n/messages";
 import { accessWindowStates } from "./access-clock";
 import { type AccessWindowState, accessWindowOf } from "./access-window";
@@ -114,6 +123,8 @@ export const showsCopied = (
 export type AccessScreenState = Data.TaggedEnum<{
   /** The first read is under way. */
   Loading: Record<never, never>;
+  /** Confirmed, but the PIN shows only from `shownFrom`. */
+  Upcoming: { readonly shownFrom: DateTime.Utc };
   /** The order has no PIN to show (not confirmed, or withdrawn). */
   NoPin: Record<never, never>;
   /** Any other failure without a PIN on screen; the shared error states. */
@@ -137,24 +148,35 @@ export const accessScreenStateOf = (
   if (AsyncResult.isInitial(access)) return AccessScreenState.Loading();
   return Option.match(AsyncResult.value(access), {
     onSome: (shown) => AccessScreenState.Pin({ access: shown }),
-    onNone: () =>
-      AsyncResult.isFailure(access) &&
-      Option.exists(
-        Cause.findErrorOption(access.cause),
-        (failure) =>
-          toCustomerViewError(failure)._tag === "AccessCodeUnavailable"
-      )
-        ? AccessScreenState.NoPin()
-        : AccessScreenState.Failed(),
+    onNone: () => {
+      const error = AsyncResult.isFailure(access)
+        ? Option.getOrUndefined(
+            Option.map(Cause.findErrorOption(access.cause), toCustomerViewError)
+          )
+        : undefined;
+      if (error?._tag !== "AccessCodeUnavailable")
+        return AccessScreenState.Failed();
+      return Option.match(
+        Option.flatMap(Option.fromUndefinedOr(error.shownFrom), parseInstant),
+        {
+          onNone: () => AccessScreenState.NoPin(),
+          onSome: (shownFrom) => AccessScreenState.Upcoming({ shownFrom }),
+        }
+      );
+    },
   });
 };
 
 /**
  * The header over the screen's state: navy over the PIN's navy band (and
- * while it loads), the paper canvas's over No PIN, which has no band.
+ * while it loads), the paper canvas's over a screen without a PIN, which has
+ * no band.
  */
 export const accessHeaderTone = (state: AccessScreenState): "navy" | "paper" =>
-  AccessScreenState.$is("NoPin")(state) ? "paper" : "navy";
+  AccessScreenState.$is("NoPin")(state) ||
+  AccessScreenState.$is("Upcoming")(state)
+    ? "paper"
+    : "navy";
 
 const withdrawsAccess = (error: CustomerViewError) =>
   error._tag === "NotFound" || error._tag === "AccessCodeUnavailable";

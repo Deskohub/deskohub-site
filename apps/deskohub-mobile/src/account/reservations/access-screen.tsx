@@ -10,6 +10,7 @@ import { AsyncResult } from "effect/reactivity";
 import {
   type NativeStackHeaderProps,
   Stack,
+  useFocusEffect,
   useIsFocused,
   useRouter,
 } from "expo-router";
@@ -22,8 +23,14 @@ import Lock from "lucide-react-native/icons/lock";
 import Mail from "lucide-react-native/icons/mail";
 import MapPin from "lucide-react-native/icons/map-pin";
 import RotateCcw from "lucide-react-native/icons/rotate-ccw";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
+import { AppState, Platform, Pressable, StyleSheet, View } from "react-native";
 import { bookKindHref, reservationsHref } from "../../booking/booking-routes";
 import { AsyncView } from "../../customer-api/async-view";
 import { isSameWorkspaceDay } from "../../i18n/date-time-format";
@@ -105,19 +112,31 @@ const widePinCardPadding = space.xxl;
  */
 interface AccessBooking
   extends Pick<ReservationListRow, "product" | "startsAt" | "endsAt"> {
+  /** When the PIN works, as the lists give it. */
+  readonly window: Option.Option<AccessWindow>;
   /** The booker's name on an invited person's screen. */
   readonly bookedBy: Option.Option<string>;
 }
+
+const listedAccessWindow = (listed: {
+  readonly accessStartsAt?: string | null;
+  readonly accessEndsAt?: string | null;
+}) =>
+  accessWindowOf({
+    accessStartsAt: listed.accessStartsAt ?? "",
+    accessEndsAt: listed.accessEndsAt ?? "",
+  });
 
 const accessBookingOf = (
   own: Option.Option<ReservationListRow>,
   invited: Option.Option<CustomerInvitedReservation>
 ): Option.Option<AccessBooking> =>
   Option.orElse(
-    Option.map(own, ({ product, startsAt, endsAt }) => ({
-      product,
-      startsAt,
-      endsAt,
+    Option.map(own, (row) => ({
+      product: row.product,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      window: listedAccessWindow(row),
       bookedBy: Option.none<string>(),
     })),
     () =>
@@ -125,6 +144,7 @@ const accessBookingOf = (
         product: found.product,
         startsAt: found.accessStartsAt,
         endsAt: found.accessEndsAt,
+        window: listedAccessWindow(found),
         bookedBy: Option.fromNullishOr(found.bookedBy.name),
       }))
   );
@@ -185,6 +205,20 @@ export function ReservationAccessScreen({
             invited={Option.isSome(invited)}
           />
         </ScrollScreen>
+      </>
+    );
+  }
+  if (AccessScreenState.$is("Upcoming")(state)) {
+    return (
+      <>
+        {header}
+        <UpcomingPin
+          orderId={orderId}
+          shownFrom={state.shownFrom}
+          booking={booking}
+          refreshing={refreshing}
+          onRefresh={refresh}
+        />
       </>
     );
   }
@@ -815,6 +849,86 @@ function LoadingWindow() {
         <Skeleton width="60%" height={14} />
       </View>
     </Card>
+  );
+}
+
+// How long to wait before asking again when the server's clock is behind.
+const upcomingRetryDelay = 30_000;
+// The longest delay a timer takes.
+const maximumTimerDelay = 2_147_483_647;
+
+/** Reads the PIN again once it shows, and when the screen or app returns. */
+const useRefreshOncePinShows = (shownAt: number, refresh: () => void) =>
+  useFocusEffect(
+    useCallback(() => {
+      let timer: ReturnType<typeof setTimeout>;
+      const refreshIfShown = () => {
+        if (Date.now() >= shownAt) refresh();
+      };
+      const schedule = () => {
+        const remaining = shownAt - Date.now();
+        timer = setTimeout(
+          () => {
+            refreshIfShown();
+            schedule();
+          },
+          remaining > 0
+            ? Math.min(remaining, maximumTimerDelay)
+            : upcomingRetryDelay
+        );
+      };
+      schedule();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") refreshIfShown();
+      });
+      return () => {
+        clearTimeout(timer);
+        subscription.remove();
+      };
+    }, [shownAt, refresh])
+  );
+
+/** Before the day access starts: when the PIN shows, and the booking. */
+function UpcomingPin({
+  orderId,
+  shownFrom,
+  booking,
+  refreshing,
+  onRefresh,
+}: {
+  readonly orderId: CustomerReservationOrderId;
+  readonly shownFrom: DateTime.Utc;
+  readonly booking: Option.Option<AccessBooking>;
+  readonly refreshing: boolean;
+  readonly onRefresh: () => void;
+}) {
+  const locale = useAppLocale();
+  useRefreshOncePinShows(DateTime.toEpochMillis(shownFrom), onRefresh);
+  return (
+    <ScrollScreen refreshing={refreshing} onRefresh={onRefresh}>
+      <View style={styles.detailsPane}>
+        <Card padding="none">
+          <EmptyState
+            icon={Clock}
+            title={m.reservations_access_upcoming_title({}, { locale })}
+            body={m.reservations_access_upcoming_body(
+              { time: accessDateTimeText(shownFrom, locale, "start") },
+              { locale }
+            )}
+            live="polite"
+          />
+        </Card>
+        <WindowAndPlace
+          orderId={orderId}
+          window={Option.flatMap(booking, ({ window }) => window)}
+          booking={booking}
+          teamTable={Option.exists(booking, ({ product }) =>
+            isTeamTableProduct(product)
+          )}
+          tableName={undefined}
+        />
+      </View>
+    </ScrollScreen>
   );
 }
 

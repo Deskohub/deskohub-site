@@ -65,7 +65,8 @@ export type CustomerViewError = Data.TaggedEnum<{
     readonly feature: CustomerFeatureUnavailable["feature"] | "passes";
   };
   NotFound: Record<never, never>;
-  AccessCodeUnavailable: Record<never, never>;
+  /** With `shownFrom`, the door code shows from that instant. */
+  AccessCodeUnavailable: { readonly shownFrom?: string };
   InvoiceNotIssued: Record<never, never>;
   AvatarRejected: { readonly reason: CustomerAvatarRejected["reason"] };
   /** The preference changed elsewhere; read it again before saving. */
@@ -111,8 +112,10 @@ export const toCustomerViewError = (
       CustomerMarketingPreferencesRejected: () =>
         CustomerViewError.MarketingPreferencesStale(),
       CustomerReservationNotFound: () => CustomerViewError.NotFound(),
-      CustomerAccessCodeUnavailable: () =>
-        CustomerViewError.AccessCodeUnavailable(),
+      CustomerAccessCodeUnavailable: ({ shownFrom }) =>
+        CustomerViewError.AccessCodeUnavailable(
+          shownFrom === undefined ? {} : { shownFrom }
+        ),
       CustomerPassesUnavailable: () =>
         CustomerViewError.FeatureUnavailable({ feature: "passes" }),
       CustomerPassNotFound: () => CustomerViewError.NotFound(),

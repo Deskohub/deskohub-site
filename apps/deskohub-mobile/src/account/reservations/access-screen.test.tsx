@@ -17,6 +17,7 @@ import { m } from "../../i18n/messages";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { findAll, hostTree, textOf } from "../../ui/testing/element-tree";
 import { reservationAccessAtom } from "./access-screen-state";
+import { accessDateTimeText } from "./access-window-text";
 import { invitedReservationsAtom } from "./invited-reservations";
 import { orderStatusAtoms } from "./order-status-state";
 import { reservationProductTitle } from "./reservation-labels";
@@ -109,6 +110,57 @@ test("an invitee sees the assigned Team Table and its shared PIN controls", () =
   }
 });
 
+test("before its day the screen says when the PIN shows and keeps the booking's details", () => {
+  const now = new Date();
+  const sample = sampleWorkspaceData("linked", now);
+  const orderId = sampleOrderIds.officeInvited;
+  const shownFrom = "2099-08-12T22:00:00Z";
+  const locale = "en-US";
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(
+        reservationAccessAtom(orderId),
+        AsyncResult.failure(
+          Cause.fail(new CustomerAccessCodeUnavailable({ shownFrom }))
+        )
+      ),
+      Atom.initialValue(
+        invitedReservationsAtom,
+        AsyncResult.success(sample.invited ?? { current: [], past: [] })
+      ),
+    ],
+  });
+  try {
+    const tree = hostTree(
+      <ReservationAccessScreen orderId={orderId} />,
+      (node) => (
+        <RegistryContext.Provider value={registry}>
+          <AppLocaleProvider locale={locale}>
+            <ToastProvider>{node}</ToastProvider>
+          </AppLocaleProvider>
+        </RegistryContext.Provider>
+      )
+    );
+    const labels = findAll(tree, "Text").map(textOf);
+    expect(labels).toContain(
+      m.reservations_access_upcoming_body(
+        {
+          time: accessDateTimeText(
+            DateTime.makeUnsafe(shownFrom),
+            locale,
+            "start"
+          ),
+        },
+        { locale }
+      )
+    );
+    expect(labels).toContain(m.reservations_access_from({}, { locale }));
+    expect(labels).not.toContain(m.reservations_contact({}, { locale }));
+  } finally {
+    registry.dispose();
+  }
+});
+
 test.each([
   ["cold access", false],
   ["an invitation", false],
@@ -130,7 +182,7 @@ test.each([
     initialValues: [
       Atom.initialValue(
         reservationAccessAtom(orderId),
-        AsyncResult.failure(Cause.fail(new CustomerAccessCodeUnavailable()))
+        AsyncResult.failure(Cause.fail(new CustomerAccessCodeUnavailable({})))
       ),
       Atom.initialValue(
         invitedReservationsAtom,

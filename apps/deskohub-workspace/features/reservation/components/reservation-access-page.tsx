@@ -13,6 +13,7 @@ import {
   formatReservationDisplayDateTimeRange,
 } from "@/features/reservation/reservation-date";
 import { reservationStatusPath } from "@/features/reservation/routes";
+import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
 import { Button } from "@/shared/components/ui/button";
 import { ReservationAccessAddress } from "./reservation-access-address";
 
@@ -31,7 +32,10 @@ const formatAccessDay = (day: string, locale: Locale) =>
   });
 
 function formatAccessWindow(
-  access: Extract<ReservationAccessViewModel, { state: "available" }>,
+  access: Extract<
+    ReservationAccessViewModel,
+    { state: "available" | "upcoming" }
+  >,
   locale: Locale
 ) {
   if (access.teamTable) {
@@ -79,7 +83,9 @@ export function ReservationAccessPage({
   const isGuest =
     access.state !== "invalid_link" && access.viewer === "invitee";
   const bookerName =
-    access.state === "available" ? access.bookedBy?.name : undefined;
+    access.state === "available" || access.state === "upcoming"
+      ? access.bookedBy?.name
+      : undefined;
   const teamTable =
     access.state === "invalid_link" ? undefined : access.teamTable;
   const product = teamTable
@@ -87,6 +93,7 @@ export function ReservationAccessPage({
     : getWorkspaceOfficeProductTitle(locale);
   const title = {
     available: m.reservationAccessTitle({}, { locale }),
+    upcoming: m.reservationAccessUpcomingTitle({}, { locale }),
     invalid_link: m.reservationAccessInvalidLinkTitle({}, { locale }),
     unavailable: m.reservationAccessUnavailableTitle({}, { locale }),
   }[access.state];
@@ -132,6 +139,22 @@ export function ReservationAccessPage({
                 <span className="font-semibold">{teamTable.name}</span>
               </p>
             )}
+            {access.state === "upcoming" && (
+              <p
+                className="mt-5 text-lg leading-8 text-navy-blue/70"
+                data-reservation-access-upcoming=""
+              >
+                {m.reservationAccessUpcomingLead(
+                  {
+                    shownFrom: formatReservationDisplayDateTime(
+                      access.codeShownFrom,
+                      locale
+                    ),
+                  },
+                  { locale }
+                )}
+              </p>
+            )}
             {access.state === "invalid_link" && (
               <p className="mt-5 text-lg leading-8 text-navy-blue/70">
                 {m.reservationAccessInvalidLinkLead({}, { locale })}
@@ -170,6 +193,21 @@ export function ReservationAccessPage({
               {formatAccessWindow(access, locale)}
             </p>
           </div>
+        )}
+
+        {access.state === "upcoming" && (
+          <>
+            {/* A page left open shows the PIN by itself once the day starts. */}
+            <RouteAutoRefresh
+              enabled={false}
+              intervalMs={30_000}
+              refreshAt={access.codeShownFrom.toString()}
+              refreshOnFocus
+            />
+            <p className="mt-10 text-center font-mono text-sm text-navy-blue/60">
+              {formatAccessWindow(access, locale)}
+            </p>
+          </>
         )}
 
         {isGuest ? (

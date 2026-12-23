@@ -903,11 +903,17 @@ const answerReservationAccess = (access: ReservationAccessViewModel) =>
           accessEndsAt: accessEndsAt.toString(),
           ...(teamTable?.name && { tableName: teamTable.name }),
         }),
+      upcoming: ({ codeShownFrom }) =>
+        Effect.fail(
+          new CustomerAccessCodeUnavailable({
+            shownFrom: codeShownFrom.toString(),
+          })
+        ),
       invalid_link: () => Effect.fail(new CustomerReservationNotFound()),
       unavailable: ({ reason }) =>
         Match.value(reason).pipe(
           Match.when("reservation-state", () =>
-            Effect.fail(new CustomerAccessCodeUnavailable())
+            Effect.fail(new CustomerAccessCodeUnavailable({}))
           ),
           Match.when("lookup-failed", () =>
             answerUnavailable("customerApi.getReservationAccess", { reason })

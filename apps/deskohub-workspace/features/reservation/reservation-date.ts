@@ -7,6 +7,7 @@ export {
   formatReservationDisplayPlainDateRange,
   formatReservationDisplayTimeRange,
   formatReservationInputDate,
+  getAccessCodeShownFrom,
   getCurrentWorkspaceDate,
   getWorkspaceDate,
   isOpenOnCurrentWorkspaceDate,

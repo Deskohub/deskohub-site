@@ -9,6 +9,8 @@ import {
   getReservationAccessDays,
   type ReservationAccessDays,
 } from "@deskohub/workspace-domain/features/reservation/reservation-access-days";
+import { getAccessCodeShownFrom } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { ReservationAccessToken } from "@deskohub/workspace-rpc";
 import { Effect, Option, Schema } from "effect";
 import type { IWorkspaceCheckoutAccessCodeService } from "../../checkout/backend/access-code.service";
@@ -20,26 +22,35 @@ import type { WorkspaceReservation } from "./workspace-reservation-lookup";
 
 export type ReservationViewer = "customer" | "invitee";
 
+/** What the page shows of a reservation whose code the viewer may see. */
+type GrantedReservationAccess = {
+  readonly accessStartsAt: Temporal.Instant;
+  readonly accessEndsAt: Temporal.Instant;
+  /**
+   * The Prague days the code works on, first and last inclusive, when
+   * access spans whole days (an office): show these dates alone.
+   */
+  readonly accessDays?: ReservationAccessDays;
+  readonly teamTable?: { readonly name?: string };
+  /** Whom the page shows itself to; an invitee gets the guest view. */
+  readonly viewer: ReservationViewer;
+  /**
+   * Who booked the order, for an invitee's "Booked by" row; null when
+   * the name can't be read. Absent for the customer.
+   */
+  readonly bookedBy?: { readonly name: string | null };
+};
+
 export type ReservationAccessViewModel =
-  | {
+  | (GrantedReservationAccess & {
       readonly state: "available";
       readonly code: string;
-      readonly accessStartsAt: Temporal.Instant;
-      readonly accessEndsAt: Temporal.Instant;
-      /**
-       * The Prague days the code works on, first and last inclusive, when
-       * access spans whole days (an office): show these dates alone.
-       */
-      readonly accessDays?: ReservationAccessDays;
-      readonly teamTable?: { readonly name?: string };
-      /** Whom the page shows itself to; an invitee gets the guest view. */
-      readonly viewer: ReservationViewer;
-      /**
-       * Who booked the order, for an invitee's "Booked by" row; null when
-       * the name can't be read. Absent for the customer.
-       */
-      readonly bookedBy?: { readonly name: string | null };
-    }
+    })
+  /** Before the day access starts: when the code will show, never the code. */
+  | (GrantedReservationAccess & {
+      readonly state: "upcoming";
+      readonly codeShownFrom: Temporal.Instant;
+    })
   | { readonly state: "invalid_link" }
   | {
       readonly state: "unavailable";
@@ -183,7 +194,11 @@ export const makeReservationAccessReader = <
     };
   });
 
-  /** The code of a granted order whose Dotypos reservation reads `record`. */
+  /**
+   * The code of a granted order whose Dotypos reservation reads `record`, or
+   * when it will show: every surface reads codes here, so none shows one
+   * before the day access starts.
+   */
   const resolveCode = Effect.fn(function* ({
     reservation,
     dotyposReservationId,
@@ -215,6 +230,26 @@ export const makeReservationAccessReader = <
       viewer === "invitee"
         ? { name: yield* readBookerName(reservation.dotyposCustomerId) }
         : undefined;
+
+    const codeShownFrom = getAccessCodeShownFrom(reservedFrom);
+    if (Temporal.Instant.compare(yield* currentInstant, codeShownFrom) < 0) {
+      const access = {
+        accessStartsAt: reservedFrom,
+        accessEndsAt: reservedUntil,
+      };
+      const accessDays = isTeamTable
+        ? undefined
+        : getReservationAccessDays(access);
+      return {
+        state: "upcoming",
+        codeShownFrom,
+        ...access,
+        ...(accessDays && { accessDays }),
+        ...(isTeamTable && { teamTable: {} }),
+        viewer,
+        ...(bookedBy && { bookedBy }),
+      } satisfies ReservationAccessViewModel;
+    }
 
     return yield* accessCodes
       .resolveCustomerAccessCode({
@@ -334,7 +369,11 @@ export const makeReservationAccessReader = <
       ],
       { concurrency: 2 }
     );
-    if (access.state !== "available" || Option.isNone(tables)) return access;
+    if (
+      (access.state !== "available" && access.state !== "upcoming") ||
+      Option.isNone(tables)
+    )
+      return access;
 
     const name = getAssignedTableName(record, tables.value);
     return name ? { ...access, teamTable: { name } } : access;

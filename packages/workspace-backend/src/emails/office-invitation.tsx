@@ -10,6 +10,7 @@ import {
 import {
   ReservationEmailActionPanel,
   ReservationEmailLocationPanel,
+  showPinAction,
 } from "./_components/reservation-email-sections";
 import {
   WorkspaceEmailHeading,
@@ -64,10 +65,7 @@ export function OfficeInvitationEmail(props: OfficeInvitationEmailProps) {
         )}
       </WorkspaceEmailHeading>
       <ReservationEmailActionPanel
-        action={{
-          button: m.reservationShowPinCode({}, { locale }),
-          url: invitationUrl,
-        }}
+        action={showPinAction(invitationUrl, locale)}
         locale={locale}
       />
       <ReservationEmailLocationPanel locale={locale} />

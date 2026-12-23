@@ -14,11 +14,15 @@ type ReservationAccessPreviewPageProps = {
 
 const decodePreviewSearchParams = getSearchParamsDecoder(
   Schema.Struct({
-    state: Schema.optional(Schema.Literals(["available", "unavailable"])),
+    state: Schema.optional(
+      Schema.Literals(["available", "upcoming", "unavailable"])
+    ),
   })
 );
 
-const getPreviewAccess = Match.type<"available" | "unavailable">().pipe(
+const getPreviewAccess = Match.type<
+  "available" | "upcoming" | "unavailable"
+>().pipe(
   Match.when(
     "available",
     (): ReservationAccessViewModel => ({
@@ -26,6 +30,16 @@ const getPreviewAccess = Match.type<"available" | "unavailable">().pipe(
       code: "24681357",
       accessStartsAt: Temporal.Instant.from("2026-08-13T08:00:00Z"),
       accessEndsAt: Temporal.Instant.from("2026-08-13T16:00:00Z"),
+      viewer: "customer",
+    })
+  ),
+  Match.when(
+    "upcoming",
+    (): ReservationAccessViewModel => ({
+      state: "upcoming",
+      codeShownFrom: Temporal.Instant.from("2099-08-12T22:00:00Z"),
+      accessStartsAt: Temporal.Instant.from("2099-08-13T08:00:00Z"),
+      accessEndsAt: Temporal.Instant.from("2099-08-13T16:00:00Z"),
       viewer: "customer",
     })
   ),

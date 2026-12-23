@@ -51,7 +51,7 @@ type NavigationQuery =
   | "reservation-id"
   | "sign-in-heading"
   | "status-access"
-  | "unavailable-heading";
+  | "upcoming-heading";
 
 const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
   const reservationId = workspaceReservationIdSchema.make(
@@ -79,7 +79,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
     | "account"
     | "access-invalid"
     | "access-modal"
-    | "access-unavailable"
+    | "access-upcoming"
     | "modal"
     | "not-found"
     | "sign-in"
@@ -124,7 +124,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
         return "not-found";
       }
       if (url === urls.accountUrl) return "account";
-      if (url === urls.accessUrl) return "access-unavailable";
+      if (url === urls.accessUrl) return "access-upcoming";
       if (url === urls.statusUrl) return "status";
       return "not-found";
     };
@@ -140,7 +140,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
       {},
       { locale: "en-US" }
     );
-    const unavailableTitle = m.reservationAccessUnavailableTitle(
+    const upcomingTitle = m.reservationAccessUpcomingTitle(
       {},
       { locale: "en-US" }
     );
@@ -165,7 +165,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
         if (scope === "dialog" && mode === "access-modal") return 1;
         return scope === "page" &&
           ((accountBackgroundMounted && mode === "account") ||
-            mode === "access-unavailable")
+            mode === "access-upcoming")
           ? 1
           : 0;
       }
@@ -191,7 +191,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
       }
       if (query === "access-status") {
         if (mode === "access-modal") return scope === "dialog" ? 1 : 0;
-        return mode === "access-unavailable" &&
+        return mode === "access-upcoming" &&
           (scope === "main" || scope === "page")
           ? 1
           : 0;
@@ -203,7 +203,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
       if (query === "access")
         return (scope === "page" || scope === "dialog") &&
           (mode === "access-invalid" ||
-            mode === "access-unavailable" ||
+            mode === "access-upcoming" ||
             mode === "access-modal")
           ? 1
           : 0;
@@ -213,8 +213,8 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
         return scope === "page" && mode === "sign-in" ? 1 : 0;
       if (query === "invalid-heading")
         return scope === "page" && mode === "access-invalid" ? 1 : 0;
-      if (query === "unavailable-heading")
-        return scope === "page" && mode === "access-unavailable" ? 1 : 0;
+      if (query === "upcoming-heading")
+        return scope === "page" && mode === "access-upcoming" ? 1 : 0;
       return 0;
     };
     const makeLocator = (
@@ -262,7 +262,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
                 current().mode === "modal" &&
                 current().backgroundOrigin === "account"
                   ? "access-modal"
-                  : "access-unavailable",
+                  : "access-upcoming",
               url: urls.accessUrl,
             });
             return;
@@ -315,8 +315,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
           else if (name === reservationSignInTitle)
             headingQuery = "sign-in-heading";
           else if (name === invalidLinkTitle) headingQuery = "invalid-heading";
-          else if (name === unavailableTitle)
-            headingQuery = "unavailable-heading";
+          else if (name === upcomingTitle) headingQuery = "upcoming-heading";
           return makeLocator(scope, headingQuery);
         }
         return makeLocator(scope, "none");

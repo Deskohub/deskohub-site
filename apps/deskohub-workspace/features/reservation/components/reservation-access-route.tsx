@@ -1,4 +1,7 @@
-import type { UnlimitedAccessState } from "@deskohub/workspace-rpc";
+import type {
+  ReservationAccessState,
+  UnlimitedAccessState,
+} from "@deskohub/workspace-rpc";
 import { Effect, Option, Schema } from "effect";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -122,14 +125,7 @@ async function ReservationAccessContent({
           )
         );
       }
-      access =
-        view.state === "available"
-          ? {
-              ...view,
-              accessStartsAt: Temporal.Instant.from(view.accessStartsAt),
-              accessEndsAt: Temporal.Instant.from(view.accessEndsAt),
-            }
-          : view;
+      access = restoreReservationAccessView(view);
     }
 
     return (
@@ -141,6 +137,29 @@ async function ReservationAccessContent({
       />
     );
   });
+}
+
+function restoreReservationAccessView(
+  view: Exclude<typeof ReservationAccessState.Type, { state: "pass-purchase" }>
+): ReservationAccessViewModel {
+  if (view.state === "available") {
+    return {
+      ...view,
+      accessStartsAt: Temporal.Instant.from(view.accessStartsAt),
+      accessEndsAt: Temporal.Instant.from(view.accessEndsAt),
+    };
+  }
+  if (view.state !== "unavailable" || !view.upcoming) return view;
+  const { upcoming, viewer = "customer", teamTable } = view;
+  return {
+    ...upcoming,
+    state: "upcoming",
+    viewer,
+    ...(teamTable && { teamTable }),
+    codeShownFrom: Temporal.Instant.from(upcoming.codeShownFrom),
+    accessStartsAt: Temporal.Instant.from(upcoming.accessStartsAt),
+    accessEndsAt: Temporal.Instant.from(upcoming.accessEndsAt),
+  };
 }
 
 type UnlimitedPageState =
