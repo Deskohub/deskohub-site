@@ -856,6 +856,8 @@
   "booking_availability_loading": "Wir prüfen die Verfügbarkeit im Workspace …",
   "booking_calendar_notice": "Achtung: Einschränkung an diesem Tag von {start} bis {end}.",
   "booking_calendar_notice_with_summary": "Achtung: {summary}, von {start} bis {end}.",
+  "booking_calendar_notice_without_hours": "Achtung: Einschränkung an diesem Tag.",
+  "booking_calendar_notice_with_summary_without_hours": "Achtung: {summary}.",
   "booking_quote_loading": "Wird berechnet …",
   "booking_quote_total": "Preis: {total}",
   "booking_continue": "Weiter",

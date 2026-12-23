@@ -86,4 +86,27 @@ describe("availabilityNoticesMessage", () => {
       days[0]
     );
   });
+
+  test.each(["", "9:00", "14:00:00", "25:00", "Tbad"])(
+    "shows a notice without hours when a time reads %p, beside a readable one",
+    (unreadable) => {
+      const readable = availabilityNoticesMessage([lastDay], "en-US");
+      for (const times of [
+        { startsAt: unreadable, endsAt: "17:00" },
+        { startsAt: "14:00", endsAt: unreadable },
+      ]) {
+        const bad = {
+          date: lastDay.date,
+          ...times,
+          summary: "Synthetic closure",
+        };
+        const alone = availabilityNoticesMessage([bad], "en-US");
+        expect(alone).toContain("Synthetic closure");
+        expect(alone).not.toMatch(/\d/);
+        expect(availabilityNoticesMessage([bad, lastDay], "en-US")).toBe(
+          `${alone} ${readable}`
+        );
+      }
+    }
+  );
 });

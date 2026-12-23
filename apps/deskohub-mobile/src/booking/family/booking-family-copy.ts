@@ -78,13 +78,20 @@ export const restartTitle = (
 
 const endOfDay = "24:00";
 
-/** The Workspace may send a notice's time as a Prague time of day or as an instant. */
-const noticeTimeOfDay = (time: string) =>
-  time.includes("T") ? pragueTimeAt(new Date(time)) : time;
+const timeOfDayPattern = /^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
+/**
+ * The Workspace may send a notice's time as a Prague time of day or as an
+ * instant. Undefined when it is neither, since formatting it would throw.
+ */
+const noticeTimeOfDay = (time: string): string | undefined => {
+  if (timeOfDayPattern.test(time)) return time;
+  const instant = new Date(time.includes("T") ? time : Number.NaN);
+  return Number.isNaN(instant.getTime()) ? undefined : pragueTimeAt(instant);
+};
 
 /** A notice that ends at midnight reads 24:00 on a 24-hour clock; a 12-hour clock writes its own midnight. */
-const noticeEndTime = (endsAt: string, locale: AppLocale) => {
-  const time = noticeTimeOfDay(endsAt);
+const formatNoticeEnd = (time: string, locale: AppLocale) => {
   if (time !== endOfDay && time !== "00:00")
     return formatPragueTime(time, locale);
   return formatPragueTime("13:00", locale).includes("13")
@@ -92,13 +99,23 @@ const noticeEndTime = (endsAt: string, locale: AppLocale) => {
     : formatPragueTime("00:00", locale);
 };
 
+/** A notice as a sentence, without its hours when either time is unreadable. */
 const availabilityNoticeMessage = (
   { startsAt, endsAt, summary }: CustomerAvailability["notices"][number],
   locale: AppLocale
 ) => {
+  const start = noticeTimeOfDay(startsAt);
+  const end = noticeTimeOfDay(endsAt);
+  if (start === undefined || end === undefined)
+    return summary === undefined
+      ? m.booking_calendar_notice_without_hours({}, { locale })
+      : m.booking_calendar_notice_with_summary_without_hours(
+          { summary },
+          { locale }
+        );
   const times = {
-    start: formatPragueTime(noticeTimeOfDay(startsAt), locale),
-    end: noticeEndTime(endsAt, locale),
+    start: formatPragueTime(start, locale),
+    end: formatNoticeEnd(end, locale),
   };
   return summary === undefined
     ? m.booking_calendar_notice({ ...times }, { locale })
