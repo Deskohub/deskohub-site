@@ -96,6 +96,34 @@ const issueRejectedCodePayState = (
     rejection,
   }).pipe(Effect.map(toFreshPayState));
 
+/**
+ * Leaves the displayed price as it is and keeps the attempted code in the
+ * box, to correct or retry.
+ */
+const keepCode = <Reason extends "code" | "provider">(
+  entry: DiscountCodeEntry & { readonly state: PayStateWithHoldExpiry },
+  reason: Reason
+) => {
+  const unavailable = { status: "unavailable" as const, reason };
+  return issueRejectedCodePayState(
+    entry,
+    getDiscountCodeRejection(unavailable)
+  ).pipe(Effect.map((freshPayState) => ({ ...unavailable, ...freshPayState })));
+};
+
+/**
+ * Keeps a code that nothing could be learned about, even while its order
+ * can't be confirmed either. The replacement carries the same order, price
+ * and hold deadline, and payment confirms the order again itself.
+ */
+const keepUncheckedCode = Effect.fnUntraced(function* (
+  entry: DiscountCodeEntry
+) {
+  const { loadPayStateHoldExpiry } = yield* DiscountCodeCheckoutContext;
+  const state = yield* loadPayStateHoldExpiry(entry.state);
+  return yield* keepCode({ ...entry, state }, "provider");
+});
+
 /** Unavailable results without a replacement Pay state. */
 const unavailableBecause = <Cause extends DiscountCodeUnavailable>(
   cause: Cause
@@ -156,24 +184,15 @@ const priceBetweenPayableGuards = <A, E, R>(
     return Option.some({ checkout: checkout.value, priced });
   });
 
-/**
- * A code change that could not be made leaves the existing summary payable:
- * unaffirmed discounts and unreachable providers allow a retry, and an order
- * that can't be paid says why. For `Effect.catchTags`.
- */
-const codeChangeUnavailable = {
-  DiscountAffirmationUnavailableError: () =>
-    Effect.succeed(providerUnavailable),
-  DiscountProviderError: () => Effect.succeed(providerUnavailable),
-  CheckoutUnavailableError: (error: CheckoutUnavailableError) =>
-    Effect.succeed(
-      unavailableBecause({
-        status: "unavailable",
-        reason: "checkout",
-        checkoutReason: error.reason,
-      })
-    ),
-};
+/** A code change on an order that can't be paid says why. */
+const checkoutUnavailable = (error: CheckoutUnavailableError) =>
+  Effect.succeed(
+    unavailableBecause({
+      status: "unavailable",
+      reason: "checkout",
+      checkoutReason: error.reason,
+    })
+  );
 
 /**
  * Accepts a referral code through the checkout referral flow, which signs its
@@ -273,69 +292,69 @@ const getReferralRejection = (
 
 /**
  * Prices an ordinary promotion code against the payable reservation, between
- * two live guards that no payment attempt has started.
+ * two live guards that no payment attempt has started. While the reservation
+ * can't be read, the code stays unchecked.
  */
-const applyPromotionCode = Effect.fnUntraced(function* (
-  entry: DiscountCodeEntry
-) {
-  const pricing = yield* CheckoutPricingService;
-  const { input, state, submittedCode } = entry;
+const applyPromotionCode = Effect.fnUntraced(
+  function* (entry: DiscountCodeEntry) {
+    const pricing = yield* CheckoutPricingService;
+    const { input, state, submittedCode } = entry;
 
-  /** Keeps the displayed price, and the attempted code in the box. */
-  const keepCode = (checkout: OpenCheckout, reason: "code" | "provider") => {
-    const unavailable = { status: "unavailable" as const, reason };
-    return issueRejectedCodePayState(
-      { ...entry, state: checkout.state },
-      getDiscountCodeRejection(unavailable)
-    ).pipe(
-      Effect.map((freshPayState) => ({ ...unavailable, ...freshPayState }))
-    );
-  };
-
-  const guarded = yield* priceBetweenPayableGuards(state, (checkout) =>
-    pricing
-      .applyDiscountCode({
-        ...state,
-        bookedAt: PayState.bookedAt(state),
-        dotyposCustomerId: checkout.reservation.dotyposCustomerId,
-        locale: input.locale,
-        submittedCode,
-      })
-      .pipe(
-        // Neither a refused code nor an outage changes the price. Both sign
-        // the attempted code as requested intent, so it stays in the box to
-        // correct or retry.
-        Effect.catchTags({
-          PromotionCodeUnavailableError: () => keepCode(checkout, "code"),
-          DiscountAffirmationUnavailableError: () =>
-            keepCode(checkout, "provider"),
-          DiscountProviderError: () => keepCode(checkout, "provider"),
+    const guarded = yield* priceBetweenPayableGuards(state, (checkout) =>
+      pricing
+        .applyDiscountCode({
+          ...state,
+          bookedAt: PayState.bookedAt(state),
+          dotyposCustomerId: checkout.reservation.dotyposCustomerId,
+          locale: input.locale,
+          submittedCode,
         })
-      )
-  );
-  if (Option.isNone(guarded)) return paymentInProgress;
-  const { checkout, priced: result } = guarded.value;
+        .pipe(
+          // Neither a refused code nor an outage changes the price.
+          Effect.catchTags({
+            PromotionCodeUnavailableError: () =>
+              keepCode({ ...entry, state: checkout.state }, "code"),
+            DiscountAffirmationUnavailableError: () =>
+              keepCode({ ...entry, state: checkout.state }, "provider"),
+            DiscountProviderError: () =>
+              keepCode({ ...entry, state: checkout.state }, "provider"),
+          })
+        )
+    );
+    if (Option.isNone(guarded)) return paymentInProgress;
+    const { checkout, priced: result } = guarded.value;
 
-  if (result.status === "unavailable") {
-    return result;
+    if (result.status === "unavailable") {
+      return result;
+    }
+
+    const freshPayState = yield* PayState.reissue(checkout.state, {
+      kind: "code_entered",
+      code: submittedCode,
+      verdict: result,
+    }).pipe(Effect.map(toFreshPayState));
+    const priced: ApplyDiscountCodeResult = Match.value(result).pipe(
+      Match.discriminatorsExhaustive("status")({
+        affirmed: () => ({ status: "applied" as const, ...freshPayState }),
+        pricing_changed: () => ({
+          status: "pricing_changed" as const,
+          ...freshPayState,
+        }),
+      })
+    );
+    return priced;
+  },
+  (effect, entry) => {
+    const unchecked = () => keepUncheckedCode(entry);
+    return effect.pipe(
+      Effect.catchTags({
+        DotyposUnavailable: unchecked,
+        DotyposRejected: unchecked,
+        EffectDrizzleQueryError: unchecked,
+      })
+    );
   }
-
-  const freshPayState = yield* PayState.reissue(checkout.state, {
-    kind: "code_entered",
-    code: submittedCode,
-    verdict: result,
-  }).pipe(Effect.map(toFreshPayState));
-  const priced: ApplyDiscountCodeResult = Match.value(result).pipe(
-    Match.discriminatorsExhaustive("status")({
-      affirmed: () => ({ status: "applied" as const, ...freshPayState }),
-      pricing_changed: () => ({
-        status: "pricing_changed" as const,
-        ...freshPayState,
-      }),
-    })
-  );
-  return priced;
-});
+);
 
 export const applyDiscountCodeToPayState = Effect.fn(
   "checkout.applyDiscountCodeToPayState"
@@ -376,13 +395,16 @@ export const applyDiscountCodeToPayState = Effect.fn(
     const codeKind = yield* referrals
       .lookupCodeKind({ code: submittedCode })
       .pipe(Effect.orElseSucceed(() => undefined));
-    if (codeKind === undefined) return providerUnavailable;
     const entry = { input, state, submittedCode };
+    if (codeKind === undefined) return yield* keepUncheckedCode(entry);
     return yield* codeKind.kind === "referral"
       ? acceptReferralCode(entry)
       : applyPromotionCode(entry);
   },
-  (effect) => effect.pipe(Effect.catchTags(codeChangeUnavailable))
+  (effect) =>
+    effect.pipe(
+      Effect.catchTag("CheckoutUnavailableError", checkoutUnavailable)
+    )
 );
 
 /**
@@ -431,7 +453,12 @@ export const clearDiscountCodeFromPayState = Effect.fn(
   (effect) =>
     effect.pipe(
       Effect.catchTags({
-        ...codeChangeUnavailable,
+        CheckoutUnavailableError: checkoutUnavailable,
+        // Unaffirmed discounts and unreachable providers leave the existing
+        // summary payable and allow a retry.
+        DiscountAffirmationUnavailableError: () =>
+          Effect.succeed(providerUnavailable),
+        DiscountProviderError: () => Effect.succeed(providerUnavailable),
         // Removing a code resolves no entered code, so a code verdict can
         // only mean the kept discounts could not be resolved.
         PromotionCodeUnavailableError: () =>

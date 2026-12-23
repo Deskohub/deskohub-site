@@ -880,6 +880,8 @@
   "checkoutPayInvalidStateTitle": "This payment link expired.",
   "checkoutPayInvalidStateLead": ":(",
   "checkoutPayRestartButton": "Start again",
+  "checkoutPayUnconfirmedTitle": "We can’t check your booking right now.",
+  "checkoutPayUnconfirmedText": "This payment link may still work. Wait a moment and try again.",
   "checkoutPayStateTooLarge": "Please shorten your message so we can continue to payment.",
   "checkoutPaymentRetryMetadataTitle": "Retry payment | Deskohub Workspace",
   "checkoutPaymentRetryMetadataDescription": "Confirm the payment terms again and restart secure payment for your Deskohub Workspace reservation.",

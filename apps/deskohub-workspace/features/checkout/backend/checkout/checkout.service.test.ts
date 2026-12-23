@@ -2346,6 +2346,44 @@ describe("CheckoutService", () => {
   );
 
   test.each([
+    [
+      "Dotypos",
+      new DotyposUnavailable({
+        operation: "getReservationStatus",
+        request: "reservation.status",
+        reason: "transport",
+      }),
+    ],
+    [
+      "the database",
+      new EffectDrizzleQueryError({
+        query: "select synthetic",
+        params: [],
+        cause: new Error("synthetic connection refused"),
+      }),
+    ],
+  ])(
+    "starts no payment while %s can't confirm the reservation",
+    async (_case, failure) => {
+      const harness = await createCheckoutHarness({
+        orderId: "0198c1a2-7d11-7a52-9c36-51f0a9de4b10",
+        confirm: mock(() => Effect.fail(failure)),
+      });
+
+      const error = await Effect.runPromise(Effect.flip(harness.effect));
+
+      expect(error).toMatchObject({
+        _tag: "CheckoutError",
+        code: "checkout_failed",
+      });
+      expect(harness.affirm).not.toHaveBeenCalled();
+      expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+      expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
+      expect(harness.completeInternalPayment).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([
     { name: "a security token", securityToken: null },
     { name: "a provider redirect", providerRedirectUrl: null },
   ])(

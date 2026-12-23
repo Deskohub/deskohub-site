@@ -880,6 +880,8 @@
   "checkoutPayInvalidStateTitle": "Dieser Zahlungslink ist abgelaufen.",
   "checkoutPayInvalidStateLead": ":(",
   "checkoutPayRestartButton": "Neu beginnen",
+  "checkoutPayUnconfirmedTitle": "Deine Buchung konnte gerade nicht geprüft werden.",
+  "checkoutPayUnconfirmedText": "Dieser Zahlungslink kann weiterhin gültig sein. Versuch es gleich noch einmal.",
   "checkoutPayStateTooLarge": "Kürze bitte deine Nachricht, um zur Zahlung fortzufahren, und versuch es noch einmal.",
   "checkoutPaymentRetryMetadataTitle": "Zahlung wiederholen | Deskohub Workspace",
   "checkoutPaymentRetryMetadataDescription": "Bestätige die Zahlungsbedingungen erneut und starte die sichere Zahlung für deine Reservierung bei Deskohub Workspace.",

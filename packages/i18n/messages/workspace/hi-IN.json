@@ -880,6 +880,8 @@
   "checkoutPayInvalidStateTitle": "इस भुगतान लिंक की वैधता समाप्त हो गई है।",
   "checkoutPayInvalidStateLead": ":(",
   "checkoutPayRestartButton": "फिर से शुरू करें",
+  "checkoutPayUnconfirmedTitle": "अभी आपकी बुकिंग की जाँच नहीं हो सकी।",
+  "checkoutPayUnconfirmedText": "यह भुगतान लिंक अब भी काम कर सकता है। थोड़ी देर में फिर से कोशिश करें।",
   "checkoutPayStateTooLarge": "भुगतान पर आगे बढ़ने के लिए कृपया अपना संदेश छोटा करें और फिर से कोशिश करें।",
   "checkoutPaymentRetryMetadataTitle": "फिर से भुगतान करें | Deskohub Workspace",
   "checkoutPaymentRetryMetadataDescription": "भुगतान की शर्तों की फिर से पुष्टि करें और अपनी Deskohub Workspace बुकिंग का सुरक्षित भुगतान शुरू करें।",

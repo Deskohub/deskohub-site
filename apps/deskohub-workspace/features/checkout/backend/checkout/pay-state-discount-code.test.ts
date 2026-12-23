@@ -2,11 +2,13 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, type Mock, mock, spyOn, test } from "bun:test";
+import { DotyposUnavailable } from "@deskohub/dotypos";
 import type { GoogleCalendarEvent } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { type Duration, Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import type { WorkspaceE2EConfig } from "@/e2e/config";
@@ -34,6 +36,7 @@ import {
   sealPayState,
   toFreshPayState,
 } from "@/features/checkout/backend/checkout/pay-state";
+import type { PayableCheckoutReadError } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { PayableCheckoutMock } from "@/features/checkout/backend/checkout/payable-checkout.service.mock";
 import {
   syntheticPayStateOrderId,
@@ -115,6 +118,17 @@ const appliedQuote = buildPayStateCodeQuote(
   reservation,
   submittedCodeDiscountId
 );
+
+const dotyposUnavailable = new DotyposUnavailable({
+  operation: "getReservationStatus",
+  request: "reservation.status",
+  reason: "transport",
+});
+const databaseUnavailable = new EffectDrizzleQueryError({
+  query: "select synthetic",
+  params: [],
+  cause: new Error("synthetic connection refused"),
+});
 
 /** Code entry's verdict when the displayed price holds and the code applies. */
 const codeApplied = () => ({
@@ -228,6 +242,11 @@ type SubmissionInput = {
   /** The order's payment state while it has an active attempt. */
   readonly activeAttemptPaymentState?: "pending" | "failed";
   readonly checkoutUnavailableAt?: 1 | 2;
+  /** The live guard, first or second, that can't read the reservation. */
+  readonly readFailure?: {
+    readonly at: 1 | 2;
+    readonly failure: PayableCheckoutReadError;
+  };
   readonly requestedDiscountCode?: CanonicalPromotionCode;
   /** How long each live payable-checkout guard takes. */
   readonly confirmDuration?: Duration.Input;
@@ -283,6 +302,9 @@ const prepareSubmission = async (input?: SubmissionInput) => {
     Effect.sleep(input?.confirmDuration ?? 0).pipe(
       Effect.andThen(() => {
         payableReservationReadCount += 1;
+        if (input?.readFailure?.at === payableReservationReadCount) {
+          return Effect.fail(input.readFailure.failure);
+        }
         return input?.checkoutUnavailableAt === payableReservationReadCount
           ? Effect.fail(
               new CheckoutUnavailableError({
@@ -923,6 +945,37 @@ describe("applyDiscountCodeToPayState", () => {
     }
   );
 
+  test.each([
+    ["before pricing, with Dotypos down", 1, dotyposUnavailable],
+    ["after pricing, with Dotypos down", 2, dotyposUnavailable],
+    ["before pricing, with the database down", 1, databaseUnavailable],
+    ["after pricing, with the database down", 2, databaseUnavailable],
+  ] as const)(
+    "keeps the price, hold and typed code when the reservation can't be read %s",
+    async (_case, at, failure) => {
+      const scenario = await runSubmission({ readFailure: { at, failure } });
+
+      expect(scenario.result).toMatchObject({
+        status: "unavailable",
+        reason: "provider",
+      });
+      expect(scenario.applyDiscountCode).toHaveBeenCalledTimes(at - 1);
+      expect(
+        new URL(
+          scenario.result.freshPayUrl ?? "",
+          "https://deskohub.test"
+        ).searchParams.get("discountCodeError")
+      ).toBe("not-checked");
+      const replacement = await openFresh(scenario.result);
+      expect(replacement.quote).toEqual(quote);
+      expect(replacement.holdExpiresAt).toBe(payStateHoldExpiresAt);
+      expect(replacement.requestedDiscountCode).toBe(
+        canonicalPromotionCodeSchema.make("SAVE20")
+      );
+      expect(replacement.submittedCode).toBeUndefined();
+    }
+  );
+
   test("reports the started payment, not the outage, when both happen", async () => {
     const scenario = await runSubmission({
       activePaymentAttemptIdAfterPricing: activeAttemptId,
@@ -1135,7 +1188,7 @@ describe("applyDiscountCodeToPayState", () => {
     ]);
   });
 
-  test("returns unavailable when the referral registry can't classify the code", async () => {
+  test("keeps the typed code as not checked when the referral registry can't classify it", async () => {
     const scenario = await runSubmission({
       lookupCodeKind: mock(() =>
         Effect.fail(
@@ -1150,11 +1203,15 @@ describe("applyDiscountCodeToPayState", () => {
       ),
     });
 
-    expect(scenario.result).toStrictEqual({
+    expect(scenario.result).toMatchObject({
       status: "unavailable",
       reason: "provider",
-      freshPayUrl: undefined,
     });
+    const replacement = await openFresh(scenario.result);
+    expect(replacement.quote).toEqual(quote);
+    expect(replacement.requestedDiscountCode).toBe(
+      canonicalPromotionCodeSchema.make("SAVE20")
+    );
     expect(scenario.acceptCode).not.toHaveBeenCalled();
     expect(scenario.applyDiscountCode).not.toHaveBeenCalled();
   });

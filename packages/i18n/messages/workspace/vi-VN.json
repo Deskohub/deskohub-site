@@ -875,6 +875,8 @@
   "checkoutPayInvalidStateTitle": "Liên kết thanh toán này đã hết hạn.",
   "checkoutPayInvalidStateLead": ":(",
   "checkoutPayRestartButton": "Bắt đầu lại",
+  "checkoutPayUnconfirmedTitle": "Hiện không thể kiểm tra đặt chỗ của bạn.",
+  "checkoutPayUnconfirmedText": "Liên kết thanh toán này có thể vẫn còn hiệu lực. Hãy thử lại sau giây lát.",
   "checkoutPayStateTooLarge": "Hãy rút ngắn tin nhắn để tiếp tục thanh toán, rồi thử lại.",
   "checkoutPaymentRetryMetadataTitle": "Thanh toán lại | Deskohub Workspace",
   "checkoutPaymentRetryMetadataDescription": "Xác nhận lại các điều kiện thanh toán và bắt đầu thanh toán bảo mật cho đặt chỗ tại Deskohub Workspace.",

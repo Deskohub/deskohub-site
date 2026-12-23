@@ -885,6 +885,8 @@
   "checkoutPayInvalidStateTitle": "Tento platební odkaz vypršel.",
   "checkoutPayInvalidStateLead": ":(",
   "checkoutPayRestartButton": "Začít znovu",
+  "checkoutPayUnconfirmedTitle": "Rezervaci se teď nepodařilo ověřit.",
+  "checkoutPayUnconfirmedText": "Platební odkaz může dál fungovat. Zkus to za chvíli znovu.",
   "checkoutPayStateTooLarge": "Pro pokračování k platbě prosím zkrať zprávu a zkus to znovu.",
   "checkoutPaymentRetryMetadataTitle": "Opakovat platbu | Deskohub Workspace",
   "checkoutPaymentRetryMetadataDescription": "Znovu potvrď platební podmínky a spusť bezpečnou platbu za rezervaci Deskohub Workspace.",

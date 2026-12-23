@@ -890,6 +890,8 @@
   "checkoutPayInvalidStateTitle": "Термін дії цього посилання для оплати минув.",
   "checkoutPayInvalidStateLead": ":(",
   "checkoutPayRestartButton": "Почати знову",
+  "checkoutPayUnconfirmedTitle": "Зараз не вдалося перевірити бронювання.",
+  "checkoutPayUnconfirmedText": "Посилання для оплати може ще діяти. Спробуйте ще раз трохи згодом.",
   "checkoutPayStateTooLarge": "Щоб перейти до оплати, скоротіть повідомлення й спробуйте ще раз.",
   "checkoutPaymentRetryMetadataTitle": "Повторити оплату | Deskohub Workspace",
   "checkoutPaymentRetryMetadataDescription": "Повторно підтвердьте умови оплати та розпочніть захищену оплату бронювання в коворкінгу Deskohub Workspace.",

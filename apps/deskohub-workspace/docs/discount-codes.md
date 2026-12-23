@@ -78,7 +78,7 @@ The intended code and the applied code are kept distinct. A code that is eligibl
 
 Once shown, a discount cannot disappear, change, or be replaced silently. Checkout presents an updated summary for acceptance before payment begins. A code error does not prevent the customer from paying the prior valid summary without that code.
 
-When a code cannot be checked, for example during an outage, checkout asks the customer to try again and never says the code is unavailable. It does not say whether the code exists. The code stays in the input and the price does not change. While a payment for the order is in progress, checkout says so instead.
+When a code cannot be checked, for example during an outage, checkout asks the customer to try again and never says the code is unavailable. It does not say whether the code exists. The code stays in the input and the price does not change. If the reservation itself cannot be checked, the payment page offers the same link again and takes no payment until the reservation is confirmed; it never calls the link expired. While a payment for the order is in progress, checkout says so instead.
 
 The customer may remove an entered code before paying. Checkout prices the order again without it, and the customer accepts the updated summary before payment begins. The other shown discounts stay, each confirmed again, and removal also forgets the intended code, so editing the reservation does not bring it back. A code that was entered but never applied can be removed the same way, without a new price. Removing a code is refused once a payment has started or the reservation hold has ended.
 

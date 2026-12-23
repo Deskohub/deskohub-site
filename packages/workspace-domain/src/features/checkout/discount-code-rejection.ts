@@ -1,8 +1,5 @@
 import { Match, Schema } from "effect";
-import type {
-  ApplyDiscountCodeResult,
-  ClearDiscountCodeResult,
-} from "./pay-state-discount-code-result";
+import type { CheckoutUnavailableReason } from "./checkout-unavailable-reason";
 
 export const discountCodeRejectionSchema = Schema.Literals([
   "unavailable",
@@ -20,11 +17,28 @@ export const discountCodeRejectionSchema = Schema.Literals([
  */
 export type DiscountCodeRejection = typeof discountCodeRejectionSchema.Type;
 
-/** A code change that left the order as it was. */
-type RefusedDiscountCodeChange = Extract<
-  ApplyDiscountCodeResult | ClearDiscountCodeResult,
-  { readonly status: "unavailable" | "already_attributed" | "ineligible" }
->;
+/**
+ * Why a code change left the order as it was, whether or not a replacement
+ * Pay state was signed for it.
+ */
+type RefusedDiscountCodeChange =
+  | { readonly status: "already_attributed" }
+  | { readonly status: "ineligible" }
+  | {
+      readonly status: "unavailable";
+      readonly reason:
+        | "code"
+        | "code_already_applied"
+        | "provider"
+        | "price_review_pending";
+    }
+  | {
+      readonly status: "unavailable";
+      readonly reason: "checkout";
+      readonly checkoutReason:
+        | "payment_in_progress"
+        | CheckoutUnavailableReason;
+    };
 
 /** What the code box says about a refused code change. */
 export const getDiscountCodeRejection = (
