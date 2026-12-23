@@ -870,6 +870,8 @@
   "booking_availability_loading": "Kontrolujeme dostupnosť priestoru...",
   "booking_calendar_notice": "Pozor: v tento deň platí obmedzenie od {start} do {end}.",
   "booking_calendar_notice_with_summary": "Pozor: {summary}, od {start} do {end}.",
+  "booking_calendar_notice_without_hours": "Pozor: v tento deň platí obmedzenie.",
+  "booking_calendar_notice_with_summary_without_hours": "Pozor: {summary}.",
   "booking_quote_loading": "Počítame cenu...",
   "booking_quote_total": "Cena: {total}",
   "booking_continue": "Pokračovať",

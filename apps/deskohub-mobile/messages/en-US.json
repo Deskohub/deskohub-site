@@ -856,6 +856,8 @@
   "booking_availability_loading": "Checking workspace availability...",
   "booking_calendar_notice": "Heads up: this day has a limitation from {start} to {end}.",
   "booking_calendar_notice_with_summary": "Heads up: {summary}, from {start} to {end}.",
+  "booking_calendar_notice_without_hours": "Heads up: this day has a limitation.",
+  "booking_calendar_notice_with_summary_without_hours": "Heads up: {summary}.",
   "booking_quote_loading": "Calculating the price...",
   "booking_quote_total": "Price: {total}",
   "booking_continue": "Continue",

@@ -849,6 +849,8 @@
   "booking_availability_loading": "Đang kiểm tra tình trạng còn chỗ...",
   "booking_calendar_notice": "Lưu ý: ngày này có hạn chế từ {start} đến {end}.",
   "booking_calendar_notice_with_summary": "Lưu ý: {summary}, từ {start} đến {end}.",
+  "booking_calendar_notice_without_hours": "Lưu ý: ngày này có hạn chế.",
+  "booking_calendar_notice_with_summary_without_hours": "Lưu ý: {summary}.",
   "booking_quote_loading": "Đang tính giá...",
   "booking_quote_total": "Giá: {total}",
   "booking_continue": "Tiếp tục",
