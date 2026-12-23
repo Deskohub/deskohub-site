@@ -63,8 +63,9 @@ export const productionSourceFiles = async (): Promise<
   );
 };
 
-/** Config members that combine configs rather than read a setting. */
-const configCombinators = new Set([
+/** Config members that read no setting: its error, and those that combine configs. */
+const configNonReaders = new Set([
+  "ConfigError",
   "all",
   "fail",
   "flatMap",
@@ -483,7 +484,7 @@ export const readSettings = (
       giveUp(member);
       return;
     }
-    if (configCombinators.has(member.name.text)) return;
+    if (configNonReaders.has(member.name.text)) return;
     if (!ts.isCallExpression(member.parent) || !isCallee(member)) {
       giveUp(member);
       return;

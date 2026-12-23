@@ -33,10 +33,15 @@ const grantAdministratorAction = defineAdministrationAction(
     // A missing grant and every other failure read as the operation failing.
     fallback: m.administratorsGrantFailed,
     capabilities: AdministratorRoster.Live,
-    publicFailure: (cause, locale) =>
-      Predicate.isTagged(cause, "AdministratorAccountNotFoundError")
-        ? m.administratorsGrantAccountNotFound({}, { locale })
-        : undefined,
+    publicFailure: (cause, locale) => {
+      if (Predicate.isTagged(cause, "AdministratorAccountNotFoundError")) {
+        return m.administratorsGrantAccountNotFound({}, { locale });
+      }
+      if (Predicate.isTagged(cause, "AdministratorReviewAccountError")) {
+        return m.administratorsGrantReviewAccount({}, { locale });
+      }
+      return undefined;
+    },
     revalidates: administratorsPath,
   },
   (input, { locale }) => grantRosterAdministrator(locale, input.email)
