@@ -351,6 +351,22 @@ describe("magic-link App Link", () => {
       ).toBe(current.toLowerCase());
     });
 
+    // The app sends its session with the link. A session due for its daily
+    // refresh is renewed on the same answer, before the new one.
+    test("answers the session account's link with the new session last", async () => {
+      const app = appSignIns();
+      const current = uniqueEmail("app-current");
+      const cookie = await app.signedIn(current);
+      setSystemTime(new Date(Date.now() + 2 * 24 * 60 * 60_000));
+
+      const verified = await app.verify(await app.sendLink(current), cookie);
+      expect(verified.status).toBe(200);
+      const answered = verified.headers.getSetCookie().at(-1);
+      const newCookie = cookieJar(requireValue(answered, "session cookie"));
+      expect(newCookie).not.toBe(cookie);
+      expect(await app.signedInEmail(newCookie)).toBe(current.toLowerCase());
+    });
+
     test("answers an unusable link as invalid without recording a refreshed session as a sign-in", async () => {
       const signIns: { accountId: string; signedInAt: number }[] = [];
       const app = appSignIns({

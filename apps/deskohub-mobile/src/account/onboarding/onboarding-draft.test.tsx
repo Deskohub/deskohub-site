@@ -325,6 +325,7 @@ describe("onboarding draft", () => {
       const after = await before.restart({
         accountId: id ?? before.workspace.data.accountId,
         sessionStartedAt: 1,
+        sessionId: "1",
       });
       after.show("about-you");
       expect(step("about-you").draft.firstName).toBe("");
@@ -347,6 +348,7 @@ describe("onboarding draft", () => {
         scope: "account",
         accountId: initial.workspace.data.accountId,
         sessionStartedAt: 0,
+        sessionId: "0",
       }).pipe(
         Effect.provide(
           Layer.merge(

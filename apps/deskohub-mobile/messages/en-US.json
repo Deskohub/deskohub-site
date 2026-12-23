@@ -312,6 +312,8 @@
   "consent_prompt_accept": "Allow analytics",
   "consent_prompt_decline": "Decline",
   "signin_error_reauth_unconfirmed": "We couldn't confirm this is the same account, so you were signed out. Sign in again.",
+  "signin_refused_session_title": "You're still signed in to a different account",
+  "signin_refused_session_body": "Signing out of it didn't work. Sign out to continue with your own account.",
   "signin_error_reauth_storage": "This browser won't store what we need to confirm it's you. Allow site storage for Deskohub and try again.",
   "passkey_sign_in": "Sign in with a passkey",
   "passkey_sign_in_pending": "Waiting for your passkey…",

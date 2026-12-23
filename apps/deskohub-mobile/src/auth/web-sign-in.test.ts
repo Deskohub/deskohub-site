@@ -13,14 +13,25 @@ import { parseJSON } from "better-auth/client";
 import { DateTime, Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { analytics } from "../analytics/analytics";
+import { unreadSession } from "./auth-session-state";
 
 type SessionRead = () => Promise<{
-  readonly data: { readonly user: { readonly id: string } } | null;
+  readonly data: {
+    readonly user: { readonly id: string };
+    readonly session: { readonly id: string };
+  } | null;
   readonly error: { readonly status?: number; readonly code?: string } | null;
 }>;
 
 let readSession: SessionRead = async () => ({ data: null, error: null });
 let signOuts = 0;
+/** How many sign-outs fail before the server answers one. */
+let failingSignOuts = 0;
+/** A session read's answer for the account's session. */
+const sessionOf = (id: string) => ({
+  data: { user: { id }, session: { id: `session-${id}` } },
+  error: null,
+});
 /** The account a verified magic link signs the browser in to. */
 let linkAccount = "bob";
 /** The app locale each code or link request named. */
@@ -90,10 +101,7 @@ mock.module("./auth-client.web", () => ({
         readonly fetchOptions?: FetchOptions;
       }) => {
         recordLocale(fetchOptions);
-        readSession = async () => ({
-          data: { user: { id: linkAccount } },
-          error: null,
-        });
+        readSession = async () => sessionOf(linkAccount);
         return { data: { token: "t" }, error: null };
       },
     },
@@ -117,16 +125,15 @@ mock.module("./auth-client.web", () => ({
             error: { status: 403, code: "ACCOUNT_SWITCH_REFUSED" },
           };
         }
-        readSession = async () => ({
-          data: { user: { id: linkAccount } },
-          error: null,
-        });
+        readSession = async () => sessionOf(linkAccount);
         return { data: { status: true }, error: null };
       },
     },
     signOut: async () => {
       signOuts += 1;
-      return { data: { success: true }, error: null };
+      return signOuts <= failingSignOuts
+        ? { data: null, error: { status: 503 } }
+        : { data: { success: true }, error: null };
     },
   },
 }));
@@ -152,6 +159,9 @@ const {
   saveReauthenticatingUser,
   takeCompletedReauthentication,
 } = await import("./web-reauthentication-store");
+const { forgetRefusedSession, refusedSession } = await import(
+  "./refused-session"
+);
 
 /** A browser `localStorage`, or one that refuses access. */
 const useStorage = (available: boolean) => {
@@ -189,12 +199,14 @@ beforeEach(() => {
   statusAnswer = { data: { completed: false }, error: null };
   namedLocales = [];
   signOuts = 0;
+  failingSignOuts = 0;
+  forgetRefusedSession();
   linkAccount = "bob";
   emailSent = { status: true, signInCode: true };
   emailRefused = null;
   emailAnswerHeld = Promise.resolve();
   emailRequested = () => undefined;
-  readSession = async () => ({ data: { user: { id: "ada" } }, error: null });
+  readSession = async () => sessionOf("ada");
 });
 
 describe("confirmWebAccount", () => {
@@ -241,6 +253,47 @@ describe("confirmWebAccount", () => {
       "reauthentication-unconfirmed"
     );
     expect(signOuts).toBe(1);
+  });
+});
+
+describe("a refused account whose sign-out fails", () => {
+  const bob: Parameters<typeof confirmWebAccount>[0] = {
+    kind: "account",
+    userId: "bob",
+  };
+  beforeEach(() => useStorage(true));
+
+  test("is signed out again after a passing failure", async () => {
+    failingSignOuts = 1;
+    expect(await reasonOf(bob)).toBe("account-switch");
+    expect(signOuts).toBe(2);
+  });
+
+  test("stays recorded as refused while signing out keeps failing", async () => {
+    failingSignOuts = Number.POSITIVE_INFINITY;
+    expect(await reasonOf(bob)).toBe("account-switch");
+    expect(refusedSession()).toBe("session-ada");
+  });
+
+  test("is recorded without its id when the session can't be read", async () => {
+    failingSignOuts = Number.POSITIVE_INFINITY;
+    readSession = async () => ({ data: null, error: { status: 503 } });
+    expect(await reasonOf(bob)).toBe("reauthentication-unconfirmed");
+    expect(refusedSession()).toBe(unreadSession);
+  });
+
+  test("is recorded for this page when the browser refuses storage", async () => {
+    useStorage(false);
+    failingSignOuts = Number.POSITIVE_INFINITY;
+    await reasonOf(bob);
+    expect(refusedSession()).toBe("session-ada");
+  });
+
+  test("a confirmed sign-in ends the record", async () => {
+    failingSignOuts = Number.POSITIVE_INFINITY;
+    await reasonOf(bob);
+    await Effect.runPromise(completeWebPasskeySignIn({ kind: "none" }));
+    expect(refusedSession()).toBeNull();
   });
 });
 
@@ -600,7 +653,7 @@ describe("completeWebPasskeySignIn", () => {
   };
 
   test("finishes an ordinary passkey sign-in as any account", async () => {
-    readSession = async () => ({ data: { user: { id: "bob" } }, error: null });
+    readSession = async () => sessionOf("bob");
     expect(await reasonOfPasskey({ kind: "none" })).toBeUndefined();
     expect(signOuts).toBe(0);
   });
@@ -610,7 +663,7 @@ describe("completeWebPasskeySignIn", () => {
     await Effect.runPromise(
       prepareReauthenticationEmail({ kind: "account", userId: "ada" }, "/")
     );
-    readSession = async () => ({ data: { user: { id: "bob" } }, error: null });
+    readSession = async () => sessionOf("bob");
     expect(await reasonOfPasskey({ kind: "account", userId: "ada" })).toBe(
       "account-switch"
     );

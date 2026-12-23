@@ -1,10 +1,11 @@
-import { Clock, type DateTime, Effect, Match, Option } from "effect";
+import { Clock, type DateTime, Effect, Match, Option, Schedule } from "effect";
 import { type SignInMethod, trackSignInCompleted } from "../analytics/events";
 import type { AppLocale } from "../i18n/app-locale";
 import { webCallbackPath, withSignInMethod } from "./auth-callback";
 import { authClient } from "./auth-client.web";
-import type { AuthUser } from "./auth-session-state";
+import { type AuthUser, unreadSession } from "./auth-session-state";
 import type { NativeHandoffRequest } from "./native-handoff-request";
+import { forgetRefusedSession, refuseSession } from "./refused-session";
 import { withSessionWriteLock } from "./session-write-lock";
 import { signInLocaleHeaders } from "./sign-in-locale";
 import { signOutOf } from "./sign-out-request";
@@ -289,10 +290,26 @@ export const appAccountEmail = (
     )
   );
 
+/**
+ * Signs the browser out of a refused account, once more after a failure. The
+ * record of the refusal stays until a session read finds the browser signed
+ * out, so the account never shows in between.
+ */
+export const endRefusedSession = signOutOf(authClient).pipe(
+  Effect.retry({ times: 1, schedule: Schedule.spaced("1 second") })
+);
+
+/**
+ * Refuses the account the browser just signed in to. A failed sign-out
+ * leaves the refusal recorded, and the sign-in page then shows nothing but
+ * `RefusedSessionStep`, also after a reload.
+ */
 const refuseAccount = (
-  reason: "account-switch" | "reauthentication-unconfirmed"
+  reason: "account-switch" | "reauthentication-unconfirmed",
+  sessionId: string = unreadSession
 ) =>
-  signOutOf(authClient).pipe(
+  Effect.sync(() => refuseSession(sessionId)).pipe(
+    Effect.andThen(endRefusedSession),
     Effect.ignore,
     Effect.andThen(
       Effect.fail(
@@ -320,11 +337,9 @@ export const confirmWebAccount = (expectation: WebAccountExpectation) =>
           Effect.filterOrElse(
             (data) => data?.user.id === userId,
             (data) =>
-              refuseAccount(
-                data === null || data === undefined
-                  ? "reauthentication-unconfirmed"
-                  : "account-switch"
-              )
+              data === null || data === undefined
+                ? refuseAccount("reauthentication-unconfirmed")
+                : refuseAccount("account-switch", data.session.id)
           ),
           Effect.asVoid
         ),
@@ -438,7 +453,10 @@ export const magicLinkExpectation = ({
  * still-valid links are checked against it too.
  */
 const clearOnceConfirmed = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-  Effect.sync(() => completeReauthentication(now))
+  Effect.sync(() => {
+    completeReauthentication(now);
+    forgetRefusedSession();
+  })
 );
 
 /**

@@ -40,6 +40,8 @@ import {
 import { startWebGoogleSignIn } from "./google/web-google-sign-in";
 import type { NativeHandoffRequest } from "./native-handoff-request";
 import { ReauthenticationShield } from "./reauthentication-shield";
+import { forgetRefusedSession } from "./refused-session";
+import { RefusedSessionStep } from "./refused-session-step";
 import {
   signInEmailLinkLifetime,
   watchSignInElsewhere,
@@ -210,6 +212,10 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
         : { id: sessionUserId, email: sessionEmail };
     setPageSession((known) => known ?? { user });
   }, [sessionRead, sessionUserId, sessionEmail]);
+  // A read found the browser signed out: a refused account's sign-out is done.
+  useEffect(() => {
+    if (session.status === "signed-out") forgetRefusedSession();
+  }, [session.status]);
   // Its email goes only to that account, through any start over.
   const emailField = signInEmailField({
     reauthenticating,
@@ -392,6 +398,16 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     finished === undefined
   ) {
     return <Redirect href={returnPath} />;
+  }
+
+  // Signing out of the refused account failed. While the refusal still
+  // tries, the page keeps showing the sign-in it checks.
+  if (
+    session.status === "refused" &&
+    verify.state.status !== "running" &&
+    !finishingPasskey
+  ) {
+    return <RefusedSessionStep />;
   }
 
   const failure = firstFailure(

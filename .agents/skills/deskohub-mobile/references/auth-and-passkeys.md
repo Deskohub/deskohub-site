@@ -59,8 +59,14 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
   analytics reference describes.
 - A magic link opened later on the device arrives as the
   `/app/auth/callback?token=…` App Link; the app verifies the token itself with
-  its Expo origin. `ACCOUNT_SWITCH_REFUSED` keeps the current account signed in
-  and the link unused.
+  its Expo origin. The verification runs on a client of its own over memory
+  storage, and only that one request carries the app's session cookie, so the
+  Workspace can refuse another account's link before using it up while the
+  app's session can't be replaced or ended. `ACCOUNT_SWITCH_REFUSED` keeps the
+  current account signed in and the link unused: the app forgets the refused
+  attempt, and signing out drops an unfinished reauthentication's guard, so
+  the same link signs in after signing out. 0.2.9 and older send no session:
+  they use the link up and end its new session themselves.
 - The tab normally opens in the app's own task, so the return link to the
   app closes it. On Chrome's first run, Chrome opens it in a task of its
   own (`NEW_TASK | MULTIPLE_TASK | NEW_DOCUMENT`), which the app can't close
@@ -83,6 +89,24 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
   to agree on the signing key. On a debug-signed build, or on first launch
   before verification finishes, it falls back to a Custom Tab with a visible
   toolbar.
+
+## Web session states
+
+`toAuthSessionState` gives the app one answer about the session:
+
+- `unconfirmed`: a session read failed with anything but a 401. In a browser
+  whose first read hasn't succeeded, `useAccountScreensOpen` keeps the
+  signed-in routes and `SessionUnconfirmedScreen` offers the read again in
+  place of the account; only a real signed-out answer goes to sign-in. The
+  native app treats it as signed out, since it restores its stored session
+  without the server.
+- `refused`: a reauthentication signed the browser in to another account, or
+  to one it couldn't confirm. `refuseAccount` records the session in
+  `localStorage` (`refused-session.ts`) before it signs out, trying twice. If
+  that fails, the sign-in page shows only `RefusedSessionStep` with a
+  sign-out button, also after a reload, until a session read finds the
+  browser signed out. The rest of the site shares the cookie and doesn't
+  read this record.
 
 ## Google sign-in
 

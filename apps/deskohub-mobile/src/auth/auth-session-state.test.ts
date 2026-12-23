@@ -5,11 +5,13 @@ import {
   isReauthenticationRequired,
   safeReturnPath,
   toAuthSessionState,
+  unreadSession,
 } from "./auth-session-state";
 
 const user = { id: "user-ada", email: testEmailAddress("ada") };
 const signedInAt = new Date(Date.UTC(2026, 10, 7, 12));
-const session = { user, session: { createdAt: signedInAt } };
+const sessionId = "session-ada";
+const session = { user, session: { id: sessionId, createdAt: signedInAt } };
 
 describe("toAuthSessionState", () => {
   test("restores while the first read is pending", () => {
@@ -19,7 +21,12 @@ describe("toAuthSessionState", () => {
   });
 
   test("is signed in with session data, even while it refreshes", () => {
-    const signedIn = { status: "signed-in", user, signedInAt } as const;
+    const signedIn = {
+      status: "signed-in",
+      user,
+      signedInAt,
+      sessionId,
+    } as const;
     expect(toAuthSessionState({ data: session, isPending: false })).toEqual(
       signedIn
     );
@@ -40,10 +47,60 @@ describe("toAuthSessionState", () => {
   test("reads a serialized sign-in time", () => {
     expect(
       toAuthSessionState({
-        data: { user, session: { createdAt: signedInAt.toISOString() } },
+        data: {
+          user,
+          session: { id: sessionId, createdAt: signedInAt.toISOString() },
+        },
         isPending: false,
       })
-    ).toEqual({ status: "signed-in", user, signedInAt });
+    ).toEqual({ status: "signed-in", user, signedInAt, sessionId });
+  });
+
+  test("a failed read leaves the session unconfirmed, and a 401 ends it", () => {
+    const failed = (error: { readonly status?: number }) =>
+      toAuthSessionState({ data: null, isPending: false, error });
+    expect(failed({ status: 503 })).toEqual({ status: "unconfirmed" });
+    // The request never reached the server.
+    expect(failed({})).toEqual({ status: "unconfirmed" });
+    expect(failed({ status: 401 })).toEqual({ status: "signed-out" });
+  });
+
+  test("stays signed in when a later read fails", () => {
+    expect(
+      toAuthSessionState({
+        data: session,
+        isPending: false,
+        error: { status: 503 },
+      }).status
+    ).toBe("signed-in");
+  });
+});
+
+describe("toAuthSessionState with a refused session", () => {
+  const stateFor = (
+    snapshot: Parameters<typeof toAuthSessionState>[0],
+    refused: string
+  ) => toAuthSessionState(snapshot, refused).status;
+  const signedIn = { data: session, isPending: false };
+
+  test("never reads as signed in to the refused session", () => {
+    expect(stateFor(signedIn, sessionId)).toBe("refused");
+    expect(stateFor({ ...signedIn, error: { status: 503 } }, sessionId)).toBe(
+      "refused"
+    );
+    expect(stateFor(signedIn, "session-other")).toBe("signed-in");
+  });
+
+  test("refuses whichever session there is when it couldn't be read", () => {
+    expect(stateFor(signedIn, unreadSession)).toBe("refused");
+  });
+
+  test("stays refused until a read finds the browser signed out", () => {
+    const none = { data: null, isPending: false };
+    expect(stateFor({ ...none, error: { status: 503 } }, sessionId)).toBe(
+      "refused"
+    );
+    expect(stateFor(none, sessionId)).toBe("signed-out");
   });
 });
 
@@ -54,7 +111,13 @@ describe("toAuthSessionState locale", () => {
         data: { user: { ...user, locale: "de-DE" }, session: session.session },
         isPending: false,
       })
-    ).toEqual({ status: "signed-in", user, signedInAt, locale: "de-DE" });
+    ).toEqual({
+      status: "signed-in",
+      user,
+      signedInAt,
+      sessionId,
+      locale: "de-DE",
+    });
   });
 
   test("has no locale when none is saved or the app doesn't support it", () => {
@@ -63,7 +126,12 @@ describe("toAuthSessionState locale", () => {
         data: { user: { ...user, locale }, session: session.session },
         isPending: false,
       });
-      expect(state).toEqual({ status: "signed-in", user, signedInAt });
+      expect(state).toEqual({
+        status: "signed-in",
+        user,
+        signedInAt,
+        sessionId,
+      });
       expect(state.status === "signed-in" && "locale" in state).toBe(false);
     }
   });

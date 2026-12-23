@@ -30,6 +30,8 @@ import type { AuthSessionState } from "./auth-session-state";
 import type { GoogleReturn } from "./google/google-sign-in";
 import { GoogleSignInButton } from "./google/google-sign-in-button";
 import { ReauthenticationShield } from "./reauthentication-shield";
+import { refusedSession, refuseSession } from "./refused-session";
+import { RefusedSessionStep } from "./refused-session-step";
 import {
   clearNativeHandoffRequest,
   loadNativeHandoffRequest,
@@ -88,6 +90,7 @@ let mintAnswer: Promise<Answer> | undefined;
 let socialAnswer: Answer = refused({ status: 500 });
 let socialAsked: Array<unknown> = [];
 let emailsSent = 0;
+let signOutAnswer: Answer = ok({ success: true });
 let emailedTo: Array<string> = [];
 const next = (answers: Array<Answer>) => {
   const answer = answers.shift();
@@ -122,7 +125,7 @@ mock.module("./auth-client.web", () => ({
       },
     },
     magicLink: { verify: async () => refused({ status: 400 }) },
-    signOut: async () => ok({ success: true }),
+    signOut: async () => signOutAnswer,
   },
 }));
 
@@ -265,6 +268,22 @@ describe("the web SignInScreen", () => {
     expect(find(screen, AppSignInEmailStep)).toBeUndefined();
   });
 
+  test("asks to sign out of a refused account before anything else", async () => {
+    session = { status: "refused" };
+    refuseSession("session-other");
+    signOutAnswer = refused({ status: 503 });
+    await show();
+    expect((shown as ReactElement).type).toBe(RefusedSessionStep);
+    expect(passkeyOption).not.toHaveBeenCalled();
+    expect(emailsSent).toBe(0);
+
+    // Once a session read finds the browser signed out, the form is back.
+    session = { status: "signed-out" };
+    await show();
+    expect(find(shown, TextField)).toBeDefined();
+    expect(refusedSession()).toBeNull();
+  });
+
   test("opened by the app, it shows the app's email step without a passkey option", async () => {
     openedByApp();
     await show();
@@ -279,6 +298,7 @@ describe("the web SignInScreen", () => {
       status: "signed-in",
       user: { id: "other", email: testEmailAddress("browser") },
       signedInAt: new Date(Date.now() - 60 * 60_000),
+      sessionId: "session-other",
     };
     await show();
     const step = shownStep(AppSignInEmailStep);
@@ -497,6 +517,7 @@ describe("the web SignInScreen", () => {
       status: "signed-in",
       user: { id: "user", email: testEmailAddress("app") },
       signedInAt: new Date(),
+      sessionId: "session",
     };
     await show();
     let answerMint: (answer: Answer) => void = () => undefined;
@@ -558,6 +579,7 @@ describe("the web SignInScreen", () => {
       status: "signed-in",
       user: { id: "user", email: testEmailAddress("signed-in") },
       signedInAt: new Date(),
+      sessionId: "session",
     };
     await show();
     expect(shownStep(AppSignInContinueStep).email).toBe(
@@ -575,6 +597,7 @@ describe("the web SignInScreen", () => {
       status: "signed-in",
       user: { id: "user", email: testEmailAddress("google") },
       signedInAt: new Date(),
+      sessionId: "session",
     };
 
     test("its own page offers Google only once the Workspace says so", async () => {
