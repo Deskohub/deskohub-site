@@ -102,18 +102,20 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
   signed out, since it restores its stored session without the server.
 - `refused`: the browser holds the very session a reauthentication refused.
   `confirmWebAccount` records that session's id in `localStorage`
-  (`refused-session.ts`) before it signs out, trying twice. If that fails, the
+  (`refused-session.ts`) before it signs out, trying twice; a code's answer
+  names no session, so for a code it reads the id once signing out failed. The
   sign-in page shows only `RefusedSessionStep` with a sign-out button, also
   after a reload. The record matches that session alone, so it never needs
   clearing and never affects another session, a signed-out answer or a failed
   read. The rest of the site shares the cookie and doesn't read this record.
 
-A failed read never signs anyone out. `confirmWebAccount` signs out only a
-session a read named as another account's, or any when the expected account is
-unknown. Until a read answers, it holds a question open (`session-question.ts`):
-`useAuthSession` then confirms no session, and `RefusedSessionStep` offers the
-read again or a sign-out. The question lasts as long as the page, so after a
-reload the app opens whichever account the browser holds.
+`confirmWebAccount` compares the account a reauthentication expects with the
+one the sign-in's own answer names (`signed-in-as.ts`): a link's, code's and
+passkey's answer all name the user, so no session read decides it. Another
+account is refused at once, the expected one accepted. Only an answer that
+names nobody, which our server never sends, is left to one read. When that
+fails too, or the expected account was never known, the page signs out without
+recording a refusal, since the session may well be the customer's own.
 
 ## Google sign-in
 

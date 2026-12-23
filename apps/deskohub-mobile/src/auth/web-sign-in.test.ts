@@ -14,6 +14,7 @@ import { DateTime, Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { analytics } from "../analytics/analytics";
 import { toAuthSessionState } from "./auth-session-state";
+import { signedInAs } from "./signed-in-as";
 
 type SessionRead = () => Promise<{
   readonly data: {
@@ -24,9 +25,13 @@ type SessionRead = () => Promise<{
 }>;
 
 let readSession: SessionRead = async () => ({ data: null, error: null });
+/** Every session read fails, whatever session the browser holds. */
+let readsFail = false;
 let signOuts = 0;
 /** How often the page was made to read its own session again. */
 let pageReads = 0;
+/** How the page's own read goes on once started. */
+let pageRead: () => Promise<void> = async () => undefined;
 /** How many sign-outs fail before the server answers one. */
 let failingSignOuts = 0;
 /** A session read's answer for the account's session. */
@@ -34,8 +39,10 @@ const sessionOf = (id: string) => ({
   data: { user: { id }, session: { id: `session-${id}` } },
   error: null,
 });
-/** The account a verified magic link signs the browser in to. */
+/** The account a verified magic link or code signs the browser in to. */
 let linkAccount = "bob";
+/** Whether a sign-in's answer names that account, as the server's does. */
+let answersName = true;
 /** The app locale each code or link request named. */
 let namedLocales: Array<string | undefined> = [];
 
@@ -88,13 +95,15 @@ mock.module("./auth-client.web", () => ({
         error: null,
       };
     },
-    getSession: () => readSession(),
+    getSession: async () =>
+      readsFail ? { data: null, error: { status: 503 } } : readSession(),
     $store: {
       atoms: {
         session: {
           get: () => ({
             refetch: async () => {
               pageReads += 1;
+              await pageRead();
             },
           }),
         },
@@ -115,7 +124,10 @@ mock.module("./auth-client.web", () => ({
       }) => {
         recordLocale(fetchOptions);
         readSession = async () => sessionOf(linkAccount);
-        return { data: { token: "t" }, error: null };
+        return {
+          data: answersName ? { token: "t", user: { id: linkAccount } } : {},
+          error: null,
+        };
       },
     },
     magicLink: {
@@ -139,14 +151,21 @@ mock.module("./auth-client.web", () => ({
           };
         }
         readSession = async () => sessionOf(linkAccount);
-        return { data: { status: true }, error: null };
+        return {
+          data: answersName
+            ? { token: "t", ...sessionOf(linkAccount).data }
+            : {},
+          error: null,
+        };
       },
     },
     signOut: async () => {
       signOuts += 1;
-      return signOuts <= failingSignOuts
-        ? { data: null, error: { status: 503 } }
-        : { data: { success: true }, error: null };
+      if (signOuts <= failingSignOuts) {
+        return { data: null, error: { status: 503 } };
+      }
+      readSession = async () => ({ data: null, error: null });
+      return { data: { success: true }, error: null };
     },
   },
 }));
@@ -173,8 +192,6 @@ const {
   takeCompletedReauthentication,
 } = await import("./web-reauthentication-store");
 const { refusedSession } = await import("./refused-session");
-const { answerSessionQuestion } = await import("./web-sign-in");
-const { openSessionQuestion } = await import("./session-question");
 
 /** A browser `localStorage`, or one that refuses access. */
 const useStorage = (available: boolean) => {
@@ -196,7 +213,9 @@ const useStorage = (available: boolean) => {
 const reasonOf = async (
   expectation: Parameters<typeof confirmWebAccount>[0]
 ): Promise<string | undefined> => {
-  const exit = await Effect.runPromiseExit(confirmWebAccount(expectation));
+  const exit = await Effect.runPromiseExit(
+    confirmWebAccount(expectation, Option.none())
+  );
   return Exit.isSuccess(exit)
     ? undefined
     : Option.getOrUndefined(Exit.findErrorOption(exit))?.reason;
@@ -213,8 +232,11 @@ beforeEach(() => {
   namedLocales = [];
   signOuts = 0;
   pageReads = 0;
+  pageRead = async () => undefined;
   failingSignOuts = 0;
   linkAccount = "bob";
+  readsFail = false;
+  answersName = true;
   emailSent = { status: true, signInCode: true };
   emailRefused = null;
   emailAnswerHeld = Promise.resolve();
@@ -243,12 +265,11 @@ describe("confirmWebAccount", () => {
     expect(signOuts).toBe(1);
   });
 
-  test("refuses a sign-in that left no session, with nothing to sign out", async () => {
+  test("refuses a sign-in that left no session", async () => {
     readSession = async () => ({ data: null, error: null });
     expect(await reasonOf({ kind: "account", userId: "ada" })).toBe(
       "reauthentication-unconfirmed"
     );
-    expect(signOuts).toBe(0);
   });
 
   test("signs out and refuses when the expected account is unknown", async () => {
@@ -276,10 +297,11 @@ describe("a refused account whose sign-out fails", () => {
     const signedOut = async () =>
       Option.getOrUndefined(
         Exit.findErrorOption(
-          await Effect.runPromiseExit(confirmWebAccount(bob))
+          await Effect.runPromiseExit(confirmWebAccount(bob, Option.none()))
         )
       )?.signedOut;
     expect(await signedOut()).toBe(true);
+    readSession = async () => sessionOf("ada");
     failingSignOuts = Number.POSITIVE_INFINITY;
     expect(await signedOut()).toBe(false);
   });
@@ -324,90 +346,144 @@ describe("a refused account whose sign-out fails", () => {
   });
 });
 
-describe("a session the account check couldn't read", () => {
-  const ada: Parameters<typeof confirmWebAccount>[0] = {
-    kind: "account",
-    userId: "ada",
+describe("a reauthentication's sign-in", () => {
+  const ada = { kind: "account", userId: "ada" } as const;
+  /** What the browser's app opens on a page load once the server answers. */
+  const opened = async () => {
+    const { data, error } = await readSession();
+    return toAuthSessionState(
+      {
+        data: data && {
+          user: { ...data.user, email: testEmailAddress(data.user.id) },
+          session: { ...data.session, createdAt: new Date(0) },
+        },
+        isPending: false,
+        error,
+      },
+      refusedSession()
+    ).status;
   };
-  /** The server's failure, then `next` once it answers again. */
-  const failing = async () => ({ data: null, error: { status: 503 } });
-  const failsOnce = (next: SessionRead) => {
-    readSession = async () => {
-      readSession = next;
-      return failing();
-    };
+  const methods = {
+    link: () =>
+      completeWebMagicLink(
+        "token",
+        { nativePending: false, storedUserId: Option.some("ada") },
+        "en-US"
+      ),
+    code: () =>
+      completeWebCodeSignIn(testEmailAddress("ada"), "123456", ada, "en-US"),
+    // Its ceremony signed the browser in before the page checks it.
+    passkey: () => {
+      readSession = async () => sessionOf(linkAccount);
+      return completeWebPasskeySignIn(
+        ada,
+        signedInAs(answersName ? sessionOf(linkAccount).data : {})
+      );
+    },
   };
-  /** Runs the check, with no read answering, until it asks. */
-  const asks = async (expectation = ada) => {
-    readSession = failing;
-    const outcome = reasonOf(expectation);
-    await Effect.runPromise(
-      Effect.sleep("20 millis").pipe(
-        Effect.repeat({ until: () => openSessionQuestion() !== null })
-      )
+  const each = (["link", "code", "passkey"] as const).map(
+    (method) => [method] as const
+  );
+  /** Signs in; `undefined` once accepted, or while the page still waits. */
+  const signIn = async (method: keyof typeof methods) => {
+    const exit = await Effect.runPromiseExit(
+      methods[method]().pipe(Effect.timeoutOption("3 seconds"))
     );
-    const question = openSessionQuestion();
-    if (question === null) throw new Error("The check didn't ask.");
-    return { outcome, question };
+    return Option.getOrUndefined(Exit.findErrorOption(exit))?.reason;
   };
-  const readAgain = ({ question }: Awaited<ReturnType<typeof asks>>) =>
-    Effect.runPromiseExit(answerSessionQuestion(question));
-  beforeEach(() => useStorage(true));
+  beforeEach(() => {
+    useStorage(true);
+    readsFail = true;
+  });
 
-  // Whether a sign-out would have worked makes no difference.
-  test.each([0, 1])(
-    "keeps the customer's own session when the server is back a second later (%d failing sign-outs)",
-    async (failures) => {
-      failingSignOuts = failures;
-      failsOnce(async () => sessionOf("ada"));
-      expect(await reasonOf(ada)).toBeUndefined();
-      expect(signOuts).toBe(0);
-      expect(pageReads).toBe(1);
+  test.each(each)(
+    "as another account by %s is signed out without a read, so neither a reload nor a second tab opens it",
+    async (method) => {
+      const firstTab = signIn(method);
+      // The second tab opens while the first may still be checking.
+      await Effect.runPromise(Effect.sleep("50 millis"));
+      expect(await opened()).toBe("signed-out");
+      expect(await firstTab).toBe("account-switch");
+      expect(await opened()).toBe("signed-out");
     }
   );
 
-  test("asks while nothing answers, and keeps the customer's own session once it does", async () => {
-    const asked = await asks();
-    await readAgain(asked);
-    expect(openSessionQuestion()).toBe(asked.question);
-    expect(signOuts).toBe(0);
-
-    readSession = async () => sessionOf("ada");
-    await readAgain(asked);
-    expect(await asked.outcome).toBeUndefined();
-    expect(signOuts).toBe(0);
-    expect(openSessionQuestion()).toBeNull();
-  });
-
-  test("refuses another account once a read names it", async () => {
-    const asked = await asks();
-    failingSignOuts = Number.POSITIVE_INFINITY;
-    readSession = async () => sessionOf("bob");
-    await readAgain(asked);
-    expect(await asked.outcome).toBe("account-switch");
-    expect(refusedSession()).toBe("session-bob");
-    expect(openSessionQuestion()).toBeNull();
-  });
-
-  test("ends unconfirmed when the customer signs out instead", async () => {
-    const { outcome, question } = await asks();
-    question.answer(null);
-    expect(await outcome).toBe("reauthentication-unconfirmed");
-    expect(refusedSession()).toBeNull();
-  });
-
-  test("an answer that is no session says nothing about it", async () => {
-    // What a Wi-Fi login page, or a broken proxy, answers with.
-    for (const answer of ["<html></html>", {}]) {
-      failsOnce(async () => sessionOf("ada"));
-      const next = readSession;
-      readSession = async () => {
-        readSession = next;
-        return { data: answer as never, error: null };
-      };
-      expect(await reasonOf(ada)).toBeUndefined();
+  test.each(each)(
+    "as its own account by %s needs no read and no sign-out",
+    async (method) => {
+      linkAccount = "ada";
+      expect(await signIn(method)).toBeUndefined();
       expect(signOuts).toBe(0);
+      expect(pageReads).toBe(1);
+      expect(await opened()).toBe("signed-in");
     }
+  );
+
+  test.each(each)(
+    "as another account by %s stays refused after a reload when signing out fails",
+    async (method) => {
+      readsFail = false;
+      failingSignOuts = Number.POSITIVE_INFINITY;
+      expect(await signIn(method)).toBe("account-switch");
+      expect(await opened()).toBe("refused");
+    }
+  );
+
+  test.each(["link", "passkey"] as const)(
+    "as another account by %s stays refused even when no read answers either",
+    async (method) => {
+      failingSignOuts = Number.POSITIVE_INFINITY;
+      expect(await signIn(method)).toBe("account-switch");
+      expect(await opened()).toBe("refused");
+    }
+  );
+
+  // No answer of ours looks like this; something in between would send it.
+  test.each(each)(
+    "by %s whose answer names nobody is settled by a read",
+    async (method) => {
+      answersName = false;
+      readsFail = false;
+      expect(await signIn(method)).toBe("account-switch");
+      linkAccount = "ada";
+      expect(await signIn(method)).toBeUndefined();
+    }
+  );
+
+  test.each(each)(
+    "by %s is signed out when neither its answer nor a read names anyone",
+    async (method) => {
+      answersName = false;
+      expect(await signIn(method)).toBe("reauthentication-unconfirmed");
+      expect(await opened()).toBe("signed-out");
+    }
+  );
+
+  test("of an unknown account leaves nothing refused when signing out fails", async () => {
+    failingSignOuts = Number.POSITIVE_INFINITY;
+    const exit = await Effect.runPromiseExit(
+      completeWebMagicLink(
+        "token",
+        { nativePending: false, storedUserId: Option.none() },
+        "en-US"
+      )
+    );
+    expect(Option.getOrUndefined(Exit.findErrorOption(exit))?.reason).toBe(
+      "reauthentication-unconfirmed"
+    );
+    expect(await opened()).toBe("signed-in");
+  });
+
+  test("waits no longer than a few seconds for the page's own read", async () => {
+    linkAccount = "ada";
+    pageRead = () => new Promise(() => undefined);
+    const accepted = await Effect.gen(function* () {
+      const signingIn = yield* Effect.forkChild(methods.code());
+      yield* Effect.promise(() => Effect.runPromise(Effect.sleep("20 millis")));
+      yield* TestClock.adjust("5 seconds");
+      return yield* Fiber.await(signingIn);
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+    expect(Exit.isSuccess(accepted)).toBe(true);
   });
 });
 
@@ -759,7 +835,7 @@ describe("completeWebPasskeySignIn", () => {
     expectation: Parameters<typeof completeWebPasskeySignIn>[0]
   ) => {
     const exit = await Effect.runPromiseExit(
-      completeWebPasskeySignIn(expectation)
+      completeWebPasskeySignIn(expectation, Option.none())
     );
     return Exit.isSuccess(exit)
       ? undefined

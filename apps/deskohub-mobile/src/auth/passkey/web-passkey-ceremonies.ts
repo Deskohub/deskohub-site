@@ -1,4 +1,5 @@
 import { Effect, Result, Schema } from "effect";
+import { signedInAs } from "../signed-in-as";
 import { oneCeremonyAtATime } from "./one-ceremony-at-a-time";
 import type { PasskeyCeremonyApi } from "./passkey-ceremony";
 import {
@@ -80,7 +81,7 @@ export const webPasskeyCeremonies = Effect.service(PasskeyPluginClient).pipe(
       signIn: supported.pipe(
         Effect.andThen(plugin.signIn),
         Effect.flatMap(accepted),
-        Effect.asVoid
+        Effect.map(signedInAs)
       ),
       addPasskey: (input = {}) =>
         supported.pipe(
