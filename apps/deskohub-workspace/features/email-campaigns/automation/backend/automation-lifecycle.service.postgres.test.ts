@@ -896,7 +896,11 @@ describe.skipIf(!testDatabase)(
           )
         );
 
-        expect(await versionRows(campaignId)).toMatchObject([
+        const versions = await pool.query(
+          "select purpose, content, frozen_email_version_id from email_campaign_automation_versions where campaign_id = $1",
+          [campaignId]
+        );
+        expect(versions.rows).toEqual([
           {
             purpose: "operational",
             content: {},

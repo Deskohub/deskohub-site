@@ -313,8 +313,10 @@ export const makeBatchDeliveryHarness = (
     recipients: readonly BatchRecipient[]
   ) =>
     run(
-      Effect.flatMap(CampaignBatchDelivery, (batches) =>
-        batches.ensureUnbatched(send, recipients)
+      Effect.all([CampaignBatchDelivery, WorkspaceDatabase]).pipe(
+        Effect.flatMap(([batches, { transaction }]) =>
+          transaction(batches.ensureUnbatched(send, recipients))
+        )
       )
     );
 
