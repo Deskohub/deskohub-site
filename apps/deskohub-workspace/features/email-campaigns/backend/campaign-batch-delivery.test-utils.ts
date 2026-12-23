@@ -296,6 +296,28 @@ export const makeBatchDeliveryHarness = (
       })
     );
 
+  /** The attempt's pending recipients that no batch carries. */
+  const listUnbatched = (
+    send: DeliveredAttempt,
+    options?: { readonly limit: number }
+  ) =>
+    runOrThrow(
+      Effect.flatMap(CampaignBatchDelivery, (batches) =>
+        batches.listUnbatched(send, options)
+      )
+    );
+
+  /** Checks that the recipients are still pending and unbatched. */
+  const ensureUnbatched = (
+    send: DeliveredAttempt,
+    recipients: readonly BatchRecipient[]
+  ) =>
+    run(
+      Effect.flatMap(CampaignBatchDelivery, (batches) =>
+        batches.ensureUnbatched(send, recipients)
+      )
+    );
+
   /** The attempt's batches whose outcome is unknown. */
   const listRequested = (send: DeliveredAttempt) =>
     runOrThrow(
@@ -326,6 +348,8 @@ export const makeBatchDeliveryHarness = (
     requestFirst,
     replay,
     request,
+    listUnbatched,
+    ensureUnbatched,
     listRequested,
     settle,
   };
