@@ -152,6 +152,7 @@ describe("AddPasskeyAction", () => {
       onStart: () => steps.push("start"),
       onAdded: () => steps.push("added"),
       onSettled: () => steps.push("settled"),
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => steps.push("reauthenticate"),
     });
 
@@ -173,6 +174,7 @@ describe("AddPasskeyAction", () => {
       kind: "first",
       onStart: () => steps.push("start"),
       onSettled: () => steps.push("settled"),
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => steps.push("reauthenticate"),
     });
 
@@ -185,6 +187,7 @@ describe("AddPasskeyAction", () => {
     ceremonies = { ...ceremonies, addPasskey: notSupported };
     const action = await draw(AddPasskeyAction, {
       kind: "another",
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => undefined,
     });
     expect(action.notice()?.message).toBeUndefined();
@@ -227,6 +230,7 @@ describe("AddPasskeyAction", () => {
     ceremonies = { ...ceremonies, addPasskey: added };
     const action = await draw(AddPasskeyAction, {
       kind: "first",
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => undefined,
     });
 
@@ -345,6 +349,7 @@ describe("the pending passkey buttons", () => {
     ceremonies = { ...ceremonies, addPasskey: () => Effect.never };
     const action = await draw(AddPasskeyAction, {
       kind: "first",
+      onUnconfirmed: () => undefined,
       onReauthenticationRequired: () => undefined,
     });
     expect(action.busy()).toBe(false);

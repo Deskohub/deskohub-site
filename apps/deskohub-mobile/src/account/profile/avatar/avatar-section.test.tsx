@@ -6,9 +6,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CustomerChangeUnknown } from "../../../customer-api/customer-request";
 import { AppLocaleProvider } from "../../../i18n/locale-context";
 import { m } from "../../../i18n/messages";
+import { expoRouterStandIn } from "../../../testing/expo-router-stand-in";
 import { avatarActionAtom } from "./avatar-action";
 
 const reactNative = { ...(await import("react-native")) };
+mock.module("expo-router", () => expoRouterStandIn());
 mock.module("react-native", () => ({
   ...reactNative,
   Animated: {
