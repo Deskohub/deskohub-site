@@ -895,7 +895,11 @@ const asReviewSandbox = (
         ...order,
         state: { ...order.state, reviewSandbox: true as const },
         ...(order.teamTable && {
-          teamTable: { ...order.teamTable, reviewSandbox: true as const },
+          teamTable: {
+            ...order.teamTable,
+            reviewSandbox: true as const,
+            inviteeAdditionEndsAt: null,
+          },
         }),
       },
     ])
@@ -999,6 +1003,7 @@ const sampleTeamTableStatus = (now: Date) => {
     endsAt: at(tomorrow, 10.5 * hour),
     product: { kind: "table", seats: 3, durationMinutes: 90 },
     tableName: "Oak",
+    inviteeAdditionEndsAt: at(tomorrow, 10.5 * hour),
     total: { value: 42_000, exponent: 2, currency: "CZK" },
     people: {
       contactAttends: true,
@@ -1016,7 +1021,13 @@ const sampleTeamTableStatus = (now: Date) => {
 
 const sampleTeamTableOrder = (now: Date): SampleOrder => {
   const teamTable = sampleTeamTableStatus(now);
-  const { kind: _kind, product: _product, tableName, ...state } = teamTable;
+  const {
+    kind: _kind,
+    product: _product,
+    inviteeAdditionEndsAt: _inviteeAdditionEndsAt,
+    tableName,
+    ...state
+  } = teamTable;
   return {
     state: { ...state, kind: "meeting-room" },
     teamTable,

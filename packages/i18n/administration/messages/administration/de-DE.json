@@ -211,7 +211,7 @@
   "administrationCustomerSearchUnavailable": "Die Kundensuche ist vorübergehend nicht verfügbar.",
   "administrationCustomerSearching": "Wird gesucht …",
   "administrationCustomerListDateFilterUnavailable": "Die Reservierungsdaten sind vorübergehend nicht verfügbar, daher können Kunden nicht nach dem Reservierungsdatum gefiltert werden. Versuchen Sie es in Kürze erneut.",
-  "administrationCustomerListEmpty": "Noch hat kein Kunde eine Reservierung.",
+  "administrationCustomerListEmpty": "Noch hat kein Kunde eine Reservierung oder einen Pass.",
   "administrationCustomerListEmptyFiltered": "Keine Kunden entsprechen diesen Filtern.",
   "administrationCustomerListItemSummary": [
     {

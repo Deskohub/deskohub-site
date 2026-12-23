@@ -11,7 +11,10 @@ import {
   makeFakeDevice,
 } from "../../customer-api/testing/fake-customer-data";
 import { FakeWorkspace } from "../../customer-api/testing/fake-workspace";
-import { sampleOrderIds } from "../../customer-api/testing/sample-fixtures";
+import {
+  sampleOrderIds,
+  sampleTeamTableReservation,
+} from "../../customer-api/testing/sample-fixtures";
 import { eventually, quietly } from "../../testing/eventually";
 import {
   focusGained,
@@ -20,7 +23,10 @@ import {
   makeOrderStatusAtoms,
   restartStatusVisit,
 } from "./order-status-state";
-import { reservationHistoryAtom } from "./reservations-list-state";
+import {
+  reservationHistoryAtom,
+  reservationsListAtom,
+} from "./reservations-list-state";
 import { canRefreshManually, type StatusRefreshState } from "./status-refresh";
 import type { StatusVisit } from "./status-refresh-rules";
 
@@ -493,6 +499,49 @@ describe("order status atoms", () => {
     unmountList();
     h.dispose();
   });
+
+  test.each([
+    ["one request once the list names it", true, ["getStatus"]],
+    [
+      "both addresses while the list doesn't",
+      false,
+      ["getReservationStatus", "getStatus"],
+    ],
+  ] as const)(
+    "opening a Team Table booking sends %s",
+    async (_name, listed, expected) => {
+      const h = harness("normal", sampleOrderIds.teamTable);
+      if (listed)
+        h.workspace.data = {
+          ...h.workspace.data,
+          history: {
+            ...h.workspace.data.history,
+            current: [sampleTeamTableReservation(new Date())],
+          },
+        };
+      const unmountList = h.registry.mount(reservationsListAtom);
+      await h.settle(
+        eventually(() =>
+          AsyncResult.isSuccess(h.registry.get(reservationHistoryAtom))
+        )
+      );
+
+      h.focus(true);
+      await h.settle(
+        eventually(() =>
+          Option.isSome(AsyncResult.value(h.registry.get(h.status)))
+        )
+      );
+
+      expect(
+        h.workspace.calls.filter(
+          (call) => call === "getReservationStatus" || call === "getStatus"
+        )
+      ).toEqual([...expected]);
+      unmountList();
+      h.dispose();
+    }
+  );
 
   test("refocusing a settled order after payment doesn't read the list again", async () => {
     const h = harness("after-payment", sampleOrderIds.fulfilled);
