@@ -44,8 +44,9 @@ export function InvoiceReviewDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
         // The preview gives up its height first; the dialog scrolls only on a
-        // screen too short for the rest.
-        bodyClassName="flex min-h-130 shrink flex-col"
+        // screen too short for the rest. The footer has the bottom padding, which
+        // the body would lose there.
+        bodyClassName="flex min-h-130 shrink flex-col pb-0"
         className="max-w-5xl"
         locale={locale}
       >
@@ -158,7 +159,7 @@ function InvoiceReviewActions({
   readonly reviewTotal: string | null;
 }) {
   return (
-    <DialogFooter>
+    <DialogFooter className="pb-6">
       <DialogClose asChild>
         <Button disabled={isCreating} type="button" variant="secondary">
           {m.accountingInvoiceFormGoBack({}, { locale })}
