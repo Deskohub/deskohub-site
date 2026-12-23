@@ -79,6 +79,8 @@ const makeSlowDotypos = (email: string) => {
       return Option.some(customers[index]);
     });
   const reactivation = { fails: false };
+  /** Requests that failed for us, which Dotypos may still apply later. */
+  const lateReactivations: Effect.Effect<unknown>[] = [];
   const layer = Layer.mock(DotyposService, {
     findCustomer: () => find,
     getCustomer: (id) =>
@@ -98,23 +100,25 @@ const makeSlowDotypos = (email: string) => {
         })
       ),
     expireCustomer: (id) => patch(id, () => ({})),
-    reactivateCustomer: (id, provisioningId = "") =>
-      reactivation.fails
-        ? Effect.fail(
-            new DotyposUncertain({
-              operation: "reactivateCustomer",
-              reason: "transport",
-            })
-          )
-        : patch(id, (customer) => ({
-            expireDate: null,
-            internalNote: appendCustomerProvisioningMarker(
-              customer.internalNote,
-              provisioningId
-            ),
-          })),
+    reactivateCustomer: (id, provisioningId = "") => {
+      const reactivate = patch(id, (customer) => ({
+        expireDate: null,
+        internalNote: appendCustomerProvisioningMarker(
+          customer.internalNote,
+          provisioningId
+        ),
+      }));
+      if (!reactivation.fails) return reactivate;
+      lateReactivations.push(reactivate);
+      return Effect.fail(
+        new DotyposUncertain({
+          operation: "reactivateCustomer",
+          reason: "transport",
+        })
+      );
+    },
   });
-  return { customers, layer, reactivation };
+  return { customers, lateReactivations, layer, reactivation };
 };
 
 describe.skipIf(!suiteDatabase)(
@@ -265,6 +269,28 @@ describe.skipIf(!suiteDatabase)(
         }).pipe(Effect.provide(services))
       );
       expect(dotypos.customers).toHaveLength(2);
+    });
+
+    // A known limit: staff then have to merge the two current customers.
+    test("a reactivation that lands after a friend's booking still links the customer's own record", async () => {
+      const { book, dotypos, services, signIn } = await makeSignedIn();
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          dotypos.reactivation.fails = true;
+          expect(yield* signIn).toMatchObject({ kind: "unavailable" });
+          const booked = yield* book;
+          yield* Effect.all(dotypos.lateReactivations);
+          dotypos.reactivation.fails = false;
+
+          const [own] = dotypos.customers;
+          expect(own?.id).not.toBe(booked.id);
+          expect(yield* signIn).toMatchObject({
+            kind: "linked",
+            account: { dotyposCustomerId: own?.id },
+          });
+        }).pipe(Effect.provide(services))
+      );
     });
 
     test("a sign-in and a friend's booking at once leave one current customer to book for", async () => {

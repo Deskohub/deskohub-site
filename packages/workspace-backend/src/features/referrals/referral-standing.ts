@@ -40,11 +40,17 @@ const isReservationCancelled = (input: {
   input.reservationState === "cancelled" ||
   input.reservationState === "hold_expired";
 
+/** Expired Dotypos customers that share a customer's email. */
+export type ExpiredCustomerHistory = {
+  readonly customerIds: readonly DotyposCustomerId[];
+  readonly hasPaidBooking: boolean;
+};
+
 /**
  * A customer's standing in the referral program: their bookings as referral
  * evidence, their invitees and their savings. These reads fan out across
  * Dotypos and the database, so they run outside every Workspace transaction.
- * Inside one, use `hasPreviousPaidBookingInTurn`.
+ * Inside one, read history with `loadCustomerHistoryInTurn`.
  */
 export const makeReferralStandingReads = Effect.gen(function* () {
   const { db } = yield* WorkspaceDatabase;
@@ -179,44 +185,60 @@ export const makeReferralStandingReads = Effect.gen(function* () {
   );
 
   /**
-   * Whether an expired Dotypos customer with this customer's email paid for a
-   * booking. A returning person whose record expired gets a new customer, which
-   * must not make them a first-time one. Reads one at a time, like
-   * `loadCustomerHistoryInTurn`.
+   * The expired Dotypos customers with this customer's email, and whether one
+   * of them paid for a booking. A returning person whose record expired gets a
+   * new customer, which must not make them a first-time one.
    */
-  const hasPaidBookingUnderExpiredCustomer = Effect.fn(
-    "ReferralStanding.hasPaidBookingUnderExpiredCustomer"
+  const findExpiredCustomerHistory = Effect.fn(
+    "ReferralStanding.findExpiredCustomerHistory"
   )(function* (dotyposCustomerId: DotyposCustomerId) {
+    const none: ExpiredCustomerHistory = {
+      customerIds: [],
+      hasPaidBooking: false,
+    };
     const customer = Option.getOrUndefined(
       yield* dotypos.getCustomer(dotyposCustomerId)
     );
-    if (!customer?.email) return false;
+    if (!customer?.email) return none;
     const { matches } = yield* dotypos.findCustomer(
       { firstName: "", email: customer.email },
       { lookupFields: ["email"] }
     );
     const now = yield* DateTime.nowAsDate;
-    for (const match of matches) {
-      if (
-        match.id !== dotyposCustomerId &&
-        customerLifecycle(match, now) === "expired" &&
-        (yield* loadCustomerHistoryInTurn(match.id)).hasPreviousPaidBooking
-      ) {
-        return true;
+    const customerIds = matches
+      .filter(
+        (match) =>
+          match.id !== dotyposCustomerId &&
+          customerLifecycle(match, now) === "expired"
+      )
+      .map(({ id }) => id);
+    for (const customerId of customerIds) {
+      const history = yield* loadCustomerHistoryInTurn(customerId);
+      if (history.hasPreviousPaidBooking) {
+        return { customerIds, hasPaidBooking: true };
       }
     }
-    return false;
+    return { ...none, customerIds };
   });
 
-  const hasPreviousPaidBookingInTurn = Effect.fn(
-    "ReferralStanding.hasPreviousPaidBookingInTurn"
-  )(function* (dotyposCustomerId: DotyposCustomerId) {
-    const history = yield* loadCustomerHistoryInTurn(dotyposCustomerId);
-    return (
-      history.hasPreviousPaidBooking ||
-      (yield* hasPaidBookingUnderExpiredCustomer(dotyposCustomerId))
-    );
-  });
+  /**
+   * `findExpiredCustomerHistory` read before a transaction, brought up to date
+   * inside it without Dotypos: an order that was already open under one of the
+   * expired customers may have been paid meanwhile.
+   */
+  const hasPaidBookingSince = Effect.fn("ReferralStanding.hasPaidBookingSince")(
+    function* (history: ExpiredCustomerHistory) {
+      if (history.hasPaidBooking) return true;
+      for (const customerId of history.customerIds) {
+        const reservations = yield* findLocalReservations(customerId);
+        if (reservations.some((reservation) => reservation.isPaidBooking)) {
+          return true;
+        }
+        if ((yield* findPaidPass(customerId)).length > 0) return true;
+      }
+      return false;
+    }
+  );
 
   const findInvitees = Effect.fn("ReferralStanding.findInvitees")(
     (referrerDotyposCustomerId: DotyposCustomerId) =>
@@ -359,8 +381,8 @@ export const makeReferralStandingReads = Effect.gen(function* () {
           if (history.hasPreviousPaidBooking) return Effect.succeed("closed");
           if (activeClaims.length > 0) return Effect.succeed("held");
           return Effect.map(
-            hasPaidBookingUnderExpiredCustomer(dotyposCustomerId),
-            (returning) => (returning ? "closed" : "open")
+            findExpiredCustomerHistory(dotyposCustomerId),
+            ({ hasPaidBooking }) => (hasPaidBooking ? "closed" : "open")
           );
         }
       )
@@ -406,7 +428,9 @@ export const makeReferralStandingReads = Effect.gen(function* () {
     );
 
   return {
-    hasPreviousPaidBookingInTurn,
+    loadCustomerHistoryInTurn,
+    findExpiredCustomerHistory,
+    hasPaidBookingSince,
     eligibleInviteeCount,
     findInvitationWindow,
     loadAccountSummary,
