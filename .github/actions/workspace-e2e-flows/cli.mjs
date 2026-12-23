@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+// @ts-check
 import { readFileSync } from "node:fs";
 import {
   classifyE2EStatusDescription,
   diffFlowIds,
   findCoveringCarriedSource,
   formatE2EStatusDescription,
+  isE2EStatusDescriptionKind,
   parseFlowsInput,
   parsePrBodyE2EFlows,
   summarizeCommitStatuses,
@@ -13,8 +15,11 @@ import {
 } from "./flows.mjs";
 import { fetchPaginatedJson } from "./gh.mjs";
 
+/** @typedef {import("./flows.mjs").WorkflowE2EFlowId} WorkflowE2EFlowId */
+
 const [command] = process.argv.slice(2);
 
+/** @param {unknown} value */
 const writeJson = (value) => {
   process.stdout.write(`${JSON.stringify(value)}\n`);
 };
@@ -24,6 +29,7 @@ const readStdinJson = () => {
   return input ? JSON.parse(input) : [];
 };
 
+/** @param {readonly WorkflowE2EFlowId[]} flowIds */
 const toCanonicalFlows = (flowIds) => {
   if (flowIds.length === 0) return "none";
   if (flowIds.length === WORKSPACE_E2E_FLOW_IDS.length) return "all";
@@ -68,8 +74,12 @@ switch (command) {
     break;
   }
   case "format-status": {
+    const kind = process.env.STATUS_KIND ?? "";
+    if (!isE2EStatusDescriptionKind(kind)) {
+      throw new Error(`Unsupported status description kind: ${kind}`);
+    }
     const description = formatE2EStatusDescription({
-      kind: process.env.STATUS_KIND ?? "",
+      kind,
       flows: process.env.FLOWS ?? "",
       sourceSha: process.env.SOURCE_SHA ?? "",
     });
@@ -94,7 +104,9 @@ switch (command) {
       union = unionFlowIds(summary.realPassedFlows, parsedAdded.selected);
     }
 
+    /** @type {readonly WorkflowE2EFlowId[]} */
     let missing = [];
+    /** @type {readonly WorkflowE2EFlowId[]} */
     let missingReal = [];
     let allCovered = false;
     let realCoversRequested = false;

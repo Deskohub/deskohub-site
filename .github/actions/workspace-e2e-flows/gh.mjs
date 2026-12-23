@@ -1,3 +1,4 @@
+// @ts-check
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -14,6 +15,7 @@ import { join } from "node:path";
  * Runs `gh` capturing stdout and stderr through temporary files so responses
  * larger than Node's default 1 MiB `execFileSync` buffer never fail with
  * `ENOBUFS`.
+ * @param {readonly string[]} args
  */
 export const runGhCapture = (args) => {
   const dir = mkdtempSync(join(tmpdir(), "workspace-e2e-gh-"));
@@ -44,6 +46,7 @@ export const runGhCapture = (args) => {
   }
 };
 
+/** @param {string} raw */
 const parseHttpHeaderAndBody = (raw) => {
   const text = String(raw ?? "");
   if (!/^HTTP\/\d(?:\.\d)?\s+\d{3}\b/.test(text)) {
@@ -60,14 +63,16 @@ const parseHttpHeaderAndBody = (raw) => {
   };
 };
 
+/** @param {string} headersText */
 const parseNextLink = (headersText) => {
   for (const line of headersText.split(/\r?\n/)) {
-    const match = /^link:\s*(.+)$/i.exec(line.trim());
-    if (!match) continue;
-    for (const part of match[1].split(",")) {
-      const linkMatch = /^<([^>]+)>(.*)$/.exec(part.trim());
-      if (linkMatch && /;\s*rel="next"(?:;|$)/i.test(linkMatch[2])) {
-        return linkMatch[1];
+    const [, links] = /^link:\s*(.+)$/i.exec(line.trim()) ?? [];
+    if (links === undefined) continue;
+    for (const part of links.split(",")) {
+      const [, url = "", parameters = ""] =
+        /^<([^>]+)>(.*)$/.exec(part.trim()) ?? [];
+      if (/;\s*rel="next"(?:;|$)/i.test(parameters)) {
+        return url;
       }
     }
   }
@@ -80,8 +85,11 @@ const parseNextLink = (headersText) => {
  * and accumulated independently so a failed or truncated later page (for
  * example HTTP 502) never corrupts or discards items verified from earlier
  * pages.
+ * @param {string} endpoint
+ * @param {readonly string[]} [extraArgs]
  */
 export const fetchPaginatedJson = (endpoint, extraArgs = []) => {
+  /** @type {unknown[]} */
   const items = [];
   const seenUrls = new Set();
   let page = 1;
@@ -162,6 +170,10 @@ export const fetchPaginatedJson = (endpoint, extraArgs = []) => {
   }
 };
 
+/**
+ * @param {string} line
+ * @param {Environment} [env]
+ */
 export const appendSummary = (line, env = process.env) => {
   const summaryPath = env.GITHUB_STEP_SUMMARY;
   if (summaryPath) {
@@ -169,6 +181,53 @@ export const appendSummary = (line, env = process.env) => {
   }
 };
 
+/**
+ * Pull request fields these scripts read. Every one is optional because the
+ * scripts check a response before they trust it.
+ * @typedef {object} GitHubRepository
+ * @property {number | string} [id]
+ * @property {string} [full_name]
+ * @property {{ readonly id?: number | string } | null} [owner]
+ *
+ * @typedef {object} GitHubBranch
+ * @property {string} [ref]
+ * @property {string} [sha]
+ * @property {GitHubRepository | null} [repo]
+ *
+ * @typedef {object} GitHubPullRequest
+ * @property {number} [number]
+ * @property {string} [state]
+ * @property {boolean} [draft]
+ * @property {string | null} [body]
+ * @property {({ readonly name?: string } | null)[]} [labels]
+ * @property {{ readonly login?: string } | null} [user]
+ * @property {GitHubBranch | null} [head]
+ * @property {GitHubBranch | null} [base]
+ *
+ * @typedef {Readonly<Record<string, string | undefined>>} Environment
+ */
+
+/**
+ * What a GitHub API read returns. The caller names the fields it reads as
+ * `Data`; the response itself is not validated here.
+ * @template Data
+ * @typedef {{ readonly ok: true, readonly data: Data }
+ *   | { readonly ok: false, readonly error: string, readonly data?: undefined }} GitHubRead
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+const isPageList = (value) =>
+  Array.isArray(value) && value.every((page) => Array.isArray(page));
+
+/**
+ * @template [Data=unknown]
+ * @param {readonly string[]} args
+ * @param {{ slurp?: boolean }} [options]
+ * @returns {GitHubRead<Data>}
+ */
 export const ghApiJson = (args, { slurp = false } = {}) => {
   const fullArgs = [
     "api",
@@ -182,10 +241,7 @@ export const ghApiJson = (args, { slurp = false } = {}) => {
   try {
     const parsed = JSON.parse(res.stdout || "null");
     if (slurp) {
-      if (
-        !Array.isArray(parsed) ||
-        parsed.some((page) => !Array.isArray(page))
-      ) {
+      if (!isPageList(parsed)) {
         return { ok: false, error: "Unexpected paginated response shape" };
       }
       return {
