@@ -13,9 +13,8 @@ import {
   EmailDocumentForPublication,
   requiredEmailValueNames,
 } from "@deskohub/workspace-admin-api";
-import { LinkableCampaignEmail } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-published-email";
 import { inArray, sql } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import {
   WorkspaceDatabase,
   type WorkspaceDatabaseClient,
@@ -116,12 +115,6 @@ type SeededRecipient = {
   readonly providerMessageId?: string;
   readonly failureCode?: string;
 };
-
-/**
- * Lets campaigns link every published email, as a later release will, to
- * test how this one sends those it doesn't link yet.
- */
-export const linkEveryEmail = Layer.succeed(LinkableCampaignEmail, () => true);
 
 /**
  * `content` as the Email Library document that says the same: one written

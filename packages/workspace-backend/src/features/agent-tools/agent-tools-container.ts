@@ -1,13 +1,4 @@
-import { readMcpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
-import {
-  Context,
-  Effect,
-  Layer,
-  Logger,
-  Option,
-  Predicate,
-  References,
-} from "effect";
+import { Context, Effect, Layer, Logger, Option, References } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -67,7 +58,10 @@ import { ReservationInvitees } from "../reservation-invitees/backend/reservation
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
-import { AgentToolLegacyRequests } from "./agent-tool-mcp-handler";
+import {
+  AgentToolLegacyRequests,
+  rejectEventStreams,
+} from "./agent-tool-mcp-handler";
 import { AgentToolViewDocuments } from "./agent-tool-view";
 import { AgentToolsGateway } from "./agent-tools-gateway";
 import { answerAgentToolsMcpWithCustomerTools } from "./agent-tools-mcp";
@@ -101,39 +95,6 @@ export const containerAdministrationApiClient = <A, E, B, F>(
 const signedOut = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),
 });
-
-/**
- * Refuses a request the MCP server would answer with a stream that stays
- * open, such as `subscriptions/listen`: the EdgeGateway buffers each
- * response, so such a request would hold its exchange open until the client
- * gives up.
- */
-export const rejectEventStreams = (request: Request) =>
-  readMcpRequest(request).pipe(
-    Effect.map(({ messages }) =>
-      Option.map(
-        Option.fromNullishOr(
-          messages.find(
-            (message) =>
-              Predicate.hasProperty(message, "method") &&
-              message.method === "subscriptions/listen"
-          )
-        ),
-        (message) =>
-          Response.json(
-            {
-              jsonrpc: "2.0",
-              id: Predicate.hasProperty(message, "id") ? message.id : null,
-              error: {
-                code: -32601,
-                message: "Method not found: subscriptions/listen",
-              },
-            },
-            { status: 404, headers: { "cache-control": "no-store" } }
-          )
-      )
-    )
-  );
 
 /**
  * Serves the customer MCP server in the Workspace API behind the

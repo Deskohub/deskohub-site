@@ -14,6 +14,10 @@ interface SourceFile {
   readonly text: string;
 }
 
+/** Whether an import names our own source, the only code the scan covers. */
+const isOwnModule = (specifier: string) =>
+  /^(?:[./]|@deskohub\/)/.test(specifier);
+
 /**
  * Our own source files whose code the production entrypoint's bundle keeps.
  * Installed packages stay outside: the settings they read are theirs, not
@@ -37,7 +41,7 @@ export const productionSourceFiles = async (): Promise<
             external: true,
           }));
           onResolve({ filter: /^[^./]/ }, ({ path, importer }) =>
-            path.startsWith("@deskohub/") || importer === ""
+            isOwnModule(path) || importer === ""
               ? undefined
               : { path, external: true }
           );
@@ -59,8 +63,9 @@ export const productionSourceFiles = async (): Promise<
   );
 };
 
-/** Config members that combine configs rather than read a setting. */
-const configCombinators = new Set([
+/** Config members that read no setting: its error, and those that combine configs. */
+const configNonReaders = new Set([
+  "ConfigError",
   "all",
   "fail",
   "flatMap",
@@ -295,15 +300,18 @@ export const readSettings = (
   };
 
   /**
-   * Whether an import of ours is what `name` means. The module that exports
-   * a real reader is reported itself.
+   * Whether an import from our own source is what `name` means. The module
+   * that exports a real reader is reported itself. An installed package is
+   * not scanned, so what it exports under a reader's name may be the reader.
    */
-  const isImported = (name: ts.Identifier) =>
-    checker
-      .getSymbolAtLocation(name)
-      ?.declarations?.some((declaration) =>
-        ts.isImportSpecifier(declaration)
-      ) === true;
+  const isImportedFromOwnSource = (name: ts.Identifier) =>
+    checker.getSymbolAtLocation(name)?.declarations?.some((declaration) => {
+      if (!ts.isImportSpecifier(declaration)) return false;
+      const { moduleSpecifier } = declaration.parent.parent.parent;
+      return (
+        ts.isStringLiteral(moduleSpecifier) && isOwnModule(moduleSpecifier.text)
+      );
+    }) === true;
 
   /** The constant arrow function `name` is an unchanged parameter of. */
   const helperOf = (name: ts.Identifier) => {
@@ -476,7 +484,7 @@ export const readSettings = (
       giveUp(member);
       return;
     }
-    if (configCombinators.has(member.name.text)) return;
+    if (configNonReaders.has(member.name.text)) return;
     if (!ts.isCallExpression(member.parent) || !isCallee(member)) {
       giveUp(member);
       return;
@@ -507,7 +515,7 @@ export const readSettings = (
     }
     if (isLocal(name) || ts.isTypeOfExpression(parent)) return;
     if (name.text === "process") {
-      if (isImported(name)) return;
+      if (isImportedFromOwnSource(name)) return;
       const isMethodCall =
         ts.isPropertyAccessExpression(parent) &&
         parent.name === name &&

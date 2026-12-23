@@ -64,7 +64,6 @@ export const makeFakeAuthServer = (origin: string) => {
     getSessionFailuresAfterExchange: number;
     getSessionFailures: number;
     exchanged: boolean;
-    refuseAccountSwitch: boolean;
   } = {
     exchangeGate: undefined,
     signOutGate: undefined,
@@ -72,7 +71,6 @@ export const makeFakeAuthServer = (origin: string) => {
     getSessionFailuresAfterExchange: 0,
     getSessionFailures: 0,
     exchanged: false,
-    refuseAccountSwitch: false,
   };
 
   const openSession = (user: FakeUser) => {
@@ -115,7 +113,12 @@ export const makeFakeAuthServer = (origin: string) => {
       if (user === undefined || [...url.searchParams.keys()].length !== 1) {
         return json(400, { code: "INVALID_TOKEN", message: "Invalid token" });
       }
-      if (faults.refuseAccountSwitch) {
+      // Like the Workspace, only the session a request carries can refuse
+      // its link, and a refused link stays usable.
+      const current = sessions.get(
+        sessionTokenFrom(headers.get("cookie")) ?? ""
+      );
+      if (current !== undefined && current.id !== user.id) {
         return json(403, {
           code: "ACCOUNT_SWITCH_REFUSED",
           message: "This sign-in link is for a different account.",
@@ -230,6 +233,7 @@ export const makeFakeAuthServer = (origin: string) => {
       const search = new URLSearchParams({ code, state: request.state });
       return `${request.returnUri}?${search.toString()}`;
     },
+    sessionTokens: () => [...sessions.keys()],
     openSessions: () => [...sessions.values()],
     /** Holds every exchange until `gate` resolves. */
     holdExchanges: (gate: Promise<void>) => {
@@ -242,14 +246,6 @@ export const makeFakeAuthServer = (origin: string) => {
     /** Holds every sign-out answer until `gate` resolves. */
     holdSignOuts: (gate: Promise<void>) => {
       faults.signOutGate = gate;
-    },
-    /**
-     * Refuses every valid link the way the Workspace refuses one verified
-     * with another account's session: 403 `ACCOUNT_SWITCH_REFUSED`, and the
-     * link stays usable.
-     */
-    refuseAccountSwitches: () => {
-      faults.refuseAccountSwitch = true;
     },
     /** Fails the next `count` session reads. */
     failSessionReads: (count: number) => {

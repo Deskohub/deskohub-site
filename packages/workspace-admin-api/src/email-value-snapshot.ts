@@ -1,4 +1,5 @@
 import { Array as Arr, Predicate, Schema } from "effect";
+import { EmailValueFormats } from "./email-customer-field-format";
 import {
   EmailCustomerField,
   selectedEmailCustomerShape,
@@ -11,7 +12,14 @@ const sameCustomerShape = Schema.toEquivalence(EmailCustomerField);
 
 /** Fallback replaces the whole value/component, including scalar references into a missing record. */
 export const EmailValueSnapshot = Schema.Union([
-  Schema.TaggedStruct("Resolved", { value: Schema.Json }),
+  Schema.TaggedStruct("Resolved", {
+    value: Schema.Json,
+    /**
+     * Frozen with the value, so a retry words it as the first attempt did.
+     * Values prepared before formats existed have none and show as stored.
+     */
+    formats: Schema.optionalKey(EmailValueFormats),
+  }),
   Schema.TaggedStruct("Fallback", { text: Schema.String }),
 ]);
 export type EmailValueSnapshot = typeof EmailValueSnapshot.Type;

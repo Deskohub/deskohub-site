@@ -11,6 +11,7 @@ import {
   type CampaignOperationName,
   EmailId,
   OperationConflict,
+  OperationUnavailable,
 } from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
@@ -20,6 +21,16 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+  expectNothingPersonal,
+  personal,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -124,6 +135,7 @@ const runAs = (
     listCampaignAudiences: Effect.succeed([]),
   }
 ) => {
+  const log = capturedCloudLog();
   const calls = mock(
     (_invocation: {
       readonly name: CampaignOperationName;
@@ -141,10 +153,10 @@ const runAs = (
         client["AdminCampaigns.runOperation"](request).pipe(Effect.result)
       ),
       Effect.scoped,
-      Effect.provide(handlersAs(session, invoke))
+      Effect.provide(Layer.merge(handlersAs(session, invoke), log.layer))
     )
   );
-  return { result, calls };
+  return { result, calls, lines: log.lines };
 };
 
 const audiences = { operation: "listCampaignAudiences", input: {} };
@@ -200,9 +212,38 @@ test("refuses an unknown operation before reaching the port", async () => {
 });
 
 test("answers unavailable when the port fails unexpectedly", async () => {
-  const { result } = runAs("administrator", audiences, {});
+  const { result, lines } = runAs("administrator", audiences, {
+    listCampaignAudiences: Effect.die(crash()),
+  });
   expect(await result).toMatchObject({
     failure: { _tag: "AdminCampaignsUnavailable" },
+  });
+  expectFailureLogged(lines, {
+    rpc: "AdminCampaigns.runOperation",
+    answer: "AdminCampaignsUnavailable",
+    causes: crashCauses,
+  });
+});
+
+test("logs the cause of an unavailable port, which its answer leaves out", async () => {
+  const { result, lines } = runAs("administrator", audiences, {
+    listCampaignAudiences: Effect.fail(
+      new OperationUnavailable({
+        code: "campaigns-unavailable",
+        message: "Campaigns are unavailable.",
+        cause: databaseFailure(),
+      })
+    ),
+  });
+  const answer = await result;
+  expect(answer).toMatchObject({
+    success: { _tag: "Failure", error: { _tag: "OperationUnavailable" } },
+  });
+  expectNothingPersonal([JSON.stringify(answer)]);
+  expectFailureLogged(lines, {
+    rpc: "AdminCampaigns.runOperation",
+    answer: "OperationUnavailable",
+    causes: databaseFailureCauses,
   });
 });
 
@@ -223,14 +264,18 @@ test("refuses a signed-out caller", async () => {
 /** Calls one of the audience lookups as the session. */
 const lookUpAs = <A, E>(
   session: Session,
-  call: (client: Client) => Effect.Effect<A, E>
+  call: (client: Client) => Effect.Effect<A, E>,
+  log = capturedCloudLog()
 ) =>
   Effect.runPromise(
     makeClient().pipe(
       Effect.flatMap((client) => call(client).pipe(Effect.result)),
       Effect.scoped,
       Effect.provide(
-        handlersAs(session, () => Effect.die("no operation expected"))
+        Layer.merge(
+          handlersAs(session, () => Effect.die("no operation expected")),
+          log.layer
+        )
       )
     )
   );
@@ -261,15 +306,23 @@ test("answers unavailable when Dotypos refuses the discount groups", async () =>
     new DotyposRejected({
       operation: "getDiscountGroups",
       reason: "invalid-response",
-      message: "Synthetic provider outage",
+      cause: { error: `Unknown group for ${personal.name}`, code: 502 },
     })
   );
+  const log = capturedCloudLog();
 
   expect(
-    await lookUpAs("administrator", (client) =>
-      client["AdminCampaigns.listDiscountGroups"]()
+    await lookUpAs(
+      "administrator",
+      (client) => client["AdminCampaigns.listDiscountGroups"](),
+      log
     )
   ).toMatchObject({ failure: { _tag: "AdminCampaignsUnavailable" } });
+  expectFailureLogged(log.lines, {
+    rpc: "AdminCampaigns.listDiscountGroups",
+    answer: "AdminCampaignsUnavailable",
+    causes: ["DotyposRejected"],
+  });
 });
 
 test("lists the published emails the composer offers", async () => {
@@ -297,12 +350,20 @@ test("lists the published emails the composer offers", async () => {
 });
 
 test("answers unavailable when the published emails can't be read", async () => {
-  publishedEmails = Effect.die("Synthetic database outage");
+  publishedEmails = Effect.die(databaseFailure());
+  const log = capturedCloudLog();
   expect(
-    await lookUpAs("administrator", (client) =>
-      client["AdminCampaigns.listPublishedEmails"]()
+    await lookUpAs(
+      "administrator",
+      (client) => client["AdminCampaigns.listPublishedEmails"](),
+      log
     )
   ).toMatchObject({ failure: { _tag: "AdminCampaignsUnavailable" } });
+  expectFailureLogged(log.lines, {
+    rpc: "AdminCampaigns.listPublishedEmails",
+    answer: "AdminCampaignsUnavailable",
+    causes: databaseFailureCauses,
+  });
 });
 
 test("refuses the audience lookups to a customer without the grant", async () => {

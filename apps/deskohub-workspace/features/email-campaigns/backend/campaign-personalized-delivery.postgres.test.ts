@@ -88,7 +88,7 @@ import {
 } from "./campaign-send-queue.service";
 import { processCampaignSendMessage } from "./campaign-send-queue-consumer";
 import { CampaignSendStatusService } from "./campaign-send-status.service";
-import { everyoneFilter, linkEveryEmail } from "./email-campaigns.test-utils";
+import { everyoneFilter } from "./email-campaigns.test-utils";
 import { OnceCampaignLifecycle } from "./once-campaign-lifecycle";
 import { OperationRequestLedger } from "./operation-request-ledger.service";
 
@@ -378,9 +378,7 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
       )
     ).pipe(
       Layer.provideMerge(Logger.layer([])),
-      Layer.provideMerge(database.layer),
-      // Only a later release links operational emails.
-      Layer.merge(purpose === "operational" ? linkEveryEmail : Layer.empty)
+      Layer.provideMerge(database.layer)
     );
     const operations = CampaignOperations.Default.pipe(
       Layer.provide(calendarExpressionPhrasingLayer),
@@ -871,10 +869,21 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
     run.answerWith("accept");
     expect(Exit.isSuccess(await run.deliver())).toBe(true);
     const [first, replay] = run.requests;
-    // The third recipient withdrew marketing consent before delivery.
-    expect(first?.messages.map(({ to }) => to)).toEqual(
-      run.recipients.slice(0, 3).map(({ email }) => ({ email }))
+    // The third recipient withdrew marketing consent before delivery. The
+    // fourth reads Hindi, which the email lacks, and gets the English version.
+    const languages = new Map(
+      first?.messages.map(({ to, html }) => [
+        to,
+        html?.match(/<html[^>]* lang="([^"]+)"/)?.[1],
+      ])
     );
+    expect(
+      run.recipients.map(
+        ({ email }) =>
+          [...languages].find(([to]) => Bun.deepEquals(to, { email }))?.[1]
+      )
+    ).toEqual(["en-US", "en-US", "en-US", "en-US"]);
+    expect(first?.messages).toHaveLength(run.recipients.length);
     for (const { headers, html } of first?.messages ?? []) {
       expect(headers?.["List-Unsubscribe"]).toBeUndefined();
       expect(html).not.toContain("marketing-preferences");
