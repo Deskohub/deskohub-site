@@ -461,13 +461,24 @@ export class CampaignService extends Context.Service<
             .pipe(Effect.map((rows) => Option.fromNullishOr(rows[0])))
         );
 
+      /**
+       * The email a save links. Its purpose decides who may be mailed, so it
+       * never changes `purposes`: the one the save asks for and, for an email
+       * the campaign already has, the campaign's own.
+       */
       const selectPublishedEmail = Effect.fn(
         "CampaignService.selectPublishedEmail"
-      )(function* (
-        emailId: EmailId,
-        delivery: CampaignDelivery,
-        content?: CampaignLocalizedContent
-      ) {
+      )(function* ({
+        content,
+        delivery,
+        emailId,
+        purposes,
+      }: {
+        readonly emailId: EmailId;
+        readonly delivery: CampaignDelivery;
+        readonly content: CampaignLocalizedContent | undefined;
+        readonly purposes: readonly (CampaignPurpose | undefined)[];
+      }) {
         if (content && Object.keys(content).length > 0)
           return yield* new CampaignPublishedEmailInvalid({
             reason: "inline-content",
@@ -477,16 +488,16 @@ export class CampaignService extends Context.Service<
           return yield* new CampaignPublishedEmailInvalid({
             reason: "unavailable",
           });
+        const { purpose, templateKey } = publication.document;
+        if (purposes.some((kept) => kept !== undefined && kept !== purpose))
+          return yield* new CampaignPublishedEmailInvalid({
+            reason: "purpose-mismatch",
+          });
         yield* validatePublishedEmailForDelivery(
           publication.document,
           delivery
         );
-        return {
-          emailId,
-          purpose: publication.document.purpose,
-          templateKey: publication.document.templateKey,
-          content: {},
-        };
+        return { emailId, purpose, templateKey, content: {} };
       });
 
       /** Inserts a Draft, and an automated one's automation row with no flow. */
@@ -495,11 +506,12 @@ export class CampaignService extends Context.Service<
       ) {
         yield* lockAssignableAudience(input.audienceId);
         const selection = input.emailId
-          ? yield* selectPublishedEmail(
-              input.emailId,
-              input.delivery,
-              input.content
-            )
+          ? yield* selectPublishedEmail({
+              emailId: input.emailId,
+              delivery: input.delivery,
+              content: input.content,
+              purposes: [input.purpose],
+            })
           : undefined;
         const [campaign] = yield* db
           .insert(emailCampaigns)
@@ -574,11 +586,17 @@ export class CampaignService extends Context.Service<
               });
             }
             const selection = edit.emailId
-              ? yield* selectPublishedEmail(
-                  edit.emailId,
-                  current.delivery,
-                  content
-                )
+              ? yield* selectPublishedEmail({
+                  emailId: edit.emailId,
+                  delivery: current.delivery,
+                  content,
+                  purposes: [
+                    edit.purpose,
+                    edit.emailId === current.emailId
+                      ? current.purpose
+                      : undefined,
+                  ],
+                })
               : undefined;
             if (content !== undefined && !selection)
               yield* requireUploadedImages(content, current.content);

@@ -22,7 +22,10 @@ import { EmailDiscountValues } from "@deskohub/workspace-backend/features/emails
 import { EmailRecipientPreparation } from "@deskohub/workspace-backend/features/emails/values/preparation/email-recipient-preparation.service";
 import { marketingConsentState } from "@deskohub/workspace-backend/features/legal/backend/marketing-consent-ledger";
 import type { CampaignSendId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import type { CampaignTemplateKey } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
+import type {
+  CampaignPurpose,
+  CampaignTemplateKey,
+} from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { and, eq, exists, inArray, notExists, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 
@@ -77,11 +80,15 @@ const requestableOffer = (db: WorkspaceDatabaseClient) =>
     activeRecipientOffer(db)
   );
 
-/** Reads current consent and code availability in the same database snapshot. */
+/**
+ * Reads current consent and code availability in the same database snapshot.
+ * An operational email needs no consent.
+ */
 export const readCampaignOfferEligibility = (
   db: WorkspaceDatabaseClient,
   input: {
     readonly sendId: CampaignSendId;
+    readonly purpose: CampaignPurpose;
     readonly versionId: EmailVersionId;
     readonly customerIds: readonly DotyposCustomerId[];
   }
@@ -89,7 +96,10 @@ export const readCampaignOfferEligibility = (
   db
     .select({
       customerId: emailPreparations.dotyposCustomerId,
-      consenting: sql<boolean>`${marketingConsentState(emailPreparations.dotyposCustomerId)} = 'active'`,
+      consenting:
+        input.purpose === "marketing"
+          ? sql<boolean>`${marketingConsentState(emailPreparations.dotyposCustomerId)} = 'active'`
+          : sql<boolean>`true`,
       requestable: sql<boolean>`${requestableOffer(db)}`,
       deliveryOutcome: emailPreparations.deliveryOutcome,
     })
@@ -108,6 +118,7 @@ export const readCampaignRecipientContent = Effect.fn(
 )(function* (
   db: WorkspaceDatabaseClient,
   input: PersonalizationRecipient & {
+    readonly purpose: CampaignPurpose;
     readonly templateKey: CampaignTemplateKey;
   }
 ) {
@@ -122,7 +133,7 @@ export const readCampaignRecipientContent = Effect.fn(
   if (
     !version ||
     version.emailId !== input.emailId ||
-    version.document.purpose !== "marketing" ||
+    version.document.purpose !== input.purpose ||
     version.document.templateKey !== input.templateKey
   )
     return undefined;

@@ -385,6 +385,7 @@ test("automated campaigns link compatible published emails, show Edit in library
     {
       emailId: entryPackEmailId,
       title: "Entry pack reminder email",
+      purpose: "marketing" as const,
       locales: ["cs-CZ", "en-US"] as const,
       compatibleWithOnce: false,
       compatibleWithAutomated: true,
@@ -393,6 +394,7 @@ test("automated campaigns link compatible published emails, show Edit in library
     {
       emailId: unlimitedEmailId,
       title: "Unlimited renewal email",
+      purpose: "marketing" as const,
       locales: ["cs-CZ", "en-US"] as const,
       compatibleWithOnce: false,
       compatibleWithAutomated: true,
@@ -425,5 +427,72 @@ test("automated campaigns link compatible published emails, show Edit in library
   });
   expect(mismatched.getByText(mismatchMessage).getAttribute("role")).toBe(
     "alert"
+  );
+});
+
+test.each(["once", "automated"] as const)(
+  "a %s campaign shows that its email was republished with another purpose",
+  async (delivery) => {
+    const emailId = EmailId.make("01900000-0000-7000-8000-000000000012");
+    const mismatch = m.emailCampaignsComposerPublishedEmailPurposeMismatch(
+      {},
+      { locale: "en-US" }
+    );
+    const showing = async (purpose: "marketing" | "operational") => {
+      const view = await renderComposer(delivery, "en-US", {
+        publishedEmails: [
+          { emailId, title: "Synthetic email", purpose, locales: ["cs-CZ"] },
+        ],
+        fields: { ...initialFields, purpose: "marketing", emailId },
+      });
+      const alert = view.queryByText(mismatch)?.getAttribute("role");
+      cleanup();
+      return alert;
+    };
+
+    expect(await showing("operational")).toBe("alert");
+    expect(await showing("marketing")).toBeUndefined();
+  }
+);
+
+test("choosing an email gives the campaign its purpose", async () => {
+  const execute = mock();
+  workspaceUseAction.mockImplementation(() => ({
+    execute,
+    isExecuting: false,
+  }));
+  const emailId = EmailId.make("01900000-0000-7000-8000-000000000013");
+  const view = await renderComposer("once", "en-US", {
+    publishedEmails: [
+      { emailId, title: "Offer", purpose: "marketing", locales: ["cs-CZ"] },
+    ],
+    fields: { ...initialFields, purpose: "operational" },
+  });
+  await act(async () => {
+    fireEvent.keyDown(
+      view.getByRole("combobox", {
+        name: m.emailCampaignsComposerPublishedEmailLabel(
+          {},
+          { locale: "en-US" }
+        ),
+      }),
+      { key: "Enter" }
+    );
+  });
+  await act(async () => {
+    fireEvent.keyDown(view.getByRole("option", { name: /Offer/ }), {
+      key: "Enter",
+    });
+  });
+  const form = view.container.querySelector("#campaign-composer");
+  if (!form) throw new Error("Missing composer form");
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+
+  expect(execute).toHaveBeenCalledWith(
+    expect.objectContaining({
+      input: expect.objectContaining({ emailId, purpose: "marketing" }),
+    })
   );
 });

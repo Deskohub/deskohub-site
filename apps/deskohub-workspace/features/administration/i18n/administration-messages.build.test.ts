@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import { getCalendarLocale } from "@/shared/components/ui/calendar";
 import customerProject from "../../../../../packages/i18n/project.inlang/settings.json";
 import {
   type CatalogText,
@@ -141,13 +142,31 @@ const customerCatalogTexts = (
     )
   )
 ).flat();
+// The calendar on customer pages brings its library's month names in every
+// language, which the administration catalog can repeat. A chunk holding them
+// all would read as a whole leaked message.
+const calendarMonthTexts = supportedLocales.flatMap((locale) =>
+  ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const).flatMap((month) =>
+    (["formatting", "standalone"] as const).map(
+      (context): CatalogText => ({
+        message: "calendar",
+        locale,
+        text: getCalendarLocale(locale).localize.month(month, {
+          context,
+          width: "wide",
+        }),
+        fragment: false,
+      })
+    )
+  )
+);
 const administrationCatalogTexts = await readCatalogDirectory(
   administrationMessagesDirectory
 );
-const administrationTexts = selectLeakEvidence(
-  administrationCatalogTexts,
-  customerCatalogTexts
-);
+const administrationTexts = selectLeakEvidence(administrationCatalogTexts, [
+  ...customerCatalogTexts,
+  ...calendarMonthTexts,
+]);
 const customerTexts = selectLeakEvidence(customerCatalogTexts, []);
 // The administration API contract declares English labels and errors for
 // `dhw` that the Admin UI catalog repeats. The contract ships wherever its

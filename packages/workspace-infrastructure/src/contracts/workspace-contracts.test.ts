@@ -4,15 +4,7 @@ import {
   previewQueueRetryConfigs,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import {
-  decodeWorkspaceStackConfig,
-  type WorkspaceStackConfig,
-} from "../config/stack-config";
-import {
-  sandboxConfig,
-  sandboxConfigInput,
-} from "../config/stack-config.test-utils";
+import { sandboxConfig } from "../config/stack-config.test-utils";
 import { queueProps } from "../resources/queue-declarations";
 import { scheduleJobProps } from "../resources/schedule-declarations";
 import {
@@ -161,25 +153,12 @@ describe("queue contracts", () => {
     expect(withProducers.activationGate).toBe(withoutProducers.activationGate);
   });
 
-  test("give each sandbox run's queues the run's disposable suffix", () => {
-    const queueIds = (config: WorkspaceStackConfig) =>
-      workspaceQueueContracts.map(
-        (contract) => queueProps(config, contract).queueId
-      );
-    const contractIds = workspaceQueueContracts.map(
-      (contract) => contract.queueId
-    );
-    expect(queueIds(sandboxConfig)).toEqual(contractIds);
+  test("declare each queue under its contract's ID", () => {
     expect(
-      queueIds(
-        Effect.runSync(
-          decodeWorkspaceStackConfig({
-            ...sandboxConfigInput,
-            disposableQueueSuffix: "r111-2",
-          })
-        )
+      workspaceQueueContracts.map(
+        (contract) => queueProps(sandboxConfig, contract).queueId
       )
-    ).toEqual(contractIds.map((queueId) => `${queueId}-r111-2`));
+    ).toEqual(workspaceQueueContracts.map((contract) => contract.queueId));
   });
 
   test("declare queues with the shared retry policy and a pinned private target", () => {

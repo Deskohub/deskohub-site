@@ -221,7 +221,7 @@
   "administrationCustomerSearchUnavailable": "Vyhľadávanie zákazníkov je dočasne nedostupné.",
   "administrationCustomerSearching": "Vyhľadáva sa…",
   "administrationCustomerListDateFilterUnavailable": "Dátumy rezervácií sú dočasne nedostupné, preto zákazníkov nemožno filtrovať podľa dátumu rezervácie. Skúste to, prosím, znova o chvíľu.",
-  "administrationCustomerListEmpty": "Zatiaľ žiadny zákazník nemá rezerváciu.",
+  "administrationCustomerListEmpty": "Zatiaľ žiadny zákazník nemá rezerváciu ani permanentku.",
   "administrationCustomerListEmptyFiltered": "Týmto filtrom nezodpovedá žiadny zákazník.",
   "administrationCustomerListItemSummary": [
     {
@@ -317,7 +317,7 @@
   "administrationOperationColumnOperation": "Operácia",
   "administrationOperationColumnOrder": "Objednávka",
   "administrationOperationColumnOrigin": "Pôvod",
-  "administrationOperationColumnReservation": "Rezervácia",
+  "administrationOperationColumnReservation": "Rezervácia alebo permanentka",
   "administrationOperationColumnResult": "Výsledok",
   "administrationOperationColumnType": "Typ",
   "administrationOperationCount": [
@@ -362,7 +362,7 @@
   "administrationOrderColumnLastOperation": "Posledná operácia",
   "administrationOrderColumnOrder": "Objednávka",
   "administrationOrderColumnReconciliation": "Párovanie",
-  "administrationOrderColumnReservation": "Rezervácia",
+  "administrationOrderColumnReservation": "Rezervácia alebo permanentka",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -510,6 +510,7 @@
   "administrationProviderResultThreeDSecureFailed": "Overenie 3-D Secure zlyhalo",
   "administrationProviderResultThreeDSecureValidated": "Overené cez 3-D Secure",
   "administrationProviderResultVoided": "Stornované",
+  "administrationPaymentRelatedPass": "Permanentka",
   "administrationPaymentReservationOrdersEmpty": "K tejto rezervácii nie je prepojená žiadna objednávka Nexi.",
   "administrationPaymentStateAbandoned": "Nedokončené",
   "administrationPaymentStatePaid": "Zaplatené",
@@ -539,6 +540,7 @@
   "administrationPaymentTimelineStartedDescription": "Pokus o platbu {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Platba začatá",
   "administrationPaymentTimelineUnsuccessfulTitle": "Platba sa nepodarila",
+  "administrationPaymentViewPass": "Zobraziť permanentku",
   "administrationRefundAttentionDescription": "Platba za ne bola prijatá, ale rezerváciu sa nepodarilo poskytnúť alebo bola zrušená. Peniaze sa nevracajú automaticky. Vráťte ich v systéme Nexi; zo zoznamu zmiznú, keď Nexi vrátenie peňazí nahlási.",
   "administrationRefundAttentionReview": "Skontrolovať vrátenie peňazí",
   "administrationRefundAttentionTitle": [

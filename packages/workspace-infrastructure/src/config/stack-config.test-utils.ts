@@ -67,26 +67,3 @@ export const productionConfig: WorkspaceStackConfig = Effect.runSync(
 export const previewConfig: WorkspaceStackConfig = Effect.runSync(
   decodeWorkspaceStackConfig({ ...sharedInput, stage: "preview" })
 );
-
-/**
- * The sandbox input moved to another project: its state bucket and every
- * service account follow the project.
- */
-export const sandboxConfigInputIn = (project: string) => ({
-  ...sandboxConfigInput,
-  projectId: project,
-  stateBucket: `${project}-workspace-state`,
-  serviceAccounts: Object.fromEntries(
-    Object.entries(sandboxConfigInput.serviceAccounts).map(
-      ([role, account]) => [
-        role,
-        sandboxServiceAccount(account.slice(0, account.indexOf("@")), project),
-      ]
-    )
-  ),
-});
-
-/** The hosted proof's stack, in the approved sandbox project. */
-export const hostedProofConfig: WorkspaceStackConfig = Effect.runSync(
-  decodeWorkspaceStackConfig(sandboxConfigInputIn("deskohub-workspace-sandbox"))
-);

@@ -40,15 +40,14 @@ export interface PublicPageMarkdownSources {
    * while a gated page is released, such as a link to it, checks its page.
    */
   readonly isPublished: (pathname: PublicPagePathname) => boolean;
-  /** Whether cowork passes are released for every visitor. */
   /** Every bookable product with its advertised price, in catalog order. */
   readonly offerings: Effect.Effect<ReadonlyArray<PublicOffering>>;
   /** Live configured sizes with their regular rates and optional sale. */
   readonly teamTablePrices: Effect.Effect<ReadonlyArray<TeamTablePrice>>;
   /** The home page's sale banner while a sale runs. */
   readonly saleBanner: Effect.Effect<LandingPageSaleBannerContent | undefined>;
-  /** Pass purchase options shown on the pricing page while released. */
-  readonly pricingPasses?: { readonly offersAutoRenewal: boolean };
+  /** Pass purchase options, present while passes are released for every visitor. */
+  readonly passes?: { readonly offersAutoRenewal: boolean };
   /** Whether legal pages include the Unlimited Pass automatic renewal terms. */
   readonly unlimitedAutoRenewalEnabled?: boolean;
 }
@@ -93,8 +92,12 @@ export const publicPageMarkdown = {
   "/": { topic: "offer", render: landingPageMarkdown },
   "/coworking": {
     topic: "offer",
-    render: (locale, { offerings }) =>
-      Effect.map(offerings, (loaded) => coworkingPageMarkdown(locale, loaded)),
+    render: (locale, { offerings, passes }) =>
+      Effect.map(offerings, (loaded) =>
+        coworkingPageMarkdown(locale, loaded, {
+          passesReleased: passes !== undefined,
+        })
+      ),
   },
   "/contact": { topic: "contact", render: contactPageMarkdown },
   "/faq": { topic: "offer", render: faqPageMarkdown },
@@ -111,7 +114,16 @@ export const publicPageMarkdown = {
   "/cookie-policy": legalPage("cookie-policy"),
   "/operating-rules": legalPage("operating-rules"),
   "/marketing-communications": legalPage("marketing-communications"),
-  "/reservation/cowork": reservationPage(coworkReservationPageMarkdown),
+  "/reservation/cowork": {
+    topic: "booking",
+    render: (locale, { isPublished, offerings, passes }) =>
+      Effect.map(offerings, (loaded) =>
+        coworkReservationPageMarkdown(locale, loaded, {
+          passesReleased: passes !== undefined,
+          teamTablePublished: isPublished("/reservation/table"),
+        })
+      ),
+  },
   "/reservation/meeting-room": reservationPage(
     meetingRoomReservationPageMarkdown
   ),

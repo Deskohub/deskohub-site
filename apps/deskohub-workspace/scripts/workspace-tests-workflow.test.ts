@@ -167,6 +167,7 @@ test("lints the Workspace, every package and the API in a job the gate always ne
   for (const run of [
     "bun turbo lint --filter=deskohub-workspace",
     "bun biome check packages",
+    "bun biome check .github/actions",
     "bun turbo lint --filter=@deskohub/workspace-infrastructure",
     "bun turbo lint --filter=deskohub-workspace-api",
   ]) {
@@ -188,6 +189,17 @@ test("typechecks the Workspace app after every other package, then the whole rep
   ]);
   expect(step.if).toBeUndefined();
   expect(step["continue-on-error"]).toBeUndefined();
+});
+
+test("typechecks the GitHub actions in a job the gate always needs", () => {
+  const step = workflowSteps(doc, "validate-workspace").find(
+    (candidate) =>
+      candidate.run === "bun tsc --project .github/actions/tsconfig.json"
+  );
+  expect(step).toBeDefined();
+  expect(step?.if).toBeUndefined();
+  expect(step?.["continue-on-error"]).toBeUndefined();
+  expect(doc.jobs["test-functional"]?.needs).toContain("validate-workspace");
 });
 
 test("runs both infrastructure shards even when Workspace app tests are unaffected", () => {

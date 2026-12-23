@@ -87,6 +87,30 @@ describe("deploy-workspace-production workflow", () => {
     );
   });
 
+  test("checks the backend settings before anything is built, migrated or deployed", () => {
+    const name =
+      "Verify the deploy job supplies every setting the backend needs";
+    const check = stepByName(name);
+    expect(
+      doc.jobs["gcp-baseline"].steps?.some((step) => step.name === name)
+    ).toBe(true);
+    expect(check.if).toBeUndefined();
+    expect(check["continue-on-error"]).toBeUndefined();
+    expect(check.run).toContain("bun scripts/production-stack-config.ts");
+    // Only a deliberately skipped baseline lets the build go on without it.
+    expect(doc.jobs["vercel-build"].if).toContain(
+      "needs.gcp-baseline.result == 'success'"
+    );
+    for (const later of [
+      "Capture the live Cloud Run rollback baseline",
+      "Build staged production deployment",
+      "Apply the foundation",
+      "Migrate production database",
+    ]) {
+      expect(stepIndexOfName(name)).toBeLessThan(stepIndexOfName(later));
+    }
+  });
+
   test("typechecks the Workspace on the runner because the Vercel build only builds", () => {
     const workspaceTurbo = readJsonFile(
       Schema.Struct({

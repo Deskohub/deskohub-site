@@ -90,7 +90,7 @@ export type BookingSelectionInput = {
   /** Team Table only: the exclusive Prague-local end time in HH:mm. */
   readonly endTime?: string;
   readonly duration?: MeetingRoomReservationDurationKey;
-  /** Office seats or Team Table capacity. Offices default to 1. */
+  /** Office seats or the people at a Team Table. Offices default to 1. */
   readonly seats?: number;
   readonly tier?: WorkspaceCoworkCurrentTier;
   /** Open Space and Reserved Desk only: the stay. Defaults to a day stay. */

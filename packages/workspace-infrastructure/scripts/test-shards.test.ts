@@ -26,7 +26,6 @@ test("infrastructure shards inherit the full suite's prerequisites and external 
       "$TURBO_ROOT$/.github/actions/workspace-e2e-flows/**",
       "$TURBO_ROOT$/.github/workflows/deploy-workspace-production.yml",
       "$TURBO_ROOT$/.github/workflows/workspace-backend-preview.yml",
-      "$TURBO_ROOT$/.github/workflows/workspace-gcp-sandbox-smoke.yml",
     ])
   );
   for (const shard of [1, 2] as const) {
