@@ -266,6 +266,18 @@ describe("a refused account whose sign-out fails", () => {
     expect(signOuts).toBe(2);
   });
 
+  test("says whether signing out worked", async () => {
+    const signedOut = async () =>
+      Option.getOrUndefined(
+        Exit.findErrorOption(
+          await Effect.runPromiseExit(confirmWebAccount(bob))
+        )
+      )?.signedOut;
+    expect(await signedOut()).toBe(true);
+    failingSignOuts = Number.POSITIVE_INFINITY;
+    expect(await signedOut()).toBe(false);
+  });
+
   test("stays recorded as refused while signing out keeps failing", async () => {
     failingSignOuts = Number.POSITIVE_INFINITY;
     expect(await reasonOf(bob)).toBe("account-switch");

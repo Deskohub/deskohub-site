@@ -40,8 +40,6 @@ describe("refusedSessionStanding", () => {
         reason: "reauthentication-not-signed-out",
       }).reason;
     expect(reason("signed-out")).toBe("reauthentication-unconfirmed");
-    expect(reason("signed-in")).toBe({
-      reason: "reauthentication-not-signed-out",
-    });
+    expect(reason("signed-in")).toBe("reauthentication-not-signed-out");
   });
 });
