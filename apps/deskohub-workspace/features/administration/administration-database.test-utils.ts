@@ -4,6 +4,7 @@ import type { WorkspaceReservationRow } from "@/db/schema";
 const noRecordFacts = {
   accessUpdateFailed: false,
   withdrawn: false,
+  withdrawalFailing: false,
   refundOwed: false,
   latePaymentRecovering: false,
   latePaymentNeedsReview: false,

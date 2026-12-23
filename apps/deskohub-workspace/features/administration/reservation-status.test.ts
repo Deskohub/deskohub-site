@@ -382,6 +382,21 @@ describe("administration reservation status", () => {
     }
   });
 
+  test("flags a withdrawal whose settlement keeps failing", () => {
+    for (const reservationState of ["cancelling", "cancelled"] as const) {
+      expect(
+        getAdministrationReservationStatus({
+          fulfillmentState: "fulfilled",
+          fulfilledAt: deliveredAt,
+          paymentState: "paid",
+          reservationState,
+          withdrawalFailing: true,
+          withdrawn: true,
+        })
+      ).toMatchObject({ group: "attention", code: "cancellation_issue" });
+    }
+  });
+
   test("labels a locally abandoned payment instead of a generic cancellation", () => {
     expect(
       getAdministrationReservationStatus({

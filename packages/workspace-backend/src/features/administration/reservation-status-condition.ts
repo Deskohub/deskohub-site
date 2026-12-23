@@ -31,7 +31,6 @@ import {
   type ReservationFact,
   refundOwed,
   reservationIs,
-  withdrawalSettlementFailingCondition,
 } from "./reservation-status-facts";
 
 const confirmed = (asOf?: Temporal.Instant) =>
@@ -119,13 +118,7 @@ export const reservationStatusCondition = (
 ): SQL => {
   if (status === "needs_refund") return refundOwed.condition();
   if (status === "needs_attention") {
-    return (
-      or(
-        statusNeedsAttention,
-        refundOwed.condition(),
-        withdrawalSettlementFailingCondition
-      ) ?? sql`false`
-    );
+    return or(statusNeedsAttention, refundOwed.condition()) ?? sql`false`;
   }
   return progressIs(status, asOf);
 };

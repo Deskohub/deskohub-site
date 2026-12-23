@@ -27,6 +27,7 @@ import {
   type ReservationFact,
   type ReservationStatusInput,
   reservationIs,
+  withdrawalFailing,
   withdrawn,
 } from "./reservation-status-facts";
 
@@ -156,6 +157,9 @@ export const statusRules: readonly ReservationStatusRule[] = [
   },
   { when: latePaymentNeedsReview, code: "recovery_review", attention: true },
   { when: latePaymentRefundOwed, code: "refund_required", attention: true },
+  // Withdrawing cancels the booking, and the customer or staff were not told,
+  // or the booking not cancelled yet.
+  { when: withdrawalFailing, code: "cancellation_issue", attention: true },
   // An extra payment refunded on an older attempt leaves the booking as it is.
   { when: allOf(cancelled, latePaymentRefunded), code: "refunded" },
   { when: withdrawn, code: "withdrawn" },

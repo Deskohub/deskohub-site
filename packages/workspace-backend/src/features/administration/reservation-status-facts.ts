@@ -7,7 +7,6 @@ import { temporalInstantToDate } from "@deskohub/workspace-domain/shared/utils/t
 import {
   and,
   eq,
-  exists,
   inArray,
   isNotNull,
   or,
@@ -33,6 +32,8 @@ export type ReservationRecordFacts = {
   readonly accessUpdateFailed: boolean;
   /** The customer withdrew from the reservation online. */
   readonly withdrawn: boolean;
+  /** A step of settling the withdrawal failed and waits for its retry. */
+  readonly withdrawalFailing: boolean;
   /** Some payment, card or QR, or the customer's withdrawal owes a refund. */
   readonly refundOwed: boolean;
   /** Workspace is trying to fulfill the reservation a late payment paid for. */
@@ -172,50 +173,43 @@ export const heldPaymentNeedsReview = allOf(
 
 const queryBuilder = new QueryBuilder();
 
+/**
+ * The facts read from other tables select the reservations they hold for with
+ * `id in (select ...)`, not a correlated `exists`. Postgres prices an `exists`
+ * once per reservation, and compiles a query priced above its JIT threshold,
+ * which takes seconds here. A null in such a set makes `not in` unknown, so
+ * the sets leave nulls out.
+ */
 const hasPaymentAttempt = (condition: SQL | undefined) =>
-  exists(
+  inArray(
+    workspaceReservations.id,
     queryBuilder
-      .select({ id: paymentAttempts.id })
+      .select({ id: paymentAttempts.workspaceReservationId })
       .from(paymentAttempts)
-      .where(
-        and(
-          eq(paymentAttempts.workspaceReservationId, workspaceReservations.id),
-          condition
-        )
-      )
+      .where(and(isNotNull(paymentAttempts.workspaceReservationId), condition))
   );
 
 const hasLatePayment = (condition: SQL | undefined) =>
-  exists(
+  inArray(
+    workspaceReservations.id,
     queryBuilder
-      .select({ id: latePaymentRecoveries.paymentAttemptId })
+      .select({ id: latePaymentRecoveries.workspaceReservationId })
       .from(latePaymentRecoveries)
       .innerJoin(
         paymentAttempts,
         eq(paymentAttempts.id, latePaymentRecoveries.paymentAttemptId)
       )
-      .where(
-        and(
-          eq(
-            latePaymentRecoveries.workspaceReservationId,
-            workspaceReservations.id
-          ),
-          condition
-        )
-      )
+      .where(condition)
   );
 
 const hasWithdrawal = (condition?: SQL) =>
-  exists(
+  inArray(
+    workspaceReservations.id,
     queryBuilder
       .select({ id: contractWithdrawals.contractId })
       .from(contractWithdrawals)
       .where(
-        and(
-          eq(contractWithdrawals.contractKind, "reservation"),
-          eq(contractWithdrawals.contractId, workspaceReservations.id),
-          condition
-        )
+        and(eq(contractWithdrawals.contractKind, "reservation"), condition)
       )
   );
 
@@ -228,9 +222,10 @@ const hasWithdrawal = (condition?: SQL) =>
 const refundOwedCondition = requireCondition(
   or(
     hasPaymentAttempt(eq(paymentAttempts.refundState, "required")),
-    exists(
+    inArray(
+      workspaceReservations.id,
       queryBuilder
-        .select({ id: fioPaymentSettlements.id })
+        .select({ id: paymentAttempts.workspaceReservationId })
         .from(fioPaymentSettlements)
         .innerJoin(
           paymentAttempts,
@@ -238,10 +233,7 @@ const refundOwedCondition = requireCondition(
         )
         .where(
           and(
-            eq(
-              paymentAttempts.workspaceReservationId,
-              workspaceReservations.id
-            ),
+            isNotNull(paymentAttempts.workspaceReservationId),
             pendingFioRefundCondition
           )
         )
@@ -265,6 +257,17 @@ const unrecoveredLatePayment = inArray(latePaymentRecoveries.state, [
 const recordConditions = {
   accessUpdateFailed: accessUpdateFailedCondition,
   withdrawn: hasWithdrawal(),
+  withdrawalFailing: hasWithdrawal(
+    sql`${contractWithdrawals.settledAt} is null
+    and (
+      (${contractWithdrawals.receiptSentAt} is null
+        and ${contractWithdrawals.receiptFailureCode} is not null)
+      or (${contractWithdrawals.operatorNotifiedAt} is null
+        and ${contractWithdrawals.operatorNoticeFailureCode} is not null)
+      or (${contractWithdrawals.contractCancelledAt} is null
+        and ${contractWithdrawals.cancellationFailureCode} is not null)
+    )`
+  ),
   refundOwed: refundOwedCondition,
   latePaymentRecovering: hasLatePayment(
     inArray(latePaymentRecoveries.state, ["pending", "processing"])
@@ -292,6 +295,7 @@ const recordConditions = {
 export const reservationRecordFactsSelection = {
   accessUpdateFailed: sql<boolean>`${recordConditions.accessUpdateFailed}`,
   withdrawn: sql<boolean>`${recordConditions.withdrawn}`,
+  withdrawalFailing: sql<boolean>`${recordConditions.withdrawalFailing}`,
   refundOwed: sql<boolean>`${recordConditions.refundOwed}`,
   latePaymentRecovering: sql<boolean>`${recordConditions.latePaymentRecovering}`,
   latePaymentNeedsReview: sql<boolean>`${recordConditions.latePaymentNeedsReview}`,
@@ -305,6 +309,7 @@ const recorded = (name: keyof ReservationRecordFacts): ReservationFact => ({
 });
 
 export const refundOwed = recorded("refundOwed");
+export const withdrawalFailing = recorded("withdrawalFailing");
 export const latePaymentRecovering = recorded("latePaymentRecovering");
 export const latePaymentNeedsReview = recorded("latePaymentNeedsReview");
 export const latePaymentRefundOwed = recorded("latePaymentRefundOwed");
@@ -331,20 +336,4 @@ export const pastPayment = anyOf(
   paymentIs("paid"),
   fulfillmentIs("processing", "awaiting_delivery"),
   reservationIs("confirming", "confirmed")
-);
-
-/**
- * A withdrawal whose settlement has a step that failed and waits for its
- * retry.
- */
-export const withdrawalSettlementFailingCondition = hasWithdrawal(
-  sql`${contractWithdrawals.settledAt} is null
-    and (
-      (${contractWithdrawals.receiptSentAt} is null
-        and ${contractWithdrawals.receiptFailureCode} is not null)
-      or (${contractWithdrawals.operatorNotifiedAt} is null
-        and ${contractWithdrawals.operatorNoticeFailureCode} is not null)
-      or (${contractWithdrawals.contractCancelledAt} is null
-        and ${contractWithdrawals.cancellationFailureCode} is not null)
-    )`
 );
