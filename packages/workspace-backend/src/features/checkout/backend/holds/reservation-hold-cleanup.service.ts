@@ -19,7 +19,6 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
 import {
   type ExpectedReservationHold,
-  replacedHoldCreationCode,
   reservationLogFields,
   unconfirmedHoldLeftForStaffCode,
   type WorkspaceReservation,
@@ -518,8 +517,6 @@ function makeReservationHoldCleanupServiceLayer(
             dotyposReservationId: hold.record.id,
             reservationCreatedAt: checkedAt,
             reservationHoldExpiresAt: holdExpiresAt,
-            // The customer never had this hold, which its order still tells.
-            failureCode: replacedHoldCreationCode,
           });
           yield* Effect.logInfo("Unconfirmed reservation hold found");
           return undefined;

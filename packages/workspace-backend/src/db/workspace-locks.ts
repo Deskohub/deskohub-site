@@ -110,6 +110,17 @@ export const WorkspaceLocks = {
       rank: 30,
       pair: ["referral-first-booking", customerId],
     }),
+  /**
+   * Serializes the drafts of one agent booking request, whichever checkout
+   * session each is made in. `requestKey` names the account, client and
+   * selection.
+   */
+  agentBookingRequest: (requestKey: string): TransactionLock =>
+    take({
+      name: "agentBookingRequest",
+      rank: 39,
+      pair: ["agent-booking-request", requestKey],
+    }),
   checkoutSession: (lockKey: bigint): TransactionLock =>
     take({ name: "checkoutSession", rank: 40, bigint: lockKey }),
   entryPackHolder: (accountId: CustomerAccountId): TransactionLock =>

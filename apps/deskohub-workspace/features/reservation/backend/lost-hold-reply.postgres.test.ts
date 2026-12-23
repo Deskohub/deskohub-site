@@ -101,7 +101,7 @@ const lostReply = new DotyposUncertain({
 
 /** Where a test lets another request in between two of a request's steps. */
 const noPause: Effect.Effect<void> = Effect.void;
-const pauses = { claimed: noPause, released: noPause };
+const pauses = { claimed: noPause, released: noPause, resolved: noPause };
 
 describe.skipIf(!postgresDatabase)(
   "a booking Dotypos made whose reply was lost, on Postgres",
@@ -112,6 +112,7 @@ describe.skipIf(!postgresDatabase)(
     afterEach(async () => {
       pauses.claimed = noPause;
       pauses.released = noPause;
+      pauses.resolved = noPause;
       if (authors.length === 0) return;
       await postgres.db
         .delete(workspaceReservations)
@@ -153,6 +154,14 @@ describe.skipIf(!postgresDatabase)(
             repository
               .releaseHoldCreation(input)
               .pipe(Effect.tap(() => pauses.released)),
+          findSupersedableByAgentClient: (
+            input: Parameters<
+              typeof repository.findSupersedableByAgentClient
+            >[0]
+          ) =>
+            Effect.suspend(() => pauses.resolved).pipe(
+              Effect.andThen(repository.findSupersedableByAgentClient(input))
+            ),
           selectExpiredHolds: ofThisSuite(repository.selectExpiredHolds),
           selectOverdueHoldCreations: ofThisSuite(
             repository.selectOverdueHoldCreations
@@ -551,6 +560,132 @@ describe.skipIf(!postgresDatabase)(
           expect(world.active()).toHaveLength(1);
         }
       );
+
+      test.each([
+        ["an assistant", 2, agentRequest],
+        ["an assistant", 3, agentRequest],
+        ["the website or the app", 2, () => newRequest()],
+        ["the website or the app", 3, () => newRequest()],
+      ] as const)(
+        "%s: %d calls at once share one hold, however they overlap",
+        async (_, calls, makeRequest) => {
+          for (let round = 0; round < 10; round += 1) {
+            let creates = 0;
+            const world = makeWorld([], (service) => ({
+              createReservation: (input) => {
+                creates += 1;
+                return creates === 1
+                  ? Effect.sleep("40 millis").pipe(
+                      Effect.andThen(Effect.fail(lostReply))
+                    )
+                  : service.createReservation(input);
+              },
+            }));
+            const request = await makeRequest();
+
+            await Effect.forEach(
+              Array.from({ length: calls }, (__, call) => call),
+              (call) =>
+                Effect.sleep(`${(call * (round * 7 + 3)) % 40} millis`).pipe(
+                  Effect.andThen(world.hold(request)),
+                  Effect.exit
+                ),
+              { concurrency: "unbounded" }
+            ).pipe(Effect.runPromise);
+
+            expect((await tryTimes(world, request, 2)).at(-1)).toBe("reused");
+            expect(world.active()).toHaveLength(1);
+          }
+        }
+      );
+
+      test("an assistant's call that started before a lost create follows the call after it", async () => {
+        const gate = () => Effect.runPromise(Deferred.make<void>());
+        const [resolved, proceed] = await Promise.all([gate(), gate()]);
+        const world = makeWorld(["late"]);
+        const request = await agentRequest();
+        // The first call has seen no reservation of the request yet.
+        pauses.resolved = Effect.suspend(() => {
+          pauses.resolved = noPause;
+          return Deferred.succeed(resolved, undefined).pipe(
+            Effect.andThen(Deferred.await(proceed))
+          );
+        });
+
+        const slow = await Effect.gen(function* () {
+          const call = yield* Effect.forkChild(world.hold(request));
+          yield* Deferred.await(resolved);
+          expect(yield* world.hold(request).pipe(Effect.flip)).toBe(lostReply);
+          expect((yield* world.hold(request)).kind).toBe("created");
+          yield* Deferred.succeed(proceed, undefined);
+          return yield* Fiber.join(call);
+        }).pipe(Effect.runPromise);
+
+        expect(slow.kind).toBe("reused");
+        expect(await tryTimes(world, request, 2)).toEqual(["reused", "reused"]);
+        expect(world.active()).toHaveLength(1);
+      });
+
+      test("another selection still replaces the hold once the unclear one is cleaned up", async () => {
+        const world = makeWorld(["late"]);
+        const request = await newRequest();
+        const lost = await loseReply(world, request);
+        expect(await tryTimes(world, request, 1)).toEqual(["created"]);
+        await world.landLateBooking();
+        await world.cleanUp(lost).pipe(Effect.runPromise);
+        expect(world.active()).toHaveLength(1);
+
+        const next = await world
+          .hold({
+            ...request,
+            checkout: {
+              ...request.checkout,
+              attemptId: checkoutAttemptIdSchema.make(
+                `attempt-${crypto.randomUUID()}`
+              ),
+            },
+            reservation: reservationWithCoffee,
+          })
+          .pipe(Effect.runPromise);
+
+        expect(next.kind).toBe("created");
+        expect(world.active()).toHaveLength(1);
+      });
+
+      test("a failed cancel of a lost booking leaves the attempt its new hold", async () => {
+        let refuse = true;
+        const world = makeWorld(["late", "answered"], (service) => ({
+          setReservationStatusIfMatches: (input) => {
+            if (!refuse) return service.setReservationStatusIfMatches(input);
+            refuse = false;
+            return Effect.fail(
+              new DotyposUnavailable({
+                operation: "setReservationStatusIfMatches",
+                reason: "timeout",
+              })
+            );
+          },
+        }));
+        const request = await newRequest();
+        const lost = await loseReply(world, request);
+        await world.landLateBooking();
+        await world.cleanUp(lost).pipe(Effect.exit, Effect.runPromise);
+        await world.cleanUp(lost).pipe(Effect.runPromise);
+        expect(world.active()).toEqual([]);
+
+        // A hold that expires still leaves the attempt one more.
+        expect(await tryTimes(world, request, 1)).toEqual(["created"]);
+        const held = (await rowsOf(request.booking.author)).find(
+          ({ reservationState }) => reservationState === "held"
+        );
+        await world.cleanUp(requireValue(held)).pipe(Effect.runPromise);
+
+        expect(await tryTimes(world, request, 2)).toEqual([
+          "created",
+          "reused",
+        ]);
+        expect(world.active()).toHaveLength(1);
+      });
 
       test("cleanup settling an unclear answer between tries doesn't refuse the next one", async () => {
         const world = makeWorld(["late", "late", "late"]);

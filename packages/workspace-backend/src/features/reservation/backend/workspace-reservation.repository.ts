@@ -236,6 +236,15 @@ type RestoredReservationPaymentAttempt = Pick<
   | "state"
 >;
 
+/**
+ * Another call of the same agent booking request moved it on: `reservation` is
+ * no longer, or never was, the one the call has to continue from. The call
+ * looks again at where the request stands.
+ */
+export class AgentRequestMovedOnError extends Data.TaggedError(
+  "AgentRequestMovedOnError"
+)<{ readonly reservation: WorkspaceReservation }> {}
+
 export interface CreateWorkspaceReservationInput {
   readonly checkoutSessionKey: CheckoutSessionKey;
   readonly checkoutAttemptKey: CheckoutAttemptKey;
@@ -246,6 +255,12 @@ export interface CreateWorkspaceReservationInput {
   readonly agentClientId?: CustomerAgentClientId;
   /** The agent booking request the reservation answers, if an agent made it. */
   readonly agentSelectionKey?: AgentSelectionKey;
+  /**
+   * The request's reservation this draft comes after, null for its first. The
+   * draft is only made while that still is the request's latest, so its calls
+   * form one chain however they overlap. Unchecked when left out.
+   */
+  readonly agentFollowsReservationId?: WorkspaceReservationId | null;
   readonly reservationPurpose: ReservationPurpose;
   readonly reservationDetails: StoredWorkspaceReservationDetails;
   readonly locale: string;
@@ -293,6 +308,7 @@ export interface IWorkspaceReservationRepository {
     input: CreateWorkspaceReservationDraftInput
   ) => Effect.Effect<
     WorkspaceReservation,
+    | AgentRequestMovedOnError
     | EffectDrizzleQueryError
     | SqlError.SqlError
     | WorkspaceReservationDetailsMalformedError
@@ -319,6 +335,13 @@ export interface IWorkspaceReservationRepository {
   readonly findStoredCheckoutSessionKey: (
     checkoutSessionKeys: readonly CheckoutSessionKey[]
   ) => Effect.Effect<CheckoutSessionKey | null, EffectDrizzleQueryError>;
+  /** The session's latest reservation, whatever became of it. */
+  readonly findLatestByCheckoutSessionKey: (
+    checkoutSessionKey: CheckoutSessionKey
+  ) => Effect.Effect<
+    WorkspaceReservation | null,
+    EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
+  >;
   /**
    * The latest two reservations the account's agent booking request created,
    * newest first: the request's current reservation and the one before it.
@@ -435,8 +458,6 @@ export interface IWorkspaceReservationRepository {
     readonly dotyposReservationId: DotyposReservationId;
     readonly reservationCreatedAt: Temporal.Instant;
     readonly reservationHoldExpiresAt: Temporal.Instant;
-    /** Kept by a hold only cleanup ever had, which it goes on to release. */
-    readonly failureCode?: typeof replacedHoldCreationCode;
     readonly entryPack?: EntryPackRedemption;
   }) => Effect.Effect<
     void,
@@ -666,6 +687,7 @@ export interface IWorkspaceReservationRepository {
     readonly replacement: CreateWorkspaceReservationInput;
   }) => Effect.Effect<
     WorkspaceReservation,
+    | AgentRequestMovedOnError
     | EffectDrizzleQueryError
     | SqlError.SqlError
     | WorkspaceReservationDetailsMalformedError
@@ -1264,6 +1286,46 @@ export class WorkspaceReservationRepository extends Context.Service<
         return yield* decodeWorkspaceReservation(replacement);
       });
 
+      const selectLatestByAgentRequest = (
+        input: Pick<CreateWorkspaceReservationInput, "authorAccountId"> & {
+          readonly agentSelectionKey: AgentSelectionKey;
+        }
+      ) =>
+        db
+          .select()
+          .from(workspaceReservations)
+          .where(
+            and(
+              eq(
+                workspaceReservations.agentSelectionKey,
+                input.agentSelectionKey
+              ),
+              eq(workspaceReservations.authorAccountId, input.authorAccountId)
+            )
+          )
+          .orderBy(
+            desc(workspaceReservations.createdAt),
+            desc(workspaceReservations.id)
+          );
+
+      /** Keeps the draft's place in its agent request until the commit. */
+      const ensureAgentRequestStands = Effect.fnUntraced(function* (
+        input: CreateWorkspaceReservationInput
+      ) {
+        const { agentSelectionKey, agentFollowsReservationId } = input;
+        if (!agentSelectionKey || agentFollowsReservationId === undefined)
+          return;
+        const [latest] = yield* selectLatestByAgentRequest({
+          authorAccountId: input.authorAccountId,
+          agentSelectionKey,
+        }).limit(1);
+        if (latest && latest.id !== agentFollowsReservationId) {
+          return yield* new AgentRequestMovedOnError({
+            reservation: yield* decodeWorkspaceReservation(latest),
+          });
+        }
+      });
+
       const findById = (id: WorkspaceReservationId) =>
         findWorkspaceReservationByIdWithDatabase(id, db);
 
@@ -1542,6 +1604,11 @@ export class WorkspaceReservationRepository extends Context.Service<
           function* (input) {
             return yield* transaction(
               Effect.gen(function* () {
+                if (input.agentSelectionKey) {
+                  yield* WorkspaceLocks.agentBookingRequest(
+                    input.agentSelectionKey
+                  );
+                }
                 yield* WorkspaceLocks.checkoutSession(
                   input.checkoutSessionLockKey
                 );
@@ -1565,6 +1632,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                   return yield* decodeWorkspaceReservation(currentSessionRow);
                 }
 
+                yield* ensureAgentRequestStands(input);
                 const [inserted] = yield* recordReservationDraft(
                   input,
                   checkoutSessionKey
@@ -1618,26 +1686,26 @@ export class WorkspaceReservationRepository extends Context.Service<
               })
             )
         ),
-        findLatestByAgentSelectionKey: Effect.fn(
-          "workspaceReservations.findLatestByAgentSelectionKey"
-        )(function* (input) {
-          const rows = yield* db
+        findLatestByCheckoutSessionKey: Effect.fn(
+          "workspaceReservations.findLatestByCheckoutSessionKey"
+        )(function* (checkoutSessionKey) {
+          const [reservation] = yield* db
             .select()
             .from(workspaceReservations)
             .where(
-              and(
-                eq(
-                  workspaceReservations.agentSelectionKey,
-                  input.agentSelectionKey
-                ),
-                eq(workspaceReservations.authorAccountId, input.authorAccountId)
-              )
+              eq(workspaceReservations.checkoutSessionKey, checkoutSessionKey)
             )
             .orderBy(
               desc(workspaceReservations.createdAt),
               desc(workspaceReservations.id)
             )
-            .limit(2);
+            .limit(1);
+          return yield* decodeOptionalWorkspaceReservation(reservation);
+        }),
+        findLatestByAgentSelectionKey: Effect.fn(
+          "workspaceReservations.findLatestByAgentSelectionKey"
+        )(function* (input) {
+          const rows = yield* selectLatestByAgentRequest(input).limit(2);
           return yield* Effect.forEach(rows, decodeWorkspaceReservation);
         }),
         findSupersedableByAgentClient: Effect.fn(
@@ -1864,7 +1932,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                 reservationState: "held",
                 reservationCreatedAt: input.reservationCreatedAt,
                 reservationHoldExpiresAt: input.reservationHoldExpiresAt,
-                failureCode: input.failureCode ?? null,
+                failureCode: null,
                 updatedAt: Temporal.Now.instant(),
               })
               .where(
@@ -2153,6 +2221,12 @@ export class WorkspaceReservationRepository extends Context.Service<
         )(function* (input) {
           const supersession = transaction(
             Effect.gen(function* () {
+              if (input.replacement.agentSelectionKey) {
+                yield* WorkspaceLocks.agentBookingRequest(
+                  input.replacement.agentSelectionKey
+                );
+              }
+              yield* ensureAgentRequestStands(input.replacement);
               const [cancelled] = yield* db
                 .update(workspaceReservations)
                 .set({
