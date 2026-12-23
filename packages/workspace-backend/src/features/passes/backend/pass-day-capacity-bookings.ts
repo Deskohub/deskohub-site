@@ -44,12 +44,12 @@ export const getCapacityInventory = (
     /** Which of the records are attached Team Tables. */
     readonly teamTableReservationIds: ReadonlySet<DotyposReservationId>;
   },
-  supersedeOrderId?: OrderId
+  supersededOrderIds?: ReadonlySet<OrderId>
 ) => {
   const passDays = getPassDayCapacityInventory(
     records,
     claims.passDayIntents,
-    supersedeOrderId
+    supersededOrderIds
   );
   return {
     records: passDays.records,
@@ -248,7 +248,7 @@ export const observeCapacityInventory = <
 const getPassDayCapacityInventory = (
   reservations: readonly CapacityReservation[],
   intents: readonly PendingPassDayCapacity[],
-  supersedeOrderId?: OrderId
+  supersededOrderIds?: ReadonlySet<OrderId>
 ) => {
   const attachedIds = new Set(
     intents.map(({ providerReservationId }) => providerReservationId)
@@ -303,13 +303,15 @@ const getPassDayCapacityInventory = (
   });
   const excluded = new Set(
     claims.flatMap((claim) =>
-      claim.passId === supersedeOrderId && claim.canSupersede && claim.visible
+      supersededOrderIds?.has(claim.passId) &&
+      claim.canSupersede &&
+      claim.visible
         ? [claim.visible.id]
         : []
     )
   );
   const localBookings = claims.flatMap((claim) => {
-    if (claim.passId === supersedeOrderId && claim.canSupersede) return [];
+    if (supersededOrderIds?.has(claim.passId) && claim.canSupersede) return [];
     if (!claim.visible) return [claim.booking];
     return claim.tableless ? [claim.tableless] : [];
   });

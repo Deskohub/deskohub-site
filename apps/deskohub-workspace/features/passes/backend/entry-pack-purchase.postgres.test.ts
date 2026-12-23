@@ -40,6 +40,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   orders,
   passPurchases,
+  paymentAttempts,
   promotionCodes,
   referralCodes,
   vouchers,
@@ -158,6 +159,7 @@ import {
   readPassCheckoutHandoffForPage,
   sealPassCheckoutHandoff,
 } from "./pass-checkout-handoff";
+import { makeUnlimitedDraftProvider } from "./unlimited-pass-purchase.test-utils";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Entry pack purchase",
@@ -553,6 +555,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         )
       );
+      const handlerServices = Layer.mergeAll(
+        db.layer,
+        accounting,
+        invoiceDeliveryLedger,
+        invoiceDelivery,
+        emailLayer,
+        backgroundAccountSections,
+        fulfillmentLockLayer
+      );
       const { layer } = await Effect.runPromise(
         Effect.gen(function* () {
           const handler = yield* makeEntryPackOrderPaymentHandler;
@@ -566,20 +577,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               )
             ),
           };
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              db.layer,
-              accounting,
-              invoiceDeliveryLedger,
-              invoiceDelivery,
-              emailLayer,
-              backgroundAccountSections,
-              fulfillmentLockLayer
-            )
-          )
-        )
+        }).pipe(Effect.provide(handlerServices))
       );
+      const unlimitedServices = (provider: typeof DotyposService.Service) =>
+        Layer.mergeAll(
+          backgroundAccountSections,
+          fulfillmentLockLayer,
+          Layer.succeed(DotyposService, provider),
+          WorkspaceReservationRepository.Default.pipe(Layer.provide(db.layer)),
+          Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
+            listLimitations: () => Effect.succeed([]),
+          })
+        );
       const providerOrders: string[] = [];
       const providerReturns: { resultUrl: string; cancelUrl: string }[] = [];
       const verifiedOrders: string[] = [];
@@ -886,6 +895,31 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             ),
             { signal }
           ),
+        /** The bank reports an attempt as paid after it had ended unpaid. */
+        recoverLatePayment: (
+          id: string,
+          provider: typeof DotyposService.Service
+        ) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const [attempt] = yield* db.db
+                .select({ id: paymentAttempts.id })
+                .from(paymentAttempts)
+                .where(eq(paymentAttempts.orderId, orderIdSchema.make(id)));
+              assert(attempt);
+              const handler = yield* makeEntryPackOrderPaymentHandler;
+              yield* handler.startRecovery({
+                orderId: orderIdSchema.make(id),
+                paymentAttemptId: attempt.id,
+                providerOperationId: "late-bank-answer",
+                verifiedPaidAt: Temporal.Now.instant(),
+              });
+            }).pipe(
+              Effect.provide(
+                Layer.mergeAll(handlerServices, unlimitedServices(provider))
+              )
+            )
+          ),
         providerOrders,
         providerReturns,
         verifiedOrders,
@@ -898,18 +932,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           unlimitedProvider?: typeof DotyposService.Service
         ) => {
           const checkoutServices = unlimitedProvider
-            ? Layer.mergeAll(
-                services,
-                backgroundAccountSections,
-                fulfillmentLockLayer,
-                Layer.succeed(DotyposService, unlimitedProvider),
-                WorkspaceReservationRepository.Default.pipe(
-                  Layer.provide(db.layer)
-                ),
-                Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
-                  listLimitations: () => Effect.succeed([]),
-                })
-              )
+            ? Layer.merge(services, unlimitedServices(unlimitedProvider))
             : services;
           const withoutActor = Layer.effectContext(
             Layer.build(checkoutServices).pipe(
@@ -1897,16 +1920,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         _tag: "CustomerPassPurchaseRefused",
         reason: "holder-unavailable",
       });
+      const otherAccountId = customerAccountIdSchema.make(crypto.randomUUID());
+      await db.pool.query("insert into customer_accounts (id) values ($1)", [
+        otherAccountId,
+      ]);
       const otherBuyer = payment.customerApi({
         ...session,
-        accountId: customerAccountIdSchema.make(crypto.randomUUID()),
+        accountId: otherAccountId,
       });
+      // Naming another buyer's purchase doesn't end it: the payment below works.
       const foreignReplacement = await otherBuyer.handle(begin(later));
       expect(foreignReplacement.status).toBe(409);
-      expect(await foreignReplacement.json()).toEqual({
-        _tag: "CustomerPassPurchaseRefused",
-        reason: "purchase-conflict",
-      });
 
       const providerReady = Promise.withResolvers<void>();
       const releaseProvider = Promise.withResolvers<void>();
@@ -2004,6 +2028,117 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           ({ status }) => status === "CONFIRMED"
         )
       ).toHaveLength(unlimitedPassDays);
+    });
+
+    test("a restarted Unlimited purchase can't be paid twice or yield two passes", async () => {
+      // The synthetic Dotypos numbers its bookings from the start again.
+      const db = requireTestDatabase(await createBuyerDatabase());
+      try {
+        const payment = await integration(db, 2_000);
+        const dotypos = makeUnlimitedDraftProvider();
+        const api = payment.customerApi(session, undefined, dotypos.service);
+        const startDate = getCurrentWorkspaceDate()
+          .add({ days: 15 })
+          .toString();
+        // Every start is a new tab or device: it names no earlier purchase.
+        const start = () =>
+          api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: "/passes/purchases",
+              body: {
+                orderId: crypto.randomUUID(),
+                locale: "en-US",
+                product: {
+                  kind: "unlimited",
+                  selection: { tier: "reserved-desk", startDate },
+                },
+              },
+            })
+          );
+        const parse = async (response: Response) => {
+          const body = await response.json();
+          expect(response.status).toBe(200);
+          return Schema.decodeUnknownSync(CustomerPassPurchase)(body);
+        };
+        const pay = (draft: CustomerPassPurchase) =>
+          api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: `/passes/purchases/${draft.orderId}/payment`,
+              body: {
+                productKind: "unlimited",
+                accepted: true,
+                acceptedDocuments: draft.disclosure.documents.map(
+                  ({ key, hash }) => ({ key, hash })
+                ),
+                unlimitedEarlyStartAccepted: Boolean(
+                  draft.disclosure.earlyStartRequest
+                ),
+                displayedPriceFingerprint: draft.price.fingerprint,
+                returnTarget: "native-app",
+              },
+            })
+          );
+        const purchases = async () =>
+          (
+            await db.pool.query(
+              "select id, status from pass_purchases where product = 'unlimited' order by created_at, id"
+            )
+          ).rows;
+
+        // The abandoned tab's Pay is refused before a payment page opens.
+        const abandoned = await parse(await start());
+        const paying = await parse(await start());
+        const refused = await pay(abandoned);
+        expect(refused.status).toBe(409);
+        expect(payment.providerOrders).toEqual([]);
+
+        // The bank hasn't answered: a further start leads back to that payment.
+        expect((await pay(paying)).status).toBe(200);
+        payment.abandonProviderOrder();
+        const blocked = await start();
+        expect(blocked.status).toBe(409);
+        expect(await blocked.json()).toEqual({
+          _tag: "CustomerPassPurchaseRefused",
+          reason: "payment-in-progress",
+          orderId: paying.orderId,
+        });
+        expect(await purchases()).toEqual([
+          { id: abandoned.orderId, status: "void" },
+          { id: paying.orderId, status: "pending_payment" },
+        ]);
+
+        // The attempt ends unpaid, so the buyer starts over and pays that.
+        await payment.notify("failure");
+        const restarted = await parse(await start());
+        expect((await pay(restarted)).status).toBe(200);
+        expect(payment.providerOrders).toHaveLength(2);
+
+        // The bank then reports the ended attempt as paid after all.
+        await payment.recoverLatePayment(paying.orderId, dotypos.service);
+        const [late] = (
+          await db.pool.query(
+            "select state, refund_state from payment_attempts where order_id = $1",
+            [paying.orderId]
+          )
+        ).rows;
+        expect(late).toEqual({ state: "paid", refund_state: "required" });
+
+        await approveMockWebhook(db, restarted.orderId, dotypos.service);
+        expect(await purchases()).toEqual([
+          { id: abandoned.orderId, status: "void" },
+          { id: paying.orderId, status: "void" },
+          { id: restarted.orderId, status: "active" },
+        ]);
+        const booked = [...dotypos.reservations.values()].filter(
+          ({ status }) => status !== "CANCELLED"
+        );
+        expect(booked).toHaveLength(unlimitedPassDays);
+        expect(booked.every(({ status }) => status === "CONFIRMED")).toBe(true);
+      } finally {
+        await db.close();
+      }
     });
 
     test("customer Pay verifies the buyer, current consent and price before opening Nexi", async () => {

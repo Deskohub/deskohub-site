@@ -24,15 +24,12 @@ export function ChooseCards<Value extends string | number>({
   label,
   options,
   selected,
-  disabled: groupDisabled = false,
   onSelect,
   direction = "column",
 }: {
   readonly label: string;
   readonly options: ReadonlyArray<Choice<Value>>;
   readonly selected: Value | undefined;
-  /** Turns every option off, whatever its own state. */
-  readonly disabled?: boolean;
   readonly onSelect: (value: Value) => void;
   /** `row` sets short options side by side, each an equal share. */
   readonly direction?: "column" | "row";
@@ -40,7 +37,7 @@ export function ChooseCards<Value extends string | number>({
   const option = useChoiceGroup({
     options: options.map(({ value, disabled = false }) => ({
       value,
-      disabled: groupDisabled || disabled,
+      disabled,
     })),
     selected,
     onSelect: (value) => {
@@ -58,13 +55,12 @@ export function ChooseCards<Value extends string | number>({
         ({
           value,
           label: title,
-          disabled: optionDisabled = false,
+          disabled = false,
           artwork,
           thumbnail,
           content,
         }) => {
           const checked = value === selected;
-          const disabled = groupDisabled || optionDisabled;
           return (
             <Pressable
               key={value}

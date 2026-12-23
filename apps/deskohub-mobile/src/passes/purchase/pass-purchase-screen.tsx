@@ -118,9 +118,8 @@ type PurchaseQuote = {
 type Attempt = {
   readonly input: BeginCustomerPassPurchase;
   readonly billing: PurchaseBilling;
+  /** The server may hold this order: its answer never arrived. */
   readonly unconfirmed: boolean;
-  /** Why the server last refused the unconfirmed order. */
-  readonly refusal?: unknown;
 };
 
 const errorOf = <A, E>(exit: Exit.Exit<A, E>) =>
@@ -464,13 +463,18 @@ function PassPurchaseFlow({
   const choice =
     edited ?? initializePassSelection(kind, prefill, catalog, dates);
   const product = selectedPassProduct(kind, choice, catalog, dates);
+  /** An edited order is a new one, even if the server holds the earlier one. */
+  const leaveUnconfirmed = () => {
+    if (attempt.current?.unconfirmed)
+      attempt.current = { ...attempt.current, unconfirmed: false };
+  };
   const updateSelection = (patch: Partial<PassPurchaseSelection>) => {
-    if (attempt.current?.unconfirmed) return;
+    leaveUnconfirmed();
     setEdited({ ...choice, ...patch });
     setNotice(undefined);
   };
   const updateDetails = (next: PurchaseDetails) => {
-    if (attempt.current?.unconfirmed) return;
+    leaveUnconfirmed();
     setDetails(next);
     setNotice(undefined);
     setProblems({});
@@ -556,17 +560,16 @@ function PassPurchaseFlow({
       ambiguousHold ||
       reason === "payment-in-progress"
     ) {
-      attempt.current = { ...pending, unconfirmed: true, refusal: undefined };
+      attempt.current = { ...pending, unconfirmed: true };
+      // The next order replaces this one, whether or not it ever arrived.
+      if (kind === "unlimited") setPreviousOrderId(input.orderId);
     } else if (
+      pending.unconfirmed ||
       holdsUnavailable ||
       reason === "quote-expired" ||
       reason === "invalid-selection"
     ) {
       attempt.current = undefined;
-    } else if (pending.unconfirmed) {
-      // This answer doesn't prove that no order exists: the first request may
-      // still arrive and create it. The order stays as it was sent.
-      attempt.current = { ...pending, refusal: reason };
     }
 
     if (!ownsView()) return;
@@ -597,10 +600,7 @@ function PassPurchaseFlow({
       setStage("choose");
       refreshDates();
     }
-    setNotice(
-      lockedRefusalMessage(attempt.current?.refusal, locale) ??
-        purchaseErrorMessage(error, locale)
-    );
+    setNotice(purchaseErrorMessage(error, locale));
   };
 
   const changeCode = async (submittedCode: string | undefined) => {
@@ -703,8 +703,6 @@ function PassPurchaseFlow({
 
   const title = passTitle(kind, locale);
   const tier = passTierTitle(choice.tier, locale);
-  // The server may hold this order: until it answers the same request again,
-  // nothing in it can change.
   const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
   const total =
@@ -800,8 +798,7 @@ function PassPurchaseFlow({
             message={
               notice ??
               (unconfirmed
-                ? (lockedRefusalMessage(attempt.current?.refusal, locale) ??
-                  m.booking_checkout_unconfirmed({}, { locale }))
+                ? m.booking_checkout_unconfirmed({}, { locale })
                 : undefined)
             }
           />
@@ -815,7 +812,6 @@ function PassPurchaseFlow({
                 {...(openSpaceDayHours && { openSpaceDayHours })}
                 {...(dates && { dates })}
                 locale={locale}
-                disabled={unconfirmed}
                 onChange={updateSelection}
               />
               {AsyncResult.isFailure(datesResult) && (
@@ -841,7 +837,7 @@ function PassPurchaseFlow({
               details={details}
               onChange={updateDetails}
               problems={problems}
-              busy={busy || unconfirmed}
+              busy={busy}
               locale={locale}
             />
           )}
@@ -891,23 +887,6 @@ const purchaseInputContent = ({
   supersedeOrderId: _supersedeOrderId,
   ...content
 }: BeginCustomerPassPurchase) => content;
-
-/**
- * What to do when the server refuses an order that can't be edited: the same
- * request can be refused every time, so only a new purchase helps.
- */
-const lockedRefusalMessage = (reason: unknown, locale: AppLocale) => {
-  switch (reason) {
-    case "holder-unavailable":
-      return m.pass_purchase_locked_holder({}, { locale });
-    case "buyer-profile-required":
-      return m.pass_purchase_locked_profile({}, { locale });
-    case "purchase-conflict":
-      return m.pass_purchase_locked_refused({}, { locale });
-    default:
-      return undefined;
-  }
-};
 
 const purchaseErrorMessage = (error: unknown, locale: AppLocale) => {
   if (Predicate.isTagged(error, "CustomerWriteUnconfirmed")) {
