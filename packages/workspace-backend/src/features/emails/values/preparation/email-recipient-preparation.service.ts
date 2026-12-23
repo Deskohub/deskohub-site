@@ -27,6 +27,7 @@ import {
   type EmailPreparationOutcome,
   EmailRecipientPersistence,
 } from "../../backend/email-recipient-persistence.service";
+import { onceEmailContentLocale } from "../../email-content-locale";
 import { CustomerValues } from "../customer/customer-values.service";
 import { EmailDiscountValues } from "../discount/email-discount-values.service";
 import {
@@ -211,6 +212,7 @@ export class EmailRecipientPreparation extends Context.Service<
       const valueSnapshot = (input: {
         readonly preparation: EmailPreparationRow;
         readonly definition: EmailValueDefinition;
+        readonly locale: string;
       }) =>
         Match.value(input.definition.source).pipe(
           Match.discriminatorsExhaustive("kind")({
@@ -218,7 +220,7 @@ export class EmailRecipientPreparation extends Context.Service<
               customerValueSnapshot({
                 customerId: input.preparation.dotyposCustomerId,
                 definition: { ...input.definition, source },
-                locale: input.preparation.locale,
+                locale: input.locale,
               }).pipe(Effect.provideService(CustomerValues, customers)),
             discount: () => discountValueSnapshot(input),
             trigger: () =>
@@ -238,6 +240,7 @@ export class EmailRecipientPreparation extends Context.Service<
       const storeValue = (input: {
         readonly preparation: EmailPreparationRow;
         readonly definition: EmailValueDefinition;
+        readonly locale: string;
       }) =>
         valueSnapshot(input).pipe(
           Effect.flatMap((value) =>
@@ -316,10 +319,16 @@ export class EmailRecipientPreparation extends Context.Service<
         prepared: Prepared
       ): Effect.Effect<PreparedRecipient, PreparationFailure> =>
         Effect.Do.pipe(
-          Effect.tap(() =>
+          Effect.let("locale", () =>
+            onceEmailContentLocale(
+              prepared.version.document,
+              prepared.preparation.locale
+            )
+          ),
+          Effect.tap(({ locale }) =>
             requirePublishedLanguage({
               document: prepared.version.document,
-              locale: prepared.preparation.locale,
+              locale,
             })
           ),
           Effect.bind("stored", () =>
@@ -332,14 +341,18 @@ export class EmailRecipientPreparation extends Context.Service<
                 )
               )
           ),
-          Effect.tap(({ stored }) =>
+          Effect.tap(({ locale, stored }) =>
             Effect.forEach(
               referencedDefinitions(
                 prepared.version.document,
                 prepared.preparation.requiredValueNames
               ).filter((definition) => !stored.has(definition.name)),
               (definition) =>
-                storeValue({ preparation: prepared.preparation, definition }),
+                storeValue({
+                  preparation: prepared.preparation,
+                  definition,
+                  locale,
+                }),
               { discard: true }
             )
           ),

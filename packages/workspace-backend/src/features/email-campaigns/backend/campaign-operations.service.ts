@@ -21,7 +21,7 @@ import {
   toOperationError,
 } from "@deskohub/workspace-domain/features/email-campaigns/backend/campaign-operation-errors";
 import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
-import { Context, Effect, Layer, Match, Schema } from "effect";
+import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { CampaignRow } from "../../../db/schema";
 import {
@@ -61,7 +61,10 @@ import {
   toAdministrationCampaignSummary,
   toAdministrationSendStatus,
 } from "./campaign-operation-projections";
-import { sampleCampaignEmailContent } from "./campaign-published-email";
+import {
+  sampleCampaignEmailContent,
+  writtenCampaignContent,
+} from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendService } from "./campaign-send.service";
 import { CampaignSendStatusService } from "./campaign-send-status.service";
@@ -193,7 +196,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     if (!publication)
       return yield* new OperationInputInvalid({
         code: "published-email-invalid",
-        message: "Select an available published marketing email.",
+        message: "Select an available published email.",
       });
     const content = yield* sampleCampaignEmailContent(
       publication.document,
@@ -268,8 +271,24 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         )
       : [];
 
+  /** With the texts of a written library email, as a campaign's own. */
   const campaignDetail = (campaign: CampaignRow) =>
-    withLinkedLocales(campaign, toAdministrationCampaignDetail(campaign));
+    campaign.emailId
+      ? campaigns.getLinkedEmail(campaign).pipe(
+          Effect.map((linked) => ({
+            ...toAdministrationCampaignDetail({
+              ...campaign,
+              content: Option.fromUndefinedOr(linked).pipe(
+                Option.flatMap(({ document }) =>
+                  writtenCampaignContent(document)
+                ),
+                Option.getOrElse(() => campaign.content)
+              ),
+            }),
+            locales: linkedLocales(linked),
+          }))
+        )
+      : Effect.succeed(toAdministrationCampaignDetail(campaign));
 
   /** Who the campaign's audience reaches now, as the real send would. */
   const previewCampaignRecipients = Effect.fn(

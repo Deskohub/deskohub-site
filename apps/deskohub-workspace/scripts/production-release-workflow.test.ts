@@ -265,16 +265,32 @@ describe("deploy-workspace-production workflow", () => {
     expect(rawWorkflow.includes("BETTER_AUTH")).toBe(false);
   });
 
-  test("exposes the Neon API key only to the production migration", () => {
+  test("moves campaign texts only after a committed cutover, and can't undo or hide it", () => {
+    const move = doc.jobs["move-campaign-texts"];
+    expect(move.needs).toBe("cutover");
+    expect(move.if).toBe("needs.cutover.result == 'success'");
+    const step = stepByName("Move campaign texts to the Email Library");
+    expect(move.steps).toContainEqual(step);
+    expect(step["continue-on-error"]).toBeUndefined();
+    expect(step["timeout-minutes"]).toBeGreaterThan(0);
+    for (const job of Object.values(doc.jobs))
+      expect([job.needs].flat()).not.toContain("move-campaign-texts");
+  });
+
+  test("exposes the Neon API key only to the steps that write the production database", () => {
     // Dependency install and the Next build run third-party code, so the
-    // database-admin credential stays scoped to the one step that uses it.
+    // database-admin credential stays scoped to the steps that use it.
+    const databaseSteps = [
+      "Migrate production database",
+      "Move campaign texts to the Email Library",
+    ];
     for (const job of Object.values(doc.jobs)) {
       expect(Object.keys(job.env ?? {})).not.toContain("NEON_API_KEY");
     }
-    const keyOutsideMigration = allSteps
-      .filter((step) => step.name !== "Migrate production database")
+    const keyOutsideDatabaseSteps = allSteps
+      .filter((step) => !databaseSteps.includes(step.name ?? ""))
       .some((step) => JSON.stringify(step.env ?? {}).includes("NEON_API_KEY"));
-    expect(keyOutsideMigration).toBe(false);
+    expect(keyOutsideDatabaseSteps).toBe(false);
   });
 
   test("never sends a production magic link as a release probe", () => {

@@ -9,6 +9,7 @@ import {
   type OperationOutput,
 } from "@deskohub/workspace-admin-api";
 import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
+import { CampaignTextMove } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-text-move.service";
 import { Effect, Layer } from "effect";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
@@ -177,6 +178,31 @@ describe.skipIf(!testDatabase)("campaign editor content", () => {
     const saved = await invoke("getCampaignEditorContent", { campaignId: id });
     expect(saved.content["en-US"]?.bodyDocument).toEqual(bodyDocument);
     expect(saved.content["cs-CZ"]).toEqual(czech);
+  });
+
+  test("a client still reads and edits the text of a campaign moved to the library", async () => {
+    const { id } = await createDraft();
+    const before = await invoke("getCampaign", { campaignId: id });
+    if (!testDatabase) return;
+    await Effect.runPromise(
+      Effect.flatMap(CampaignTextMove, ({ run }) => run).pipe(
+        Effect.provide(
+          CampaignTextMove.Default.pipe(Layer.provide(testDatabase.layer))
+        )
+      )
+    );
+    const { emailId, ...moved } = await invoke("getCampaign", {
+      campaignId: id,
+    });
+    expect(emailId).toBeDefined();
+    expect(moved).toEqual(before);
+
+    const edited = await invoke("updateCampaign", {
+      campaignId: id,
+      content: { "en-US": { bodyMarkdown: "Plain **news**" } },
+    });
+    expect(edited.content["cs-CZ"]).toEqual(before.content["cs-CZ"]);
+    expect(edited.content["en-US"]?.bodyMarkdown).toBe("Plain **news**");
   });
 
   test("still takes a Markdown body next to document ones", async () => {

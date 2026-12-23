@@ -75,6 +75,7 @@ import {
   getLinkedCampaignEmails,
   lockCampaignEmailPublication,
   validatePublishedEmailForDelivery,
+  writtenCampaignContent,
 } from "./campaign-published-email";
 
 type Campaign = CampaignRow;
@@ -184,7 +185,8 @@ export interface ICampaignService {
    * Edits a campaign as `update` does, merging per-locale text changes with
    * Markdown or document bodies into its current content: omitted locales and fields
    * keep their value, a locale mapped to null loses its content, and a null
-   * `operationalReason` restores the default reason line.
+   * `operationalReason` restores the default reason line. A campaign linked
+   * to a written library email takes that text over first.
    */
   readonly patch: (
     input: CampaignPatchInput
@@ -215,7 +217,8 @@ export interface ICampaignService {
    * the flow, step ids included, once it passes the rules a save applies.
    * The copy keeps the source's audience only while it exists, isn't
    * archived, and holds a filter a campaign can use; otherwise the admin
-   * picks one.
+   * picks one. A written library email is copied as the campaign's own text,
+   * so editing the copy leaves the source alone.
    */
   readonly duplicate: (
     campaignId: CampaignId
@@ -344,6 +347,26 @@ export class CampaignService extends Context.Service<
       });
 
       /**
+       * The campaign holding its text itself, when its library email is
+       * nothing but written text: editing it then changes no other campaign
+       * of that email. Any other campaign stays as it is.
+       */
+      const withOwnText = (campaign: Campaign) =>
+        getLinkedCampaignEmail(db, campaign).pipe(
+          Effect.map((linked) =>
+            Option.fromUndefinedOr(linked).pipe(
+              Option.flatMap(({ document }) =>
+                writtenCampaignContent(document)
+              ),
+              Option.match({
+                onNone: () => campaign,
+                onSome: (content) => ({ ...campaign, emailId: null, content }),
+              })
+            )
+          )
+        );
+
+      /**
        * Keeps the source's audience only if it's still assignable; its flow
        * must pass the rules a save applies.
        */
@@ -369,14 +392,15 @@ export class CampaignService extends Context.Service<
           ({ archivedAt, filter }) =>
             archivedAt === null && isSavedAudienceFilter(filter)
         );
+        const { content, emailId } = yield* withOwnText(source);
         const [campaign] = yield* db
           .insert(emailCampaigns)
           .values({
             title: `Copy of ${source.title}`,
             purpose: source.purpose,
             templateKey: source.templateKey,
-            content: source.content,
-            emailId: source.emailId,
+            content,
+            emailId,
             audienceId: assignable ? source.audienceId : null,
             delivery: source.delivery,
             status: "draft",
@@ -463,8 +487,9 @@ export class CampaignService extends Context.Service<
 
       /**
        * The email a save links. Its purpose decides who may be mailed, so it
-       * never changes `purposes`: the one the save asks for and, for an email
-       * the campaign already has, the campaign's own.
+       * must be each of `purposes`: the one the save asks for, else the
+       * campaign's own, which an email the campaign already has must match
+       * too.
        */
       const selectPublishedEmail = Effect.fn(
         "CampaignService.selectPublishedEmail"
@@ -573,14 +598,15 @@ export class CampaignService extends Context.Service<
             const locked = yield* lockDraft(edit.campaignId);
             if (Option.isNone(locked) || !isEditable(locked.value))
               return Option.none<Campaign>();
-            const current = locked.value;
-            if (
-              current.emailId &&
+            const changesText =
               edit.emailId === undefined &&
               (edit.content !== undefined ||
                 edit.purpose !== undefined ||
-                edit.templateKey !== undefined)
-            ) {
+                edit.templateKey !== undefined);
+            const current = changesText
+              ? yield* withOwnText(locked.value)
+              : locked.value;
+            if (current.emailId && changesText) {
               return yield* new CampaignPublishedEmailInvalid({
                 reason: "inline-content",
               });
@@ -591,7 +617,7 @@ export class CampaignService extends Context.Service<
                   delivery: current.delivery,
                   content,
                   purposes: [
-                    edit.purpose,
+                    edit.purpose ?? current.purpose,
                     edit.emailId === current.emailId
                       ? current.purpose
                       : undefined,
@@ -600,7 +626,17 @@ export class CampaignService extends Context.Service<
               : undefined;
             if (content !== undefined && !selection)
               yield* requireUploadedImages(content, current.content);
-            return yield* writeEdit({ ...edit, ...selection }, automation);
+            return yield* writeEdit(
+              {
+                ...edit,
+                ...(changesText && {
+                  emailId: null,
+                  content: content ?? current.content,
+                }),
+                ...selection,
+              },
+              automation
+            );
           })
         ).pipe(Effect.flatMap(requireEdited(edit.campaignId)));
       });
@@ -617,20 +653,27 @@ export class CampaignService extends Context.Service<
           readonly content: CampaignContentChanges;
         }) {
           const automation = yield* lockAutomation(edit.campaignId, "update");
-          const current = yield* lockDraft(edit.campaignId);
-          if (Option.isNone(current)) return Option.none<Campaign>();
-          if (current.value.emailId && edit.emailId === undefined)
+          const locked = yield* lockDraft(edit.campaignId);
+          if (Option.isNone(locked)) return Option.none<Campaign>();
+          const current =
+            edit.emailId === undefined
+              ? yield* withOwnText(locked.value)
+              : locked.value;
+          if (current.emailId && edit.emailId === undefined)
             return yield* new CampaignPublishedEmailInvalid({
               reason: "inline-content",
             });
           const content = yield* changeCampaignContent({
             campaignId: edit.campaignId,
-            current: current.value.content,
+            current: current.content,
             changes,
           });
           yield* validateContent(content);
-          yield* requireUploadedImages(content, current.value.content);
-          return yield* writeEdit({ ...edit, content }, automation);
+          yield* requireUploadedImages(content, current.content);
+          return yield* writeEdit(
+            { ...edit, emailId: null, content },
+            automation
+          );
         }
       );
 
