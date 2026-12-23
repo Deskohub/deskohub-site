@@ -88,6 +88,7 @@ export async function OperationAdministrationDetail({
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <OperationFacts locale={locale} operation={operation} />
           <OperationRelatedRecords
+            linkedPassId={detail.linkedPassId}
             linkedReservationId={detail.linkedReservationId}
             locale={locale}
             operation={operation}
@@ -184,10 +185,12 @@ function OperationFacts({
 }
 
 function OperationRelatedRecords({
+  linkedPassId,
   linkedReservationId,
   locale,
   operation,
 }: {
+  readonly linkedPassId: OperationDetail["linkedPassId"];
   readonly linkedReservationId: OperationDetail["linkedReservationId"];
   readonly locale: Locale;
   readonly operation: ProviderOperation;
@@ -208,21 +211,31 @@ function OperationRelatedRecords({
         }
         title={m.administrationOperationRelatedOrder({}, { locale })}
       />
-      <RelatedEntity
-        href={
-          linkedReservationId
-            ? administrationHref(
-                "/[locale]/admin/reservations/[reservationId]",
-                { reservationId: linkedReservationId }
-              )
-            : undefined
-        }
-        label={
-          linkedReservationId ??
-          m.administrationOperationReservationNotLinked({}, { locale })
-        }
-        title={m.administrationOperationRelatedReservation({}, { locale })}
-      />
+      {linkedPassId ? (
+        <RelatedEntity
+          href={administrationHref("/[locale]/admin/passes/[passId]", {
+            passId: linkedPassId,
+          })}
+          label={linkedPassId}
+          title={m.administrationPaymentRelatedPass({}, { locale })}
+        />
+      ) : (
+        <RelatedEntity
+          href={
+            linkedReservationId
+              ? administrationHref(
+                  "/[locale]/admin/reservations/[reservationId]",
+                  { reservationId: linkedReservationId }
+                )
+              : undefined
+          }
+          label={
+            linkedReservationId ??
+            m.administrationOperationReservationNotLinked({}, { locale })
+          }
+          title={m.administrationOperationRelatedReservation({}, { locale })}
+        />
+      )}
     </aside>
   );
 }

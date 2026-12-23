@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import { AdministrationRecordLink } from "@/features/administration/admin-link";
-import { administrationHref } from "@/features/administration/administration-href";
+import {
+  type AdministrationHref,
+  administrationHref,
+} from "@/features/administration/administration-href";
 import {
   AdministrationAlert,
   AdministrationFact,
@@ -17,6 +20,7 @@ import {
   formatOrderMoney,
   formatProviderDateTime,
   formatProviderMoney,
+  getOrderPayment,
   PaymentAttemptStatusBadge,
 } from "@/features/administration/payment-components";
 import { getProviderValueLabel } from "@/features/administration/payment-presentation";
@@ -54,7 +58,7 @@ async function OrderAdministrationDetailScreen({
 }
 
 type Order = Awaited<ReturnType<typeof loadAdministrationOrder>>;
-type OrderLink = NonNullable<Order["link"]>;
+type OrderPayment = NonNullable<ReturnType<typeof getOrderPayment>>;
 type ProviderOrder = NonNullable<Order["provider"]>;
 
 export async function OrderAdministrationDetail({
@@ -76,12 +80,13 @@ export async function OrderAdministrationDetail({
           source="order"
         />
         <div className="mt-6">
-          <OrderRelatedReservation locale={locale} reservationId={orderId} />
+          <OrderRelatedRecord locale={locale} reservationId={orderId} />
         </div>
       </>
     );
   }
   const order = await loadAdministrationOrder(orderId);
+  const payment = getOrderPayment(order);
   return (
     <>
       <AdministrationPageHeader
@@ -108,13 +113,12 @@ export async function OrderAdministrationDetail({
           <OrderOperations locale={locale} order={order} />
         </div>
         <aside className="space-y-5 xl:sticky xl:top-24 xl:h-fit">
-          <OrderRelatedReservation
+          <OrderRelatedRecord
             locale={locale}
+            passId={order.passLink?.passId}
             reservationId={order.link?.reservationId}
           />
-          {order.link && (
-            <OrderLocalAttempt link={order.link} locale={locale} />
-          )}
+          {payment && <OrderLocalAttempt locale={locale} payment={payment} />}
         </aside>
       </div>
     </>
@@ -191,29 +195,29 @@ function OrderFacts({
           label={m.administrationOrderFactLastActivity({}, { locale })}
           value={formatProviderDateTime(provider.lastOperationTime, locale)}
         />
-        <OrderCreatedFact link={order.link} locale={locale} />
+        <OrderCreatedFact locale={locale} payment={getOrderPayment(order)} />
       </dl>
     </section>
   );
 }
 
 function OrderCreatedFact({
-  link,
   locale,
+  payment,
 }: {
-  readonly link: Order["link"];
   readonly locale: Locale;
+  readonly payment: OrderPayment | null;
 }) {
   return (
     <AdministrationFact
       label={
-        link?.providerOrderCreatedAtEstimated
+        payment?.providerOrderCreatedAtEstimated
           ? m.administrationOrderFactCreatedEstimated({}, { locale })
           : m.administrationOrderFactCreated({}, { locale })
       }
       value={
-        link?.providerOrderCreatedAt
-          ? formatProviderDateTime(link.providerOrderCreatedAt, locale)
+        payment?.providerOrderCreatedAt
+          ? formatProviderDateTime(payment.providerOrderCreatedAt, locale)
           : m.administrationOrderNotRecorded({}, { locale })
       }
     />
@@ -228,9 +232,11 @@ function OrderOperations({
   readonly order: Order;
 }) {
   const linkedReservationId = order.link?.reservationId ?? null;
+  const linkedPassId = order.passLink?.passId ?? null;
   const operations = (order.provider?.operations ?? []).map((operation) => ({
     ...operation,
     linkedReservationId,
+    linkedPassId,
   }));
   return (
     <section>
@@ -247,33 +253,43 @@ function OrderOperations({
   );
 }
 
-function OrderRelatedReservation({
+/** The reservation or pass the order paid for. */
+function OrderRelatedRecord({
   locale,
+  passId,
   reservationId,
 }: {
   readonly locale: Locale;
+  readonly passId?: string | undefined;
   readonly reservationId: string | undefined;
 }) {
   return (
     <section className="rounded-xl border border-navy-blue/10 bg-white p-3">
       <h2 className="px-3 pb-2 pt-1 text-xs font-semibold uppercase tracking-[0.12em] text-navy-blue/65">
-        {m.administrationOrderRelatedReservation({}, { locale })}
+        {passId
+          ? m.administrationPaymentRelatedPass({}, { locale })
+          : m.administrationOrderRelatedReservation({}, { locale })}
       </h2>
-      {reservationId ? (
-        <AdministrationRecordLink
+      {reservationId && (
+        <RelatedRecordLink
           href={administrationHref(
             "/[locale]/admin/reservations/[reservationId]",
             { reservationId }
           )}
-        >
-          <span className="block font-semibold">
-            {m.administrationOrderViewReservation({}, { locale })}
-          </span>
-          <span className="mt-1 block font-mono text-xs text-navy-blue/65">
-            {reservationId}
-          </span>
-        </AdministrationRecordLink>
-      ) : (
+          id={reservationId}
+          label={m.administrationOrderViewReservation({}, { locale })}
+        />
+      )}
+      {passId && (
+        <RelatedRecordLink
+          href={administrationHref("/[locale]/admin/passes/[passId]", {
+            passId,
+          })}
+          id={passId}
+          label={m.administrationPaymentViewPass({}, { locale })}
+        />
+      )}
+      {!reservationId && !passId && (
         <p className="px-3 py-3 text-sm text-navy-blue/65">
           {m.administrationOrderNoLinkedAttempt({}, { locale })}
         </p>
@@ -282,12 +298,31 @@ function OrderRelatedReservation({
   );
 }
 
-function OrderLocalAttempt({
-  link,
-  locale,
+function RelatedRecordLink({
+  href,
+  id,
+  label,
 }: {
-  readonly link: OrderLink;
+  readonly href: AdministrationHref;
+  readonly id: string;
+  readonly label: string;
+}) {
+  return (
+    <AdministrationRecordLink href={href}>
+      <span className="block font-semibold">{label}</span>
+      <span className="mt-1 block break-all font-mono text-xs text-navy-blue/65">
+        {id}
+      </span>
+    </AdministrationRecordLink>
+  );
+}
+
+function OrderLocalAttempt({
+  locale,
+  payment,
+}: {
   readonly locale: Locale;
+  readonly payment: OrderPayment;
 }) {
   return (
     <section className="rounded-xl border border-navy-blue/10 bg-white p-5">
@@ -295,10 +330,10 @@ function OrderLocalAttempt({
         {m.administrationOrderLocalAttempt({}, { locale })}
       </h2>
       <div className="mt-3">
-        <PaymentAttemptStatusBadge link={link} locale={locale} />
+        <PaymentAttemptStatusBadge locale={locale} payment={payment} />
       </div>
       <p className="mt-3 break-all font-mono text-xs text-navy-blue/65">
-        {link.paymentAttemptId}
+        {payment.paymentAttemptId}
       </p>
     </section>
   );

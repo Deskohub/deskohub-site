@@ -5008,6 +5008,50 @@ test("Unlimited card replacement survives the account exit and older clients can
   );
 });
 
+const { reservationId: _, stateLabel, ...staffOrderPayment } = staffOrder.link;
+const staffPassId = "01980000-0000-7000-8000-0000000000bb";
+
+test.each([
+  {
+    tag: "AdminPayments.loadOrder",
+    before: { ...staffOrder, link: null },
+    added: {
+      passLink: {
+        ...staffOrderPayment,
+        passId: staffPassId,
+        statusLabel: stateLabel,
+      },
+    },
+  },
+  {
+    tag: "AdminPayments.loadOperation",
+    before: {
+      operationId: "synthetic-operation",
+      operation: staffOperation,
+      providerAvailable: true,
+      providerStatus: "available",
+      linkedReservationId: null,
+    },
+    added: { linkedPassId: staffPassId },
+  },
+])("$tag names the pass a payment bought", ({ added, before, tag }) => {
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const reporting = { ...before, ...added };
+  const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+  // A website from before the field drops it.
+  expect<unknown>(readAdminPaymentsBaseline(tag, "success", bytes)).toEqual(
+    before
+  );
+});
+
 test.each(["deleted-account", "withdrawn-account"])(
   "a forwarded exchange reports the person of a %s",
   (reason) => {

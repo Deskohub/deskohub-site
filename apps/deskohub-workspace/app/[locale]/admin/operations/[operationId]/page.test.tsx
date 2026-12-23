@@ -13,6 +13,7 @@ import { prerender } from "react-dom/static";
 import { m } from "@/features/administration/i18n";
 import type { loadAdministrationOperation } from "@/features/administration/page-data.server";
 import { getProviderValueLabel } from "@/features/administration/payment-presentation";
+import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
@@ -48,6 +49,7 @@ const fullDetail: OperationDetail = {
   providerAvailable: true,
   providerStatus: "available",
   linkedReservationId: reservationId,
+  linkedPassId: null,
 };
 
 let detail: OperationDetail = fullDetail;
@@ -128,6 +130,16 @@ describe("OperationAdministrationDetail", () => {
         m.administrationOperationDetailUnavailable({}, { locale: "en-US" })
       )
     ).toBeNull();
+  });
+
+  test("links the pass its order bought in place of a reservation", async () => {
+    const passId = orderIdSchema.make("01980000-0000-7000-8000-0000000000bb");
+    detail = { ...fullDetail, linkedReservationId: null, linkedPassId: passId };
+    const container = await prerenderOperationDetail();
+
+    expect(linksTo(container, `/admin/passes/${passId}`)).toHaveLength(1);
+    // The order and the pass.
+    expect(container.querySelectorAll("aside a")).toHaveLength(2);
   });
 
   test("falls back for every fact and record the provider did not report", async () => {
