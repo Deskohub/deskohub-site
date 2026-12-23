@@ -25,6 +25,7 @@ import type {
   EmailService,
 } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
+import { heldReservationLinkMaxAgeSeconds } from "@deskohub/workspace-backend/features/reservation/backend/held-reservation-link";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { getQueriesForElement } from "@testing-library/react";
 import { Effect, Layer, Logger, Option, Schema } from "effect";
@@ -1650,7 +1651,7 @@ describe("sendPaidReservationEmails reservation access capability", () => {
         secure: hasCookieAttribute("Secure"),
         httpOnly: hasCookieAttribute("HttpOnly"),
         sameSite: hasCookieAttribute("SameSite=Lax"),
-        maxAge: Number.isInteger(maxAge) && maxAge > 0 && maxAge <= 86400,
+        maxAge: maxAge === heldReservationLinkMaxAgeSeconds,
       }).toEqual({
         namedCookie: true,
         signedValue: true,
