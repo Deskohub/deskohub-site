@@ -74,7 +74,7 @@ describe("deploy-workspace-production workflow", () => {
     // The foundation pins the serving and rollback images before the new
     // image is pushed, so the push can never age either out of retention.
     expect(stepByName("Apply the foundation").run).toContain(
-      "release foundation"
+      "release.run.ts foundation"
     );
     expect(stepIndexOfName("Apply the foundation")).toBeLessThan(
       stepIndexOfName("Build and push the checked-out commit")
@@ -188,7 +188,7 @@ describe("deploy-workspace-production workflow", () => {
     ).toBeLessThan(promoteScript.indexOf("possibly_started=true"));
     expect(promoteScript.indexOf("possibly_started=true")).toBeGreaterThan(-1);
     expect(promoteScript.indexOf("possibly_started=true")).toBeLessThan(
-      promoteScript.indexOf("release promote")
+      promoteScript.indexOf("release.run.ts promote")
     );
 
     const vercelRestore = stepByName(
@@ -229,6 +229,22 @@ describe("deploy-workspace-production workflow", () => {
     expect(recoveryError.if).toContain("steps.restore-vercel.outcome");
     expect(recoveryError.if).toContain("steps.restore-gcp.outcome");
     expect(recoveryError.run).toContain("recovery-needed");
+  });
+
+  test("lets a cancelled release step record how it ended", () => {
+    // GitHub signals only the step's own process, so the release has to be
+    // that process: any command after it would need the shell to stay.
+    for (const [name, command] of [
+      ["Apply the foundation", "foundation"],
+      ["Promote the staged Cloud Run release", "promote"],
+      ["Restore and verify the recorded Cloud Run baseline", "restore"],
+    ] as const) {
+      const [before, after] = (stepByName(name).run ?? "").split(
+        `exec bun release.run.ts ${command}`
+      );
+      expect(before, name).toBeTruthy();
+      expect(after?.replaceAll("\\\n", "").trim(), name).not.toContain("\n");
+    }
   });
 
   test("promotes Cloud Run, verifies both providers, and commits before IndexNow", () => {
