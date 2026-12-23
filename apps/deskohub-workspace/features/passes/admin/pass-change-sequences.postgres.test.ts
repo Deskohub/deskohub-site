@@ -15,6 +15,7 @@ import {
   DotyposCustomerIdSchema,
   type DotyposReservation,
   type DotyposReservationId,
+  DotyposReservationIdSchema,
   DotyposService,
   DotyposTableSchema,
   DotyposUnavailable,
@@ -24,6 +25,7 @@ import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
 import { completePassChange } from "@deskohub/workspace-backend/features/passes/admin/complete-pass-change";
+import { PassChangeRefused } from "@deskohub/workspace-backend/features/passes/admin/pass-change-records";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { createUnlimitedPassDayHold } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-dotypos-holds";
@@ -32,7 +34,10 @@ import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/p
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
-import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  getPlainDatesBetween,
+  plainDateStringSchema,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer, References, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -90,6 +95,8 @@ type Row = {
   readonly date: string;
   readonly state: string;
   readonly bookingId: DotyposReservationId | null;
+  /** Whether Workspace asked Dotypos for the booking. */
+  readonly requested: boolean;
 };
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
@@ -132,7 +139,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           customerId: DotyposCustomerIdSchema.make(customerId),
         });
       }
-      // Fails the write of a pass day that a sequence numbered, once.
+      // Fails the write of a pass day or a change record that a sequence
+      // numbered, once.
       await pool.query("create sequence pass_day_writes");
       await pool.query("create table failing_pass_day_write (number bigint)");
       await pool.query(
@@ -146,6 +154,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
       await pool.query(
         `create trigger fail_pass_day_write before update on workspace_reservations
+         for each row execute function fail_pass_day_write()`
+      );
+      await pool.query(
+        `create trigger fail_pass_day_write before update on pass_administration_changes
          for each row execute function fail_pass_day_write()`
       );
     });
@@ -317,6 +329,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
       const givenAway = new Map<DotyposReservationId, DotyposReservation>();
       const moved = new Set<DotyposReservationId>();
+      const staffCancelled = new Set<DotyposReservationId>();
       const bookedOn = ({ startDate }: DotyposReservation) =>
         getWorkspaceDate(
           Temporal.Instant.fromEpochMilliseconds(Date.parse(startDate))
@@ -344,6 +357,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         if (roll < 3) {
           log.push(`${label}: staff cancel ${bookedOn(booking)}`);
           provider.reservations.set(id, { ...booking, status: "CANCELLED" });
+          staffCancelled.add(id);
         } else if (roll < 4) {
           log.push(`${label}: staff give away ${bookedOn(booking)}`);
           const given = { ...booking, _customerId: stranger };
@@ -367,7 +381,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const readRows = async () =>
         (
           await pool.query<Row>(
-            `select service_date::text as date, reservation_state as state, dotypos_reservation_id as "bookingId"
+            `select service_date::text as date, reservation_state as state, dotypos_reservation_id as "bookingId",
+               pass_day_hold_requested_at is not null as requested
              from workspace_reservations where pass_id = $1 order by service_date`,
             [passId]
           )
@@ -375,16 +390,78 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const isActive = ({ state }: Row) =>
         state !== "cancelled" && state !== "hold_expired";
 
+      // The days Workspace followed, by booking, until it ended them.
+      const followed = new Map<DotyposReservationId, string>();
+      const releasing = new Set<DotyposReservationId>();
+      const observeRows = async () => {
+        const rows = await readRows();
+        for (const row of rows) {
+          if (!row.bookingId || !isActive(row)) continue;
+          followed.set(row.bookingId, row.date);
+          if (row.state === "cancelling") releasing.add(row.bookingId);
+        }
+        return rows;
+      };
+      const readHistory = async () =>
+        (
+          await pool.query<{
+            progress: Record<string, readonly string[] | undefined> | null;
+            finished: boolean;
+          }>(
+            `select transfer_progress as progress, num_nonnulls(completed_at, failed_at) > 0 as finished
+             from pass_administration_changes where pass_id = $1`,
+            [passId]
+          )
+        ).rows;
+      /** Every day that ended although no change released it is named, and why. */
+      const findUntoldEndings = async (rows: readonly Row[]) => {
+        const history = await readHistory();
+        const isNamed = (reason: string, date: string) =>
+          history.some(({ progress }) => progress?.[reason]?.includes(date));
+        const active = new Set(
+          rows.filter(isActive).map(({ bookingId }) => bookingId)
+        );
+        const problems: string[] = [];
+        for (const [id, date] of followed) {
+          if (active.has(id)) continue;
+          followed.delete(id);
+          if (givenAway.has(id)) {
+            if (!isNamed("givenAway", date))
+              problems.push(`staff were not told that ${date} was given away`);
+            continue;
+          }
+          if (releasing.has(id)) continue;
+          if (staffCancelled.has(id)) {
+            if (!isNamed("cancelled", date))
+              problems.push(`staff were not told that ${date} was cancelled`);
+          } else if (provider.reservations.get(id)?.status !== "CANCELLED") {
+            if (!isNamed("passed", date))
+              problems.push(`staff were not told that ${date} had passed`);
+          }
+        }
+        if (
+          history.some(
+            ({ progress, finished }) => finished && progress?.conflicts?.length
+          )
+        )
+          problems.push("a finished change still asks staff to check a day");
+        return problems;
+      };
+
       /**
        * What must hold whenever no change is unfinished. A change that ends days
        * also leaves no booking from the end of the member's dates onwards.
        */
-      const check = async (ended?: { readonly from: string }) => {
+      const check = async (
+        ended?: { readonly from: string },
+        { hasHistory = true }: { readonly hasHistory?: boolean } = {}
+      ) => {
         const rows = await readRows();
         const active = rows.filter(isActive);
         const tracked = new Set(active.map(({ bookingId }) => bookingId));
         const upcoming = upcomingBookings();
-        const problems: string[] = [];
+        // A withdrawal has no change record that could name a day.
+        const problems = hasHistory ? await findUntoldEndings(rows) : [];
         for (const booking of upcoming) {
           if (!tracked.has(booking.id))
             problems.push(
@@ -427,7 +504,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const attempt = async <A>(work: () => Promise<A>) => {
         unread = false;
         const roll = random.below(10);
-        const failingWrite = roll === 0 ? 1 + random.below(6) : undefined;
+        const failingWrite = roll === 0 ? 1 + random.below(8) : undefined;
         if (roll === 1) refuses = "CANCELLED";
         if (roll >= 2 && roll < 5) refuses = "CONFIRMED";
         if (roll === 5) refuses = "reads";
@@ -450,10 +527,53 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       };
 
       type Change = Parameters<typeof beginUnlimitedPassChange>[0]["change"];
+      /** Other customers take every seat of a date, so it cannot be booked. */
+      const fill = (day: number) => {
+        const [template] = provider.reservations.values();
+        assert(template);
+        const { startsAt, endsAt } = cowork(at(day));
+        log.push(`${today()}: other customers fill ${at(day)}`);
+        for (let seat = 0; seat < Number(table.seats); seat++) {
+          const id = DotyposReservationIdSchema.make(
+            String(9_000_000 + provider.reservations.size)
+          );
+          provider.reservations.set(id, {
+            ...template,
+            id,
+            _customerId: stranger,
+            note: "",
+            status: "CONFIRMED",
+            startDate: startsAt,
+            endDate: endsAt,
+          });
+        }
+      };
+      const isFull = (date: string) =>
+        [...provider.reservations.values()].filter(
+          (booking) =>
+            booking.status !== "CANCELLED" && bookedOn(booking) === date
+        ).length >= Number(table.seats);
+      /** Whether the state of the pass and of Dotypos explains a refusal. */
+      const isRefusalDue = (input: Change, reason: string) => {
+        if (input._tag === "reassign")
+          return reason === "first-use" && today() >= at(0);
+        if (input._tag !== "validity") return false;
+        if (reason === "invalid-validity")
+          return input.lastDay < today() || input.expectedValidUntil < today();
+        const added = getPlainDatesBetween(
+          Temporal.PlainDate.from(input.expectedValidUntil),
+          Temporal.PlainDate.from(input.lastDay)
+        ).map(String);
+        return (
+          reason === "capacity" &&
+          added.some((date) => date <= today() || isFull(date))
+        );
+      };
       /** Runs one administrator change until it finishes, and says how. */
       const change = async (label: string, input: Change) => {
         log.push(`${today()} ${label}`);
         const before = new Set(live().map(({ id }) => id));
+        await observeRows();
         const request = {
           passId,
           requestId: crypto.randomUUID(),
@@ -462,17 +582,43 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         };
         const begun = await run(
           beginUnlimitedPassChange(request).pipe(
+            Effect.catchTag("UnlimitedPassCapacityUnavailable", () =>
+              Effect.fail(new PassChangeRefused({ reason: "capacity" }))
+            ),
             Effect.catchTag("PassChangeRefused", ({ reason }) =>
               Effect.sync(() => {
                 log.push(`  refused: ${reason}`);
-                // Nothing is pending, so nothing may block another change.
-                demand(reason !== "pending-change", "The pass is blocked");
+                // Nothing is pending, so nothing else may block a change.
+                demand(
+                  isRefusalDue(input, reason),
+                  `Nothing explains the refusal "${reason}"`
+                );
               })
             )
           )
         );
         if (!begun) return "refused";
+        /** Until a change finishes, staff see each day it cannot resolve. */
+        const checkUnresolved = async () => {
+          const rows = await observeRows();
+          if (!record || record.completedAt || record.failedAt) return;
+          const history = await readHistory();
+          const named = new Set(
+            history.flatMap(({ progress, finished }) =>
+              finished ? [] : (progress?.conflicts ?? [])
+            )
+          );
+          for (const { date, state, bookingId, requested } of rows.filter(
+            isActive
+          ))
+            demand(
+              named.has(date) ||
+                !(state === "cancelling" || (requested && !bookingId)),
+              `Staff were not told that ${date} is unresolved`
+            );
+        };
         let record = await attempt(() => run(completePassChange(begun)));
+        await checkUnresolved();
         for (let retry = 0; retry < 4; retry++) {
           if (record?.completedAt || record?.failedAt) break;
           if (retry === 0 && random.chance(0.8)) staffEdit("  between", before);
@@ -481,6 +627,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             setNow(now.add({ hours: 1 }));
           unread = false;
           record = await run(completePassChange(begun));
+          await checkUnresolved();
         }
         const finished = record?.completedAt ?? record?.failedAt;
         log.push(`  ${record?.completedAt ? "completed" : "not completed"}`);
@@ -547,6 +694,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         for (let edits = random.below(3); edits > 0; edits--)
           staffEdit(today());
         if (random.chance(0.2)) setNow(now.add({ hours: 24 }));
+        if (random.chance(0.15)) fill(length + random.below(3));
         const roll = random.below(10);
         if (roll < 4 && length > 1)
           await setLength(1 + random.below(length - 1));
@@ -587,7 +735,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       // none left is not read again, and staff's later dates stay.
       if (await hasDaysAfter()) unread = false;
       await release();
-      if (isRead) await check(endedFrom(end));
+      if (isRead) await check(endedFrom(end), { hasHistory: false });
       // A day staff moved to today ends with today.
       setNow(now.add({ hours: 24 }));
       await release();

@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import {
   DotyposCustomerIdSchema,
   type DotyposReservation,
+  DotyposReservationIdSchema,
   DotyposService,
   DotyposTableSchema,
   DotyposVersionConflict,
@@ -87,6 +88,27 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         [id, testEmailAddress(`moved-days-${customerId}`)]
       );
       return { id, customerId };
+    };
+
+    /** Runs one attempt while the matching writes of a table fail. */
+    const failWrites = async (
+      table: string,
+      condition: string,
+      work: () => Promise<unknown>
+    ) => {
+      await database.pool.query(
+        `create function fail_write() returns trigger language plpgsql as
+         $$ begin raise exception 'Synthetic failed write'; end $$`
+      );
+      await database.pool.query(
+        `create trigger fail_write before update on ${table} for each row
+         when (${condition}) execute function fail_write()`
+      );
+      await work()
+        .catch(() => undefined)
+        .finally(() =>
+          database.pool.query("drop function fail_write() cascade")
+        );
     };
 
     const start = getWorkspaceDate(Temporal.Now.instant()).add({ days: 2 });
@@ -194,6 +216,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         assert(booking);
         return booking;
       };
+      const movedBookingTemplate = movedBooking();
       const staffEdit = (change: Partial<DotyposReservation>) => {
         const booking = movedBooking();
         provider.reservations.set(booking.id, { ...booking, ...change });
@@ -303,6 +326,42 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             ({ status }) => status !== "CANCELLED"
           ),
         lastState: async () => (await readDays()).at(-1)?.state,
+        /** Other customers take seats on a day of the pass, by default all. */
+        fill: (day: number, seats = 3) => {
+          const { startsAt, endsAt } = getCoworkReservationInterval(
+            "open-space",
+            at(day)
+          );
+          const ids = Array.from({ length: seats }, (_, seat) =>
+            DotyposReservationIdSchema.make(String(9_000_000 + seat))
+          );
+          for (const id of ids)
+            provider.reservations.set(id, {
+              ...movedBookingTemplate,
+              id,
+              _customerId: DotyposCustomerIdSchema.make("4999"),
+              note: "",
+              status: "CONFIRMED",
+              startDate: startsAt,
+              endDate: endsAt,
+            });
+          return {
+            remove: () => {
+              for (const id of ids) provider.reservations.delete(id);
+            },
+          };
+        },
+        /** The days the change history names to staff for one reason. */
+        namedDays: async (
+          reason: "givenAway" | "cancelled" | "passed" | "conflicts"
+        ) =>
+          (
+            await database.pool.query<{ date: string }>(
+              `select jsonb_array_elements_text(transfer_progress->$2::text) as date
+               from pass_administration_changes where pass_id = $1 order by date`,
+              [passId, reason]
+            )
+          ).rows.map(({ date }) => date),
       };
     };
 
@@ -562,20 +621,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await pass.setLength(28);
         const before = pass.booked().map(({ id }) => id);
         const change = await pass.beginValidity(30);
-        await database.pool.query(
-          `create function fail_save() returns trigger language plpgsql as
-           $$ begin raise exception 'Synthetic failed write'; end $$`
+        await failWrites(
+          "workspace_reservations",
+          "new.reservation_state = 'held'",
+          () => pass.complete(change)
         );
-        await database.pool.query(
-          `create trigger fail_save before update on workspace_reservations for each row
-           when (new.reservation_state = 'held') execute function fail_save()`
-        );
-        await pass
-          .complete(change)
-          .catch(() => undefined)
-          .finally(() =>
-            database.pool.query("drop function fail_save() cascade")
-          );
         const added = pass.booked().find(({ id }) => !before.includes(id));
         assert(added);
         const { startsAt, endsAt } = getCoworkReservationInterval(
@@ -597,26 +647,121 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     );
 
+    test.each([
+      ["cancelled", losses[0][1]],
+      ["givenAway", losses[1][1]],
+      ["passed", losses[2][1]],
+    ] as const)(
+      "is named to staff as %s by the first change that is not refused",
+      async (reason, loss) => {
+        const pass = await grantWithMovedDay();
+        await pass.setLength(28);
+        pass.staffEdit(loss);
+        const others = pass.fill(28);
+        await expect(pass.beginValidity(29)).rejects.toThrow();
+        // Nothing could tell staff, so the day has not ended either.
+        expect(await pass.lastState()).toBe("confirmed");
+        expect(await pass.namedDays(reason)).toEqual([]);
+
+        others.remove();
+        await pass.setLength(29);
+        expect(await pass.lastState()).toBe("cancelled");
+        expect(await pass.namedDays(reason)).toEqual([at(29)]);
+      }
+    );
+
+    test("ends only together with the note that tells staff why", async () => {
+      const pass = await grantWithMovedDay();
+      await pass.setLength(28);
+      pass.staffEdit(losses[1][1]);
+      const change = await pass.beginCancel();
+      await failWrites(
+        "pass_administration_changes",
+        "new.transfer_progress is not null",
+        () => pass.complete(change)
+      );
+      expect(await pass.lastState()).toBe("confirmed");
+      expect((await pass.complete(change)).completedAt).not.toBeNull();
+      expect(await pass.namedDays("givenAway")).toEqual([at(29)]);
+    });
+
+    test("keeps no seat of its own once its booking is gone from Dotypos", async () => {
+      const pass = await grantWithMovedDay();
+      await pass.setLength(28);
+      pass.provider.reservations.delete(pass.movedBooking().id);
+      pass.fill(29, 2);
+      await pass.setLength(30);
+      expect(pass.seatsOn(29)).toBe(1);
+    });
+
+    test("is followed again when staff move it back during its cancellation", async () => {
+      const pass = await grantWithMovedDay();
+      pass.staffMoveTo(at(29));
+      const change = await pass.beginValidity(28);
+      pass.refuse(({ status }) => status === "CANCELLED");
+      expect((await pass.complete(change)).completedAt).toBeNull();
+      expect(await pass.lastState()).toBe("cancelling");
+      expect(await pass.namedDays("conflicts")).toEqual([at(28), at(29)]);
+
+      pass.refuse(() => false);
+      pass.staffMoveTo(at(movedTo));
+      expect((await pass.complete(change)).completedAt).not.toBeNull();
+      expect(await pass.lastState()).toBe("confirmed");
+      expect(await pass.namedDays("conflicts")).toEqual([]);
+    });
+
+    test.each([
+      ["before the extension gives up", false],
+      ["once the extension is being rolled back", true],
+    ])(
+      "is not the day staff must check when an extension has two bookings, found %s",
+      async (_, isRollingBack) => {
+        const pass = await grantWithMovedDay();
+        await pass.setLength(28);
+        const before = pass.booked().map(({ id }) => id);
+        const change = await pass.beginValidity(29);
+        await failWrites(
+          "workspace_reservations",
+          "new.reservation_state = 'held'",
+          () => pass.complete(change)
+        );
+        const added = pass.booked().find(({ id }) => !before.includes(id));
+        assert(added);
+        const expireHold = () =>
+          database.pool.query(
+            `update workspace_reservations set reservation_hold_expires_at = now() - interval '1 minute'
+             where pass_id = $1 and reservation_state = 'creating_hold'`,
+            [pass.passId]
+          );
+        if (isRollingBack) {
+          // The rollback starts while Dotypos does not show the booking.
+          pass.provider.reservations.delete(added.id);
+          await expireHold();
+          await pass.complete(change);
+          expect(await pass.namedDays("conflicts")).toEqual([at(28)]);
+          pass.provider.reservations.set(added.id, added);
+        }
+        const copy = DotyposReservationIdSchema.make("8811");
+        pass.provider.reservations.set(copy, { ...added, id: copy });
+        for (let retry = 0; retry < 3; retry++) {
+          if (retry === 1) await expireHold();
+          expect((await pass.complete(change)).failedAt).toBeNull();
+          expect(await pass.namedDays("conflicts")).toEqual([at(28)]);
+        }
+      }
+    );
+
     test("keeps its cancellation unfinished until a failed database write is retried", async () => {
       const pass = await grantWithMovedDay();
       await pass.setLength(28);
       const change = await pass.beginCancel();
-      await database.pool.query(
-        `create function fail_claim() returns trigger language plpgsql as
-         $$ begin raise exception 'Synthetic failed write'; end $$`
+      await failWrites(
+        "workspace_reservations",
+        `new.reservation_state = 'cancelling' and new.dotypos_reservation_id = '${pass.movedId}'`,
+        async () => {
+          expect((await pass.complete(change)).completedAt).toBeNull();
+        }
       );
-      await database.pool.query(
-        `create trigger fail_claim before update on workspace_reservations for each row
-         when (new.reservation_state = 'cancelling' and new.dotypos_reservation_id = '${pass.movedId}')
-         execute function fail_claim()`
-      );
-      const attempt = await pass
-        .complete(change)
-        .catch(() => undefined)
-        .finally(() =>
-          database.pool.query("drop function fail_claim() cascade")
-        );
-      expect(attempt?.completedAt ?? null).toBeNull();
       expect((await pass.complete(change)).completedAt).not.toBeNull();
       expect(pass.booked()).toEqual([]);
     });
