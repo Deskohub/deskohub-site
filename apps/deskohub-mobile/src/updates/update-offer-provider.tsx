@@ -1,5 +1,4 @@
 import { type ReactNode, useCallback, useState } from "react";
-import type { ReadyUpdate } from "./ota-update";
 import { UpdateOfferContext } from "./update-offer";
 import { useUpdatePrompt } from "./use-update-prompt";
 
@@ -9,15 +8,13 @@ import { useUpdatePrompt } from "./use-update-prompt";
  * same prompt. Mounted once at the root.
  */
 export function UpdateOfferProvider({
-  initialReadyUpdate,
   settled,
   children,
 }: {
-  readonly initialReadyUpdate?: ReadyUpdate | undefined;
   readonly settled?: boolean;
   readonly children: ReactNode;
 }) {
-  const offer = useUpdatePrompt(initialReadyUpdate, settled);
+  const offer = useUpdatePrompt(settled);
   const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set());
   const host = useCallback(
     (key: string, hosting: boolean) =>
