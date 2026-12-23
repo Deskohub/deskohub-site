@@ -8,21 +8,16 @@ import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-b
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import {
-  holdCustomerAccountAndPassPurchase,
-  WorkspaceLockSections,
-} from "@/db/workspace-locks";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
-import {
-  CustomerAccountSections,
-  HeldCustomerAccount,
-} from "@/features/account/backend/customer-account-sections";
+import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
+import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
+import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { currencyCZK } from "@/shared/money/currencies";
-import type { requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import type { WorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 
 const customerId = DotyposCustomerIdSchema.make("123");
@@ -55,7 +50,7 @@ export function unlimitedPurchaseTestLayer({
   email,
   dotypos,
 }: {
-  readonly testDatabase: ReturnType<typeof requireTestDatabase>;
+  readonly testDatabase: WorkspacePostgresTestDatabase;
   readonly accountId: CustomerAccountId;
   readonly email: string;
   readonly dotypos: typeof DotyposService.Service;
@@ -66,10 +61,13 @@ export function unlimitedPurchaseTestLayer({
     email,
     deletionRequested: false,
   };
+  const advisoryLock = WorkspaceDatabaseAdvisoryLock.makeLayer(
+    testDatabase.databasePool
+  );
   return Layer.mergeAll(
     testDatabase.layer,
     Layer.succeed(DotyposService, dotypos),
-    WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
+    advisoryLock,
     WorkspaceReservationRepository.Default.pipe(
       Layer.provide(testDatabase.layer)
     ),
@@ -79,28 +77,29 @@ export function unlimitedPurchaseTestLayer({
     Layer.mock(CurrentCustomerAccount, {
       requireActive: Effect.succeed(session),
       peek: Effect.succeed({
-        kind: "linked",
+        kind: "linked" as const,
         session,
+        reviewMarker: "absent" as const,
         account: { accountId, dotyposCustomerId: customerId },
         autoLinked: false,
       }),
     }),
-    Layer.mock(CustomerAccountSections, {
-      withActiveAccount: (buyer, operation, options) => {
-        const hold = options?.passPurchaseOrderId
-          ? holdCustomerAccountAndPassPurchase(
-              buyer,
-              options.passPurchaseOrderId
-            )
-          : WorkspaceLockSections.customerAccount(buyer);
-        return hold(
-          Effect.provideService(operation, HeldCustomerAccount, {
-            accountId: buyer,
-            email,
-          })
-        );
-      },
-    }),
+    CustomerAccountSections.Default.pipe(
+      Layer.provide([
+        Layer.succeed(CustomerAuthentication, {
+          currentUser: Effect.succeed(session),
+        }),
+        Layer.mock(CustomerAccountLinkRepository, {
+          findActivityState: () =>
+            Effect.succeed({
+              kind: "active" as const,
+              email,
+              deletionRequestedAt: null,
+            }),
+        }),
+        advisoryLock,
+      ])
+    ),
     Layer.mock(CustomerAccountContactService, {}),
     passCheckoutTestServices(Effect.succeed(true)),
     Layer.mock(DiscountService, {
