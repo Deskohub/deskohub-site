@@ -58,12 +58,10 @@ export const registerSiteTool = (
  * `signal` aborts. The public tools never wait for the session's. The quote
  * tool is published for page tools that build on its input.
  */
-export const registerSiteTools = ({ signal, ...page }: SiteToolsPage) =>
+export const registerSiteTools = (page: SiteToolsPage) =>
   listAgentTools.pipe(
     Effect.map((tools) => tools.filter(isSiteTool)),
-    Effect.tap((tools) =>
-      registerListedTools(tools, callAgentTool, { ...page, signal })
-    ),
+    Effect.tap((tools) => registerListedTools(tools, callAgentTool, page)),
     Effect.tap((tools) =>
       Effect.sync(() => publishQuoteTool(findQuoteTool(tools)))
     ),
@@ -78,7 +76,7 @@ export const registerSiteTools = ({ signal, ...page }: SiteToolsPage) =>
               )
             ),
             Effect.flatMap((tools) =>
-              registerListedTools(tools, callSessionTool, { ...page, signal })
+              registerListedTools(tools, callSessionTool, page)
             )
           )
     ),
@@ -88,7 +86,7 @@ export const registerSiteTools = ({ signal, ...page }: SiteToolsPage) =>
     Effect.ignore,
     runWorkspaceBrowserEffectUntilAbort(
       "agent-tools.site-tools.register",
-      signal
+      page.signal
     )
   );
 
