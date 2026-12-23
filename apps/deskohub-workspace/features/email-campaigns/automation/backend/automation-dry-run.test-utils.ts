@@ -1,4 +1,4 @@
-import { DotyposService } from "@deskohub/dotypos";
+import type { DotyposService } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { PassReminderReads } from "@/features/passes/backend/pass-reminder-reads.service";
@@ -13,13 +13,14 @@ import { AutomationDryRun } from "./automation-dry-run.service";
 import { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
 
 export const passReminderReadsTestLayer = (
-  database: WorkspacePostgresSuiteDatabase
+  database: WorkspacePostgresSuiteDatabase,
+  dotypos: Layer.Layer<DotyposService>
 ) =>
   PassReminderReads.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
         database.layer,
-        Layer.mock(DotyposService, {}),
+        dotypos,
         Layer.mock(AdvisoryAvailabilityInventory, {
           tables: Effect.die(
             new Error("An automation dry run must not read desk labels.")
@@ -51,7 +52,7 @@ export const makeAutomationDryRunner = (input: {
         input.database.layer,
         input.dotypos,
         candidates,
-        passReminderReadsTestLayer(input.database),
+        passReminderReadsTestLayer(input.database, input.dotypos),
         CampaignRecipientService.Default.pipe(
           Layer.provide(Layer.merge(candidates, audienceFacts))
         ),
