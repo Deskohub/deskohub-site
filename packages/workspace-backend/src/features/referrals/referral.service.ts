@@ -802,9 +802,9 @@ export class ReferralService extends Context.Service<
         const findAcceptanceWindow = Effect.fnUntraced(function* (
           dotyposCustomerId: DotyposCustomerId
         ) {
-          const history =
-            yield* standing.loadCustomerHistoryInTurn(dotyposCustomerId);
-          if (history.hasPreviousPaidBooking) return "closed" as const;
+          if (yield* standing.hasPreviousPaidBookingInTurn(dotyposCustomerId)) {
+            return "closed" as const;
+          }
           const [pendingOrder] = yield* db
             .select({ id: orders.id })
             .from(orders)

@@ -1,8 +1,12 @@
-import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
+import {
+  customerLifecycle,
+  type DotyposCustomerId,
+  DotyposService,
+} from "@deskohub/dotypos";
 import type { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import { formatReferrerDiscountPercentage } from "@deskohub/workspace-domain/features/referrals/referrer-discount";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import {
   WorkspaceDatabase,
   workspaceStatementConcurrency,
@@ -17,7 +21,7 @@ import {
 import { workspaceReservations } from "../../db/schema/workspace-reservations";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { isWithdrawnInFull } from "../withdrawal/backend/withdrawn-contracts";
-import type { ReferralAccountSummary } from "./contracts";
+import type { ReferralAccountSummary, ReferralOutage } from "./contracts";
 import {
   countEligibleReferralInvitees,
   hasPreviousPaidBooking,
@@ -40,7 +44,7 @@ const isReservationCancelled = (input: {
  * A customer's standing in the referral program: their bookings as referral
  * evidence, their invitees and their savings. These reads fan out across
  * Dotypos and the database, so they run outside every Workspace transaction.
- * Inside one, read history with `loadCustomerHistoryInTurn`.
+ * Inside one, use `hasPreviousPaidBookingInTurn`.
  */
 export const makeReferralStandingReads = Effect.gen(function* () {
   const { db } = yield* WorkspaceDatabase;
@@ -174,6 +178,46 @@ export const makeReferralStandingReads = Effect.gen(function* () {
     )
   );
 
+  /**
+   * Whether an expired Dotypos customer with this customer's email paid for a
+   * booking. A returning person whose record expired gets a new customer, which
+   * must not make them a first-time one. Reads one at a time, like
+   * `loadCustomerHistoryInTurn`.
+   */
+  const hasPaidBookingUnderExpiredCustomer = Effect.fn(
+    "ReferralStanding.hasPaidBookingUnderExpiredCustomer"
+  )(function* (dotyposCustomerId: DotyposCustomerId) {
+    const customer = Option.getOrUndefined(
+      yield* dotypos.getCustomer(dotyposCustomerId)
+    );
+    if (!customer?.email) return false;
+    const { matches } = yield* dotypos.findCustomer(
+      { firstName: "", email: customer.email },
+      { lookupFields: ["email"] }
+    );
+    const now = yield* DateTime.nowAsDate;
+    for (const match of matches) {
+      if (
+        match.id !== dotyposCustomerId &&
+        customerLifecycle(match, now) === "expired" &&
+        (yield* loadCustomerHistoryInTurn(match.id)).hasPreviousPaidBooking
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+
+  const hasPreviousPaidBookingInTurn = Effect.fn(
+    "ReferralStanding.hasPreviousPaidBookingInTurn"
+  )(function* (dotyposCustomerId: DotyposCustomerId) {
+    const history = yield* loadCustomerHistoryInTurn(dotyposCustomerId);
+    return (
+      history.hasPreviousPaidBooking ||
+      (yield* hasPaidBookingUnderExpiredCustomer(dotyposCustomerId))
+    );
+  });
+
   const findInvitees = Effect.fn("ReferralStanding.findInvitees")(
     (referrerDotyposCustomerId: DotyposCustomerId) =>
       db
@@ -274,7 +318,8 @@ export const makeReferralStandingReads = Effect.gen(function* () {
   );
 
   /**
-   * `closed` once the customer has a prior paid booking, `held` while an
+   * `closed` once the customer has a prior paid booking, also under an expired
+   * Dotypos customer with the same email, `held` while an
    * active invitation claim holds the invitation for a payment, otherwise
    * `open`. A checkout counts only claims, because its own booking may be the
    * one whose payment is pending.
@@ -306,11 +351,19 @@ export const makeReferralStandingReads = Effect.gen(function* () {
         { concurrency }
       )
     ).pipe(
-      Effect.map(([history, activeClaims]): InvitationWindow => {
-        if (history.hasPreviousPaidBooking) return "closed";
-        if (activeClaims.length > 0) return "held";
-        return "open";
-      })
+      Effect.flatMap(
+        ([history, activeClaims]): Effect.Effect<
+          InvitationWindow,
+          ReferralOutage
+        > => {
+          if (history.hasPreviousPaidBooking) return Effect.succeed("closed");
+          if (activeClaims.length > 0) return Effect.succeed("held");
+          return Effect.map(
+            hasPaidBookingUnderExpiredCustomer(dotyposCustomerId),
+            (returning) => (returning ? "closed" : "open")
+          );
+        }
+      )
     )
   );
 
@@ -353,7 +406,7 @@ export const makeReferralStandingReads = Effect.gen(function* () {
     );
 
   return {
-    loadCustomerHistoryInTurn,
+    hasPreviousPaidBookingInTurn,
     eligibleInviteeCount,
     findInvitationWindow,
     loadAccountSummary,

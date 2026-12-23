@@ -5,15 +5,19 @@ import assert from "node:assert/strict";
 import {
   DotyposBranchIdSchema,
   DotyposCloudIdSchema,
+  type DotyposCustomer,
   type DotyposCustomerId,
   DotyposCustomerIdSchema,
+  DotyposCustomerSchema,
   type DotyposReservation,
   type DotyposReservationId,
   DotyposReservationIdSchema,
   DotyposService,
   DotyposUnavailable,
+  FindCustomerResult,
 } from "@deskohub/dotypos";
-import { Cause, Effect, Exit, Layer, Result } from "effect";
+import { testEmailAddress } from "@deskohub/test-email";
+import { Cause, Effect, Exit, Layer, Option, Result, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
@@ -174,7 +178,9 @@ const makeReferralLayer = (
     customerId,
   }) => Effect.succeed(reservationsOf(customerId)),
   /** Whether the `referrals` feature flag releases the program. */
-  released = true
+  released = true,
+  /** The Dotypos customers sharing the customer's email, their own first. */
+  customers: readonly DotyposCustomer[] = []
 ) => {
   const databaseLayer = Layer.succeed(
     WorkspaceDatabase,
@@ -203,6 +209,21 @@ const makeReferralLayer = (
         ),
         Layer.mock(DotyposService, {
           listReservations,
+          getCustomer: (id) =>
+            Effect.succeed(
+              Option.fromNullishOr(
+                customers.find((customer) => customer.id === id)
+              )
+            ),
+          findCustomer: () =>
+            Effect.succeed(
+              customers[0]
+                ? FindCustomerResult.Matched({
+                    customer: customers[0],
+                    matches: customers,
+                  })
+                : FindCustomerResult.NotFound({ matches: [] })
+            ),
         })
       )
     )
@@ -2228,6 +2249,65 @@ describe.skipIf(!testDatabase)(
       }
     );
 
+    test.each([
+      {
+        earlier: "a paid booking",
+        checkout: "ineligible",
+        acceptance: "ineligible",
+      },
+      {
+        earlier: "no paid booking",
+        checkout: "eligible",
+        acceptance: "accepted",
+      },
+    ])(
+      "decides by $earlier under an expired record with the same email",
+      async ({ earlier, checkout, acceptance }) => {
+        const context = await createVerdictContext();
+        const expiredCustomerId = uniqueDotyposId();
+        const makeCustomer = (
+          id: DotyposCustomerId,
+          expireDate: string | null
+        ) =>
+          Schema.decodeUnknownSync(DotyposCustomerSchema)({
+            id,
+            _cloudId: "synthetic-cloud",
+            email: testEmailAddress("returning-referral"),
+            firstName: "Returning",
+            points: "0",
+            flags: "0",
+            display: true,
+            deleted: false,
+            expireDate,
+          });
+        const layer = makeReferralLayer(
+          context.invitee,
+          undefined,
+          undefined,
+          undefined,
+          [
+            makeCustomer(context.invitee.dotyposCustomerId, null),
+            makeCustomer(expiredCustomerId, "2020-01-01T00:00:00.000Z"),
+          ]
+        );
+        try {
+          if (earlier === "a paid booking") {
+            await insertPaidBooking(expiredCustomerId);
+          }
+          const { code } = context.referrer;
+          expect(
+            outcomeOf(await evaluateAtCheckout(context, code, layer))
+          ).toBe(checkout);
+          expect(outcomeOf(await acceptAtAccount(context, code, layer))).toBe(
+            acceptance
+          );
+        } finally {
+          await deleteBookings([expiredCustomerId]);
+          await context.cleanup();
+        }
+      }
+    );
+
     test("rejects the customer's own code at checkout and at acceptance", async () => {
       const referrer = await createActiveReferrer();
       try {
@@ -2378,6 +2458,7 @@ describe.skipIf(!testDatabase)(
                 )
               ),
               Layer.mock(DotyposService, {
+                getCustomer: () => Effect.succeedNone,
                 listReservations: () => Effect.succeed([]),
               })
             )
@@ -2520,6 +2601,7 @@ const makeAccountPrerequisiteLayer = (input: {
           )
         ),
         Layer.mock(DotyposService, {
+          getCustomer: () => Effect.succeedNone,
           listReservations: () => Effect.succeed([]),
         })
       )

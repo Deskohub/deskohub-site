@@ -111,7 +111,10 @@
      deletion.
   3. With none active, reserve the profile that expired last before
      reactivating it. Only a confirmed activation promotes the reservation to
-     a link. A retry keeps the reserved profile, even beside an active one.
+     a link. A retry keeps the reserved profile, unless it is still expired and
+     an active one exists: then confirm its expiry under If-Match, release the
+     reservation, and link the active one. Reviving both would leave the email
+     with two active profiles, and every later booking for it ambiguous.
   4. No match requires profile completion; create the Dotypos profile only
      after the customer completes it.
   5. Ambiguous, deleted, unusable, or already-claimed profiles return the
@@ -124,9 +127,10 @@
   A create reserves its ID as soon as it is known.
   Reconcile pending work before retry. A matching email alone cannot prove
   a lost write. Do not send another create on an inconclusive search.
-- Run the held steps inside `CustomerAccountSections.withCustomerEmail` for
-  the login email, entered after the account section, so bookings and gifts
-  can't create another customer meanwhile.
+- Everything after step 1 runs inside `CustomerAccountSections.withCustomerEmail`
+  for the login email, so bookings and gifts can't create another customer
+  meanwhile. `existingLinkOr` checks the link first and takes that lock only
+  for an unlinked account, so a linked one never waits for a booking.
 - Claim links through database uniqueness and conflict rereads, so same-account
   races converge and a customer claimed by another account is rejected. Only
   the call that inserted a link reports `created`. A signup referral passed to
@@ -135,7 +139,7 @@
   completion input.
 - Profile creation (`CustomerProfileService.create`, in its own `active`
   account section, reused when an enclosing section holds the account) reruns
-  the held resolution steps (`resolveHeldCustomerAccountLink`) and creates only on
+  the held resolution steps (`linkExactEmailCustomer`) and creates only on
   `not-found`. After a failed link write the retry verifies the marker on
   the exact-email match and checks the reserved ID before linking. An empty
   success array or uncertain create leaves the intent in place. A definitive

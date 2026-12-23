@@ -172,7 +172,7 @@ describe("CustomerDotyposAdapter", () => {
       });
     });
 
-    test("keeps an expired profile whose reactivation is pending, even beside a current one", async () => {
+    test("a current profile wins over an expired one whose reactivation is pending", async () => {
       const current = makeCustomer({ id: "60444" });
       const classify = (pendingCustomerId?: DotyposCustomer["id"]) =>
         runWithDotypos(
@@ -192,12 +192,39 @@ describe("CustomerDotyposAdapter", () => {
             )
         );
 
-      expect(await classify()).toEqual({
-        kind: "matched",
-        state: "active",
-        customerId: current.id,
+      for (const pendingCustomerId of [undefined, expiredCustomer.id]) {
+        expect(await classify(pendingCustomerId)).toEqual({
+          kind: "matched",
+          state: "active",
+          customerId: current.id,
+        });
+      }
+    });
+
+    test("without a current profile, the pending one wins over one that expired later", async () => {
+      const expiredLater = makeCustomer({
+        id: "60444",
+        expireDate: "2021-01-01T00:00:00Z",
       });
-      expect(await classify(expiredCustomer.id)).toEqual({
+
+      expect(
+        await runWithDotypos(
+          {
+            findCustomer: () =>
+              Effect.succeed(
+                FindCustomerResult.Matched({
+                  customer: expiredLater,
+                  matches: [expiredCustomer, expiredLater],
+                })
+              ),
+          },
+          (adapter) =>
+            adapter.classifyExactEmailCustomers(
+              customerEmail,
+              expiredCustomer.id
+            )
+        )
+      ).toEqual({
         kind: "matched",
         state: "expired",
         customerId: expiredCustomer.id,

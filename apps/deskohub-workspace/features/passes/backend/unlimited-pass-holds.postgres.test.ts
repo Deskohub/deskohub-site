@@ -1960,6 +1960,73 @@ it.each([
   }
 );
 
+it("refuses a nameless recipient alike with no Dotypos record and with only an expired one, before any order", async () => {
+  const outcomes = await Promise.all(
+    (["new", "expired"] as const).map((standing) => {
+      const accountId = newAccountId();
+      const holderEmail = testEmailAddress(`unlimited-nameless-${standing}`);
+      const expired = Schema.decodeUnknownSync(DotyposCustomerSchema)({
+        id: "455",
+        _cloudId: "1",
+        email: holderEmail,
+        firstName: "Expired holder",
+        points: "0",
+        flags: "0",
+        display: true,
+        deleted: false,
+        expireDate: "2020-01-01T00:00:00.000Z",
+      });
+      const provider = makeUnlimitedDraftProvider();
+      const layer = unlimitedNewDraftLayer(
+        accountId,
+        testEmailAddress(`unlimited-nameless-buyer-${standing}`),
+        {
+          ...provider.service,
+          findCustomer: () =>
+            Effect.succeed(
+              standing === "expired"
+                ? { _tag: "Matched", customer: expired, matches: [expired] }
+                : { _tag: "NotFound", matches: [] }
+            ),
+          createCustomer: () => Effect.die("no name to create a customer with"),
+        }
+      );
+      const orderId = orderIdSchema.make(crypto.randomUUID());
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* WorkspaceDatabase;
+          yield* db.insert(customerAccounts).values({ id: accountId });
+          const outcome = yield* Effect.result(
+            beginUnlimitedPassPurchase({
+              orderId,
+              locale: "en-US" as const,
+              selection: {
+                tier: "reserved-desk" as const,
+                startDate: date(getCurrentWorkspaceDate().add({ days: 2 })),
+              },
+              holderEmail,
+            })
+          );
+          const recorded = yield* db
+            .select({ id: orders.id })
+            .from(orders)
+            .where(eq(orders.id, orderId));
+          return { outcome, recorded, holds: provider.reservations.size };
+        }).pipe(Effect.provide(layer))
+      );
+    })
+  );
+  for (const outcome of outcomes) {
+    expect(outcome).toEqual({
+      outcome: Result.fail(
+        expect.objectContaining({ reason: "holder-unavailable" })
+      ),
+      recorded: [],
+      holds: 0,
+    });
+  }
+});
+
 async function checkDelayedContinue(
   retirement: "replacement" | "capacity refusal"
 ) {
