@@ -429,6 +429,15 @@ export function CoworkReservationForm({
       }}
       selection={{
         kind: coworkSelectionLink.kind,
+        // A workstation the customer's agent names is the customer's choice,
+        // even the one the form had already added.
+        onApply: (searchParams) => {
+          const { monitorOption } = coworkSelectionLink.readSelection(
+            searchParams,
+            { locale }
+          );
+          if (monitorOption !== undefined) onManualWorkstationSelection();
+        },
         fromSearchParams: (searchParams, visit) => {
           for (const { name, value } of coworkSelectionLink.readFieldValues(
             searchParams,

@@ -81,6 +81,7 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
+import { isLinkedWorkstationAutoAdded } from "../cowork-workstation-origin-link";
 import { formatCoworkOvernightStay } from "./cowork-stay-display";
 
 const testEmailAddressForAda = testEmailAddress("ada");
@@ -3010,6 +3011,110 @@ describe("CoworkReservationForm advertised pricing", () => {
         "sealed-reserved-desk-advertised-price"
       );
     });
+
+    test("keeps the workstation's origin out of the submitted reservation", async () => {
+      const view = renderForm({
+        initialValues: reservedDeskFormValues(requiredDate),
+      });
+      await waitForCheckout(view);
+      expect(linkedParam("workstationOrigin")).toBe("auto-added");
+
+      const submission = await submitReservation(view);
+      expect(submission.reservation?.monitorOption).toBe("2x32-qhd");
+      const submitted = JSON.stringify(executeAsync.mock.calls[0]?.[0]);
+      expect(submitted).not.toContain("workstationAutoAdded");
+      expect(submitted).not.toContain("workstationOrigin");
+    });
+
+    test.each([
+      ["another monitor", "2x27-4k"],
+      ["the monitor the form had added", "2x32-qhd"],
+    ] as const)(
+      "keeps %s chosen through the site tool after a reload",
+      async (_, monitorOption) => {
+        const availabilityFetch = globalThis.fetch;
+        const endpoint = mockAgentToolEndpoint(({ params }) =>
+          agentToolEventStream({
+            structuredContent:
+              params.name === "get_quote"
+                ? {
+                    family: "cowork",
+                    total: { amount: "530.00", currency: "CZK" },
+                    regular_price: { amount: "530.00", currency: "CZK" },
+                    quoted_at: "2099-07-29T08:00:00Z",
+                    reservation_url: `https://deskohub.test/reservation/cowork?entryTier=reserved-desk&date=${requiredDate}&coffee=true&monitorOption=${monitorOption}`,
+                  }
+                : {},
+          })
+        );
+        const agentToolFetch = globalThis.fetch;
+        globalThis.fetch = Object.assign(
+          (...args: Parameters<typeof fetch>) =>
+            (String(args[0]) === "/api/mcp"
+              ? agentToolFetch
+              : availabilityFetch)(...args),
+          { preconnect: agentToolFetch.preconnect }
+        );
+        const modelContext = installFakeModelContext();
+
+        try {
+          const view = renderForm({
+            checkoutCustomer: { status: "signed-out" },
+            initialValues: {
+              ...reservedDeskFormValues(requiredDate),
+              name: "",
+              email: "",
+              phone: "",
+            },
+          });
+          await waitForCheckout(view);
+          expect(linkedParam("workstationOrigin")).toBe("auto-added");
+          act(() => publishQuoteTool(publishedQuoteTool));
+          await waitFor(() => {
+            expect(modelContext.registered.has("prepare_reservation")).toBe(
+              true
+            );
+          });
+
+          const result = await modelContext
+            .getTool("prepare_reservation")
+            .execute({
+              family: "cowork",
+              date: requiredDate,
+              tier: "reserved-desk",
+              monitor_option: monitorOption,
+            });
+
+          expect(result).toMatchObject({
+            error: { code: "contact_details_required" },
+          });
+          await waitFor(() => {
+            expect(linkedParam("monitorOption")).toBe(monitorOption);
+            expect(linkedParam("workstationOrigin")).toBeNull();
+          });
+          view.unmount();
+        } finally {
+          act(() => publishQuoteTool(undefined));
+          modelContext.uninstall();
+          endpoint.restore();
+          globalThis.fetch = availabilityFetch;
+        }
+
+        const reloaded = renderForm({
+          initialValues: reservedDeskFormValues(requiredDate, monitorOption),
+          initialWorkstationAutoAdded: isLinkedWorkstationAutoAdded(
+            new URL(window.location.href).searchParams,
+            { monitorOption }
+          ),
+        });
+        await waitForCheckout(reloaded);
+        await selectCalendarDate(reloaded, availableDate);
+        await waitForCheckout(reloaded);
+
+        expect(isWorkstationOn(reloaded)).toBe(true);
+        expect(linkedParam("monitorOption")).toBe(monitorOption);
+      }
+    );
   });
 
   test("starts the calendar at the Prague workspace date instead of the browser date", async () => {
