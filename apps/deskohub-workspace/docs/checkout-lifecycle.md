@@ -109,11 +109,11 @@ The page shows the price and availability for the linked start date. A linked da
 
 As the customer changes a selection, each reservation page writes it back to its URL with the same parameters a link uses:
 
-- cowork: `entryTier`, `date`, `coffee`, `monitorOption` (`none` when the customer turns an optional workstation off, so the customer's last reservation doesn't turn it back on)
+- cowork: `entryTier`, `date`, `coffee`, `monitorOption` (`none` when the customer turns an optional workstation off, so the customer's last reservation doesn't turn it back on), and `workstationOrigin=auto-added` while the workstation is one the page added itself because the day has only workstation desks left
 - meeting room: `startDateTime`, `duration`
 - office: `startsOn`, `dayCount`, `seats` (the day count only once it's a valid count)
 
-Reloading the page, or opening a copy of its URL, restores the same selection, including after returning from the order summary to edit it. The update replaces the current browser history entry, so Back still leaves the page in one step. The page never writes `name`, `email`, `phone`, or `customer` to the URL, so contact details don't reach browser history or analytics; these parameters in an incoming link are still read and left as they arrived. Every other parameter, such as `discountCode`, also stays as it arrived.
+Reloading the page, or opening a copy of its URL, restores the same selection, including after returning from the order summary to edit it. A workstation the page added itself is removed again when the customer moves to a day that doesn't require one, also after a reload or a sign-in; one the customer chose stays. The update replaces the current browser history entry, so Back still leaves the page in one step. The page never writes `name`, `email`, `phone`, or `customer` to the URL, so contact details don't reach browser history or analytics; these parameters in an incoming link are still read and left as they arrived. Every other parameter, such as `discountCode`, also stays as it arrived.
 
 The contact step adds `step=contact` to the URL, so a reload stays on it; without it the page opens on choosing the space. Details typed by a signed-out visitor come back from sign-in in one sealed `contact` parameter that only this checkout can read and that expires after 30 minutes.
 
