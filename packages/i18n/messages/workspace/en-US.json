@@ -205,6 +205,8 @@
   "passWithdrawalRefundTotal": "Total refund",
   "passWithdrawalRefundNote": "Any amount already refunded counts toward this total. We'll send any remaining refund to your original payment method within 14 days.",
   "withdrawalLoadFailed": "We couldn't load the withdrawal details. Try again.",
+  "withdrawalLoadFailedEmail": "If you can't withdraw here, email your withdrawal to <emailLink>workspace@deskohub.cz</emailLink>.",
+  "withdrawalRefusedEmail": "If you think you're still entitled to withdraw, email <emailLink>workspace@deskohub.cz</emailLink>.",
   "withdrawalNotReceived": "We checked, and we haven't received your withdrawal yet. Confirm it again, or email it to <emailLink>workspace@deskohub.cz</emailLink>.",
   "withdrawalNotReceivedRefused": "We haven't received a withdrawal from you. If you think you're still entitled to withdraw, email <emailLink>workspace@deskohub.cz</emailLink>.",
   "withdrawalUnconfirmed": "We couldn't check whether we received your withdrawal. Confirm it again to be sure: it won't count twice. You can also email it to <emailLink>workspace@deskohub.cz</emailLink>. Once we have it, we'll send a confirmation to {email}.",

@@ -243,11 +243,13 @@ function WithdrawalDialogBody({
                 {},
                 { locale }
               )}
-              {view.notReceived && (
+              {view.reason !== "already_withdrawn" && (
                 <>
                   {" "}
                   <WithdrawalContactCopy
-                    copy={m.withdrawalNotReceivedRefused({}, { locale })}
+                    copy={(view.notReceived
+                      ? m.withdrawalNotReceivedRefused
+                      : m.withdrawalRefusedEmail)({}, { locale })}
                   />
                 </>
               )}
@@ -263,7 +265,14 @@ function WithdrawalDialogBody({
       return (
         <WithdrawalNotice
           locale={locale}
-          message={view.message ?? m.withdrawalLoadFailed({}, { locale })}
+          message={
+            <>
+              {view.message ?? m.withdrawalLoadFailed({}, { locale })}{" "}
+              <WithdrawalContactCopy
+                copy={m.withdrawalLoadFailedEmail({}, { locale })}
+              />
+            </>
+          }
           onClose={onClose}
           onRetry={onRetry}
           title={m.withdrawalConfirmTitle({}, { locale })}
@@ -364,7 +373,11 @@ function WithdrawalSkeletonBlock({
   );
 }
 
-/** Why the statement can't be shown, with a retry where one can help. */
+/**
+ * Why the statement can't be shown, with a retry where one can help. Unless
+ * the withdrawal is received, `message` says where to email one instead: the
+ * right to withdraw doesn't depend on this dialog.
+ */
 function WithdrawalNotice({
   locale,
   message,
