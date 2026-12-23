@@ -707,6 +707,13 @@ const serverLayer = (workspace: FakeWorkspace) => {
                 CustomerAccountLinkRequired
               > => {
                 const current = workspace.data.account;
+                // A linked account just saves: its referral code no longer
+                // counts.
+                if (current.kind === "linked")
+                  return update((data) => ({
+                    ...data,
+                    account: { ...current, profile: storedProfile(save) },
+                  })).pipe(Effect.as({ status: "completed" as const }));
                 if (current.kind !== "completion-required") {
                   return Effect.fail(
                     new CustomerAccountLinkRequired({

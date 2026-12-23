@@ -57,7 +57,7 @@ export class ReferralCodeUnavailable extends Data.TaggedError(
  * The answer to a save or completion was unclear, and the account read after
  * it doesn't hold what was sent.
  */
-export class ProfileNotSaved extends Data.TaggedError("ProfileNotSaved") {}
+class ProfileNotSaved extends Data.TaggedError("ProfileNotSaved") {}
 
 /**
  * What the customer changed and hasn't saved: none while the form shows the

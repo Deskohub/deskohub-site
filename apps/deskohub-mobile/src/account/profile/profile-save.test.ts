@@ -545,6 +545,8 @@ describe("completeProfileAtom", () => {
       });
       const account = AsyncResult.value(registry.get(accountAtom));
       return {
+        registry,
+        workspace,
         state,
         edits: registry.get(completionEditsAtom),
         shown: Option.map(account, ({ kind }) => kind),
@@ -581,6 +583,25 @@ describe("completeProfileAtom", () => {
       });
       expect(shown).toEqual(Option.some("completion-required"));
       expect(edits).toEqual(Option.some(draft));
+    });
+
+    test("creating again after an unknown create ends with the same profile", async () => {
+      const { registry, workspace, draft } = await create((workspace) => {
+        workspace.fail("completeProfile", "unavailable-once-applied");
+        workspace.profileReadable = false;
+      });
+      const created = linkedProfileOf(storedAccount(workspace));
+      workspace.profileReadable = true;
+
+      const state = await submit(registry, completeProfileAtom, {
+        draft,
+        invitationCode: undefined,
+        phoneRegion,
+      });
+
+      expect(state).toEqual({ _tag: "Done", referral: Option.none() });
+      expect(linkedProfileOf(storedAccount(workspace))).toEqual(created);
+      expect(registry.get(completionEditsAtom)).toEqual(Option.none());
     });
   });
 
