@@ -755,6 +755,21 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     ],
   },
   {
+    name: "no-unlogged-rpc-failures", diagnostic: "Answer a failed RPC with answerUnavailable",
+    module: "packages/workspace-backend/src/features/example/example-rpc-handlers.ts",
+    cases: [
+      ["rejects an unavailable answer that drops the failure", "export const answer = (effect) => Effect.catchTag(effect, \"StorageError\", (error) => Effect.fail(new ExampleUnavailable()));\n", true],
+      ["rejects a mapped failure that is ignored", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new ExampleRefused()));\n", true],
+      ["rejects a caught cause that is ignored", "export const answer = (effect) => effect.pipe(Effect.catchCause(() => Effect.succeed(null)));\n", true],
+      ["rejects a caught defect that is ignored", "export const answer = (effect) => effect.pipe(Effect.catchDefect(() => Effect.succeed(null)));\n", true],
+      ["rejects RPC modules named for one call", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new ExampleRefused()));\n", true, "packages/workspace-backend/src/features/example/open-example-rpc.ts"],
+      ["permits the logging helper", "export const answer = answerUnavailable((failure) => failure ? new ExampleExportUnavailable() : new ExampleUnavailable());\n", false],
+      ["permits a refusal worded from its failure", "export const answer = (effect) => effect.pipe(Effect.mapError((error) => new ExampleRefused({ reason: error.reason })));\n", false],
+      ["permits test modules", "export const failure = new ExampleUnavailable();\n", false, "packages/workspace-backend/src/features/example/example-rpc-handlers.test.ts"],
+      ["permits a module that hasn't moved yet", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new GalleryUnavailable()));\n", false, "packages/workspace-backend/src/features/gallery/gallery-rpc-handlers.ts"],
+    ],
+  },
+  {
     name: "no-provider-status-branching", diagnostic: "Don't read a provider outcome's httpStatus",
     module: `${accountBackend}/example.ts`,
     cases: [

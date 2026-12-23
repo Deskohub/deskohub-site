@@ -18,6 +18,7 @@
   "administratorsGrantGranted": "खाते {email} के पास अब व्यवस्थापक की भूमिका है।",
   "administratorsGrantAlreadyAdministrator": "खाते {email} के पास पहले से व्यवस्थापक की भूमिका है। कुछ नहीं बदला।",
   "administratorsGrantAccountNotFound": "इस email से कोई भी खाता Deskohub में साइन इन नहीं करता। संबंधित व्यक्ति से इस email से एक बार Deskohub में साइन इन करने का अनुरोध करें, फिर से कोशिश करें।",
+  "administratorsGrantReviewAccount": "यह email ऐप कैटलॉग के रिव्यू खाते का है। रिव्यू खाते को व्यवस्थापक की भूमिका नहीं दी जा सकती। कोई दूसरा email दर्ज करें।",
   "administratorsGrantFailed": "व्यवस्थापक की भूमिका नहीं दी जा सकी। फिर से कोशिश करें।",
   "administratorsEmailRequired": "email पता दर्ज करें।",
   "administratorsEmailInvalid": "मान्य email पता दर्ज करें।",

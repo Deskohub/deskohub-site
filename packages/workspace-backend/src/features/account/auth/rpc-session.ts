@@ -44,6 +44,10 @@ export const resolveRpcSession = Effect.fnUntraced(function* (
   const headers = new Headers({ cookie });
   if (!getSessionCookie(headers)) return Option.none();
   if (Option.isNone(authority) || Option.isNone(reviews)) {
+    yield* Effect.logError("RPC session can't be read without its services", {
+      sessionAuthority: Option.isSome(authority),
+      reviewAccounts: Option.isSome(reviews),
+    });
     return yield* new CallerAuthenticationUnavailable();
   }
 

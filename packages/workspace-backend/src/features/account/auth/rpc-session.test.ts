@@ -23,6 +23,7 @@ import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.re
 import {
   RequireAdministratorLive,
   RequireCustomerLive,
+  resolveRpcSession,
   WorkspaceSessionAuthority,
 } from "./rpc-session";
 
@@ -202,4 +203,21 @@ test("distinguishes authority and role lookup failures from authorization decisi
       causes,
     });
   }
+});
+
+test("logs a session it can't read for lack of its services", async () => {
+  const log = capturedCloudLog();
+  const failure = await Effect.runPromise(
+    resolveRpcSession(
+      "__Secure-better-auth.session_token=synthetic-session",
+      Option.none(),
+      Option.none()
+    ).pipe(Effect.flip, Effect.provide(log.layer))
+  );
+  expect(failure).toMatchObject({ _tag: "CallerAuthenticationUnavailable" });
+  expect(log.lines).toHaveLength(1);
+  expect(JSON.parse(log.lines[0] ?? "")).toMatchObject({
+    severity: "ERROR",
+    details: [{ sessionAuthority: false, reviewAccounts: false }],
+  });
 });

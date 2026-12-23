@@ -18,6 +18,7 @@
   "administratorsGrantGranted": "Účet {email} má nyní roli administrátora.",
   "administratorsGrantAlreadyAdministrator": "Účet {email} už roli administrátora má. Nic se nezměnilo.",
   "administratorsGrantAccountNotFound": "S tímto e-mailem se do Deskohubu nepřihlašuje žádný účet. Požádejte danou osobu, aby se tímto e-mailem jednou přihlásila do Deskohubu, a zkuste to znovu.",
+  "administratorsGrantReviewAccount": "Tento e-mail patří recenznímu účtu pro katalog aplikací. Takový účet nemůže mít roli administrátora. Zadejte jiný e-mail.",
   "administratorsGrantFailed": "Roli administrátora se nepodařilo udělit. Zkuste to znovu.",
   "administratorsEmailRequired": "Zadejte e-mailovou adresu.",
   "administratorsEmailInvalid": "Zadejte platnou e-mailovou adresu.",
