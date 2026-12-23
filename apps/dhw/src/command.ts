@@ -2678,7 +2678,9 @@ const salesListCommand = Command.make("list", {}, () =>
             sale.association.kind,
             ...(sale.association.kind === "associated" &&
             sale.association.withheldFromCustomers
-              ? ["Customers never get it: needs a title and all-day dates"]
+              ? [
+                  "Customers don't get this sale: the event needs a title and must be all-day, as must any series it belongs to",
+                ]
               : []),
           ].join("\t")
         );
