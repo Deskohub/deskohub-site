@@ -4,9 +4,14 @@ import {
   type Browser,
   chromium,
   expect as expectInBrowser,
+  firefox,
   type Page,
+  webkit,
 } from "@playwright/test";
-import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
+import {
+  playwrightBrowserInstalled,
+  playwrightChromiumAvailable,
+} from "@/shared/testing/playwright-browser";
 import { compileWorkspaceAppStyles } from "@/shared/testing/workspace-app-styles.test-utils";
 
 const chromiumAvailable = await playwrightChromiumAvailable();
@@ -35,9 +40,13 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (check: (page: Page) => Promise<void>) => {
-  if (!browser) throw new Error("The dialog browser has not been launched.");
-  const page = await browser.newPage({
+const withPage = async (
+  check: (page: Page) => Promise<void>,
+  pageBrowser = browser
+) => {
+  if (!pageBrowser)
+    throw new Error("The dialog browser has not been launched.");
+  const page = await pageBrowser.newPage({
     viewport: { width: 1896, height: 1212 },
   });
   try {
@@ -171,6 +180,141 @@ test
         await expectInBrowser(panel).toHaveCount(0);
       });
     }
+  }
+);
+
+for (const engine of [chromium, firefox, webkit]) {
+  // Every check needs Chromium's harness; CI has no other browser installed.
+  const available =
+    chromiumAvailable && (await playwrightBrowserInstalled(engine));
+
+  test.skipIf(!available)(
+    `focus stays in view in a tall pop-up in ${engine.name()}`,
+    async () => {
+      const engineBrowser = await engine.launch({ headless: true });
+      try {
+        for (const { name, width, height, rootFontSize } of smallScreens) {
+          for (const surface of ["form", "form sheet"]) {
+            await withPage(async (page) => {
+              await page.setViewportSize({ width, height });
+              await page.emulateMedia({ reducedMotion: "reduce" });
+              if (rootFontSize)
+                await page.addStyleTag({
+                  content: `html { font-size: ${rootFontSize} }`,
+                });
+              await page
+                .getByRole("button", {
+                  name: `Open tall ${surface}`,
+                  exact: true,
+                })
+                .click();
+              const panel = page.getByRole("dialog", {
+                name: `Tall ${surface}`,
+              });
+              const firstField = panel.getByLabel("First field");
+              const lastAction = panel.getByRole("button", {
+                name: "Last action",
+              });
+              const close = panel.getByRole("button", {
+                name: "Close",
+                exact: true,
+              });
+              await expectInBrowser(firstField).toBeFocused();
+
+              // Forwards from the close button at the end of the content.
+              await close.focus();
+              await panel.evaluate((node) => {
+                node.scrollTop = node.scrollHeight;
+              });
+              await expectInBrowser(firstField).not.toBeInViewport();
+              await page.keyboard.press("Tab");
+              await expectInBrowser(firstField).toBeFocused();
+              await expectInBrowser(firstField, name).toBeInViewport({
+                ratio: 1,
+              });
+
+              // Backwards from the first field, over the close button.
+              await page.keyboard.press("Shift+Tab");
+              await expectInBrowser(close).toBeFocused();
+              await expectInBrowser(close).toBeInViewport({ ratio: 1 });
+              // WebKit's plain Tab passes over buttons.
+              if (engine === webkit) return;
+              await page.keyboard.press("Shift+Tab");
+              await expectInBrowser(lastAction).toBeFocused();
+              await expectInBrowser(lastAction, name).toBeInViewport({
+                ratio: 1,
+              });
+            }, engineBrowser);
+          }
+        }
+      } finally {
+        await engineBrowser.close();
+      }
+    }
+  );
+
+  test.skipIf(!available)(
+    `a pop-up whose first control is out of view opens at its title in ${engine.name()}`,
+    async () => {
+      const engineBrowser = await engine.launch({ headless: true });
+      try {
+        await withPage(async (page) => {
+          await page.setViewportSize({ width: 667, height: 375 });
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          await page
+            .getByRole("button", { name: "Open tall dialog", exact: true })
+            .click();
+          const panel = page.getByRole("dialog", { name: "Tall dialog" });
+          await expectInBrowser(panel).toBeFocused();
+          await expectInBrowser(
+            panel.getByRole("heading", { name: "Tall dialog" })
+          ).toBeInViewport({ ratio: 1 });
+          await page.keyboard.press("End");
+          await expectInBrowser(
+            panel.getByRole("button", { name: "Last action" })
+          ).toBeInViewport({ ratio: 1 });
+        }, engineBrowser);
+      } finally {
+        await engineBrowser.close();
+      }
+    }
+  );
+}
+
+test.skipIf(!chromiumAvailable)(
+  "dialog actions grow with labels that wrap",
+  async () => {
+    await withPage(async (page) => {
+      const open = page.getByRole("button", { name: "Open long labels" });
+      const actions = page
+        .getByRole("dialog")
+        .getByRole("button", { name: /entry pack|invoice/ });
+      const heights = () =>
+        actions.evaluateAll((buttons) =>
+          buttons.map((button) => (button as HTMLElement).offsetHeight)
+        );
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await open.click();
+      // A label on one line keeps the button's usual height.
+      expect(await heights()).toEqual([44, 44]);
+      await page.keyboard.press("Escape");
+
+      await page.setViewportSize({ width: 320, height: 667 });
+      await page.addStyleTag({ content: "html { font-size: 200% }" });
+      await open.click();
+      const spill = await actions.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          return (
+            label.getBoundingClientRect().height -
+            button.getBoundingClientRect().height
+          );
+        })
+      );
+      expect(spill).toHaveLength(2);
+      for (const pixels of spill) expect(pixels).toBeLessThanOrEqual(0);
+    });
   }
 );
 

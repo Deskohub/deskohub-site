@@ -7,13 +7,7 @@ import { bindDrag } from "@ui-sdk/core";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "@/shared/utils";
-import {
-  markScrolled,
-  OverlayBackdrop,
-  OverlayBody,
-  OverlayClose,
-  overlayPanelClassName,
-} from "./dialog-frame";
+import { OverlayBackdrop, OverlayClose, OverlayPanel } from "./dialog-frame";
 import { withButtonLoading } from "./slotted-button-loading";
 
 const Sheet = SheetPrimitive.Root;
@@ -21,24 +15,21 @@ const SheetTrigger = withButtonLoading(SheetPrimitive.Trigger);
 const SheetClose = withButtonLoading(SheetPrimitive.Close);
 const SheetPortal = SheetPrimitive.Portal;
 
-const sheetVariants = cva(
-  ["fixed z-50 bg-white shadow-xl transition", overlayPanelClassName],
-  {
-    variants: {
-      side: {
-        top: "inset-x-0 top-0 max-h-[calc(100dvh-2rem)] border-b border-navy-blue/10 data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
-        bottom:
-          "inset-x-0 bottom-0 max-h-[calc(100dvh-2rem)] border-t border-navy-blue/10 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
-        left: "inset-y-0 left-0 h-full w-4/5 max-w-sm border-r border-navy-blue/10 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left",
-        right:
-          "inset-y-0 right-0 h-full w-4/5 max-w-sm border-l border-navy-blue/10 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right",
-      },
+const sheetVariants = cva("fixed z-50 bg-white shadow-xl transition", {
+  variants: {
+    side: {
+      top: "inset-x-0 top-0 max-h-[calc(100dvh-2rem)] border-b border-navy-blue/10 data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
+      bottom:
+        "inset-x-0 bottom-0 max-h-[calc(100dvh-2rem)] border-t border-navy-blue/10 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+      left: "inset-y-0 left-0 h-full w-4/5 max-w-sm border-r border-navy-blue/10 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left",
+      right:
+        "inset-y-0 right-0 h-full w-4/5 max-w-sm border-l border-navy-blue/10 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right",
     },
-    defaultVariants: {
-      side: "right",
-    },
-  }
-);
+  },
+  defaultVariants: {
+    side: "right",
+  },
+});
 
 interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
@@ -104,31 +95,29 @@ function SheetPanel({
   const swipeable = side === "bottom" && onSwipeDismiss !== undefined;
 
   return (
-    <SheetPrimitive.Content
+    <OverlayPanel
+      bodyClassName={cn("p-6", bodyClassName)}
+      close={<OverlayClose label={m.closeDialogLabel({}, { locale })} />}
       ref={ref}
       className={cn(
         sheetVariants({ side }),
         swipeable && swipe.dismissing && "data-[state=closed]:animate-none",
         className
       )}
-      onScroll={markScrolled}
       style={swipeable ? { ...style, ...swipe.style } : style}
       {...props}
     >
-      <OverlayBody className={cn("p-6", bodyClassName)}>
-        {swipeable && (
-          <div
-            aria-hidden
-            className="-mt-6 mb-2 flex cursor-grab touch-none justify-center pt-2.5 pb-3 active:cursor-grabbing"
-            onPointerDown={swipe.startSwipe}
-          >
-            <span className="h-1.25 w-10 rounded-full bg-navy-blue/15" />
-          </div>
-        )}
-        {children}
-      </OverlayBody>
-      <OverlayClose label={m.closeDialogLabel({}, { locale })} />
-    </SheetPrimitive.Content>
+      {swipeable && (
+        <div
+          aria-hidden
+          className="-mt-6 mb-2 flex cursor-grab touch-none justify-center pt-2.5 pb-3 active:cursor-grabbing"
+          onPointerDown={swipe.startSwipe}
+        >
+          <span className="h-1.25 w-10 rounded-full bg-navy-blue/15" />
+        </div>
+      )}
+      {children}
+    </OverlayPanel>
   );
 }
 

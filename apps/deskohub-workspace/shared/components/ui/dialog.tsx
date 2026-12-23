@@ -54,7 +54,7 @@ function DialogFooter({
   return (
     <div
       className={cn(
-        "mt-6 flex flex-col-reverse gap-2 *:max-w-full *:whitespace-normal sm:-ml-6 sm:flex-row sm:flex-wrap-reverse sm:justify-end",
+        "mt-6 flex flex-col-reverse gap-2 *:h-auto *:max-w-full *:whitespace-normal *:py-2 sm:-ml-6 sm:flex-row sm:flex-wrap-reverse sm:justify-end",
         className
       )}
       {...props}

@@ -38,35 +38,6 @@ function OverlayBackdrop(
 }
 
 /**
- * The panel of a dialog or sheet. It scrolls as a whole when it's taller than
- * the room it has, so all of it stays within reach. The close button sits
- * inside it, so the arrow keys scroll the panel even while that button has
- * focus. Spread it on the Radix content, around `OverlayBody` and then
- * `OverlayClose`.
- */
-const overlayPanelClassName = cn(
-  // The scroll padding keeps a focused control clear of the close button.
-  "group/overlay flex scroll-pt-13 flex-col overflow-y-auto overscroll-contain",
-  overlayMotion
-);
-
-/** Marks a scrolled panel, for the close button to stand out from the content. */
-const markScrolled = ({ currentTarget }: React.UIEvent<HTMLElement>) => {
-  currentTarget.toggleAttribute("data-scrolled", currentTarget.scrollTop > 0);
-};
-
-/** What a dialog or sheet holds. `className` sets its padding and layout. */
-function OverlayBody({
-  children,
-  className,
-}: {
-  readonly children: React.ReactNode;
-  readonly className?: string;
-}) {
-  return <div className={cn("shrink-0", className)}>{children}</div>;
-}
-
-/**
  * The close button stays in the panel's top corner while the content scrolls
  * under it. It follows the content in the document, for the Tab order, and its
  * margins add up to no height, so the content starts at the panel's top.
@@ -110,6 +81,96 @@ function OverlayClose({ label, placement, surface }: OverlayCloseProps) {
   );
 }
 
+/** Marks a scrolled panel, for the close button to stand out from the content. */
+const markScrolled = ({ currentTarget }: React.UIEvent<HTMLElement>) => {
+  currentTarget.toggleAttribute("data-scrolled", currentTarget.scrollTop > 0);
+};
+
+/**
+ * Scrolls to a control that takes focus from within the panel. Radix wraps
+ * focus around the panel's ends without scrolling, and the close button at the
+ * end is always in view, so the first control could take focus out of sight.
+ */
+const revealFocused = (event: React.FocusEvent<HTMLElement>) => {
+  const { currentTarget: panel, relatedTarget, target } = event;
+  // A popover opened from the panel reports its focus here too, a press moves
+  // focus to what is already under the pointer, and opening the panel has to
+  // leave its title in view. The panel and its close button never need it.
+  if (
+    target !== panel &&
+    panel.contains(target) &&
+    panel.contains(relatedTarget) &&
+    target.parentElement !== panel &&
+    target.matches(":focus-visible")
+  )
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+};
+
+/**
+ * Opens on the panel itself when the control that takes the first focus is
+ * below its visible part, so the title and text come first and focus isn't
+ * lost out of sight. The next Tab goes to the first control.
+ */
+const openInView = (panel: HTMLElement) =>
+  // Radix moves focus right after its event.
+  queueMicrotask(() => {
+    const focused = document.activeElement;
+    if (
+      focused !== panel &&
+      panel.contains(focused) &&
+      focused &&
+      focused.getBoundingClientRect().bottom >
+        panel.getBoundingClientRect().bottom
+    )
+      panel.focus({ preventScroll: true });
+  });
+
+type OverlayPanelProps = React.ComponentProps<
+  typeof DialogPrimitive.Content
+> & {
+  /** The padding and layout of what the panel holds. */
+  readonly bodyClassName?: string;
+  /** The close button, rendered after the content. */
+  readonly close: React.ReactNode;
+};
+
+/**
+ * The panel of a dialog or sheet. It scrolls as a whole when it's taller than
+ * the room it has, so all of it stays within reach. The close button sits
+ * inside it, so the arrow keys scroll the panel even while that button has
+ * focus.
+ */
+function OverlayPanel({
+  bodyClassName,
+  children,
+  className,
+  close,
+  onOpenAutoFocus,
+  ...props
+}: OverlayPanelProps) {
+  return (
+    <DialogPrimitive.Content
+      className={cn(
+        // The scroll padding keeps a focused control clear of the close button.
+        "group/overlay flex scroll-pt-13 scroll-pb-3 flex-col overflow-y-auto overscroll-contain outline-none",
+        overlayMotion,
+        className
+      )}
+      onFocus={revealFocused}
+      onOpenAutoFocus={(event) => {
+        onOpenAutoFocus?.(event);
+        if (event.currentTarget instanceof HTMLElement)
+          openInView(event.currentTarget);
+      }}
+      onScroll={markScrolled}
+      {...props}
+    >
+      <div className={cn("shrink-0", bodyClassName)}>{children}</div>
+      {close}
+    </DialogPrimitive.Content>
+  );
+}
+
 /**
  * The frame every dialog shares: the backdrop, the centred panel and the close
  * button. The panel is never taller than the screen; longer content scrolls
@@ -134,32 +195,26 @@ function DialogFrame({
   return (
     <DialogPrimitive.Portal>
       <OverlayBackdrop />
-      <DialogPrimitive.Content
+      <OverlayPanel
+        bodyClassName={bodyClassName}
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 outline-none data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
-          overlayPanelClassName,
+          "fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
           overlayFade,
           className
         )}
-        onScroll={markScrolled}
+        close={
+          <OverlayClose
+            label={closeLabel}
+            placement={closePlacement}
+            surface={closeSurface}
+          />
+        }
         {...props}
       >
-        <OverlayBody className={bodyClassName}>{children}</OverlayBody>
-        <OverlayClose
-          label={closeLabel}
-          placement={closePlacement}
-          surface={closeSurface}
-        />
-      </DialogPrimitive.Content>
+        {children}
+      </OverlayPanel>
     </DialogPrimitive.Portal>
   );
 }
 
-export {
-  DialogFrame,
-  markScrolled,
-  OverlayBackdrop,
-  OverlayBody,
-  OverlayClose,
-  overlayPanelClassName,
-};
+export { DialogFrame, OverlayBackdrop, OverlayClose, OverlayPanel };

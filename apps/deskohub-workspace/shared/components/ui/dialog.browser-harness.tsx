@@ -7,6 +7,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   DialogTrigger,
 } from "./dialog";
@@ -207,5 +208,38 @@ createRoot(root).render(
       </Sheet>
     ))}
     <div className="h-400" />
+    <Dialog>
+      <DialogTrigger>Open tall form</DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Tall form</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+        <input aria-label="First field" className="h-10 w-full" />
+        <div className="h-400" />
+        <DialogFooter>
+          <Button>Last action</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Sheet>
+      <SheetTrigger>Open tall form sheet</SheetTrigger>
+      <SheetContent side="bottom">
+        <SheetTitle>Tall form sheet</SheetTitle>
+        <SheetDescription>Choose a reservation option.</SheetDescription>
+        <input aria-label="First field" className="h-10 w-full" />
+        <div className="h-400" />
+        <Button>Last action</Button>
+      </SheetContent>
+    </Sheet>
+    <Dialog>
+      <DialogTrigger>Open long labels</DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Long labels</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+        <DialogFooter>
+          <Button variant="secondary">Keep using the entry pack</Button>
+          <Button>Create and send the invoice</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </>
 );
