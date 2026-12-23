@@ -41,26 +41,29 @@ export const answerUnavailable =
   <A, R>(
     self: Effect.Effect<A, E, R>
   ): Effect.Effect<A, Unavailable | Refusal, R> =>
-    Effect.catchCause(self, (cause) => {
-      if (!isRecoverableCause(cause)) {
-        return Effect.failCause(failuresAsDefects(cause));
-      }
-      const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
-      const refused = failure === undefined ? undefined : refusal?.(failure);
-      if (refused === undefined) {
-        const answer = unavailable(failure);
-        return Effect.andThen(
-          logUnavailableCause(answer, cause),
-          Effect.fail(answer)
+    Effect.catchCause(
+      self,
+      (cause): Effect.Effect<never, Unavailable | Refusal> => {
+        if (!isRecoverableCause(cause)) {
+          return Effect.failCause(failuresAsDefects(cause));
+        }
+        const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
+        const refused = failure === undefined ? undefined : refusal?.(failure);
+        if (refused === undefined) {
+          const answer = unavailable(failure);
+          return Effect.andThen(
+            logUnavailableCause(answer, cause),
+            Effect.fail(answer)
+          );
+        }
+        return Effect.logWarning("RPC call refused over a failure", {
+          answer: refused._tag,
+          cause,
+        }).pipe(
+          Effect.when(
+            Effect.succeed(Cause.hasDies(cause) || hidesFailure(failure))
+          ),
+          Effect.andThen(Effect.fail(refused))
         );
       }
-      return Effect.logWarning("RPC call refused over a failure", {
-        answer: refused._tag,
-        cause,
-      }).pipe(
-        Effect.when(
-          Effect.succeed(Cause.hasDies(cause) || hidesFailure(failure))
-        ),
-        Effect.andThen(Effect.fail(refused))
-      );
-    });
+    );
