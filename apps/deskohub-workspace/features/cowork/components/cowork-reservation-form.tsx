@@ -607,24 +607,27 @@ export function CoworkReservationForm({
 
           {selectionAvailability.selectedDateNotices.length > 0 && (
             <div className="space-y-3">
-              {selectionAvailability.selectedDateNotices.map((notice) => (
-                <p
-                  key={`${notice.date}-${notice.startsAt}-${notice.endsAt}`}
-                  aria-live="polite"
-                  className="flex items-start gap-2 rounded-2xl border border-dashed border-sunset-yellow/45 bg-sunset-yellow/14 px-4 py-3 text-sm leading-6 text-navy-blue/50"
-                >
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-chilean-fire" />
-                  <span>
-                    {m.reservationAvailabilityPartialNotice(
-                      {
-                        startsAt: notice.startsAt,
-                        endsAt: notice.endsAt,
-                      },
-                      { locale }
-                    )}
-                  </span>
-                </p>
-              ))}
+              {selectionAvailability.selectedDateNotices.map(
+                (notice, index) => (
+                  <p
+                    // biome-ignore lint/suspicious/noArrayIndexKey: two closures may have the same date and hours.
+                    key={`${notice.date}-${index}`}
+                    aria-live="polite"
+                    className="flex items-start gap-2 rounded-2xl border border-dashed border-sunset-yellow/45 bg-sunset-yellow/14 px-4 py-3 text-sm leading-6 text-navy-blue/50"
+                  >
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-chilean-fire" />
+                    <span>
+                      {m.reservationAvailabilityPartialNotice(
+                        {
+                          startsAt: notice.startsAt,
+                          endsAt: notice.endsAt,
+                        },
+                        { locale }
+                      )}
+                    </span>
+                  </p>
+                )
+              )}
             </div>
           )}
         </div>

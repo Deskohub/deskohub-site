@@ -323,9 +323,20 @@ describe("GoogleCalendarWorkspaceLimitationsService", () => {
         ["2026-10-25", "00:00", "12:00"],
       ],
     },
+    {
+      name: "a closure that begins on the day the clocks go forward",
+      event: partialClosure(
+        "2027-03-28T20:00:00+02:00",
+        "2027-03-29T02:30:00+02:00"
+      ),
+      days: [
+        ["2027-03-28", "20:00", "24:00"],
+        ["2027-03-29", "00:00", "02:30"],
+      ],
+    },
   ])("announces every Prague day of $name", async ({ event, days }) => {
     expect(
-      await listPartialDays(event, { from: "2026-06-01", to: "2027-01-31" })
+      await listPartialDays(event, { from: "2026-06-01", to: "2027-03-31" })
     ).toEqual(days);
   });
 
