@@ -70,6 +70,7 @@ const EmailValueSnapshot = Schema.Union([
           "payment-state",
           "refund-state",
           "promotion-claim-state",
+          "amount",
         ])
       )
     ),

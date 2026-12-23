@@ -7,22 +7,23 @@ import {
 
 type Leaf = {
   readonly path: readonly string[];
+  readonly type: "string" | "number" | "boolean";
   readonly choices: readonly unknown[] | undefined;
 };
 
-const textLeaves = (
+const scalarLeaves = (
   field: EmailCustomerField,
   path: readonly string[] = []
 ): readonly Leaf[] => {
   switch (field.kind) {
     case "record":
       return Object.entries(field.fields).flatMap(([name, child]) =>
-        textLeaves(child, [...path, name])
+        scalarLeaves(child, [...path, name])
       );
     case "list":
-      return textLeaves(field.element, path);
+      return scalarLeaves(field.element, path);
     case "scalar":
-      return field.type === "string" ? [{ path, choices: field.choices }] : [];
+      return [{ path, type: field.type, choices: field.choices }];
     default:
       return [];
   }
@@ -31,7 +32,8 @@ const textLeaves = (
 const formatOf = (path: readonly string[]) =>
   emailCustomerValueFormats({ kind: "customer", path })?.[""];
 
-const leaves = textLeaves(emailCustomerFieldCatalogue);
+const allLeaves = scalarLeaves(emailCustomerFieldCatalogue);
+const leaves = allLeaves.filter(({ type }) => type === "string");
 
 describe("emailCustomerValueFormats", () => {
   test("covers every date the catalogue offers", () => {
@@ -50,6 +52,17 @@ describe("emailCustomerValueFormats", () => {
     );
 
     expect(unformatted).toEqual([]);
+  });
+
+  test("covers every amount of money the catalogue offers", () => {
+    const amounts = allLeaves.filter(
+      ({ type, path }) => type === "number" && path.at(-1) === "value"
+    );
+
+    expect(amounts).not.toBeEmpty();
+    expect(amounts.filter(({ path }) => formatOf(path) !== "amount")).toEqual(
+      []
+    );
   });
 
   test("keys a selection's formats by the fields it yields", () => {

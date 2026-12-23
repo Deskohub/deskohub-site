@@ -466,7 +466,7 @@
   "administrationPaymentAttemptStatePending": "Čeká na platbu",
   "administrationPaymentInvalidProviderTime": "Neplatný čas od poskytovatele",
   "administrationPaymentNeedsRefund": "Vyžaduje vrácení peněz",
-  "administrationPaymentNoRefundNeeded": "Vrácení peněz není potřeba",
+  "administrationPaymentNoRefundRecorded": "Bez záznamu o vrácení peněz",
   "administrationPaymentNexiOrder": "Objednávka Nexi",
   "administrationPaymentNoLocalAttempt": "Bez místního pokusu o platbu",
   "administrationPaymentNotReported": "Neuvedeno",

@@ -455,7 +455,7 @@
   "administrationPaymentAttemptStatePending": "भुगतान लंबित",
   "administrationPaymentInvalidProviderTime": "Nexi से मिला समय अमान्य है",
   "administrationPaymentNeedsRefund": "धनवापसी ज़रूरी है",
-  "administrationPaymentNoRefundNeeded": "धनवापसी ज़रूरी नहीं है",
+  "administrationPaymentNoRefundRecorded": "कोई धनवापसी दर्ज नहीं है",
   "administrationPaymentNexiOrder": "Nexi ऑर्डर",
   "administrationPaymentNoLocalAttempt": "भुगतान का कोई स्थानीय प्रयास नहीं",
   "administrationPaymentNotReported": "नहीं बताया गया",

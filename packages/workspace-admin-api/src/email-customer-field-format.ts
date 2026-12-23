@@ -17,6 +17,7 @@ export const EmailValueFormat = Schema.Literals([
   "payment-state",
   "refund-state",
   "promotion-claim-state",
+  "amount",
 ]);
 export type EmailValueFormat = typeof EmailValueFormat.Type;
 
@@ -33,6 +34,8 @@ type FieldFormats<Value> = Value extends string | number | boolean
         readonly [Name in keyof Value]?: FieldFormats<NonNullable<Value[Name]>>;
       };
 
+const moneyFormats = { value: "amount" } as const;
+
 const promotionFormats = {
   validFrom: "instant",
   validUntil: "instant",
@@ -46,11 +49,14 @@ const promotionClaimFormats = {
   reservedAt: "instant",
   redeemedAt: "instant",
   releasedAt: "instant",
+  appliedAmount: moneyFormats,
 } as const;
 
 const paymentFormats = {
   state: "payment-state",
   refundState: "refund-state",
+  amount: moneyFormats,
+  refundedAmount: moneyFormats,
   refundedAt: "instant",
   createdAt: "instant",
   providerOrderCreatedAt: "instant",
@@ -69,7 +75,11 @@ const customerFieldFormats: FieldFormats<AdministrationCustomerDetail> = {
       serviceDateUntil: "date",
     },
     claims: promotionClaimFormats,
-    vouchers: promotionFormats,
+    vouchers: {
+      ...promotionFormats,
+      issuedCredit: moneyFormats,
+      remainingCredit: moneyFormats,
+    },
     voucherClaims: promotionClaimFormats,
   },
   activity: {
@@ -81,12 +91,16 @@ const customerFieldFormats: FieldFormats<AdministrationCustomerDetail> = {
       type: "reservation-family",
       purpose: "reservation-purpose",
       status: { group: "reservation-status-group" },
-      withdrawal: { settlement: "withdrawal-settlement" },
+      withdrawal: {
+        refundAmount: moneyFormats,
+        settlement: "withdrawal-settlement",
+      },
       createdAt: "instant",
       latestPayment: paymentFormats,
       updatedAt: "instant",
     },
     transactions: { attempt: paymentFormats },
+    stats: { revenue: moneyFormats, discountSavings: moneyFormats },
     marketingConsent: { grantedAt: "instant", withdrawnAt: "instant" },
   },
 };

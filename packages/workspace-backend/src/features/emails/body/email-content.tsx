@@ -143,10 +143,9 @@ const scalarText = (
   format?: EmailValueFormat
 ): Option.Option<string> => {
   if (value === undefined || value === null) return Option.some("");
-  if (Predicate.isString(value))
-    return format
-      ? formattedEmailValue(value, format, locale)
-      : Option.some(value);
+  if (format && (Predicate.isString(value) || Predicate.isNumber(value)))
+    return formattedEmailValue(value, format, locale);
+  if (Predicate.isString(value)) return Option.some(value);
   if (Predicate.isNumber(value))
     return Option.some(new Intl.NumberFormat(locale).format(value));
   if (Predicate.isBoolean(value))

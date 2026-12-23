@@ -47,6 +47,25 @@ describe("formattedEmailValue", () => {
     expect(unworded).toEqual([]);
   });
 
+  test.each(supportedLocales)(
+    "shows an amount's minor digits only when it has some in %s",
+    (locale) => {
+      const shown = [250, 250.5, 12_345.67].map((amount) =>
+        Option.getOrThrow(formattedEmailValue(amount, "amount", locale))
+      );
+      const digits = (amount: number, count: number) =>
+        new Intl.NumberFormat(locale, {
+          minimumFractionDigits: count,
+        }).format(amount);
+
+      expect(shown).toEqual([
+        digits(250, 0),
+        digits(250.5, 2),
+        digits(12_345.67, 2),
+      ]);
+    }
+  );
+
   test("gives nothing for a code its format doesn't know", () => {
     expect(
       Option.isNone(formattedEmailValue("unknown", "refund-state", "cs-CZ"))

@@ -33,6 +33,7 @@ import {
   adminCustomer,
   adminCustomerCode,
   adminCustomerProfile,
+  adminCustomerVoucher,
   adminVoucherClaim,
 } from "@/features/discounts/admin/customer-admin-fixtures.test-utils";
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
@@ -48,6 +49,9 @@ const customerId = Schema.decodeUnknownSync(dotyposCustomerIdSchema)(
 );
 const product = { kind: "cowork", tier: "open-space" } as const;
 
+/** 250.50 Kč in minor units, as every stored amount is. */
+const money = { value: 25_050, exponent: 2, currency: "CZK" } as const;
+
 const payment = {
   id: paymentAttemptIdSchema.make("019c0000-0000-7000-8000-0000000000aa"),
   state: "failed",
@@ -57,9 +61,9 @@ const payment = {
   providerLabel: "Online payment",
   stateLabel: "Unsuccessful",
   failureCode: null,
-  amount: { value: 25_000, exponent: 2, currency: "CZK" },
+  amount: money,
   refundTarget: null,
-  refundedAmount: null,
+  refundedAmount: money,
   refundedAt: null,
   createdAt: "2026-12-21T09:00:00Z",
   providerOrderCreatedAt: null,
@@ -85,8 +89,13 @@ const reservation = (
   typeLabel: getAdministrationReservationProductTitle(product, "en-US"),
   purpose: "business",
   status: { group: "complete", code: "complete", label: "Complete" },
-  statusNote: null,
-  statusNoteCode: null,
+  withdrawal: {
+    refundAmount: money,
+    refundAmountDue: money,
+    settlement: "in_progress",
+  },
+  statusNote: "Cancelled in Dotypos",
+  statusNoteCode: "cancelled_in_dotypos",
   createdAt: "2026-12-20T09:00:00Z",
   latestPayment: payment,
   updatedAt: "2026-12-20T09:00:00Z",
@@ -106,7 +115,18 @@ const activity: AdministrationCustomerActivity = {
       "2026-09-03"
     ),
   ],
-  transactions: [],
+  transactions: [
+    {
+      attempt: payment,
+      reservation: {
+        id: workspaceReservationIdSchema.make(
+          "019c0000-0000-7000-8000-000000000001"
+        ),
+        product,
+        typeLabel: "Open Space",
+      },
+    },
+  ],
   reservationHistoryTruncated: false,
   transactionHistoryTruncated: false,
   marketingConsent: null,
@@ -114,8 +134,8 @@ const activity: AdministrationCustomerActivity = {
     reservationCount: 2,
     favoriteProduct: getAdministrationReservationProductTitle(product, "en-US"),
     favoriteReservationProduct: product,
-    revenue: [],
-    discountSavings: [],
+    revenue: [money],
+    discountSavings: [money],
   },
 };
 
@@ -130,10 +150,18 @@ const profile = adminCustomerProfile({
     adminCodeClaim({
       state: "released",
       releaseReason: "nexi_payment_failed",
+      appliedAmount: money,
     }),
   ],
   voucherClaims: [
-    adminVoucherClaim({ state: "released", releaseReason: "synthetic_reason" }),
+    adminVoucherClaim({
+      state: "released",
+      releaseReason: "synthetic_reason",
+      appliedAmount: money,
+    }),
+  ],
+  vouchers: [
+    adminCustomerVoucher({ issuedCredit: money, remainingCredit: money }),
   ],
 });
 
@@ -158,6 +186,7 @@ const reservationFields = [
   ["date"],
   ["status", "label"],
   ["status", "group"],
+  ["statusNote"],
   ["purpose"],
   ["latestPayment", "state"],
   ["latestPayment", "refundState"],
@@ -246,9 +275,73 @@ const document = Schema.decodeUnknownSync(EmailDocument)({
   })),
 });
 
+/** Every amount of money an email can show. */
+const amounts = [
+  [
+    ["activity", "reservations"],
+    ["withdrawal", "refundAmount"],
+  ],
+  [
+    ["activity", "reservations"],
+    ["latestPayment", "amount"],
+  ],
+  [
+    ["activity", "reservations"],
+    ["latestPayment", "refundedAmount"],
+  ],
+  [
+    ["activity", "transactions"],
+    ["attempt", "amount"],
+  ],
+  [
+    ["activity", "transactions"],
+    ["attempt", "refundedAmount"],
+  ],
+  [["activity", "stats", "revenue"], []],
+  [["activity", "stats", "discountSavings"], []],
+  [["profile", "claims"], ["appliedAmount"]],
+  [["profile", "voucherClaims"], ["appliedAmount"]],
+  [["profile", "vouchers"], ["issuedCredit"]],
+  [["profile", "vouchers"], ["remainingCredit"]],
+].map(([path = [], field = []], index) => {
+  const fields = [
+    [...field, "value"],
+    [...field, "currency"],
+  ];
+  const selection = { kind: "customer", path, fields, limit: 1 } as const;
+  return { name: `amount_${index}`, field, fields, selection };
+});
+
+const amountsDocument = Schema.decodeUnknownSync(EmailDocument)({
+  purpose: "marketing",
+  templateKey: "workspace",
+  structure: amounts.map(({ name, fields }) => ({
+    _tag: "List",
+    id: name,
+    value: name,
+    fields: componentFields(fields),
+  })),
+  translations: mapSupportedLocales(() => ({
+    ...texts,
+    subject: [{ _tag: "Text", text: "-" }],
+  })),
+  values: amounts.map(({ name, selection }) => ({
+    name,
+    source: selection,
+    customerShape: selectedEmailCustomerFields(selection),
+  })),
+});
+
+/** An amount as it was stored before, in minor units, under its `field`. */
+const amountInMinorUnits = (field: readonly string[]) =>
+  field.reduceRight<Schema.Json>((inner, name) => ({ [name]: inner }), {
+    value: 25_050,
+    currency: "CZK",
+  });
+
 /** Snapshots as delivery stores them and reads them back. */
-const storedValues = (locale: Locale) =>
-  Effect.forEach(document.values, (definition) => {
+const storedValues = (locale: Locale, email = document) =>
+  Effect.forEach(email.values, (definition) => {
     if (definition.source.kind !== "customer")
       return Effect.die("Every value here reads the customer");
     return customerValueSnapshot({
@@ -275,10 +368,11 @@ const storedValues = (locale: Locale) =>
 
 const renderedLines = async (
   locale: Locale,
-  values: Record<string, EmailValueSnapshot>
+  values: Record<string, EmailValueSnapshot>,
+  email = document
 ) => {
   const content = Result.getOrThrow(
-    renderEmailContent({ document, locale, values })
+    renderEmailContent({ document: email, locale, values })
   );
   const html = await render(content.body);
   return { subject: content.subject, text: toPlainText(html) };
@@ -317,6 +411,7 @@ describe("customer values in the recipient's language", () => {
         // The Workspace's clock, an hour ahead of the stored 19:18 UTC.
         time(locale, "2026-12-22T20:18:00Z"),
         getAdministrationReservationStatusLabel("complete", locale),
+        getAdministrationReservationStatusLabel("cancelled", locale),
         administrationMessages.administrationFilterReservationStatusComplete(
           {},
           { locale }
@@ -336,12 +431,45 @@ describe("customer values in the recipient's language", () => {
         day(locale, "2026-10-05"),
       ])
         expect(text).toContain(shown);
+      expect(text).not.toContain("Dotypos");
       expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
       expect(text).not.toMatch(
         /^-(cowork|complete|failed|business|required|released|nexi_payment_failed|synthetic_reason)$/m
       );
     }
   );
+
+  test.each(supportedLocales)(
+    "shows every amount in currency units in %s",
+    async (locale) => {
+      const { text } = await renderedLines(
+        locale,
+        await storedValues(locale, amountsDocument),
+        amountsDocument
+      );
+      const amount = new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 2,
+      }).format(250.5);
+
+      expect(
+        text.split("\n").filter((line) => line !== "" && line !== "-CZK")
+      ).toEqual(amounts.map(() => `-${amount}`));
+    }
+  );
+
+  test("shows amounts stored before this version exactly as they were", async () => {
+    const values = amounts.map(({ name, field }) => [
+      name,
+      { _tag: "Resolved", value: [amountInMinorUnits(field)] } as const,
+    ]);
+    const { text } = await renderedLines(
+      "en-US",
+      Object.fromEntries(values),
+      amountsDocument
+    );
+
+    expect(text.match(/^-25,050$/gm)).toHaveLength(amounts.length);
+  });
 
   test("still sorts a list by its dates, not by their wording", async () => {
     const { text } = await renderedLines("cs-CZ", await storedValues("cs-CZ"));
@@ -363,6 +491,7 @@ describe("customer values in the recipient's language", () => {
             startsAt: "2026-12-22T19:18:45.265318Z",
             date: "2026-12-22",
             status: { label: "Complete", group: "complete" },
+            statusNote: "Cancelled in Dotypos",
             purpose: "business",
             latestPayment: {
               state: "paid",
@@ -386,6 +515,7 @@ describe("customer values in the recipient's language", () => {
       "2026-12-22T19:18:45.265318Z",
       "Complete",
       "complete",
+      "Cancelled in Dotypos",
       "Paid",
       "Online payment",
       "business",

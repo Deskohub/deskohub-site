@@ -20,7 +20,7 @@ import {
   formatPlainDate,
   withPlainSpaces,
 } from "@deskohub/workspace-domain/shared/utils/date-time-format";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 type Wording = (locale: Locale) => string;
 
@@ -83,7 +83,7 @@ const settlements: Wordings<
 
 const refundStates: Wordings<AdministrationPaymentAttempt["refundState"]> = {
   not_required: (locale) =>
-    administration.administrationPaymentNoRefundNeeded({}, { locale }),
+    administration.administrationPaymentNoRefundRecorded({}, { locale }),
   required: (locale) =>
     administration.administrationPaymentNeedsRefund({}, { locale }),
   refunded: (locale) =>
@@ -112,9 +112,9 @@ const worded =
       ? Option.fromUndefinedOr(wordings[value]?.(locale))
       : Option.none<string>();
 
-const formatters: Readonly<
+const textFormatters: Readonly<
   Record<
-    EmailValueFormat,
+    Exclude<EmailValueFormat, "amount">,
     (value: string, locale: Locale) => Option.Option<string>
   >
 > = {
@@ -146,9 +146,23 @@ const formatters: Readonly<
   "promotion-claim-state": worded(promotionClaimStates),
 };
 
+/** Currency units, with the minor digits only when there are some, as in prices. */
+const formatAmount = (amount: number, locale: Locale) =>
+  new Intl.NumberFormat(locale, {
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  }).format(amount);
+
 /** A stored value in the email's language; none when it isn't of its format. */
 export const formattedEmailValue = (
-  value: string,
+  value: string | number,
   format: EmailValueFormat,
   locale: Locale
-) => formatters[format](value, locale);
+): Option.Option<string> => {
+  if (format === "amount")
+    return Option.liftPredicate(value, Predicate.isNumber).pipe(
+      Option.map((amount) => formatAmount(amount, locale))
+    );
+  return Predicate.isString(value)
+    ? textFormatters[format](value, locale)
+    : Option.none();
+};
