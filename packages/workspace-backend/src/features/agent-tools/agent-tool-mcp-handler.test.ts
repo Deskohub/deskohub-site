@@ -3,6 +3,7 @@ import * as McpServerSdk from "@modelcontextprotocol/server";
 import { ConfigProvider, Effect, Layer, Logger, References } from "effect";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
+import { CustomerAgentAuthorization } from "../account/backend/auth/customer-agent-authorization.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
 import { AgentToolViewDocuments } from "./agent-tool-view";
 
@@ -36,9 +37,8 @@ mock.module("@modelcontextprotocol/server", () => ({
   },
 }));
 
-const { serveBrowserAgentToolMcpRequest } = await import(
-  "./agent-tool-mcp-handler"
-);
+const { answerAgentToolMcpRequest, serveBrowserAgentToolMcpRequest } =
+  await import("./agent-tool-mcp-handler");
 
 const siteOrigin = "https://workspace.example";
 
@@ -93,25 +93,38 @@ const mcpRequest = ({
     body: JSON.stringify(body),
   });
 
+const services = Layer.mergeAll(
+  AgentToolAdmission.admittedAtEdge,
+  Layer.succeed(AgentTrafficEvents, { record: () => Effect.void }),
+  Layer.succeed(AgentToolViewDocuments, new Map()),
+  Layer.mock(RequestBudget, {}),
+  // A request without a token never reaches it.
+  Layer.mock(CustomerAgentAuthorization, {}),
+  ConfigProvider.layer(
+    ConfigProvider.fromEnvRecord({
+      WORKSPACE_DEPLOYMENT_STAGE: "preview",
+      WORKSPACE_PUBLIC_ORIGIN: siteOrigin,
+    })
+  ),
+  captureLogs
+);
+
 const serve = (request: Request) =>
   Effect.runPromise(
     serveBrowserAgentToolMcpRequest<never>({ tools: [], request }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          AgentToolAdmission.admittedAtEdge,
-          Layer.succeed(AgentTrafficEvents, { record: () => Effect.void }),
-          Layer.succeed(AgentToolViewDocuments, new Map()),
-          Layer.mock(RequestBudget, {}),
-          ConfigProvider.layer(
-            ConfigProvider.fromEnvRecord({
-              WORKSPACE_DEPLOYMENT_STAGE: "preview",
-              WORKSPACE_PUBLIC_ORIGIN: siteOrigin,
-            })
-          ),
-          captureLogs
-        )
-      )
+      Effect.provide(services)
     )
+  );
+
+/** The customer server's reply, which streams while its scope is open. */
+const serveCustomer = (request: Request) =>
+  Effect.runPromise(
+    answerAgentToolMcpRequest<never>({
+      tools: [],
+      instructions: "",
+      client: "other",
+      request: { request, messages: [] },
+    }).pipe(Effect.provide(services))
   );
 
 const transportLogs = () =>
@@ -193,7 +206,7 @@ test("logs an error when the transport throws", async () => {
 });
 
 test("logs a report made after the answer, and drops one made after the request ended", async () => {
-  const response = await serve(mcpRequest());
+  const response = await serveCustomer(mcpRequest());
   expect(response.status).toBe(200);
   expect(transportLogs()).toEqual([]);
 
@@ -206,7 +219,7 @@ test("logs a report made after the answer, and drops one made after the request 
         "Agent tool MCP request failed",
         { cause: expect.any(Error), statusCode: 200 },
       ],
-      annotations: expect.objectContaining({ surface: "browser" }),
+      annotations: expect.objectContaining({ surface: "customer" }),
     },
   ]);
 
@@ -215,4 +228,20 @@ test("logs a report made after the answer, and drops one made after the request 
   await settle();
   expect(transportLogs()).toHaveLength(1);
   expect(unhandledRejections).toEqual([]);
+});
+
+test("the browser transport refuses a stream that stays open", async () => {
+  const response = await serve(
+    mcpRequest({
+      body: {
+        jsonrpc: "2.0",
+        id: 7,
+        method: "subscriptions/listen",
+        params: {},
+      },
+    })
+  );
+
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ id: 7, error: {} });
 });

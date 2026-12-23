@@ -199,8 +199,6 @@
   "discountsVoucherCreditHint": "Tín dụng được nhập theo đơn vị nhỏ nhất của tiền tệ: 10000 = 100,00. Nếu sau này tăng tín dụng đã phát hành, các lượt áp dụng trước đó vẫn được giữ trong lịch sử.",
   "discountsProductAllCoworkTiers": "Tất cả các gói coworking",
   "discountsProductCoworkTierOnly": "Chỉ gói {product}",
-  "discountsProductMeetingRoom": "Phòng họp",
-  "discountsProductPrivateOffice": "Văn phòng riêng",
   "discountsValidationMinorUnitsRequired": "Vui lòng nhập giá trị theo đơn vị nhỏ nhất của tiền tệ.",
   "discountsValidationMinorUnitsWhole": "Vui lòng nhập số nguyên theo đơn vị nhỏ nhất của tiền tệ, tối thiểu là 1.",
   "discountsValidationUsesWhole": "Vui lòng nhập số lần dùng là số nguyên.",

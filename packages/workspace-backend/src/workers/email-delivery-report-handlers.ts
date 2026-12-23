@@ -28,7 +28,7 @@ const over = <R, E>(
         cause instanceof DeliveryReportError
           ? cause
           : new DeliveryReportError({
-              errorCode: "resend_webhook_processing_failed",
+              errorCode: "delivery_report_processing_failed",
               message: "Email delivery handler dependencies failed.",
               eventId: report.eventId,
               cause,

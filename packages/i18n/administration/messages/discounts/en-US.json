@@ -203,8 +203,6 @@
   "discountsVoucherCreditHint": "Credit uses minor units: 10000 = 100.00. Existing claims remain in the history if the issued credit is increased later.",
   "discountsProductAllCoworkTiers": "All cowork tiers",
   "discountsProductCoworkTierOnly": "{product} only",
-  "discountsProductMeetingRoom": "Meeting room",
-  "discountsProductPrivateOffice": "Private office",
   "discountsValidationMinorUnitsRequired": "Enter a value in minor units.",
   "discountsValidationMinorUnitsWhole": "Enter a whole number of minor units of at least 1.",
   "discountsValidationUsesWhole": "Enter a whole number of uses.",

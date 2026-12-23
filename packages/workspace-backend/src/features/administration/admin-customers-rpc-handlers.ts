@@ -5,6 +5,7 @@ import {
   AdminCustomersUnavailable,
 } from "@deskohub/workspace-rpc";
 import { DateTime, Effect, Layer, Option } from "effect";
+import { answerUnavailable } from "../../shared/answer-unavailable";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { RequireAdministratorLive } from "../account/auth/rpc-session";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
@@ -16,11 +17,9 @@ import {
 } from "./customer-identity";
 
 /** Storage and Dotypos failures, and defects, read as the customers being unavailable. */
-const unavailableUnlessAnswered = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(() => new AdminCustomersUnavailable()),
-    Effect.catchDefect(() => Effect.fail(new AdminCustomersUnavailable()))
-  );
+const unavailableUnlessAnswered = answerUnavailable(
+  () => new AdminCustomersUnavailable()
+);
 
 /**
  * The customer administration handlers over whichever reads the caller
@@ -90,12 +89,11 @@ export const adminCustomersRpcHandlersOver = <E, R>(
           reads.exportCustomers(input)
         ).pipe(
           Effect.provide(sources),
-          Effect.mapError((error) =>
-            error instanceof AdministrationListSourceUnavailableError
+          answerUnavailable((failure) =>
+            failure instanceof AdministrationListSourceUnavailableError
               ? new AdminCustomerExportUnavailable()
               : new AdminCustomersUnavailable()
-          ),
-          Effect.catchDefect(() => Effect.fail(new AdminCustomersUnavailable()))
+          )
         ),
     })
   );

@@ -978,6 +978,13 @@ export const AdministrationInvoiceCancellation = Schema.Struct({
 export type AdministrationInvoiceCancellation =
   typeof AdministrationInvoiceCancellation.Type;
 
+/** The products a pass purchase sells. */
+export const AdministrationPassProduct = Schema.Literals([
+  "entry-pack",
+  "unlimited",
+]);
+export type AdministrationPassProduct = typeof AdministrationPassProduct.Type;
+
 /** What cancelling a live invoice would do; the server rechecks it. */
 export const AdministrationInvoiceCancellationPlan = Schema.Struct({
   /** `owed`: the invoice was sent to the customer, who gets a cancellation notice. */
@@ -992,6 +999,11 @@ export const AdministrationInvoiceCancellationPlan = Schema.Struct({
     "already_cancelled",
     "cancellation_in_progress",
   ]),
+  /** The active pass the invoice bills. Null otherwise, and from servers that predate it. */
+  passStaysActive: nullableField(AdministrationPassProduct).annotate({
+    description:
+      "Warn before cancelling when set: the invoice bills this active pass, which stays active, and the pass can't be invoiced again automatically.",
+  }),
 });
 export type AdministrationInvoiceCancellationPlan =
   typeof AdministrationInvoiceCancellationPlan.Type;
@@ -1018,6 +1030,14 @@ export const AdministrationInvoiceListItem = Schema.Struct({
     "assistant",
     "legacy",
   ]),
+  /**
+   * Released `dhw` versions decode `source` as a closed list, so a pass
+   * purchase reads `legacy` there. Null from servers that predate it.
+   */
+  passProduct: nullableField(AdministrationPassProduct).annotate({
+    description:
+      "The pass the invoice was issued for. When set, the invoice's source is that pass purchase, even though source reads legacy.",
+  }),
   actor: Schema.NullOr(Schema.String),
   delivery: Schema.Struct({
     customer: AdministrationInvoiceDeliveryState,

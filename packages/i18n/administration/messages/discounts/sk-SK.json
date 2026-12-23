@@ -211,8 +211,6 @@
   "discountsVoucherCreditHint": "Kredit sa zadáva v najmenších jednotkách meny: 10000 = 100,00. Ak vydaný kredit neskôr navýšite, doterajšie uplatnenia zostanú v histórii.",
   "discountsProductAllCoworkTiers": "Všetky tarify coworkingu",
   "discountsProductCoworkTierOnly": "Iba {product}",
-  "discountsProductMeetingRoom": "Zasadačka",
-  "discountsProductPrivateOffice": "Súkromná kancelária",
   "discountsValidationMinorUnitsRequired": "Zadajte hodnotu v najmenších jednotkách meny.",
   "discountsValidationMinorUnitsWhole": "Zadajte celé číslo v najmenších jednotkách meny, aspoň 1.",
   "discountsValidationUsesWhole": "Zadajte počet použití ako celé číslo.",

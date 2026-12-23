@@ -5082,6 +5082,47 @@ test.each([
   );
 });
 
+test("an invoice names its pass product, which older websites drop", () => {
+  const recordedDetail = successValues["AdminInvoices.getInvoice"][0];
+  const recordedPreview =
+    successValues["AdminInvoices.previewInvoiceCancellation"][1];
+  if (!recordedDetail || !recordedPreview) throw new Error("Missing fixture");
+  const passStaysActive = "unlimited";
+  for (const { tag, before, reporting } of [
+    {
+      tag: "AdminInvoices.getInvoice",
+      before: recordedDetail,
+      reporting: {
+        ...recordedDetail,
+        passProduct: "unlimited",
+        cancellationPlan: {
+          ...recordedDetail.cancellationPlan,
+          passStaysActive,
+        },
+      },
+    },
+    {
+      tag: "AdminInvoices.previewInvoiceCancellation",
+      before: recordedPreview,
+      reporting: { ...recordedPreview, passStaysActive },
+    },
+  ]) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+    expect<unknown>(readAdminInvoicesBaseline(tag, "success", bytes)).toEqual(
+      before
+    );
+  }
+});
+
 test.each(["deleted-account", "withdrawn-account"])(
   "a forwarded exchange reports the person of a %s",
   (reason) => {

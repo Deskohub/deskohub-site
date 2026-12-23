@@ -211,8 +211,6 @@
   "discountsVoucherCreditHint": "Кредит вводиться в найменших одиницях валюти: 10000 = 100,00. Якщо пізніше ви збільшите виданий кредит, наявні використання залишаться в історії.",
   "discountsProductAllCoworkTiers": "Усі тарифи коворкінгу",
   "discountsProductCoworkTierOnly": "Лише {product}",
-  "discountsProductMeetingRoom": "Переговорна",
-  "discountsProductPrivateOffice": "Приватний офіс",
   "discountsValidationMinorUnitsRequired": "Введіть значення в найменших одиницях валюти.",
   "discountsValidationMinorUnitsWhole": "Введіть ціле число в найменших одиницях валюти, щонайменше 1.",
   "discountsValidationUsesWhole": "Введіть кількість використань цілим числом.",

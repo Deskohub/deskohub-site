@@ -47,6 +47,7 @@ const invoice: InvoiceAdministrationTableRow = {
   currency: "CZK",
   paymentStatus: "overdue",
   source: "admin-ui",
+  passProduct: null,
   actor: null,
   actorName: null,
   delivery: { customer: "failed", internal: "accepted" },

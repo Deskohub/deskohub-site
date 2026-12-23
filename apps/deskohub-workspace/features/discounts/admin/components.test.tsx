@@ -13,6 +13,7 @@ import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Profiler, StrictMode, useEffect, useRef, useState } from "react";
 import { loadFixtureReservations } from "@/features/administration/fixtures";
+import { getWorkspaceMeetingRoomProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
 import {
@@ -1751,7 +1752,8 @@ describe("discount administration pages", () => {
       .getAllByRole("checkbox")
       .find(
         (checkbox) =>
-          checkbox.closest("label")?.textContent?.trim() === "Meeting room"
+          checkbox.closest("label")?.textContent?.trim() ===
+          getWorkspaceMeetingRoomProductTitle("en-US")
       );
     assert(meetingRoom, "Expected Meeting room checkbox");
     fireEvent.click(meetingRoom);
@@ -1971,7 +1973,11 @@ describe("discount administration pages", () => {
     fireEvent.input(view.getByRole("textbox", { name: "Czech (cs-CZ)" }), {
       target: { value: "Jarní sleva" },
     });
-    fireEvent.click(view.getByRole("checkbox", { name: "Meeting room" }));
+    fireEvent.click(
+      view.getByRole("checkbox", {
+        name: getWorkspaceMeetingRoomProductTitle("en-US"),
+      })
+    );
     fireEvent.submit(closestForm(labelEn()));
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
 
@@ -2182,7 +2188,11 @@ describe("discount administration pages", () => {
     fireEvent.input(view.getByRole("textbox", { name: "Czech (cs-CZ)" }), {
       target: { value: "Týden u stolu" },
     });
-    fireEvent.click(view.getByRole("checkbox", { name: "Meeting room" }));
+    fireEvent.click(
+      view.getByRole("checkbox", {
+        name: getWorkspaceMeetingRoomProductTitle("en-US"),
+      })
+    );
     fireEvent.click(view.getByRole("checkbox", { name: "Reserved Desk only" }));
     fireEvent.submit(form);
     await waitFor(() =>
@@ -2448,7 +2458,11 @@ describe("discount administration pages", () => {
     fireEvent.input(view.getByRole("textbox", { name: "Czech (cs-CZ)" }), {
       target: { value: "Pevná sleva" },
     });
-    fireEvent.click(view.getByRole("checkbox", { name: "Meeting room" }));
+    fireEvent.click(
+      view.getByRole("checkbox", {
+        name: getWorkspaceMeetingRoomProductTitle("en-US"),
+      })
+    );
     fireEvent.input(view.getByRole("spinbutton", { name: "Percentage" }), {
       target: { value: "" },
     });
