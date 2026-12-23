@@ -33,6 +33,10 @@ Paths are relative to `apps/deskohub-mobile`.
   transport, the account-read budget, account scope and session recheck per
   signed-in account. Screens read through these Effect services, never with
   their own `fetch`.
+- A change the server answers unclearly (503, or no readable answer) may have
+  applied. Never report it as done or failed from that answer. Settle it in the
+  write with `whenUnclear` or `settleChange` (`customer-request.ts`): read what
+  the server holds now, then answer saved, not saved, or can't tell.
 - `messages/*.json` and `project.inlang/` are the Paraglide source (`en-US`
   base, `cs-CZ`); `i18n:compile` writes `src/i18n/paraglide/`, which is
   git-ignored, so compile before Metro, typecheck or tests (the Turbo tasks do
