@@ -542,6 +542,73 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     await expectFinished("failed");
   });
 
+  const recordBounce = (
+    deliveryId: EmailDeliveryId,
+    failedAt: Temporal.Instant
+  ) =>
+    Effect.flatMap(FulfillmentLedger, (ledger) =>
+      ledger.markCustomerEmailDeliveryFailed({
+        customerEmailDeliveryId: deliveryId,
+        failureCode: "fulfillment_email_failed",
+        failedAt,
+      })
+    );
+
+  test("a bounce keeps a finished booking whose resend overwrote its delivery date", async () => {
+    const fixture = await setup();
+    await moveOneDay(fixture);
+    // Resends once moved the delivery date to their own completion.
+    const deliveryId = newDeliveryId();
+    const resentAt = Temporal.Now.instant().add({ minutes: 1 });
+    await database.pool.query(
+      "update workspace_reservations set fulfillment_state = 'fulfilled', fulfilled_at = $1, active_customer_email_delivery_id = $2 where id = $3",
+      [resentAt.toString(), deliveryId, fixture.id]
+    );
+
+    await fixture.run(recordBounce(deliveryId, resentAt.add({ minutes: 1 })));
+
+    const row = await readReservation(fixture.id);
+    expect(row).toMatchObject({
+      fulfillmentState: "failed",
+      complete: true,
+      needsAttention: true,
+      customerWarned: true,
+      staffStatus: "confirmation_issue",
+    });
+    expect(row.fulfilledAt).not.toBeNull();
+  });
+
+  test("a bounce undoes a first delivery even when the booking moved before it", async () => {
+    const fixture = await setup();
+    await moveOneDay(fixture);
+    await database.pool.query(
+      "update workspace_reservations set fulfilled_at = null where id = $1",
+      [fixture.id]
+    );
+    const deliveryId = newDeliveryId();
+    await fixture.run(deliverRefresh(fixture.id, deliveryId));
+    const deliveredAt = Temporal.Now.instant().add({ minutes: 1 });
+    await fixture.run(
+      Effect.flatMap(FulfillmentLedger, (ledger) =>
+        ledger.markCustomerEmailDeliveryFulfilled({
+          customerEmailDeliveryId: deliveryId,
+          fulfilledAt: deliveredAt,
+        })
+      )
+    );
+    expect(await readReservation(fixture.id)).toMatchObject({ complete: true });
+
+    await fixture.run(
+      recordBounce(deliveryId, deliveredAt.add({ minutes: 1 }))
+    );
+
+    expect(await readReservation(fixture.id)).toMatchObject({
+      fulfillmentState: "failed",
+      fulfilledAt: null,
+      complete: false,
+    });
+  });
+
   /** Dates the move `minutes` ago, as if the resend had waited since. */
   const ageAccessUpdate = (id: WorkspaceReservationId, minutes: number) =>
     database.pool.query(

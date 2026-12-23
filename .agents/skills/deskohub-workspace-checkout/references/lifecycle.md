@@ -127,10 +127,12 @@ State types and check constraints are in `db/schema`. Repositories guard every t
 `fulfilled_at` is when the booking finished: its first completed delivery. `fulfillment_state` is the state of the latest access send. The two differ while a moved booking's new access details are sent.
 
 - Ask `isFulfilledReservation` (`features/reservation/fulfilled-reservation.ts`, or `fulfilled_at is not null` in SQL) whether a booking is finished: customer status, staff status and counts, cancellation, invoices and campaign audiences. Read `fulfillment_state` only to run, retry or report the current send.
-- `fulfilled_at` never moves once set. A resend's completion advances `access_delivery_refresh_at` instead, which dates the delivery that a later bounce must be newer than. A bounce clears `fulfilled_at` only when it belongs to the send that set it.
+- `fulfilled_at` never moves once set. A resend's completion advances `access_delivery_refresh_at` instead, which dates the delivery that a later bounce must be newer than. The delivery that finishes the booking clears `access_delivery_refresh_at`, so on a delivered row a set instant means an earlier delivery finished it: a bounce clears `fulfilled_at` only when that instant is null. Rows resent by releases that moved `fulfilled_at` keep theirs too.
 - `getAccessUpdate` (`workspace-domain`, `features/checkout/access-update.ts`) names the outstanding resend, `pending` or `failed`. Every surface that shows a finished booking must show it too, so finished never hides a customer without current access details. The mobile app mirrors it in `orderAccessUpdate`.
 - `accessUpdateFailedCondition` (`features/reservation/backend/access-update-failure.ts`) alone decides that a resend is `failed`: its send failed, its grant is `failed` or `uncertain`, or it is undelivered `fulfillmentGracePeriod` after the move. Checkout status then reports `fulfillmentStatus: "failed"`, account history `requires-attention`, and staff views `confirmation_issue` and the `needs_attention` filter. Select it with the row; never repeat the time check in a surface. Nothing retries a `failed` resend automatically: `reconcileReservationAccess` sends it again on the next Dotypos change, and the stalled-fulfillment sweep covers only `not_started` and `processing`.
 - A finished booking can be cancelled mid-resend, so `ReservationFulfillment` checks that it is still confirmed right before it sends new access details.
+- A report for a send that already went out is recorded whatever the reservation state, and answers the provider with success. Ledger writes for a send keep `updated_at` while the row is `cancelling`, because the cancellation owns the row by that stamp.
+- `issueAfterFulfillment` skips a `cancelling` or `cancelled` reservation without an invoice before it writes the buyer to Dotypos. A cancellation claimed after that check is refused by issuance under the row lock and skipped the same way; Dotypos may then already hold the buyer. No report is left to retry the invoice, so the administrator restore issues it.
 
 ## Checkout session and attempt keys
 
@@ -332,6 +334,7 @@ Ordering. Never call a provider inside a transaction:
 3. Table availability, then `restoreCancelledReservation` (`Restored` or `AlreadyConfirmed`).
 4. One `WorkspaceDatabase.transaction`: `prepareRestoredAccess` (grant row first), `markAdministrationRestored` (the CAS re-asserts every restore predicate and the cancellation instant the restore read, clears `cancellation_email_sent_at`, and moves `required` refunds to `not_required`), the refund acknowledgement check again on the attempts read after the flip, and `retractCancellationEvent`. Lock order: grant, reservation, payment attempts, customer events (skipped, never awaited).
 5. After commit: `issueRestoredAccess` when the plan was `issue` (a failure reports `failed`; the administration access retry accepts the `pending` or `failed` grant), then the restoration email.
+6. `ReservationAdministrationService.restore` then issues the replacement of the invoice cancelled with the reservation, or, for a finished booking that never got one, the invoice its payment asked for.
 
 Recovery:
 

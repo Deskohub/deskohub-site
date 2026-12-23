@@ -814,7 +814,7 @@ const isActivePaidAttempt = <
   locked.paidAt !== null;
 
 /** Issuance waits for a cancellation in progress and never follows one. */
-const isCancellingReservation = (locked: {
+export const isCancellingReservation = (locked: {
   readonly reservationState: string;
 }) =>
   locked.reservationState === "cancelling" ||

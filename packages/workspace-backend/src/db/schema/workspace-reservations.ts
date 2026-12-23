@@ -179,6 +179,7 @@ export const workspaceReservations = pgTable(
     /**
      * Identifies the access refresh generation used by customer email sends.
      * Once a finished booking's refresh is delivered, the instant of that delivery.
+     * Cleared by the delivery that finishes the booking.
      */
     accessDeliveryRefreshAt: instant("access_delivery_refresh_at"),
     /** A refresh superseded a customer send accepted by its email provider. */
