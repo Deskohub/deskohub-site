@@ -1,0 +1,104 @@
+import "@/shared/polyfills/temporal";
+
+import { mock } from "bun:test";
+import {
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+  DotyposService,
+} from "@deskohub/dotypos";
+import type { EmailDeliveryId } from "@deskohub/email";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { Effect, Layer } from "effect";
+import {
+  CustomerEmailLocaleService,
+  ReservationAuthorDirectory,
+} from "@/features/account";
+import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
+import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
+import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
+import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
+import type { WorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { FulfillmentLedger } from "./fulfillment-ledger.repository";
+import { ReservationFulfillment } from "./reservation-fulfillment.service";
+import { WorkspaceReservationEmailService } from "./workspace-reservation-email.service";
+
+const reservedFrom = Temporal.Instant.from("2026-01-01T12:00:00.000Z");
+
+/**
+ * The fulfillment module over the real ledger and reservation repository
+ * on Postgres. `sendCustomerConfirmation` is the provider's acceptance of
+ * the customer email; Dotypos, access codes and the author stay out of
+ * the way.
+ */
+export const makeFulfillmentOnPostgres =
+  (testDatabase: Pick<WorkspacePostgresTestDatabase, "layer">) =>
+  (sendCustomerConfirmation: () => Effect.Effect<EmailDeliveryId>) => {
+    const analytics = recordCheckoutAnalytics();
+    const issueAfterFulfillment = mock(() => Effect.void);
+    const layer = ReservationFulfillment.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          FulfillmentLedger.Default,
+          WorkspaceReservationRepository.Default,
+          analytics.layer,
+          Layer.mock(ReservationInvoiceService, { issueAfterFulfillment }),
+          Layer.mock(WorkspaceReservationService, {
+            getReservation: (id) =>
+              Effect.succeed(
+                workspaceReservationDetailsFixture({
+                  id,
+                  dotyposReservationId: DotyposReservationIdSchema.make(
+                    "dotypos-reservation-id"
+                  ),
+                  dotyposCustomerId: DotyposCustomerIdSchema.make(
+                    "dotypos-customer-id"
+                  ),
+                  reservationDetails: {
+                    kind: "cowork",
+                    entryTier: "basic",
+                    coffee: false,
+                  },
+                  reservedFrom,
+                  reservedUntil: reservedFrom.add({ hours: 2 }),
+                  locale: "cs-CZ",
+                })
+              ),
+          }),
+          Layer.mock(WorkspaceCheckoutAccessCodeService, {
+            resolveCustomerAccessCode: ({ reservedFrom, reservedUntil }) =>
+              Effect.succeed({
+                code: "access-code",
+                accessStartsAt: reservedFrom,
+                accessEndsAt: reservedUntil,
+              }),
+          }),
+          Layer.mock(CustomerEmailLocaleService, {
+            byDotyposCustomer: () => Effect.succeed({ kind: "guest" }),
+          }),
+          Layer.mock(ReservationAuthorDirectory, {
+            describe: () => Effect.succeed(new Map()),
+          }),
+          Layer.mock(WorkspaceReservationEmailService, {
+            sendPaidReservationEmails: sendCustomerConfirmation,
+          }),
+          Layer.mock(DotyposService, {})
+        ).pipe(Layer.provideMerge(testDatabase.layer))
+      )
+    );
+    const use = <A, E>(
+      operation: (
+        fulfillment: typeof ReservationFulfillment.Service
+      ) => Effect.Effect<A, E>
+    ) =>
+      Effect.runPromiseExit(
+        Effect.gen(function* () {
+          return yield* operation(yield* ReservationFulfillment);
+        }).pipe(Effect.provide(layer))
+      );
+    const fulfilledEvents = () =>
+      analytics.messages.filter(
+        (message) => message.event === "reservation fulfilled"
+      );
+    return { use, fulfilledEvents, issueAfterFulfillment };
+  };

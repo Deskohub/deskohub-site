@@ -25,7 +25,6 @@ import {
   assertInternalDiscountApplications,
   assertLatePaymentRecoveryOutcome,
   assertLegalEvidenceRows,
-  getPreviewFulfillmentMarkerDiagnosticCode,
   getProviderSessionRowDiagnosticCode,
   replayPaymentWebhook,
   waitForProviderSessionRowAfterRedirect,
@@ -218,33 +217,6 @@ test("classifies provider session rows after the hosted redirect barrier", () =>
   expect(
     getProviderSessionRowDiagnosticCode(makeHostedCheckoutRow())
   ).toBeUndefined();
-});
-
-test("stops waiting for the preview fulfillment marker once the order cannot fulfill", () => {
-  expect(getPreviewFulfillmentMarkerDiagnosticCode(undefined)).toBeUndefined();
-  expect(
-    getPreviewFulfillmentMarkerDiagnosticCode(makeCheckoutRow())
-  ).toBeUndefined();
-  expect(
-    getPreviewFulfillmentMarkerDiagnosticCode(
-      makeCheckoutRow({
-        fulfillment_state: "processing",
-        payment_state: "paid",
-      })
-    )
-  ).toBeUndefined();
-  for (const payment_state of ["failed", "cancelled", "expired"] as const) {
-    expect(
-      getPreviewFulfillmentMarkerDiagnosticCode(
-        makeCheckoutRow({ payment_state })
-      )
-    ).toBe("checkout_payment_terminal_before_fulfillment");
-  }
-  expect(
-    getPreviewFulfillmentMarkerDiagnosticCode(
-      makeCheckoutRow({ fulfillment_state: "failed", payment_state: "paid" })
-    )
-  ).toBe("checkout_fulfillment_failed_before_marker");
 });
 
 test("waits briefly for the provider session row to converge after redirect", async () => {
