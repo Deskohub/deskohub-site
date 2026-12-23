@@ -406,6 +406,43 @@ describe.skipIf(!testDatabase)("Invoice resends on disposable Postgres", () => {
     );
   });
 
+  describe("a new invoice's first email", () => {
+    test(
+      "is mailed once, however often the queue delivers it",
+      withBooking(async (booking) => {
+        await Promise.allSettled([
+          booking.fulfill(),
+          booking.fulfill(),
+          booking.fulfill(),
+        ]);
+        // Settled, so even a provider that forgot the key gets no request.
+        booking.provider.expireKeys();
+        await booking.fulfill();
+        expect(await booking.staffRetry()).toMatchObject({ changed: false });
+
+        expect(booking.received()).toBe(1);
+        expect(await booking.delivery()).toMatchObject({ state: "accepted" });
+      })
+    );
+
+    test.each([
+      ["refused", "unavailable"],
+      ["mailed without an answer", "accept-lost"],
+    ] as const)("is mailed once when the provider %s it first", (_, response) =>
+      withBooking(async (booking) => {
+        booking.answerCustomerEmails(response);
+        await expect(booking.fulfill()).rejects.toBeDefined();
+
+        booking.answerCustomerEmails("accept");
+        await booking.fulfill();
+        await booking.staffRetry();
+
+        expect(booking.received()).toBe(1);
+        expect(await booking.delivery()).toMatchObject({ state: "accepted" });
+      })()
+    );
+  });
+
   // Rows as the previous release left them: it recorded no resend, and its
   // retries took the next attempt number and the original email's key.
   describe("deliveries the previous release left waiting", () => {
@@ -512,18 +549,53 @@ describe.skipIf(!testDatabase)("Invoice resends on disposable Postgres", () => {
       })
     );
 
-    test(
-      "an original email accepted without an answer is not mailed again",
-      withBooking(async (booking) => {
-        booking.answerCustomerEmails("accept-lost");
-        await expect(booking.fulfill()).rejects.toBeDefined();
-        await booking.updateDelivery("attempt_count = attempt_count + 1");
+    // The provider still knows the original's key, so a retry under it would
+    // be answered as accepted without mailing the resend.
+    test.each([
+      [
+        "the previous release left",
+        "failure_code = 'email_send_failed', attempt_count = 2",
+      ],
+      ["an old server's failed retry left unmarked", failedRetry],
+    ])(
+      "a refused resend %s is mailed when the original's answer was lost",
+      (_, leftover) =>
+        withBooking(async (booking) => {
+          booking.answerCustomerEmails("accept-lost");
+          await expect(booking.fulfill()).rejects.toBeDefined();
+          booking.answerCustomerEmails("unavailable");
+          await expect(booking.customerResend()).rejects.toBeDefined();
+          await booking.updateDelivery(leftover);
+          expect(booking.received()).toBe(1);
 
-        await booking.fulfill();
+          booking.answerCustomerEmails("accept");
+          await booking.staffRetry();
 
-        expect(booking.received()).toBe(1);
-        expect(await booking.delivery()).toMatchObject({ state: "accepted" });
-      })
+          expect(booking.received()).toBe(2);
+          expect(await booking.delivery()).toMatchObject({ state: "accepted" });
+        })()
+    );
+
+    // The row can't say that no resend was asked for, so a mailed original
+    // costs one second copy.
+    test.each([
+      ["refused", "unavailable", 1],
+      ["mailed without an answer", "accept-lost", 2],
+    ] as const)(
+      "an original the provider %s is mailed by the next retry, then settled",
+      (_, response, received) =>
+        withBooking(async (booking) => {
+          booking.answerCustomerEmails(response);
+          await expect(booking.fulfill()).rejects.toBeDefined();
+          await booking.updateDelivery("failure_code = 'email_send_failed'");
+
+          booking.answerCustomerEmails("accept");
+          await booking.staffRetry();
+          await booking.fulfill();
+
+          expect(booking.received()).toBe(received);
+          expect(await booking.delivery()).toMatchObject({ state: "accepted" });
+        })()
     );
   });
 });

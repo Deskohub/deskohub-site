@@ -8,7 +8,6 @@ import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/m
 import {
   and,
   eq,
-  gt,
   isNotNull,
   isNull,
   lt,
@@ -96,16 +95,12 @@ export const makeInvoiceDeliveryLedger = (
     sql<boolean>`coalesce(starts_with(${table.failureCode}, ${`${owed}_`}), false)`;
 
   /**
-   * Whether an unsettled delivery owes a resend, not the original email. Rows
-   * of the previous release don't say, so what they kept tells: the earlier
-   * acceptance's provider ID, or, once a retry cleared that ID, the acceptance
-   * itself on a third attempt or later. A second attempt without the ID is
-   * still the original's, whose first attempt was accepted late.
+   * Whether an unsettled delivery owes a resend, not the original email. A row
+   * the previous release wrote doesn't say, so it owes a resend too: under the
+   * original's key the provider could answer that it accepted the email
+   * without mailing one. A second copy is better than a false "accepted".
    */
-  const owesResend = (): SQL =>
-    sql`(${isMarked("resend")} or (not ${isMarked("original")} and (${isNotNull(
-      table.providerDeliveryId
-    )} or (${isNotNull(table.acceptedAt)} and ${gt(table.attemptCount, 2)}))))`;
+  const owesResend = (): SQL => sql`(not ${isMarked("original")})`;
 
   /** Whether the delivery failed, or its claim outlived its lease. */
   const isRetryable = () => or(eq(table.state, "failed"), isStaleClaim());
