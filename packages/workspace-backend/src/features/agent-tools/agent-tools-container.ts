@@ -1,11 +1,4 @@
-import {
-  Context,
-  Effect,
-  Layer,
-  Logger,
-  Option,
-  References,
-} from "effect";
+import { Context, Effect, Layer, Logger, Option, References } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
