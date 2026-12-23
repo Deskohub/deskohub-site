@@ -61,6 +61,12 @@ const readCatalogs = async (directory: string) =>
 
 type Catalogs = Awaited<ReturnType<typeof readCatalogs>>;
 
+/** The languages of `supportedLocales` in which two translations differ. */
+const differingLocales = (
+  own: ReturnType<typeof translations>,
+  twin: ReturnType<typeof translations>
+) => supportedLocales.filter((_, index) => own[index] !== twin[index]);
+
 const translations = (catalogs: Catalogs, key: string) =>
   supportedLocales.map((locale) => catalogs.get(locale)?.get(key));
 
@@ -92,12 +98,26 @@ test("app messages with the website's English use the website's translations", (
     if (key in differentMeaning || key in pending) return [];
     const twins = websiteByEnglish.get(text) ?? [];
     const own = translations(app, key);
-    return twins.length === 0 ||
-      twins.some((twin) => Bun.deepEquals(twin.translations, own))
-      ? []
-      : [{ app: key, website: twins.map((twin) => twin.key) }];
+    const differences = twins.map((twin) => ({
+      website: twin.key,
+      languages: differingLocales(own, twin.translations),
+    }));
+    return differences.every(({ languages }) => languages.length > 0)
+      ? differences.map(
+          ({ website, languages }) =>
+            `- ${key} differs from the website's ${website} in ${languages.join(", ")}`
+        )
+      : [];
   });
-  expect(differing).toEqual([]);
+  expect(
+    differing,
+    `These app messages have a website message's English but other translations:
+${differing.join("\n")}
+
+For each app message, do one of these:
+- Same meaning: copy all translations of one website message listed for it into apps/deskohub-mobile/messages.
+- Different meaning: add the app message's key to differentMeaning in packages/i18n/src/app-website-copy.repository-wide.test.ts, with the reason.`
+  ).toEqual([]);
 });
 
 test("every exception names an app message", () => {

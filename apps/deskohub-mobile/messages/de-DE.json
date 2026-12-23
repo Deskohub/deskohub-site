@@ -897,7 +897,7 @@
   "reservations_book_again": "Erneut reservieren",
   "reservations_contact": "Nachricht schreiben",
   "withdrawal_back": "Zurück",
-  "withdrawal_ticket_note": "Storniert, weil du vom Vertrag zurückgetreten bist. Wir erstatten {amount} innerhalb von 14 Tagen auf deine ursprüngliche Zahlungsmethode.",
+  "withdrawal_ticket_note": "Storniert, weil du den Vertrag widerrufen hast. Wir erstatten {amount} innerhalb von 14 Tagen auf deine ursprüngliche Zahlungsmethode.",
   "withdrawal_refused_title": "Diese Reservierung kannst du nicht mehr widerrufen",
   "withdrawal_refused_period_ended": "Die Widerrufsfrist ist bereits abgelaufen.",
   "withdrawal_refused_other": "Ein Widerruf dieser Reservierung ist gerade nicht möglich. Wenn du Hilfe brauchst, schreib uns.",
