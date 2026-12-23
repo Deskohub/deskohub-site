@@ -168,6 +168,15 @@ Resubmitting the reservation form from checkout never reuses or mutates a Dotypo
 - Reject stale Pay state unless its exact local reservation is still current for the session, held before its deadline, and live Dotypos still reports it pending; the deadline is checked again after the Dotypos read. `PayableCheckout.open` and `reconfirm` own that check, and `CheckoutUnavailableError` carries the refusal reason, the restart kind, and a paid order's id for resubmit recovery. Callers own the ordering: call `reconfirm` again immediately before signing a price or creating a provider payment session.
 - Never supersede a session's current reservation that another account authored; rotate the submission into a fresh session instead.
 
+### Unfinished Unlimited purchases
+
+Starting an Unlimited purchase retires every other Unlimited purchase the same buyer left unpaid (`findUnfinishedUnlimitedDrafts` in `features/passes/backend/unlimited-pass-drafts.ts`), whichever surface or device started it. The start-date list treats the same purchases' places as free, so the two never disagree.
+
+- The server finds them. `supersedeOrderId` is only needed for an order the client never got an answer for: it leaves a marker that voids that order's first request if it arrives late. The predecessor list of `Passes.unlimitedStartDates` is accepted and ignored.
+- Retirement and payment admission take the same order section, so a draft is either retired or being paid. A purchase with a started payment is never retired. A new one for the same holder and overlapping days is refused with `payment-in-progress` and that purchase's ID.
+- Never retire an order that a scheduled renewal made.
+- A retired purchase's day that can't be released in Dotypos still counts as taken.
+
 ## Agent bookings
 
 The customer MCP tool `start_reservation` (`features/agent-tools/start-reservation.tool.ts`) books through the same `prepareWorkspacePayState` as the reservation form. Only the channel differs.
