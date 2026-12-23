@@ -32,7 +32,8 @@ import { configuredWorkspaceUpdateUrls } from "./workspace-update-urls";
 // The app's one runtime edge for update work: every Effect here runs in the
 // background, and none reports a failure to the visitor.
 const runInBackground = (
-  effect: Effect.Effect<unknown, unknown, HttpClient.HttpClient>
+  effect: Effect.Effect<unknown, unknown, HttpClient.HttpClient>,
+  signal?: AbortSignal
 ): void => {
   Effect.runFork(
     effect.pipe(
@@ -40,7 +41,8 @@ const runInBackground = (
         Effect.logWarning("Update prompt work failed", cause)
       ),
       Effect.provide(FetchHttpClient.layer)
-    )
+    ),
+    { signal }
   );
 };
 
@@ -86,7 +88,11 @@ export function useUpdatePrompt(settled = true) {
         )
       );
     }
-    return scheduleUpdateChecks({
+    // A check ends with the opening that started it: Android can close the
+    // app and open it again in this JS runtime, where a leftover result would
+    // prompt at once. A native download already running still finishes.
+    const opening = new AbortController();
+    const stopChecks = scheduleUpdateChecks({
       plan,
       appState: AppState,
       now: Date.now,
@@ -103,9 +109,14 @@ export function useUpdatePrompt(settled = true) {
             onReadyUpdate: pendingUpdate.checkedOnReturn,
             onNativeRelease: (check) =>
               setNativeUpdate((previous) => nextNativeUpdate(previous, check)),
-          })
+          }),
+          opening.signal
         ),
     });
+    return () => {
+      stopChecks();
+      opening.abort();
+    };
   }, []);
 
   useEffect(() => {

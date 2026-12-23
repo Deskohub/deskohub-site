@@ -31,10 +31,8 @@ export function createPendingUpdate() {
     /** Android can mount the app again in the same JS runtime, where a
      * restart found due before must not prompt as the app opens. */
     startLaunch: () => publish(undefined),
-    /** Keeps a download that has its own restart. A return to the app that
-     * already found one due stays due. */
-    keep: (ready: ReadyUpdate) =>
-      publish({ ready, restartDue: current?.restartDue ?? false }),
+    /** Keeps a download that start-up or a required update handles. */
+    keep: (ready: ReadyUpdate) => publish({ ready, restartDue: false }),
     /** Records a check made on a return to the app, with what it found. */
     checkedOnReturn: (found: ReadyUpdate | undefined) => {
       const ready = found ?? current?.ready;

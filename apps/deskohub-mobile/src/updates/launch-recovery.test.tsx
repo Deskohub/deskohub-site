@@ -7,26 +7,28 @@ import { clientRoot } from "../testing/client-root";
 import { requirements } from "./app-version";
 import { type OtaUpdateSource, sharedOtaRequests } from "./ota-update";
 import { pendingUpdate } from "./pending-update";
+import { oneAtATime } from "./testing/one-at-a-time";
 
 type FetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
 type CheckResult = Awaited<ReturnType<OtaUpdateSource["checkForUpdateAsync"]>>;
 const calls: string[] = [];
 let download = Promise.withResolvers<FetchResult>();
 let failRestart = false;
+const queued = oneAtATime();
 const launchUpdates = {
   ...sharedOtaRequests({
-    checkForUpdateAsync: async () => {
+    checkForUpdateAsync: queued(async () => {
       calls.push("check");
       if (calls.length > 1) throw new Error("Offline after the initial check");
       return {
         isAvailable: true,
         manifest: { id: "new" },
       } as unknown as CheckResult;
-    },
-    fetchUpdateAsync: () => {
+    }),
+    fetchUpdateAsync: queued(() => {
       calls.push("fetch");
       return download.promise;
-    },
+    }),
   }),
   reloadAsync: async () => {
     calls.push("reload");
@@ -141,7 +143,7 @@ test("a late launch download waits for an eligible foreground check even when th
   expect(offer.prompt).toEqual({ kind: "ota-update", updateId: "new" });
 });
 
-test("a launch download that finishes after an offline foreground check still waits for the next check", async () => {
+test("a return to the app during a launch download offers it once the download ends", async () => {
   const { resume, clock, start } = foreground();
   await render(<Probe />);
   await act(async () => {
@@ -150,11 +152,10 @@ test("a launch download that finishes after an offline foreground check still wa
   expect(launch.phase).toBe("done");
   clock.mockReturnValue(start + 15 * 60 * 1000);
   await resume();
-  expect(calls).toEqual(["check", "fetch", "check"]);
-  await complete();
+  expect(calls).toEqual(["check", "fetch"]);
   expect(offer.prompt).toBeUndefined();
-  clock.mockReturnValue(start + 30 * 60 * 1000);
-  await resume();
+  await complete();
+  expect(calls).toEqual(["check", "fetch", "check"]);
   expect(offer.prompt).toEqual({ kind: "ota-update", updateId: "new" });
 });
 

@@ -26,25 +26,6 @@ test("a return to the app makes a kept download due even when its check finds no
   expect(pending.get()).toEqual({ ready: update("a"), restartDue: true });
 });
 
-test("a check that found nothing doesn't make a later start-up download due", () => {
-  const pending = createPendingUpdate();
-  pending.checkedOnReturn(undefined);
-  expect(pending.get()).toBeUndefined();
-  pending.keep(update("a"));
-  expect(pending.get()?.restartDue).toBeFalse();
-});
-
-test("a download shared by start-up and a return to the app is due in either order", () => {
-  const pending = createPendingUpdate();
-  pending.checkedOnReturn(update("a"));
-  pending.keep(update("a"));
-  expect(pending.get()?.restartDue).toBeTrue();
-  pending.startLaunch();
-  pending.keep(update("a"));
-  pending.checkedOnReturn(update("a"));
-  expect(pending.get()?.restartDue).toBeTrue();
-});
-
 test("the newest find replaces the last, a rollback included", () => {
   const pending = createPendingUpdate();
   pending.checkedOnReturn(update("a"));

@@ -116,7 +116,10 @@ the next cold start. The optional restart prompt waits until the next eligible
 foreground OTA check and skips the running bundle. `src/updates/pending-update.ts`
 is the one record of that download and of whether a restart is due: launch and
 required recovery `keep` a download without prompting, and only a foreground
-check (`checkedOnReturn`) makes the restart due. Keep native splash and
+check (`checkedOnReturn`) makes the restart due. A check ends when the
+app closes, because Android can open it again in the same JS runtime.
+`expo-updates` runs checks and downloads one at a time, so mocks must too
+(`src/updates/testing/one-at-a-time.ts`). Keep native splash and
 reload fades off so the stationary mark cannot overlap the animated die.
 When the session is restored, `LaunchHost` reveals the mounted navigator once.
 
