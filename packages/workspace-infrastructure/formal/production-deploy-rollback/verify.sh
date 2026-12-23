@@ -39,6 +39,11 @@ for check in \
   silentFailure:NoSilentBrokenOrSplitTerminalState \
   skipSmoke:NoPromotedUntestedRelease \
   wrongBaseline:RollbackTargetsRecordedBaseline \
+  planLocks:LockedExactlyWhileInDoubt \
+  forgetDoubt:LockedExactlyWhileInDoubt \
+  unprovenNotStarted:NextReleaseStartsFromTruth \
+  refuseInDoubt:RollbackRefusedOnlyWhileHeld \
+  stealHeld:RollbackRefusedOnlyWhileHeld \
   deadlock:deadlock; do
   fault=${check%%:*}
   rule=${check#*:}

@@ -97,6 +97,7 @@ const runAsWriter = <A, E>(
               operation,
             },
             applyInFlight,
+            tookOver: null,
           }),
           Effect.provideService(ReleaseRecordStore, store),
           Effect.provideService(ReleaseImagePins, registry.registry),

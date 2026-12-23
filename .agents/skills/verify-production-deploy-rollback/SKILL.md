@@ -1,6 +1,6 @@
 ---
 name: verify-production-deploy-rollback
-description: Workspace production deploy, Cloud Run staging and cutover, Vercel promotion, Neon migration ordering, dual rollback, recovery-needed, TLA+, TLC, statechart.
+description: Workspace production deploy, Cloud Run staging and cutover, Vercel promotion, Neon migration ordering, dual rollback, recovery-needed, release locked, in-doubt writer lock, ReleaseWriterBusy, unlock, TLA+, TLC, statechart.
 ---
 
 # Verify Workspace production deployment and rollback
@@ -23,7 +23,7 @@ Code sync commit `b59e05d97d479313d28aba7d9c4e9061ab567f20`.
 - `apps/deskohub-workspace/scripts/production-release-workflow.test.ts` checks the real job dependencies, step order, rollback guards, recovery targets and timeout budget.
 - `packages/workspace-infrastructure/src/release/release-command.ts` commands `baseline`, `foundation`, `stage`, `verify-cutover-evidence`, `promote`, and `restore` connect the workflow to the release record and Cloud Run.
 - `packages/workspace-infrastructure/src/release/release-delivery.ts` functions `releaseBaseline`, `applyReleaseFoundation`, `stageRelease`, `promoteRelease`, and `restoreCoordinatedRelease` check baseline and candidate readback and fence traffic changes. `release-reconciler.ts` functions `stage`, `promote`, `restore`, and `settleApply` govern those record transitions.
-- `packages/workspace-infrastructure/src/release/alchemy-service-apply.ts` function `alchemyStackCommand` limits resource selection. `packages/workspace-infrastructure/src/workspace-stack.ts` function `declareRecordedWorkspaceServices` enforces the generation fence and declares absence for first-release rollback. `release-writer.ts` functions `withReleaseWriter` and `applyAsWriter` keep an unresolved apply locked.
+- `packages/workspace-infrastructure/src/release/alchemy-service-apply.ts` function `alchemyStackCommand` limits resource selection. `packages/workspace-infrastructure/src/workspace-stack.ts` function `declareRecordedWorkspaceServices` enforces the generation fence and declares absence for first-release rollback. `release-writer.ts` functions `withReleaseWriter` and `applyAsWriter` plan each deploy as a run of its own, keep an unresolved deploy locked, and let only the restore of the same cutover take over an in-doubt lock. `release-reconciler.ts` function `withdraw` takes back a traffic change whose deploy never started. `interrupted-release.test.ts` interrupts a real process the way GitHub does.
 - `packages/workspace-infrastructure/src/workspace-stack.ts` function `declareWorkspaceFoundation` declares the Cloud Scheduler jobs, which `packages/workspace-infrastructure/scripts/production-stack-config.ts` enables in production. The `gcp-stage` job applies the foundation before migration. The jobs call the scheduler worker's service URL, so they reach whichever revision serves.
 - `packages/workspace-infrastructure/formal/production-deploy-rollback/ProductionDeployRollback.tla` models the production pipeline. Both providers begin on their recorded baseline. Cloud Run has disabled, existing, and first-deploy modes. A first backend is absent until its promotion after migration.
 
@@ -35,11 +35,14 @@ Code sync commit `b59e05d97d479313d28aba7d9c4e9061ab567f20`.
 | `NoSilentBrokenOrSplitTerminalState` | A release ends with both candidates verified, the attempted sides restored, or an explicit recovery-needed result. | Canonical smoke fails after both promotions. Recovery restores Vercel, drops Cloud Run from recovery, and declares a restored release with Cloud Run still serving the candidate. |
 | `NoPromotedUntestedRelease` | Vercel receives traffic only after staged verification and, when enabled, healthy Cloud Run. Success requires canonical smoke. | Promotion completes and the workflow reports success without canonical smoke. |
 | `RollbackTargetsRecordedBaseline` | Recovery targets the release captured before staging for each provider, including an absent first backend. | An ambiguous Vercel promote enters recovery, which selects an unrelated revision. |
+| `LockedExactlyWhileInDoubt` | Releases are locked exactly while a deploy's outcome is unproven. A step that changed nothing never blocks the next release. | A promotion that failed while planning keeps the lock. Separately, a rollback that took over an in-doubt lock and then failed while planning frees it. |
+| `NextReleaseStartsFromTruth` | When the lock is free and nothing is pending, the record names the release Cloud Run serves. | A deploy that changed some services is recorded as never started. |
+| `RollbackRefusedOnlyWhileHeld` | The automatic rollback runs unless the failed promotion's run may still be alive, and then it changes nothing. | The rollback refuses an in-doubt lock. Separately, it takes over a held one. |
 | `CHECK_DEADLOCK` | Every in-flight state can progress or recover. Completed states have the explicit `Done` action. | Removing `Done` leaves a completed recovery with no transition. |
 
 ## Assumptions and recovery limits
 
-The model covers one serialized workflow invocation with one release candidate and one rollback target per provider. A failure, step timeout, or ordinary cancellation may occur before or after a provider accepts promotion. Each attempted side can fail recovery independently. The chart folds substeps within a phase and individual rollback attempts into the recovery node. Database migrations are forward-only and must preserve compatibility with the serving baselines. The foundation, including Cloud Scheduler jobs, is forward-only too, and recovery does not restore it. Provider internals, delayed external writes beyond the verification window, concurrent manual mutation, forced cancellation, runner loss, and hard job termination are outside the model.
+The model covers one serialized workflow invocation with one release candidate and one rollback target per provider. A failure, step timeout, or ordinary cancellation may occur before or after a provider accepts promotion. Each attempted side can fail recovery independently. A failed Cloud Run promotion or restore ends in planning, in a deploy whose run recorded its end, in a deploy whose run was killed, or in a readback that never settles. The chart folds substeps within a phase and individual rollback attempts into the recovery node. Database migrations are forward-only and must preserve compatibility with the serving baselines. The foundation, including Cloud Scheduler jobs, is forward-only too, and recovery does not restore it. Provider internals, delayed external writes beyond the verification window, concurrent manual mutation, forced cancellation, runner loss, and hard job termination are outside the model.
 
 Cloud Run recovery also assumes the recorded baseline image still exists in Artifact Registry. Cleanup (`artifactRepositoryProps`) deletes images older than 14 days outside the 10 newest, but keeps every image tagged `pinned-<digest hex>`. Under the writer lock, `pinReleaseImages` in `release-image-pins.ts` pins the pending target, active, and previous images before each apply, and `unpinStaleReleaseImages` removes the pins of images the record no longer names after a settle, the foundation, a stack deploy, or a restore to absence. A missing target fails before the traffic change is recorded. An active or previous image pruned before its pin existed only logs a warning, and restoring that release then ends recovery-needed. A registry API that cannot answer fails other operations before their apply, but `restore` and `recover` log it and continue. Releases in their compatible window aren't pinned.
 
@@ -47,9 +50,33 @@ For out-of-band recovery, use the staged and baseline identity artifacts from th
 
 Restoring either provider doesn't restore the foundation: Cloud Scheduler jobs the release applied keep running. A Vercel baseline whose `vercel.json` still declares `crons` therefore fires the same routes as Cloud Scheduler. After rolling Vercel back to such a baseline, pause the Workspace Scheduler jobs (`gcloud scheduler jobs pause`) in the production project, or re-apply the foundation with `schedulesEnabled: false`, until a release without Vercel crons serves again.
 
-An in-doubt writer lock means an outstanding provider write might still land. Inspect `bun run release status` and reconcile the provider operation before following the break-glass instructions in `bun run release unlock --help`. Keep the incident marked recovery-needed until both providers verify their baselines. Rerun all jobs to restart a workflow attempt because its identity artifacts are attempt-specific.
+Keep the incident marked recovery-needed until both providers verify their baselines. Rerun all jobs to restart a workflow attempt because its identity artifacts are attempt-specific.
 
-If status shows a pending Cloud Run restore, compare its operation, target release ID, revision and image digest with the saved baseline. After resolving any in-doubt lock, run `bun run release recover` only when that pending restore matches the recorded baseline. Read status again and verify the settled release. A pending promotion or an unrelated restore requires reconciliation before running recover.
+## Which failures lock releases
+
+| What failed | Lock | What happens next |
+| --- | --- | --- |
+| Planning a foundation, stage, promotion or restore | Free | Nothing was applied. Fix the cause in the log and release again. After a failed promotion, the workflow's rollback only proves that the baseline still serves. |
+| A promotion's deploy, or a cancelled or timed out promotion | In doubt | The workflow's rollback takes the lock over, waits for running rollouts to end, restores the baseline and frees the lock. |
+| A foundation or stage deploy | In doubt | Releases stay locked. Live traffic didn't move. |
+| The rollback itself, after its takeover | In doubt | Releases stay locked and the run reports `recovery-needed`. |
+| A run killed before it could record its end, such as a lost runner | Held | Releases stay locked, and the rollback refuses. Nothing proves that the run has stopped. |
+
+Never treat a failure as safe to retry unless its error says that no resource changed. An in-doubt lock proves that its own run has ended, not that every request it sent has landed.
+
+## A release that stays locked
+
+Run these from `packages/workspace-infrastructure` in the protected production context, with the production stack configuration and authentication.
+
+1. Run `bun run release status`. Note the lock's `holder`, `operation` and `acquiredAt`, and the record's `pendingApply`.
+2. Find the workflow run that started the operation at that time. Confirm that it has ended.
+3. Confirm in Cloud Run that no operation is still running on the Workspace services. A write that run sent can still land after the unlock.
+4. Run `bun run release unlock --holder <holder>`. It refuses while a service is rolling out.
+5. Settle what the run left pending:
+   - `pendingApply` is null: fix the cause and release again.
+   - A pending `promote`: restore with that run attempt's artifacts, as described under out-of-band recovery.
+   - A pending `restore`: compare its target release ID, revision and image digest with the saved baseline. If they match, run `bun run release recover`. If they don't, reconcile first.
+6. Run `bun run release status` again. Confirm that `writer` and `pendingApply` are null and that `active` is the expected release.
 
 ## Scratch check
 

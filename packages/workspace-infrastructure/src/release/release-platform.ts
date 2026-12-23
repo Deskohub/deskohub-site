@@ -3,6 +3,7 @@ import * as Data from "effect/Data";
 import type * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
 import type { ImageDigest, WorkspaceWorkload } from "../config/stack-config";
+import { describeStatus } from "../google-api";
 import type { ObservedService } from "../readback";
 
 /** The live platform could not be read, so nothing about it is known. */
@@ -14,7 +15,11 @@ export class ReleaseReadbackUnavailable extends Data.TaggedError(
   /** The HTTP status, or null when no response arrived. */
   readonly status: number | null;
   readonly reason: string;
-}> {}
+}> {
+  override get message() {
+    return `Could not read ${this.resource} from Cloud Run (${describeStatus(this.status)}): ${this.reason}. Its live state is unknown.`;
+  }
+}
 
 /** One Cloud Run revision as the platform reports it. */
 export interface ObservedRevision {
@@ -55,14 +60,22 @@ export class ReleaseImagePinsUnavailable extends Data.TaggedError(
   /** The HTTP status, or null when no response arrived. */
   readonly status: number | null;
   readonly reason: string;
-}> {}
+}> {
+  override get message() {
+    return `The image registry could not ${this.operation} rollback pins (${describeStatus(this.status)}): ${this.reason}. Pinning is safe to run again.`;
+  }
+}
 
 /** The registry no longer holds an image with this digest. */
 export class ReleaseImageMissing extends Data.TaggedError(
   "ReleaseImageMissing"
 )<{
   readonly imageDigest: ImageDigest;
-}> {}
+}> {
+  override get message() {
+    return `The image registry no longer holds ${this.imageDigest}, so no release can run it. Release a newly built image instead.`;
+  }
+}
 
 /** One rollback pin: the digest its tag name pins, and whether it holds. */
 export interface ReleaseImagePin {
@@ -115,9 +128,9 @@ export interface StackApplyRequest {
 }
 
 /**
- * The stack run did not finish. `not-started` means it failed before the
- * apply process existed, so nothing changed; `unknown` means it may have
- * changed resources before it failed.
+ * The stack run did not finish. `not-started` means it failed while
+ * planning or before the deploy process existed, so nothing changed;
+ * `unknown` means a deploy may have changed resources before it failed.
  */
 export class ReleaseServiceApplyFailed extends Data.TaggedError(
   "ReleaseServiceApplyFailed"
@@ -125,7 +138,13 @@ export class ReleaseServiceApplyFailed extends Data.TaggedError(
   readonly generation: number | null;
   readonly outcome: "not-started" | "unknown";
   readonly reason: string;
-}> {}
+}> {
+  override get message() {
+    return this.outcome === "not-started"
+      ? `${this.reason}. The deploy never started, so no resource changed. Fix the cause shown above and release again.`
+      : `${this.reason}. The deploy had started, so some resources may have changed and the release lock stays in doubt. The production workflow rolls back a failed promotion itself; after any other failure, follow "A release that stays locked" in the verify-production-deploy-rollback skill.`;
+  }
+}
 
 /**
  * Runs the stack for one request. A fenced run refuses a record at any

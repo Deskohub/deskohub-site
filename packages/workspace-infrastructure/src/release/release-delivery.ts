@@ -44,6 +44,7 @@ import {
   settleApply,
   stage,
   type TrafficReadback,
+  withdraw,
 } from "./release-reconciler";
 import type {
   GitSha,
@@ -59,6 +60,7 @@ import {
   applyAsWriter,
   clearReleaseRecoveryNeeded,
   readHeldReleaseRecord,
+  releaseLockedBy,
   runLockedReleaseStep,
   withReleaseWriter,
 } from "./release-writer";
@@ -71,7 +73,15 @@ export class ReleaseServiceDrift extends Data.TaggedError(
   "ReleaseServiceDrift"
 )<{
   readonly drift: ReadonlyArray<ReadbackDrift>;
-}> {}
+}> {
+  override get message() {
+    const drift = this.drift.map(
+      ({ workload, field, expected, observed }) =>
+        `${workload} ${field} is ${observed}, expected ${expected}`
+    );
+    return `Live services differ from what the stack declares (${drift.join("; ")}). The traffic change stays pending. Correct the difference, then run "bun run release recover".`;
+  }
+}
 
 /**
  * How long readback may lag an apply: Cloud Run reports a new revision's
@@ -297,6 +307,53 @@ const runPinnedReleaseStep = <A, E, R>(
     )
   );
 
+/**
+ * Decide a traffic change, apply it and settle it. When the apply is proven
+ * never to have started, the decision is taken back, so it does not block
+ * the next release. A decision that replaced another pending one stays: the
+ * platform may still be halfway through that earlier change.
+ */
+const decideAndApply = <E, R>(
+  config: WorkspaceStackConfig,
+  policy: ReleaseReadbackPolicy,
+  decide: (record: ReleaseRecord) => Effect.Effect<ReleaseRecord, E, R>,
+  options?: ReleaseApplyOptions
+) =>
+  Effect.gen(function* () {
+    const { replaced, generation } = yield* runPinnedReleaseStep((record) =>
+      decide(record).pipe(
+        Effect.map((next) => ({
+          record: next,
+          result: { replaced: record, generation: next.generation },
+        }))
+      )
+    );
+    return yield* applyAndSettle(config, generation, policy, options).pipe(
+      Effect.tapError((error) =>
+        error._tag === "ReleaseServiceApplyFailed" &&
+        error.outcome === "not-started" &&
+        replaced.pendingApply === null
+          ? runLockedReleaseStep((record) =>
+              withdraw(record, {
+                expectedGeneration: generation,
+                replaced,
+              }).pipe(
+                Effect.map((next) => ({ record: next, result: undefined }))
+              )
+            ).pipe(
+              // The apply's own failure is the one to report. A decision that
+              // stays pending is refused by name on the next run.
+              Effect.catch((failure) =>
+                Effect.logWarning(
+                  `The unapplied traffic change stays pending: ${failure.message}`
+                )
+              )
+            )
+          : Effect.void
+      )
+    );
+  });
+
 /** The API service's live template as Cloud Run reports it now. */
 const readLiveTemplate = Effect.gen(function* () {
   const readback = yield* ReleaseServiceReadback;
@@ -317,7 +374,11 @@ export class ReleaseTemplateSpecChanged extends Data.TaggedError(
   readonly revision: string;
   readonly liveSpecFingerprint: string | null;
   readonly declaredSpecFingerprint: string;
-}> {}
+}> {
+  override get message() {
+    return `Cloud Run may already have revision ${this.revision} with other settings, and a revision name cannot be reused, so nothing was applied. Run "bun run release restore" to decide a new name, or "bun run release deploy" when no traffic change is pending.`;
+  }
+}
 
 /**
  * Refuse a fenced apply whose template would be declared from a spec other
@@ -480,15 +541,14 @@ const deliver = Effect.fn("WorkspaceRelease.deliver")(function* (
           generation: staged.generation,
         }).pipe(Effect.andThen(observeCandidate(candidate, active, policy)));
   const promotedAt = yield* DateTime.now;
-  const promotedGeneration = yield* runPinnedReleaseStep((record) =>
+  return yield* decideAndApply(config, policy, (record) =>
     promote(record, {
       expectedGeneration: staged.generation,
       releaseId: staged.releaseId,
       now: promotedAt,
       candidateReadback,
-    }).pipe(Effect.map((next) => ({ record: next, result: next.generation })))
+    })
   );
-  return yield* applyAndSettle(config, promotedGeneration, policy);
 });
 
 /** Deliver one build as the stage's only writer. */
@@ -521,16 +581,15 @@ export const restoreRelease = Effect.fn("WorkspaceRelease.restore")(function* (
   return yield* Effect.gen(function* () {
     const now = yield* DateTime.now;
     const liveTemplate = yield* readLiveTemplate;
-    const generation = yield* runPinnedReleaseStep((record) =>
+    return yield* decideAndApply(config, policy, (record) =>
       restore(record, {
         ...input,
         now,
         liveTemplate,
         specFingerprintOf: (imageDigest) =>
           apiTemplateSpecFingerprint(config, imageDigest),
-      }).pipe(Effect.map((next) => ({ record: next, result: next.generation })))
+      })
     );
-    return yield* applyAndSettle(config, generation, policy);
   }).pipe(withReleaseWriter(config, "restore"));
 });
 
@@ -623,20 +682,54 @@ export const runStack = Effect.fn("WorkspaceRelease.runStack")(function* (
 
 export class CoordinatedReleaseState extends Data.TaggedError(
   "CoordinatedReleaseState"
-)<{ readonly reason: string }> {}
+)<{ readonly reason: string }> {
+  override get message() {
+    return this.reason;
+  }
+}
+
+/**
+ * The live services are exactly the ones the record's active release
+ * serves from, settled and with its traffic; none exist when no release is
+ * active. A stack from before the webhooks service serves without it.
+ */
+const servesActiveRelease = (
+  record: ReleaseRecord,
+  observed: Effect.Success<typeof observeReleaseServices>
+) =>
+  observed.every(({ workload, service }) => {
+    const { active } = record;
+    if (active === null || service === null) {
+      return service === null && (active === null || workload === "webhooks");
+    }
+    const traffic = trafficReadback(service);
+    return (
+      !service.reconciling &&
+      service.terminalConditionState === "CONDITION_SUCCEEDED" &&
+      traffic.servingImageDigest === active.imageDigest &&
+      (workload !== "api" ||
+        (traffic.servingRevision === active.revision &&
+          traffic.trafficGeneration === record.trafficGeneration))
+    );
+  });
 
 export const releaseBaseline = Effect.gen(function* () {
   const store = yield* ReleaseRecordStore;
   const { record, version } = yield* store.read;
   const observed = yield* observeReleaseServices;
   const after = yield* store.read;
-  if (
-    record.writer !== null ||
-    record.pendingApply !== null ||
-    version !== after.version
-  ) {
+  if (record.writer !== null) {
+    return yield* releaseLockedBy(record.writer);
+  }
+  if (record.pendingApply !== null) {
+    return yield* new ReleaseApplyPending({
+      releaseId: record.pendingApply.target.releaseId,
+    });
+  }
+  if (version !== after.version) {
     return yield* new CoordinatedReleaseState({
-      reason: "Release state is changing",
+      reason:
+        "Another run changed the release record while its baseline was read. Nothing was changed. Try again once that run has ended.",
     });
   }
   const active = servingReleaseOf(record);
@@ -649,23 +742,9 @@ export const releaseBaseline = Effect.gen(function* () {
   const webhooksPresent = observed.some(
     ({ workload, service }) => workload === "webhooks" && service !== null
   );
-  if (
-    observed.some(({ workload, service }, index) => {
-      const traffic = readback[index]?.traffic;
-      return active === null
-        ? service !== null
-        : (service === null && workload !== "webhooks") ||
-            (service !== null &&
-              (service.reconciling ||
-                service.terminalConditionState !== "CONDITION_SUCCEEDED" ||
-                traffic?.servingImageDigest !== active.imageDigest ||
-                (service.workload === "api" &&
-                  (traffic.servingRevision !== active.revision ||
-                    traffic.trafficGeneration !== record.trafficGeneration))));
-    })
-  ) {
+  if (!servesActiveRelease(record, observed)) {
     return yield* new CoordinatedReleaseState({
-      reason: "Live services differ from the active release",
+      reason: `Cloud Run does not serve what the release record says (${active?.releaseId ?? "no release"}), so there is no safe rollback target. Nothing was changed. Compare the live services with the record "bun run release status" prints.`,
     });
   }
   return {
@@ -769,12 +848,9 @@ export const promoteRelease = Effect.fn("WorkspaceRelease.promoteRelease")(
         ? yield* observeCandidate(record.candidate, record.active, policy)
         : null;
     const now = yield* DateTime.now;
-    const generation = yield* runPinnedReleaseStep((current) =>
-      promote(current, { ...input, now, candidateReadback }).pipe(
-        Effect.map((next) => ({ record: next, result: next.generation }))
-      )
+    return yield* decideAndApply(config, policy, (current) =>
+      promote(current, { ...input, now, candidateReadback })
     );
-    return yield* applyAndSettle(config, generation, policy);
   },
   (effect, config) => effect.pipe(withReleaseWriter(config, "promote"))
 );
@@ -795,46 +871,78 @@ export interface CoordinatedRestoreInput {
   };
 }
 
+/**
+ * Where a recorded cutover stands, or null when the record shows any other
+ * release decision than the ones the cutover itself makes.
+ *
+ * - `staged`: the promotion never decided its traffic change.
+ * - `promoting`: it decided one that is not settled.
+ * - `withdrawn`: it took the decision back, because nothing was applied.
+ * - `promoted`: it settled.
+ */
+const cutoverStage = (
+  record: ReleaseRecord,
+  { baseline, staged }: CoordinatedRestoreInput
+) => {
+  const matchesBaseline = (deployment: VerifiedDeployment | null) =>
+    baseline.active === null
+      ? deployment === null
+      : deployment?.releaseId === baseline.active.releaseId &&
+        deployment.revision === baseline.active.revision &&
+        deployment.imageDigest === baseline.active.imageDigest;
+  if (staged.generation !== baseline.generation + 1) {
+    return null;
+  }
+  const steps = record.generation - staged.generation;
+  if (record.pendingApply !== null) {
+    return steps === 1 &&
+      record.pendingApply.operation === "promote" &&
+      record.pendingApply.target.releaseId === staged.releaseId &&
+      matchesBaseline(record.active)
+      ? "promoting"
+      : null;
+  }
+  if (
+    record.candidate?.releaseId === staged.releaseId &&
+    matchesBaseline(record.active)
+  ) {
+    if (steps === 0) {
+      return "staged";
+    }
+    return steps === 2 ? "withdrawn" : null;
+  }
+  return steps === 2 &&
+    record.active?.releaseId === staged.releaseId &&
+    matchesBaseline(record.previous)
+    ? "promoted"
+    : null;
+};
+
+/**
+ * Return to the baseline a cutover recorded before it staged its release.
+ * It may take over the lock that cutover's own promotion left in doubt, and
+ * no other: the promotion has ended, and this restore undoes exactly it.
+ */
 export const restoreCoordinatedRelease = Effect.fn(
   "WorkspaceRelease.restoreCoordinatedRelease"
 )(
   function* (
     config: WorkspaceStackConfig,
-    { baseline, staged }: CoordinatedRestoreInput,
+    input: CoordinatedRestoreInput,
     policy = defaultReleaseReadbackPolicy
   ) {
+    const { baseline } = input;
     const { record } = yield* (yield* ReleaseRecordStore).read;
-    const matchesBaseline = (deployment: VerifiedDeployment | null) =>
-      baseline.active === null
-        ? deployment === null
-        : deployment?.releaseId === baseline.active.releaseId &&
-          deployment.revision === baseline.active.revision &&
-          deployment.imageDigest === baseline.active.imageDigest;
-    const stagedOnly =
-      record.generation === staged.generation &&
-      record.pendingApply === null &&
-      record.candidate?.releaseId === staged.releaseId &&
-      matchesBaseline(record.active);
-    const pending =
-      record.generation === staged.generation + 1 &&
-      record.pendingApply?.operation === "promote" &&
-      record.pendingApply.target.releaseId === staged.releaseId &&
-      matchesBaseline(record.active);
-    const promoted =
-      record.generation === staged.generation + 2 &&
-      record.pendingApply === null &&
-      record.active?.releaseId === staged.releaseId &&
-      matchesBaseline(record.previous);
-    if (
-      staged.generation !== baseline.generation + 1 ||
-      !(stagedOnly || pending || promoted)
-    ) {
+    const reached = cutoverStage(record, input);
+    if (reached === null) {
       return yield* new CoordinatedReleaseState({
-        reason: "Release state differs from the recorded deployment",
+        reason:
+          'The release record shows another decision than this cutover made, so it was not rolled back automatically. Nothing was changed. Compare "bun run release status" with the recorded baseline.',
       });
     }
+    const nothingApplied = reached === "staged" || reached === "withdrawn";
     if (baseline.active === null) {
-      if (!stagedOnly) {
+      if (!nothingApplied) {
         yield* applyWithPinnedImages({
           action: "deploy",
           generation: record.generation,
@@ -845,7 +953,8 @@ export const restoreCoordinatedRelease = Effect.fn(
         const observed = yield* observeReleaseServices;
         if (observed.some(({ service }) => service !== null)) {
           return yield* new CoordinatedReleaseState({
-            reason: "Recovery needed: a first-release service still exists",
+            reason:
+              "Recovery needed: a service of the first release still exists, so the rollback to no services is not verified.",
           });
         }
         yield* runLockedReleaseStep((current) =>
@@ -860,30 +969,53 @@ export const restoreCoordinatedRelease = Effect.fn(
           })
         );
       });
-      if (!stagedOnly) {
+      if (!nothingApplied) {
         yield* clearReleaseRecoveryNeeded;
       }
       yield* unpinStaleReleaseImages();
       return null;
     }
+    if (reached === "withdrawn") {
+      const observed = yield* observeReleaseServices;
+      const webhooksPresent = observed.some(
+        ({ workload, service }) => workload === "webhooks" && service !== null
+      );
+      if (
+        webhooksPresent === baseline.webhooksPresent &&
+        servesActiveRelease(record, observed)
+      ) {
+        return servingReleaseOf(record);
+      }
+    }
     const now = yield* DateTime.now;
     const liveTemplate = yield* readLiveTemplate;
     const releaseId = baseline.active.releaseId;
-    const generation = yield* runPinnedReleaseStep((current) =>
-      restore(current, {
-        releaseId,
-        expectedGeneration: record.generation,
-        now,
-        liveTemplate,
-        specFingerprintOf: (digest) =>
-          apiTemplateSpecFingerprint(config, digest),
-      }).pipe(Effect.map((next) => ({ record: next, result: next.generation })))
+    const serving = yield* decideAndApply(
+      config,
+      policy,
+      (current) =>
+        restore(current, {
+          releaseId,
+          expectedGeneration: record.generation,
+          now,
+          liveTemplate,
+          specFingerprintOf: (digest) =>
+            apiTemplateSpecFingerprint(config, digest),
+        }),
+      // A baseline from before the webhooks service had none: the restore
+      // removes it with its mapping, whatever the failed cutover left.
+      { withoutWebhooks: !baseline.webhooksPresent }
     );
-    // A baseline from before the webhooks service had none: the restore
-    // removes it with its mapping, whatever the failed cutover left.
-    return yield* applyAndSettle(config, generation, policy, {
-      withoutWebhooks: !baseline.webhooksPresent,
-    });
+    yield* clearReleaseRecoveryNeeded;
+    return serving;
   },
-  (effect, config) => effect.pipe(withReleaseWriter(config, "restore"))
+  (effect, config, input, policy = defaultReleaseReadbackPolicy) =>
+    effect.pipe(
+      withReleaseWriter(config, "restore", {
+        undoes: (record, lock) =>
+          lock.operation === "promote" &&
+          cutoverStage(record, input) === "promoting",
+        settling: policy,
+      })
+    )
 );

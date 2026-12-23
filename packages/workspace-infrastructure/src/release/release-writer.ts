@@ -3,11 +3,13 @@ import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import type { WorkspaceStackConfig } from "../config/stack-config";
 import {
   requireQuietReleaseServices,
@@ -37,10 +39,18 @@ import {
  */
 export class PreviewServicesUnprotected extends Data.TaggedError(
   "PreviewServicesUnprotected"
-) {}
+) {
+  override get message() {
+    return "A preview stage has no protected services, so release commands refuse it. Nothing was changed.";
+  }
+}
 
 /** The short, printable name of a lock: its digest's first 12 characters. */
 export const writerFingerprint = (digest: WriterDigest) => digest.slice(0, 12);
+
+/** How an operator clears a lock once its run is confirmed to have ended. */
+const unlockAdvice = (fingerprint: string) =>
+  `Confirm that its run has ended and that Cloud Run is not rolling anything out, then run "bun run release unlock --holder ${fingerprint}". Follow "A release that stays locked" in the verify-production-deploy-rollback skill.`;
 
 /** Another writer holds the stage, or left it in doubt. Nothing was written. */
 export class ReleaseWriterBusy extends Data.TaggedError("ReleaseWriterBusy")<{
@@ -48,7 +58,24 @@ export class ReleaseWriterBusy extends Data.TaggedError("ReleaseWriterBusy")<{
   readonly operation: ReleaseOperation;
   readonly acquiredAt: string;
   readonly state: ReleaseWriterLock["state"];
-}> {}
+}> {
+  override get message() {
+    const reason =
+      this.state === "in-doubt"
+        ? "It failed or was interrupted after its deploy started, so some resources may have changed"
+        : "It is still running, or was killed before it could record how it ended";
+    return `Releases are locked by the "${this.operation}" run ${this.fingerprint}, started ${this.acquiredAt}. ${reason}. This run changed nothing. ${unlockAdvice(this.fingerprint)}`;
+  }
+}
+
+/** The refusal for a stage whose record holds `lock`. */
+export const releaseLockedBy = (lock: ReleaseWriterLock) =>
+  new ReleaseWriterBusy({
+    fingerprint: writerFingerprint(lock.holderDigest),
+    operation: lock.operation,
+    acquiredAt: lock.acquiredAt,
+    state: lock.state,
+  });
 
 /**
  * The record no longer names this writer's lock: an operator unlocked it,
@@ -57,12 +84,24 @@ export class ReleaseWriterBusy extends Data.TaggedError("ReleaseWriterBusy")<{
 export class ReleaseWriterLost extends Data.TaggedError("ReleaseWriterLost")<{
   /** The lock the record holds now, if any. */
   readonly heldFingerprint: string | null;
-}> {}
+}> {
+  override get message() {
+    const holder =
+      this.heldFingerprint === null
+        ? "no run holds it now"
+        : `${this.heldFingerprint} holds it now`;
+    return `This run no longer holds the release lock: ${holder}. It stopped without recording its result. Check "bun run release status" before trying again.`;
+  }
+}
 
 /** A stack run of a release stage without a writer token. */
 export class ReleaseWriterRequired extends Data.TaggedError(
   "ReleaseWriterRequired"
-) {}
+) {
+  override get message() {
+    return 'This stage serves releases, so only the release commands may run its stack. Nothing was changed. Use "bun run release plan" or "bun run release deploy".';
+  }
+}
 
 /**
  * The stack run's mode disagrees with the lock: a plain run (deploy, plan)
@@ -73,7 +112,13 @@ export class ReleaseWriterModeMismatch extends Data.TaggedError(
 )<{
   readonly operation: ReleaseOperation;
   readonly generation: number | null;
-}> {}
+}> {
+  override get message() {
+    return this.generation === null
+      ? `The "${this.operation}" run did not name the release generation it applies. Nothing was changed.`
+      : `The "${this.operation}" run applies the current release, but was given generation ${this.generation}. Nothing was changed.`;
+  }
+}
 
 /** `unlock` named a lock the record does not hold. Nothing was cleared. */
 export class ReleaseWriterNotHeld extends Data.TaggedError(
@@ -81,7 +126,13 @@ export class ReleaseWriterNotHeld extends Data.TaggedError(
 )<{
   readonly fingerprint: string;
   readonly heldFingerprint: string | null;
-}> {}
+}> {
+  override get message() {
+    return this.heldFingerprint === null
+      ? "Releases are not locked, so there is nothing to clear."
+      : `${this.fingerprint} does not hold the release lock; ${this.heldFingerprint} does. Nothing was cleared.`;
+  }
+}
 
 /** A writer's secret token. Only its digest is ever stored or compared. */
 export interface ReleaseWriter {
@@ -120,33 +171,70 @@ export class HeldReleaseWriter extends Context.Service<
     readonly writer: ReleaseWriter;
     /**
      * True from the start of an apply until its outcome is known. A run
-     * that ends while it is set leaves the lock in doubt.
+     * that ends while it is set leaves the lock in doubt. A writer that took
+     * over an unfinished run starts with it set.
      */
     readonly applyInFlight: Ref.Ref<boolean>;
+    /**
+     * Set when this writer took over a lock left in doubt. Its own finished
+     * apply does not end that doubt: only `clearReleaseRecoveryNeeded` does,
+     * once readback shows the restored release serving.
+     */
+    readonly tookOver: ReleaseLockTakeover | null;
   }
 >()("@deskohub/workspace-infrastructure/HeldReleaseWriter") {}
 
 /**
- * Prepare to take the stage's writer lock: refuse while any lock exists,
- * while a release-owned service is rolling out, or over a lost record.
- * `take` writes the lock with a compare-and-set on the version those
- * checks read.
+ * Which unfinished run's lock an operation may take over. Only a lock in
+ * doubt ever qualifies: its holder wrote that state itself, after its deploy
+ * process had exited, so nothing of that run is still working. A lock that
+ * is merely held proves no such thing and always refuses.
+ */
+export interface ReleaseLockTakeover {
+  /** Whether this in-doubt lock's run is the one the operation undoes. */
+  readonly undoes: (record: ReleaseRecord, lock: ReleaseWriterLock) => boolean;
+  /**
+   * How long to wait for what the unfinished run left behind: a rollout it
+   * started, or the state lease of a deploy that had to be killed.
+   */
+  readonly settling: {
+    readonly attempts: number;
+    readonly spacing: Duration.Duration;
+  };
+}
+
+/**
+ * Prepare to take the stage's writer lock: refuse while any lock exists
+ * that `takeover` does not cover, while a release-owned service is rolling
+ * out, or over a lost record. `take` writes the lock with a compare-and-set
+ * on the version those checks read.
  */
 const prepareReleaseWriter = Effect.fn("WorkspaceRelease.prepareReleaseWriter")(
-  function* (config: WorkspaceStackConfig, operation: ReleaseOperation) {
+  function* (
+    config: WorkspaceStackConfig,
+    operation: ReleaseOperation,
+    takeover?: ReleaseLockTakeover
+  ) {
     yield* refusePreview(config);
     const store = yield* ReleaseRecordStore;
     const current = yield* store.read;
     const held = current.record.writer;
-    if (held !== null) {
-      return yield* new ReleaseWriterBusy({
-        fingerprint: writerFingerprint(held.holderDigest),
-        operation: held.operation,
-        acquiredAt: held.acquiredAt,
-        state: held.state,
-      });
+    const takesOver =
+      held !== null &&
+      held.state === "in-doubt" &&
+      takeover?.undoes(current.record, held) === true;
+    if (held !== null && !takesOver) {
+      return yield* releaseLockedBy(held);
     }
-    yield* requireQuietReleaseServices;
+    yield* takesOver
+      ? requireQuietReleaseServices.pipe(
+          Effect.retry({
+            while: (error) => error._tag === "ReleaseServicesReconciling",
+            times: Math.max(0, takeover.settling.attempts - 1),
+            schedule: Schedule.spaced(takeover.settling.spacing),
+          })
+        )
+      : requireQuietReleaseServices;
     yield* requireRecordCoversLiveService(current.record);
     // A teardown may drain a stack whose record predates the API rename.
     if (operation !== "destroy") {
@@ -161,6 +249,7 @@ const prepareReleaseWriter = Effect.fn("WorkspaceRelease.prepareReleaseWriter")(
     const acquiredAt = DateTime.formatIso(yield* DateTime.now);
     return {
       writer,
+      tookOver: takesOver ? takeover : null,
       take: store.write(
         {
           ...current.record,
@@ -204,7 +293,9 @@ const releaseReleaseWriter = Effect.fn("WorkspaceRelease.releaseReleaseWriter")(
  * nothing takes it over: it is released when the operation ends with every
  * change's outcome known. An apply that failed after it started, or a run
  * interrupted or killed during one, leaves the lock blocking every writer
- * until an operator runs `unlock`.
+ * until an operator runs `unlock`. The one exception is `takeover`: the
+ * restore that undoes an unfinished promotion may replace its in-doubt lock,
+ * and keeps the doubt until the restored release is seen serving.
  *
  * The lock only excludes runs that check it. A hosted workflow must run
  * each stage under a concurrency group that never cancels a run in
@@ -213,22 +304,27 @@ const releaseReleaseWriter = Effect.fn("WorkspaceRelease.releaseReleaseWriter")(
  * cannot rule out).
  */
 export const withReleaseWriter =
-  (config: WorkspaceStackConfig, operation: ReleaseOperation) =>
+  (
+    config: WorkspaceStackConfig,
+    operation: ReleaseOperation,
+    takeover?: ReleaseLockTakeover
+  ) =>
   <A, E, R>(operationEffect: Effect.Effect<A, E, R>) =>
     Effect.uninterruptibleMask(
       Effect.fn("WorkspaceRelease.withReleaseWriter")(function* (restore) {
         // The checks stay interruptible; once the lock is written, the
         // operation's end always releases it or marks it in doubt.
-        const { writer, take } = yield* restore(
-          prepareReleaseWriter(config, operation)
+        const { writer, take, tookOver } = yield* restore(
+          prepareReleaseWriter(config, operation, takeover)
         );
         yield* take;
-        const applyInFlight = yield* Ref.make(false);
+        const applyInFlight = yield* Ref.make(tookOver !== null);
         const exit = yield* Effect.exit(
           restore(
             Effect.provideService(operationEffect, HeldReleaseWriter, {
               writer,
               applyInFlight,
+              tookOver,
             })
           )
         );
@@ -240,6 +336,12 @@ export const withReleaseWriter =
         // held, so it must not be reported as a clean finish.
         if (Exit.isSuccess(exit) && Exit.isFailure(released) && !inDoubt) {
           return yield* Effect.failCause(released.cause);
+        }
+        if (Exit.isFailure(released)) {
+          yield* Effect.logError(
+            "This run could not record how it ended, so releases stay locked until an operator unlocks them.",
+            released.cause
+          );
         }
         return yield* exit;
       })
@@ -277,33 +379,56 @@ export const readHeldReleaseRecord = Effect.gen(function* () {
 });
 
 /**
- * Run the stack for the lock holder. Until the run's outcome is known, a
- * run that ends leaves the lock in doubt; `plan` changes nothing, so it
- * never does.
+ * The platform was read back in the state this operation meant to reach, so
+ * no earlier apply's outcome matters any more.
  */
 export const clearReleaseRecoveryNeeded = Effect.gen(function* () {
   const { applyInFlight } = yield* HeldReleaseWriter;
   yield* Ref.set(applyInFlight, false);
 });
 
+/**
+ * A deploy that had to be killed keeps its Alchemy state lease for up to 60
+ * seconds, and every plan fails until it expires. A plan is safe to repeat.
+ */
+const planRetriesAfterTakeover = 6;
+
+/**
+ * Run the stack for the lock holder. A deploy is planned first, as a run of
+ * its own: a plan only reads, so whatever fails there, such as a missing
+ * permission, is proven to have changed nothing. Until the deploy's outcome
+ * is known, a run that ends leaves the lock in doubt.
+ */
 export const applyAsWriter = Effect.fn("WorkspaceRelease.applyAsWriter")(
   function* (request: Omit<StackApplyRequest, "writer">) {
-    const { writer, applyInFlight } = yield* HeldReleaseWriter;
+    const { writer, applyInFlight, tookOver } = yield* HeldReleaseWriter;
     const platform = yield* ReleaseServiceApply;
-    yield* Ref.set(applyInFlight, request.action === "deploy");
-    const exit = yield* Effect.exit(
-      platform.apply({ ...request, writer: writer.token })
-    );
-    const outcomeKnown = Exit.match(exit, {
-      onSuccess: () => request.scope !== "absence",
-      onFailure: (cause) =>
-        cause.reasons.every(
-          (reason) =>
-            reason._tag === "Fail" && reason.error.outcome === "not-started"
-        ),
-    });
-    if (outcomeKnown) {
-      yield* Ref.set(applyInFlight, false);
+    const run = (action: StackApplyRequest["action"]) =>
+      platform.apply({ ...request, action, writer: writer.token });
+    yield* tookOver === null
+      ? run("plan")
+      : run("plan").pipe(
+          Effect.retry({
+            times: planRetriesAfterTakeover,
+            schedule: Schedule.spaced(tookOver.settling.spacing),
+          })
+        );
+    if (request.action === "plan") {
+      return;
+    }
+    const doubtBefore = yield* Ref.getAndSet(applyInFlight, true);
+    const exit = yield* Effect.exit(run("deploy"));
+    if (Exit.isSuccess(exit)) {
+      if (request.scope !== "absence" && tookOver === null) {
+        yield* Ref.set(applyInFlight, false);
+      }
+    } else if (
+      exit.cause.reasons.every(
+        (reason) =>
+          reason._tag === "Fail" && reason.error.outcome === "not-started"
+      )
+    ) {
+      yield* Ref.set(applyInFlight, doubtBefore);
     }
     return yield* exit;
   }
