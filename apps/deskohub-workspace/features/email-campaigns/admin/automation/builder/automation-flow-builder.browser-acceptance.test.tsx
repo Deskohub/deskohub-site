@@ -55,8 +55,12 @@ beforeAll(async () => {
       join(import.meta.dir, "automation-flow-builder.browser-harness.tsx"),
     ],
     format: "iife",
+    // A classic script can't hold `import.meta`, which Effect 4.1's
+    // ConfigProvider reads.
+    define: { "import.meta": "{}" },
     minify: true,
-    naming: "automation-flow-builder-harness.js",
+    // The date field's calendar brings its stylesheet beside the script.
+    naming: "automation-flow-builder-harness.[ext]",
     outdir: buildDirectory,
     plugins: [browserModuleStubPlugin(moduleStubs)],
     target: "browser",
