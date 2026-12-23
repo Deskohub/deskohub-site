@@ -29,6 +29,7 @@ import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 type ActionResult = {
   data?: unknown;
   serverError?: string;
+  accountError?: string;
 };
 
 const paid = { value: 300_000, exponent: 2, currency: "CZK" };
@@ -377,18 +378,35 @@ describe("ReservationWithdrawalLink", () => {
     }
   );
 
-  test("keeps the reason an account can't load the withdrawal", async () => {
-    const reason = m.accountDeletionPendingError({}, { locale });
-    quoteContractWithdrawal.mockImplementationOnce(() =>
-      Promise.resolve({ serverError: reason })
-    );
-    const view = await openDialog();
+  test.each([
+    ["session-expired", m.accountSessionExpired, false],
+    ["deletion-requested", m.accountDeletionPendingError, false],
+    // Anything else, also from a server that doesn't name its reason.
+    [undefined, m.accountUnavailableDescription, true],
+  ] as const)(
+    "keeps the account's reason and offers a retry only where it can help: %s",
+    async (accountError, copy, retry) => {
+      const reason = copy({}, { locale });
+      quoteContractWithdrawal.mockImplementationOnce(() =>
+        Promise.resolve({
+          serverError: reason,
+          ...(accountError && { accountError }),
+        })
+      );
+      const view = await openDialog();
 
-    expect(view.getByRole("dialog").textContent).toContain(reason);
-    expect(
-      view.getByRole("button", { name: m.withdrawalRetry({}, { locale }) })
-    ).toBeTruthy();
-  });
+      expect(view.getByRole("dialog").textContent).toContain(reason);
+      expect(contactHref(view)).toBe(contactEmailHref);
+      expect(
+        view.queryByRole("button", {
+          name: m.withdrawalRetry({}, { locale }),
+        }) !== null
+      ).toBe(retry);
+      expect(
+        view.getAllByRole("button", { name: m.withdrawalClose({}, { locale }) })
+      ).not.toBeEmpty();
+    }
+  );
 
   test("asks for no email when the withdrawal is already received", async () => {
     quoteContractWithdrawal.mockImplementationOnce(() =>

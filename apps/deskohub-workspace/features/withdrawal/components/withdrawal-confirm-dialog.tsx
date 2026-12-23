@@ -41,7 +41,11 @@ export type WithdrawalDialogView =
       readonly notReceived: boolean;
     }
   /** The quote couldn't be read; `message` is the server's, if any. */
-  | { readonly step: "failed"; readonly message: string | undefined }
+  | {
+      readonly step: "failed";
+      readonly message: string | undefined;
+      readonly retryable: boolean;
+    }
   /** The statement to confirm. */
   | {
       readonly step: "statement";
@@ -274,7 +278,7 @@ function WithdrawalDialogBody({
             </>
           }
           onClose={onClose}
-          onRetry={onRetry}
+          onRetry={view.retryable ? onRetry : undefined}
           title={m.withdrawalConfirmTitle({}, { locale })}
         />
       );
@@ -388,7 +392,7 @@ function WithdrawalNotice({
   readonly locale: Locale;
   readonly message: ReactNode;
   readonly onClose: () => void;
-  readonly onRetry?: () => void;
+  readonly onRetry?: (() => void) | undefined;
   readonly title: string;
 }) {
   return (

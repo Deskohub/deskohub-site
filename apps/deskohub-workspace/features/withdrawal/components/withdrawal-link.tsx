@@ -9,6 +9,7 @@ import {
   withdrawFromContract,
 } from "@/features/account/withdrawal-actions";
 import { type Locale, m } from "@/features/i18n";
+import { canRetryQuote } from "@/features/withdrawal/withdrawal-account-error";
 import type {
   WithdrawalQuoteData,
   WithdrawalRefusal,
@@ -117,6 +118,7 @@ export function WithdrawalLink({
         ? statementQuote
         : undefined,
     quoteServerError: quote.result.serverError,
+    quoteRetryable: canRetryQuote(quote.result),
     quoteSettled: !quote.isIdle && !quote.isExecuting,
     submitted: withdrawal.result.data,
     submitting: withdrawal.isExecuting,
@@ -171,6 +173,7 @@ function dialogView({
   quoted,
   statementQuote,
   quoteServerError,
+  quoteRetryable,
   quoteSettled,
   submitted,
   submitting,
@@ -178,6 +181,7 @@ function dialogView({
   readonly quoted: WithdrawalQuoteResult | undefined;
   readonly statementQuote: StatementQuote | undefined;
   readonly quoteServerError: string | undefined;
+  readonly quoteRetryable: boolean;
   readonly quoteSettled: boolean;
   readonly submitted: WithdrawalResult | SettledWithdrawal | undefined;
   readonly submitting: boolean;
@@ -208,7 +212,11 @@ function dialogView({
     if (quoted?.status === "refused") {
       return { step: "refused", reason: quoted.reason, notReceived: false };
     }
-    return { step: "failed", message: quoteServerError };
+    return {
+      step: "failed",
+      message: quoteServerError,
+      retryable: quoteRetryable,
+    };
   }
   if (submitted?.status === "withdrawn") {
     return {
