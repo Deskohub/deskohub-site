@@ -269,7 +269,7 @@ describe("a banner that appears while the visitor is busy", () => {
   bannerTest(
     "is announced instead of focused, and stays reachable by keyboard",
     async (page) => {
-      await openCalendar(page);
+      const calendar = await openCalendar(page);
       await showBanner(page);
 
       await expectInBrowser(announcement(page)).toHaveCount(1);
@@ -277,6 +277,11 @@ describe("a banner that appears while the visitor is busy", () => {
       await expectInBrowser(banner(page)).not.toHaveAttribute("aria-modal");
 
       await page.keyboard.press("Escape");
+      // Until it has closed, the calendar keeps Tab to itself.
+      await expectInBrowser(calendar).toHaveCount(0);
+      await expectInBrowser(
+        page.getByRole("combobox", { name: "Visit date" })
+      ).toBeFocused();
       for (let step = 0; step < 20; step += 1) {
         if (await bannerHasFocus(page)) break;
         await page.keyboard.press("Tab");
