@@ -9,7 +9,7 @@ import {
   type AgentToolRequestError,
   callAgentTool,
   callSessionTool,
-  hasUnknownOutcome,
+  isRefusal,
   isSiteTool,
   listAgentTools,
   listSessionTools,
@@ -119,39 +119,48 @@ const toSiteTool = (
   tool: PublishedAgentTool,
   call: CallTool,
   locale: Locale
-): ModelContextTool => ({
-  name: tool.name,
-  title: getSiteToolTitle(tool, locale),
-  description: tool.description,
-  inputSchema: tool.inputSchema,
-  annotations:
-    tool.annotations?.readOnlyHint === false
+): ModelContextTool => {
+  const changesSomething = tool.annotations?.readOnlyHint === false;
+  return {
+    name: tool.name,
+    title: getSiteToolTitle(tool, locale),
+    description: tool.description,
+    inputSchema: tool.inputSchema,
+    annotations: changesSomething
       ? { readOnlyHint: false, consequentialHint: true }
       : { readOnlyHint: true },
-  execute: (input, options) =>
-    call(tool.name, withPageLocale(tool, input, locale)).pipe(
-      Effect.map(({ structuredContent }) => structuredContent),
-      runSiteToolCall(
-        `agent-tools.site-tool.${tool.name}`,
-        locale,
-        options?.signal
-      )
-    ),
-});
+    execute: (input, options) =>
+      call(tool.name, withPageLocale(tool, input, locale)).pipe(
+        Effect.map(({ structuredContent }) => structuredContent),
+        runSiteToolCall(
+          `agent-tools.site-tool.${tool.name}`,
+          locale,
+          options?.signal,
+          (error) => changesSomething && !isRefusal(error)
+        )
+      ),
+  };
+};
 
 /**
  * Runs a tool call for the agent: a tool's typed error is part of the result,
- * while a request failure rejects with a localized `Error`, which says so when
- * the outcome is unknown.
+ * while a request failure rejects with a localized `Error`. The error asks to
+ * try again unless `mayHaveChanged` says the failed request may have taken
+ * effect.
  */
 export const runSiteToolCall =
-  (operation: string, locale: Locale, signal: AbortSignal | undefined) =>
+  (
+    operation: string,
+    locale: Locale,
+    signal: AbortSignal | undefined,
+    mayHaveChanged: (error: AgentToolRequestError) => boolean = () => false
+  ) =>
   <A>(call: Effect.Effect<A, AgentToolRequestError>) =>
     call.pipe(
       Effect.mapError(
         (cause) =>
           new Error(
-            hasUnknownOutcome(cause)
+            mayHaveChanged(cause)
               ? m.siteToolOutcomeUnknown({}, { locale })
               : m.siteToolRequestFailed({}, { locale }),
             { cause }

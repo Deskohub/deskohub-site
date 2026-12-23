@@ -36,6 +36,14 @@ const register = (signal = new AbortController().signal) =>
     signal,
   });
 
+/** A reply whose connection drops after its headers. */
+const lostBodyResponse = () =>
+  new Response(
+    new ReadableStream({
+      start: (controller) => controller.error(new TypeError("network error")),
+    })
+  );
+
 /** The quote tool's name as page tools such as `prepare_reservation` see it. */
 const getPublishedQuoteToolName = () => {
   const { result, unmount } = renderHook(useQuoteTool);
@@ -284,23 +292,69 @@ describe("registerSiteTools", () => {
       ]);
     });
 
-    test.each([401, 503])(
-      "sends a purchase once and rejects when the session endpoint answers %p",
-      async (status) => {
-        useEndpoint(
-          () => new Response(null, { status }),
-          ({ path }) =>
-            agentToolEventStream(
-              isSessionPath(path) ? { tools: [startPurchase] } : publicListing
-            )
+    const refused = m.siteToolRequestFailed({}, { locale: "cs-CZ" });
+    const unknown = m.siteToolOutcomeUnknown({}, { locale: "cs-CZ" });
+    const dropped = () => Promise.reject(new TypeError("Failed to fetch"));
+    const unavailable = () => new Response(null, { status: 503 });
+
+    test.each([
+      [
+        "is refused with 401",
+        refused,
+        () => new Response(null, { status: 401 }),
+      ],
+      [
+        "is refused with 429",
+        refused,
+        () => new Response(null, { status: 429 }),
+      ],
+      ["loses its connection", unknown, dropped],
+      ["loses its reply's body", unknown, lostBodyResponse],
+      ["is answered with 503", unknown, unavailable],
+      [
+        "is answered with 504",
+        unknown,
+        () => new Response(null, { status: 504 }),
+      ],
+      [
+        "gets an unreadable reply",
+        unknown,
+        () => new Response("<html></html>"),
+      ],
+    ] as const)(
+      "sends a purchase that %s once and rejects",
+      async (_failure, message, answer) => {
+        useEndpoint(answer, ({ path }) =>
+          agentToolEventStream(
+            isSessionPath(path) ? { tools: [startPurchase] } : publicListing
+          )
         );
         await register();
 
         await expect(
           modelContext.getTool("start_pass_purchase").execute({})
-        ).rejects.toThrow(m.siteToolRequestFailed({}, { locale: "cs-CZ" }));
+        ).rejects.toThrow(message);
 
         expect(callsTo("start_pass_purchase")).toHaveLength(1);
+      }
+    );
+
+    test.each([
+      ["loses its connection", dropped],
+      ["is answered with 503", unavailable],
+    ] as const)(
+      "asks to try again when a tool that only reads %s",
+      async (_failure, answer) => {
+        useEndpoint(answer, ({ path }) =>
+          agentToolEventStream(
+            isSessionPath(path) ? { tools: [signedInTool] } : publicListing
+          )
+        );
+        await register();
+
+        await expect(
+          modelContext.getTool("list_passes").execute({})
+        ).rejects.toThrow(refused);
       }
     );
 
@@ -365,6 +419,30 @@ describe("registerSiteTools", () => {
         ).toBe(m.siteToolOutcomeUnknown({}, { locale: "cs-CZ" }));
         expect(callsTo("start_pass_purchase")).toHaveLength(1);
         expect(callsTo("start_pass_purchase")[0]?.signal?.aborted).toBe(true);
+      });
+
+      test("asks to try again when a tool that only reads is never answered", async () => {
+        useEndpoint(
+          () => new Promise<Response>(() => undefined),
+          ({ path }) =>
+            agentToolEventStream(
+              isSessionPath(path) ? { tools: [signedInTool] } : publicListing
+            )
+        );
+        await register();
+        jest.useFakeTimers();
+
+        const outcome = modelContext
+          .getTool("list_passes")
+          .execute({})
+          .then(
+            () => "answered",
+            (error: Error) => error.message
+          );
+        await pass(330);
+        jest.useRealTimers();
+
+        expect(await outcome).toBe(refused);
       });
 
       test.each([

@@ -1571,7 +1571,7 @@
   "siteToolGetQuoteTitle": "Quote a DH Workspace booking",
   "siteToolPrepareReservationTitle": "Prepare a DH Workspace reservation",
   "siteToolRequestFailed": "The site tool couldn't reach Deskohub Workspace. Try again in a moment.",
-  "siteToolOutcomeUnknown": "The site tool got no answer in time, so the result is unknown and the action may have gone through. Check the customer's passes or reservations, or repeat the request with the same request ID. Don't start a new one.",
+  "siteToolOutcomeUnknown": "The site tool got no clear answer, so the result is unknown and the action may have gone through. Check the customer's passes or reservations, or repeat the request with the same request ID. Don't start a new one.",
   "siteToolContactDetailsRequired": "Fill in the missing contact details in the reservation form, then try again.",
   "siteToolEmailVerificationRequired": "We emailed a sign-in link to the address in the reservation form. Confirm it there, and the reservation continues to payment.",
   "siteToolFormNotReady": "The reservation form is still loading the price or availability. Try again in a moment.",

@@ -2,7 +2,8 @@ import {
   agentToolAccessMetaKey,
   registersAsSiteTool,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-metadata";
-import { Cause, Data, Duration, Effect, Exit, Schedule, Schema } from "effect";
+import { workspaceApiRequestLimit } from "@deskohub/workspace-rpc/request-limit";
+import { Data, Duration, Effect, Exit, Schedule, Schema } from "effect";
 
 const agentToolEndpoint = "/api/mcp";
 /** Serves the tools of the browser's signed-in session. */
@@ -12,10 +13,12 @@ const sessionToolEndpoint = "/api/mcp/web";
 const listingTimeout = Duration.seconds(45);
 
 // A call may take as long as the server lets it: an Unlimited purchase makes
-// its bookings inside the call. The Workspace API stops a request after 300
-// seconds (`apiTemplateSpec` in workspace-infrastructure), so the page never
-// gives up on a call the server is still working on.
-const callTimeout = Duration.seconds(310);
+// its bookings inside the call. The page waits a little longer than the server
+// works, so it never gives up on a call that is still succeeding.
+const callTimeout = Duration.sum(
+  workspaceApiRequestLimit,
+  Duration.seconds(10)
+);
 
 /** A request to an agent tool endpoint failed in transport, HTTP, or JSON-RPC. */
 export class AgentToolRequestError extends Data.TaggedError(
@@ -30,9 +33,13 @@ const mayPass = ({ cause, status }: AgentToolRequestError) =>
   !Schema.isSchemaError(cause) &&
   (status === undefined || status === 429 || status >= 500);
 
-/** The server never answered in time, so what the call did is unknown. */
-export const hasUnknownOutcome = ({ cause }: AgentToolRequestError) =>
-  Cause.isTimeoutError(cause);
+/**
+ * Whether the server refused the request before running the tool. After any
+ * other failure (no answer, a lost or unreadable one, a server error) the tool
+ * may have run.
+ */
+export const isRefusal = ({ status }: AgentToolRequestError) =>
+  status !== undefined && status >= 400 && status < 500;
 
 // JSON object members a schema doesn't name, kept as they arrive.
 const otherMembers = [Schema.Record(Schema.String, Schema.Json)] as const;
