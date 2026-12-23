@@ -369,6 +369,43 @@ describe.skipIf(!testDatabase)("Invoice resends on disposable Postgres", () => {
     })
   );
 
+  describe("an original whose sender stalls past its lease", () => {
+    /** Runs `meanwhile` while the first sender waits for the provider. */
+    const stallOriginal = (
+      booking: Booking,
+      meanwhile: () => Promise<void>
+    ) => {
+      booking.provider.beforeEachRequest(async () => {
+        booking.provider.beforeEachRequest(() => Promise.resolve());
+        await booking.expireClaim();
+        booking.answerCustomerEmails("unavailable");
+        await meanwhile();
+        booking.answerCustomerEmails("accept");
+      });
+      return booking.fulfill();
+    };
+
+    test(
+      "is settled by its late acceptance and never mailed again",
+      withBooking(async (booking) => {
+        await stallOriginal(booking, async () => {
+          await expect(booking.staffRetry()).rejects.toBeDefined();
+          await expect(booking.staffRetry()).rejects.toBeDefined();
+        });
+
+        expect(await booking.delivery()).toMatchObject({ state: "accepted" });
+        // Settled, so even a provider that forgot the key gets no request.
+        booking.provider.expireKeys();
+        expect(await booking.staffRetry()).toMatchObject({ changed: false });
+        await booking.fulfill();
+        expect(booking.received()).toBe(1);
+
+        await booking.customerResend();
+        expect(booking.received()).toBe(2);
+      })
+    );
+  });
+
   // Rows as the previous release left them: it recorded no resend, and its
   // retries took the next attempt number and the original email's key.
   describe("deliveries the previous release left waiting", () => {
@@ -409,26 +446,51 @@ describe.skipIf(!testDatabase)("Invoice resends on disposable Postgres", () => {
         })()
     );
 
-    test.each([
-      ["refused", "unavailable" as const],
-      ["accepted without an answer", "accept-lost" as const],
-    ])(
-      "a %s resend that staff also retried in vain is mailed once",
-      (_, response) =>
-        withBooking(async (booking) => {
-          await booking.fulfill();
-          booking.answerCustomerEmails(response);
-          await expect(booking.customerResend()).rejects.toBeDefined();
-          await booking.updateDelivery(
-            "failure_code = 'email_send_failed', provider_delivery_id = null, attempt_count = attempt_count + 1"
-          );
+    /** The previous release's failed staff retry of a failed resend. */
+    const failedRetry =
+      "failure_code = 'email_send_failed', provider_delivery_id = null, attempt_count = attempt_count + 1";
 
-          booking.answerCustomerEmails("accept");
-          await booking.staffRetry();
+    test(
+      "a refused resend that staff also retried in vain is mailed once",
+      withBooking(async (booking) => {
+        await booking.fulfill();
+        booking.answerCustomerEmails("unavailable");
+        await expect(booking.customerResend()).rejects.toBeDefined();
+        await booking.updateDelivery(failedRetry);
 
-          expect(booking.received()).toBe(2);
-          expect(await booking.delivery()).toMatchObject({ state: "accepted" });
-        })()
+        booking.answerCustomerEmails("accept");
+        await booking.staffRetry();
+
+        expect(booking.received()).toBe(2);
+        expect(await booking.delivery()).toMatchObject({ state: "accepted" });
+      })
+    );
+
+    // Attempt 2 was a refused click and attempt 3 a failed staff retry, which
+    // cleared the provider ID. Attempt 4 was a click that was mailed, though
+    // its answer was lost.
+    test(
+      "every later click is mailed after a click that followed a failed retry",
+      withBooking(async (booking) => {
+        await booking.fulfill();
+        booking.answerCustomerEmails("unavailable");
+        await expect(booking.customerResend()).rejects.toBeDefined();
+        await booking.updateDelivery("attempt_count = 4");
+        booking.answerCustomerEmails("accept-lost");
+        await expect(booking.customerResend()).rejects.toBeDefined();
+        await booking.updateDelivery(
+          "failure_code = 'email_send_failed', provider_delivery_id = null"
+        );
+        expect(booking.received()).toBe(2);
+
+        booking.answerCustomerEmails("accept");
+        await booking.customerResend();
+        const settled = booking.received();
+        for (let click = 1; click <= 3; click++) {
+          await booking.customerResend();
+          expect(booking.received()).toBe(settled + click);
+        }
+      })
     );
 
     test(

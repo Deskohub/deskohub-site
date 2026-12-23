@@ -320,7 +320,7 @@ export const makeInvoiceCancellationTestKit = (
         yield* deliveries.markAccepted({
           invoiceId,
           audience,
-          attemptNumber: claim.attemptNumber,
+          ...claim,
           providerDeliveryId: EmailDeliveryIdSchema.make(
             `email-${randomUUID()}`
           ),

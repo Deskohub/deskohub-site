@@ -495,5 +495,70 @@ describe.skipIf(!testDatabase)(
         attempt_count: 2,
       });
     });
+
+    test("settles the original once the newer claim on it fails after a late acceptance", async () => {
+      const invoiceId = await insertInvoice();
+      const delivery = { invoiceId, audience: "customer" } as const;
+
+      const afterwards = await runRepository((repository) =>
+        Effect.gen(function* () {
+          yield* repository.claim(delivery);
+          yield* Effect.promise(() => expireLease(invoiceId, "customer"));
+          yield* repository.claim(delivery);
+          yield* repository.markAccepted({
+            ...delivery,
+            attemptNumber: 1,
+            resend: false,
+            providerDeliveryId: EmailDeliveryIdSchema.make("late-original"),
+            acceptedAt,
+          });
+          yield* repository.markFailed({
+            ...delivery,
+            attemptNumber: 2,
+            resend: false,
+            failureCode: "email_send_failed",
+          });
+          return yield* repository.claim(delivery);
+        })
+      );
+
+      expect(afterwards).toBeNull();
+      expect(await readDelivery(invoiceId, "customer")).toEqual({
+        state: "accepted",
+        attempt_count: 2,
+      });
+    });
+
+    test("leaves a resend that the previous release claimed to its holder when the original is accepted late", async () => {
+      const invoiceId = await insertInvoice();
+      const delivery = { invoiceId, audience: "customer" } as const;
+
+      await runRepository((repository) =>
+        Effect.gen(function* () {
+          yield* repository.claim(delivery);
+          // That release marked no claim; its resend failed as attempt 2.
+          yield* Effect.promise(() =>
+            requireTestDatabase(testDatabase).pool.query(
+              `update invoice_email_deliveries
+               set state = 'failed', failure_code = 'email_send_failed', attempt_count = 2
+               where invoice_id = $1`,
+              [invoiceId]
+            )
+          );
+          yield* repository.markAccepted({
+            ...delivery,
+            attemptNumber: 1,
+            resend: false,
+            providerDeliveryId: EmailDeliveryIdSchema.make("late-original"),
+            acceptedAt,
+          });
+        })
+      );
+
+      expect(await readDelivery(invoiceId, "customer")).toEqual({
+        state: "failed",
+        attempt_count: 2,
+      });
+    });
   }
 );

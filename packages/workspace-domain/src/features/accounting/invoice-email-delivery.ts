@@ -11,13 +11,13 @@ export type InvoiceEmailSendFailureCode =
   | "pdf_render_failed";
 
 /**
- * What a delivery ledger stores as its failure code. A `resend_` code says
- * that the email still owed is a resend the customer asked for, not the
- * original: `resend_unsettled` from its claim on, then why it failed.
+ * What a delivery ledger stores as its failure code. The customer's invoice
+ * email also says which email it still owes, `original_` or a requested
+ * `resend_`: `unsettled` from its claim on, then why it failed.
  */
 export type InvoiceEmailDeliveryFailureCode =
   | InvoiceEmailSendFailureCode
-  | `resend_${InvoiceEmailSendFailureCode | "unsettled"}`;
+  | `${"original" | "resend"}_${InvoiceEmailSendFailureCode | "unsettled"}`;
 
 /** The invoice email ledger of one invoice, per audience. */
 export interface InvoiceDeliverySummary

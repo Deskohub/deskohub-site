@@ -70,10 +70,10 @@ export interface IInvoiceEmailDeliveryRepository {
    * superseded still records that the email was accepted (`sentTo`).
    */
   readonly markAccepted: (
-    accepted: AcceptedInvoiceDelivery
+    accepted: AcceptedInvoiceDelivery & InvoiceEmailClaim
   ) => Effect.Effect<void, EffectDrizzleQueryError>;
   readonly markFailed: (
-    failed: FailedInvoiceDelivery
+    failed: FailedInvoiceDelivery & InvoiceEmailClaim
   ) => Effect.Effect<void, EffectDrizzleQueryError>;
   /**
    * The customer-audience deliveries of the Dotypos customer's invoices,

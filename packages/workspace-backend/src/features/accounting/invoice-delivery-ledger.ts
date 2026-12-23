@@ -50,7 +50,7 @@ export interface InvoiceEmailClaim extends InvoiceDeliveryClaim {
 
 export interface ClaimedInvoiceDelivery extends InvoiceDelivery {
   readonly attemptNumber: number;
-  /** Whether the claim was for a resend; the original email otherwise. */
+  /** Whether an invoice email's claim is for a resend, as the claim says. */
   readonly resend?: boolean;
 }
 
@@ -63,6 +63,7 @@ export interface FailedInvoiceDelivery extends ClaimedInvoiceDelivery {
   readonly failureCode: InvoiceEmailSendFailureCode;
 }
 
+const unsettledOriginal: InvoiceEmailDeliveryFailureCode = "original_unsettled";
 const unsettledResend: InvoiceEmailDeliveryFailureCode = "resend_unsettled";
 
 /**
@@ -90,23 +91,59 @@ export const makeInvoiceDeliveryLedger = (
   const isDelivery = ({ audience, invoiceId }: InvoiceDelivery) =>
     and(eq(table.invoiceId, invoiceId), eq(table.audience, audience));
 
-  /** Whether the delivery's own code says that it owes a resend. */
-  const isMarkedResend = (): SQL<boolean> =>
-    sql<boolean>`coalesce(starts_with(${table.failureCode}, 'resend_'), false)`;
+  /** Whether the delivery's own code says which email it owes. */
+  const isMarked = (owed: "original" | "resend"): SQL<boolean> =>
+    sql<boolean>`coalesce(starts_with(${table.failureCode}, ${`${owed}_`}), false)`;
 
   /**
-   * The number of the resend an unsettled delivery owes, or null when it owes
-   * the original email. The previous release marked no resend, but its rows
-   * still tell. Its claim of a resend kept the earlier acceptance's provider
-   * ID. Its retry of a failed resend cleared that ID and took the next number,
-   * so that number is at least 3; a second attempt without the ID is the
-   * original's, whose first attempt was accepted late.
+   * Whether an unsettled delivery owes a resend, not the original email. Rows
+   * of the previous release don't say, so what they kept tells: the earlier
+   * acceptance's provider ID, or, once a retry cleared that ID, the acceptance
+   * itself on a third attempt or later. A second attempt without the ID is
+   * still the original's, whose first attempt was accepted late.
    */
-  const owedResendNumber = (): SQL =>
-    sql`case
-      when ${isMarkedResend()} or ${isNotNull(table.providerDeliveryId)} then ${table.attemptCount}
-      when ${isNotNull(table.acceptedAt)} and ${gt(table.attemptCount, 2)} then ${table.attemptCount} - 1
-    end`;
+  const owesResend = (): SQL =>
+    sql`(${isMarked("resend")} or (not ${isMarked("original")} and (${isNotNull(
+      table.providerDeliveryId
+    )} or (${isNotNull(table.acceptedAt)} and ${gt(table.attemptCount, 2)}))))`;
+
+  /** Whether the delivery failed, or its claim outlived its lease. */
+  const isRetryable = () => or(eq(table.state, "failed"), isStaleClaim());
+
+  /** Claims a delivery's first attempt, or, where allowed, another one. */
+  const upsertClaim = (
+    delivery: InvoiceDelivery,
+    input: {
+      readonly firstFailureCode?: InvoiceEmailDeliveryFailureCode;
+      readonly next: {
+        readonly attemptCount: SQL;
+        readonly failureCode: InvoiceEmailDeliveryFailureCode | SQL | null;
+        readonly providerDeliveryId?: null;
+      };
+      readonly allowed: SQL | undefined;
+    }
+  ) => {
+    const now = Temporal.Now.instant();
+    return db
+      .insert(table)
+      .values({
+        ...delivery,
+        state: "processing",
+        attemptCount: 1,
+        failureCode: input.firstFailureCode,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [table.invoiceId, table.audience],
+        // An earlier acceptance stays recorded: the email was sent.
+        set: { ...input.next, state: "processing", updatedAt: now },
+        setWhere: input.allowed,
+      })
+      .returning({
+        attemptNumber: table.attemptCount,
+        resend: isMarked("resend"),
+      });
+  };
 
   /**
    * Matches the delivery while the claimed attempt is still its latest. The
@@ -117,7 +154,7 @@ export const makeInvoiceDeliveryLedger = (
       isDelivery(claimed),
       eq(table.state, "processing"),
       eq(table.attemptCount, claimed.attemptNumber),
-      claimed.resend ? undefined : not(isMarkedResend())
+      claimed.resend ? undefined : not(isMarked("resend"))
     );
 
   /**
@@ -167,29 +204,15 @@ export const makeInvoiceDeliveryLedger = (
     claim: Effect.fn("InvoiceDeliveryLedger.claim")(function* (
       delivery: InvoiceDelivery
     ) {
-      const now = Temporal.Now.instant();
-      const [claimed] = yield* db
-        .insert(table)
-        .values({
-          ...delivery,
-          state: "processing",
-          attemptCount: 1,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [table.invoiceId, table.audience],
-          set: {
-            state: "processing",
-            attemptCount: sql`${table.attemptCount} + 1`,
-            providerDeliveryId: null,
-            failureCode: null,
-            // An earlier acceptance stays recorded: the email was sent.
-            updatedAt: now,
-          },
-          setWhere: or(eq(table.state, "failed"), isStaleClaim()),
-        })
-        .returning({ attemptNumber: table.attemptCount });
-      return claimed ?? null;
+      const [claimed] = yield* upsertClaim(delivery, {
+        next: {
+          attemptCount: sql`${table.attemptCount} + 1`,
+          providerDeliveryId: null,
+          failureCode: null,
+        },
+        allowed: isRetryable(),
+      });
+      return claimed ? { attemptNumber: claimed.attemptNumber } : null;
     }),
 
     /**
@@ -199,31 +222,17 @@ export const makeInvoiceDeliveryLedger = (
     claimOwed: Effect.fn("InvoiceDeliveryLedger.claimOwed")(function* (
       invoiceId: InvoiceId
     ) {
-      const now = Temporal.Now.instant();
-      const owedResend = owedResendNumber();
-      const [claimed] = yield* db
-        .insert(table)
-        .values({
-          invoiceId,
-          audience: "customer",
-          state: "processing",
-          attemptCount: 1,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [table.invoiceId, table.audience],
-          set: {
-            state: "processing",
-            attemptCount: sql`coalesce(${owedResend}, ${table.attemptCount} + 1)`,
-            failureCode: sql`case when ${owedResend} is not null then ${unsettledResend} end`,
-            updatedAt: now,
+      const [claimed] = yield* upsertClaim(
+        { invoiceId, audience: "customer" },
+        {
+          firstFailureCode: unsettledOriginal,
+          next: {
+            attemptCount: sql`case when ${owesResend()} then ${table.attemptCount} else ${table.attemptCount} + 1 end`,
+            failureCode: sql`case when ${owesResend()} then ${unsettledResend} else ${unsettledOriginal} end`,
           },
-          setWhere: or(eq(table.state, "failed"), isStaleClaim()),
-        })
-        .returning({
-          attemptNumber: table.attemptCount,
-          resend: isMarkedResend(),
-        });
+          allowed: isRetryable(),
+        }
+      );
       return claimed ?? null;
     }),
 
@@ -232,44 +241,32 @@ export const makeInvoiceDeliveryLedger = (
      * allows too. After an acceptance it is a new resend with the next
      * number. Otherwise it is another attempt at the one already owed, or the
      * first since the original failed, and keeps the number: the provider's
-     * idempotency key is derived from it.
+     * idempotency key is derived from it. The number never goes down, or a new
+     * resend could get a key that was already used.
      */
     claimResend: Effect.fn("InvoiceDeliveryLedger.claimResend")(function* (
       invoiceId: InvoiceId
     ) {
-      const now = Temporal.Now.instant();
-      const [claimed] = yield* db
-        .insert(table)
-        .values({
-          invoiceId,
-          audience: "customer",
-          state: "processing",
-          attemptCount: 1,
-          failureCode: unsettledResend,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [table.invoiceId, table.audience],
-          set: {
-            state: "processing",
-            attemptCount: sql`case when ${eq(table.state, "accepted")} then ${table.attemptCount} + 1 else coalesce(${owedResendNumber()}, ${table.attemptCount}) end`,
+      const [claimed] = yield* upsertClaim(
+        { invoiceId, audience: "customer" },
+        {
+          firstFailureCode: unsettledResend,
+          next: {
+            attemptCount: sql`case when ${eq(table.state, "accepted")} then ${table.attemptCount} + 1 else ${table.attemptCount} end`,
             failureCode: unsettledResend,
-            updatedAt: now,
           },
-          setWhere: or(
-            eq(table.state, "accepted"),
-            eq(table.state, "failed"),
-            isStaleClaim()
-          ),
-        })
-        .returning({ attemptNumber: table.attemptCount });
-      return claimed ? { ...claimed, resend: true } : null;
+          allowed: or(eq(table.state, "accepted"), isRetryable()),
+        }
+      );
+      return claimed ?? null;
     }),
 
     /**
      * Settles the claimed attempt as accepted. An attempt another claim has
      * superseded leaves that claim alone and still records that the email was
-     * accepted.
+     * accepted. When the delivery still owes the original, that acceptance is
+     * the one it waits for: it settles a failed delivery at once, and a newer
+     * claim's failure later (`markFailed`).
      */
     markAccepted: Effect.fn("InvoiceDeliveryLedger.markAccepted")(function* (
       accepted: AcceptedInvoiceDelivery
@@ -286,24 +283,44 @@ export const makeInvoiceDeliveryLedger = (
         .where(isOpenFor(accepted))
         .returning({ id: table.id });
       if (settled) return;
-      // Another claim superseded the attempt; the email still went out.
+      if (!accepted.resend) {
+        const [owedOriginal] = yield* db
+          .update(table)
+          .set({
+            state: sql`case when ${eq(table.state, "failed")} then 'accepted' else ${table.state} end`,
+            failureCode: sql`case when ${ne(table.state, "failed")} then ${table.failureCode} end`,
+            providerDeliveryId: accepted.providerDeliveryId,
+            acceptedAt: accepted.acceptedAt,
+          })
+          .where(and(isDelivery(accepted), isMarked("original")))
+          .returning({ id: table.id });
+        if (owedOriginal) return;
+      }
       yield* db
         .update(table)
         .set({ acceptedAt: accepted.acceptedAt })
         .where(and(isDelivery(accepted), isNull(table.acceptedAt)));
     }),
 
-    /** Settles the claimed attempt as failed, unless it was superseded. */
+    /**
+     * Settles the claimed attempt as failed, unless it was superseded. When
+     * the provider accepted an earlier attempt at the original meanwhile, the
+     * customer has the email, so the delivery is accepted instead.
+     */
     markFailed: Effect.fn("InvoiceDeliveryLedger.markFailed")(function* (
       failed: FailedInvoiceDelivery
     ) {
+      const wasAccepted = sql`(${isMarked("original")} and ${isNotNull(table.providerDeliveryId)})`;
       yield* db
         .update(table)
         .set({
-          state: "failed",
-          failureCode: failed.resend
-            ? `resend_${failed.failureCode}`
-            : failed.failureCode,
+          state: sql`case when ${wasAccepted} then 'accepted' else 'failed' end`,
+          failureCode: sql`case
+            when ${wasAccepted} then null
+            when ${isMarked("resend")} then ${`resend_${failed.failureCode}`}
+            when ${isMarked("original")} then ${`original_${failed.failureCode}`}
+            else ${failed.failureCode}
+          end`,
           updatedAt: Temporal.Now.instant(),
         })
         .where(isHeldClaim(failed));
