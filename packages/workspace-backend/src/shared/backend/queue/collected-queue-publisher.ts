@@ -14,6 +14,32 @@ export const collectQueuePublications = (publications: QueuePublication[]) =>
       }),
   });
 
+/** Publishes one message, trying again a few times before it fails. */
+const publishWithRetries =
+  (
+    publisher: QueuePublisher["Service"]
+  ): QueuePublisher["Service"]["publish"] =>
+  (publication) =>
+    publisher.publish(publication).pipe(
+      Effect.retry({
+        schedule: Schedule.exponential("100 millis"),
+        times: 3,
+      }),
+      Effect.tapError((cause) =>
+        Effect.logError("Queue message could not be published", {
+          topic: publication.topic,
+          cause,
+        })
+      )
+    );
+
+/**
+ * Sends each publication at once with the same retries, so the step that
+ * produced it fails when its message can't be queued.
+ */
+export const retryingQueuePublisher = (publisher: QueuePublisher["Service"]) =>
+  Layer.succeed(QueuePublisher, { publish: publishWithRetries(publisher) });
+
 /**
  * Publishes collected queue messages under their original idempotency keys.
  * A message that still fails after retries fails the caller, so none is
@@ -24,21 +50,8 @@ export const publishQueuePublications = Effect.fnUntraced(function* (
 ) {
   if (!publications.length) return;
   const publisher = yield* QueuePublisher;
-  yield* Effect.forEach(
-    publications,
-    (publication) =>
-      publisher.publish(publication).pipe(
-        Effect.retry({
-          schedule: Schedule.exponential("100 millis"),
-          times: 3,
-        }),
-        Effect.tapError((cause) =>
-          Effect.logError("Queue message could not be published", {
-            topic: publication.topic,
-            cause,
-          })
-        )
-      ),
-    { concurrency: "unbounded", discard: true }
-  );
+  yield* Effect.forEach(publications, publishWithRetries(publisher), {
+    concurrency: "unbounded",
+    discard: true,
+  });
 });

@@ -244,10 +244,11 @@ Each Nexi request times out after 5 seconds in production and 30 seconds elsewhe
 
 ### Webhook
 
-1. Decode the provider envelope and record its identity in `webhook_events`, scoped to the provider. A processed duplicate is a no-op success.
+1. Decode the provider envelope and record its identity in `webhook_events`, scoped to the provider. A processed duplicate succeeds without changing payment state. It queues the follow-up again only while the paid order's fulfillment is `not_started` and nothing is being refunded, or while its late-payment recovery is `pending`. Releases before December 2026 could mark an event processed without queuing its message.
 2. Load the attempt by provider and `provider_order_id`. Nexi marks `securityToken` optional: accept a missing token, compare a present one in constant time, and reject a mismatch (including any token for an attempt that was never issued one).
 3. Ask the stored provider to verify the payment. Nexi uses `GET /orders/{orderId}`. Only an authoritative verification moves payment state.
-4. In one transaction, mark attempt and reservation paid and redeem the claim; then fulfill synchronously.
+4. In one transaction, mark attempt and reservation paid and redeem the claim; then queue `workspace-paid-fulfillment` or `workspace-late-payment-recovery`. Pass purchases fulfill in the request instead.
+5. Mark the event processed last. If the message can't be queued, the event is marked failed and the answer is a 500, so a repeated delivery runs these steps again and queues it. Never mark the event processed before its message is queued.
 
 A checkout referral's invitation claim stores its referrer and code. Every paid transaction that redeems it (including the zero-total internal payment and late-recovery settlement) records the referral attribution through `ReferralInvitationLedger.redeem`, whatever the `referrals` flag says; a conflicting referrer or a cycle keeps the existing graph and never fails the payment. Lock order is in the referrals skill. The paid status page and the zero-total payment action clear the remembered referral-code cookie.
 
