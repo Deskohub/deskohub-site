@@ -1,18 +1,21 @@
 import type {
   CustomerAccountState,
   CustomerProfile,
+  CustomerProfileCompletion,
+  CustomerProfileSave,
   ProfileCompletionReferralOutcome,
 } from "@deskohub/workspace-customer-api";
 import { Cause, Data, Effect, Match, Option, Predicate } from "effect";
-import { type AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import {
   accountAtom,
   customerDataRuntime,
+  readAccount,
 } from "../../customer-api/customer-data-runtime";
 import {
+  CustomerWriteUnconfirmed,
   customerWrite,
-  refreshAfterWrite,
 } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
@@ -22,6 +25,7 @@ import {
 import {
   clearStoredCompletionEdits,
   completionEditsAtom,
+  completionUnsettledAtom,
   onboardingSessionIdAtom,
 } from "../onboarding/onboarding-edits";
 import {
@@ -32,10 +36,15 @@ import {
   type ProfileDraftInvalid,
   type ProfileTextField,
   profileDraftOf,
-  sameDraft,
   validateCompletionDraft,
   validateProfileDraft,
 } from "./profile-draft";
+import {
+  draftOverChange,
+  holdsDraft,
+  holdsSave,
+  sameProfile,
+} from "./profile-save-check";
 
 /** The draft can't be saved: nothing was sent. */
 export class ProfileDraftRejected<
@@ -48,6 +57,12 @@ export class ProfileDraftRejected<
 export class ReferralCodeUnavailable extends Data.TaggedError(
   "ReferralCodeUnavailable"
 ) {}
+
+/**
+ * The answer to a save or completion was unclear, and the account read after
+ * it doesn't hold what was sent.
+ */
+class ProfileNotSaved extends Data.TaggedError("ProfileNotSaved") {}
 
 /**
  * What the customer changed and hasn't saved: none while the form shows the
@@ -78,20 +93,11 @@ export const currentDraft = (
     profileDraftOf(profile, phoneRegion, deviceCountry)
   );
 
-/** Whether leaving now would lose changes. */
+/** Whether leaving now would lose changes, compared as they'd be stored. */
 export const hasUnsavedChanges = (
   edits: Option.Option<ProfileDraft>,
-  { profile, phoneRegion, deviceCountry }: EditedProfile
-) =>
-  Option.exists(
-    edits,
-    (draft) =>
-      !sameDraft(
-        draft,
-        profileDraftOf(profile, phoneRegion, deviceCountry),
-        phoneRegion
-      )
-  );
+  { profile, phoneRegion }: Pick<EditedProfile, "profile" | "phoneRegion">
+) => Option.exists(edits, (draft) => !holdsDraft(profile, draft, phoneRegion));
 
 /** The draft after a change to some of its fields. */
 export const editedDraft = (
@@ -121,39 +127,135 @@ const refreshAccountWhenLinkRequired =
 
 // Once the account read again shows the saved state, the form shows what the
 // server stored (it may have normalized a value), so the edits go. They stay
-// when that read fails, or (for a completion) still shows no profile, so
-// nothing typed is lost. An unconfirmed save keeps them too: they stop
-// counting as unsaved once the account read again holds the same values.
-const clearEditsOnceShown = <D>({
-  get,
-  edits,
-  shown,
-}: {
-  readonly get: Atom.FnContext;
-  readonly edits: Atom.Writable<Option.Option<D>>;
-  readonly shown: (account: CustomerAccountState) => boolean;
-}) =>
+// when that read fails or shows no profile, so nothing typed is lost.
+const clearEditsOnceShown = <D>(
+  get: Atom.FnContext,
+  edits: Atom.Writable<Option.Option<D>>
+) =>
   rereadAccount(get).pipe(
     Effect.tap((account) =>
       Effect.sync(() => get.set(edits, Option.none())).pipe(
-        Effect.when(Effect.succeed(Option.exists(account, shown)))
+        Effect.when(
+          Effect.succeed(
+            Option.exists(account, ({ kind }) => kind === "linked")
+          )
+        )
       )
     ),
     Effect.asVoid
   );
 
-// An unconfirmed write keeps its failure until the account read again shows
-// what the server holds.
-const waitForReread =
-  (get: Atom.FnContext) =>
-  <A, E, R>(write: Effect.Effect<A, E, R>) =>
-    Effect.tapError(write, (error) =>
-      rereadAccount(get).pipe(
-        Effect.when(
-          Effect.succeed(Predicate.isTagged(error, "CustomerWriteUnconfirmed"))
-        )
-      )
-    );
+/** An account whose read says whether a profile is there. */
+type KnownAccount = Exclude<
+  CustomerAccountState,
+  { readonly kind: "authenticated-unavailable" }
+>;
+
+const isKnownAccount = (
+  account: CustomerAccountState
+): account is KnownAccount => account.kind !== "authenticated-unavailable";
+
+/**
+ * The account after a write with an unclear answer, which `cause` holds. It is
+ * read beside `accountAtom`: when it can't be read, or is answered without its
+ * profile, the form and its message stay on screen and the write stays
+ * unconfirmed.
+ */
+const accountAfterUnclear = (cause: unknown) =>
+  readAccount.pipe(
+    Effect.option,
+    Effect.map(Option.filter(isKnownAccount)),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(new CustomerWriteUnconfirmed({ cause })),
+        onSome: Effect.succeed<KnownAccount>,
+      })
+    )
+  );
+
+// The account can't hold the profile any more: the screen gates on it.
+const showAccountInstead = (get: Atom.FnContext, cause: unknown) =>
+  Effect.sync(() => get.refresh(accountAtom)).pipe(
+    Effect.andThen(rereadAccount(get)),
+    Effect.andThen(Effect.fail(new CustomerWriteUnconfirmed({ cause })))
+  );
+
+// The profile the form shows, which the save was made from.
+const shownProfile = (get: Atom.FnContext) =>
+  AsyncResult.value(get.registry.get(accountAtom)).pipe(
+    Option.flatMap((account) =>
+      account.kind === "linked" ? Option.some(account.profile) : Option.none()
+    )
+  );
+
+/**
+ * An unclear save, settled against the profile the account holds now: saved
+ * once it holds every change. Otherwise the edits stay, over whatever another
+ * device changed in the meantime.
+ */
+const settleSave =
+  ({
+    get,
+    sent,
+    before,
+    phoneRegion,
+  }: {
+    readonly get: Atom.FnContext;
+    readonly sent: CustomerProfileSave;
+    readonly before: Option.Option<CustomerProfile>;
+    readonly phoneRegion: string;
+  }) =>
+  (cause: unknown) =>
+    Effect.gen(function* () {
+      const account = yield* accountAfterUnclear(cause);
+      if (account.kind !== "linked")
+        return yield* showAccountInstead(get, cause);
+      const now = account.profile;
+      const shown = Option.getOrElse(before, () => now);
+      if (holdsSave({ sent, before: shown, now, phoneRegion })) return;
+      if (!sameProfile(shown, now, phoneRegion)) {
+        get.registry.update(
+          profileEditsAtom,
+          Option.map((draft) =>
+            draftOverChange({ draft, before: shown, now, phoneRegion })
+          )
+        );
+        get.refresh(accountAtom);
+        yield* rereadAccount(get);
+      }
+      return yield* new ProfileNotSaved();
+    });
+
+/**
+ * An unclear completion, settled against the account: completed once its
+ * profile holds everything that was sent. A profile with other details came
+ * from another attempt or device, so this one isn't saved, and `accountAtom`
+ * keeps the account the form shows. The referral outcome is unknown here: the
+ * Workspace drops a code without a word when the account was already linked.
+ */
+const settleCompletion =
+  ({
+    get,
+    sent,
+    phoneRegion,
+  }: {
+    readonly get: Atom.FnContext;
+    readonly sent: CustomerProfileSave;
+    readonly phoneRegion: string;
+  }) =>
+  (cause: unknown) =>
+    Effect.gen(function* () {
+      get.set(completionUnsettledAtom, true);
+      const account = yield* accountAfterUnclear(cause);
+      const completed: CustomerProfileCompletion = { status: "completed" };
+      if (account.kind === "completion-required")
+        return yield* new ProfileNotSaved();
+      if (account.kind !== "linked")
+        return yield* showAccountInstead(get, cause);
+      return sameProfile(sent, account.profile, phoneRegion)
+        ? completed
+        : yield* new ProfileNotSaved();
+    });
 
 /** What a save submits: the draft and the region its phone is read in. */
 export interface ProfileSave {
@@ -161,11 +263,21 @@ export interface ProfileSave {
   readonly phoneRegion: string;
 }
 
+// The Workspace saves the profile and then reads it back, so "unavailable" can
+// follow a save that was applied, as a lost answer can.
+const whenUnclear = <A, E, R>(
+  settle: (cause: unknown) => Effect.Effect<A, E, R>
+) => ({
+  CustomerServiceUnavailable: settle,
+  CustomerWriteUnconfirmed: settle,
+});
+
 /**
  * Saves the complete profile (PUT /account/profile) from a draft. Invalid
- * drafts fail with the fields to fix before anything is sent; the account is
- * read again after the save (or an unconfirmed one) and when it turns out to
- * need linking.
+ * drafts fail with the fields to fix before anything is sent. The account is
+ * read again after the save and when it turns out to need linking, and an
+ * unclear answer is settled by what the account then holds. The save sends
+ * the whole profile, so sending it again changes nothing more.
  */
 export const saveProfileAtom = customerDataRuntime
   .fn(({ draft, phoneRegion }: ProfileSave, get) =>
@@ -178,14 +290,22 @@ export const saveProfileAtom = customerDataRuntime
           api.account.updateProfile({ payload })
         ).pipe(
           customerWrite,
-          refreshAfterWrite(get, [accountAtom]),
           refreshAccountWhenLinkRequired(get),
-          waitForReread(get)
+          Effect.asVoid,
+          Effect.catchTags(
+            whenUnclear(
+              settleSave({
+                get,
+                sent: payload,
+                before: shownProfile(get),
+                phoneRegion,
+              })
+            )
+          )
         )
       ),
-      Effect.tap(() =>
-        clearEditsOnceShown({ get, edits: profileEditsAtom, shown: () => true })
-      ),
+      Effect.tap(() => Effect.sync(() => get.refresh(accountAtom))),
+      Effect.tap(() => clearEditsOnceShown(get, profileEditsAtom)),
       // A save has no referral outcome, unlike a completion.
       Effect.as(Option.none<ProfileCompletionReferralOutcome>())
     )
@@ -222,6 +342,9 @@ export const completeProfileAtom = customerDataRuntime
         ).pipe(
           customerWrite,
           refreshAccountWhenLinkRequired(get),
+          Effect.catchTags(
+            whenUnclear(settleCompletion({ get, sent: payload, phoneRegion }))
+          ),
           Effect.flatMap((answer) =>
             Match.value(answer).pipe(
               Match.discriminatorsExhaustive("status")({
@@ -233,17 +356,13 @@ export const completeProfileAtom = customerDataRuntime
             )
           ),
           Effect.tap(() => clearStoredCompletionEdits(sessionId)),
-          refreshAfterWrite(get, [accountAtom]),
-          waitForReread(get)
+          Effect.tap(() =>
+            Effect.sync(() => get.set(completionUnsettledAtom, false))
+          ),
+          Effect.tap(() => Effect.sync(() => get.refresh(accountAtom)))
         )
       ),
-      Effect.tap(() =>
-        clearEditsOnceShown({
-          get,
-          edits: completionEditsAtom,
-          shown: (account) => account.kind === "linked",
-        })
-      )
+      Effect.tap(() => clearEditsOnceShown(get, completionEditsAtom))
     );
   })
   .pipe(Atom.keepAlive);
@@ -281,8 +400,14 @@ export type ProfileSubmitState = Data.TaggedEnum<{
     readonly attempt: object;
   };
   /**
+   * The answer was unclear and the account, read again, doesn't hold what was
+   * sent. What the customer typed stays.
+   */
+  NotSaved: Record<never, never>;
+  /**
    * The request failed. `LinkRequired` means the account was read again and
-   * gates anew; `Unconfirmed` that the form shows the account read again.
+   * gates anew; `Unconfirmed` that nobody knows whether it was saved, since
+   * the account couldn't be read again either.
    */
   Failed: { readonly error: CustomerViewError };
 }>;
@@ -297,6 +422,7 @@ const referralFieldInvalid: ProfileDraftInvalid<CompletionTextField> = {
 type SubmitFailure =
   | ProfileDraftRejected<CompletionTextField>
   | ReferralCodeUnavailable
+  | ProfileNotSaved
   | CustomerRequestFailure;
 
 const isDraftRefusal = (
@@ -317,17 +443,22 @@ const invalidOf = (
     })
   );
 
+const submitFailureState = (error: SubmitFailure): ProfileSubmitState => {
+  if (isDraftRefusal(error))
+    return ProfileSubmitState.Invalid({
+      invalid: invalidOf(error),
+      attempt: error,
+    });
+  return Predicate.isTagged(error, "ProfileNotSaved")
+    ? ProfileSubmitState.NotSaved()
+    : ProfileSubmitState.Failed({ error: toCustomerViewError(error) });
+};
+
 const failureState = (cause: Cause.Cause<SubmitFailure>) =>
   Option.match(Cause.findErrorOption(cause), {
     onNone: () =>
       ProfileSubmitState.Failed({ error: CustomerViewError.Unexpected() }),
-    onSome: (error) =>
-      isDraftRefusal(error)
-        ? ProfileSubmitState.Invalid({
-            invalid: invalidOf(error),
-            attempt: error,
-          })
-        : ProfileSubmitState.Failed({ error: toCustomerViewError(error) }),
+    onSome: submitFailureState,
   });
 
 /**
