@@ -16,6 +16,7 @@ import { join } from "node:path";
  * larger than Node's default 1 MiB `execFileSync` buffer never fail with
  * `ENOBUFS`.
  * @param {readonly string[]} args
+ * @returns {{ ok: boolean, stdout: string, stderr: string }}
  */
 export const runGhCapture = (args) => {
   const dir = mkdtempSync(join(tmpdir(), "workspace-e2e-gh-"));

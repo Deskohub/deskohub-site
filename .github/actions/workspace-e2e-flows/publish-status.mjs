@@ -1524,6 +1524,7 @@ const runPublishFinalStatus = async () => {
               status?.description === failedDescription &&
               (status?.target_url == null || status?.target_url === runUrl)
           );
+          /** @type {GitHubCommitStatusRecord[]} */
           const effectiveStatuses = alreadyRecorded
             ? statuses
             : [
