@@ -564,7 +564,9 @@ function PassPurchaseFlow({
       // The next order replaces this one, whether or not it ever arrived.
       if (kind === "unlimited") setPreviousOrderId(input.orderId);
     } else if (
-      pending.unconfirmed ||
+      // Only a refusal ends a repeated order. Being signed out, for one, says
+      // nothing about it.
+      (pending.unconfirmed && reason !== undefined) ||
       holdsUnavailable ||
       reason === "quote-expired" ||
       reason === "invalid-selection"

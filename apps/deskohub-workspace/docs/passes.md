@@ -102,7 +102,11 @@ as a paid booking for referral rules. [Referrals](referrals.md)
 The pass becomes active when payment is confirmed, and the buyer receives a
 confirmation email. An unsuccessful payment releases the discounts it held.
 An Unlimited checkout holds every day of the membership for a limited time,
-and the quote lapses when that hold ends or when the first day is over. If a
+and the quote lapses when that hold ends or when the first day is over. A buyer
+has one unfinished Unlimited purchase at a time: starting another one, in any
+tab or on any device, ends the earlier one and frees its days at once. Once a
+payment has started, starting the same membership again leads back to that
+payment instead. If a
 late payment can still be applied to the order with the buyer's original
 discounts, it activates the pass. A late charge for a superseded attempt, or
 one whose discounts can no longer be applied, is marked for refund.

@@ -294,7 +294,7 @@ export const startPurchase = Effect.fn("passes.startPurchase")(
 export const purchaseStartDates = Effect.fn("passes.purchaseStartDates")(
   function* (input: {
     readonly startsOn?: PlainDate;
-    /** Accepted from released apps. The buyer's own drafts cover it. */
+    /** Not read any more: the server finds the buyer's unpaid orders itself. */
     readonly supersedeOrderId?: OrderId;
   }) {
     yield* requirePassPurchasesEnabled();
