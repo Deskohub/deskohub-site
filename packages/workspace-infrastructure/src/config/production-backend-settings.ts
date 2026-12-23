@@ -5,8 +5,7 @@
  *   `workspace-gcp-production` GitHub environment. For a secret that is the
  *   pinned Secret Manager version, never the value. `without` says what
  *   production loses when it is missing. A release stops on a missing one
- *   unless it is `optional`; an optional one still has to come with the
- *   setting `pairedWith` names.
+ *   unless it is `optional`.
  * - `stack`: the stack sets it on the services that read it.
  * - `image`: the Dockerfile sets it.
  * - `cloud-run`: Cloud Run sets it.
@@ -18,7 +17,6 @@ type BackendSetting =
       readonly variable: string;
       readonly without: string;
       readonly optional?: true;
-      readonly pairedWith?: string;
     }
   | { readonly from: "stack" | "image" | "cloud-run" }
   | { readonly from: "absent"; readonly reason: string };
@@ -29,14 +27,8 @@ const cloudRun = { from: "cloud-run" } as const;
 
 const required = (variable: string, without: string) =>
   ({ from: "deploy", variable, without }) as const;
-const optional = (variable: string, without: string, pairedWith?: string) =>
-  ({
-    from: "deploy",
-    variable,
-    without,
-    optional: true,
-    ...(pairedWith && { pairedWith }),
-  }) as const;
+const optional = (variable: string, without: string) =>
+  ({ from: "deploy", variable, without, optional: true }) as const;
 const absent = (reason: string) => ({ from: "absent", reason }) as const;
 
 const vercelOnly = absent("Only Vercel sets it.");
@@ -67,15 +59,14 @@ export const productionBackendSettings: Readonly<
     "GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION",
     "emailed reservation links cannot be made or opened"
   ),
-  GOOGLE_CLIENT_ID: optional(
+  // The live site offers Google sign-in. To turn it off, make both `absent`.
+  GOOGLE_CLIENT_ID: required(
     "GOOGLE_CLIENT_ID",
-    "Google sign-in is off, and with only one of the pair all sign-in fails",
-    "GOOGLE_CLIENT_SECRET"
+    "the Google sign-in button disappears, or all sign-in fails if only the secret is set"
   ),
-  GOOGLE_CLIENT_SECRET: optional(
+  GOOGLE_CLIENT_SECRET: required(
     "GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION",
-    "Google sign-in is off, and with only one of the pair all sign-in fails",
-    "GOOGLE_CLIENT_ID"
+    "the Google sign-in button disappears, or all sign-in fails if only the client ID is set"
   ),
   REVIEW_ACCOUNT_CREDENTIALS: optional(
     "GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION",
@@ -329,22 +320,13 @@ export const productionBackendSettings: Readonly<
 export const missingProductionSettings = (
   environment: Readonly<Record<string, string | undefined>>
 ): ReadonlyArray<string> => {
-  const supplied = (name: string) => {
-    const setting = productionBackendSettings[name];
-    return setting?.from === "deploy" && Boolean(environment[setting.variable]);
-  };
-  return Object.entries(productionBackendSettings).flatMap(
-    ([name, setting]) => {
-      if (setting.from !== "deploy" || supplied(name)) return [];
-      if (
-        setting.optional &&
-        !(setting.pairedWith && supplied(setting.pairedWith))
-      ) {
-        return [];
-      }
-      return [
-        `${name} is missing. Set ${setting.variable} in the workspace-gcp-production GitHub environment. Without it: ${setting.without}.`,
-      ];
-    }
+  return Object.entries(productionBackendSettings).flatMap(([name, setting]) =>
+    setting.from !== "deploy" ||
+    setting.optional ||
+    environment[setting.variable]
+      ? []
+      : [
+          `${name} is missing. Set ${setting.variable} in the workspace-gcp-production GitHub environment. Without it: ${setting.without}.`,
+        ]
   );
 };

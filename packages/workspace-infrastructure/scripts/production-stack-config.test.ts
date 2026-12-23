@@ -369,28 +369,28 @@ test("stops the release and names every required setting the deploy job lacks", 
 
 test("reports each required setting that is removed, and no optional one", () => {
   expect(missingProductionSettings(completeEnvironment)).toEqual([]);
-  for (const { name, variable, optional, pairedWith } of deploySettings) {
+  for (const { name, variable, optional } of deploySettings) {
     const report = missingProductionSettings({
       ...completeEnvironment,
       [variable]: "",
     });
-    const stops = !optional || pairedWith !== undefined;
     expect({ name, reported: report.length }).toEqual({
       name,
-      reported: stops ? 1 : 0,
+      reported: optional ? 0 : 1,
     });
-    if (stops) expect(report[0]).toContain(`${name} `);
+    if (!optional) expect(report[0]).toContain(`${name} `);
   }
 });
 
-test("a pair of optional settings may be left out together", () => {
-  expect(
-    missingProductionSettings({
-      ...completeEnvironment,
-      GOOGLE_CLIENT_ID: "",
-      GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION: "",
-    })
-  ).toEqual([]);
+test("Google sign-in cannot be dropped by leaving its settings out", () => {
+  const report = missingProductionSettings({
+    ...completeEnvironment,
+    GOOGLE_CLIENT_ID: "",
+    GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION: "",
+  });
+  expect(report).toHaveLength(2);
+  expect(report[0]).toContain("GOOGLE_CLIENT_ID ");
+  expect(report[1]).toContain("GOOGLE_CLIENT_SECRET ");
 });
 
 test("the production services carry exactly the settings declared as supplied", async () => {

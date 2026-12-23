@@ -29,7 +29,9 @@ After the canonical smoke check passes, the last step submits the production sit
 
 `productionBackendSettings` (`packages/workspace-infrastructure/src/config/production-backend-settings.ts`) lists every setting the Cloud Run backend reads and how production supplies it: from the deploy job, the stack, the image or Cloud Run, or deliberately not at all, with the reason. The first step of `gcp-baseline` runs `scripts/production-stack-config.ts`, which stops the release before anything is built, migrated or deployed when a required one is missing. Its error names the setting, the `workspace-gcp-production` GitHub variable to set, and what breaks without it. Restores build the same config, so keep those variables set while a rollback may be needed.
 
-`apps/deskohub-workspace-api/src/production-settings.test.ts` compares the list with the settings read by the code the production image runs, in both directions. When it fails on a new setting:
+`apps/deskohub-workspace-api/src/production-settings.test.ts` compares the list with the settings read by the code the production image runs, in both directions. The scan knows only `process.env.NAME`, `Config.String("NAME")` and its siblings, and `readEnvSchema(schema)`. It reports any other mention of `process`, `Config`, `ConfigProvider` or `readEnvSchema` with its file and line, including an alias, a destructured or computed member, and a renamed or namespaced import. Rewrite such code in a known form rather than extend the scan. To hand configuration to later work, use `inheritedConfiguration` (`packages/workspace-backend/src/shared/env/inherited-configuration.ts`).
+
+When the comparison fails on a new setting:
 
 1. Classify the setting in the list. Mark it `optional` only when production works as intended without it, and say what is lost.
 2. When the deploy job supplies it, bind it in `scripts/production-stack-config.ts` (a secret with its consumers, or a plain variable), add the plain variable to `BackendPlainEnvironment`, and pass it in the deploy workflow's `gcp-env`.

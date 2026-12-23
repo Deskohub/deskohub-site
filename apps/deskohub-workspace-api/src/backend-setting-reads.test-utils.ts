@@ -61,11 +61,9 @@ export const productionSourceFiles = async (): Promise<
 
 /** Config members that combine configs rather than read a setting. */
 const configCombinators = new Set([
-  "ConfigError",
   "all",
   "fail",
   "flatMap",
-  "isConfig",
   "map",
   "mapEffect",
   "option",
@@ -75,12 +73,29 @@ const configCombinators = new Set([
   "withDefault",
 ]);
 
-/** Config readers whose setting name follows another argument. */
-const namedSecond = new Set(["Literal", "Literals", "schema"]);
+/** Config members that read a setting, with the argument that names it. */
+const configReaders: ReadonlyMap<string, number> = new Map([
+  ["Boolean", 0],
+  ["Date", 0],
+  ["Duration", 0],
+  ["Finite", 0],
+  ["Int", 0],
+  ["Literal", 1],
+  ["Literals", 1],
+  ["LogLevel", 0],
+  ["NonEmptyString", 0],
+  ["Number", 0],
+  ["Port", 0],
+  ["Redacted", 0],
+  ["String", 0],
+  ["URL", 0],
+  ["schema", 1],
+]);
 
 /**
- * Reads whose name comes from a list instead of the call, by file and
- * expression. The names come from the list the code itself loops over.
+ * The reads whose name comes from a list instead of the call, by file and
+ * argument. The names come from the list the code itself loops over. Each
+ * entry covers one read; a second read of the same spelling is reported.
  */
 const listedReads: Readonly<Record<string, ReadonlyArray<string>>> = {
   "packages/workspace-backend/src/shared/backend/queue/preview-task-publication.ts:name":
@@ -89,18 +104,37 @@ const listedReads: Readonly<Record<string, ReadonlyArray<string>>> = {
     [previewCacheInvalidationQueue, ...Object.values(previewTopicQueues)].map(
       ({ variable }) => variable
     ),
+  // `readEnvSchema` itself: its callers name the schema.
+  "packages/workspace-backend/src/shared/env/env-schema-config.ts:name": [],
 };
 
-/** `readEnvSchema` itself reads by parameter; its callers name the schema. */
-const schemaReader = {
-  name: "readEnvSchema",
-  file: "packages/workspace-backend/src/shared/env/env-schema-config.ts",
-};
+/** Passes the configuration on without reading it; nothing else may. */
+const configurationModule =
+  "packages/workspace-backend/src/shared/env/inherited-configuration.ts";
+
+/** The names that lead to a setting. The scan accounts for every mention. */
+const readers = new Set([
+  "Bun",
+  "Config",
+  "ConfigProvider",
+  "process",
+  "readEnvSchema",
+]);
+
+/**
+ * The readers a computed member can reach, through `globalThis` or a
+ * namespace. `effect` never comes as a namespace, so `Config` is not one.
+ */
+const computedReaders = new Set(["Bun", "process", "readEnvSchema"]);
+
+/** Modules that hand out a reader under a name the scan would not know. */
+const readerModule =
+  /^(?:(?:node:)?process|bun|effect\/(?:index|Config|ConfigProvider)(?:\.\w+)?)$/;
 
 interface SettingReads {
   /** Each setting name with the places that read it. */
   readonly names: ReadonlyMap<string, ReadonlyArray<string>>;
-  /** Reads whose setting name the scan cannot tell. */
+  /** Mentions of a reader that are not a plain read of a named setting. */
   readonly unresolved: ReadonlyArray<string>;
 }
 
@@ -109,70 +143,94 @@ const walk = (node: ts.Node, visit: (node: ts.Node) => void) => {
   ts.forEachChild(node, (child) => walk(child, visit));
 };
 
-const isProcessEnvironment = (node: ts.Node) =>
-  ts.isPropertyAccessExpression(node) &&
-  node.name.text === "env" &&
-  /^(?:(?:globalThis\.)?(?:process|Bun)|import\.meta)$/.test(
-    node.expression.getText()
+/** Binds the files so names resolve to their declarations, without types. */
+const parse = (sources: ReadonlyArray<SourceFile>) => {
+  const files = new Map(
+    sources
+      .filter(({ path }) => /\.[cm]?[jt]sx?$/.test(path))
+      .map(({ path, text }) => [
+        path,
+        ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true),
+      ])
   );
-
-/** An import that lets code read settings under a name the scan ignores. */
-const isRenamedReader = (node: ts.Node) => {
-  if (!ts.isImportSpecifier(node)) return false;
-  const { moduleSpecifier } = node.parent.parent.parent;
-  const module = ts.isStringLiteral(moduleSpecifier)
-    ? moduleSpecifier.text
-    : "";
-  const imported = (node.propertyName ?? node.name).text;
-  return (
-    module === "effect/Config" ||
-    (module === "effect" &&
-      imported === "Config" &&
-      node.name.text !== "Config") ||
-    (/^(?:node:)?process$/.test(module) && imported === "env")
-  );
+  const program = ts.createProgram({
+    rootNames: [...files.keys()],
+    options: { allowJs: true, noLib: true, noResolve: true },
+    host: {
+      fileExists: (path) => files.has(path),
+      getCanonicalFileName: (path) => path,
+      getCurrentDirectory: () => "",
+      getDefaultLibFileName: () => "",
+      getNewLine: () => "\n",
+      getSourceFile: (path) => files.get(path),
+      readFile: () => undefined,
+      useCaseSensitiveFileNames: () => true,
+      writeFile: () => undefined,
+    },
+  });
+  return { files: [...files.values()], checker: program.getTypeChecker() };
 };
 
-/** The function whose parameter `name` is in scope at `node`, if any. */
-const parameterOf = (node: ts.Node, name: string) => {
-  for (let at = node.parent; at; at = at.parent) {
-    if (!ts.isFunctionLike(at)) continue;
-    const index = at.parameters.findIndex(
-      (parameter) => parameter.name.getText() === name
-    );
-    if (index < 0) continue;
-    const owner = ts.isVariableDeclaration(at.parent) ? at.parent : at;
-    return {
-      index,
-      functionName:
-        owner.name && ts.isIdentifier(owner.name) ? owner.name.text : undefined,
-    };
-  }
-  return undefined;
-};
+const isTypeOnly = (node: ts.Node) =>
+  ts.isTypeParameterDeclaration(node.parent) ||
+  ts.findAncestor(
+    node,
+    (at) => ts.isTypeNode(at) && !ts.isExpressionWithTypeArguments(at)
+  ) !== undefined;
+
+/** Whether `node` is in a pattern an assignment takes values apart with. */
+const isAssignmentTarget = (node: ts.Node) =>
+  ts.findAncestor(
+    node,
+    (at) =>
+      at.parent !== undefined &&
+      ts.isBinaryExpression(at.parent) &&
+      at.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      at.parent.left === at
+  ) !== undefined;
+
+/** Whether `node` only names a member, as `process` in `{ process: run }`. */
+const isMemberName = (node: ts.Identifier | ts.StringLiteralLike) =>
+  (ts.isPropertyAssignment(node.parent) ||
+    ts.isPropertySignature(node.parent) ||
+    ts.isPropertyDeclaration(node.parent) ||
+    ts.isMethodDeclaration(node.parent) ||
+    ts.isMethodSignature(node.parent)) &&
+  node.parent.name === node &&
+  !isAssignmentTarget(node);
+
+const isCallee = (node: ts.Node): node is ts.Expression =>
+  ts.isCallExpression(node.parent) && node.parent.expression === node;
+
+/** Whether `import ... from "effect"` only takes named members. */
+const isNamedImport = ({ parent }: ts.Node) =>
+  ts.isImportDeclaration(parent) &&
+  !parent.importClause?.name &&
+  parent.importClause?.namedBindings !== undefined &&
+  ts.isNamedImports(parent.importClause.namedBindings);
 
 /**
- * Every setting the given files read: `Config` reads, `process.env` reads
- * and `readEnvSchema` schemas. A name passed through a helper's parameter is
- * followed to that helper's callers in the same file. Anything else is
- * reported as unresolved, so an unfamiliar way to read a setting fails the
- * caller instead of going unseen.
+ * Every setting the given files read. Only these forms are known:
+ *
+ * - `process.env.NAME` and `process.env["NAME"]`
+ * - `Config.String("NAME")` and the other `configReaders`. The name may be a
+ *   template that ends in one value, or a parameter of a helper in the same
+ *   file, whose callers are then followed.
+ * - `readEnvSchema(schema)`, for a `Schema.Struct` constant
+ *
+ * Any other mention of a reader is reported as unresolved: another name for
+ * it, a destructured or computed member, or passing it on. A new way to read
+ * a setting therefore fails the caller. Write the code in a form above
+ * rather than add one.
  */
 export const readSettings = (
   sources: ReadonlyArray<SourceFile>
 ): SettingReads => {
   const names = new Map<string, string[]>();
   const unresolved: string[] = [];
-  const files = sources
-    .filter(
-      ({ path, text }) =>
-        /\.[cm]?[jt]sx?$/.test(path) &&
-        // Every form below spells one of these; parsing the rest is slow.
-        /\bConfig\b|\benv\b|EnvSchema\b/.test(text)
-    )
-    .map(({ path, text }) =>
-      ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
-    );
+  const usedLists = new Set<string>();
+  const { files, checker } = parse(sources);
+
   const place = (node: ts.Node) => {
     const file = node.getSourceFile();
     const { line } = file.getLineAndCharacterOfPosition(node.getStart());
@@ -187,13 +245,61 @@ export const readSettings = (
     );
   };
 
-  /** Reads the setting `argument` names, following helper parameters. */
+  /** Whether `name` is this file's own variable or parameter. */
+  const isLocal = (name: ts.Identifier) => {
+    const declaration = checker.getSymbolAtLocation(name)?.valueDeclaration;
+    return (
+      declaration !== undefined &&
+      (ts.isParameter(declaration) || ts.isVariableDeclaration(declaration)) &&
+      !(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient)
+    );
+  };
+
+  /** The constant arrow function `name` is an unchanged parameter of. */
+  const helperOf = (name: ts.Identifier) => {
+    const symbol = checker.getSymbolAtLocation(name);
+    const parameter = symbol?.valueDeclaration;
+    if (!parameter || !ts.isParameter(parameter)) return undefined;
+    const { parent: helper } = parameter;
+    if (
+      !ts.isArrowFunction(helper) ||
+      !ts.isVariableDeclaration(helper.parent) ||
+      !ts.isIdentifier(helper.parent.name) ||
+      !(ts.getCombinedNodeFlags(helper.parent) & ts.NodeFlags.Const)
+    ) {
+      return undefined;
+    }
+    let reassigned = false;
+    walk(helper.body, (node) => {
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+        checker.getSymbolAtLocation(node.left) === symbol
+      ) {
+        reassigned = true;
+      }
+    });
+    return reassigned
+      ? undefined
+      : {
+          declaration: helper.parent,
+          name: helper.parent.name.text,
+          index: helper.parameters.indexOf(parameter),
+        };
+  };
+
+  /** Reads the setting an argument of `call` names. */
   const readName = (
-    argument: ts.Node | undefined,
-    call: ts.Node,
+    call: ts.CallExpression,
+    index: number,
     followed: ReadonlySet<string> = new Set()
   ): void => {
-    if (argument === undefined) {
+    const argument = call.arguments[index];
+    if (
+      !argument ||
+      call.arguments.slice(0, index).some((other) => ts.isSpreadElement(other))
+    ) {
       giveUp(call);
       return;
     }
@@ -201,132 +307,205 @@ export const readSettings = (
       read(argument.text, argument);
       return;
     }
-    if (ts.isTemplateExpression(argument) && argument.head.text !== "") {
-      read(`${argument.head.text}*`, argument);
+    if (ts.isTemplateExpression(argument)) {
+      const [span, ...others] = argument.templateSpans;
+      if (argument.head.text && !span?.literal.text && others.length === 0) {
+        read(`${argument.head.text}*`, argument);
+      } else {
+        giveUp(call);
+      }
+      return;
+    }
+    if (!ts.isIdentifier(argument)) {
+      giveUp(call);
       return;
     }
     const file = argument.getSourceFile();
-    const listed = listedReads[`${file.fileName}:${argument.getText()}`];
-    if (listed) {
+    const list = `${file.fileName}:${argument.text}`;
+    const listed = listedReads[list];
+    if (listed && !usedLists.has(list)) {
+      usedLists.add(list);
       for (const name of listed) read(name, argument);
       return;
     }
-    const parameter = ts.isIdentifier(argument)
-      ? parameterOf(argument, argument.text)
-      : undefined;
-    const helper = parameter?.functionName;
-    if (!parameter || !helper || followed.has(helper)) {
+    const helper = helperOf(argument);
+    if (!helper || followed.has(helper.name)) {
       giveUp(call);
       return;
     }
     walk(file, (node) => {
-      if (!ts.isIdentifier(node) || node.text !== helper) return;
-      const { parent } = node;
-      if (ts.isCallExpression(parent) && parent.expression === node) {
+      if (!ts.isIdentifier(node) || node.text !== helper.name) return;
+      if (isCallee(node) && ts.isCallExpression(node.parent)) {
         readName(
-          parent.arguments[parameter.index],
-          parent,
-          new Set([...followed, helper])
+          node.parent,
+          helper.index,
+          new Set([...followed, helper.name])
         );
       } else if (
         // An alias or an exported helper has callers this does not show.
-        !ts.isVariableDeclaration(parent) ||
-        parent.name !== node ||
-        ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Export
+        node.parent !== helper.declaration ||
+        ts.getCombinedModifierFlags(helper.declaration) &
+          ts.ModifierFlags.Export
       ) {
         giveUp(node);
       }
     });
   };
 
-  /** Reads every field of the `Schema.Struct` constant `argument` names. */
-  const readSchema = (argument: ts.Node | undefined, call: ts.Node) => {
-    let resolved = false;
+  /** Reads every field of the one `Schema.Struct` constant `call` is given. */
+  const readSchema = (call: ts.CallExpression) => {
+    const [argument] = call.arguments;
+    if (!argument || !ts.isIdentifier(argument)) {
+      giveUp(call);
+      return;
+    }
+    const declarations: ts.VariableDeclaration[] = [];
     for (const file of files) {
+      if (!file.text.includes(argument.text)) continue;
       walk(file, (node) => {
         if (
-          !ts.isVariableDeclaration(node) ||
-          node.name.getText() !== argument?.getText() ||
-          !node.initializer ||
-          !ts.isCallExpression(node.initializer) ||
-          node.initializer.expression.getText() !== "Schema.Struct"
+          ts.isVariableDeclaration(node) &&
+          node.name.getText() === argument.text
         ) {
-          return;
-        }
-        const [fields] = node.initializer.arguments;
-        if (!fields || !ts.isObjectLiteralExpression(fields)) return;
-        resolved = true;
-        for (const field of fields.properties) {
-          if (ts.isPropertyAssignment(field) && ts.isIdentifier(field.name)) {
-            read(field.name.text, field);
-          } else {
-            giveUp(field);
-          }
+          declarations.push(node);
         }
       });
     }
-    if (!resolved) giveUp(call);
+    const [schema, ...others] = declarations;
+    const struct = schema?.initializer;
+    if (
+      !schema ||
+      others.length > 0 ||
+      !(ts.getCombinedNodeFlags(schema) & ts.NodeFlags.Const) ||
+      !struct ||
+      !ts.isCallExpression(struct) ||
+      struct.expression.getText() !== "Schema.Struct"
+    ) {
+      giveUp(call);
+      return;
+    }
+    const [fields] = struct.arguments;
+    if (!fields || !ts.isObjectLiteralExpression(fields)) {
+      giveUp(call);
+      return;
+    }
+    for (const field of fields.properties) {
+      if (ts.isPropertyAssignment(field) && ts.isIdentifier(field.name)) {
+        read(field.name.text, field);
+      } else {
+        giveUp(field);
+      }
+    }
   };
 
-  /** Reads the members a `process.env` alias is asked for in its file. */
-  const readAlias = (alias: string, file: ts.SourceFile) =>
-    walk(file, (node) => {
-      if (
-        ts.isPropertyAccessExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        node.expression.text === alias
-      ) {
-        read(node.name.text, node);
-      }
-    });
-
-  const readEnvironment = (node: ts.Node) => {
-    const { parent } = node;
-    if (ts.isPropertyAccessExpression(parent)) {
-      read(parent.name.text, parent);
-    } else if (ts.isElementAccessExpression(parent)) {
-      readName(parent.argumentExpression, parent);
-    } else if (
-      ts.isVariableDeclaration(parent) &&
-      ts.isIdentifier(parent.name)
-    ) {
-      readAlias(parent.name.text, node.getSourceFile());
-    } else {
-      giveUp(parent);
+  /** Reads `process.env.NAME`; other members of `process` hold no setting. */
+  const readProcess = (name: ts.Identifier) => {
+    const member = name.parent;
+    if (!ts.isPropertyAccessExpression(member) || member.expression !== name) {
+      giveUp(name);
+      return;
     }
+    if (member.name.text !== "env") return;
+    const setting = member.parent;
+    if (ts.isPropertyAccessExpression(setting)) {
+      read(setting.name.text, setting);
+    } else if (
+      ts.isElementAccessExpression(setting) &&
+      setting.expression === member &&
+      ts.isStringLiteralLike(setting.argumentExpression)
+    ) {
+      read(setting.argumentExpression.text, setting);
+    } else {
+      giveUp(member);
+    }
+  };
+
+  const readConfig = (name: ts.Identifier) => {
+    const member = name.parent;
+    if (
+      !ts.isPropertyAccessExpression(member) ||
+      member.expression !== name ||
+      !ts.isCallExpression(member.parent) ||
+      !isCallee(member)
+    ) {
+      giveUp(member);
+      return;
+    }
+    if (configCombinators.has(member.name.text)) return;
+    const index = configReaders.get(member.name.text);
+    if (index === undefined) {
+      giveUp(member.parent);
+      return;
+    }
+    readName(member.parent, index);
+  };
+
+  const readMention = (name: ts.Identifier) => {
+    if (isMemberName(name)) return;
+    const { parent } = name;
+    if (ts.isImportSpecifier(parent) && !parent.propertyName) {
+      if (name.text === "ConfigProvider") giveUp(parent);
+      return;
+    }
+    if (name.text === "readEnvSchema") {
+      if (isCallee(name) && ts.isCallExpression(parent)) {
+        readSchema(parent);
+        return;
+      }
+      if (ts.isVariableDeclaration(parent) && parent.name === name) return;
+      giveUp(name);
+      return;
+    }
+    if (isLocal(name)) return;
+    if (name.text === "process") {
+      const isMethodCall =
+        ts.isPropertyAccessExpression(parent) &&
+        parent.name === name &&
+        isCallee(parent);
+      if (!isMethodCall) readProcess(name);
+      return;
+    }
+    if (name.text === "Config") {
+      readConfig(name);
+      return;
+    }
+    giveUp(name);
   };
 
   for (const file of files) {
     walk(file, (node) => {
-      if (isProcessEnvironment(node)) return readEnvironment(node);
-      if (isRenamedReader(node)) return giveUp(node);
-      if (
-        !ts.isPropertyAccessExpression(node) ||
-        node.expression.getText() !== "Config"
-      ) {
+      if (ts.isIdentifier(node)) {
         if (
-          ts.isCallExpression(node) &&
-          node.expression.getText() === schemaReader.name
+          readers.has(node.text) &&
+          // A value of a provider's type can be read, so its type counts.
+          (node.text === "ConfigProvider"
+            ? file.fileName !== configurationModule
+            : !isTypeOnly(node))
         ) {
-          readSchema(node.arguments[0], node);
+          readMention(node);
         }
-        return;
-      }
-      if (configCombinators.has(node.name.text)) return;
-      const { parent } = node;
-      if (!ts.isCallExpression(parent) || parent.expression !== node) {
-        return giveUp(node);
-      }
-      if (
-        file.fileName === schemaReader.file &&
-        parent.arguments[0]?.getText() === "name"
+      } else if (ts.isStringLiteralLike(node)) {
+        if (
+          readerModule.test(node.text) ||
+          (computedReaders.has(node.text) && !isMemberName(node)) ||
+          (node.text === "effect" &&
+            (ts.isImportDeclaration(node.parent) ||
+              ts.isExportDeclaration(node.parent) ||
+              ts.isCallExpression(node.parent)) &&
+            !isNamedImport(node))
+        ) {
+          giveUp(node.parent);
+        }
+      } else if (
+        ts.isMetaProperty(node) &&
+        node.keywordToken === ts.SyntaxKind.ImportKeyword &&
+        !(
+          ts.isPropertyAccessExpression(node.parent) &&
+          node.parent.name.text !== "env"
+        )
       ) {
-        return;
+        giveUp(node.parent);
       }
-      readName(
-        parent.arguments[namedSecond.has(node.name.text) ? 1 : 0],
-        parent
-      );
     });
   }
   return { names, unresolved };

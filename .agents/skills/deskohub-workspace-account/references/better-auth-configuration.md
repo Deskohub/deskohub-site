@@ -23,8 +23,12 @@ Supply `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` together to the runtime
 serving Better Auth. On Vercel, use the Workspace project's server environment.
 For Cloud Run auth, bind `workspace-google-client-secret` in Secret Manager
 and set the production deployment variables `GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION`
-and `GOOGLE_CLIENT_ID` together. Omit both to disable Google. Keep production credentials
-out of preview and local builds. Use a separate client and synthetic accounts
+and `GOOGLE_CLIENT_ID` together. The production release requires both, so
+leaving one out stops it. To turn Google off in production, mark both `absent`,
+with the reason, in `productionBackendSettings`
+(`packages/workspace-infrastructure/src/config/production-backend-settings.ts`)
+and remove both from `scripts/production-stack-config.ts`. Elsewhere, omit both
+to disable Google. Keep production credentials out of preview and local builds. Use a separate client and synthetic accounts
 when testing outside production.
 
 The website and app discover availability through `GET /api/auth/google/status`.
