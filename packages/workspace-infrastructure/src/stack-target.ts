@@ -6,6 +6,7 @@ import { HttpClientRequest, type HttpClientResponse } from "effect/http";
 import * as Schema from "effect/Schema";
 import type { WorkspaceStackConfig } from "./config/stack-config";
 import {
+  describeStatus,
   type GoogleApiNoAnswer,
   type GoogleApiRetryPolicy,
   makeGoogleApi,
@@ -18,7 +19,14 @@ export class StackTargetMismatch extends Data.TaggedError(
   readonly configuredStage: string;
   readonly stage: string;
   readonly projectMatches: boolean;
-}> {}
+}> {
+  override get message() {
+    const project = this.projectMatches
+      ? ""
+      : " The credentials belong to another Google Cloud project.";
+    return `The stack config is for stage ${this.configuredStage}, but the run targets ${this.stage}.${project} Nothing was changed.`;
+  }
+}
 
 /**
  * The config's region is not the stage's region. The state bucket's
@@ -30,7 +38,11 @@ export class StageRegionMismatch extends Data.TaggedError(
 )<{
   readonly configuredRegion: string;
   readonly stateBucketLocation: string;
-}> {}
+}> {
+  override get message() {
+    return `The stack config names region ${this.configuredRegion}, but the state bucket is in ${this.stateBucketLocation}. Nothing was changed. Correct the region.`;
+  }
+}
 
 /** The state bucket's location could not be read, so no region is known. */
 export class StateBucketUnreadable extends Data.TaggedError(
@@ -39,7 +51,11 @@ export class StateBucketUnreadable extends Data.TaggedError(
   /** The HTTP status, or null when no response arrived. */
   readonly status: number | null;
   readonly reason: string;
-}> {}
+}> {
+  override get message() {
+    return `Could not read the state bucket (${describeStatus(this.status)}): ${this.reason}. Nothing was changed.`;
+  }
+}
 
 type StackTarget = Pick<
   WorkspaceStackConfig,
