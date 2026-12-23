@@ -1,6 +1,6 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Temporal } from "@js-temporal/polyfill";
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema, Struct } from "effect";
 import type { HttpMethod } from "effect/http";
 import {
   HttpApi,
@@ -679,6 +679,14 @@ export const AdministrationPaymentAttemptId = Schema.NonEmptyString.pipe(
 export type AdministrationPaymentAttemptId =
   typeof AdministrationPaymentAttemptId.Type;
 
+export const AdministrationPassId = Schema.String.check(Schema.isUUID())
+  .pipe(Schema.brand("OrderId"))
+  .annotate({
+    identifier: "AdministrationPassId",
+    description: "Identifier of a pass and of the order that bought it.",
+  });
+export type AdministrationPassId = typeof AdministrationPassId.Type;
+
 export const AdministrationNexiOrderId = Schema.NonEmptyString.pipe(
   Schema.brand("NexiOrderId")
 ).annotate({
@@ -970,6 +978,13 @@ export const AdministrationInvoiceCancellation = Schema.Struct({
 export type AdministrationInvoiceCancellation =
   typeof AdministrationInvoiceCancellation.Type;
 
+/** The products a pass purchase sells. */
+export const AdministrationPassProduct = Schema.Literals([
+  "entry-pack",
+  "unlimited",
+]);
+export type AdministrationPassProduct = typeof AdministrationPassProduct.Type;
+
 /** What cancelling a live invoice would do; the server rechecks it. */
 export const AdministrationInvoiceCancellationPlan = Schema.Struct({
   /** `owed`: the invoice was sent to the customer, who gets a cancellation notice. */
@@ -984,6 +999,11 @@ export const AdministrationInvoiceCancellationPlan = Schema.Struct({
     "already_cancelled",
     "cancellation_in_progress",
   ]),
+  /** The active pass the invoice bills. Null otherwise, and from servers that predate it. */
+  passStaysActive: nullableField(AdministrationPassProduct).annotate({
+    description:
+      "Warn before cancelling when set: the invoice bills this active pass, which stays active, and the pass can't be invoiced again automatically.",
+  }),
 });
 export type AdministrationInvoiceCancellationPlan =
   typeof AdministrationInvoiceCancellationPlan.Type;
@@ -1010,6 +1030,14 @@ export const AdministrationInvoiceListItem = Schema.Struct({
     "assistant",
     "legacy",
   ]),
+  /**
+   * Released `dhw` versions decode `source` as a closed list, so a pass
+   * purchase reads `legacy` there. Null from servers that predate it.
+   */
+  passProduct: nullableField(AdministrationPassProduct).annotate({
+    description:
+      "The pass the invoice was issued for. When set, the invoice's source is that pass purchase, even though source reads legacy.",
+  }),
   actor: Schema.NullOr(Schema.String),
   delivery: Schema.Struct({
     customer: AdministrationInvoiceDeliveryState,
@@ -1448,6 +1476,28 @@ export const AdministrationOrderLink = Schema.Struct({
 });
 export type AdministrationOrderLink = typeof AdministrationOrderLink.Type;
 
+/**
+ * The payment attempt of a pass's order. It has its own field because released
+ * `dhw` versions require a reservation in `link`.
+ */
+export const AdministrationPassOrderLink = Schema.Struct({
+  ...Struct.omit(AdministrationOrderLink.fields, [
+    "reservationId",
+    "stateLabel",
+  ]),
+  passId: AdministrationPassId,
+  /** The status the administration website shows, refunds included. */
+  statusLabel: Schema.String,
+  refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  /** What the payment owes back once a refund is required; null without one. */
+  refundTarget: Schema.NullOr(AdministrationMoney),
+  /** Total Nexi reports as refunded; set only when `refundState` is `refunded`. */
+  refundedAmount: Schema.NullOr(AdministrationMoney),
+  refundedAt: Schema.NullOr(Schema.String),
+});
+export type AdministrationPassOrderLink =
+  typeof AdministrationPassOrderLink.Type;
+
 export const AdministrationOrder = Schema.Struct({
   orderId: AdministrationNexiOrderId,
   provider: Schema.NullOr(AdministrationNexiOrder),
@@ -1459,6 +1509,7 @@ export const AdministrationOrder = Schema.Struct({
     "unavailable",
   ]),
   link: Schema.NullOr(AdministrationOrderLink),
+  passLink: nullableField(AdministrationPassOrderLink),
 });
 export type AdministrationOrder = typeof AdministrationOrder.Type;
 
@@ -1482,6 +1533,7 @@ export type AdministrationOrderQuery = typeof AdministrationOrderQuery.Type;
 export const AdministrationOperation = Schema.Struct({
   ...AdministrationNexiOperation.fields,
   linkedReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
+  linkedPassId: nullableField(AdministrationPassId),
 });
 export type AdministrationOperation = typeof AdministrationOperation.Type;
 
@@ -1507,6 +1559,7 @@ export const AdministrationOperationDetail = Schema.Struct({
   providerAvailable: Schema.Boolean,
   providerStatus: Schema.Literals(["available", "not_found", "unavailable"]),
   linkedReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
+  linkedPassId: nullableField(AdministrationPassId),
 });
 export type AdministrationOperationDetail =
   typeof AdministrationOperationDetail.Type;

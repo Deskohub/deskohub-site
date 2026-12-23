@@ -10,32 +10,33 @@ import { instantFromIsoStringSchema } from "@deskohub/workspace-domain/shared/ut
 import { Data, Effect, Option, Schema } from "effect";
 import { ResendWebhookConfig } from "./resend-webhook.config";
 
-const ResendWebhookEventIdSchema = Schema.NonEmptyString.pipe(
-  Schema.brand("ResendWebhookEventId")
+const DeliveryReportEventIdSchema = Schema.NonEmptyString.pipe(
+  Schema.brand("DeliveryReportEventId")
 ).annotate({
-  identifier: "ResendWebhookEventId",
-  description: "Opaque identifier assigned to a Resend webhook event.",
+  identifier: "DeliveryReportEventId",
+  description: "Opaque identifier of one provider delivery report.",
 });
-export type ResendWebhookEventId = typeof ResendWebhookEventIdSchema.Type;
+export type DeliveryReportEventId = typeof DeliveryReportEventIdSchema.Type;
 
-const ResendEmailIdSchema = EmailDeliveryIdSchema.pipe(
-  Schema.brand("ResendEmailId")
+const ReportedEmailIdSchema = EmailDeliveryIdSchema.pipe(
+  Schema.brand("ReportedEmailId")
 ).annotate({
-  identifier: "ResendEmailId",
-  description: "Opaque identifier assigned to an email delivery by Resend.",
+  identifier: "ReportedEmailId",
+  description:
+    "Opaque provider identifier of the email a delivery report is about.",
 });
-export type ResendEmailId = typeof ResendEmailIdSchema.Type;
+export type ReportedEmailId = typeof ReportedEmailIdSchema.Type;
 
 /**
  * The event ID of a report from a provider that assigns none, which must be
  * stable for the same report.
  */
-export const deliveryReportEventId = (value: string): ResendWebhookEventId =>
-  ResendWebhookEventIdSchema.make(value);
+export const deliveryReportEventId = (value: string): DeliveryReportEventId =>
+  DeliveryReportEventIdSchema.make(value);
 
-/** The email ID of a report from a provider other than Resend. */
-export const deliveryReportEmailId = (id: EmailDeliveryId): ResendEmailId =>
-  ResendEmailIdSchema.make(id);
+/** The email ID of a report about an email its provider accepted. */
+export const deliveryReportEmailId = (id: EmailDeliveryId): ReportedEmailId =>
+  ReportedEmailIdSchema.make(id);
 
 const ResendWebhookCreatedAtSchema = instantFromIsoStringSchema.annotate({
   identifier: "ResendWebhookCreatedAt",
@@ -43,7 +44,7 @@ const ResendWebhookCreatedAtSchema = instantFromIsoStringSchema.annotate({
 });
 
 const ResendWebhookHeadersSchema = Schema.Struct({
-  id: ResendWebhookEventIdSchema,
+  id: DeliveryReportEventIdSchema,
   timestamp: Schema.NonEmptyString,
   signature: Schema.NonEmptyString,
 });
@@ -68,7 +69,7 @@ const ResendWebhookEventSchema = Schema.Struct({
   type: Schema.NonEmptyString,
   created_at: ResendWebhookCreatedAtSchema,
   data: Schema.Struct({
-    email_id: Schema.optional(ResendEmailIdSchema),
+    email_id: Schema.optional(ReportedEmailIdSchema),
     tags: Schema.optional(ResendTagsSchema),
   }),
 });
@@ -83,7 +84,7 @@ const tagMap = (tags: ResendTags): ReadonlyMap<string, string> => {
   return new Map(Object.entries(tags));
 };
 
-/** The Resend events a delivery report handler can consume. */
+/** The provider events a delivery report handler can consume. */
 export type DeliveryReportEvent =
   | "email.delivered"
   | "email.failed"
@@ -92,7 +93,7 @@ export type DeliveryReportEvent =
 
 /** One verified provider report about an email of a handler's kind. */
 export interface DeliveryReport<Metadata, Event extends DeliveryReportEvent> {
-  readonly emailId: ResendEmailId;
+  readonly emailId: ReportedEmailId;
   readonly event: Event;
   /** The provider's event time. */
   readonly occurredAt: Temporal.Instant;
@@ -115,7 +116,7 @@ export const ignoredDeliveryReport = (
 
 /**
  * A webhook request that could not be verified or read, or whose ingress
- * configuration is missing.
+ * configuration is missing, or a report of any provider without an email ID.
  */
 export class DeliveryRequestError extends Data.TaggedError(
   "DeliveryRequestError"
@@ -125,9 +126,10 @@ export class DeliveryRequestError extends Data.TaggedError(
     | "resend_webhook_api_key_missing"
     | "resend_webhook_secret_missing"
     | "resend_webhook_verification_failed"
-    | "resend_webhook_payload_invalid";
+    | "resend_webhook_payload_invalid"
+    | "delivery_report_email_id_missing";
   readonly message: string;
-  readonly eventId?: ResendWebhookEventId;
+  readonly eventId?: DeliveryReportEventId;
   readonly cause?: unknown;
 }> {}
 
@@ -138,8 +140,8 @@ export class DeliveryReportError extends Data.TaggedError(
   /** The handler's stable code for the response and logs. */
   readonly errorCode: string;
   readonly message: string;
-  /** Set by the ingress from the webhook request. */
-  readonly eventId?: ResendWebhookEventId;
+  /** Set by the ingress from the report. */
+  readonly eventId?: DeliveryReportEventId;
   /** Delivery identifiers for the logs, never payload data. */
   readonly details?: Readonly<Record<string, string | undefined>>;
   readonly cause?: unknown;
@@ -147,9 +149,9 @@ export class DeliveryReportError extends Data.TaggedError(
 
 /** A verified provider report before its handler narrows it. */
 export interface ProviderDeliveryReport {
-  readonly eventId: ResendWebhookEventId;
+  readonly eventId: DeliveryReportEventId;
   readonly event: string;
-  readonly emailId: ResendEmailId | undefined;
+  readonly emailId: ReportedEmailId | undefined;
   readonly occurredAt: Temporal.Instant;
   readonly tags: ReadonlyMap<string, string>;
   /** This deployment's environment. */
@@ -191,9 +193,9 @@ const decodeMetadata = <Metadata>(
     decodeStandardSchema(kind.metadata, Object.fromEntries(tags))
   );
 
-/** The handler's errors with the webhook event ID they answer. */
+/** The handler's errors with the ID of the report they answer. */
 const withEventId =
-  (eventId: ResendWebhookEventId) => (error: DeliveryReportError) =>
+  (eventId: DeliveryReportEventId) => (error: DeliveryReportError) =>
     new DeliveryReportError({
       errorCode: error.errorCode,
       message: error.message,
@@ -235,8 +237,8 @@ export const deliveryReportHandler = <
       }
       if (!emailId) {
         return yield* new DeliveryRequestError({
-          errorCode: "resend_webhook_payload_invalid",
-          message: "Resend delivery webhook payload omitted its email ID.",
+          errorCode: "delivery_report_email_id_missing",
+          message: "Delivery report omitted its email ID.",
           eventId: report.eventId,
         });
       }
@@ -258,7 +260,7 @@ export interface UnfilteredDeliveryReport<
   Metadata,
   Event extends DeliveryReportEvent,
 > {
-  readonly emailId: Option.Option<ResendEmailId>;
+  readonly emailId: Option.Option<ReportedEmailId>;
   /** The event when the handler consumes it; none for the kind's others. */
   readonly event: Option.Option<Event>;
   readonly occurredAt: Temporal.Instant;
@@ -428,7 +430,7 @@ const processWebhook = Effect.fn("resendWebhook.processWebhook")(
 const processVerifiedEvent = Effect.fn("resendWebhook.processVerifiedEvent")(
   function* <R>(
     input: {
-      readonly eventId: ResendWebhookEventId;
+      readonly eventId: DeliveryReportEventId;
       readonly event: unknown;
       readonly deploymentEnvironment: string;
     },

@@ -198,6 +198,74 @@ const screenshot = async (page: Page, name: string, part?: Locator) => {
 };
 
 test.skipIf(!chromiumAvailable)(
+  "edits a written body separately in each language",
+  async () => {
+    const locale = "en-US";
+    const body = (value: string) => ({
+      formatVersion: 1 as const,
+      doc: {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 1 },
+            content: [{ type: "text", text: value }],
+          },
+        ],
+      },
+    });
+    const page = await openEditor(locale, {
+      draft: {
+        purpose: "operational",
+        templateKey: "workspace",
+        structure: [
+          {
+            _tag: "WrittenBody",
+            id: "body",
+            bodies: {
+              "cs-CZ": body("Synteticky nadpis"),
+              "en-US": body("Synthetic heading"),
+            },
+          },
+        ],
+        translations: {
+          "cs-CZ": { subject: [{ _tag: "Text", text: "Novinky" }] },
+          "en-US": { subject: [{ _tag: "Text", text: "News" }] },
+        },
+      },
+    });
+    try {
+      const bodyIn = (language: Locale) =>
+        page.locator(`[id="${emailEditorFieldIds.text(language, "body")}"]`);
+
+      await showLanguage(page, "en-US");
+      await bodyIn("en-US").click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" edited");
+      await screenshot(page, "written-body");
+      await showLanguage(page, "cs-CZ");
+      await expectBrowser(bodyIn("cs-CZ")).toHaveText("Synteticky nadpis");
+      await showLanguage(page, "en-US");
+      await expectBrowser(bodyIn("en-US")).toHaveText(
+        "Synthetic heading edited"
+      );
+
+      await bodyIn("en-US").click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await expectBrowser(bodyIn("en-US")).toHaveAttribute(
+        "aria-invalid",
+        "true"
+      );
+      await screenshot(page, "written-body-empty");
+      expectNoPageErrors(page);
+    } finally {
+      await page.close();
+    }
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
   "saves an Offer draft and publishes with booking-link prefill",
   async () => {
     const locale = "en-US";

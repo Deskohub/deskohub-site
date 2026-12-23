@@ -1,5 +1,5 @@
 import type { CustomerPassPurchaseStatus } from "@deskohub/workspace-customer-api";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Option, Result } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useFocusEffect, useIsFocused } from "expo-router";
@@ -22,10 +22,12 @@ import { ScrollScreen } from "../../../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../../../ui/skeleton";
 import { Text } from "../../../ui/text";
 import { radius, space, touchTarget } from "../../../ui/tokens";
+import { heldPassesAtom } from "../../pass-reads";
 import {
   hasPassLegalDocuments,
   PassPurchaseAgreement,
 } from "../pass-purchase-agreement";
+import { ReviewRow } from "../pass-purchase-review";
 import { makePassPurchaseStatusAtoms } from "./pass-purchase-status-state";
 import {
   availablePassPurchaseContinuation,
@@ -91,11 +93,17 @@ export function PassPurchaseStatusScreen({
   );
   const focused = useIsFocused();
   const setFocused = useAtomSet(atoms.focused);
+  const refreshHeldPasses = useAtomRefresh(heldPassesAtom(locale));
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
-      return () => setFocused(false);
-    }, [setFocused])
+      return () => {
+        setFocused(false);
+        // Every way out ends here. The payment may have settled on the server
+        // since this screen last read it.
+        refreshHeldPasses();
+      };
+    }, [refreshHeldPasses, setFocused])
   );
   const progress = useAtomValue(atoms.status);
   const requestRefresh = useAtomSet(atoms.refresh);
@@ -276,6 +284,14 @@ function RetryConsent({
   const canPay = checked && hasPassLegalDocuments(retry.disclosure);
   return (
     <>
+      <Card padding="none">
+        <ReviewRow
+          label={m.pass_purchase_total({}, { locale })}
+          value={formatMoney(retry.price.total, locale)}
+          strong
+          last
+        />
+      </Card>
       <Card>
         <PassPurchaseAgreement
           disclosure={retry.disclosure}

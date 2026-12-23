@@ -70,7 +70,7 @@ export interface CustomerBookingCatalogLayerSet {
  * inside the request's Workspace request context, so a Layer that can't be
  * built fails only the requests that use it, as unavailable. A read that
  * carries a release gate, directly or under pricing's discounts, builds them
- * with `providePerRequest`, so the gate decides once for its request alone.
+ * inside its own handler, so the gate decides once for its request alone.
  */
 export class CustomerBookingCatalogLayers extends Context.Service<
   CustomerBookingCatalogLayers,

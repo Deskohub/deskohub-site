@@ -27,7 +27,7 @@ The Workspace has one implementation of each: `DateInput`, `TimeInput`, and `Dat
 
 - `label` (`dateLabel` and `timeLabel` on `DateTimeInput`) names each field, and the date field's calendar button and calendar. A visible label passed as `aria-labelledby` names the date field instead; the time field of a date-time keeps `timeLabel`. Pass complete localized strings: administration labels come from the area's administration catalog.
 - The controls' own copy (format hint, typed-date errors, calendar button, Clear, incomplete date-time) is in the customer catalog under `dateInput*` and `dateTimeInput*`, worded without addressing the reader, so the same text serves customers and operators. Never import the administration catalog into these controls: it would ship administration copy to customer pages.
-- `locale` defaults to the route locale.
+- `locale` defaults to the route locale. `getCalendarLocale` (`shared/components/ui/calendar.tsx`) maps it to the calendar's month and weekday names and spoken labels. Weeks start on Monday in every language, as in the app; `Calendar` sets that, so never set `weekStartsOn` in a feature.
 
 ## Policy
 

@@ -514,6 +514,7 @@ export const loadFixtureReservation = (
           providerOrderCreatedAtEstimated: false,
           updatedAt: paidAt,
         },
+        passLink: null,
       },
     ],
     discounts: [

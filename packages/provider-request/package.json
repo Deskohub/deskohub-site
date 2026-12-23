@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/provider-request-policy.ts"
+    ".": "./src/provider-request-policy.ts",
+    "./production-deployment": "./src/production-deployment.ts"
   },
   "scripts": {
     "lint": "biome check .",

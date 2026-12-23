@@ -230,6 +230,7 @@ export class CampaignPublishedEmailInvalid extends Data.TaggedError(
 )<{
   readonly reason:
     | "unavailable"
+    | "purpose-mismatch"
     | "inline-content"
     | "trigger-required"
     | "automated-customer-values"

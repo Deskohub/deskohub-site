@@ -82,7 +82,6 @@ const setupNative = ({
   const appState = fakeAppState();
   const readConsent = readNativeAnalyticsConsent({
     consent: () => device.consent,
-    gate: () => consentAnalyticsGate(device.consent),
     accountCheck: () => device.check,
     readSession: () => ({
       data: { user: { id: accountId } },

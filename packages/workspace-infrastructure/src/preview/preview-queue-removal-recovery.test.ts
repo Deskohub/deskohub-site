@@ -13,6 +13,7 @@ import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proo
 import { sha256JsonHex } from "@deskohub/workspace-cloud-run/sha256";
 import type { ResourceState } from "alchemy/State/ResourceState";
 import * as Redacted from "effect/Redacted";
+import { runOnRealClock } from "../real-clock.test-utils";
 import type { PreviewQueueTopic } from "./preview-environment-queues";
 import {
   previewFoundationQueues,
@@ -40,6 +41,8 @@ import {
   untyped,
   withStatus,
 } from "./preview-retirement-state.test-utils";
+
+runOnRealClock();
 
 const all = [...previewQueueTopics];
 const queueOf = (topic: PreviewQueueTopic) => previewQueueLogicalIds[topic];

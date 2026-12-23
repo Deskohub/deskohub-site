@@ -124,12 +124,14 @@ import {
   formatInvoiceResendOutput,
   formatReservationInvoiceOutput,
   formatRestorationInvoiceOutput,
+  getInvoiceSourceLabel,
   getInvoiceStateLabel,
   planInvoiceCancellation,
   planReservationInvoiceConsequences,
   planRestorationInvoiceConsequence,
 } from "./invoice-output";
 import {
+  formatLinkedRecord,
   formatProviderListSummary,
   formatProviderOperationRow,
   formatProviderOrderRow,
@@ -1034,7 +1036,7 @@ const invoicesGetCommand = Command.make(
             invoice.customerName,
             `${invoice.total} ${invoice.currency}`,
             invoice.paymentStatus,
-            invoice.source,
+            getInvoiceSourceLabel(invoice),
             getInvoiceDeliveryLabel(invoice),
             getInvoiceStateLabel(invoice),
           ].join("\t")
@@ -1454,7 +1456,7 @@ const operationsGetCommand = Command.make(
             detail.operation?.operationType ?? "Unknown type",
             detail.operation?.operationResult ?? "Unknown result",
             detail.operation?.orderId ?? "No order",
-            detail.linkedReservationId ?? "No reservation",
+            formatLinkedRecord(detail.linkedReservationId, detail.linkedPassId),
           ].join("\t")
         );
       })
@@ -1498,7 +1500,9 @@ const customersListCommand = Command.make(
         }
       })
     )
-).pipe(Command.withDescription("List customers with reservations"));
+).pipe(
+  Command.withDescription("List customers with a reservation or a paid pass")
+);
 
 const customersSearchCommand = Command.make(
   "search",

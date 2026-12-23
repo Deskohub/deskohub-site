@@ -1130,7 +1130,7 @@ describe("WorkspaceTableAssignmentService.getAssignedTableAvailability", () => {
     ).resolves.toBe("unavailable");
   });
 
-  test("restores a Team Table only on an empty enabled table of the exact size", async () => {
+  test("restores a Team Table only on an empty enabled table with enough seats", async () => {
     const table = makeTable({
       id: "team",
       name: "Team",

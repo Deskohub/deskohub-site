@@ -112,10 +112,10 @@ export const previewEmailDraft = Effect.fn("previewEmailDraft")(
     const draft = previewEmailDocument(input.draft, input.locale);
     const document = {
       ...draft,
-      structure: draft.structure.filter(
-        (component) =>
-          component._tag !== "Image" ||
-          isCampaignImageSource(component.src, imageCloudName)
+      structure: draft.structure.filter((component) =>
+        emailImages({ structure: [component] }).every(({ source }) =>
+          isCampaignImageSource(source, imageCloudName)
+        )
       ),
     };
     const now = yield* currentInstant;
