@@ -86,6 +86,7 @@ const administrationOrder: AdministrationOrder = {
     providerOrderCreatedAtEstimated: true,
     updatedAt: "2026-11-01T09:05:00Z",
   },
+  passLink: null,
 };
 
 const storageFailure = () =>
@@ -157,7 +158,13 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
     listOperations: (input) => {
       calls.operationsInput = input;
       return Effect.succeed({
-        items: [{ ...nexiOperation, linkedReservationId: reservationId }],
+        items: [
+          {
+            ...nexiOperation,
+            linkedReservationId: reservationId,
+            linkedPassId: null,
+          },
+        ],
         providerAvailable: true,
         truncated: true,
       });
@@ -170,6 +177,7 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
         providerAvailable: true,
         providerStatus: "not_found",
         linkedReservationId: null,
+        linkedPassId: null,
       });
     },
   });
@@ -337,7 +345,13 @@ test("loads one Nexi order by its identifier", async () => {
 test("lists Nexi operations with the filters the caller sent", async () => {
   const { result, calls } = await runPayments("operations");
   expect(successOf(result)).toEqual({
-    items: [{ ...nexiOperation, linkedReservationId: reservationId }],
+    items: [
+      {
+        ...nexiOperation,
+        linkedReservationId: reservationId,
+        linkedPassId: null,
+      },
+    ],
     providerAvailable: true,
     truncated: true,
   });
@@ -355,6 +369,7 @@ test("loads one Nexi operation by its identifier", async () => {
     providerAvailable: true,
     providerStatus: "not_found",
     linkedReservationId: null,
+    linkedPassId: null,
   });
   expect(calls.loadedOperation).toBe(nexiOperationId);
 });

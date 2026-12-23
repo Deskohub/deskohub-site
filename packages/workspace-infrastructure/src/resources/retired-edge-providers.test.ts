@@ -32,6 +32,7 @@ import * as Redacted from "effect/Redacted";
 import workspaceStack from "../../alchemy.run";
 import { ImageDigest } from "../config/stack-config";
 import { sandboxConfig } from "../config/stack-config.test-utils";
+import { runOnRealClock } from "../real-clock.test-utils";
 import { workersServing } from "../release/release-readback.test-utils";
 import { promote, settleApply, stage } from "../release/release-reconciler";
 import {
@@ -46,6 +47,8 @@ import {
 import { requireStackWriter } from "../release/release-writer";
 import { heldBy, testWriterToken } from "../release/release-writer.test-utils";
 import { retiredEdgeProviders } from "./retired-edge-providers";
+
+runOnRealClock();
 
 interface RecordedRequest {
   readonly method: string;

@@ -10,6 +10,7 @@ import type {
   CampaignSendId,
 } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import type { CampaignLocalizedContent } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { and, eq, gt, inArray, isNull, type SQL } from "drizzle-orm";
 import { Data, Effect, Option, Result } from "effect";
 import {
@@ -46,6 +47,7 @@ import {
   automatedEmailValuesIssue,
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
+  writtenCampaignContent,
 } from "../../backend/campaign-published-email";
 import type { CampaignDeliveryAttempt } from "../../backend/campaign-send-queue.service";
 import { sendAutomationVersion } from "../../backend/campaign-send-selection";
@@ -87,6 +89,7 @@ const automatedAttempt = (sendId: CampaignSendId): CampaignDeliveryAttempt => ({
 
 type FrozenEmailPersonalization =
   | { readonly _tag: "none" }
+  | { readonly _tag: "written"; readonly content: CampaignLocalizedContent }
   | {
       readonly _tag: "personalized";
       readonly publication: NonNullable<DeliveredCampaign["publication"]>;
@@ -231,6 +234,8 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
   /**
    * How a send's frozen Email Library email reaches each recipient. `none`:
    * it renders the same for everyone, or the version froze no email.
+   * `written`: it is one written body per language, sent as a campaign's own
+   * texts are.
    * `personalized`: its values issue each recipient their own discount code,
    * prepared per recipient. `unsupported`: it uses discount values but
    * can't be delivered personalized (another email's version, a purpose or
@@ -241,6 +246,7 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
   const frozenEmailPersonalization = (input: {
     readonly emailId: EmailId | null;
     readonly versionId: EmailVersionId | null;
+    readonly purpose: DeliveredCampaign["purpose"];
     readonly templateKey: DeliveredCampaign["templateKey"];
   }): Effect.Effect<FrozenEmailPersonalization, DatabaseQueryError> => {
     const { emailId, versionId } = input;
@@ -248,14 +254,20 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
       return Effect.succeed({ _tag: "none" });
     return getCampaignEmailVersion(db, versionId).pipe(
       Effect.map((version): FrozenEmailPersonalization => {
+        if (version === undefined) return { _tag: "none" };
+        const written = writtenCampaignContent(version.document);
         if (
-          version === undefined ||
+          Option.isNone(written) &&
           !emailDocumentUsesDiscounts(version.document)
         )
           return { _tag: "none" };
-        return version.emailId === emailId &&
-          version.document.purpose === "marketing" &&
-          version.document.templateKey === input.templateKey &&
+        const belongsToCampaign =
+          version.emailId === emailId &&
+          version.document.purpose === input.purpose &&
+          version.document.templateKey === input.templateKey;
+        if (belongsToCampaign && Option.isSome(written))
+          return { _tag: "written", content: written.value };
+        return belongsToCampaign &&
           automatedEmailValuesIssue(version.document) === undefined
           ? { _tag: "personalized", publication: { emailId, versionId } }
           : { _tag: "unsupported" };
@@ -273,7 +285,10 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
     Option.Option<{
       readonly campaign: DeliveredCampaign;
       readonly frozenEmailVersionId: EmailVersionId | null;
-      readonly personalization: FrozenEmailPersonalization["_tag"];
+      readonly personalization: Exclude<
+        FrozenEmailPersonalization["_tag"],
+        "written"
+      >;
     }>,
     DatabaseQueryError
   > =>
@@ -297,10 +312,18 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
           return frozenEmailPersonalization({
             emailId,
             versionId: frozenEmailVersionId,
+            purpose: campaign.purpose,
             templateKey: campaign.templateKey,
           }).pipe(
-            Effect.map((personalization) =>
-              Option.some({
+            Effect.map((personalization) => {
+              // From here on nothing tells it from a campaign's own texts.
+              if (personalization._tag === "written")
+                return Option.some({
+                  campaign: { ...campaign, content: personalization.content },
+                  frozenEmailVersionId: null,
+                  personalization: "none" as const,
+                });
+              return Option.some({
                 campaign: {
                   ...campaign,
                   ...(personalization._tag === "personalized" && {
@@ -309,8 +332,8 @@ export const makeAutomatedCampaignSend = Effect.gen(function* () {
                 },
                 frozenEmailVersionId,
                 personalization: personalization._tag,
-              })
-            )
+              });
+            })
           );
         })
       );

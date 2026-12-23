@@ -255,6 +255,13 @@ const catalog: CustomerPassCatalog = {
   unlimitedCoffeePrice: money(0),
 };
 
+/** The server's answers to resending an order whose first reply was lost. */
+const lockedRefusals = [
+  "holder-unavailable",
+  "buyer-profile-required",
+  "purchase-conflict",
+] as const;
+
 const button = async (id: string) => {
   for (let attempt = 0; attempt < 30; attempt += 1) {
     const control = container().querySelector<HTMLButtonElement>(`#${id}`);
@@ -405,13 +412,14 @@ for (const { language, kind } of [
                 yield* Effect.promise(() => finishBegin.promise);
                 return HttpClientResponse.fromWeb(request, Response.json({}));
               }
-              if (kind === "entry-pack" && beginCalls.length === 2) {
+              const refusal = lockedRefusals[beginCalls.length - 2];
+              if (kind === "entry-pack" && refusal !== undefined) {
                 return HttpClientResponse.fromWeb(
                   request,
                   Response.json(
                     {
                       _tag: "CustomerPassPurchaseRefused",
-                      reason: "holder-unavailable",
+                      reason: refusal,
                     },
                     { status: 409 }
                   )
@@ -627,18 +635,31 @@ for (const { language, kind } of [
     expect(beginCalls[0]).toEqual(beginCalls[1]);
 
     if (kind === "entry-pack") {
-      // The refusal says why. The first request may still arrive, so the order
-      // stays locked, and the choose step explains that.
-      expect(notice()).toBeTruthy();
-      expect(notice()).not.toBe(unconfirmedNotice);
-      await press("back");
-      expect(choice()).toEqual({ locked: "true", explained: true });
-      expect(notice()).toBe(unconfirmedNotice);
-      await press("continue");
-      await press("gift");
-      await press("continue");
-      expect(beginCalls).toHaveLength(3);
-      expect(beginCalls[2]).toEqual(beginCalls[1]);
+      // The first request may still arrive, so the order stays locked. Asking
+      // to correct it or to try again would mislead: both steps say what to do.
+      const misleading = [
+        unconfirmedNotice,
+        m.pass_purchase_holder_invalid({}, { locale: language }),
+        m.pass_purchase_profile_invalid({}, { locale: language }),
+        m.booking_checkout_retry_service_unavailable({}, { locale: language }),
+      ];
+      const refusedNotices = new Set<string | null | undefined>();
+      for (const index of lockedRefusals.keys()) {
+        const refusedNotice = notice();
+        expect(refusedNotice).toBeTruthy();
+        expect(misleading).not.toContain(refusedNotice);
+        refusedNotices.add(refusedNotice);
+        await press("back");
+        expect(choice()).toEqual({ locked: "true", explained: true });
+        expect(notice()).toBe(refusedNotice);
+        await press("continue");
+        expect(notice()).toBe(refusedNotice);
+        await press("gift");
+        await press("continue");
+        expect(beginCalls).toHaveLength(index + 3);
+        expect(beginCalls.at(-1)).toEqual(beginCalls[0]);
+      }
+      expect(refusedNotices.size).toBe(lockedRefusals.length);
     }
 
     if (kind === "unlimited") {

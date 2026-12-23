@@ -5,11 +5,14 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Redacted from "effect/Redacted";
+import { runOnRealClock } from "../real-clock.test-utils";
 import type { PreviewAdmissionGrant } from "./preview-admission-revocation";
 import {
   revokePreviewAdmission,
   revokePreviewQueueGrants,
 } from "./preview-iam-revocation";
+
+runOnRealClock();
 
 const prNumber = 1878;
 const sibling = 1879;

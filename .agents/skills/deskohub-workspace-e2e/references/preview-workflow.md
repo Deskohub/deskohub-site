@@ -244,7 +244,7 @@ The version (`image_tag`, `revision_tag`) depends on the environment and head SH
 
 #### Check the shared sandbox setup
 
-The owner sets up the shared bucket and federation once, as in `scripts/bootstrap-sandbox-wif.sh`. A PR stack needs its state store before it runs, and closing that PR must leave the store and federation intact for siblings. Alchemy beta.87's bucket resource cannot request enforced public access prevention and its pool resource cannot explicitly set the immutable federation mode. The per-PR Alchemy stacks own the repository and application resources.
+The owner sets up the shared bucket and federation once with `scripts/preview-sandbox.mjs`. A PR stack needs its state store before it runs, and closing that PR must leave the store and federation intact for siblings. Alchemy beta.87's bucket resource cannot request enforced public access prevention and its pool resource cannot explicitly set the immutable federation mode. The per-PR Alchemy stacks own the repository and application resources.
 
 On reviewed main, run `node packages/workspace-infrastructure/scripts/preview-sandbox.mjs --check` with the trusted operator's Google CLI. The check verifies the fixed sandbox project ID, number and active state, the private versioned regional state bucket, the dedicated Vercel federation pool and provider, and absence of direct project-wide Cloud Tasks Enqueuer grants. The project policy read uses `getIamPolicy`. For an existing bucket, check its direct policy too. Only the [default Google bindings](https://docs.cloud.google.com/storage/docs/access-control/iam-roles#modifiable-behavior) for this project's owners, editors and viewers or a subset are expected during bootstrap. No workflow runs this command.
 
