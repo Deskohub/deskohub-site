@@ -22,6 +22,7 @@ export {
   type PaymentRetryDetails,
   type PaymentRetryPreparation,
   PaymentRetryUnavailableError,
+  toPaymentRetryStart,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-payment-retry.service";
 
 export class CheckoutPaymentRetryService extends RetryService {
