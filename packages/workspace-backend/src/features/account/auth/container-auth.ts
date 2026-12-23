@@ -44,7 +44,6 @@ import { parseBetterAuthSecrets } from "./auth-secrets";
 import { makeWorkspaceAuth } from "./auth-server";
 import { containerSendMagicLink } from "./container-magic-link";
 import { AccountDeletionAuthority } from "./delete-account-endpoint";
-import { reportAccountDeletion } from "./forwarded-account-deletion";
 import { resolveGoogleSignInConfiguration } from "./google-sign-in-configuration";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 import { reviewAccountCredentialsSchema } from "./review-account-credentials";
@@ -267,7 +266,6 @@ export const ContainerAuthLive = Layer.effectContext(
         Effect.flatMap(CustomerAccountDeletionService, (deletion) =>
           deletion.requestDeletion(accountId)
         ).pipe(
-          Effect.tap(() => Effect.sync(() => reportAccountDeletion(accountId))),
           Effect.provide(
             containerAccountDeletion.pipe(
               Layer.provide(
