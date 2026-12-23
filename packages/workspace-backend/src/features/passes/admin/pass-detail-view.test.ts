@@ -116,7 +116,7 @@ const detail: StoredPassDetail = {
   ],
 };
 
-const memberBooking = {
+const memberBooking: typeof DotyposReservationSchema.Encoded = {
   _branchId: "branch-synthetic",
   _cloudId: "cloud-synthetic",
   seats: "1",
@@ -163,7 +163,7 @@ const dotyposWith = (
                 .map((booking) =>
                   Schema.decodeUnknownSync(DotyposReservationSchema)(booking)
                 )
-                .filter(({ id }) => ids.some((wanted) => wanted === id))
+                .filter(({ id }) => [...ids].includes(id))
                 .map((booking) => [booking.id, booking])
             )
           );

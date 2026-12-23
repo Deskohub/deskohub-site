@@ -328,7 +328,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         hideTable: (id: string) => {
           tables = tables.filter((table) => table.id !== id);
         },
-        /** The website's pass card, then the app's and assistants' pass list. */
+        /** The website's pass card, then the app's pass list. */
         cards: async () => [await accountCard(), await customerList()],
         /** The desk administration names for each day of the pass. */
         adminDays: async () => {

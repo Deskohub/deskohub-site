@@ -18,6 +18,7 @@ import { WorkspaceAvailabilityService } from "@/features/reservation/backend/wor
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { TeamTableReleaseGateForRun } from "@/features/team-table/backend/team-table-release-gate-run";
+import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 
@@ -34,6 +35,7 @@ export const CustomerAgentToolsLive = Layer.mergeAll(
   CustomerPasses.Default,
   WorkspaceAvailabilityService.Live,
   SharedAvailabilityInventoryLive,
+  WorkspaceDotyposLayer,
   Layer.mergeAll(CheckoutPricingService.Live, ReservationBooking.Live).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
