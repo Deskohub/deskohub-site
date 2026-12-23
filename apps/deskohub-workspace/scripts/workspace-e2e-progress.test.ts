@@ -288,6 +288,76 @@ describe("passed tests across attempts of one run", () => {
     });
   }
 
+  const nexiStoppedSuite = suiteReport(onlyNexiStopped.checkout);
+  const navigation = suiteReport(onlyNexiStopped.navigation);
+  const histories: Readonly<Record<string, [Partial<Attempt>, string[]]>> = {
+    "a suite that never started": [
+      {
+        suites: {
+          checkout: nexiStoppedSuite,
+          "instant-navigation": { status: "missing", tests: [] },
+        },
+      },
+      ["instant-navigation ended as missing"],
+    ],
+    "a suite that crashed after its tests": [
+      {
+        suites: {
+          checkout: nexiStoppedSuite,
+          "instant-navigation": { ...navigation, status: "failed" },
+        },
+      },
+      ["instant-navigation ended as failed"],
+    ],
+    "a failed cleanup": [{ status: "failed" }, ["checkout ended as failed"]],
+    "a failed test and a suite that never started": [
+      {
+        suites: {
+          checkout: suiteReport({ a: "failed", b: "nexi-sandbox" }),
+          "instant-navigation": { status: "missing", tests: [] },
+        },
+      },
+      ["a", "instant-navigation ended as missing"],
+    ],
+    "an unfinished attempt": [
+      { outcome: "cancelled" },
+      ["the attempt did not finish"],
+    ],
+    "a runner that failed on its own": [
+      { checkout: { a: "passed", b: "passed" } },
+      ["the runner failed"],
+    ],
+    "a pass that does not add up": [
+      { outcome: "success" },
+      ["tests are still pending"],
+    ],
+    // Its test already shows it, so its suite is not listed as well.
+    "only a failed test": [
+      { checkout: { ...onlyNexiStopped.checkout, a: "failed" } },
+      ["a"],
+    ],
+    "nothing but Nexi's failure": [{}, []],
+  };
+  for (const [name, [change, ours]] of Object.entries(histories)) {
+    test(`keep ${name} in the summary of a later pass`, async () => {
+      await runAttempt({ ...onlyNexiStopped, ...change });
+      const second = await runAttempt({
+        attempt: 2,
+        checkout: { a: "passed", b: "passed", c: "skipped" },
+        navigation: { n: "passed" },
+        outcome: "success",
+      });
+      expect(second.exitCode).toBe(0);
+      expect(
+        [
+          ...second.summary.matchAll(
+            /^\| 1 \| \*\*Not Nexi's\*\* \| `(.+)` \|$/gm
+          ),
+        ].map(([, subject]) => subject)
+      ).toEqual(ours);
+    });
+  }
+
   const others: Readonly<Record<string, Partial<Attempt>>> = {
     commit: { env: { TARGET_SHA: "b".repeat(40) } },
     preview: { env: { WORKSPACE_E2E_BASE_URL: "https://two.vercel.app" } },
@@ -360,6 +430,11 @@ describe("a run that exits successfully", () => {
     await runAttempt(onlyNexiStopped);
     const second = await runAttempt({ attempt: 2, outcome: "success" });
     expect(second.exitCode).not.toBe(0);
+
+    const third = await runAttempt({ ...onlyNexiStopped, attempt: 3 });
+    expect(settledTests(third)).toEqual([]);
+    expect(third.summary).toContain("| 1 | Nexi sandbox");
+    expect(third.summary).toContain("| 2 | **Not Nexi's**");
   });
 
   test("passes for a head that predates the report and ran everything", async () => {

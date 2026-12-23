@@ -23,7 +23,9 @@ import { join } from "node:path";
  * @typedef {{ status: string, tests: ReportedTest[] }} ReportedSuite
  * @typedef {{ suites: Record<string, ReportedSuite>, version: 1 }} Report
  * @typedef {{ passed: Record<string, number>, selected: string[], skipped: string[] }} SuiteProgress
- * @typedef {{ attempt: number, code?: string, kind: "failed" | "nexi-sandbox", test: string }} Incident
+ * What went wrong: `subject` is the test or, when no failed test shows it, the
+ * reason.
+ * @typedef {{ attempt: number, code?: string, kind: "failed" | "nexi-sandbox", subject: string }} Incident
  * @typedef {{
  *   attempt: number,
  *   binding: Record<string, string>,
@@ -198,7 +200,12 @@ const addAttempt = (earlier, report) => {
     ...Object.keys(earlier.suites),
     ...Object.keys(report.suites),
   ]);
-  if (names.size === 0) reasons.push("the attempt reported no tests");
+  /** @param {string} reason */
+  const addUntestedFailure = (reason) => {
+    reasons.push(reason);
+    incidents.push({ attempt, kind: "failed", subject: reason });
+  };
+  if (names.size === 0) addUntestedFailure("the attempt reported no tests");
 
   for (const name of names) {
     const before = earlier.suites[name];
@@ -206,11 +213,13 @@ const addAttempt = (earlier, report) => {
     if (!reported) {
       if (before) suites[name] = before;
       if (!before || !isSuiteComplete(before))
-        reasons.push(`${name} did not report`);
+        addUntestedFailure(`${name} did not report`);
       continue;
     }
+    /** @type {string[]} */
+    const suiteReasons = [];
     if (reported.status !== "passed")
-      reasons.push(`${name} ended as ${reported.status}`);
+      suiteReasons.push(`${name} ended as ${reported.status}`);
 
     const passed = { ...before?.passed };
     /** @type {string[]} */
@@ -225,14 +234,14 @@ const addAttempt = (earlier, report) => {
           attempt,
           ...(code ? { code } : {}),
           kind: "nexi-sandbox",
-          test: id,
+          subject: id,
         });
       } else {
-        reasons.push(
+        suiteReasons.push(
           `${id} ${outcome === "failed" ? "failed" : "did not run"}`
         );
         if (outcome === "failed")
-          incidents.push({ attempt, kind: "failed", test: id });
+          incidents.push({ attempt, kind: "failed", subject: id });
       }
     }
 
@@ -245,7 +254,14 @@ const addAttempt = (earlier, report) => {
       ]),
     ].sort();
     if (before && JSON.stringify(before.selected) !== JSON.stringify(selected))
-      reasons.push(`${name} selected other tests than before`);
+      suiteReasons.push(`${name} selected other tests than before`);
+    const [suiteReason, ...otherReasons] = suiteReasons;
+    if (suiteReason) {
+      if (reported.tests.some(({ outcome }) => outcome === "failed"))
+        reasons.push(suiteReason);
+      else addUntestedFailure(suiteReason);
+      reasons.push(...otherReasons);
+    }
     suites[name] = { passed, selected, skipped };
   }
 
@@ -272,18 +288,18 @@ const formatSummary = ({ attempt, incidents, suites }, verdict) => {
     );
   }
   if (incidents.length > 0) {
-    lines.push("| Attempt | Failure | Test |", "| --- | --- | --- |");
+    lines.push("| Attempt | Failure | Test or reason |", "| --- | --- | --- |");
     for (const {
       attempt: failedIn,
       code: diagnostic,
       kind,
-      test,
+      subject,
     } of incidents) {
       const failure =
         kind === "failed"
           ? "**Not Nexi's**"
           : `Nexi sandbox${diagnostic ? ` (${code(diagnostic)})` : ""}`;
-      lines.push(`| ${failedIn} | ${failure} | ${code(test)} |`);
+      lines.push(`| ${failedIn} | ${failure} | ${code(subject)} |`);
     }
     lines.push("");
   }
@@ -392,6 +408,15 @@ const restore = () => {
   );
 };
 
+/** @param {Progress} progress @param {string} reason @returns {Progress} */
+const addFailure = (progress, reason) => ({
+  ...progress,
+  incidents: [
+    ...progress.incidents,
+    { attempt: progress.attempt, kind: "failed", subject: reason },
+  ],
+});
+
 const record = () => {
   const directory = requiredEnv("WORKSPACE_E2E_PROGRESS_DIR");
   const outcome = requiredEnv("RUN_OUTCOME");
@@ -413,37 +438,47 @@ const record = () => {
     // A head older than this report runs every test and exits non-zero when
     // one fails. It never leaves a test out, so its exit code is the proof.
     if (Object.keys(earlier.suites).length === 0) return;
-    throw new Error("The E2E run passed without reporting its tests");
+    const missing = "the attempt left no report";
+    writeJson(output, { ...addFailure(earlier, missing), suites: {} });
+    throw new Error(`The E2E run passed, but ${missing}`);
   }
 
-  const { progress, reason } =
+  const { progress: added, reason } =
     outcome === "cancelled" || !report
-      ? { progress: earlier, reason: "the attempt did not finish" }
+      ? {
+          progress: addFailure(earlier, "the attempt did not finish"),
+          reason: "the attempt did not finish",
+        }
       : addAttempt(earlier, report);
   const complete =
     !reason &&
-    Object.values(progress.suites).every(
+    Object.values(added.suites).every(
       (suite) => pendingTests(suite).length === 0
     );
 
   if (outcome === "success") {
     summarize(
       formatSummary(
-        progress,
+        added,
         complete
           ? "Every selected test passed on this commit and preview, except those listed as skipped."
           : "The run passed, but its tests do not add up to a complete pass."
       )
     );
-    if (!complete)
-      throw new Error(
-        `The E2E run passed without every selected test passing: ${reason ?? "tests are still pending"}`
-      );
-    return;
+    if (complete) return;
+    const pending = "tests are still pending";
+    writeJson(output, {
+      ...(reason ? added : addFailure(added, pending)),
+      suites: {},
+    });
+    throw new Error(
+      `The E2E run passed without every selected test passing: ${reason ?? pending}`
+    );
   }
 
   // Complete, yet failed: nothing in the runner's report explains it.
   const failure = reason ?? (complete ? "the runner failed" : undefined);
+  const progress = complete && failure ? addFailure(added, failure) : added;
   // Without suites the next attempt starts from zero, but its summary still
   // shows the failures so far.
   writeJson(output, {
