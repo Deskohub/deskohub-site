@@ -20,6 +20,7 @@ import {
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceLockSections } from "@deskohub/workspace-backend/db/workspace-locks";
 import { CustomerDotyposAdapter } from "@deskohub/workspace-backend/features/account/backend/customer-dotypos-adapter.service";
 import { AccountingDocumentSnapshots } from "@deskohub/workspace-backend/features/accounting/accounting-document-snapshots";
 import { PaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
@@ -32,8 +33,10 @@ import { PassReservationCanceller } from "@deskohub/workspace-backend/features/p
 import { readAccountUnlimitedPassHoldings } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
 import { listCustomerPasses } from "@deskohub/workspace-backend/features/passes/backend/customer-pass-reads";
 import { beginUnlimitedPassPurchase } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase";
+import { prepareUnlimitedPassRecovery } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-recovery";
 import { runScheduledUnlimitedRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-scheduled-renewals";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { Effect, Layer, Option, Schema } from "effect";
@@ -50,7 +53,7 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { DiscountService } from "@/features/discounts/discount.service";
-import { orderIdSchema } from "@/features/order";
+import { type OrderId, orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -132,6 +135,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       let tables = [original];
       let bookingsUnreadable = false;
       let tablesUnreadable = false;
+      let renewalId: OrderId | undefined;
       const provider = makeInMemoryDotypos({
         tables: [original, moved, third, lounge],
       });
@@ -372,7 +376,35 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             })
           );
           expect(outcome._tag).toBe("Success");
+          renewalId = orderId;
           return desksOf(orderId);
+        },
+        /** The extension's holds ran out, then its card payment arrived. */
+        recoverRenewal: async () => {
+          const attemptId = paymentAttemptIdSchema.make(crypto.randomUUID());
+          assert(renewalId);
+          await pool.query(
+            `insert into payment_attempts (id, order_id, provider, provider_order_id, state,
+               failure_code, amount_value, amount_exponent, currency)
+             values ($1, $2, 'nexi', $3, 'expired', 'fixture_expired', 599000, 2, 'CZK')`,
+            [attemptId, renewalId, `ur${attemptId.slice(0, 8)}`]
+          );
+          await pool.query(
+            "update orders set active_payment_attempt_id = $2, payment_state = 'expired' where id = $1",
+            [renewalId, attemptId]
+          );
+          await pool.query(
+            "update pass_purchases set status = 'void' where id = $1",
+            [renewalId]
+          );
+          expect(
+            await run(
+              prepareUnlimitedPassRecovery(renewalId, attemptId).pipe(
+                WorkspaceLockSections.unlimitedPassRecovery(renewalId)
+              )
+            )
+          ).toBe(true);
+          return desksOf(renewalId);
         },
         /** An administrator adds two days. */
         extend: async () => {
@@ -644,6 +676,13 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await pass.staffMove(moved, 28);
         expect(await pass[continuePass]()).toEqual(["15"]);
       });
+    });
+
+    test("is the moved desk when a late payment revives the holder's extension", async () => {
+      const pass = await holdPass();
+      expect(await pass.renew()).toEqual(["14"]);
+      await pass.staffMove(moved, 10, lastIndex);
+      expect(await pass.recoverRenewal()).toEqual(["15"]);
     });
 
     test("is free to change in the holder's extension only when none of the pass's desks is free", async () => {

@@ -451,7 +451,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         {
           id: dayReservationId,
           date: reservedDate,
-          tableId: "synthetic-desk-2",
+          passDayTableId: "synthetic-desk-2",
           accessIssued: true,
         },
       ]);

@@ -320,7 +320,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     expect(requests[0]?.payload).not.toContain("sensitiveContent");
   });
 
-  test("Unlimited reminders budget the advisory read and omit an overlong desk label", async () => {
+  test("Unlimited reminders budget the desk reads and omit an overlong desk label", async () => {
     const deskLabel = "x".repeat(121);
     const {
       campaignId,
@@ -334,7 +334,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       "select request_cost from email_campaign_automation_work_units where campaign_id = $1",
       [campaignId]
     );
-    expect(planned?.request_cost).toBe(2);
+    expect(planned?.request_cost).toBe(3);
     await engine.drain(startedAt);
     const [request] = engine.resend.requests();
     expect(request?.payload).toContain(
