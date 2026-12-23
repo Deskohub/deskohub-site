@@ -5041,6 +5041,7 @@ test("a published campaign email carries its purpose, which older websites drop"
   const rpc = WorkspaceRpcs.requests.get(tag);
   if (!rpc) throw new Error("Missing published campaign emails RPC");
   const [recorded] = successValues[tag];
+  if (!recorded) throw new Error("Missing published campaign emails fixture");
   const response = recorded.map((email) => ({
     ...email,
     purpose: "operational",
