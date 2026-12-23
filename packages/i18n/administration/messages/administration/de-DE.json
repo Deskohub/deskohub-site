@@ -303,7 +303,7 @@
   "administrationOperationColumnOperation": "Vorgang",
   "administrationOperationColumnOrder": "Bestellung",
   "administrationOperationColumnOrigin": "Herkunft",
-  "administrationOperationColumnReservation": "Reservierung",
+  "administrationOperationColumnReservation": "Reservierung oder Pass",
   "administrationOperationColumnResult": "Ergebnis",
   "administrationOperationColumnType": "Typ",
   "administrationOperationCount": [
@@ -346,7 +346,7 @@
   "administrationOrderColumnLastOperation": "Letzter Vorgang",
   "administrationOrderColumnOrder": "Bestellung",
   "administrationOrderColumnReconciliation": "Abgleich",
-  "administrationOrderColumnReservation": "Reservierung",
+  "administrationOrderColumnReservation": "Reservierung oder Pass",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -488,6 +488,7 @@
   "administrationProviderResultThreeDSecureFailed": "3-D Secure fehlgeschlagen",
   "administrationProviderResultThreeDSecureValidated": "Per 3-D Secure verifiziert",
   "administrationProviderResultVoided": "Autorisierung storniert",
+  "administrationPaymentRelatedPass": "Pass",
   "administrationPaymentReservationOrdersEmpty": "Mit dieser Reservierung ist keine Nexi-Bestellung verknüpft.",
   "administrationPaymentStateAbandoned": "Nicht abgeschlossen",
   "administrationPaymentStatePaid": "Bezahlt",
@@ -517,6 +518,7 @@
   "administrationPaymentTimelineStartedDescription": "Zahlungsversuch {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Zahlung gestartet",
   "administrationPaymentTimelineUnsuccessfulTitle": "Zahlung nicht erfolgreich",
+  "administrationPaymentViewPass": "Pass anzeigen",
   "administrationRefundAttentionDescription": "Für diese Reservierungen wurde eine Zahlung empfangen, aber die Reservierung konnte nicht erbracht werden oder wurde storniert. Beträge werden nicht automatisch erstattet. Erstatten Sie sie in Nexi; sie verschwinden aus der Liste, sobald Nexi die Erstattung meldet.",
   "administrationRefundAttentionReview": "Erstattungen prüfen",
   "administrationRefundAttentionTitle": [

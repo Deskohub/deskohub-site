@@ -1,6 +1,6 @@
 import type { Locale } from "@/features/i18n";
 import { getBookedCoworkStay } from "@/features/reservation/cowork-stay";
-import { formatMoney, type Money } from "@/shared/money/money";
+import type { Money } from "@/shared/money/money";
 import {
   temporalInstantToDate,
   temporalInstantToLocalDateTimeString,
@@ -17,6 +17,7 @@ import type {
 import { m } from "./i18n";
 import {
   getAdministrationPaymentStateLabel,
+  getAdministrationRefundLabel,
   needsNexiRefund,
 } from "./payment-presentation";
 
@@ -160,7 +161,8 @@ export const getAdministrationPaymentStatus = (
   locale: Locale
 ): AdministrationPaymentStatus => {
   const { refundedAmount, refundedAt } = attempt;
-  if (attempt.refundState !== "refunded" || !refundedAmount || !refundedAt) {
+  const refundLabel = getAdministrationRefundLabel(attempt, locale);
+  if (!refundLabel || !refundedAmount || !refundedAt) {
     return {
       label: getAdministrationPaymentStateLabel(attempt, locale),
       at: attempt.updatedAt,
@@ -171,12 +173,7 @@ export const getAdministrationPaymentStatus = (
   }
   const partial = refundedAmount.value < attempt.amount.value;
   return {
-    label: partial
-      ? m.administrationPaymentStatusPartiallyRefunded(
-          { amount: formatMoney(refundedAmount, locale) },
-          { locale }
-        )
-      : m.administrationPaymentStatusRefunded({}, { locale }),
+    label: refundLabel,
     at: refundedAt,
     refunded: true,
     retainedAmount: partial
