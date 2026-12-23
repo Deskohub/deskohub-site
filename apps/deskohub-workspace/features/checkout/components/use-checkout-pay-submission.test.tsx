@@ -128,7 +128,10 @@ describe("useCheckoutPaySubmission", () => {
   });
 
   test.each([
-    ["a checkout already in progress without a status page", { status: "in_progress", message: "" }],
+    [
+      "a checkout already in progress without a status page",
+      { status: "in_progress", message: "" },
+    ],
     [
       "a redirect without a gateway URL",
       { status: "redirect", redirectUrl: "", message: "" },
