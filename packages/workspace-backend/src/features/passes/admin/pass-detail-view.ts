@@ -1,4 +1,4 @@
-import { DotyposService } from "@deskohub/dotypos";
+import { type DotyposReservation, DotyposService } from "@deskohub/dotypos";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { AdminPassDetail as AdminPassDetailView } from "@deskohub/workspace-rpc";
 import { Effect, Option } from "effect";
@@ -32,7 +32,7 @@ const locatePassDays = Effect.fn("locatePassDays")(function* (
     )
   ).pipe(
     Effect.timeout("3 seconds"),
-    Effect.orElseSucceed(() => new Map())
+    Effect.orElseSucceed(() => new Map<string, DotyposReservation>())
   );
   return days.map(
     ({
