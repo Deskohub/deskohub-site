@@ -92,7 +92,8 @@ Run these from `packages/workspace-infrastructure` in the protected production c
 4. Run `bun run release unlock --holder <holder>`. It refuses while a service is rolling out.
 5. If the run was killed, wait until at least 60 seconds after it ended. Its Alchemy state lease lasts that long, and every plan fails until it expires.
 6. Settle what the run left:
-   - `pendingApply` is null and `active` is a release whose cutover did not finish successfully: restore with that run attempt's artifacts, as described under out-of-band recovery. Don't release first, because the next release would take the failed one as its rollback target. Release first only if the restore cannot work because the baseline's image or revision is gone.
+   - `pendingApply` is null and `active` is a release whose run ended with a `release-unverified` error: it passed every check and is good. Keep it.
+   - `pendingApply` is null and `active` is any other release whose cutover did not finish successfully: restore with that run attempt's artifacts, as described under out-of-band recovery. Don't release first, because the next release would take the failed one as its rollback target. Release first only if the restore cannot work because the baseline's image or revision is gone.
    - A pending `promote` with `unverifiedSince`: follow "A release that stays unverified".
    - `pendingApply` is null and `active` is the last good release: fix the cause and release again.
    - Any other pending `promote`: restore with that run attempt's artifacts, as described under out-of-band recovery.
