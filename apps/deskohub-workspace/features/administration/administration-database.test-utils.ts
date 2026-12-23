@@ -1,7 +1,7 @@
 import type { ReservationRecordFacts } from "@deskohub/workspace-backend/features/administration/reservation-status-facts";
 import type { WorkspaceReservationRow } from "@/db/schema";
 
-const noRecordFacts: Record<keyof ReservationRecordFacts, false> = {
+const noRecordFacts = {
   accessUpdateFailed: false,
   withdrawn: false,
   refundOwed: false,
@@ -9,7 +9,7 @@ const noRecordFacts: Record<keyof ReservationRecordFacts, false> = {
   latePaymentNeedsReview: false,
   latePaymentRefundOwed: false,
   latePaymentRefunded: false,
-};
+} satisfies Record<keyof ReservationRecordFacts, false>;
 
 export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
   [
