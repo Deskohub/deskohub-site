@@ -440,23 +440,15 @@ possible, so:
   pass identifier, a trace ID, or the exact time: records and logs hold those
   beside the buyer. A new property needs a notice change first.
 - The event isn't anonymous beyond doubt. PostHog stores when it received it
-  (`created_at`), usually within seconds of the payment, and a day can have only
-  one pass sale. Someone with our order records or logs can often tell whose payment it
+  (`created_at`), usually within seconds of the change it reports, and a day can
+  have only one pass sale. Someone with our order records or logs can often tell whose payment it
   was. Never do that except to answer the buyer's own request.
 - An event without `reservation_id` is a pass payment. Nothing links a pass's
   `payment started` to its `payment completed`, so compare their counts instead
   of building a funnel. A breakdown by hour means nothing for them.
 - Section 4 of the notice lets a customer object to these records, and an
-  erasure request can cover them too. Never refuse because the event has no
-  identifier. Take the order's Prague day, amount, currency, provider, outcome,
-  and payment time. In project `204184`, look for `payment` events without
-  `reservation_id` that match them and whose `created_at` is close to that time.
-  Do the same for each payment attempt. If one event matches, ask PostHog
-  support to delete it by its `uuid`, and confirm with a HogQL count once the
-  deletion has run. If several match equally, tell the customer that we can't
-  tell which record is theirs and which data we compared. No setting keeps a
-  customer's later pass payments out of the statistics, so take an objection to
-  those to the project owner.
+  erasure request can cover them too. Never refuse because the events have no
+  identifier. See [find and delete a pass payment's events](#find-and-delete-a-pass-payments-events).
 - `payment completed` goes out once, when the stored payment becomes paid
   (`changed` on the transition), so a repeated callback, a status refresh, or a
   retry sends nothing more. The pass payment handler captures it for a payment
@@ -472,6 +464,50 @@ possible, so:
 - Revenue is gross. A refund sends nothing, for passes and reservations alike.
   A late capture that is refunded because its pass can't be delivered is never
   counted.
+
+#### Find and delete a pass payment's events
+
+One payment attempt can have several events, and each has its own Prague day
+and its own receive time. Find and delete all of them.
+
+1. List every payment attempt of the customer's pass orders, including failed
+   attempts, gifts they paid for, and automatic renewals. The administrator's
+   pass page shows each attempt's state, creation time, provider order, and
+   amount, and when the order was paid. Stored records and logs have the rest.
+2. For each attempt, work out which events were sent:
+
+   | Attempt | Events | When each was sent |
+   | --- | --- | --- |
+   | Paid at checkout | `payment started`, `payment completed` | When the payment page opened, then when we recorded the payment |
+   | Declined at checkout | `payment started`, `payment failed` | When the page opened, then when we recorded the decline |
+   | Cancelled or expired, as Nexi reported | `payment started`, `payment abandoned` | When the page opened, then when we recorded it |
+   | Ended by the reconciliation job without an answer from Nexi | `payment started` | When the page opened |
+   | Payment page never opened | `payment failed` | When we recorded the failure |
+   | Failed or abandoned, then found paid | The events above, then `payment completed` | The last one when we recovered the payment, which can be long after the customer paid |
+   | Automatic renewal | `payment completed`, `payment failed`, or `payment abandoned` | When the renewal job recorded the result, which can be hours after the charge |
+   | Fully discounted | `payment completed` with revenue 0 | When the order was completed |
+
+   A late payment that we refunded because its pass can't be delivered has no
+   `payment completed`.
+3. For each expected event, query project `204184` for that event name with
+   `deployment.environment.name` = `production`, no `reservation_id`, and the
+   attempt's `revenue`, `currency`, and `provider`. `payment failed` also has a
+   `failure_reason`. Compare the Prague day of `timestamp` with the day of that
+   event, not of the order: a page opened before midnight and paid after it
+   gives two days.
+4. If several events match, compare `created_at` with the time that event was
+   sent. For a recovered payment or a renewal, that's when we recorded the
+   result. The `timestamp` of a recovered payment's `payment completed` is still
+   the day the customer paid, so don't rule out an event because it arrived much
+   later than that day.
+5. Ask PostHog support to delete each event found, by its `uuid`. Once the
+   deletion has run, confirm with a HogQL count of those `uuid`s.
+6. If several events of the same kind still match one attempt equally, tell the
+   customer that we can't tell which one is theirs and which data we compared.
+   Still delete the events you did identify.
+
+No setting keeps a customer's later pass payments out of the statistics, so take
+an objection to those to the project owner.
 
 ## Funnel insights
 

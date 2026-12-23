@@ -142,4 +142,32 @@ describe("Checkout analytics over Workspace server analytics", () => {
     expect(new Set<string>(identities).size).toBe(8);
     expect(identities.join()).not.toContain(attempt.id);
   });
+
+  test("keeps a pass payment at noon in Prague on the days the clocks change", async () => {
+    const { layer, messages } = recordCheckoutAnalytics();
+
+    await Effect.flatMap(CheckoutAnalytics, (analytics) =>
+      Effect.forEach(
+        // Each is before the change that day, so in the day's first UTC offset.
+        ["2026-03-29T00:30:00Z", "2026-10-24T22:30:00Z"],
+        (timestamp) =>
+          analytics.paymentCompleted({
+            attempt: {
+              id: Schema.decodeSync(paymentAttemptIdSchema)(
+                "019edbd2-82f7-7cc0-8536-f2b3874d62d5"
+              ),
+              workspaceReservationId: null,
+              provider: "nexi",
+              amount: { value: 115_000, exponent: 2, currency: "CZK" },
+            },
+            timestamp: Temporal.Instant.from(timestamp),
+          })
+      )
+    ).pipe(Effect.provide(layer), Effect.runPromise);
+
+    expect(messages.map((message) => message.timestamp.toString())).toEqual([
+      "2026-03-29T10:00:00Z",
+      "2026-10-25T11:00:00Z",
+    ]);
+  });
 });

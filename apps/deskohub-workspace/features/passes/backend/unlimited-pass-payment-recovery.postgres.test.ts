@@ -2515,6 +2515,9 @@ for (const [result, year, customer] of [
       let currency = "";
       let confirmations = 0;
       let companyName = "New Company";
+      const paymentEvents: string[] = [];
+      const recordEvent = (event: string) => () =>
+        Effect.sync(() => void paymentEvents.push(event));
       const invoiceMail: EmailMessage[] = [];
       const key = {
         id: accountingSnapshotKeyIdSchema.make("RENEWAL_TEST"),
@@ -2815,6 +2818,7 @@ for (const [result, year, customer] of [
                   )
                   .where(eq(passPurchases.renewsPassId, source.id))
               ).toHaveLength(0);
+              expect(paymentEvents).toEqual([]);
               return;
             }
             yield* run(now.add({ hours: 1 }));
@@ -2846,6 +2850,7 @@ for (const [result, year, customer] of [
             expect((yield* readState(successor.id)).order?.paymentState).toBe(
               "pending"
             );
+            expect(paymentEvents).toEqual([]);
             expect((yield* notices).sent).toBe(0);
             settled = true;
             const later = now.add({ hours: declined ? 26 : 2 });
@@ -2856,6 +2861,7 @@ for (const [result, year, customer] of [
               result
             );
             yield* run(later.add({ hours: 1 }), false);
+            expect(paymentEvents).toEqual([declined ? "failed" : "completed"]);
             expect(submitted).toHaveLength(1);
             expect(reads).toHaveLength(3);
             expect((yield* notices).sent).toBe(declined ? 1 : 0);
@@ -2952,7 +2958,13 @@ for (const [result, year, customer] of [
           }).pipe(
             Effect.provide(
               Layer.mergeAll(
-                servicesFor(loseHold ? racingProvider : provider.service),
+                servicesFor(loseHold ? racingProvider : provider.service, {
+                  ...silentCheckoutAnalytics,
+                  paymentStarted: recordEvent("started"),
+                  paymentCompleted: recordEvent("completed"),
+                  paymentFailed: recordEvent("failed"),
+                  paymentAbandoned: recordEvent("abandoned"),
+                }),
                 accounting,
                 TestClock.layer()
               )
