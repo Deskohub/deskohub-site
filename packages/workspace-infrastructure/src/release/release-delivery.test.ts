@@ -16,7 +16,6 @@ import {
   type WorkspaceWorkload,
 } from "../config/stack-config";
 import {
-  hostedProofConfig,
   previewConfig,
   sandboxConfig,
 } from "../config/stack-config.test-utils";
@@ -2110,8 +2109,8 @@ interface StackRun {
 const declaredStackProps = async ({ declaring, now }: StackRun) => {
   const { exit, resources } = await evaluate(
     Effect.gen(function* () {
-      yield* declareWorkspaceFoundation(hostedProofConfig);
-      yield* declareWorkspaceServices(hostedProofConfig, declaring, now);
+      yield* declareWorkspaceFoundation(sandboxConfig);
+      yield* declareWorkspaceServices(sandboxConfig, declaring, now);
     })
   );
   expect(exit._tag).toBe("Success");
@@ -2135,8 +2134,6 @@ describe("release plan after a release command", () => {
         const { store, stackRuns, faults, provide } = yield* setup({
           interruptApplyOf: new Set([7]),
         });
-        // The stack declares the hosted proof's config.
-        faults.config = hostedProofConfig;
         const checkpoints: Array<{
           readonly step: string;
           readonly deploy: StackRun;
@@ -2146,7 +2143,7 @@ describe("release plan after a release command", () => {
         const planAfter = (step: string) =>
           Effect.gen(function* () {
             const deploy = stackRuns.findLast((run) => run.action === "deploy");
-            yield* provide(runStack(hostedProofConfig, "plan"));
+            yield* provide(runStack(sandboxConfig, "plan"));
             const plan = stackRuns.at(-1);
             if (deploy === undefined || plan?.action !== "plan") {
               return yield* Effect.die(new Error(`no stack runs for ${step}`));
@@ -2154,9 +2151,7 @@ describe("release plan after a release command", () => {
             checkpoints.push({ step, deploy, plan });
           });
         const deliver = (sha: GitSha, imageDigest: ImageDigest) =>
-          provide(
-            deliverRelease(hostedProofConfig, { sha, imageDigest }, policy)
-          );
+          provide(deliverRelease(sandboxConfig, { sha, imageDigest }, policy));
 
         const first = yield* deliver(shaA, digestA);
         yield* planAfter("deliver v1");
@@ -2172,11 +2167,11 @@ describe("release plan after a release command", () => {
         const { writer } = (yield* store.read).record;
         yield* provide(
           unlockReleaseWriter(
-            hostedProofConfig,
+            sandboxConfig,
             writer === null ? "" : writerFingerprint(writer.holderDigest)
           )
         );
-        expect(yield* provide(recoverRelease(hostedProofConfig, policy))).toBe(
+        expect(yield* provide(recoverRelease(sandboxConfig, policy))).toBe(
           null
         );
         yield* deliver(shaC, digestC);
@@ -2188,7 +2183,7 @@ describe("release plan after a release command", () => {
         const { record } = yield* store.read;
         yield* provide(
           restoreRelease(
-            hostedProofConfig,
+            sandboxConfig,
             {
               releaseId: first.releaseId,
               expectedGeneration: record.generation,
@@ -2199,7 +2194,7 @@ describe("release plan after a release command", () => {
         yield* planAfter("restore v1");
 
         // What `release deploy` runs after the state snapshot is restored.
-        yield* provide(runStack(hostedProofConfig, "deploy"));
+        yield* provide(runStack(sandboxConfig, "deploy"));
         yield* planAfter("plain deploy");
         return checkpoints;
       })
@@ -2214,15 +2209,11 @@ describe("release plan after a release command", () => {
     ]);
     for (const { step, deploy, plan } of checkpoints) {
       const applied = apiServiceProps(
-        hostedProofConfig,
+        sandboxConfig,
         deploy.declaring,
         deploy.now
       );
-      const planned = apiServiceProps(
-        hostedProofConfig,
-        plan.declaring,
-        plan.now
-      );
+      const planned = apiServiceProps(sandboxConfig, plan.declaring, plan.now);
       expect({ step, planned }).toEqual({ step, planned: applied });
       if (applied === undefined || planned === undefined) {
         throw new Error(`${step} declared no API service`);
@@ -2233,7 +2224,7 @@ describe("release plan after a release command", () => {
         changed: false,
       });
       const deployedStack = await declaredStackProps(deploy);
-      // The hosted proof's whole stack: three private services, no edge.
+      // The whole stack: three private services, no edge.
       expect(Object.keys(deployedStack)).toEqual(
         expect.arrayContaining([
           "WorkspaceApi",
