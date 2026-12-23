@@ -345,7 +345,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: "23. prosince 2026",
+    updatedAt: "16. prosince 2026",
     sections: [
       {
         heading: "1. Správce",

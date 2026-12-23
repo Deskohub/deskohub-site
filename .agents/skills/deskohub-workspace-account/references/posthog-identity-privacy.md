@@ -441,8 +441,8 @@ possible, so:
   beside the buyer. A new property needs a notice change first.
 - The event isn't anonymous beyond doubt. PostHog stores when it received it
   (`created_at`), usually within seconds of the change it reports, and a day can
-  have only one pass sale. Someone with our order records or logs can often tell whose payment it
-  was. Never do that except to answer the buyer's own request.
+  have only one pass sale. Someone with our order records or logs can often tell
+  whose payment it was. Never do that except to answer the buyer's own request.
 - An event without `reservation_id` is a pass payment. Nothing links a pass's
   `payment started` to its `payment completed`, so compare their counts instead
   of building a funnel. A breakdown by hour means nothing for them.
@@ -454,9 +454,11 @@ possible, so:
   retry sends nothing more. The pass payment handler captures it for a payment
   that a late recovery makes paid.
 - A scheduled Unlimited renewal has no checkout, so it sends no
-  `payment started`, only how it ended. A checkout that the reconciliation job
-  ends without a payment sends no `payment abandoned`, for passes and
-  reservations alike.
+  `payment started`, only how it ended.
+- A cancelled or expired checkout may have no `payment abandoned`, for passes and
+  reservations alike. Nexi's callback sends it, but the status page doesn't when
+  it finds the cancellation first, and neither does the reconciliation job when
+  Nexi answers that the order has no payment activity.
 - A gift counts once, as its buyer's payment. A fully discounted pass counts
   with revenue 0, as such a reservation does. A renewal is a payment of its
   own. A complimentary pass, a claimed gift, and an administrator's pass change
@@ -467,44 +469,49 @@ possible, so:
 
 #### Find and delete a pass payment's events
 
-One payment attempt can have several events, and each has its own Prague day
-and its own receive time. Find and delete all of them.
+**The rule: delete an event only when its amount, day, and receive time all fit
+the payment's own recorded times, and it fits no other customer's payment. Leave
+every other event alone.** Prices are fixed, so another customer's event often has
+the same amount and day. A missing event is normal, because some are never sent or
+get lost. Never take the nearest one instead.
 
 1. List every payment attempt of the customer's pass orders, including failed
    attempts, gifts they paid for, and automatic renewals. The administrator's
-   pass page shows each attempt's state, creation time, provider order, and
-   amount, and when the order was paid. Stored records and logs have the rest.
-2. For each attempt, work out which events were sent:
+   pass page shows the attempts and the order's paid time. The other times below
+   are only in the stored `payment_attempts` and `orders` records.
+2. For each attempt, note the events that may exist and their recorded times:
 
-   | Attempt | Events | When each was sent |
-   | --- | --- | --- |
-   | Paid at checkout | `payment started`, `payment completed` | When the payment page opened, then when we recorded the payment |
-   | Declined at checkout | `payment started`, `payment failed` | When the page opened, then when we recorded the decline |
-   | Cancelled or expired, as Nexi reported | `payment started`, `payment abandoned` | When the page opened, then when we recorded it |
-   | Ended by the reconciliation job without an answer from Nexi | `payment started` | When the page opened |
-   | Payment page never opened | `payment failed` | When we recorded the failure |
-   | Failed or abandoned, then found paid | The events above, then `payment completed` | The last one when we recovered the payment, which can be long after the customer paid |
-   | Automatic renewal | `payment completed`, `payment failed`, or `payment abandoned` | When the renewal job recorded the result, which can be hours after the charge |
-   | Fully discounted | `payment completed` with revenue 0 | When the order was completed |
+   | Event | May exist for | Recorded time | Fits when received |
+   | --- | --- | --- | --- |
+   | `payment started` | An attempt whose payment page opened. An automatic renewal and a fully discounted pass have none | `payment_attempts.provider_order_created_at` | Within two minutes after it |
+   | `payment failed` | A declined attempt, or one whose payment page never opened | `payment_attempts.updated_at` while the attempt is still `failed` | Within two minutes after it |
+   | `payment abandoned` | A cancelled or expired attempt. Often missing: the status page and the reconciliation job can end an attempt without sending it | `payment_attempts.updated_at` while the attempt is still `cancelled` or `expired` | Within two minutes after it |
+   | `payment completed` | A paid order, including one recovered late, an automatic renewal, and a fully discounted pass (revenue 0). A late payment refunded because its pass can't be delivered has none | `orders.paid_at`, the paid time on the pass page | From it until two minutes after `orders.fulfilled_at`, or after `paid_at` if that's empty |
 
-   A late payment that we refunded because its pass can't be delivered has no
-   `payment completed`.
-3. For each expected event, query project `204184` for that event name with
+   One attempt can have up to three: started, then failed or abandoned, then
+   completed after a late recovery. A recovery overwrites the time the attempt
+   first ended. If the logs don't show that time either, there is nothing to
+   compare the failed or abandoned event with, so leave it alone.
+
+   Use our recorded times, not Nexi's. For a recovered payment or a renewal,
+   `paid_at` is when we verified the payment, which can be long after the
+   customer paid.
+3. For each of those events, query project `204184` for that event name with
    `deployment.environment.name` = `production`, no `reservation_id`, and the
-   attempt's `revenue`, `currency`, and `provider`. `payment failed` also has a
-   `failure_reason`. Compare the Prague day of `timestamp` with the day of that
-   event, not of the order: a page opened before midnight and paid after it
-   gives two days.
-4. If several events match, compare `created_at` with the time that event was
-   sent. For a recovered payment or a renewal, that's when we recorded the
-   result. The `timestamp` of a recovered payment's `payment completed` is still
-   the day the customer paid, so don't rule out an event because it arrived much
-   later than that day.
-5. Ask PostHog support to delete each event found, by its `uuid`. Once the
+   attempt's `revenue`, `currency`, and `provider`. Keep an event only if the
+   Prague day of its `timestamp` is the day of the recorded time, and its
+   `created_at` fits the last column. Do this also when only one event matches.
+4. Check each event you kept against the other customers' pass payment attempts
+   with the same amount, currency, and provider. If it fits one of theirs too,
+   leave it alone. For `payment failed` and `payment abandoned`, an attempt that
+   is now `paid` also fits if it was created up to a day before the event arrived
+   and its order wasn't paid yet then, because a recovery hides when it first
+   ended.
+5. Ask PostHog support to delete each remaining event by its `uuid`. Once the
    deletion has run, confirm with a HogQL count of those `uuid`s.
-6. If several events of the same kind still match one attempt equally, tell the
-   customer that we can't tell which one is theirs and which data we compared.
-   Still delete the events you did identify.
+6. Tell the customer what was deleted. If you left an event alone because it also
+   fits another payment or has no recorded time, tell them that we can't tell
+   whether it is theirs and which data we compared.
 
 No setting keeps a customer's later pass payments out of the statistics, so take
 an objection to those to the project owner.
