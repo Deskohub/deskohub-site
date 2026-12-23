@@ -116,6 +116,7 @@ mock.module("@/features/passes/backend/unlimited-access", () => ({
   },
 }));
 
+let accessReadFails = false;
 const accessReads: string[] = [];
 const readAccessCookies: Array<{
   accessCookie?: string;
@@ -131,10 +132,12 @@ const accessService = {
     readonly accessCookie?: string;
     readonly invitationCookie?: string;
   }) =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       accessReads.push(orderId);
       readAccessCookies.push({ accessCookie, invitationCookie });
-      return { state: "unavailable" };
+      return accessReadFails
+        ? Effect.fail(new Error("synthetic access read failure"))
+        : Effect.succeed({ state: "unavailable" });
     }),
 };
 class ReservationAccessService extends Context.Service<
@@ -190,6 +193,7 @@ describe("ReservationAccessRoute", () => {
     rpcAccess = undefined;
     rpcReads.length = 0;
     accessReads.length = 0;
+    accessReadFails = false;
     readAccessCookies.length = 0;
     requestCookies.clear();
     passesEnabled = false;
@@ -216,6 +220,15 @@ describe("ReservationAccessRoute", () => {
     expect(orderKindReads).toEqual([]);
     expect(accessReads).toEqual([]);
     expect(html).toContain('data-access="invalid_link"');
+  });
+
+  test("answers a failed read as unavailable instead of an error page", async () => {
+    accessReadFails = true;
+
+    const { errors, html } = await renderRoute();
+
+    expect(errors).toEqual([]);
+    expect(html).toContain('data-access="unavailable"');
   });
 
   test("checks the pass release gate before fetching unlimited access over RPC", async () => {

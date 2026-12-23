@@ -51,6 +51,15 @@ const decodeReservationAccessParams = Schema.decodeUnknownOption(
   Schema.Struct({ orderId: workspaceReservationIdSchema })
 );
 
+/** A failed read asks to try later, so an open page can keep what it shows. */
+const orReadFailure = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  read.pipe(
+    Effect.tapError(() => Effect.logError("Reservation access read failed")),
+    Effect.orElseSucceed(
+      () => ({ state: "unavailable", reason: "lookup-failed" }) as const
+    )
+  );
+
 export function ReservationAccessRoute({
   params,
   presentation = "page",
@@ -111,7 +120,7 @@ async function ReservationAccessContent({
         preview,
         (client) => client.reservationAccessState({ orderId }),
         "protected-reservation"
-      ).pipe(runWorkspaceEffect("reservation.access.load"));
+      ).pipe(orReadFailure, runWorkspaceEffect("reservation.access.load"));
       if (view.state === "pass-purchase") {
         return renderUnlimitedAccess(locale, orderId, (passOrderId) =>
           withWorkspaceRpcClient(
@@ -250,6 +259,7 @@ async function loadLocalReservationAccess({
     // Authorization reads the session from these headers, never from
     // Next's `headers()` behind the request context.
     withWorkspaceRequestContext(requestHeaders),
+    orReadFailure,
     runWorkspaceEffect("reservation.access.load")
   );
 }

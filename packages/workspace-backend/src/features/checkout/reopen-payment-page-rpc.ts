@@ -1,7 +1,7 @@
 import { NexiRuntimeConfig, NexiService } from "@deskohub/nexi";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Caller, PayStateRejected } from "@deskohub/workspace-rpc";
-import { Config, Duration, Effect, Layer, Redacted } from "effect";
+import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -47,9 +47,14 @@ export const reservationPaymentAuthorization = Effect.gen(function* () {
     authorizeReservationCustomer({
       orderId,
       capability: accessCookie
-        ? openReservationAccessCookie({ orderId, value: accessCookie }).pipe(
-            Effect.isSuccess
-          )
+        ? openHeldReservationLink({
+            open: (options) =>
+              openReservationAccessCookie(
+                { orderId, value: accessCookie },
+                options
+              ),
+            isBookingRunning: reservations.isBookingRunning(orderId),
+          }).pipe(Effect.map(Option.isSome))
         : Effect.succeed(false),
       author: true,
       customer: true,

@@ -14,11 +14,28 @@ type RouteAutoRefreshProps = {
   readonly intervalMs?: number;
   readonly refreshAt?: string;
   readonly refreshOnFocus?: boolean;
+  /**
+   * Refreshes only once the site answers, and when the browser is back online.
+   * Next.js replaces the page with the browser's error page when a refresh
+   * finds no connection.
+   */
+  readonly whenReachable?: boolean;
 };
 
 const DEFAULT_REFRESH_INTERVAL_MS = 10_000;
 const POLL_BACKOFF_MS = [2000, 3000, 5000, 8000];
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const REACHABILITY_TIMEOUT_MS = 5000;
+
+const isSiteReachable = () =>
+  fetch("/favicon.svg", {
+    method: "HEAD",
+    cache: "no-store",
+    signal: AbortSignal.timeout(REACHABILITY_TIMEOUT_MS),
+  }).then(
+    ({ ok }) => ok,
+    () => false
+  );
 
 /**
  * Refreshes the current route while `enabled`. Each poll waits for the
@@ -31,6 +48,7 @@ export function RouteAutoRefresh({
   intervalMs = DEFAULT_REFRESH_INTERVAL_MS,
   refreshAt,
   refreshOnFocus = false,
+  whenReachable = false,
 }: RouteAutoRefreshProps) {
   const router = useRouter();
   const [isRefreshing, startRefresh] = useTransition();
@@ -43,7 +61,13 @@ export function RouteAutoRefresh({
   );
   const refreshRoute = useEffectEvent(() => {
     if (isRefreshing) return;
-    startRefresh(() => router.refresh());
+    if (!whenReachable) {
+      startRefresh(() => router.refresh());
+      return;
+    }
+    startRefresh(async () => {
+      if (await isSiteReachable()) startRefresh(() => router.refresh());
+    });
   });
 
   useEffect(() => {
@@ -129,6 +153,13 @@ export function RouteAutoRefresh({
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [refreshOnFocus]);
+
+  useEffect(() => {
+    if (!whenReachable) return;
+
+    globalThis.addEventListener("online", refreshRoute);
+    return () => globalThis.removeEventListener("online", refreshRoute);
+  }, [whenReachable]);
 
   return null;
 }

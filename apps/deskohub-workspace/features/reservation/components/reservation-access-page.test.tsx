@@ -5,6 +5,7 @@ import {
   describe,
   expect,
   jest,
+  spyOn,
   test,
 } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -95,9 +96,12 @@ describe("ReservationAccessPage", () => {
     expect(markupFor("lookup-failed")).toBe(markupFor("reservation-state"));
   });
 
-  test("before its day says when the PIN shows, and asks again then", () => {
+  test("before its day says when the PIN shows, and asks again then", async () => {
     jest.useFakeTimers({ now: new Date("2026-08-12T21:59:59Z") });
     workspaceRouterRefresh.mockClear();
+    const reachable = spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(null)
+    );
     try {
       const view = render(
         <ReservationAccessPage
@@ -126,9 +130,12 @@ describe("ReservationAccessPage", () => {
           ?.textContent
       ).toContain("Sam Example");
       expect(workspaceRouterRefresh).not.toHaveBeenCalled();
-      act(() => jest.advanceTimersByTime(1000));
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
       expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
     } finally {
+      reachable.mockRestore();
       jest.useRealTimers();
     }
   });

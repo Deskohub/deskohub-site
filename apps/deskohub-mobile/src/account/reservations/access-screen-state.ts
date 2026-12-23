@@ -18,7 +18,9 @@ import { customerRead } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
   type CustomerViewError,
+  isRetryableViewError,
   toCustomerViewError,
+  viewErrorOf,
 } from "../../customer-api/customer-view-error";
 import { Clipboard } from "../../customer-api/device-capabilities";
 import type { AppLocale } from "../../i18n/app-locale";
@@ -166,6 +168,33 @@ export const accessScreenStateOf = (
     },
   });
 };
+
+/** Whether asking again soon can bring an answer. */
+const isPassing = (cause: Cause.Cause<CustomerRequestFailure>) => {
+  const error = viewErrorOf(cause);
+  return isRetryableViewError(error) || error._tag === "RateLimited";
+};
+
+/**
+ * What an order's access screen shows. Once it says when the PIN shows, a
+ * read that fails for now, such as one without a connection, keeps that on
+ * screen, and the screen goes on asking.
+ */
+export const accessScreenStateAtom = Atom.family(
+  (orderId: CustomerReservationOrderId) =>
+    Atom.make((get): AccessScreenState => {
+      const read = shownAccess(get(reservationAccessAtom(orderId)));
+      const state = accessScreenStateOf(read);
+      const last = get.self<AccessScreenState>();
+      return Option.isSome(last) &&
+        AccessScreenState.$is("Upcoming")(last.value) &&
+        AsyncResult.isFailure(read) &&
+        AccessScreenState.$is("Failed")(state) &&
+        isPassing(read.cause)
+        ? last.value
+        : state;
+    })
+);
 
 /**
  * The header over the screen's state: navy over the PIN's navy band (and

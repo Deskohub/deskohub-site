@@ -17,6 +17,8 @@ import type { IWorkspaceCheckoutAccessCodeService } from "../../checkout/backend
 import { ReservationAccessIssuanceError } from "../../reservation-access/backend/reservation-access.service";
 import { getAssignedTableName } from "./assigned-table-name";
 import { decodeBookedReservation } from "./booked-reservation";
+import type { HeldReservationLink } from "./held-reservation-link";
+import { openReservationInvitationCookie } from "./reservation-invitation-capability";
 import type { ReservationRecord } from "./reservation-record";
 import type { WorkspaceReservation } from "./workspace-reservation-lookup";
 
@@ -51,7 +53,11 @@ export type ReservationAccessViewModel =
       readonly state: "upcoming";
       readonly codeShownFrom: Temporal.Instant;
     })
-  | { readonly state: "invalid_link" }
+  | {
+      readonly state: "invalid_link";
+      /** The visitor's access ran out: the link in their email still works. */
+      readonly reopenLink?: true;
+    }
   | {
       readonly state: "unavailable";
       readonly reason: ReservationAccessUnavailableReason;
@@ -74,6 +80,8 @@ export type ReservationAccessRequest = {
   readonly accessToken?: ReservationAccessToken;
   /** The cookie an invited person's link was exchanged for. */
   readonly invitationCookie?: string;
+  /** What a cookie older than a day counts for. */
+  readonly heldLink?: HeldReservationLink;
 };
 
 /** The provider fields that decide whether a reservation's code is shown. */
@@ -100,6 +108,10 @@ export interface IReservationAccessService {
 }
 
 const invalidLinkAccess: ReservationAccessViewModel = { state: "invalid_link" };
+const reopenLinkAccess: ReservationAccessViewModel = {
+  state: "invalid_link",
+  reopenLink: true,
+};
 const unavailableAccess = (
   reason: ReservationAccessUnavailableReason,
   viewer: ReservationViewer,
@@ -152,6 +164,35 @@ export const makeReservationAccessReader = <
       })
     );
 
+  /** Whom the request's session or links show the code to. */
+  const findViewer = (
+    input: ReservationAccessRequest,
+    heldLink: HeldReservationLink
+  ) =>
+    authorizeViewer({ ...input, heldLink }).pipe(
+      Effect.tapError(() =>
+        Effect.logWarning("Reservation access authorization failed")
+      ),
+      Effect.orElseSucceed(() => "failed" as const)
+    );
+
+  /**
+   * An invitation that opens but shows nothing is a removed guest's, whose
+   * link is over. Anyone else gets back in with the link in their email.
+   */
+  const refuseVisitor = Effect.fnUntraced(function* ({
+    invitationCookie,
+    orderId,
+  }: ReservationAccessRequest) {
+    const isRemovedGuest =
+      invitationCookie !== undefined &&
+      (yield* openReservationInvitationCookie(
+        { value: invitationCookie, orderId },
+        { held: true }
+      ).pipe(Effect.isSuccess));
+    return isRemovedGuest ? invalidLinkAccess : reopenLinkAccess;
+  });
+
   /**
    * The order's local row, when the requester may see its code and the order
    * is paid, confirmed, and placed in Dotypos; otherwise the answer.
@@ -159,10 +200,10 @@ export const makeReservationAccessReader = <
   const findGrantedReservation = Effect.fn(function* (
     input: ReservationAccessRequest
   ) {
-    const viewer = yield* authorizeViewer(input).pipe(
-      Effect.orElseSucceed(() => Option.none<ReservationViewer>())
-    );
-    if (Option.isNone(viewer)) return invalidLinkAccess;
+    const viewer = yield* findViewer(input, "accept");
+    if (viewer === "failed")
+      return unavailableAccess("lookup-failed", "customer");
+    if (Option.isNone(viewer)) return yield* refuseVisitor(input);
 
     const reservation = yield* findById(input.orderId).pipe(
       Effect.map((found) => found ?? "missing"),
@@ -191,6 +232,7 @@ export const makeReservationAccessReader = <
       reservation,
       dotyposReservationId: reservation.dotyposReservationId,
       viewer: viewer.value,
+      request: input,
     };
   });
 
@@ -204,11 +246,13 @@ export const makeReservationAccessReader = <
     dotyposReservationId,
     record,
     viewer,
+    request,
   }: {
     readonly reservation: WorkspaceReservation;
     readonly dotyposReservationId: DotyposReservationId;
     readonly record: ProviderReservationFacts | undefined;
     readonly viewer: ReservationViewer;
+    readonly request: ReservationAccessRequest;
   }) {
     const isTeamTable = reservation.reservationDetails.kind === "table";
     if (record?.status !== "CONFIRMED") {
@@ -226,13 +270,26 @@ export const makeReservationAccessReader = <
     const { startsAt: reservedFrom, endsAt: reservedUntil } =
       occupiedInterval.value;
 
+    // A link opened more than a day ago counts until the live booking ends.
+    const now = yield* currentInstant;
+    if (
+      Temporal.Instant.compare(now, reservedUntil) >= 0 &&
+      (request.accessCookie !== undefined ||
+        request.invitationCookie !== undefined)
+    ) {
+      const stillViewer = yield* findViewer(request, "refuse");
+      if (stillViewer === "failed")
+        return unavailableAccess("lookup-failed", viewer, isTeamTable);
+      if (Option.isNone(stillViewer)) return reopenLinkAccess;
+    }
+
     const bookedBy =
       viewer === "invitee"
         ? { name: yield* readBookerName(reservation.dotyposCustomerId) }
         : undefined;
 
     const codeShownFrom = getAccessCodeShownFrom(reservedFrom);
-    if (Temporal.Instant.compare(yield* currentInstant, codeShownFrom) < 0) {
+    if (Temporal.Instant.compare(now, codeShownFrom) < 0) {
       const access = {
         accessStartsAt: reservedFrom,
         accessEndsAt: reservedUntil,

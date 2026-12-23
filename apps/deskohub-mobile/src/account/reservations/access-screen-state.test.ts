@@ -32,6 +32,7 @@ import {
   accessCountdownAtom,
   accessErrorMessage,
   accessHeaderTone,
+  accessScreenStateAtom,
   accessScreenStateOf,
   accessWindowKey,
   copyAccessCodeAtom,
@@ -451,6 +452,54 @@ describe("accessScreenStateOf", () => {
       workspace.fail("getReservationAccess", "rate-limited")
     );
     expect(accessScreenStateOf(shownAccess(result))._tag).toBe("Pin");
+  });
+});
+
+describe("accessScreenStateAtom", () => {
+  const openUpcoming = async () => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    withAccess(workspace, {
+      code: pin,
+      accessStartsAt: "2099-03-29T10:00:00Z",
+      accessEndsAt: "2099-03-29T12:00:00Z",
+    });
+    const read = reservationAccessAtom(orderId);
+    const state = accessScreenStateAtom(orderId);
+    registry.mount(state);
+    await settle(registry, read);
+    const refresh = async () => {
+      registry.refresh(read);
+      await settle(registry, read);
+      return registry.get(state)._tag;
+    };
+    expect(registry.get(state)._tag).toBe("Upcoming");
+    return { workspace, refresh };
+  };
+
+  test("goes on saying when the PIN shows while reads fail, then shows it", async () => {
+    const { workspace, refresh } = await openUpcoming();
+
+    for (const outcome of [
+      "transport-failure",
+      "service-unavailable",
+      "rate-limited",
+    ] as const) {
+      workspace.fail("getReservationAccess", outcome);
+      expect(await refresh()).toBe("Upcoming");
+    }
+
+    withAccess(workspace, {
+      code: pin,
+      accessStartsAt: atMillis(0),
+      accessEndsAt: atMillis(60_000),
+    });
+    expect(await refresh()).toBe("Pin");
+  });
+
+  test("gives way when the server says there is no PIN", async () => {
+    const { workspace, refresh } = await openUpcoming();
+    withAccess(workspace, undefined);
+    expect(await refresh()).toBe("NoPin");
   });
 });
 

@@ -114,6 +114,7 @@ import {
   decodeOptionalWorkspaceReservation,
   decodeWorkspaceReservation,
   findWorkspaceReservationByIdWithDatabase,
+  isWorkspaceBookingRunningWithDatabase,
   selectCurrentWorkspaceReservationBySessionKey,
   type WorkspaceReservation,
 } from "./workspace-reservation-lookup";
@@ -284,6 +285,10 @@ export interface IWorkspaceReservationRepository {
     WorkspaceReservation | null,
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
+  /** Whether a reservation is paid, confirmed and not over yet. */
+  readonly isBookingRunning: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   /** Finds the reservation stored under any accepted derivation of one attempt. */
   readonly findByAttemptKeys: (
     checkoutAttemptKeys: readonly CheckoutAttemptKey[]
@@ -1193,6 +1198,9 @@ export class WorkspaceReservationRepository extends Context.Service<
       const findById = (id: WorkspaceReservationId) =>
         findWorkspaceReservationByIdWithDatabase(id, db);
 
+      const isBookingRunning = (id: WorkspaceReservationId) =>
+        isWorkspaceBookingRunningWithDatabase(id, db);
+
       const claimRequestedCancellation = Effect.fn(
         "workspaceReservations.claimRequestedCancellation"
       )(function* (
@@ -1516,6 +1524,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             )
         ),
         findById,
+        isBookingRunning,
         findByAttemptKeys: Effect.fn("workspaceReservations.findByAttemptKeys")(
           function* (checkoutAttemptKeys) {
             const [reservation] =

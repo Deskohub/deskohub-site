@@ -1,7 +1,7 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
-  type CustomerAccountAccessError,
+  CustomerAccountAccessError,
   customerAccountUnavailable,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -21,13 +21,17 @@ import {
 } from "../../account/backend/held-customer-account-link";
 import { ReservationInviteeEmailKeys } from "../../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
+import { openHeldReservationLink } from "./held-reservation-link";
 import { openReservationAccessCookie } from "./reservation-access-cookie";
 import type {
   ReservationAccessRequest,
   ReservationViewer,
 } from "./reservation-access-reader";
 import { openReservationInvitationCookie } from "./reservation-invitation-capability";
-import { findWorkspaceReservationByIdWithDatabase } from "./workspace-reservation-lookup";
+import {
+  findWorkspaceReservationByIdWithDatabase,
+  isWorkspaceBookingRunningWithDatabase,
+} from "./workspace-reservation-lookup";
 
 export const makeReservationAccessAuthorization = Effect.gen(function* () {
   const { db } = yield* WorkspaceDatabase;
@@ -114,15 +118,24 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
     >
   ) =>
     Effect.fnUntraced(function* (input: ReservationAccessRequest) {
-      const { orderId } = input;
-      if (
-        input.accessCookie &&
-        (yield* openReservationAccessCookie({
-          orderId,
-          value: input.accessCookie,
-        }).pipe(Effect.isSuccess))
-      ) {
-        return Option.some<ReservationViewer>("customer");
+      const { orderId, accessCookie, invitationCookie, heldLink } = input;
+      const isBookingRunning = isWorkspaceBookingRunningWithDatabase(
+        orderId,
+        db
+      );
+      if (accessCookie) {
+        const link = yield* openHeldReservationLink({
+          open: (options) =>
+            openReservationAccessCookie(
+              { orderId, value: accessCookie },
+              options
+            ),
+          heldLink,
+          isBookingRunning,
+        });
+        if (Option.isSome(link)) {
+          return Option.some<ReservationViewer>("customer");
+        }
       }
 
       const identity = requireActive.pipe(
@@ -141,11 +154,16 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
         return Option.some<ReservationViewer>("customer");
       }
 
-      if (input.invitationCookie) {
-        const invitation = yield* openReservationInvitationCookie({
-          orderId,
-          value: input.invitationCookie,
-        }).pipe(Effect.option);
+      if (invitationCookie) {
+        const invitation = yield* openHeldReservationLink({
+          open: (options) =>
+            openReservationInvitationCookie(
+              { orderId, value: invitationCookie },
+              options
+            ),
+          heldLink,
+          isBookingRunning,
+        });
         if (Option.isSome(invitation)) {
           const [invitee] = yield* db
             .select({ id: reservationInvitees.id })
@@ -162,8 +180,15 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
         }
       }
 
+      // A read that failed can't tell a stranger from the customer.
+      const refused =
+        Result.isSuccess(customer) ||
+        (customer.failure instanceof CustomerAccountAccessError &&
+          customer.failure.reason !== "unavailable")
+          ? Effect.succeed(Option.none<ReservationViewer>())
+          : Effect.fail(customer.failure);
       const account = yield* identity.pipe(Effect.option);
-      if (Option.isNone(account)) return Option.none<ReservationViewer>();
+      if (Option.isNone(account)) return yield* refused;
       const linked = yield* linkedCustomer(account.value.accountId).pipe(
         Effect.option
       );
@@ -174,6 +199,6 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
       );
       return invited
         ? Option.some<ReservationViewer>("invitee")
-        : Option.none<ReservationViewer>();
+        : yield* refused;
     });
 });

@@ -26,7 +26,11 @@ export const ReservationAccessState = Schema.Union([
     teamTable: Schema.optionalKey(teamTable),
     viewer: Schema.Literals(["customer", "invitee"]),
   }),
-  Schema.Struct({ state: Schema.Literal("invalid_link") }),
+  Schema.Struct({
+    state: Schema.Literal("invalid_link"),
+    /** Opening the emailed link again helps. Older websites ignore it. */
+    reopenLink: Schema.optionalKey(Schema.Literal(true)),
+  }),
   Schema.Struct({ state: Schema.Literal("pass-purchase") }),
   Schema.Struct({
     state: Schema.Literal("unavailable"),

@@ -156,6 +156,7 @@ export class ReservationInvoiceService extends Context.Service<
       const getPostOrderContext = (input: PostOrderInvoiceAccess) =>
         loadPostOrderInvoiceContext(input, {
           findReservation: reservations.findById,
+          isBookingRunning: reservations.isBookingRunning,
           findSnapshot: accountingSnapshots.find,
           findLiveInvoice: invoices.findLiveByPaymentAttemptId,
           findLatestInvoice: invoices.findLatestByReservationId,

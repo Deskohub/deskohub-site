@@ -8,7 +8,10 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
 import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
-import { findWorkspaceReservationById } from "../reservation/backend/workspace-reservation-lookup";
+import {
+  findWorkspaceReservationById,
+  isWorkspaceBookingRunning,
+} from "../reservation/backend/workspace-reservation-lookup";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "./accounting-snapshot-key.service";
 import { ReservationInvoiceService } from "./backend/reservation-invoice.service";
@@ -72,6 +75,7 @@ export const ReservationInvoiceRpcHandlers = ReservationInvoiceRpcs.toLayer(
             yield* callerReservationAccess(orderId),
             {
               findReservation: findWorkspaceReservationById,
+              isBookingRunning: isWorkspaceBookingRunning,
               findSnapshot: snapshots.find,
               findLiveInvoice: invoices.findLiveByPaymentAttemptId,
               findLatestInvoice: invoices.findLatestByReservationId,

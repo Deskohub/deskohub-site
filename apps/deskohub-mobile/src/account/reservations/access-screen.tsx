@@ -10,7 +10,6 @@ import { AsyncResult } from "effect/reactivity";
 import {
   type NativeStackHeaderProps,
   Stack,
-  useFocusEffect,
   useIsFocused,
   useRouter,
 } from "expo-router";
@@ -23,14 +22,8 @@ import Lock from "lucide-react-native/icons/lock";
 import Mail from "lucide-react-native/icons/mail";
 import MapPin from "lucide-react-native/icons/map-pin";
 import RotateCcw from "lucide-react-native/icons/rotate-ccw";
-import {
-  Fragment,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
-import { AppState, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { bookKindHref, reservationsHref } from "../../booking/booking-routes";
 import { AsyncView } from "../../customer-api/async-view";
 import { isSameWorkspaceDay } from "../../i18n/date-time-format";
@@ -64,7 +57,7 @@ import {
   accessCountdownAtom,
   accessErrorMessage,
   accessHeaderTone,
-  accessScreenStateOf,
+  accessScreenStateAtom,
   accessWindowKey,
   copyAddressAtom,
   copyPinWithFeedbackAtom,
@@ -100,6 +93,7 @@ import {
 import type { ReservationListRow } from "./reservation-list-model";
 import { reservationsListAtom } from "./reservations-list-state";
 import { teamTableRebookingHref } from "./team-table-rebooking";
+import { useRefreshOncePinShows } from "./use-refresh-once-pin-shows";
 
 /** The PIN the loading state holds room for: the shortest the lock issues. */
 const placeholderGroups = accessPinGroups("0000000");
@@ -182,7 +176,7 @@ export function ReservationAccessScreen({
   const own = useAtomValue(reservationOfOrderAtom(orderId));
   const invited = useAtomValue(invitedReservationOfOrderAtom(orderId));
   const booking = accessBookingOf(own, invited);
-  const state = accessScreenStateOf(read);
+  const state = useAtomValue(accessScreenStateAtom(orderId));
   const refreshing = !AsyncResult.isInitial(read) && read.waiting;
   const headerTone = isWide ? "paper" : accessHeaderTone(state);
   const header = (
@@ -851,42 +845,6 @@ function LoadingWindow() {
     </Card>
   );
 }
-
-// How long to wait before asking again when the server's clock is behind.
-const upcomingRetryDelay = 30_000;
-// The longest delay a timer takes.
-const maximumTimerDelay = 2_147_483_647;
-
-/** Reads the PIN again once it shows, and when the screen or app returns. */
-const useRefreshOncePinShows = (shownAt: number, refresh: () => void) =>
-  useFocusEffect(
-    useCallback(() => {
-      let timer: ReturnType<typeof setTimeout>;
-      const refreshIfShown = () => {
-        if (Date.now() >= shownAt) refresh();
-      };
-      const schedule = () => {
-        const remaining = shownAt - Date.now();
-        timer = setTimeout(
-          () => {
-            refreshIfShown();
-            schedule();
-          },
-          remaining > 0
-            ? Math.min(remaining, maximumTimerDelay)
-            : upcomingRetryDelay
-        );
-      };
-      schedule();
-      const subscription = AppState.addEventListener("change", (state) => {
-        if (state === "active") refreshIfShown();
-      });
-      return () => {
-        clearTimeout(timer);
-        subscription.remove();
-      };
-    }, [shownAt, refresh])
-  );
 
 /** Before the day access starts: when the PIN shows, and the booking. */
 function UpcomingPin({

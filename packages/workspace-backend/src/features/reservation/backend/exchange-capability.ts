@@ -9,6 +9,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Schema } from "effect";
 import { exchangeUnlimitedAccessToken } from "../../passes/backend/unlimited-access-capability";
+import { heldReservationLinkMaxAgeSeconds } from "./held-reservation-link";
 import {
   createReservationAccessCookieCapability,
   issueReservationAccessCookie,
@@ -43,7 +44,11 @@ export const exchangeCapability = (
       });
       const { expires, ...cookie } =
         yield* issueReservationInvitationCookie(invitation);
-      return { ...cookie, expiresAt: expires.getTime() };
+      return {
+        ...cookie,
+        expiresAt: expires.getTime(),
+        keepForSeconds: heldReservationLinkMaxAgeSeconds,
+      };
     }
 
     const token = yield* Schema.decodeEffect(reservationAccessTokenSchema)(
@@ -58,5 +63,9 @@ export const exchangeCapability = (
       orderId,
       capability,
     });
-    return { ...cookie, expiresAt: expires.getTime() };
+    return {
+      ...cookie,
+      expiresAt: expires.getTime(),
+      keepForSeconds: heldReservationLinkMaxAgeSeconds,
+    };
   }).pipe(Effect.mapError(() => new CapabilityExchangeRejected()));

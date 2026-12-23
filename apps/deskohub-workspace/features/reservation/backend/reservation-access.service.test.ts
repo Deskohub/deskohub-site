@@ -283,7 +283,10 @@ describe("ReservationAccessService", () => {
   test("returns an invalid-link state without reads when the request is not authorized", async () => {
     const result = await runAccess({ authorized: false });
 
-    expect(result.access).toEqual({ state: "invalid_link" });
+    expect(result.access).toEqual({
+      state: "invalid_link",
+      reopenLink: true,
+    });
     expect(result.findById).not.toHaveBeenCalled();
     expect(result.getReservation).not.toHaveBeenCalled();
     expect(result.resolveCustomerAccessCode).not.toHaveBeenCalled();
@@ -644,7 +647,10 @@ describe("ReservationAccessService", () => {
         liveRecord: liveRecord(),
       });
 
-      expect(result.access).toEqual({ state: "invalid_link" });
+      expect(result.access).toEqual({
+        state: "invalid_link",
+        reopenLink: true,
+      });
       expect(result.isAuthorized).toHaveBeenCalledWith(
         expect.objectContaining({ orderId, permission: "view-access-code" })
       );
