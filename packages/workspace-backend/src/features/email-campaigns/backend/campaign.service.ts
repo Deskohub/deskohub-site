@@ -603,7 +603,9 @@ export class CampaignService extends Context.Service<
               (edit.content !== undefined ||
                 edit.purpose !== undefined ||
                 edit.templateKey !== undefined);
-            const current = changesText
+            // Unlinking a written email leaves the campaign its text.
+            const takesText = changesText || edit.emailId === null;
+            const current = takesText
               ? yield* withOwnText(locked.value)
               : locked.value;
             if (current.emailId && changesText) {
@@ -629,7 +631,7 @@ export class CampaignService extends Context.Service<
             return yield* writeEdit(
               {
                 ...edit,
-                ...(changesText && {
+                ...(takesText && {
                   emailId: null,
                   content: content ?? current.content,
                 }),
@@ -655,10 +657,7 @@ export class CampaignService extends Context.Service<
           const automation = yield* lockAutomation(edit.campaignId, "update");
           const locked = yield* lockDraft(edit.campaignId);
           if (Option.isNone(locked)) return Option.none<Campaign>();
-          const current =
-            edit.emailId === undefined
-              ? yield* withOwnText(locked.value)
-              : locked.value;
+          const current = yield* withOwnText(locked.value);
           if (current.emailId && edit.emailId === undefined)
             return yield* new CampaignPublishedEmailInvalid({
               reason: "inline-content",

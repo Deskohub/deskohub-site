@@ -456,13 +456,17 @@ const states = {
 const readEverywhere = async (campaignId: CampaignId) => {
   const detail = await invoke("getCampaign", { campaignId });
   const editor = await invoke("getCampaignEditorContent", { campaignId });
-  const listed = (await invoke("listCampaigns", {})).campaigns.find(
+  const listed = (await invoke("listCampaigns", {})).find(
     ({ id }) => id === campaignId
   );
-  const preview = await invoke("previewCampaignTemplate", {
-    templateKey: "workspace",
-    preview: { _tag: "Campaign", campaignId, locale: "cs-CZ" },
-  });
+  // Only a library email's preview also has the preheader apart.
+  const { preheader: _preheader, ...preview } = await invoke(
+    "previewCampaignTemplate",
+    {
+      templateKey: "workspace",
+      preview: { _tag: "Campaign", campaignId, locale: "cs-CZ" },
+    }
+  );
   const texts = {
     detail: detail.content,
     detailLocales: detail.locales,

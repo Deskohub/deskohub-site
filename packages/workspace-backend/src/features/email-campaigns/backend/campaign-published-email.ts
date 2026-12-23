@@ -18,7 +18,6 @@ import {
 import {
   type CampaignRow,
   emailCampaignAutomations,
-  emailCampaignAutomationVersions,
   emailCampaignSends,
   emailCampaigns,
 } from "@deskohub/workspace-backend/db/schema";
@@ -52,7 +51,7 @@ import {
   campaignContentLocaleOrder,
   campaignLocaleEntries,
 } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
-import { and, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { Effect, Option, Result, Schema } from "effect";
 import { resolveEmailDocumentLocale } from "../../emails/email-content-locale";
 import {
@@ -442,18 +441,25 @@ export const lockCampaignEmailPublication = Effect.fn(
 });
 
 /**
- * Editable campaigns (one-off drafts and non-archived automations) follow the
- * latest publication; confirmed one-off sends and archived automations use
- * their frozen version. An email republished with another purpose no longer
- * matches its campaigns until an administrator unlinks it and links it again,
- * since the purpose decides whether consent is required.
+ * Whether the version was published by the time its automation was archived.
+ * The text move can create the email after that, so the versions it published
+ * with the email, in the same transaction and thus at the same time, count.
+ */
+const publishedByArchiving = sql`${emailVersions.publishedAt} <= greatest(coalesce(${emailCampaignAutomations.archivedAt}, 'infinity'), ${emails.createdAt})`;
+
+/**
+ * The version each linked campaign says it sends. Editable campaigns (one-off
+ * drafts and non-archived automations) follow the latest publication, and
+ * confirmed one-off sends use their frozen version. An archived automation
+ * keeps the latest publication from before it was archived, active or not:
+ * nothing its library email publishes later is its text. An editable
+ * campaign's email republished with another purpose no longer matches until
+ * an administrator unlinks it and links it again, since the purpose decides
+ * whether consent is required.
  */
 export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
   function* (db: WorkspaceDatabaseClient, campaigns: readonly CampaignRow[]) {
-    const documents = new Map<
-      CampaignId,
-      { readonly document: EmailDocument }
-    >();
+    const documents = new Map<CampaignId, CampaignEmailPublication>();
     const linked = campaigns.filter(({ emailId }) => emailId !== null);
     if (linked.length === 0) return documents;
 
@@ -471,7 +477,12 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
           status: emailCampaigns.status,
           purpose: emailCampaigns.purpose,
           templateKey: emailCampaigns.templateKey,
-          document: emailVersions.document,
+          email: {
+            emailId: emails.id,
+            title: emails.title,
+            versionId: emailVersions.id,
+            document: emailVersions.document,
+          },
         })
         .from(emailCampaigns)
         .innerJoin(emails, eq(emails.id, emailCampaigns.emailId))
@@ -507,13 +518,13 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
         .orderBy(emailCampaigns.id, desc(emailVersions.versionNumber));
       for (const row of rows) {
         const document = Option.getOrUndefined(
-          decodePublishedDocument(row.document)
+          decodePublishedDocument(row.email.document)
         );
         if (
           document?.purpose === row.purpose &&
           (row.status === "draft" || document.templateKey === row.templateKey)
         )
-          documents.set(row.campaignId, { document });
+          documents.set(row.campaignId, { ...row.email, document });
       }
     }
 
@@ -524,20 +535,18 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
           status: emailCampaigns.status,
           purpose: emailCampaigns.purpose,
           templateKey: emailCampaigns.templateKey,
-          document: emailVersions.document,
+          email: {
+            emailId: emails.id,
+            title: emails.title,
+            versionId: emailVersions.id,
+            document: emailVersions.document,
+          },
         })
         .from(emailCampaigns)
         .innerJoin(emails, eq(emails.id, emailCampaigns.emailId))
         .leftJoin(
           emailCampaignAutomations,
           eq(emailCampaignAutomations.campaignId, emailCampaigns.id)
-        )
-        .leftJoin(
-          emailCampaignAutomationVersions,
-          eq(
-            emailCampaignAutomationVersions.id,
-            emailCampaignAutomations.activeVersionId
-          )
         )
         .innerJoin(
           emailVersions,
@@ -550,10 +559,8 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
               ),
               and(
                 eq(emailCampaigns.status, "archived"),
-                eq(
-                  emailVersions.id,
-                  emailCampaignAutomationVersions.frozenEmailVersionId
-                )
+                publishedByArchiving,
+                sql`${emailVersions.document}->>'purpose' = ${emailCampaigns.purpose}`
               )
             )
           )
@@ -567,10 +574,10 @@ export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
         .orderBy(emailCampaigns.id, desc(emailVersions.versionNumber));
       for (const row of rows) {
         const document = Option.getOrUndefined(
-          decodePublishedDocument(row.document)
+          decodePublishedDocument(row.email.document)
         );
         if (document?.purpose === row.purpose)
-          documents.set(row.campaignId, { document });
+          documents.set(row.campaignId, { ...row.email, document });
       }
     }
 
