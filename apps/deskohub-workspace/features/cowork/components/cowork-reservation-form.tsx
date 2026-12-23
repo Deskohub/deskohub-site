@@ -106,6 +106,7 @@ import { UnboxedFormItem } from "@/shared/components/ui/unboxed-form-item";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
+import { writeWorkstationOrigin } from "../cowork-workstation-origin-link";
 import {
   CoworkEntryPackBanner,
   CoworkEntryPackCardDialog,
@@ -118,7 +119,10 @@ import {
   CoworkTeamTableCta,
   type CoworkTeamTableOffer,
 } from "./cowork-team-table-cta";
-import { useCoworkAddonNormalization } from "./use-cowork-addon-normalization";
+import {
+  type CoworkWorkstationOriginValues,
+  useCoworkAddonNormalization,
+} from "./use-cowork-addon-normalization";
 import { useCoworkAdvertisedPrices } from "./use-cowork-advertised-prices";
 import { useCoworkSelectionAvailability } from "./use-cowork-selection-availability";
 
@@ -129,6 +133,8 @@ type CoworkReservationFormProps = {
   initialReservation?: NormalizedCoworkReservationOrder;
   initialAdvertisedPrices?: ReadonlyArray<PreloadedAdvertisedPrice>;
   initialValues?: CoworkReservationInput;
+  /** Whether the form had added the workstation in `initialValues`. */
+  initialWorkstationAutoAdded?: boolean;
   locale: Locale;
   /**
    * Whether the overnight-stay release is open, so a Reserved Desk can be
@@ -197,6 +203,7 @@ export function CoworkReservationForm({
   initialReservation,
   initialAdvertisedPrices = [],
   initialValues,
+  initialWorkstationAutoAdded = false,
   locale,
   overnightStayOffered = false,
   passPurchaseOffered = true,
@@ -217,14 +224,19 @@ export function CoworkReservationForm({
       ? getCoworkReservationDefaultValues(initialReservation)
       : coworkSelectionLink.read(searchParams, { locale }));
   const form = useForm<
-    CoworkReservationInput & ReservationEmailConfirmationValues,
+    CoworkReservationInput &
+      CoworkWorkstationOriginValues &
+      ReservationEmailConfirmationValues,
     unknown,
     CoworkReservationData
   >({
     resolver: effectSchemaResolver(
       coworkReservationSchema(defaultPhoneRegion(locale))
     ),
-    defaultValues,
+    defaultValues: {
+      ...defaultValues,
+      workstationAutoAdded: initialWorkstationAutoAdded,
+    },
     mode: "onBlur",
     reValidateMode: "onChange",
   });
@@ -245,7 +257,6 @@ export function CoworkReservationForm({
   const offersStayChoice =
     overnightStayOffered && canCoworkTierHaveOvernightStay(selectedTier);
   const isOvernightStay = offersStayChoice && selectedStay === "overnight";
-  useReservationSelectionUrl(coworkSelectionLink, selection);
   const allowedMonitorOptions =
     getAllowedMonitorOptionsForCoworkTier(selectedTier);
   const {
@@ -358,6 +369,7 @@ export function CoworkReservationForm({
     isWorkstationOptional,
     onManualWorkstationSelection,
     onTierChange,
+    workstationAutoAdded,
   } = useCoworkAddonNormalization({
     form,
     selection,
@@ -365,6 +377,15 @@ export function CoworkReservationForm({
     workstationIncluded: workstationCovered,
     workstationOnlyWhenRequired: appliedPack?.tier === "reserved-desk",
   });
+  useReservationSelectionUrl(
+    {
+      write: (current: typeof selection) => ({
+        ...coworkSelectionLink.write(current),
+        ...writeWorkstationOrigin(current, workstationAutoAdded),
+      }),
+    },
+    selection
+  );
 
   const checkoutForm = (
     <ReservationCheckoutForm
@@ -653,6 +674,7 @@ export function CoworkReservationForm({
             workstationCovered={workstationCovered}
             monitorOptionsAvailabilitySettled={workstation.settled}
             locale={locale}
+            monitorOption={selectedMonitorOption}
             onManualSelection={onManualWorkstationSelection}
             onUncoveredSelection={
               appliedPack?.tier === "reserved-desk"
@@ -875,10 +897,16 @@ function CoworkCoffeeAddonField({
   );
 }
 
+/**
+ * The workstation switch and its monitor list. Both show the watched
+ * `monitorOption`, because a cleared controlled field shows its default
+ * again: a workstation the form opened with would stay on.
+ */
 function CoworkWorkstationAddonField({
   allowedMonitorOptions,
   control,
   isWorkstationRequired,
+  monitorOption,
   monitorOptionsAvailabilitySettled,
   locale,
   onManualSelection,
@@ -894,6 +922,7 @@ function CoworkWorkstationAddonField({
     CoworkReservationData
   >;
   readonly isWorkstationRequired: boolean;
+  readonly monitorOption: CoworkReservationInput["monitorOption"];
   readonly monitorOptionsAvailabilitySettled: boolean;
   readonly locale: Locale;
   readonly onManualSelection: () => void;
@@ -914,14 +943,11 @@ function CoworkWorkstationAddonField({
   );
   // RHF keeps one focus target per field, so validation focus lands on the
   // selected radio, or the first one the visitor can choose.
-  const getMonitorFocusOption = (selectedOption: string | undefined) =>
-    (
-      selectableMonitorOptions.find(
-        (option) => option.value === selectedOption
-      ) ??
-      selectableMonitorOptions[0] ??
-      visibleMonitorOptions[0]
-    )?.value;
+  const monitorFocusOption = (
+    selectableMonitorOptions.find((option) => option.value === monitorOption) ??
+    selectableMonitorOptions[0] ??
+    visibleMonitorOptions[0]
+  )?.value;
 
   return (
     <FormField
@@ -932,7 +958,7 @@ function CoworkWorkstationAddonField({
           <CoworkOptionalAddonToggle
             addon="workstation"
             checked={
-              field.value !== undefined ||
+              monitorOption !== undefined ||
               isWorkstationRequired ||
               workstationCovered
             }
@@ -966,7 +992,7 @@ function CoworkWorkstationAddonField({
             }}
             priceLabel={priceLabel}
           />
-          {field.value !== undefined && (
+          {monitorOption !== undefined && (
             <div
               data-cowork-monitor-options
               className="rounded-3xl border border-aquamarine-green/25 bg-aquamarine-green/8 p-4 md:col-span-2"
@@ -985,7 +1011,7 @@ function CoworkWorkstationAddonField({
                   className="grid gap-3 sm:grid-cols-3"
                 >
                   {visibleMonitorOptions.map((option) => {
-                    const isSelected = field.value === option.value;
+                    const isSelected = monitorOption === option.value;
                     const isDisabled = isMonitorOptionDisabled(option.value);
 
                     return (
@@ -1015,7 +1041,7 @@ function CoworkWorkstationAddonField({
                             }
                           }}
                           ref={
-                            option.value === getMonitorFocusOption(field.value)
+                            option.value === monitorFocusOption
                               ? field.ref
                               : undefined
                           }
