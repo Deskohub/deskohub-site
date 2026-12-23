@@ -888,6 +888,8 @@
   "reservations_reason_time_ran_out": "Čas vypršal",
   "reservations_reason_refund": "Peniaze sa vracajú",
   "reservations_reason_email_late": "E-mail mešká (naša chyba)",
+  "reservations_reason_access_pending": "Posielame nové prístupové údaje",
+  "reservations_reason_access_failed": "Nové prístupové údaje neprišli (naša chyba)",
   "reservations_countdown_open_now": "Dnes · otvorené",
   "reservations_countdown_today": "Dnes",
   "reservations_countdown_tomorrow": "Zajtra",

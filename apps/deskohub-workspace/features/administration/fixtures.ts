@@ -282,30 +282,35 @@ const getFixtureLifecycle = (reservation: AdministrationReservationSummary) => {
     case "confirmation_issue":
       return getAdministrationReservationLifecycle({
         fulfillmentState: "failed",
+        fulfilledAt: null,
         paymentState: "paid",
         reservationState: "confirmed",
       });
     case "complete":
       return getAdministrationReservationLifecycle({
         fulfillmentState: "fulfilled",
+        fulfilledAt: Temporal.Instant.from("2026-11-01T12:00:00Z"),
         paymentState: "paid",
         reservationState: "confirmed",
       });
     case "cancelled":
       return getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "cancelled",
         reservationState: "cancelled",
       });
     case "confirming":
       return getAdministrationReservationLifecycle({
         fulfillmentState: "processing",
+        fulfilledAt: null,
         paymentState: "paid",
         reservationState: "confirming",
       });
     default:
       return getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "pending",
         reservationState: "held",
       });

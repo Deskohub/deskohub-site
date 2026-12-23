@@ -874,6 +874,8 @@
   "reservations_reason_time_ran_out": "समय खत्म हो गया",
   "reservations_reason_refund": "रिफ़ंड आ रहा है",
   "reservations_reason_email_late": "ईमेल में देरी (हमारी गलती)",
+  "reservations_reason_access_pending": "नई प्रवेश जानकारी भेजी जा रही है",
+  "reservations_reason_access_failed": "नई प्रवेश जानकारी नहीं पहुँची (हमारी गलती)",
   "reservations_countdown_open_now": "आज · अभी खुला",
   "reservations_countdown_today": "आज",
   "reservations_countdown_tomorrow": "कल",

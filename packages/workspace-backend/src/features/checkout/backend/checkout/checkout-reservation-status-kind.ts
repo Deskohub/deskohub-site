@@ -1,6 +1,7 @@
 import type { CheckoutStatusKind } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import type { LatePaymentRecovery, PaymentState } from "../../../../db/schema";
 import type { WorkspaceReservation } from "../../../reservation/backend/workspace-reservation.repository";
+import { isFulfilledReservation } from "../../../reservation/fulfilled-reservation";
 
 export type CheckoutReservationStatusKind = Exclude<
   CheckoutStatusKind,
@@ -16,7 +17,11 @@ const paidFulfillmentGracePeriod = { minutes: 10 };
 
 type StatusKindReservation = Pick<
   WorkspaceReservation,
-  "fulfillmentState" | "paidAt" | "paymentState" | "reservationState"
+  | "fulfilledAt"
+  | "fulfillmentState"
+  | "paidAt"
+  | "paymentState"
+  | "reservationState"
 >;
 
 export const toCheckoutStatusKind = (
@@ -42,6 +47,9 @@ const getPaidStatusKind = (
   reservation: StatusKindReservation,
   now: Temporal.Instant
 ): CheckoutReservationStatusKind => {
+  // The status page tells the state of a finished booking's new access
+  // details from its fulfillment status (`getAccessUpdate`).
+  if (isFulfilledReservation(reservation)) return "fulfilled";
   const isOverdue = isPaidFulfillmentOverdue(reservation, now);
   switch (reservation.fulfillmentState) {
     case "fulfilled":

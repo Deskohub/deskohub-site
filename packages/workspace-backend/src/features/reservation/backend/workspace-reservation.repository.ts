@@ -30,6 +30,7 @@ import {
   lte,
   ne,
   notExists,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -948,8 +949,14 @@ const recordRequestedCancellationClaim = Effect.fnUntraced(function* (
               )
             )
           : sql`${workspaceReservations.paymentState} <> 'pending'`,
-        sql`${workspaceReservations.fulfillmentState} <> 'processing'`,
-        sql`${workspaceReservations.fulfillmentState} <> 'awaiting_delivery'`
+        // Mirrors `getCancellationBlockingDelivery`.
+        or(
+          isNotNull(workspaceReservations.fulfilledAt),
+          notInArray(workspaceReservations.fulfillmentState, [
+            "processing",
+            "awaiting_delivery",
+          ])
+        )
       )
     )
     .returning();

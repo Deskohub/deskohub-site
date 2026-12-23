@@ -35,6 +35,7 @@ import {
 } from "../../db/schema";
 import { WorkspaceLocks } from "../../db/workspace-locks";
 import type { ReadLimitExceededError } from "../../shared/backend/read-limit";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { PassPurchaseInvoiceDocuments } from "./accounting-document-factories";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { allocateAnnualNumber } from "./document-numbering";
@@ -49,7 +50,6 @@ import {
   isManualInvoiceDocument,
   type ManualInvoiceDocument,
 } from "./invoice-document-schema";
-import { isFulfilledReservation } from "./invoice-eligibility";
 import {
   asReservationInvoice,
   isChainTail,
@@ -504,7 +504,6 @@ export class InvoiceRepository extends Context.Service<
                 dotyposReservationId:
                   workspaceReservations.dotyposReservationId,
                 paidAt: workspaceReservations.paidAt,
-                fulfillmentState: workspaceReservations.fulfillmentState,
                 fulfilledAt: workspaceReservations.fulfilledAt,
                 reservationState: workspaceReservations.reservationState,
                 paymentAttemptState: paymentAttempts.state,

@@ -874,6 +874,8 @@
   "reservations_reason_time_ran_out": "Time ran out",
   "reservations_reason_refund": "Refund on its way",
   "reservations_reason_email_late": "Email late (our bad)",
+  "reservations_reason_access_pending": "New access details on the way",
+  "reservations_reason_access_failed": "New access details not delivered (our fault)",
   "reservations_countdown_open_now": "Today · open now",
   "reservations_countdown_today": "Today",
   "reservations_countdown_tomorrow": "Tomorrow",

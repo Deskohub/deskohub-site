@@ -1158,6 +1158,32 @@ describe("CheckoutStatusService", () => {
       });
     });
 
+    test.each(["processing", "awaiting_delivery", "failed"] as const)(
+      "keeps a delivered booking confirmed and reachable for support while its new access details are %s",
+      async (fulfillmentState) => {
+        const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
+          fulfillmentState,
+          fulfilledAt: paidAt,
+        });
+
+        expect(status).toMatchObject({
+          status: "fulfilled",
+          fulfillmentStatus: fulfillmentState,
+          supportContactPrefill: { email: testEmailAddress("ada") },
+        });
+      }
+    );
+
+    test("leaves the contact lookup out once the access details are delivered", async () => {
+      const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
+        fulfillmentState: "fulfilled",
+        fulfilledAt: paidAt,
+      });
+
+      expect(status).toMatchObject({ status: "fulfilled" });
+      expect(status).not.toHaveProperty("supportContactPrefill");
+    });
+
     test.each([
       ["confirmed", "CONFIRMED", true],
       ["confirmed", "CANCELLED", false],

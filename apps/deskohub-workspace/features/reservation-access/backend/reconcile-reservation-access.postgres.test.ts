@@ -8,21 +8,25 @@ import {
   DotyposReservationIdSchema,
   DotyposService,
 } from "@deskohub/dotypos";
-import { EmailDeliveryIdSchema } from "@deskohub/email";
+import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import {
   AlgoPinSchema,
   IgloohomePinIdSchema,
   IgloohomeRequestError,
   IgloohomeService,
 } from "@deskohub/igloohome";
+import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import {
   AccessDeliveryRefresh,
   FulfillmentLedger,
 } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { workspaceReservations } from "@/db/schema";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
+import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { ReservationAccessService } from "@/features/reservation-access/backend/reservation-access.service";
@@ -399,6 +403,228 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       })
     );
   });
+
+  const deliverRefresh = Effect.fnUntraced(function* (
+    id: WorkspaceReservationId,
+    deliveryId: EmailDeliveryId
+  ) {
+    const ledger = yield* FulfillmentLedger;
+    const claimed = yield* ledger.claimPaidFulfillment({
+      id,
+      staleProcessingBefore: now,
+    });
+    if (!claimed) throw new Error("Missing refresh claim");
+    yield* ledger
+      .markAwaitingCustomerEmailDelivery({
+        id,
+        customerEmailDeliveryId: deliveryId,
+        expectedActiveCustomerEmailDeliveryId:
+          claimed.activeCustomerEmailDeliveryId ?? null,
+      })
+      .pipe(
+        Effect.provideService(
+          AccessDeliveryRefresh,
+          claimed.accessDeliveryRefreshAt ?? null
+        )
+      );
+  });
+
+  const moveOneDay = (fixture: Awaited<ReturnType<typeof setup>>) => {
+    fixture.change({
+      startDate: start.add({ hours: 24 }).toString(),
+      endDate: end.add({ hours: 24 }).toString(),
+    });
+    return fixture.reconcile();
+  };
+
+  const newDeliveryId = () =>
+    EmailDeliveryIdSchema.make(`refresh-${crypto.randomUUID()}`);
+
+  const readReservation = async (id: WorkspaceReservationId) => {
+    const [row] = await Effect.runPromise(
+      database.db
+        .select({
+          fulfillmentState: workspaceReservations.fulfillmentState,
+          fulfilledAt: workspaceReservations.fulfilledAt,
+          complete: sql<boolean>`${reservationStatusCondition("complete")}`,
+          inProgress: sql<boolean>`${reservationStatusCondition("in_progress")}`,
+        })
+        .from(workspaceReservations)
+        .where(eq(workspaceReservations.id, id))
+    );
+    if (!row) throw new Error("Missing reservation");
+    return row;
+  };
+
+  test("a moved booking stays finished on its first delivery date through every send outcome", async () => {
+    const fixture = await setup();
+    const { fulfilledAt: firstDeliveredAt } = await readReservation(fixture.id);
+    if (!firstDeliveredAt) throw new Error("Missing first delivery");
+    const expectFinished = async (fulfillmentState: string) => {
+      const row = await readReservation(fixture.id);
+      expect(row).toMatchObject({
+        fulfillmentState,
+        complete: true,
+        inProgress: false,
+      });
+      expect(row.fulfilledAt?.toString()).toBe(firstDeliveredAt.toString());
+    };
+
+    await moveOneDay(fixture);
+    await expectFinished("not_started");
+
+    const deliveryId = newDeliveryId();
+    await fixture.run(deliverRefresh(fixture.id, deliveryId));
+    await expectFinished("awaiting_delivery");
+
+    await fixture.run(
+      Effect.flatMap(FulfillmentLedger, (ledger) =>
+        ledger.markCustomerEmailDeliveryFailed({
+          customerEmailDeliveryId: deliveryId,
+          failureCode: "fulfillment_email_failed",
+          failedAt: now,
+        })
+      )
+    );
+    await expectFinished("failed");
+
+    // The failure stays claimable, so the send is retried.
+    const retryId = newDeliveryId();
+    await fixture.run(deliverRefresh(fixture.id, retryId));
+    await fixture.run(
+      Effect.flatMap(FulfillmentLedger, (ledger) =>
+        ledger.markCustomerEmailDeliveryFulfilled({
+          customerEmailDeliveryId: retryId,
+          fulfilledAt: now.add({ minutes: 5 }),
+        })
+      )
+    );
+    await expectFinished("fulfilled");
+
+    // Verdicts at or before the resend's own delivery change nothing.
+    const bounce = (failedAt: Temporal.Instant) =>
+      fixture.run(
+        Effect.flatMap(FulfillmentLedger, (ledger) =>
+          ledger.markCustomerEmailDeliveryFailed({
+            customerEmailDeliveryId: retryId,
+            failureCode: "fulfillment_email_failed",
+            failedAt,
+          })
+        )
+      );
+    expect(await bounce(now.add({ minutes: 4 }))).toBeNull();
+    expect(await bounce(now.add({ minutes: 5 }))).toBeNull();
+    await expectFinished("fulfilled");
+    expect(await bounce(now.add({ minutes: 6 }))).not.toBeNull();
+    await expectFinished("failed");
+  });
+
+  test("provider acceptance of a resend keeps the first delivery date", async () => {
+    const fixture = await setup();
+    const before = await readReservation(fixture.id);
+    await moveOneDay(fixture);
+    await fixture.run(
+      Effect.gen(function* () {
+        const ledger = yield* FulfillmentLedger;
+        const claimed = yield* ledger.claimPaidFulfillment({
+          id: fixture.id,
+          staleProcessingBefore: now,
+        });
+        yield* ledger
+          .markFulfilled({
+            id: fixture.id,
+            fulfilledAt: now,
+            customerEmailDeliveryId: newDeliveryId(),
+          })
+          .pipe(
+            Effect.provideService(
+              AccessDeliveryRefresh,
+              claimed?.accessDeliveryRefreshAt ?? null
+            )
+          );
+      })
+    );
+    const after = await readReservation(fixture.id);
+    expect(after.fulfillmentState).toBe("fulfilled");
+    expect(after.fulfilledAt?.toString()).toBe(before.fulfilledAt?.toString());
+  });
+
+  test("a booking moved before its first delivery finishes on that delivery, and its bounce undoes it", async () => {
+    const fixture = await setup();
+    await database.pool.query(
+      "update workspace_reservations set fulfillment_state = 'processing', fulfilled_at = null where id = $1",
+      [fixture.id]
+    );
+    await moveOneDay(fixture);
+    expect(await readReservation(fixture.id)).toMatchObject({
+      fulfilledAt: null,
+      complete: false,
+    });
+    const deliveryId = newDeliveryId();
+    await fixture.run(deliverRefresh(fixture.id, deliveryId));
+    await fixture.run(
+      Effect.flatMap(FulfillmentLedger, (ledger) =>
+        ledger.markCustomerEmailDeliveryFulfilled({
+          customerEmailDeliveryId: deliveryId,
+          fulfilledAt: now.add({ minutes: 1 }),
+        })
+      )
+    );
+    const finished = await readReservation(fixture.id);
+    expect(finished.complete).toBe(true);
+    expect(finished.fulfilledAt?.toString()).toBe(
+      now.add({ minutes: 1 }).toString()
+    );
+    await fixture.run(
+      Effect.flatMap(FulfillmentLedger, (ledger) =>
+        ledger.markCustomerEmailDeliveryFailed({
+          customerEmailDeliveryId: deliveryId,
+          failureCode: "fulfillment_email_failed",
+          failedAt: now.add({ minutes: 2 }),
+        })
+      )
+    );
+    expect(await readReservation(fixture.id)).toMatchObject({
+      fulfillmentState: "failed",
+      fulfilledAt: null,
+      complete: false,
+    });
+  });
+
+  test.each(["not_started", "processing", "awaiting_delivery", "failed"])(
+    "a finished booking whose resend is %s can be cancelled",
+    async (state) => {
+      const fixture = await setup();
+      await moveOneDay(fixture);
+      await database.pool.query(
+        `update workspace_reservations set fulfillment_state = $1,
+           active_customer_email_delivery_id = $2,
+           fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed'
+         where id = $3`,
+        [
+          state,
+          state === "awaiting_delivery" ? newDeliveryId() : null,
+          fixture.id,
+        ]
+      );
+      const claimed = await Effect.runPromise(
+        Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
+          reservations.claimRequestedCancellation({
+            id: fixture.id,
+            cause: "operator",
+            staleCancellingBefore: now,
+          })
+        ).pipe(
+          Effect.provide(
+            WorkspaceReservationRepository.Default.pipe(
+              Layer.provide(database.layer)
+            )
+          )
+        )
+      );
+      expect(claimed?.reservationState).toBe("cancelling");
+    }
+  );
 
   test.each(["Dotypos", "Workspace"])(
     "invalidates an issued grant after cancellation in %s",

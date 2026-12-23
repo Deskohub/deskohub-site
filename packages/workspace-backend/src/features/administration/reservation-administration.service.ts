@@ -50,6 +50,7 @@ import {
 } from "../reservation/backend/workspace-reservation.service";
 import {
   canCancelReservation,
+  getCancellationBlockingDelivery,
   REQUESTED_CANCELLATION_RETRY_AFTER_MS,
 } from "../reservation/reservation-cancellation-policy";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
@@ -836,9 +837,10 @@ const cancellationFailed = (
 
 /** Why a reservation that can't be cancelled in its current state is refused. */
 const getUncancellableReservationError = (
-  current: Pick<WorkspaceReservation, "fulfillmentState">
+  current: Pick<WorkspaceReservation, "fulfillmentState" | "fulfilledAt">
 ) => {
-  if (current.fulfillmentState === "awaiting_delivery") {
+  const delivery = getCancellationBlockingDelivery(current);
+  if (delivery === "awaiting_delivery") {
     return new ReservationAdministrationError({
       code: "not_cancellable",
       reason: "delivery_in_progress",
@@ -846,7 +848,7 @@ const getUncancellableReservationError = (
         "The confirmation email is still being delivered. Try again after delivery completes.",
     });
   }
-  if (current.fulfillmentState === "processing") {
+  if (delivery === "processing") {
     return new ReservationAdministrationError({
       code: "not_cancellable",
       reason: "confirmation_in_progress",

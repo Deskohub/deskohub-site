@@ -5,6 +5,7 @@ import {
   type DotyposTable,
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
+import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
 import { checkoutStatusTraits } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import type { PaymentPageProviderObservation } from "@deskohub/workspace-domain/features/checkout/payment-page-provider-observation";
 import { getPaymentAttemptAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
@@ -941,6 +942,10 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
               const supportContactPrefill =
                 (input.includeSupportContact ?? true) &&
                 (checkoutStatusTraits[status.statusKind].showsCustomerContact ||
+                  getOrderAccessUpdate({
+                    status: status.statusKind,
+                    fulfillmentStatus: reservation.fulfillmentState,
+                  }) !== undefined ||
                   reservationPeople !== undefined)
                   ? yield* loadSupportContactPrefill(reservation)
                   : undefined;

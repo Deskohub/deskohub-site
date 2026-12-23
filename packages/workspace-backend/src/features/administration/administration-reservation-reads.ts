@@ -383,6 +383,9 @@ const reservationStatusSort = sql<string>`case
     then 'Abandoned'
   when ${workspaceReservations.reservationState} = 'cancelled' then 'Cancelled'
   when ${workspaceReservations.fulfillmentState} = 'fulfilled' then 'Complete'
+  when ${workspaceReservations.fulfilledAt} is not null
+    and ${workspaceReservations.reservationState} <> 'cancelling'
+    then 'Delivering confirmation'
   when ${workspaceReservations.reservationState} = 'cancelling' then 'Cancelling'
   when ${workspaceReservations.reservationState} = 'hold_expired' then 'Expired'
   when ${workspaceReservations.fulfillmentState} = 'awaiting_delivery'
@@ -1219,6 +1222,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           dotyposStatus: live.reservation?.status,
           failureCode: row.failureCode,
           fulfillmentState: row.fulfillmentState,
+          fulfilledAt: row.fulfilledAt,
           latePayment,
           latePaymentRecovery: recoveryState,
           paymentState: row.paymentState,

@@ -76,7 +76,7 @@ import {
   getReservationDate,
   isAdministrationDateInRange,
 } from "./reservation-booked-date";
-import { getAdministrationReservationStatus } from "./reservation-status";
+import { isCompletedReservation } from "./reservation-status";
 import { successfulReservationCondition } from "./reservation-status-condition";
 
 const customerPageSize = 24;
@@ -705,6 +705,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
               dotyposReservationId: workspaceReservations.dotyposReservationId,
               reservationDetails: workspaceReservations.reservationDetails,
               fulfillmentState: workspaceReservations.fulfillmentState,
+              fulfilledAt: workspaceReservations.fulfilledAt,
               paymentState: workspaceReservations.paymentState,
               reservationState: workspaceReservations.reservationState,
             })
@@ -755,6 +756,7 @@ type CustomerActivityReservation = Pick<
   | "id"
   | "reservationDetails"
   | "fulfillmentState"
+  | "fulfilledAt"
   | "paymentState"
   | "reservationState"
 >;
@@ -789,7 +791,7 @@ const getCompletedCustomerBooking = ({
 }) => {
   if (reservation.status !== "CONFIRMED") return undefined;
   const row = linkedReservations.get(reservation.id);
-  if (!row || getAdministrationReservationStatus(row).group !== "complete") {
+  if (!row || !isCompletedReservation(row)) {
     return undefined;
   }
   const date = getReservationDate(reservation, row.reservationDetails);

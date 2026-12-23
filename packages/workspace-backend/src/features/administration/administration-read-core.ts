@@ -447,6 +447,7 @@ export const toReservationSummary = ({
       dotyposStatus,
       failureCode: row.failureCode,
       fulfillmentState: row.fulfillmentState,
+      fulfilledAt: row.fulfilledAt,
       latePayment,
       latePaymentRecovery: recoveryState,
       paymentState: row.paymentState,

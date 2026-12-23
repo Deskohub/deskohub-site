@@ -216,6 +216,7 @@ describe("orderTicketModel", () => {
             {
               status,
               paymentStatus: "paid",
+              fulfillmentStatus: "fulfilled",
               ...(status === "cancelled" && { reservationCancelled: true }),
               withdrawal,
             },
@@ -231,12 +232,45 @@ describe("orderTicketModel", () => {
         });
   });
 
+  test("keeps a confirmed booking's PIN and names its outstanding new access details", () => {
+    for (const [fulfillmentStatus, reason] of [
+      ["not_started", "access-pending"],
+      ["processing", "access-pending"],
+      ["awaiting_delivery", "access-pending"],
+      ["failed", "access-failed"],
+    ] as const) {
+      expect(
+        orderTicketModel(
+          { status: "fulfilled", paymentStatus: "paid", fulfillmentStatus },
+          "checking"
+        )
+      ).toEqual({
+        ...bookingTicketOf("fulfilled", "checking"),
+        reason: Option.some(reason),
+      });
+    }
+  });
+
+  test("shows a cancelled booking as cancelled whatever its access details", () => {
+    expect(
+      orderTicketModel(
+        {
+          status: "cancelled",
+          paymentStatus: "paid",
+          fulfillmentStatus: "failed",
+          reservationCancelled: true,
+        },
+        "checking"
+      ).badge
+    ).toBe("cancelled");
+  });
+
   test("shows any other order by its status", () => {
     for (const status of statuses)
       for (const checking of checkings)
         expect(
           orderTicketModel(
-            { status, paymentStatus: "paid" },
+            { status, paymentStatus: "paid", fulfillmentStatus: "fulfilled" },
             checking,
             noRecovery
           )

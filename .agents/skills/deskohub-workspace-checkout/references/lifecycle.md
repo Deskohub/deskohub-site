@@ -96,7 +96,7 @@ State types and check constraints are in `db/schema`. Repositories guard every t
 - `held -> confirming -> confirmed` after verified payment.
 - `held -> hold_expired -> cancelling -> cancelled` for expired unpaid holds; `held -> cancelling -> cancelled` for an unsuccessful terminal payment.
 - `cancelling -> cancellation_failed -> cancelling`.
-- `confirmed -> cancelling -> cancelled` only through operator cancellation. It keeps paid and fulfillment facts, marks paid Nexi attempts `refund_state = 'required'`, refuses while fulfillment is `processing` or `awaiting_delivery`, and requires confirmed provider removal before retiring a live or ambiguous PIN.
+- `confirmed -> cancelling -> cancelled` only through operator cancellation. It keeps paid and fulfillment facts, marks paid Nexi attempts `refund_state = 'required'`, refuses while the first delivery is `processing` or `awaiting_delivery` (a [finished booking](#finished-bookings) can be cancelled during a resend), and requires confirmed provider removal before retiring a live or ambiguous PIN.
 - `cancelled -> confirmed` only through [administrator restore](#administrator-restore) of a paid, confirmed reservation whose operator cancellation finished cleanly. Apart from a payment retry taking the order's own unpaid hold again, nothing else leaves `cancelled`. Cleanup finalizes a cancellation only while the row is still `cancelling`, unpaid, and unconfirmed.
 - Never create a second Dotypos reservation for one `checkout_attempt_key`, or a replacement in the same session before the prior local and Dotypos reservations are cancelled.
 - Administration may overlay a live Dotypos `CANCELLED` status as an operator attention state when the local row is stale. Keep it read-only: it never persists a transition, authorizes access, triggers recovery, or claims Deskohub cancelled the booking.
@@ -117,9 +117,19 @@ State types and check constraints are in `db/schema`. Repositories guard every t
 ### Fulfillment state
 
 - `not_started -> processing -> awaiting_delivery | fulfilled | failed`; `awaiting_delivery -> fulfilled | failed`; `failed -> processing`.
-- `fulfilled -> failed` only for a matching failure or bounce event strictly newer than `fulfilled_at`.
+- `fulfilled -> not_started` when a finished booking's access period moves (`reopenAccessDelivery`), so its new access details are sent.
+- `fulfilled -> failed` only for a matching failure or bounce event strictly newer than the current delivery's completion: the later of `fulfilled_at` and `access_delivery_refresh_at`.
 - `failed -> fulfilled` only with failure code `fulfillment_email_failed` and a matching delivered event strictly newer than `fulfillment_failed_at`.
 - Fulfillment runs only when `payment_state = 'paid'`.
+
+#### Finished bookings
+
+`fulfilled_at` is when the booking finished: its first completed delivery. `fulfillment_state` is the state of the latest access send. The two differ while a moved booking's new access details are sent.
+
+- Ask `isFulfilledReservation` (`features/reservation/fulfilled-reservation.ts`, or `fulfilled_at is not null` in SQL) whether a booking is finished: customer status, staff status and counts, cancellation, invoices and campaign audiences. Read `fulfillment_state` only to run, retry or report the current send.
+- `fulfilled_at` never moves once set. A resend's completion advances `access_delivery_refresh_at` instead, which dates the delivery that a later bounce must be newer than. A bounce clears `fulfilled_at` only when it belongs to the send that set it.
+- `getAccessUpdate` (`workspace-domain`, `features/checkout/access-update.ts`) names the outstanding resend, `pending` or `failed`. Every surface that shows a finished booking must show it too, so finished never hides a customer without current access details. The mobile app mirrors it in `orderAccessUpdate`.
+- A finished booking can be cancelled mid-resend, so `ReservationFulfillment` checks that it is still confirmed right before it sends new access details.
 
 ## Checkout session and attempt keys
 

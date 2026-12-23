@@ -525,6 +525,7 @@ test("refuses cancellation while the confirmation email is still delivering", as
                       "dotypos-awaiting-delivery"
                     ),
                     fulfillmentState: "awaiting_delivery",
+                    fulfilledAt: null,
                     paymentState: "paid",
                     reservationState: "confirmed",
                     updatedAt: Temporal.Now.instant(),
@@ -952,7 +953,11 @@ test("explains each refusal before claiming the reservation", async () => {
         findById: () => Effect.fail(queryError("database down")),
       }),
       refusal({
-        current: { ...cancellableReservation, fulfillmentState: "processing" },
+        current: {
+          ...cancellableReservation,
+          fulfillmentState: "processing",
+          fulfilledAt: null,
+        },
       }),
       refusal({
         current: { ...cancellableReservation, reservationState: "draft" },

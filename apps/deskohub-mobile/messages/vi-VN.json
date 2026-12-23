@@ -867,6 +867,8 @@
   "reservations_reason_time_ran_out": "Đã hết thời gian",
   "reservations_reason_refund": "Đang hoàn tiền",
   "reservations_reason_email_late": "Email đến trễ (lỗi của chúng tôi)",
+  "reservations_reason_access_pending": "Đang gửi thông tin truy cập mới",
+  "reservations_reason_access_failed": "Chưa gửi được thông tin truy cập mới (lỗi của chúng tôi)",
   "reservations_countdown_open_now": "Hôm nay · đang mở",
   "reservations_countdown_today": "Hôm nay",
   "reservations_countdown_tomorrow": "Ngày mai",

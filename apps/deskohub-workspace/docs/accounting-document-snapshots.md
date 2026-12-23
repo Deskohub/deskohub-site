@@ -17,7 +17,7 @@ The reservation experience records personal or business purpose and collects com
 An issued invoice is a separate immutable business record. It owns a unique invoice number, issue time, successful payment, completed access-code delivery, customer, reservation, and the exact document facts used for rendering.
 
 - A successful reservation payment may have at most one valid invoice at a time. A cancelled invoice may be replaced by a new invoice with a new number, which refers to the invoice it replaces.
-- An invoice may be issued only after the customer access code has been delivered. Its fulfilment date is the date of that recorded delivery, not the date for which the workspace was reserved.
+- An invoice may be issued only after the customer access code has been delivered. Its fulfilment date is the date of the first recorded delivery, which a later move of the booking or resend of its access details never changes, not the date for which the workspace was reserved.
 - Repeated or concurrent issuance returns the same invoice rather than consuming another number. A retry returns the valid invoice.
 - No invoice is issued for a reservation that is being cancelled or is cancelled.
 - Invoice numbers use the annual `WS-FV-YYYY-NNNNNN` sequence in Prague time. Committed numbers are never reused and failed issuance does not consume a number.
