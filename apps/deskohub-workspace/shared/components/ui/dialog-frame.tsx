@@ -107,8 +107,8 @@ const revealFocused = (event: React.FocusEvent<HTMLElement>) => {
 };
 
 /**
- * Opens on the panel itself when the control that takes the first focus is
- * below its visible part, so the title and text come first and focus isn't
+ * Opens a scrolling panel on itself when the control that takes the first focus
+ * is below its visible part, so the title and text come first and focus isn't
  * lost out of sight. The next Tab goes to the first control.
  */
 const openInView = (panel: HTMLElement) =>
@@ -116,6 +116,7 @@ const openInView = (panel: HTMLElement) =>
   queueMicrotask(() => {
     const focused = document.activeElement;
     if (
+      panel.scrollHeight > panel.clientHeight &&
       focused !== panel &&
       panel.contains(focused) &&
       focused &&
