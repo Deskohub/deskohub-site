@@ -1,5 +1,5 @@
 import { isSupportedLocale } from "@deskohub/i18n/locale-registry";
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 import type { AppLocale } from "../i18n/app-locale";
 
 /** The signed-in customer as the app needs it. */
@@ -12,15 +12,21 @@ export interface AuthUser {
  * Where the app's session stands. `restoring` covers the first read after a
  * launch, before the stored cookie (native) or the site cookie (web) has been
  * checked; routes wait on it instead of flashing the sign-in screen.
+ * `unconfirmed` means the read failed or its answer made no sense, so nothing
+ * says whether a session exists. `refused` means the browser holds the very
+ * session a reauthentication refused (`refused-session.ts`), which never
+ * opens.
  */
 export type AuthSessionState =
   | { readonly status: "restoring" }
+  | { readonly status: "unconfirmed" }
   | { readonly status: "signed-out" }
+  | { readonly status: "refused" }
   | {
       readonly status: "signed-in";
       readonly user: AuthUser;
       readonly signedInAt: Date;
-      readonly sessionId?: string;
+      readonly sessionId: string;
       /**
        * The language the account saved, when the app is translated into it.
        * Absent when the account saved none or one this app version lacks.
@@ -38,31 +44,51 @@ export interface SessionSnapshot {
         };
         readonly session: {
           readonly createdAt: Date | string;
-          readonly id?: string;
+          readonly id: string;
         };
       }
     | null
     | undefined;
   readonly isPending: boolean;
+  readonly error?: { readonly status?: number } | null | undefined;
 }
 
-export const toAuthSessionState = ({
-  data,
-  isPending,
-}: SessionSnapshot): AuthSessionState => {
+/**
+ * Whether an answered session read names a session. Something between the app
+ * and the server, such as a Wi-Fi login page, can answer with anything.
+ */
+export const namesSession: (answer: unknown) => boolean = Schema.is(
+  Schema.Struct({
+    user: Schema.Struct({ id: Schema.String }),
+    session: Schema.Struct({ id: Schema.String }),
+  })
+);
+
+export const toAuthSessionState = (
+  { data, isPending, error }: SessionSnapshot,
+  /** The recorded refused session's id, if any. */
+  refusedSessionId: string | null = null
+): AuthSessionState => {
   if (data !== null && data !== undefined) {
+    if (!namesSession(data)) return { status: "unconfirmed" };
+    if (refusedSessionId === data.session.id) return { status: "refused" };
     const { locale } = data.user;
     return {
       status: "signed-in",
       user: { id: data.user.id, email: data.user.email },
       signedInAt: new Date(data.session.createdAt),
-      ...(data.session.id === undefined ? {} : { sessionId: data.session.id }),
+      sessionId: data.session.id,
       ...(typeof locale === "string" && isSupportedLocale(locale)
         ? { locale }
         : {}),
     };
   }
-  return isPending ? { status: "restoring" } : { status: "signed-out" };
+  if (isPending) return { status: "restoring" };
+  // Only an answer, or a 401, says there is no session.
+  if (error === null || error === undefined || error.status === 401) {
+    return { status: "signed-out" };
+  }
+  return { status: "unconfirmed" };
 };
 
 /**

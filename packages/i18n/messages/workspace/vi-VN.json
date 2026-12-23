@@ -632,6 +632,7 @@
   "reservationMonitor2x32FourKDescription": "Hai màn hình 4K 32 inch cho không gian hiển thị sắc nét lớn nhất.",
   "reservationPurposeLabel": "Mục đích đặt chỗ",
   "reservationPurposeBusinessLabel": "Dùng cho công ty",
+  "reservationPurposePersonalLabel": "Dùng cho cá nhân",
   "reservationBusinessUseTooltip": "Khi dùng cho công ty, chúng tôi với tư cách bên cung cấp phải tuân theo các quy định khác của EU.",
   "reservationCreateInvoiceLabel": "Xuất hóa đơn",
   "reservationBillingDetailsLabel": "Thông tin xuất hóa đơn",

@@ -1,4 +1,5 @@
 import { Effect, Result, Schema } from "effect";
+import { signedInAs } from "../signed-in-as";
 import { NativePasskeyModule } from "./native-passkey-module.service";
 import { oneCeremonyAtATime } from "./one-ceremony-at-a-time";
 import {
@@ -88,7 +89,7 @@ export const nativePasskeyCeremonies = Effect.Do.pipe(
             )
           )
       ),
-      Effect.tap(({ assertion }) =>
+      Effect.bind("answer", ({ assertion }) =>
         send({
           path: "/passkey/verify-authentication",
           method: "POST",
@@ -97,7 +98,7 @@ export const nativePasskeyCeremonies = Effect.Do.pipe(
         })
       ),
       Effect.tap(() => auth.refreshSession),
-      Effect.asVoid
+      Effect.map(({ answer }) => signedInAs(answer))
     );
 
     const addPasskey = ({ name }: { readonly name?: string } = {}) =>

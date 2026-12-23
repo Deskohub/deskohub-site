@@ -24,6 +24,7 @@ Prefer, in order: make invalid states unrepresentable, enforce trusted construct
 - Define fallible operations as Effects where you declare them, and carry expected failures in the typed error channel. Use `Effect.try` and `Effect.tryPromise` only at third-party or platform boundaries that can throw or reject. The `no-throw-in-workspace-effect-modules` Grit rule rejects `throw` in feature backend, service, adapter, repository, runtime, and catalog modules.
 - When you wrap an error in a domain error, keep the original in `cause`.
 - Put reusable cause-to-error mappers on the error class as short, domain-named, curried static properties, and pass them straight to `Effect.mapError`. `WorkspaceRouteFailure.internal` is the model.
+- End an RPC handler with `answerUnavailable(() => new ExampleUnavailable(), refusal)` from [`answer-unavailable.ts`](../../../../packages/workspace-backend/src/shared/answer-unavailable.ts). The contract's error carries no cause, so the helper logs it and then answers, for crashes too. `refusal` words the failures a client can act on and returns `undefined` for the rest. When a call answers a failure as data instead, log it with `logUnavailableCause`. The `no-unlogged-rpc-failures` Grit rule rejects handlers that drop a failure; modules in its list still have to move, and none may be added.
 
 ## Tagged unions and `Match`
 
