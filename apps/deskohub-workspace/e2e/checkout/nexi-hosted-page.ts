@@ -179,6 +179,10 @@ export const countNexiCardDataRejections = (
       response.status >= 400
   ).length;
 
+export const countNexiServerErrors = (
+  responses: readonly NexiBuildResponse[]
+) => responses.filter(({ status }) => status >= 500).length;
+
 export const formatNexiBuildFailures = (
   responses: readonly NexiBuildResponse[]
 ) => {
@@ -214,6 +218,8 @@ export type NexiHostedPageObservation = {
   readonly cardDataRejections: number;
   readonly isReturnUrl: boolean;
   readonly responses: readonly NexiBuildResponse[];
+  // Nexi's 5xx answers since the driver started this payment.
+  readonly serverErrors: number;
   readonly snapshot: string;
   readonly url?: string;
 };
@@ -281,9 +287,11 @@ export const classifyNexiHostedPage = (
 
   return {
     kind: "unknown",
-    providerServerError: observation.responses.some(
-      (response) => response.status >= 500
-    ),
+    // An unknown page of ours is our own fault, whatever Nexi answered before.
+    providerServerError:
+      observation.serverErrors > 0 &&
+      observation.url !== undefined &&
+      isNexiHostedPaymentUrl(observation.url),
   };
 };
 

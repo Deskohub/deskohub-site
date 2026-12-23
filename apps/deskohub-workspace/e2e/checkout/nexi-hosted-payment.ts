@@ -28,6 +28,7 @@ import { parseNexiBuildResponses } from "./nexi-build-api";
 import {
   classifyNexiHostedPage,
   countNexiCardDataRejections,
+  countNexiServerErrors,
   describeNexiHostedPageState,
   findNexiCardField,
   findNexiControl,
@@ -56,6 +57,7 @@ type NexiHostedPaymentSession = {
   // Card-data rejections already in the session log before this payment.
   readonly cardDataRejectionBaseline: number;
   readonly isReturnUrl: (url: string | undefined) => boolean;
+  readonly serverErrorBaseline: number;
   readonly session: E2EBrowserSession;
 };
 
@@ -93,11 +95,13 @@ export const completeNexiHostedPayment = ({
     addRedaction(nexiSandboxTestCard.cvv, true);
     addRedaction(nexiSandboxTestCard.expiry, true);
 
+    const earlierResponses = parseNexiBuildResponses(
+      yield* readNetworkLog(session)
+    );
     const page: NexiHostedPaymentSession = {
-      cardDataRejectionBaseline: countNexiCardDataRejections(
-        parseNexiBuildResponses(yield* readNetworkLog(session))
-      ),
+      cardDataRejectionBaseline: countNexiCardDataRejections(earlierResponses),
       isReturnUrl,
+      serverErrorBaseline: countNexiServerErrors(earlierResponses),
       session,
     };
     const required = { required: true, timeoutMs: timeouts.providerTransition };
@@ -205,6 +209,10 @@ const observeNexiHostedPage = (
       ),
       isReturnUrl,
       responses,
+      serverErrors: Math.max(
+        0,
+        countNexiServerErrors(responses) - page.serverErrorBaseline
+      ),
       snapshot,
       ...(url ? { url } : {}),
     };

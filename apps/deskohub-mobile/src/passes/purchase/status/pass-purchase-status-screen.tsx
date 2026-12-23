@@ -27,6 +27,7 @@ import {
   hasPassLegalDocuments,
   PassPurchaseAgreement,
 } from "../pass-purchase-agreement";
+import { ReviewRow } from "../pass-purchase-review";
 import { makePassPurchaseStatusAtoms } from "./pass-purchase-status-state";
 import {
   availablePassPurchaseContinuation,
@@ -283,6 +284,14 @@ function RetryConsent({
   const canPay = checked && hasPassLegalDocuments(retry.disclosure);
   return (
     <>
+      <Card padding="none">
+        <ReviewRow
+          label={m.pass_purchase_total({}, { locale })}
+          value={formatMoney(retry.price.total, locale)}
+          strong
+          last
+        />
+      </Card>
       <Card>
         <PassPurchaseAgreement
           disclosure={retry.disclosure}

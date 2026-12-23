@@ -726,6 +726,8 @@ export {
   type AdministrationPassId as AdministrationPassIdType,
   AdministrationPassOrderLink,
   type AdministrationPassOrderLink as AdministrationPassOrderLinkType,
+  AdministrationPassProduct,
+  type AdministrationPassProduct as AdministrationPassProductType,
   AdministrationPaymentAttempt,
   type AdministrationPaymentAttempt as AdministrationPaymentAttemptType,
   AdministrationPaymentAttemptId,

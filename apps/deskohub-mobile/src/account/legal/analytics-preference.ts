@@ -2,7 +2,7 @@ import type {
   CustomerAnalyticsPreference,
   SaveCustomerAnalyticsPreference,
 } from "@deskohub/workspace-customer-api";
-import { type Cause, Effect, Match } from "effect";
+import { type Cause, DateTime, Effect, Option } from "effect";
 import type { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { CurrentAccountConsentCheck } from "../../consent/account-consent-check";
 import { takeAccountDecision } from "../../consent/account-consent-sync";
@@ -13,6 +13,7 @@ import {
   customerRead,
   customerWrite,
   refreshAfterWrite,
+  settleChange,
 } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
@@ -33,10 +34,13 @@ import {
  * signs in on.
  */
 export const analyticsPreferenceAtom = customerDataRuntime.atom(
-  Effect.flatMap(Effect.service(CustomerApi), (api) =>
-    api.account.getAnalyticsPreference()
-  ).pipe(customerRead({ accountRead: false }))
+  Effect.suspend(() => readAnalyticsPreference)
 );
+
+const readAnalyticsPreference = Effect.flatMap(
+  Effect.service(CustomerApi),
+  (api) => api.account.getAnalyticsPreference()
+).pipe(customerRead({ accountRead: false }));
 
 /**
  * Reads the account's analytics preference again on each return to the
@@ -81,7 +85,9 @@ export interface AnalyticsPreferenceChoice {
  * account's analytics person. The saved decision then becomes this device's
  * own choice, dated when the account made it, in either direction, as the
  * site's preference does: unless the device's choice changed meanwhile,
- * which is newer, or another account signed in.
+ * which is newer, or another account signed in. An unclear answer is settled
+ * by the preference the server holds; the read has no date, so the decision
+ * is then dated when it was sent, before the account made it.
  */
 export const saveAnalyticsPreference = Effect.fn(
   "AccountAnalyticsPreference.save"
@@ -91,12 +97,25 @@ export const saveAnalyticsPreference = Effect.fn(
   const sent = consent.current();
   const accountId = check.account();
 
+  const sentAt = yield* DateTime.now;
   const api = yield* CustomerApi;
   const saved = yield* api.account
     .saveAnalyticsPreference({
       payload: { granted, locale } satisfies SaveCustomerAnalyticsPreference,
     })
-    .pipe(customerWrite);
+    .pipe(
+      customerWrite,
+      Effect.catchTags(
+        settleChange(
+          Effect.map(readAnalyticsPreference, (current) =>
+            Option.some(current.granted === granted)
+          )
+        )
+      ),
+      Effect.map(
+        (answer) => answer ?? { granted, decidedAt: DateTime.formatIso(sentAt) }
+      )
+    );
   yield* takeAccountDecision({
     accountId,
     sent,
@@ -116,11 +135,10 @@ export const saveAnalyticsPreferenceAtom = customerDataRuntime.fn(
 );
 
 /** What the analytics switch tells the customer about the last save. */
-export type AnalyticsSaveFeedback = PreferenceSaveFeedback<
-  /** The save may have applied; the state read again is shown. */
-  | { readonly kind: "unconfirmed" }
-  | { readonly kind: "failed"; readonly error: CustomerViewError }
->;
+export type AnalyticsSaveFeedback = PreferenceSaveFeedback<{
+  readonly kind: "failed";
+  readonly error: CustomerViewError;
+}>;
 
 export interface AnalyticsSwitchView extends PreferenceSwitchState {
   readonly feedback: AnalyticsSaveFeedback | undefined;
@@ -128,11 +146,7 @@ export interface AnalyticsSwitchView extends PreferenceSwitchState {
 
 const failureFeedback = (
   cause: Cause.Cause<CustomerRequestFailure>
-): AnalyticsSaveFeedback =>
-  Match.value(viewErrorOf(cause)).pipe(
-    Match.tag("Unconfirmed", () => ({ kind: "unconfirmed" }) as const),
-    Match.orElse((error) => ({ kind: "failed", error }) as const)
-  );
+): AnalyticsSaveFeedback => ({ kind: "failed", error: viewErrorOf(cause) });
 
 /** What the analytics switch shows (`preferenceSwitchState`). */
 export const analyticsSwitchView = ({

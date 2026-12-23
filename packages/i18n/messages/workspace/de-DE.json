@@ -1572,6 +1572,7 @@
   "siteToolGetQuoteTitle": "Reservierungspreis bei DH Workspace berechnen",
   "siteToolPrepareReservationTitle": "Reservierung bei DH Workspace vorbereiten",
   "siteToolRequestFailed": "Das Website-Tool konnte keine Verbindung zu DH Workspace herstellen. Versuch es bitte gleich noch einmal.",
+  "siteToolOutcomeUnknown": "Das Website-Tool hat keine eindeutige Antwort erhalten. Das Ergebnis ist daher unbekannt und die Aktion wurde möglicherweise ausgeführt. Prüfe die Eintrittspakete, Mitgliedschaften oder Reservierungen im Kundenkonto oder wiederhole die Anfrage mit derselben Anfrage-ID. Starte keine neue.",
   "siteToolContactDetailsRequired": "Ergänze bitte die fehlenden Kontaktdaten im Reservierungsformular und versuch es noch einmal.",
   "siteToolEmailVerificationRequired": "Wir haben einen Anmeldelink an die E-Mail-Adresse aus dem Reservierungsformular geschickt. Sobald du ihn bestätigst, geht die Reservierung weiter zur Zahlung.",
   "siteToolFormNotReady": "Im Reservierungsformular werden Preis oder Verfügbarkeit noch geladen. Versuch es bitte gleich noch einmal.",
