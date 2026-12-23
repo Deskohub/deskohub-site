@@ -134,9 +134,9 @@ describe.skipIf(!testDatabase)(
       );
 
       expect(outcomes).toEqual({
-        first: { attemptNumber: 1 },
+        first: { attemptNumber: 1, resend: false },
         whileProcessing: null,
-        afterFailure: { attemptNumber: 2 },
+        afterFailure: { attemptNumber: 2, resend: false },
         afterAcceptance: null,
       });
       expect(await readDelivery(invoiceId, "customer")).toEqual({
@@ -197,12 +197,12 @@ describe.skipIf(!testDatabase)(
       );
 
       expect(claims.filter((claim) => claim !== null)).toEqual([
-        { attemptNumber: 1 },
+        { attemptNumber: 1, resend: false },
       ]);
       expect(outcomes).toEqual({
         customerAfterAcceptance: null,
-        internal: { attemptNumber: 1 },
-        internalRetry: { attemptNumber: 2 },
+        internal: { attemptNumber: 1, resend: false },
+        internalRetry: { attemptNumber: 2, resend: false },
       });
       const rows = await requireTestDatabase(testDatabase).pool.query<{
         audience: InvoiceEmailDeliveryAudience;
@@ -238,8 +238,8 @@ describe.skipIf(!testDatabase)(
       );
 
       expect(outcomes).toEqual({
-        first: { attemptNumber: 1 },
-        stale: { attemptNumber: 2 },
+        first: { attemptNumber: 1, resend: false },
+        stale: { attemptNumber: 2, resend: false },
       });
     });
 
@@ -267,9 +267,9 @@ describe.skipIf(!testDatabase)(
       // A stale resend keeps its attempt number, so the retried send reuses
       // the provider idempotency key derived from it.
       expect(outcomes).toEqual({
-        resend: { attemptNumber: 2 },
+        resend: { attemptNumber: 2, resend: true },
         whileResending: null,
-        staleResend: { attemptNumber: 2 },
+        staleResend: { attemptNumber: 2, resend: true },
       });
       expect(await readDelivery(invoiceId, "customer")).toEqual({
         state: "processing",
@@ -407,7 +407,7 @@ describe.skipIf(!testDatabase)(
           needsAttention: true,
           sentTo: [],
         },
-        staleClaim: { attemptNumber: 2 },
+        staleClaim: { attemptNumber: 2, resend: false },
       });
     });
 
@@ -429,7 +429,7 @@ describe.skipIf(!testDatabase)(
           yield* repository.markFailed({
             invoiceId,
             audience: "customer",
-            attemptNumber: resend.attemptNumber,
+            ...resend,
             failureCode: "email_send_failed",
           });
           const afterFailure = yield* repository.status([invoiceId]);
@@ -439,6 +439,7 @@ describe.skipIf(!testDatabase)(
           });
           const whileRetrying = yield* repository.status([invoiceId]);
           return {
+            resend,
             retry,
             afterFailure: afterFailure.get(invoiceId),
             whileRetrying: whileRetrying.get(invoiceId),
@@ -446,7 +447,9 @@ describe.skipIf(!testDatabase)(
         })
       );
 
-      expect(summaries.retry).toEqual({ attemptNumber: 3 });
+      // The retry is another attempt at the same resend.
+      expect(summaries.retry).toEqual(summaries.resend);
+      expect(summaries.resend).toEqual({ attemptNumber: 2, resend: true });
       expect(summaries.afterFailure).toMatchObject({
         customer: "failed",
         sentTo: ["customer"],
@@ -482,7 +485,7 @@ describe.skipIf(!testDatabase)(
         })
       );
 
-      expect(summary.takeover).toEqual({ attemptNumber: 2 });
+      expect(summary.takeover).toEqual({ attemptNumber: 2, resend: false });
       expect(summary.status.get(invoiceId)).toMatchObject({
         customer: "processing",
         sentTo: ["customer"],

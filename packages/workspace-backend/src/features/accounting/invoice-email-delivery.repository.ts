@@ -26,7 +26,7 @@ import {
 import {
   type AcceptedInvoiceDelivery,
   type FailedInvoiceDelivery,
-  type InvoiceDeliveryClaim,
+  type InvoiceEmailClaim,
   makeInvoiceDeliveryLedger,
 } from "./invoice-delivery-ledger";
 
@@ -44,23 +44,25 @@ export interface CustomerInvoiceDelivery {
 
 export interface IInvoiceEmailDeliveryRepository {
   /**
-   * Claims the audience's original invoice email: a first claim, or another
-   * attempt after a failure or an expired lease. `null` when it was accepted
-   * or another worker holds it; `cancelled` when the invoice is cancelled.
-   * Admission waits for a cancellation of the invoice in progress.
+   * Claims the invoice email the audience is owed: a first claim, or another
+   * attempt after a failure or an expired lease. What the customer is owed is
+   * the original, or a resend they asked for that never went out. `null` when
+   * it was accepted or another worker holds it; `cancelled` when the invoice
+   * is cancelled. Admission waits for a cancellation of the invoice in
+   * progress.
    */
   readonly claim: (input: {
     readonly invoiceId: InvoiceId;
     readonly audience: InvoiceEmailDeliveryAudience;
   }) => Effect.Effect<
-    InvoiceDeliveryClaim | "cancelled" | null,
+    InvoiceEmailClaim | "cancelled" | null,
     DatabaseQueryError
   >;
   /** Claims an explicit customer resend, admitted like `claim`. */
   readonly claimResend: (input: {
     readonly invoiceId: InvoiceId;
   }) => Effect.Effect<
-    InvoiceDeliveryClaim | "cancelled" | null,
+    InvoiceEmailClaim | "cancelled" | null,
     DatabaseQueryError
   >;
   /**
@@ -143,14 +145,20 @@ export class InvoiceEmailDeliveryRepository extends Context.Service<
         }) {
           return yield* admitUncancelled(
             invoiceId,
-            ledger.claim({ audience, invoiceId })
+            audience === "customer"
+              ? ledger.claimOwed(invoiceId)
+              : ledger
+                  .claim({ audience, invoiceId })
+                  .pipe(
+                    Effect.map((claim) => claim && { ...claim, resend: false })
+                  )
           );
         }),
         claimResend: Effect.fn("InvoiceEmailDeliveryRepository.claimResend")(
           function* ({ invoiceId }) {
             return yield* admitUncancelled(
               invoiceId,
-              ledger.claimResend({ audience: "customer", invoiceId })
+              ledger.claimResend(invoiceId)
             );
           }
         ),
