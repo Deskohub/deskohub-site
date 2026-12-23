@@ -199,16 +199,20 @@ export function AccountUnlimitedAutoRenewalControls({
   const stopReason = cancellation
     ? ("reason" in cancellation && cancellation.reason) || "customer"
     : loadedStopReason;
+  const unconfirmedReason =
+    result.data?.status === "unconfirmed" ? result.data.reason : undefined;
   const unstoppedCopy =
     result.data &&
     {
       cancelled: undefined,
       unavailable: m.accountUnlimitedAutoRenewalCancelUnavailable,
       "not-stopped": m.accountUnlimitedAutoRenewalNotStopped,
-      unconfirmed: m.accountUnlimitedAutoRenewalUnconfirmed,
+      // A reason brings its own next step, so the copy after it adds only
+      // what to do when that doesn't help.
+      unconfirmed: unconfirmedReason
+        ? m.accountUnlimitedAutoRenewalUnconfirmedAfterReason
+        : m.accountUnlimitedAutoRenewalUnconfirmed,
     }[result.data.status]?.({}, { locale });
-  const unconfirmedReason =
-    result.data?.status === "unconfirmed" ? result.data.reason : undefined;
   const replacementFlowCopy =
     replacementFeedback &&
     {

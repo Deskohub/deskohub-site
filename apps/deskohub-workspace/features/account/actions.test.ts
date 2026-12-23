@@ -982,6 +982,17 @@ describe("account actions", () => {
     expect(await readCustomerProfile({})).toEqual({
       serverError: m.accountSessionExpired({}, { locale: "en-US" }),
     });
+
+    currentUser = Effect.succeed(activeSession);
+    resolve = Effect.fail(
+      new CustomerAccountAccessError({
+        reason: "link-required",
+        linkReason: "deletion-requested",
+      })
+    );
+    expect(await readCustomerProfile({})).toEqual({
+      serverError: m.accountDeletionPendingError({}, { locale: "en-US" }),
+    });
   });
 
   test("returns the deletion-pending error when the account is being deleted", async () => {

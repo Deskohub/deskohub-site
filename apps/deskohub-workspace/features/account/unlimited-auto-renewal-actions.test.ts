@@ -178,6 +178,22 @@ test("rejects an account ID supplied with an otherwise valid order", async () =>
   expect(cancel).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["without a session", null, m.accountSessionExpired],
+  [
+    "while the account awaits deletion",
+    { ...customer, deletionRequested: true },
+    m.accountDeletionPendingError,
+  ],
+] as const)("refuses to read a renewal %s", async (_name, current, reason) => {
+  session = current;
+  // What the holdings read lists for either customer.
+  holdings = [];
+  expect(await readAccountUnlimitedAutoRenewal({ orderId })).toEqual({
+    serverError: reason({}, { locale: "en-US" }),
+  });
+});
+
 test("reads the submitted order's renewal without cancelling it", async () => {
   const read = async (held: AccountUnlimitedPassHoldings) => {
     holdings = held;

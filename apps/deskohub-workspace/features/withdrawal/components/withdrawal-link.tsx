@@ -182,11 +182,15 @@ function dialogView({
   readonly submitted: WithdrawalResult | SettledWithdrawal | undefined;
   readonly submitting: boolean;
 }): WithdrawalDialogView {
-  if (submitted?.status === "refused") {
-    return { step: "refused", reason: submitted.reason, notReceived: false };
-  }
-  if (submitted?.status === "not_received_refused") {
-    return { step: "refused", reason: submitted.reason, notReceived: true };
+  if (
+    submitted?.status === "refused" ||
+    submitted?.status === "not_received_refused"
+  ) {
+    return {
+      step: "refused",
+      reason: submitted.reason,
+      notReceived: submitted.reason !== "already_withdrawn",
+    };
   }
   const current =
     submitted?.status === "refund_changed"

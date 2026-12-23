@@ -476,8 +476,8 @@ describe("ReservationWithdrawalLink", () => {
     );
 
     expect(alertText(view)).toBe(
-      `Session expired. ${textOf(
-        m.withdrawalUnconfirmed(
+      `unavailable Session expired. ${textOf(
+        m.withdrawalUnconfirmedAfterReason(
           { email: testEmailAddress("customer") },
           { locale }
         )
@@ -499,6 +499,22 @@ describe("ReservationWithdrawalLink", () => {
       `${m.withdrawalRefusedPeriodEnded({}, { locale })} ${textOf(
         m.withdrawalNotReceivedRefused({}, { locale })
       )}`
+    );
+  });
+
+  test("still says where to write when a retry finds that the period ended", async () => {
+    const view = await confirmUnclear(() =>
+      Promise.resolve({ serverError: "unavailable" })
+    );
+    withdrawFromContract.mockImplementationOnce(() =>
+      Promise.resolve({ data: { status: "refused", reason: "period_ended" } })
+    );
+    await act(async () => {
+      fireEvent.click(await confirmButton(view));
+    });
+
+    expect(view.getByRole("dialog").querySelector("a")?.href).toStartWith(
+      "mailto:"
     );
   });
 });

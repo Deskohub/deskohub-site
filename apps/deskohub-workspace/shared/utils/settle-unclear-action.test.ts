@@ -9,7 +9,10 @@ type Answer = {
 
 const settle = async (
   answer: () => Promise<Answer>,
-  readBack = mock(() => Promise.resolve({ status: "read-back" as const }))
+  readBack: () => Promise<{
+    readonly status: string;
+    readonly reason?: string | undefined;
+  }> = mock(() => Promise.resolve({ status: "read-back" }))
 ) => {
   const change = mock((_input: undefined) => answer());
   const result = await settleUnclearAction(change, readBack)(undefined);
@@ -36,6 +39,23 @@ describe("settleUnclearAction", () => {
 
     expect(result).toEqual({ data: { status: "read-back" } });
   });
+
+  test.each([
+    ["the change's", "signed out", undefined, "signed out"],
+    ["the read's", undefined, "signed out", "signed out"],
+    ["a shared reason once", "signed out", "signed out", "signed out"],
+    ["both reasons", "timed out", "signed out", "timed out signed out"],
+  ])(
+    "keeps %s as why it's unconfirmed",
+    async (_name, change, read, reason) => {
+      const { result } = await settle(
+        () => Promise.resolve(change ? { serverError: change } : {}),
+        () => Promise.resolve({ status: "unconfirmed", reason: read })
+      );
+
+      expect(result).toEqual({ data: { status: "unconfirmed", reason } });
+    }
+  );
 
   test("stays unconfirmed when the state can't be read back", async () => {
     const { result } = await settle(

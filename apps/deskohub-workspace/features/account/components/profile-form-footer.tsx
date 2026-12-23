@@ -41,10 +41,16 @@ const profileSaveFailureMessage = (
       : m.accountProfileNotSaved({}, { locale });
   }
   if (data?.status === "unconfirmed") {
-    const unconfirmed = isComplete
+    // A reason brings its own next step, so the copy after it adds none.
+    if (data.reason) {
+      const unconfirmed = isComplete
+        ? m.accountCompletionUnconfirmedAfterReason({}, { locale })
+        : m.accountProfileUnconfirmedAfterReason({}, { locale });
+      return `${data.reason} ${unconfirmed}`;
+    }
+    return isComplete
       ? m.accountCompletionUnconfirmed({}, { locale })
       : m.accountProfileUnconfirmed({}, { locale });
-    return data.reason ? `${data.reason} ${unconfirmed}` : unconfirmed;
   }
   return undefined;
 };

@@ -33,7 +33,7 @@ export type WithdrawalDialogView =
   | { readonly step: "loading" }
   /**
    * The customer can't withdraw (any more), for `reason`; `notReceived` after
-   * a submission that turned out not to be recorded.
+   * a submission that wasn't recorded.
    */
   | {
       readonly step: "refused";
@@ -579,8 +579,12 @@ function WithdrawalStatementForm({
           {!pending && unsettled?.status === "unconfirmed" && (
             <>
               {unsettled.reason && `${unsettled.reason} `}
+              {/* A reason brings its own next step, so the copy after it adds
+                  only what to do when that doesn't help. */}
               <WithdrawalContactCopy
-                copy={m.withdrawalUnconfirmed(
+                copy={(unsettled.reason
+                  ? m.withdrawalUnconfirmedAfterReason
+                  : m.withdrawalUnconfirmed)(
                   { email: quote.receiptEmail },
                   { locale }
                 )}

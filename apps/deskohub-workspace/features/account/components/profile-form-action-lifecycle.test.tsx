@@ -375,7 +375,7 @@ describe("ProfileForm action lifecycle", () => {
     await saveAs(view, "Changed");
 
     expect(feedbackOf(view)).toBe(
-      `Session expired. ${m.accountProfileUnconfirmed({}, { locale: "en-US" })}`
+      `unavailable Session expired. ${m.accountProfileUnconfirmedAfterReason({}, { locale: "en-US" })}`
     );
     expect(getProfileInput(view, "First name").value).toBe("Changed");
     expectDirty();

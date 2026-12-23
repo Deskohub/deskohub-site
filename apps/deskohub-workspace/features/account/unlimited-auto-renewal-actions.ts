@@ -3,6 +3,7 @@
 import type { UnlimitedAutoRenewalStopReason } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { Effect, Schema } from "effect";
 import { accountActionError } from "@/features/account/account-action-guards";
+import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import {
@@ -43,7 +44,9 @@ type UnlimitedAutoRenewalRead =
 /**
  * Reads whether the pass still renews, for a control whose cancellation got
  * an unclear answer. A pass or renewal that isn't listed is `unavailable`:
- * its absence doesn't say that renewal was stopped.
+ * its absence doesn't say that renewal was stopped. The holdings read lists
+ * nothing without an active session, so that is refused first, with the
+ * reason the customer can act on.
  */
 const readAccountUnlimitedAutoRenewalAction = defineWorkspaceAction(
   {
@@ -53,7 +56,12 @@ const readAccountUnlimitedAutoRenewalAction = defineWorkspaceAction(
     logInput: false,
   },
   ({ orderId }, { locale }) =>
-    accountUnlimitedPassHoldingsWithTransport(locale).pipe(
+    Effect.flatMap(
+      CurrentCustomerAccount,
+      ({ requireActive }) => requireActive
+    ).pipe(
+      Effect.mapError(accountActionError(locale)),
+      Effect.andThen(accountUnlimitedPassHoldingsWithTransport(locale)),
       Effect.map((passes): UnlimitedAutoRenewalRead => {
         const renewal =
           passes === "unavailable"
@@ -66,7 +74,8 @@ const readAccountUnlimitedAutoRenewalAction = defineWorkspaceAction(
           status: "cancelled",
           ...(renewal.reason && { reason: renewal.reason }),
         };
-      })
+      }),
+      Effect.provide(CurrentCustomerAccount.Live)
     )
 );
 

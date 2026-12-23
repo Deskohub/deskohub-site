@@ -481,7 +481,7 @@ test.each([
   [
     "unreadable",
     { serverError: "Session expired." },
-    `Session expired. ${textOf(m.accountUnlimitedAutoRenewalUnconfirmed({}, { locale }))}`,
+    `Session expired. ${textOf(m.accountUnlimitedAutoRenewalUnconfirmedAfterReason({}, { locale }))}`,
   ],
 ] satisfies [string, ReadRenewalActionResult, string][])(
   "lets the customer stop again or write when renewal reads as %s after a lost answer",
