@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import {
   evaluateWorkflowValue,
   findStepByName,
+  parseCompositeAction,
   parseWorkflow,
   workflowExpressionString,
 } from "./shared/workflow-contract";
@@ -10,7 +11,6 @@ import {
   createWorkflowStepRunner,
   type GhFixtures,
   workflowStepRepository as repository,
-  workflowStepRunId,
 } from "./shared/workflow-step-runner";
 
 const workflow = parseWorkflow(
@@ -20,8 +20,15 @@ const flowsPublish = resolve(
   import.meta.dir,
   "../../../.github/actions/workspace-e2e-flows/publish-status.mjs"
 );
+const runWhilePrHead = resolve(
+  import.meta.dir,
+  "../../../.github/actions/workspace-e2e-flows/run-while-pr-head.mjs"
+);
+const allocationActionPath = resolve(
+  import.meta.dir,
+  "../../../.github/actions/workspace-e2e-allocation"
+);
 const testJob = workflow.jobs["test-e2e"];
-const guardJob = workflow.jobs["cancel-superseded-run"];
 const headCheckStep = findStepByName(
   workflow,
   "Stop unless this SHA is still the PR head"
@@ -32,10 +39,7 @@ const leasedHeadCheckStep = findStepByName(
   "Release the lease unless this SHA is still the PR head"
 );
 const releaseStep = findStepByName(workflow, "Release date shard");
-const guardStep = findStepByName(
-  workflow,
-  "Cancel this run once a newer PR head supersedes it"
-);
+const suiteStep = findStepByName(workflow, "Run checkout E2E");
 const finalStep = findStepByName(workflow, "Publish final commit status");
 const supersededDescription = String(finalStep?.env?.SUPERSEDED_DESCRIPTION);
 
@@ -55,13 +59,6 @@ const headIsB = {
     head: { sha: shaB },
   },
 };
-const ownCancel = `actions/runs/${workflowStepRunId}/cancel`;
-const testJobCompleted = {
-  [`actions/runs/${workflowStepRunId}/attempts/1/jobs`]: {
-    jobs: [{ name: "test-e2e", status: "completed" }],
-  },
-};
-
 const renderGroup = (
   pr: string,
   sha: string,
@@ -90,7 +87,6 @@ const renderGroup = (
 
 const checkHead = (targetSha: string) =>
   runStep(headCheckStep, headIsB, {
-    CANCEL_WAIT_SECONDS: "0",
     TARGET_SHA: targetSha,
     WORKSPACE_E2E_PR_NUMBER: prNumber,
   });
@@ -104,12 +100,44 @@ const checkLeasedHead = (targetSha: string) =>
 const testStepIndex = (name: string) =>
   (testJob?.steps ?? []).findIndex((step) => step.name === name);
 
-const guard = (targetSha: string, fixtures: GhFixtures = headIsB) =>
+// Answers `git ls-remote` for the PR head, and logs the call with whether a
+// GitHub token was within its reach.
+const fakeGit = (head: string) => `#!/usr/bin/env bash
+printf 'git %s token=%s\\n' "$*" "\${GH_TOKEN:-}\${GITHUB_TOKEN:-}" >> "$GH_FIXTURES/calls.log"
+printf '%s\\trefs/pull/${prNumber}/head\\n' ${head}
+`;
+
+// Stands in for the suite. Like Turbo and Playwright it starts descendants
+// outside its process group, here one that ignores SIGTERM.
+const endlessSuite = `#!/usr/bin/env bash
+setsid bash -c 'trap "" TERM; echo $$ > "$GH_FIXTURES/descendant.pid"; for _ in {1..100}; do sleep 0.1; done' &
+until [[ -s "$GH_FIXTURES/descendant.pid" ]]; do sleep 0.05; done
+echo "descendant=$(cat "$GH_FIXTURES/descendant.pid")"
+wait
+`;
+
+const runSuite = (targetSha: string, bun: string, head = shaB, pr = prNumber) =>
   runStep(
-    guardStep,
-    { ...fixtures, ...testJobCompleted, [ownCancel]: {} },
-    { POLL_SECONDS: "0", PR_NUMBER: prNumber, TARGET_SHA: targetSha }
+    suiteStep,
+    {},
+    {
+      RUN_WHILE_PR_HEAD: runWhilePrHead,
+      RUN_WHILE_PR_HEAD_GRACE_SECONDS: "0.5",
+      RUN_WHILE_PR_HEAD_POLL_SECONDS: "0.1",
+      TARGET_SHA: targetSha,
+      WORKSPACE_E2E_PR_NUMBER: pr,
+    },
+    { bun, git: fakeGit(head) }
   );
+
+const isRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const previewDeploymentOk: GhFixtures = {
   deployments: [{ creator: { login: "vercel[bot]" }, id: 11 }],
@@ -172,11 +200,13 @@ describe("Workspace E2E run superseded before its test job", () => {
     expect(draftGroup).not.toBe(renderGroup(prNumber, shaA, "100"));
   });
 
-  test("stops run A at the start of its test job before it touches shared state", async () => {
+  test("stops run A at once at the start of its test job, before it touches shared state", async () => {
     const { calls, result } = await checkHead(shaA);
     expect(result.exitCode).not.toBe(0);
     expect(calls).toEqual([expect.stringContaining(`pulls/${prNumber}`)]);
     expect((testJob?.steps ?? []).indexOf(headCheckStep)).toBe(0);
+    // Nothing else ends this run, so waiting here would only hold a machine.
+    expect(headCheckStep?.run).not.toContain("sleep");
   });
 
   test("lets run B, the current head, through", async () => {
@@ -185,26 +215,60 @@ describe("Workspace E2E run superseded before its test job", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("has run A cancel only its own run", async () => {
-    const { calls, result } = await guard(shaA);
-    expect(result.exitCode).toBe(0);
-    const cancels = calls.filter((call) => call.includes("/cancel"));
-    expect(cancels).toEqual([
-      expect.stringContaining(`repos/${repository}/${ownCancel}`),
-    ]);
-    expect(cancels[0]).toContain("--method POST");
+  test("stops run A's suite and everything it started once the head moves", async () => {
+    // The head is still shaA until the suite has started its descendant.
+    const { calls, result } = await runSuite(
+      shaA,
+      endlessSuite,
+      `"$([[ -s "$GH_FIXTURES/descendant.pid" ]] && echo ${shaB} || echo ${shaA})"`
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(shaB.slice(0, 7));
+    const descendant = Number(/descendant=(\d+)/.exec(result.stdout)?.[1]);
+    expect(descendant).toBeGreaterThan(0);
+    expect(isRunning(descendant)).toBe(false);
+    // The suite's own code runs beside this check, so it reads the public ref
+    // and never holds the job's token, which can write commit statuses.
+    expect(calls[0]).toBe(
+      `git ls-remote https://github.com/${repository}.git refs/pull/${prNumber}/head token=`
+    );
+    expect(JSON.stringify(suiteStep?.env)).not.toContain("GH_TOKEN");
   });
 
-  test("leaves run B running until its test job completes", async () => {
-    const { calls, result } = await guard(shaB);
+  test.each([0, 3])(
+    "leaves run B's suite to finish with its own exit code %d",
+    async (exitCode) => {
+      const { calls, result } = await runSuite(
+        shaB,
+        `#!/usr/bin/env bash\nsleep 0.5\necho "$*"\nexit ${exitCode}\n`
+      );
+      expect(result.exitCode).toBe(exitCode);
+      expect(result.stdout).toBe(
+        "turbo test:e2e --filter=deskohub-workspace\n"
+      );
+      expect(calls.length).toBeGreaterThan(1);
+    }
+  );
+
+  test("never stops the suite on a failed head lookup", async () => {
+    const { calls, result } = await runSuite(
+      shaA,
+      "#!/usr/bin/env bash\nsleep 0.5\n",
+      "''"
+    );
     expect(result.exitCode).toBe(0);
-    expect(calls.some((call) => call.includes("/cancel"))).toBe(false);
+    expect(calls.length).toBeGreaterThan(1);
   });
 
-  test("never cancels on a failed head lookup", async () => {
-    const { calls, result } = await guard(shaA, {});
-    expect(result.exitCode).toBe(0);
-    expect(calls.some((call) => call.includes("/cancel"))).toBe(false);
+  test("runs a nightly suite, which has no PR head, without a check", async () => {
+    const { calls, result } = await runSuite(
+      shaA,
+      "#!/usr/bin/env bash\nexit 4\n",
+      shaB,
+      ""
+    );
+    expect(result.exitCode).toBe(4);
+    expect(calls).toEqual([]);
   });
 
   test("publishes run A's stop only to its own SHA, as superseded", async () => {
@@ -410,29 +474,55 @@ exit 1
     );
   });
 
-  test("runs the cancelling guard beside test-e2e without exact-SHA code", () => {
-    expect(guardJob?.needs).toBe("resolve-target");
-    // A nightly target has no PR head to supersede.
-    expect(guardJob?.if).toBe(
-      `${workflow.jobs["fill-bun-package-cache"].if} && needs.resolve-target.outputs.nightly != 'true'`
+  test("holds no machine while test-e2e waits for one", () => {
+    const upstream = (id: string): readonly string[] =>
+      [workflow.jobs[id]?.needs ?? []]
+        .flat()
+        .flatMap((need) => [need, ...upstream(need)]);
+    const beside = Object.keys(workflow.jobs).filter(
+      (id) =>
+        id !== "test-e2e" &&
+        !upstream("test-e2e").includes(id) &&
+        !upstream(id).includes("test-e2e")
     );
-    expect(guardJob?.permissions).toEqual({
-      actions: "write",
-      "pull-requests": "read",
-    });
-    expect(guardJob?.steps?.every((step) => step.uses === undefined)).toBe(
-      true
+    // Neither runs together with test-e2e: one needs a run without E2E, the
+    // other a nightly target.
+    expect(beside).toEqual(["test-nightly-e2e", "publish-status-without-run"]);
+    expect(workflow.jobs["publish-status-without-run"]?.if).toContain(
+      "needs.resolve-target.outputs.run_e2e != 'true'"
     );
-    // The guard stops once this job id reports completed.
-    expect(guardStep?.run).toContain('select(.name == "test-e2e")');
-    expect(testJob?.name).toBeUndefined();
-    expect(testJob?.permissions?.actions).toBe("read");
+    expect(workflow.jobs["test-nightly-e2e"]?.if).toContain(
+      "needs.resolve-target.outputs.nightly == 'true'"
+    );
+    expect(testJob?.if).toContain(
+      "needs.resolve-target.outputs.run_e2e == 'true'"
+    );
+    expect(testJob?.if).toContain(
+      "needs.resolve-target.outputs.nightly != 'true'"
+    );
+  });
+
+  test("gives no job a token that can cancel runs", () => {
+    for (const permissions of [
+      workflow.permissions,
+      ...Object.values(workflow.jobs).map((job) => job.permissions),
+    ]) {
+      expect(permissions?.actions).not.toBe("write");
+    }
+  });
+
+  test("publishes a pass only for a test job that succeeded", () => {
+    // Every other result, such as cancelled or skipped, publishes a failure.
+    expect(finalStep?.env?.STATUS_STATE).toMatch(
+      /^\$\{\{ needs\.test-e2e\.result == 'success' && .* && 'success' \|\| 'failure' \}\}$/
+    );
+    expect(workflow.jobs["publish-final-status"]?.if).toStartWith("always()");
   });
 });
 
-// Run A passed its start check while shaA was the head, so cancellation, not
-// the start check, has to stop it, and cancellation is asynchronous. Run B
-// for shaB must not touch the preview database while A still runs.
+// Run A passed its start check while shaA was the head, so it stops only once
+// it notices the newer head. Run B for shaB must not touch the preview
+// database while A still runs.
 describe("Workspace E2E runs sharing a preview database", () => {
   test("leases the branch's preview database before the migration and frees it last", () => {
     expect(String(leaseStep?.with?.["preview-branch"])).toContain(
@@ -451,6 +541,42 @@ describe("Workspace E2E runs sharing a preview database", () => {
     );
     expect(testJob?.steps?.at(-1)).toBe(releaseStep);
   });
+
+  test.each([
+    { mode: "acquire", stopped: true },
+    { mode: "release", stopped: false },
+  ])(
+    "stops run A's lease $mode for a newer head: $stopped",
+    async ({ mode, stopped }) => {
+      const step = mode === "acquire" ? leaseStep : releaseStep;
+      expect(step?.with?.mode).toBe(mode);
+      // The workflow passes the PR only to the step that may wait.
+      expect(step?.with?.["pr-number"] !== undefined).toBe(stopped);
+      const [allocate] = parseCompositeAction(
+        resolve(allocationActionPath, "action.yml")
+      ).runs.steps;
+      const { result } = await runStep(
+        { ...allocate, env: {} },
+        {},
+        {
+          GITHUB_ACTION_PATH: allocationActionPath,
+          RUN_WHILE_PR_HEAD_GRACE_SECONDS: "0.5",
+          TARGET_SHA: shaA,
+          WORKSPACE_E2E_ALLOCATION_PR_NUMBER: stopped ? prNumber : "",
+          WORKSPACE_E2E_ALLOCATION_TARGET_SHA: stopped ? shaA : "",
+        },
+        {
+          git: fakeGit(shaB),
+          // Replaces only the allocator itself, with one that waits a while.
+          node: `#!/usr/bin/env bash
+if [[ "$1" == */index.mjs ]]; then sleep 3; exit 0; fi
+exec ${Bun.which("node")} "$@"
+`,
+        }
+      );
+      expect(result.exitCode).toBe(stopped ? 1 : 0);
+    }
+  );
 
   test("fails run A at once when it got the lease after the head moved", async () => {
     const { calls, result } = await checkLeasedHead(shaA);
