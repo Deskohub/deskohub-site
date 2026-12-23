@@ -18,7 +18,10 @@ import {
 export const PublishedCampaignEmail = Schema.Struct({
   emailId: EmailId,
   title: Schema.String,
-  purpose: AdministrationCampaignPurpose,
+  /** An older backend lists marketing emails only, without their purpose. */
+  purpose: AdministrationCampaignPurpose.pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeed("marketing" as const))
+  ),
   locales: Schema.Array(AdministrationCampaignLocale),
   compatibleWithOnce: Schema.Boolean,
   compatibleWithAutomated: Schema.Boolean,

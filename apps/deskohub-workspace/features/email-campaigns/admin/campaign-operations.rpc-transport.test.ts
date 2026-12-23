@@ -299,6 +299,23 @@ describe("composer and audience lookups over the Workspace backend", () => {
     });
   });
 
+  test("reads an email without a purpose as marketing, all an older backend lists", async () => {
+    remoteEmails = Effect.succeed([
+      {
+        emailId: "email-1",
+        title: "Synthetic newsletter",
+        locales: ["cs-CZ"],
+        compatibleWithOnce: true,
+        compatibleWithAutomated: false,
+        requiredTriggers: [],
+      },
+    ]);
+
+    expect(await lookUp(loadPublishedCampaignEmails("en-US"))).toMatchObject({
+      success: [{ emailId: "email-1", purpose: "marketing" }],
+    });
+  });
+
   test("refuses published emails whose literals the website doesn't know", async () => {
     remoteEmails = Effect.succeed([
       {
