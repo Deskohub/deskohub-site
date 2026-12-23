@@ -658,6 +658,7 @@ describe("dhw invoices", () => {
     const detail = {
       ...invoice(invoiceId, accepted, false),
       source: "administration",
+      passProduct: null,
       lines: [
         { description: "Synthetic service", price: "800" },
         { description: "Synthetic extra", price: "200" },
@@ -670,7 +671,12 @@ describe("dhw invoices", () => {
     const text = await runInspection(["invoices", "get", invoiceId], {
       getInvoice: detail,
     });
+    const pass = await runInspection(["invoices", "get", invoiceId], {
+      getInvoice: { ...detail, source: "legacy", passProduct: "unlimited" },
+    });
 
+    expect(pass.output[0]).toContain("Unlimited pass");
+    expect(pass.output[0]).not.toContain("legacy");
     expect(json.calls).toEqual([["getInvoice", invoiceId]]);
     expect(json.output).toEqual([JSON.stringify(detail)]);
     expect(text.output).toEqual([

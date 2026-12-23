@@ -21,9 +21,25 @@ Every push to `main` that touches Workspace inputs deploys production, so mergin
 2. Run pending migrations against the production Neon branch.
 3. Check auth readiness on the staged Vercel deployment.
 4. In the cutover job, promote Cloud Run and its workers, verify Cloud Run health and the public webhooks service's anonymous health, and promote Vercel. Verify canonical Vercel smoke and recheck Cloud Run health before committing the cutover.
-5. On an unsuccessful cutover, the finalizers restore each provider whose promotion may have started and verify the recorded baseline. A failed rollback is marked `recovery-needed`. Use the deployment artifacts and the manual recovery path in `verify-production-deploy-rollback` if recovery cannot finish.
+5. On an unsuccessful cutover, the finalizers restore each provider whose promotion may have started and verify the recorded baseline. A failed rollback is marked `recovery-needed`. Use the deployment artifacts and the manual recovery path in `verify-production-deploy-rollback` if recovery cannot finish. The same skill says which failures lock later releases and how to unlock them.
 
 After the canonical smoke check passes, the last step submits the production sitemap's canonical URLs to IndexNow with `apps/deskohub-workspace/scripts/submit-indexnow.ts`. It runs after the rollback and failure steps, with `continue-on-error`, so a failed or cancelled submission never fails or rolls back the release. A failure shows up as a `::warning` annotation on the run. The step log records only the HTTP status, host, and URL count, never the key. IndexNow verifies the key at `/<key>.txt`, which only production serves. Rotating the key means renaming the `app/<key>.txt` route folder along with `features/public-pages/indexnow-key.ts`.
+
+After a committed cutover, the `move-campaign-texts` job runs `apps/deskohub-workspace/scripts/move-campaign-texts.ts` against the production database. It moves campaigns that still hold their own text to the Email Library. Workspace CI runs the same generate and move steps directly after a clean install, so keep the two workflows alike. A green job means none is left, and its notice gives the counts. It runs after the cutover because the release that would be restored must be able to send what it writes. A failure leaves the release live and the campaigns sending as before: fix the cause named in the log, then use "Re-run failed jobs", or let the next release run it.
+
+### Backend settings the release requires
+
+`productionBackendSettings` (`packages/workspace-infrastructure/src/config/production-backend-settings.ts`) lists every setting the Cloud Run backend reads and how production supplies it: from the deploy job, the stack, the image or Cloud Run, or deliberately not at all, with the reason. The first step of `gcp-baseline` runs `scripts/production-stack-config.ts`, which stops the release before anything is built, migrated or deployed when a required one is missing. Its error names the setting, the `workspace-gcp-production` GitHub variable to set, and what breaks without it. Restores build the same config, so keep those variables set while a rollback may be needed.
+
+`apps/deskohub-workspace-api/src/production-settings.test.ts` compares the list with the settings read by the code the production image runs, in both directions. The scan knows only `process.env.NAME`, `Config.String("NAME")` and its siblings, and `readEnvSchema(schema)`. It reports any other mention of `process`, `Config`, `ConfigProvider` or `readEnvSchema` with its file and line, including an alias, a destructured or computed member, and a renamed or namespaced import. Rewrite such code in a known form rather than extend the scan. To hand configuration to later work, use `inheritedConfiguration` (`packages/workspace-backend/src/shared/env/inherited-configuration.ts`).
+
+When the comparison fails on a new setting:
+
+1. Classify the setting in the list. Mark it `optional` only when production works as intended without it, and say what is lost.
+2. When the deploy job supplies it, bind it in `scripts/production-stack-config.ts` (a secret with its consumers, or a plain variable), add the plain variable to `BackendPlainEnvironment`, and pass it in the deploy workflow's `gcp-env`.
+3. Have the owner create the secret and set the GitHub variable before merging. Merging a required setting without its variable stops the next release.
+
+The test doesn't check which service gets a secret: `consumers` must cover every service whose routes read it.
 
 Don't add database branch swapping unless the user asks for it. Don't put migrations in the Vercel build.
 

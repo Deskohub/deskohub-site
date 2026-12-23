@@ -583,9 +583,10 @@ type ValueScope = {
 };
 
 /**
- * The one language publication requires a translation in. Every locale's
- * fallback chain reaches it, so a recipient in any language gets a
- * translation; every other language is optional and used when present.
+ * The one language publication requires a translation in, unless the email is
+ * only a written body. Every locale's fallback chain reaches it, so a
+ * recipient in any language gets a translation; every other language is
+ * optional and used when present.
  */
 export const requiredEmailLocale = "cs-CZ" satisfies SupportedLocale;
 
@@ -627,7 +628,7 @@ function draftContentProblems(draft: EmailDraft): EmailDocumentProblem[] {
     ...structure.flatMap((component, index) =>
       componentProblems(component, index, duplicateIds, values)
     ),
-    ...(Object.hasOwn(translations, requiredEmailLocale)
+    ...(Object.hasOwn(translations, requiredEmailLocale) || isWrittenOnly(draft)
       ? []
       : [
           EmailDocumentProblem.LanguageMissing({ locale: requiredEmailLocale }),
@@ -637,6 +638,22 @@ function draftContentProblems(draft: EmailDraft): EmailDocumentProblem[] {
     ),
   ];
 }
+
+/**
+ * Whether the draft is one written body with a language, and so needs no
+ * Czech: a campaign checks such texts against its audience before it sends,
+ * so one restricted to German readers may be German only.
+ */
+const isWrittenOnly = (draft: EmailDraft): boolean => {
+  const [body, ...others] = draft.structure ?? [];
+  return (
+    body?._tag === "WrittenBody" &&
+    !body.when &&
+    others.length === 0 &&
+    referencedEmailValueNames(draft).size === 0 &&
+    Object.keys(draft.translations ?? {}).length > 0
+  );
+};
 
 /** Each component id at every occurrence after its first. */
 const repeatedComponentIds = (
@@ -1168,7 +1185,7 @@ export const EmailDocumentForPublication = EmailDraft.pipe(
   .check(
     Schema.makeFilter((document) => emailDraftProblems(document).length === 0, {
       description:
-        "A Czech (cs-CZ) translation, nonempty subjects and body, unique names and component ids, valid localized text, destinations and typed value references are required; other languages are optional.",
+        "A Czech (cs-CZ) translation unless the email is only a written body, nonempty subjects and body, unique names and component ids, valid localized text, destinations and typed value references are required; other languages are optional.",
     })
   )
   .pipe(

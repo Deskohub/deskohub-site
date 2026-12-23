@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { previewRecordPlan } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Redacted from "effect/Redacted";
+import { runOnRealClock } from "../real-clock.test-utils";
 import type { PreviewDeploymentAccess } from "./preview-deployment-revocation";
 import {
   type Answer,
@@ -30,6 +31,8 @@ import {
   revokePreviewDelivery,
   revokePreviewDeploymentAccess,
 } from "./preview-iam-revocation";
+
+runOnRealClock();
 
 const removals = ["frontend", "services"] as const;
 const readHeaders = [

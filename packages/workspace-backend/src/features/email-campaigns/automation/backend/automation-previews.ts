@@ -200,9 +200,17 @@ export const selectReplayEvents = (
       .orderBy(asc(latest.occurredAt), asc(latest.id));
   });
 
-/** Units of one dry run, by their `preview:<previewId>:<n>` keys. */
+/** What the keys of one dry run's units, and of no other unit, start with. */
+const previewUnitKeyPrefix = (previewId: AutomationPreviewId) =>
+  `preview:${previewId}:`;
+
+/** The key of a dry run's unit at `index`, from 0. */
+export const previewUnitKey = (previewId: AutomationPreviewId, index: number) =>
+  `${previewUnitKeyPrefix(previewId)}${index}`;
+
+/** The units of one dry run, by their keys (`previewUnitKey`). */
 const unitsOf = (previewId: AutomationPreviewId) =>
-  like(units.key, `preview:${previewId}:%`);
+  like(units.key, `${previewUnitKeyPrefix(previewId)}%`);
 
 /**
  * Ends a running dry run as superseded or failed, dropping its planned

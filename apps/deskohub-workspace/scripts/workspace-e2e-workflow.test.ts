@@ -461,8 +461,6 @@ describe("workspace E2E workflow", () => {
         "pull-requests": "read",
         "id-token": "write",
       },
-      // Cancels only its own run, and runs no exact-SHA code.
-      "cancel-superseded-run": { actions: "write", "pull-requests": "read" },
       "confirm-backend-preview": { contents: "read" },
       "publish-final-status": {
         contents: "read",
@@ -617,6 +615,56 @@ describe("workspace E2E workflow", () => {
     ).toBe(false);
   });
 
+  test("carries passed tests between attempts only through the workflow commit's script", () => {
+    const steps = testJob?.steps ?? [];
+    const coordinator = stepByName("Checkout workflow actions");
+    const restore = stepByName("Restore passed tests of the previous attempt");
+    const run = stepByName("Run checkout E2E");
+    const record = stepByName("Record which tests have passed");
+    const keep = stepByName("Keep passed tests for the next attempt");
+
+    const script = `node ${coordinator.with?.path}/.github/actions/workspace-e2e-progress/index.mjs`;
+    expect(restore.run).toBe(`${script} restore`);
+    expect(record.run).toBe(`${script} record`);
+    // Both bind the results to the same facts. Only the download needs a token.
+    const { GH_TOKEN, RESOLVED_ATTEMPT, ...binding } = restore.env ?? {};
+    expect(GH_TOKEN).toBeDefined();
+    expect(RESOLVED_ATTEMPT).toBeDefined();
+    expect(record.env).toEqual({
+      ...binding,
+      RUN_OUTCOME: `\${{ steps.run-e2e.outcome || 'skipped' }}`,
+    });
+    expect(String(coordinator.with?.["sparse-checkout"])).toContain(
+      ".github/actions/workspace-e2e-progress"
+    );
+    expect(steps.indexOf(restore)).toBeGreaterThan(steps.indexOf(coordinator));
+    expect(steps.indexOf(restore)).toBeLessThan(steps.indexOf(run));
+    // Nothing of the target may run between the tests and their recording.
+    expect(steps.indexOf(record)).toBe(steps.indexOf(run) + 1);
+    expect(steps.indexOf(keep)).toBe(steps.indexOf(record) + 1);
+
+    // A failed attempt is the one worth recording, and recording can fail it.
+    for (const step of [record, keep]) {
+      expect(step.if).toBe(
+        "always() && steps.restore-progress.outcome == 'success'"
+      );
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+    // The name ties the results to one attempt of this run.
+    expect(keep.with?.name).toBe(
+      `workspace-e2e-progress-\${{ github.run_id }}-\${{ github.run_attempt }}`
+    );
+    expect(doc.jobs["resolve-target"]?.outputs?.resolved_attempt).toBe(
+      `\${{ github.run_attempt }}`
+    );
+  });
+
+  test("starts nightly and Unlimited recovery runs from zero", () => {
+    expect(stepByName("Restore passed tests of the previous attempt").if).toBe(
+      "needs.resolve-target.outputs.nightly != 'true' && needs.resolve-target.outputs.recover_unlimited_run == ''"
+    );
+  });
+
   test("keeps Unlimited pass ownership journals out of failure artifacts", () => {
     const failureUpload = allSteps.find(
       (step) =>
@@ -747,6 +795,7 @@ describe("workspace E2E workflow", () => {
 
     expect(environment).toContain("WORKSPACE_E2E_ALLOCATION_SHARD");
     expect(environment).toContain("GITHUB_STEP_SUMMARY");
+    expect(environment).toContain("WORKSPACE_E2E_PROGRESS_DIR");
     expect(environment).toContain("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH");
     expect(environment).toContain("WORKSPACE_E2E_PROVIDER_PERMIT_DATABASE_URL");
     expect(environment).toContain("WORKSPACE_E2E_PROVIDER_PERMIT_REQUIRED");
@@ -1279,15 +1328,6 @@ describe("workspace E2E workflow", () => {
     expect(fillJob?.permissions).toEqual({ contents: "read" });
   });
 
-  test("keeps the supersession guard alive while the fill and test jobs run", () => {
-    const guard = doc.jobs["cancel-superseded-run"];
-    expect(guard?.needs).toBe("resolve-target");
-    expect(guard?.["timeout-minutes"]).toBeGreaterThan(
-      (fillJob?.["timeout-minutes"] ?? Number.POSITIVE_INFINITY) +
-        (testJob?.["timeout-minutes"] ?? Number.POSITIVE_INFINITY)
-    );
-  });
-
   test("names a failed Bun package cache fill in the allocation status", () => {
     const description = String(
       stepByName("Publish final commit status").env?.ALLOCATION_DESCRIPTION
@@ -1450,7 +1490,6 @@ describe("workspace E2E workflow", () => {
       "fill-bun-package-cache": "write",
       "test-e2e": "read",
       "test-nightly-e2e": "read",
-      "cancel-superseded-run": "read",
       "confirm-backend-preview": "read",
       "publish-final-status": "read",
       "publish-status-without-run": "read",

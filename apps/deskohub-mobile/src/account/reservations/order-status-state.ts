@@ -7,6 +7,8 @@ import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerRead } from "../../customer-api/customer-request";
 import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
 import { appForegroundAtom } from "../../platform/app-foreground";
+import { reservationOfOrderAtom } from "./order-ticket-view";
+import { isTeamTableProduct } from "./reservation-labels";
 import { reservationHistoryAtom } from "./reservations-list-state";
 import {
   type ReservationOrder,
@@ -221,32 +223,42 @@ export const makeOrderStatusAtoms = (foreground: Atom.Atom<boolean>) => {
         Option.filter((previous) => previous.session === session),
         Option.map((previous) => previous.state)
       );
-      return owner !== undefined && visible && get(foreground)
-        ? statusRefreshes({
-            read: Effect.suspend(() =>
-              readOrderStatus(orderId, knownKind)
-            ).pipe(
-              Effect.tap((order) =>
-                Effect.sync(() => {
-                  knownKind = order.kind;
-                })
-              )
-            ),
-            remainingBudget: remainingReadBudget,
-            visit,
-            manualRequests: refreshTaps(get.registry, refreshRequests(orderId)),
-            resume,
-            previousStatus: Option.map(
-              previous,
-              (previous) => previous.state.order.status
-            ),
-            // The list read the order while it was settling.
-            onSettled: Effect.sync(() => get.refresh(reservationHistoryAtom)),
-          }).pipe(
-            Stream.map((state) => ({ session, state })),
-            Stream.mapError((cause): StatusReadFailure => ({ session, cause }))
+      if (owner === undefined || !visible || !get(foreground))
+        return Stream.never;
+      // The list the order opens from already names a Team Table. Mounted, not
+      // read as a dependency: a reloaded list must not restart the refreshes.
+      const listed = reservationOfOrderAtom(orderId);
+      get.mount(listed);
+      const listedKind = () =>
+        Option.exists(get.once(listed), ({ product }) =>
+          isTeamTableProduct(product)
+        )
+          ? "table"
+          : undefined;
+      return statusRefreshes({
+        read: Effect.suspend(() =>
+          readOrderStatus(orderId, knownKind ?? listedKind())
+        ).pipe(
+          Effect.tap((order) =>
+            Effect.sync(() => {
+              knownKind = order.kind;
+            })
           )
-        : Stream.never;
+        ),
+        remainingBudget: remainingReadBudget,
+        visit,
+        manualRequests: refreshTaps(get.registry, refreshRequests(orderId)),
+        resume,
+        previousStatus: Option.map(
+          previous,
+          (previous) => previous.state.order.status
+        ),
+        // The list read the order while it was settling.
+        onSettled: Effect.sync(() => get.refresh(reservationHistoryAtom)),
+      }).pipe(
+        Stream.map((state) => ({ session, state })),
+        Stream.mapError((cause): StatusReadFailure => ({ session, cause }))
+      );
     })
   );
 
