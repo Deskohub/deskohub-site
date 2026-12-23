@@ -36,6 +36,12 @@ createRoot(mountPoint).render(
                     purpose: "marketing",
                     locales: ["en-US"],
                   },
+                  {
+                    emailId: EmailId.make("synthetic-published-notice"),
+                    title: "Published room notice",
+                    purpose: "operational",
+                    locales: ["cs-CZ", "en-US"],
+                  },
                 ]
               : []
           }
