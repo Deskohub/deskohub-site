@@ -60,11 +60,13 @@ export const useBookingPreselection = (
 
 /**
  * Opens the choice of spaces instead of a "Book again" whose space is no
- * longer offered (`closed`).
+ * longer offered (`closed`). Only while the form is in view: it stays mounted
+ * under the checkout, which a space that closes meanwhile must not end.
  */
 export const useLeaveClosedSpace = (closed: boolean) => {
   const router = useRouter();
+  const focused = useIsFocused();
   useEffect(() => {
-    if (closed) router.dismissTo(bookHref);
-  }, [closed, router]);
+    if (closed && focused) router.dismissTo(bookHref);
+  }, [closed, focused, router]);
 };

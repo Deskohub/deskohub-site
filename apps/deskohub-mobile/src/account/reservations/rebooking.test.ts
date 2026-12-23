@@ -83,6 +83,20 @@ describe("booking a finished reservation again", () => {
     );
   });
 
+  test("keeps a desk's type and stay when its other choices can't be read", () => {
+    const repeat = (tier: "reserved-desk" | "profi") =>
+      repeatBookingHref({
+        product: { kind: "cowork", tier, stay: "overnight" },
+      });
+    expect(opened(repeat("reserved-desk")).selection).toEqual({
+      family: "cowork",
+      tier: "reserved-desk",
+      stay: "overnight",
+    });
+    // A retired desk type can't be booked again.
+    expect(repeat("profi")).toBe("/book/cowork");
+  });
+
   test("opens the kind of space when its choices can't be read", () => {
     expect(repeatBookingHref({ product: { kind: "office" } })).toBe(
       "/book/office"

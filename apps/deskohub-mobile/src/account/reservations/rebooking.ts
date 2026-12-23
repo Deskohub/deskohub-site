@@ -16,9 +16,16 @@ import { isTeamTableProduct } from "./reservation-labels";
 import type { ReservationListRow } from "./reservation-list-model";
 import { teamTableRebookingHref } from "./team-table-rebooking";
 
+/** The desk a booking was of, when its type can still be booked. */
+export const bookableDeskOf = (product: ReservationListRow["product"]) =>
+  product.kind === "cowork" &&
+  (product.tier === "open-space" || product.tier === "reserved-desk")
+    ? { family: "cowork" as const, tier: product.tier }
+    : undefined;
+
 /**
  * Book again for a finished booking: its choices without the old date and
- * time, else its kind of space.
+ * time, else its desk type and stay, else its kind of space.
  */
 export const repeatBookingHref = ({
   product,
@@ -38,9 +45,11 @@ export const repeatBookingHref = ({
       ? bookFamilyHref("table")
       : teamTableSeatsHref(bookedSeats);
   }
-  return bookedSelection === undefined
-    ? bookKindHref(product?.kind)
-    : repeatChoicesHref(bookedSelection);
+  if (bookedSelection !== undefined) return repeatChoicesHref(bookedSelection);
+  const desk = product && bookableDeskOf(product);
+  return product?.kind === "cowork" && desk
+    ? repeatChoicesHref({ selection: { ...desk, stay: product.stay } })
+    : bookKindHref(product?.kind);
 };
 
 type BookedTable = Parameters<typeof teamTableRebookingHref>[0];

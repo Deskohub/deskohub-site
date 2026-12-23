@@ -1,5 +1,8 @@
 import { Option } from "effect";
-import { repeatBookingHref } from "../account/reservations/rebooking";
+import {
+  bookableDeskOf,
+  repeatBookingHref,
+} from "../account/reservations/rebooking";
 import {
   type ReservationGroups,
   type ReservationListRow,
@@ -53,10 +56,8 @@ export function nextDesk(row: ReservationListRow, today: PragueDate) {
   const selection = row.bookedSelection?.selection;
   if (selection?.family === "cowork")
     return { ...selection, date: addDays(today, 1) };
-  if (row.product.kind !== "cowork") return undefined;
-  const { tier } = row.product;
-  if (tier !== "open-space" && tier !== "reserved-desk") return undefined;
-  return { family: "cowork" as const, tier, date: addDays(today, 1) };
+  const desk = bookableDeskOf(row.product);
+  return desk && { ...desk, date: addDays(today, 1) };
 }
 
 export function repeatHref(row: ReservationListRow, today: PragueDate) {

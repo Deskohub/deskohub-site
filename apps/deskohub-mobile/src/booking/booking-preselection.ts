@@ -37,7 +37,9 @@ export const bookAgainHref = ({
  * its date or time. An office's people are added by email, so its seats, and
  * with them the price, start from the customer alone.
  */
-export const repeatChoicesHref = ({ selection }: CustomerBookedSelection) => {
+export const repeatChoicesHref = ({
+  selection,
+}: Pick<BookingPreselection, "selection">) => {
   const { family, tier, stay, coffee, monitorOption, duration } = selection;
   return selectionHref(
     family,
