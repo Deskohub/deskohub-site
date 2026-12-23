@@ -38,7 +38,7 @@ For a private office, each person coming takes one seat. The booking contact can
 
 Invited people receive a personal link to the office's access page. They share the reservation's door code and never receive it in the email. The invitation grants access to the office's information and door code. Staff cancellation or restoration sends each invited person an update.
 
-For the planned Team Table family, the booking contact can attend and invite people by email. The attending contact and invitees together can use up to the selected table's seat count. The party can leave seats unused. Each invitee receives a personal link to the access page, which names the assigned table and shows the shared door code and exact access span. Staff cancellation or restoration sends each invitee an update. [Team Table reservation product](reservation-products.md#team-table-planned)
+For a Team Table, the booking contact says whether they attend and lists everyone else who is coming. Each person takes one paid seat, and a party is at least two people. A guest is listed either with an email address, which sends them an invitation, or without one. Each invitee receives a personal link to the access page, which names the assigned table and shows the shared door code and exact access span. Staff cancellation or restoration sends each invitee an update. [Team Table reservation product](reservation-products.md#team-table)
 
 ## Price acceptance
 
@@ -109,11 +109,11 @@ The page shows the price and availability for the linked start date. A linked da
 
 As the customer changes a selection, each reservation page writes it back to its URL with the same parameters a link uses:
 
-- cowork: `entryTier`, `date`, `coffee`, `monitorOption` (`none` when the customer turns an optional workstation off, so the customer's last reservation doesn't turn it back on)
+- cowork: `entryTier`, `date`, `coffee`, `monitorOption` (`none` when the customer turns an optional workstation off, so the customer's last reservation doesn't turn it back on), and `workstationOrigin=auto-added` while the workstation is one the page added itself because the day has only workstation desks left
 - meeting room: `startDateTime`, `duration`
 - office: `startsOn`, `dayCount`, `seats` (the day count only once it's a valid count)
 
-Reloading the page, or opening a copy of its URL, restores the same selection, including after returning from the order summary to edit it. The update replaces the current browser history entry, so Back still leaves the page in one step. The page never writes `name`, `email`, `phone`, or `customer` to the URL, so contact details don't reach browser history or analytics; these parameters in an incoming link are still read and left as they arrived. Every other parameter, such as `discountCode`, also stays as it arrived.
+Reloading the page, or opening a copy of its URL, restores the same selection, including after returning from the order summary to edit it. A workstation the page added itself is removed again when the customer moves to a day that doesn't require one, also after a reload or a sign-in; one the customer chose stays. The update replaces the current browser history entry, so Back still leaves the page in one step. The page never writes `name`, `email`, `phone`, or `customer` to the URL, so contact details don't reach browser history or analytics; these parameters in an incoming link are still read and left as they arrived. Every other parameter, such as `discountCode`, also stays as it arrived.
 
 The contact step adds `step=contact` to the URL, so a reload stays on it; without it the page opens on choosing the space. Details typed by a signed-out visitor come back from sign-in in one sealed `contact` parameter that only this checkout can read and that expires after 30 minutes.
 
@@ -171,7 +171,7 @@ The status page offers a new reservation only when the checkout holds no live pa
 
 The status page authorizes a reservation's author signed in to their account, a signed-in account whose own customer the reservation is for, and the holder of the customer's emailed protected link. Submitting a reservation grants the browser no access of its own; the author's sign-in covers it. The protected access page, which shows the door PIN, authorizes the same visitors except the author: an author who booked for someone else sees the status but not the PIN. A signed-out visitor opening a status link is asked to sign in to see the reservation and returns to the status page afterwards. Anyone else not authorized sees the reservation as not found.
 
-The planned Team Table status page will accept new invitees until the booking's exclusive end. The attending contact and all invitees must fit within the table's seat count. Adding an invitee sends their invitation email. Invitees already have access to the shared door code once the reservation is paid and confirmed, so the status page disables removal at that point.
+The Team Table status page accepts new invitees until the booking's exclusive end. The attending contact and all invitees must fit within the booked seats, not the assigned table's. Adding an invitee sends their invitation email. Invitees already have access to the shared door code once the reservation is paid and confirmed, so the status page offers no removal.
 
 The protected access page resolves the current PIN on each authorized request for a paid reservation that is confirmed both locally and by the reservation provider. It shows the exact reservation access span, including any selected early setup, and does not impose a separate display window. Igloohome rounds the programmed PIN window to whole hours. Those programmed AlgoPIN bounds determine when the lock accepts the code, while the reservation access span determines when the customer may use the space.
 
@@ -181,7 +181,7 @@ Paid fulfillment creates and durably records a time-limited front-door AlgoPIN f
 
 The reservation page always explains the privacy policy. Privacy-policy acknowledgement is not treated as marketing consent.
 
-Marketing consent is optional and belongs to the customer rather than one reservation. Checking the option grants consent; leaving it unchecked does not withdraw an earlier grant. A withdrawal is a separate deliberate action. A customer booking for themselves who already consents is not shown the option again. Booking for someone else never asks, because consent belongs to the account's own customer and the booker can't grant it for another person.
+Marketing consent is optional and belongs to the customer rather than one reservation. Checking the option grants consent; leaving it unchecked does not withdraw an earlier grant. A withdrawal is a separate deliberate action. When a customer consents again, the earlier consent and its withdrawal are kept as proof for 3 years after the withdrawal. A customer booking for themselves who already consents is not shown the option again. Booking for someone else never asks, because consent belongs to the account's own customer and the booker can't grant it for another person.
 
 Payment uses one affirmative checkout choice to accept the current terms and operating rules. When the service begins inside the statutory withdrawal period, that same visible choice also includes the customer's express request for the service on the reserved date, within the withdrawal period, and acknowledgement that the withdrawal right ends once the service is fully provided. The terms explain that a proportionate amount may be due after partial performance.
 

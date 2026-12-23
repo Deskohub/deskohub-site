@@ -133,6 +133,52 @@ describe("verified sign-in gift recording", () => {
     }
   );
 
+  test.each(["link", "code"] as const)(
+    "dates a login a gift provisioned from its first %s sign-in",
+    async (method) => {
+      const sentLinks: CapturedMagicLink[] = [];
+      const dated: string[] = [];
+      const { auth, store } = makeMemoryTestAuth({
+        sentLinks,
+        signInCodeFlag: Effect.succeed(true),
+        dateAccountFromLogin: (accountId) =>
+          Effect.sync(() => {
+            dated.push(accountId);
+          }),
+      });
+      const email = uniqueEmail("gift-recipient");
+      const provisionedAt = new Date("2026-01-02T03:04:05Z");
+      const userId = crypto.randomUUID();
+      store.user.push({
+        id: userId,
+        name: "",
+        email,
+        emailVerified: false,
+        createdAt: provisionedAt,
+        updatedAt: provisionedAt,
+      });
+      const signIn = async () => {
+        await sendSignInEmail(auth, email);
+        const link = sentMagicLink(sentLinks, sentLinks.length - 1);
+        const response = await (method === "link"
+          ? verifyMagicLink(auth, link)
+          : signInWithCode(auth, email, requireSignInCode(link)));
+        expect(getSessionCookie(response)).toBeDefined();
+        const user = requireValue(store.user[0], "gift recipient login");
+        expect(user.emailVerified).toBe(true);
+        return new Date(user.createdAt).getTime();
+      };
+
+      const signInFrom = Date.now();
+      const createdAt = await signIn();
+      expect(createdAt).toBeGreaterThanOrEqual(signInFrom);
+      expect(dated).toEqual([userId]);
+
+      expect(await signIn()).toBe(createdAt);
+      expect(dated).toEqual([userId]);
+    }
+  );
+
   test("keeps the verified session when gift recording fails", async () => {
     const sentLinks: CapturedMagicLink[] = [];
     const { auth } = makeMemoryTestAuth({
@@ -153,6 +199,25 @@ describe("verified sign-in gift recording", () => {
       session: { signedInWithCredential: true },
     });
   });
+});
+
+// The app's account check reads it, also when it can't read the session.
+test("a code's answer names the account, new or known", async () => {
+  const sentLinks: CapturedMagicLink[] = [];
+  const { auth, store } = makeMemoryTestAuth({
+    sentLinks,
+    signInCodeFlag: Effect.succeed(true),
+  });
+  const email = uniqueEmail("code-names-account");
+  for (const signIn of [0, 1]) {
+    expect((await sendSignInEmail(auth, email)).status).toBe(200);
+    const link = sentMagicLink(sentLinks, signIn);
+    const verified = await signInWithCode(auth, email, requireSignInCode(link));
+    expect(verified.status).toBe(200);
+    expect(await verified.json()).toMatchObject({
+      user: { id: requireValue(store.user[0], "stored user").id },
+    });
+  }
 });
 
 const expectedSignInBotCheck: VerifyHumanInput = {

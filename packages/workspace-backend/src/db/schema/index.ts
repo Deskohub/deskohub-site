@@ -28,7 +28,10 @@ export {
   customerCardEnrollments,
 } from "./customer-card-contracts";
 export { customerEventSweeps, customerEvents } from "./customer-events";
-export { customerMarketingConsents } from "./customer-marketing-consents";
+export {
+  customerMarketingConsents,
+  customerReplacedMarketingConsents,
+} from "./customer-marketing-consents";
 export { customerMarketingManagementTokens } from "./customer-marketing-management-tokens";
 export {
   type DiscountCodeClaimState,

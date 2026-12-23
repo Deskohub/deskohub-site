@@ -201,8 +201,6 @@
   "discountsVoucherCreditHint": "क्रेडिट मुद्रा की सबसे छोटी इकाई में दर्ज किया जाता है: 10000 = 100.00। जारी किया गया क्रेडिट बाद में बढ़ाने पर अब तक के इस्तेमाल इतिहास में बने रहते हैं।",
   "discountsProductAllCoworkTiers": "सभी कोवर्किंग प्लान",
   "discountsProductCoworkTierOnly": "केवल {product}",
-  "discountsProductMeetingRoom": "मीटिंग रूम",
-  "discountsProductPrivateOffice": "निजी ऑफ़िस",
   "discountsValidationMinorUnitsRequired": "मुद्रा की सबसे छोटी इकाई में मूल्य दर्ज करें।",
   "discountsValidationMinorUnitsWhole": "मुद्रा की सबसे छोटी इकाई में कम से कम 1 का पूर्णांक दर्ज करें।",
   "discountsValidationUsesWhole": "इस्तेमाल की संख्या पूर्णांक में दर्ज करें।",

@@ -360,6 +360,7 @@ export class AdminPassChangeRefused extends Schema.TaggedError<AdminPassChangeRe
       "changed",
       "pending-change",
       "successor-present",
+      "overlapping-pass",
       "invalid-validity",
       "refund-limit",
       "first-use",

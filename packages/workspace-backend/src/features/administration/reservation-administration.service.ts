@@ -681,6 +681,7 @@ export class ReservationAdministrationService extends Context.Service<
 
             const email = yield* sendLoadedCancellationEmail({
               send: input.sendCancellationEmail,
+              cancelledAt,
               details,
               emails,
             });
@@ -805,17 +806,19 @@ type IWorkspaceReservationEmailService =
   WorkspaceReservationEmailService["Service"];
 
 const sendLoadedCancellationEmail = ({
+  cancelledAt,
   details,
   emails,
   send,
 }: {
+  readonly cancelledAt: Temporal.Instant;
   readonly details: Parameters<
     IWorkspaceReservationEmailService["sendCancellationEmail"]
   >[0]["reservation"];
   readonly emails: IWorkspaceReservationEmailService;
   readonly send: boolean;
 }) =>
-  emails.sendCancellationEmail({ reservation: details }).pipe(
+  emails.sendCancellationEmail({ reservation: details, cancelledAt }).pipe(
     Effect.as("sent" as const),
     Effect.orElseSucceed(() => "failed" as const),
     Effect.when(Effect.succeed(send)),

@@ -339,8 +339,6 @@
   "emailCampaignsAudienceProductChoose": "Обрати",
   "emailCampaignsAudienceProductChooseValueError": "Оберіть принаймні одне значення.",
   "emailCampaignsAudienceProductFamilyCowork": "Коворкінг",
-  "emailCampaignsAudienceProductFamilyMeetingRoom": "Переговорна кімната",
-  "emailCampaignsAudienceProductFamilyOffice": "Офіс",
   "emailCampaignsAudienceProductLabel": "Продукт",
   "emailCampaignsAudienceProductPropertyCoffee": "Кава",
   "emailCampaignsAudienceProductPropertyDays": "Кількість днів",
@@ -1056,6 +1054,7 @@
   "emailCampaignsComposerSaveContentInvalid": "Вміст містить помилки. Виправте зазначені проблеми, а потім збережіть кампанію.",
   "emailCampaignsComposerSaveDraft": "Зберегти чернетку",
   "emailCampaignsComposerSaveFailed": "Не вдалося зберегти кампанію. Спробуйте ще раз.",
+  "emailCampaignsComposerSavePublishedEmailInvalid": "Виберіть доступний опублікований лист. Якщо ви щойно це зробили, перезавантажте сторінку й виберіть його ще раз.",
   "emailCampaignsComposerSaveReadOnly": "Ця кампанія більше не є чернеткою, і її не можна редагувати.",
   "emailCampaignsComposerSaving": "Збереження…",
   "emailCampaignsComposerSingleLocaleAudienceCzech": "Аудиторія охоплює лише клієнтів, які розмовляють чеською.",
@@ -1074,7 +1073,7 @@
   "emailCampaignsComposerTitleHint": "Назву видно лише в адмініструванні.",
   "emailCampaignsComposerPublishedEmailLabel": "Вміст листа",
   "emailCampaignsComposerInlineEmail": "Написати в кампанії",
-  "emailCampaignsComposerPublishedEmailInvalid": "Виберіть доступний опублікований маркетинговий лист.",
+  "emailCampaignsComposerPublishedEmailInvalid": "Виберіть доступний опублікований лист.",
   "emailCampaignsComposerPublishedEmailConsent": "Цей лист отримають лише ті, хто погодився на маркетингову розсилку.",
   "emailCampaignsComposerTitleLabel": "Назва",
   "emailCampaignsComposerTitlePlaceholder": "Весняні години роботи",
@@ -1381,5 +1380,6 @@
   "emailCampaignsSendingFailureRecipientsUnavailable": "Не вдалося визначити одержувачів, бо Dotypos або база даних недоступні. Нічого не надіслано, і код досі дійсний; спробуйте ще раз трохи згодом.",
   "emailCampaignsSendingFailureEmailSetupMissing": "Листи кампаній не налаштовано в цьому розгортанні. Зверніться до команди розробки, щоб перевірити змінні середовища для листів кампаній.",
   "emailCampaignsComposerEditPublishedEmail": "Редагувати лист у бібліотеці",
+  "emailCampaignsComposerPublishedEmailPurposeMismatch": "Призначення цього листа більше не збігається з призначенням кампанії. Воно визначає, чи потрібна згода отримувачів на маркетинг. Виберіть інший лист або перемкніть на «Написати в кампанії», збережіть і виберіть цей лист знову.",
   "emailCampaignsComposerPublishedEmailTriggerMismatch": "Цей лист використовує значення тригера, що не відповідають тригеру цієї автоматизації. Виберіть відповідний лист або оновіть сценарій."
 }

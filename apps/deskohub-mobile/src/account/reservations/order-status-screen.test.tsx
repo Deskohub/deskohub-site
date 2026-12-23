@@ -47,6 +47,7 @@ mock.module("../../auth/auth-client", () => ({
 const { OrderStatusScreen } = await import("./order-status-screen");
 const { BookingTicketSkeleton } = await import("./booking-ticket");
 const { OrderPeopleSection } = await import("./order-people-section");
+const { ScrollScreen } = await import("../../ui/scroll-screen");
 const { ToastProvider } = await import("../../ui/toast");
 
 /**
@@ -261,6 +262,29 @@ test.each(["pending", "paid"] as const)(
     expect(labels.includes(m.reservations_invoice_manage({}, { locale }))).toBe(
       paymentStatus === "paid"
     );
+  }
+);
+
+test.each([true, false])(
+  "keeps the scroll view's refresh control so a read never rebuilds the form (reading: %s)",
+  (reading) => {
+    const order = sampleWorkspaceData("linked", new Date()).orders.get(
+      sampleOrderIds.teamTable
+    )?.teamTable;
+    if (order === undefined) throw new Error("Expected the sample Team Table");
+    const state: StatusRefreshState = {
+      order,
+      reading,
+      automatic: AutomaticRefresh.Stopped({ reason: "settled" }),
+      attempt: 0,
+      failure: Option.none(),
+    };
+    const tree = elementTree(
+      OrderStatusScreen,
+      { orderId: order.orderId, visit: "normal" },
+      (screen) => withCustomerData(screen, state)
+    );
+    expect(find(tree, ScrollScreen)?.props.onRefresh).toBeFunction();
   }
 );
 

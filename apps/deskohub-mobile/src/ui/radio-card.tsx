@@ -6,7 +6,7 @@ import { color, radius, space } from "./tokens";
 /**
  * The look of one option in a single-choice group: a white card with a radio
  * mark, turning orange-outlined on the action tint when it is chosen. The
- * groups (`ChoiceList`, `ChoiceGroup`) own the pressable and its semantics.
+ * groups (such as `ChoiceList`) own the pressable and its semantics.
  */
 
 /** The card's style for an option's state, given its press state. */

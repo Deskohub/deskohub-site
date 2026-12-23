@@ -29,6 +29,8 @@ pattern primitive_element($attributes) {
 
 file($name, $body) where {
   $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
+  $body <: r"(?s).*[\"']@/shared/components/ui[/\"'].*",
+  $body <: r"(?s).*className.*",
   $body <: r"(?s).*(?:\*:|&).*",
   $body <: contains bubble primitive_element($attributes) where {
     $attributes <: some JsxAttribute(name = r"^className$") as $attribute where {

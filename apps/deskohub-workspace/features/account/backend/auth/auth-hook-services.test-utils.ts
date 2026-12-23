@@ -51,6 +51,7 @@ export type AuthHookServiceOverrides = {
   readonly registerReviewAccount?: ReviewAccounts["Service"]["register"];
   readonly createCustomerAccount?: Records["createCustomerAccount"];
   readonly captureLocalePreference?: Records["captureLocalePreference"];
+  readonly dateAccountFromLogin?: Records["dateAccountFromLogin"];
   readonly recordEntryPackGiftSignIn?: Records["recordEntryPackGiftSignIn"];
   /**
    * The ledger's mirror of a signing-in device's consent choice: the real
@@ -135,6 +136,9 @@ export const postgresAuthHookServices = (
         ...(overrides.captureLocalePreference && {
           captureLocalePreference: overrides.captureLocalePreference,
         }),
+        ...(overrides.dateAccountFromLogin && {
+          dateAccountFromLogin: overrides.dateAccountFromLogin,
+        }),
         ...(overrides.recordEntryPackGiftSignIn && {
           recordEntryPackGiftSignIn: overrides.recordEntryPackGiftSignIn,
         }),
@@ -183,6 +187,8 @@ export const memoryAuthHookServices = (
         overrides.createCustomerAccount ?? (() => Effect.void),
       captureLocalePreference:
         overrides.captureLocalePreference ?? (() => Effect.void),
+      dateAccountFromLogin:
+        overrides.dateAccountFromLogin ?? (() => Effect.void),
       recordEntryPackGiftSignIn:
         overrides.recordEntryPackGiftSignIn ?? (() => Effect.void),
       revokeUnconsentedAgentTokens: () => Effect.void,

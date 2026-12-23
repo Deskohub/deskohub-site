@@ -363,7 +363,22 @@ describe("dhw payment provider records", () => {
   const linkedOrder = {
     orderId: "order-1",
     providerStatus: "PAID",
-    link: { stateLabel: "Paid", reservationId: "reservation-1" },
+    link: {
+      stateLabel: "Paid",
+      reservationId: "reservation-1",
+      amount: { value: 35_000, exponent: 2, currency: "CZK" },
+    },
+  };
+  const passOrder = {
+    orderId: "order-3",
+    providerStatus: "PAID",
+    provider: { amount: "250000", currency: "CZK", operations: [] },
+    link: null,
+    passLink: {
+      statusLabel: "Partially refunded CZK 1,000",
+      passId: "pass-1",
+      amount: { value: 250_000, exponent: 2, currency: "CZK" },
+    },
   };
   const unlinkedOrder = {
     orderId: "order-2",
@@ -389,7 +404,7 @@ describe("dhw payment provider records", () => {
 
   test("lists orders in the date range", async () => {
     const orders = {
-      items: [linkedOrder, unlinkedOrder],
+      items: [linkedOrder, unlinkedOrder, passOrder],
       truncated: true,
       providerAvailable: true,
     };
@@ -418,11 +433,14 @@ describe("dhw payment provider records", () => {
     ]);
     expect(json.output).toEqual([JSON.stringify(orders)]);
     expect(text.calls).toEqual([["listOrders", {}]]);
-    expect(text.output).toEqual([
-      "Orders: 2+ · provider available",
-      "order-1\tPAID\tPaid\treservation-1",
-      "order-2\tCANCELLED\tNot linked\tNo reservation",
+    expect(text.output.slice(0, -1)).toEqual([
+      "Orders: 3+ · provider available",
+      "order-1\tPAID\tPaid\treservation-1\t350 CZK",
+      "order-2\tCANCELLED\tNot linked\tNo reservation\tAmount unavailable",
     ]);
+    expect(text.output.at(-1)).toBe(
+      "order-3\tPAID\tPartially refunded CZK 1,000\tpass pass-1\t2500 CZK"
+    );
     expect(unavailable.output).toEqual(["Orders: 0 · provider unavailable"]);
   });
 
@@ -445,17 +463,21 @@ describe("dhw payment provider records", () => {
     expect(json.calls).toEqual([["getOrder", "order-1"]]);
     expect(json.output).toEqual([JSON.stringify(order)]);
     expect(text.output).toEqual([
-      "order-1\tPAID\tPaid\treservation-1",
+      "order-1\tPAID\tPaid\treservation-1\t350 CZK",
       "2 provider operations",
     ]);
     expect(unlinked.output).toEqual([
-      "order-2\tCANCELLED\tNot linked\tNo reservation",
+      "order-2\tCANCELLED\tNot linked\tNo reservation\tAmount unavailable",
     ]);
   });
 
   test("lists operations with every filter", async () => {
     const operations = {
-      items: [operation, unknownOperation],
+      items: [
+        operation,
+        unknownOperation,
+        { ...operation, linkedReservationId: null, linkedPassId: "pass-1" },
+      ],
       truncated: false,
       providerAvailable: true,
     };
@@ -497,9 +519,10 @@ describe("dhw payment provider records", () => {
     expect(json.output).toEqual([JSON.stringify(operations)]);
     expect(text.calls).toEqual([["listOperations", {}]]);
     expect(text.output).toEqual([
-      "Operations: 2 · provider available",
+      "Operations: 3 · provider available",
       "operation-1\t2026-08-10T09:00:00Z\tPAYMENT\tSUCCESS\torder-1\treservation-1",
       "Unknown operation\tUnknown time\tUnknown type\tUnknown result\tNo order\tNo reservation",
+      "operation-1\t2026-08-10T09:00:00Z\tPAYMENT\tSUCCESS\torder-1\tpass pass-1",
     ]);
     expect(truncated.output).toEqual(["Operations: 0+ · provider unavailable"]);
   });
@@ -635,6 +658,7 @@ describe("dhw invoices", () => {
     const detail = {
       ...invoice(invoiceId, accepted, false),
       source: "administration",
+      passProduct: null,
       lines: [
         { description: "Synthetic service", price: "800" },
         { description: "Synthetic extra", price: "200" },
@@ -647,7 +671,12 @@ describe("dhw invoices", () => {
     const text = await runInspection(["invoices", "get", invoiceId], {
       getInvoice: detail,
     });
+    const pass = await runInspection(["invoices", "get", invoiceId], {
+      getInvoice: { ...detail, source: "legacy", passProduct: "unlimited" },
+    });
 
+    expect(pass.output[0]).toContain("Unlimited pass");
+    expect(pass.output[0]).not.toContain("legacy");
     expect(json.calls).toEqual([["getInvoice", invoiceId]]);
     expect(json.output).toEqual([JSON.stringify(detail)]);
     expect(text.output).toEqual([

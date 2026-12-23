@@ -1,5 +1,6 @@
 import type { ServiceProps, TrafficTarget } from "@alchemy.run/gcp/Run";
 import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
+import { workspaceApiRequestLimit } from "@deskohub/workspace-rpc/request-limit";
 import * as Arr from "effect/Array";
 import type * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -152,7 +153,7 @@ const plainBackendEnvironment = (config: WorkspaceStackConfig) =>
  * serves `/rpc` and the API never serves worker paths. Telemetry goes from
  * the app to PostHog directly; no collector runs beside it.
  */
-const containers = (
+export const containers = (
   config: WorkspaceStackConfig,
   workload: WorkspaceWorkload,
   imageDigest: ImageDigest
@@ -237,7 +238,7 @@ const apiTemplateSpec = (
   imageDigest: ImageDigest
 ) => ({
   serviceAccount: config.serviceAccounts.apiRuntime,
-  timeout: "300s",
+  timeout: toGcpDuration(workspaceApiRequestLimit),
   scaling: {
     minInstanceCount: 0,
     maxInstanceCount: config.capacity.apiMaxInstances,

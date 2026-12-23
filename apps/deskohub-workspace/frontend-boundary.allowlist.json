@@ -684,7 +684,6 @@
   "shared/backend/google-cloud/google-access-token.ts",
   "shared/backend/logging/database-query-logger.ts",
   "shared/backend/observability/workspace-clock.ts",
-  "shared/backend/provide-per-request.ts",
   "shared/backend/queue/cloud-tasks-queue-consumer.ts",
   "shared/backend/queue/cloud-tasks-queue-publisher.ts",
   "shared/backend/queue/frontend-invalidation-client.ts",

@@ -62,6 +62,11 @@ export const ContainerAccountDataExportSources = Layer.effect(
         loadCorrectiveDocument: correctives.findForInvoice,
       }),
       marketingConsent: marketingConsents.find,
+      replacedMarketingConsents: ({ dotyposCustomerId, limit }) =>
+        marketingConsents.listReplaced({
+          customerId: dotyposCustomerId,
+          limit,
+        }),
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
       withdrawals: (input) =>

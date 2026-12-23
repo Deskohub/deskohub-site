@@ -67,6 +67,7 @@ import { analyticsConsentLedgerOf } from "@/features/legal/backend/analytics-con
 import { stubFetch } from "@/shared/testing/fetch-stub.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import type { CampaignPurpose } from "../body/campaign-content";
 import {
   campaignDeliveryBatchIdempotencyKey,
   campaignDeliveryPayloadHash,
@@ -162,11 +163,15 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
       includeCustomerValue = false,
       checkLocales = false,
       includeAnalytics = false,
+      purpose = "marketing",
+      additionalRecipients = [],
       marketingProviders,
     }: {
       includeCustomerValue?: boolean;
       checkLocales?: boolean;
       includeAnalytics?: boolean;
+      purpose?: CampaignPurpose;
+      additionalRecipients?: readonly string[];
       /** Delivers through the real email service over these providers. */
       marketingProviders?: readonly EmailProvider[];
     } = {}
@@ -182,6 +187,7 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
       recipient("second"),
       recipient("withdrawn"),
       recipient("untranslated", "hi-IN"),
+      ...additionalRecipients.map((name) => recipient(name)),
     ] as const;
     const dotypos = makeInMemoryDotypos({
       customers: recipients.map(({ dotyposCustomerId, email }) => ({
@@ -353,9 +359,9 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
               Layer.provide(NodeCrypto.layer)
             ),
             Layer.mock(CampaignRecipientService, {
-              resolve: ({ purpose }) =>
+              resolve: (resolved) =>
                 Effect.sync(() => {
-                  expect(purpose).toBe("marketing");
+                  expect(resolved.purpose).toBe(purpose);
                   return { recipients, exclusions: [], duplicates: [] };
                 }),
             }),
@@ -488,10 +494,10 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
         const emails = yield* EmailPersistence;
         const reusable = yield* emails.create({
           title: "Synthetic cowork offer",
-          draft: { purpose: "marketing", templateKey: "workspace" },
+          draft: { purpose, templateKey: "workspace" },
         });
         const draft = Schema.decodeUnknownSync(EmailDraft)({
-          purpose: "marketing",
+          purpose,
           templateKey: "workspace",
           structure: [
             {
@@ -570,7 +576,7 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
         const campaign = {
           title: "Synthetic campaign",
           emailId: reusable.id,
-          purpose: "marketing" as const,
+          purpose,
           templateKey: "workspace" as const,
           audienceId: audience.id,
           content: {},
@@ -854,6 +860,70 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
   test("linked campaign writes, list and detail show current draft and frozen send locales", async () => {
     const run = await setup("locales", { checkLocales: true });
     await run.checkFrozenLocales();
+  });
+
+  test("an operational email reaches customers without consent, without an unsubscribe link, and replays unchanged", async () => {
+    const run = await setup("operational", { purpose: "operational" });
+    run.answerWith("interrupt");
+    expect(Exit.isFailure(await run.deliver())).toBe(true);
+    run.answerWith("accept");
+    expect(Exit.isSuccess(await run.deliver())).toBe(true);
+    const [first, replay] = run.requests;
+    // The third recipient withdrew marketing consent before delivery. The
+    // fourth reads Hindi, which the email lacks, and gets the English version.
+    const languages = new Map(
+      first?.messages.map(({ to, html }) => [
+        to,
+        html?.match(/<html[^>]* lang="([^"]+)"/)?.[1],
+      ])
+    );
+    expect(
+      run.recipients.map(
+        ({ email }) =>
+          [...languages].find(([to]) => Bun.deepEquals(to, { email }))?.[1]
+      )
+    ).toEqual(["en-US", "en-US", "en-US", "en-US"]);
+    expect(first?.messages).toHaveLength(run.recipients.length);
+    for (const { headers, html } of first?.messages ?? []) {
+      expect(headers?.["List-Unsubscribe"]).toBeUndefined();
+      expect(html).not.toContain("marketing-preferences");
+    }
+    expect(replay?.replay).toBe(true);
+    expect(campaignDeliveryPayloadHash(replay?.messages ?? [])).toBe(
+      campaignDeliveryPayloadHash(first?.messages ?? [])
+    );
+  });
+
+  test("a recipient whose stored payload differs is left out of the batch and the others are mailed", async () => {
+    const run = await setup("left-out", {
+      additionalRecipients: ["fourth", "fifth"],
+    });
+    const changed = run.recipients[1];
+    await pool.query(
+      "update email_campaign_recipients set payload_fingerprint = 'synthetic-changed' where send_id = $1 and dotypos_customer_id = $2",
+      [run.sendId, changed.dotyposCustomerId]
+    );
+    expect(Exit.isSuccess(await run.deliver())).toBe(true);
+    const statuses = await pool.query(
+      "select dotypos_customer_id as id, status, failure_code from email_campaign_recipients where send_id = $1 and status in ('sent', 'failed') order by id",
+      [run.sendId]
+    );
+    const outcome = (name: string, sent: boolean) => ({
+      id: `left-out-${name}`,
+      status: sent ? "sent" : "failed",
+      failure_code: sent ? null : "recipient-payload-changed",
+    });
+    expect(statuses.rows).toEqual([
+      outcome("fifth", true),
+      outcome("first", true),
+      outcome("fourth", true),
+      outcome("second", false),
+    ]);
+    expect(run.requests).toHaveLength(1);
+    expect(run.requests[0]?.messages).toHaveLength(3);
+    expect(JSON.stringify(run.requests[0]?.messages)).not.toContain(
+      changed.email
+    );
   });
 
   test("a definitive first refusal disables codes and ends retry for those recipients", async () => {

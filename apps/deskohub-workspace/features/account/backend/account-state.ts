@@ -14,5 +14,4 @@ export const accountStateLoaders = (
   referralOverview: AccountReferralOverviewLoad = accountReferralOverview
 ) => makeAccountStateLoaders({ avatarUploadsDirectly, referralOverview });
 
-export const { loadAccountState, loadAccountStateWithHistory } =
-  accountStateLoaders();
+export const { loadAccountState } = accountStateLoaders();

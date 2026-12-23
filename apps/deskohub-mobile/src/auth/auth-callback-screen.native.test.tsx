@@ -208,7 +208,12 @@ describe("AuthCallbackScreen", () => {
     const reauthentication = await reauthenticationCompletedAsBob();
     runtime = reauthentication.runtime;
     params = reauthentication.params;
-    session = { status: "signed-in", user: ada, signedInAt: new Date() };
+    session = {
+      status: "signed-in",
+      user: ada,
+      signedInAt: new Date(),
+      sessionId: "session",
+    };
 
     const screen = await drawScreen();
 
@@ -224,7 +229,12 @@ describe("AuthCallbackScreen", () => {
     const reauthentication = await reauthenticationCompletedAsBob();
     runtime = reauthentication.runtime;
     params = reauthentication.params;
-    session = { status: "signed-in", user: ada, signedInAt: new Date() };
+    session = {
+      status: "signed-in",
+      user: ada,
+      signedInAt: new Date(),
+      sessionId: "session",
+    };
 
     const screen = await drawScreen();
     await screen.pressButton();
@@ -236,7 +246,12 @@ describe("AuthCallbackScreen", () => {
     const reauthentication = await reauthenticationCompletedAsBob();
     runtime = reauthentication.runtime;
     params = reauthentication.params;
-    session = { status: "signed-in", user: ada, signedInAt: new Date() };
+    session = {
+      status: "signed-in",
+      user: ada,
+      signedInAt: new Date(),
+      sessionId: "session",
+    };
     history = false;
 
     const screen = await drawScreen();
@@ -307,7 +322,12 @@ describe("AuthCallbackScreen", () => {
     expect(navigation).toEqual([]);
 
     // The session the callback accepted arrives after its account read failed.
-    session = { status: "signed-in", user: ada, signedInAt: new Date() };
+    session = {
+      status: "signed-in",
+      user: ada,
+      signedInAt: new Date(),
+      sessionId: "session",
+    };
     await screen.redraw();
 
     expect(navigation).toEqual(["back"]);

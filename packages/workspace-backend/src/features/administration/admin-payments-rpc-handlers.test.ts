@@ -9,9 +9,16 @@ import {
   AdminPaymentsRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -86,14 +93,8 @@ const administrationOrder: AdministrationOrder = {
     providerOrderCreatedAtEstimated: true,
     updatedAt: "2026-11-01T09:05:00Z",
   },
+  passLink: null,
 };
-
-const storageFailure = () =>
-  new EffectDrizzleQueryError({
-    query: "",
-    params: [],
-    cause: new Error("Synthetic ledger failure"),
-  });
 
 type Scenario =
   | "movements"
@@ -121,17 +122,18 @@ type Calls = {
 
 const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
   const calls: Calls = {};
+  const log = capturedCloudLog();
   const settlements = Layer.mock(FioPaymentSettlementRepository)({
     listForOrder: () => Effect.succeed([pendingRefund]),
     listForStaff: ({ beforeId }) => {
       calls.queueBeforeId = beforeId;
       return scenario === "queueDefect"
-        ? Effect.die(new Error("Synthetic defect"))
+        ? Effect.die(crash())
         : Effect.succeed([pendingRefund]);
     },
     markManualRefunded: (id) => {
       calls.refunded = id;
-      if (scenario === "refundFailing") return Effect.fail(storageFailure());
+      if (scenario === "refundFailing") return Effect.fail(databaseFailure());
       return Effect.succeed(
         scenario === "refundMissing"
           ? null
@@ -143,7 +145,7 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
     listOrders: (input) => {
       calls.ordersInput = input;
       return scenario === "ordersFailing"
-        ? Effect.fail(storageFailure())
+        ? Effect.fail(databaseFailure())
         : Effect.succeed({
             items: [administrationOrder],
             providerAvailable: true,
@@ -157,7 +159,13 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
     listOperations: (input) => {
       calls.operationsInput = input;
       return Effect.succeed({
-        items: [{ ...nexiOperation, linkedReservationId: reservationId }],
+        items: [
+          {
+            ...nexiOperation,
+            linkedReservationId: reservationId,
+            linkedPassId: null,
+          },
+        ],
         providerAvailable: true,
         truncated: true,
       });
@@ -170,6 +178,7 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
         providerAvailable: true,
         providerStatus: "not_found",
         linkedReservationId: null,
+        linkedPassId: null,
       });
     },
   });
@@ -260,9 +269,9 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
         }
       ),
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, calls }));
+  ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
 const wireSettlement = {
@@ -304,10 +313,24 @@ test("refuses a settlement that isn't waiting for a refund", async () => {
 });
 
 test("reads storage failures and defects as unavailable", async () => {
-  for (const scenario of ["refundFailing", "queueDefect"] as const) {
-    expect((await runPayments(scenario)).result).toMatchObject({
+  for (const [scenario, rpc, causes] of [
+    [
+      "refundFailing",
+      "AdminPayments.recordFioManualRefund",
+      databaseFailureCauses,
+    ],
+    ["queueDefect", "AdminPayments.listFioSettlementQueue", crashCauses],
+    ["ordersFailing", "AdminPayments.listOrders", databaseFailureCauses],
+  ] as const) {
+    const { result, lines } = await runPayments(scenario);
+    expect(result).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "AdminPaymentsUnavailable" },
+    });
+    expectFailureLogged(lines, {
+      rpc,
+      answer: "AdminPaymentsUnavailable",
+      causes,
     });
   }
 });
@@ -337,7 +360,13 @@ test("loads one Nexi order by its identifier", async () => {
 test("lists Nexi operations with the filters the caller sent", async () => {
   const { result, calls } = await runPayments("operations");
   expect(successOf(result)).toEqual({
-    items: [{ ...nexiOperation, linkedReservationId: reservationId }],
+    items: [
+      {
+        ...nexiOperation,
+        linkedReservationId: reservationId,
+        linkedPassId: null,
+      },
+    ],
     providerAvailable: true,
     truncated: true,
   });
@@ -355,15 +384,9 @@ test("loads one Nexi operation by its identifier", async () => {
     providerAvailable: true,
     providerStatus: "not_found",
     linkedReservationId: null,
+    linkedPassId: null,
   });
   expect(calls.loadedOperation).toBe(nexiOperationId);
-});
-
-test("reads order storage failures as unavailable", async () => {
-  expect((await runPayments("ordersFailing")).result).toMatchObject({
-    _tag: "Failure",
-    failure: { _tag: "AdminPaymentsUnavailable" },
-  });
 });
 
 test("refuses order reads without an administrator grant", async () => {

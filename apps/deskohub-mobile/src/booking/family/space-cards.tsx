@@ -21,6 +21,7 @@ import { SectionHeader } from "../../ui/list";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space, touchTarget } from "../../ui/tokens";
+import { useChoiceGroup } from "../../ui/use-choice-group";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
 import { bookingAvailabilityAtom } from "../data/booking-queries";
 import type { DateChoice } from "../selection/booking-selection";
@@ -178,7 +179,6 @@ export function SpaceCards({
   const dates = spaceDates(today, cards, teamTable);
   const split = !!onDateChange && dates !== undefined && layout.expanded;
   const sideBySide = layout.sideBySide && !split;
-  const tomorrow = addDays(today, 1);
   const rooms = cards.filter(({ section }) => section === "rooms");
   const cowork = cards.filter(({ section }) => section === "cowork");
   const capacities = teamTable ? teamTableCapacities(teamTable.offerings) : [];
@@ -195,29 +195,14 @@ export function SpaceCards({
             <SectionHeader first title={formatShortPragueDate(date, locale)} />
           )}
           <View style={styles.dateRow}>
-            <View
-              style={[
-                styles.dateChoices,
-                layout.fontScale > 1.3 && styles.fullWidth,
-              ]}
-              role="radiogroup"
-              aria-label={m.booking_browse_date_label({}, { locale })}
-            >
-              <DateShortcut
-                title={m.booking_calendar_legend_today({}, { locale })}
-                date={formatDateShortcut(today, locale)}
-                selected={date === today}
-                disabled={!includesDay(dates, today)}
-                onPress={() => onDateChange(today)}
-              />
-              <DateShortcut
-                title={m.reservations_countdown_tomorrow({}, { locale })}
-                date={formatDateShortcut(tomorrow, locale)}
-                selected={date === tomorrow}
-                disabled={!includesDay(dates, tomorrow)}
-                onPress={() => onDateChange(tomorrow)}
-              />
-            </View>
+            <DateShortcuts
+              locale={locale}
+              today={today}
+              dates={dates}
+              date={date}
+              onDateChange={onDateChange}
+              fullWidth={layout.fontScale > 1.3}
+            />
             {!split && dates && (
               <CalendarPicker
                 locale={locale}
@@ -348,46 +333,67 @@ export function CalendarPicker({
   );
 }
 
-function DateShortcut({
-  title,
+/** Today and tomorrow; neither is chosen while the calendar's pick is later. */
+function DateShortcuts({
+  locale,
+  today,
+  dates,
   date,
-  selected,
-  disabled,
-  onPress,
+  onDateChange,
+  fullWidth,
 }: {
-  readonly title: string;
-  readonly date: string;
-  readonly selected: boolean;
-  readonly disabled: boolean;
-  readonly onPress: () => void;
+  readonly locale: AppLocale;
+  readonly today: PragueDate;
+  readonly dates: DateChoice | undefined;
+  readonly date: PragueDate;
+  readonly onDateChange: (day: PragueDate) => void;
+  readonly fullWidth: boolean;
 }) {
+  const shortcuts = [
+    { day: today, title: m.booking_calendar_legend_today({}, { locale }) },
+    {
+      day: addDays(today, 1),
+      title: m.reservations_countdown_tomorrow({}, { locale }),
+    },
+  ].map((shortcut) => ({
+    ...shortcut,
+    disabled: !includesDay(dates, shortcut.day),
+  }));
+  const option = useChoiceGroup({
+    options: shortcuts.map(({ day, disabled }) => ({ value: day, disabled })),
+    selected: date,
+    onSelect: onDateChange,
+  });
   return (
-    <Pressable
-      role="radio"
-      aria-checked={selected}
-      aria-disabled={disabled}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.dateShortcut,
-        selected && styles.dateSelected,
-        disabled && !selected && styles.dateDisabled,
-        pressed && !selected && styles.datePressed,
-      ]}
+    <View
+      style={[styles.dateChoices, fullWidth && styles.fullWidth]}
+      role="radiogroup"
+      aria-label={m.booking_browse_date_label({}, { locale })}
     >
-      <Text
-        variant="caption"
-        style={selected ? styles.selectedDateLabel : undefined}
-      >
-        {title}
-      </Text>
-      <Text
-        variant="label"
-        style={selected ? styles.selectedDateLabel : undefined}
-      >
-        {date}
-      </Text>
-    </Pressable>
+      {shortcuts.map(({ day, title, disabled }) => {
+        const selected = day === date;
+        const label = selected ? styles.selectedDateLabel : undefined;
+        return (
+          <Pressable
+            key={day}
+            {...option(day)}
+            style={({ pressed }) => [
+              styles.dateShortcut,
+              selected && styles.dateSelected,
+              disabled && !selected && styles.dateDisabled,
+              pressed && !selected && styles.datePressed,
+            ]}
+          >
+            <Text variant="caption" style={label}>
+              {title}
+            </Text>
+            <Text variant="label" style={label}>
+              {formatDateShortcut(day, locale)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 

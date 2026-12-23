@@ -8,8 +8,10 @@ import {
 } from "bun:test";
 import { NexiOperationIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { formatMoney } from "@/shared/money/money";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -21,7 +23,10 @@ import type {
   AdministrationOrder,
 } from "./payment-administration.service";
 import { formatProviderDateTime } from "./payment-components";
-import { getProviderValueLabel } from "./payment-presentation";
+import {
+  getAdministrationPaymentAttemptStateLabel,
+  getProviderValueLabel,
+} from "./payment-presentation";
 import {
   getOperationRowId,
   OperationTable,
@@ -46,8 +51,25 @@ const unlinkedOrder = (
   providerAvailable: false,
   providerStatus: "unavailable",
   link: null,
+  passLink: null,
   ...overrides,
 });
+
+const passId = orderIdSchema.make("01980000-0000-7000-8000-0000000000bb");
+
+/** The linked fixture order, had it paid for a pass. */
+const passOrder = (
+  payment: Partial<NonNullable<AdministrationOrder["passLink"]>> = {}
+): AdministrationOrder => {
+  const order = linkedOrder();
+  if (!order.link) throw new Error("Expected a linked fixture order");
+  const { reservationId: _, stateLabel, ...attempt } = order.link;
+  return {
+    ...order,
+    link: null,
+    passLink: { ...attempt, passId, statusLabel: stateLabel, ...payment },
+  };
+};
 
 const renderInRouteLocale = (children: React.ReactNode) =>
   render(<RouteLocaleProvider locale={locale}>{children}</RouteLocaleProvider>);
@@ -216,6 +238,61 @@ describe("payment tables", () => {
     ]);
   });
 
+  test("links a pass order to its pass with its amount and payment status", () => {
+    const order = passOrder({ state: "failed", failureCode: "declined" });
+    const amount = order.passLink?.amount;
+    if (!amount) throw new Error("Expected a pass payment");
+    const provider = {
+      orderId: NexiOrderIdSchema.make("DPAYTABLEPASS"),
+      operations: [],
+    };
+    const view = renderInRouteLocale(
+      <OrderTable
+        orders={[
+          { ...order, orderId: provider.orderId, provider },
+          {
+            ...order,
+            orderId: NexiOrderIdSchema.make("DPAYTABLELOCALPASS"),
+            provider: null,
+          },
+        ]}
+      />
+    );
+
+    const [returned, local] = within(view.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1);
+    if (!returned || !local) throw new Error("Expected two order rows");
+    for (const row of [returned, local]) {
+      expect(
+        within(row)
+          .getByRole("link", {
+            name: m.administrationPaymentViewPass({}, { locale }),
+          })
+          .getAttribute("href")
+      ).toBe(`/en-US/admin/passes/${passId}`);
+    }
+    expect(within(returned).getAllByRole("cell").at(-1)?.textContent).toBe(
+      getAdministrationPaymentAttemptStateLabel("failed", locale)
+    );
+    expect(
+      within(local)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent)
+    ).toContain(formatMoney(amount, locale));
+  });
+
+  test("links an operation to the pass its order bought", () => {
+    const view = renderInRouteLocale(
+      <OperationTable
+        operations={[{ linkedReservationId: null, linkedPassId: passId }]}
+      />
+    );
+    expect(view.getByRole("link").getAttribute("href")).toBe(
+      `/en-US/admin/passes/${passId}`
+    );
+  });
+
   test("shows each reported operation detail and marks what Nexi left out", () => {
     const reservationId = workspaceReservationIdSchema.make(
       "01980000-0000-7000-8000-0000000000aa"
@@ -232,8 +309,9 @@ describe("payment tables", () => {
         amount: "35000",
         currency: "CZK",
         linkedReservationId: reservationId,
+        linkedPassId: null,
       },
-      { linkedReservationId: null },
+      { linkedReservationId: null, linkedPassId: null },
     ];
     const view = renderInRouteLocale(
       <OperationTable operations={operations} />
@@ -297,6 +375,7 @@ describe("payment tables", () => {
           operationId: NexiOperationIdSchema.make("synthetic-operation"),
           orderId: NexiOrderIdSchema.make("DPAYTABLEKEYED"),
           linkedReservationId: null,
+          linkedPassId: null,
         },
         3
       )
@@ -307,12 +386,13 @@ describe("payment tables", () => {
           orderId: NexiOrderIdSchema.make("DPAYTABLEKEYED"),
           operationTime: "2026-10-04T12:00:00Z",
           linkedReservationId: null,
+          linkedPassId: null,
         },
         3
       )
     ).toBe("DPAYTABLEKEYED-2026-10-04T12:00:00Z-3");
-    expect(getOperationRowId({ linkedReservationId: null }, 0)).toBe(
-      "unknown-unknown-0"
-    );
+    expect(
+      getOperationRowId({ linkedReservationId: null, linkedPassId: null }, 0)
+    ).toBe("unknown-unknown-0");
   });
 });

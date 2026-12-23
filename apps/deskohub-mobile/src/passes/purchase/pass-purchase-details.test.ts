@@ -49,7 +49,7 @@ describe("pass purchase Details", () => {
     };
 
     expect(
-      validatePurchaseDetails("entry-pack", details, profile, false)
+      validatePurchaseDetails("entry-pack", details, profile, false, "CZ")
     ).toEqual({
       ok: true,
       billing: {
@@ -75,13 +75,13 @@ describe("pass purchase Details", () => {
     const details = { ...initial, gift: true, recipientName: "" };
 
     expect(
-      validatePurchaseDetails("entry-pack", details, profile, false)
+      validatePurchaseDetails("entry-pack", details, profile, false, "CZ")
     ).toMatchObject({
       ok: true,
       input: { holderEmail: testEmailAddress("unused") },
     });
     expect(
-      validatePurchaseDetails("unlimited", details, profile, false)
+      validatePurchaseDetails("unlimited", details, profile, false, "CZ")
     ).toEqual({
       ok: false,
       problems: { recipientName: true },
@@ -91,7 +91,8 @@ describe("pass purchase Details", () => {
         "unlimited",
         { ...details, recipientName: "Test Holder" },
         profile,
-        false
+        false,
+        "CZ"
       )
     ).toMatchObject({
       ok: true,
@@ -108,9 +109,55 @@ describe("pass purchase Details", () => {
         "entry-pack",
         { ...initial, gift: true, holderEmail: testEmailAddress("BUYER") },
         profile,
-        false
+        false,
+        "CZ"
       )
     ).toEqual({ ok: false, problems: { holderEmail: true } });
+  });
+
+  test("refuses a recipient address the Workspace refuses", () => {
+    for (const holderEmail of [
+      testEmailAddress("a..b"),
+      ["friend", "example.c"].join("@"),
+    ]) {
+      expect(
+        validatePurchaseDetails(
+          "entry-pack",
+          { ...initial, gift: true, holderEmail },
+          profile,
+          false,
+          "CZ"
+        )
+      ).toEqual({ ok: false, problems: { holderEmail: true } });
+    }
+  });
+
+  test("reads a new buyer's phone in the purchase language's region", () => {
+    const buy = (phone: string, phoneRegion: string) =>
+      validatePurchaseDetails(
+        "entry-pack",
+        {
+          ...initial,
+          buyer: { firstName: "Test", lastName: "Buyer", phone },
+        },
+        profile,
+        true,
+        phoneRegion
+      );
+    expect(buy("777/123/456", "CZ")).toMatchObject({
+      ok: true,
+      input: { buyerProfile: { phone: "777/123/456" } },
+    });
+    expect(buy("7771234567", "CZ")).toEqual({
+      ok: false,
+      problems: { buyer: true },
+    });
+    // Valid in another language's region, but not where this one is read.
+    expect(buy("0151 23456789", "CZ")).toEqual({
+      ok: false,
+      problems: { buyer: true },
+    });
+    expect(buy("0151 23456789", "DE").ok).toBe(true);
   });
 });
 

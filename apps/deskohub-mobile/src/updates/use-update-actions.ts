@@ -9,7 +9,8 @@ import type { readApkUpdater } from "./apk-updater";
 import { requirements, type UpgradeRequired } from "./app-version";
 import { installVerifiedApk } from "./native-install";
 import { checkNativeRelease, type NativeUpdateOffer } from "./native-release";
-import { type ReadyUpdate, reloadIntoUpdate } from "./ota-update";
+import { reloadIntoUpdate } from "./ota-update";
+import { pendingUpdate } from "./pending-update";
 import { appRestart, launchUpdates } from "./reload-source";
 import {
   canInstall,
@@ -35,7 +36,6 @@ const findRelease = Effect.fn("findRelease")(function* (minimum: number) {
 export function useUpdateActions({
   requirement,
   prompt,
-  ready,
   settled,
   release,
   updater,
@@ -43,7 +43,6 @@ export function useUpdateActions({
   readonly updater: ReturnType<typeof readApkUpdater>;
   readonly requirement: UpgradeRequired | undefined;
   readonly prompt: UpdatePrompt | undefined;
-  readonly ready: ReadyUpdate | undefined;
   readonly settled: boolean;
   readonly release: NativeUpdateOffer | undefined;
 }) {
@@ -59,7 +58,6 @@ export function useUpdateActions({
     activity.kind === "idle" ? prompt : (accepted ?? prompt);
   const pending = useRef<NativeUpdateOffer | undefined>(undefined);
   const active = useRef(false);
-  const downloaded = useRef<ReadyUpdate | undefined>(undefined);
   const attempted = useRef(false);
   const run = (
     work: Effect.Effect<unknown, unknown, HttpClient.HttpClient>,
@@ -129,11 +127,11 @@ export function useUpdateActions({
     if (current.reason === "js") {
       const update = yield* requiredBundle(
         launchUpdates,
-        downloaded.current ?? ready
+        pendingUpdate.get()?.ready
       );
       if (requirements.get()?.reason === "native") return;
       if (update) {
-        downloaded.current = update;
+        pendingUpdate.keep(update);
         return yield* reloadIntoUpdate(launchUpdates);
       }
       const next = yield* findRelease(current.minSupportedVersionCode);
