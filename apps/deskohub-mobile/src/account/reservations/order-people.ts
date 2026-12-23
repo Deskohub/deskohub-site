@@ -1,6 +1,5 @@
 import type {
   CustomerReservationInvitee,
-  CustomerReservationInviteeId,
   CustomerReservationOrderId,
   CustomerReservationParty,
 } from "@deskohub/workspace-customer-api";
@@ -8,7 +7,12 @@ import { Data, DateTime, Effect, Option } from "effect";
 import { Atom } from "effect/reactivity";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
-import { customerWrite } from "../../customer-api/customer-request";
+import {
+  customerWrite,
+  whenUnclear,
+} from "../../customer-api/customer-request";
+import { readOrderStatus } from "./order-status-state";
+import type { ReservationOrder } from "./status-refresh";
 
 /**
  * Who the order's contact is to the signed-in account, from the order's row
@@ -39,14 +43,50 @@ export const orderContactOf = (
 
 /** What asking for an invitation again came to. */
 export type InvitationResend = Data.TaggedEnum<{
-  /** Sent; the next resend opens at `availableAt` (ISO instant). */
-  Sent: { readonly availableAt: string };
+  /** Sent at `sentAt`; the next resend opens at `availableAt` (ISO instants). */
+  Sent: { readonly sentAt: string; readonly availableAt: string };
   /** Sent too recently: try again at `retryAt` when the server says. */
   TooSoon: { readonly retryAt: Option.Option<string> };
+  /** The answer was unclear, and no newer email went out yet. */
+  NotSent: Record<never, never>;
+  /** The answer was unclear, and the order doesn't tell. */
+  Unknown: Record<never, never>;
   /** The order isn't paid and confirmed, or the person is no longer listed. */
   Refused: Record<never, never>;
 }>;
 export const InvitationResend = Data.taggedEnum<InvitationResend>();
+
+/** The person to email again, with their latest email this screen knows of. */
+export interface InvitationResendRequest {
+  readonly invitee: Pick<CustomerReservationInvitee, "id" | "invitationSentAt">;
+  readonly kind: ReservationOrder["kind"];
+}
+
+/**
+ * A resend with an unclear answer, settled by when the order says the
+ * person's latest email went out. Asking again is harmless: the server holds
+ * the next one back for a few minutes after each email.
+ */
+const settleResend = (
+  orderId: CustomerReservationOrderId,
+  { invitee, kind }: InvitationResendRequest
+) =>
+  readOrderStatus(orderId, kind).pipe(
+    Effect.map(({ people }) => {
+      const now = people?.invitees.find(({ id }) => id === invitee.id);
+      if (now === undefined) return InvitationResend.Unknown();
+      if (
+        now.invitationSentAt === null ||
+        now.invitationSentAt === invitee.invitationSentAt
+      )
+        return InvitationResend.NotSent();
+      return InvitationResend.Sent({
+        sentAt: now.invitationSentAt,
+        availableAt: now.resendAvailableAt ?? now.invitationSentAt,
+      });
+    }),
+    Effect.orElseSucceed(() => InvitationResend.Unknown())
+  );
 
 /**
  * Sends an invited person's access email again (POST
@@ -55,16 +95,21 @@ export const InvitationResend = Data.taggedEnum<InvitationResend>();
  */
 export const resendInvitation = (
   orderId: CustomerReservationOrderId,
-  inviteeId: CustomerReservationInviteeId
+  request: InvitationResendRequest
 ) =>
   Effect.service(CustomerApi).pipe(
     Effect.flatMap((api) =>
       api.reservations
-        .resendInvitation({ params: { orderId, inviteeId } })
+        .resendInvitation({
+          params: { orderId, inviteeId: request.invitee.id },
+        })
         .pipe(customerWrite)
     ),
-    Effect.map(({ resendAvailableAt }) =>
-      InvitationResend.Sent({ availableAt: resendAvailableAt })
+    Effect.map(({ invitationSentAt, resendAvailableAt }) =>
+      InvitationResend.Sent({
+        sentAt: invitationSentAt,
+        availableAt: resendAvailableAt,
+      })
     ),
     Effect.catchTags({
       CustomerInvitationResendRefused: ({ reason, retryAt }) =>
@@ -77,14 +122,15 @@ export const resendInvitation = (
         ),
       CustomerReservationNotFound: () =>
         Effect.succeed(InvitationResend.Refused()),
+      ...whenUnclear(() => settleResend(orderId, request)),
     })
   );
 
-/** Resend for one order's invited people, by the person's id. */
+/** Resend for one order's invited people. */
 export const resendInvitationAtom = Atom.family(
   (orderId: CustomerReservationOrderId) =>
-    customerDataRuntime.fn((inviteeId: CustomerReservationInviteeId) =>
-      resendInvitation(orderId, inviteeId)
+    customerDataRuntime.fn((request: InvitationResendRequest) =>
+      resendInvitation(orderId, request)
     )
 );
 

@@ -1,4 +1,5 @@
 import type {
+  CustomerAccountState,
   CustomerAvatarRejected,
   CustomerAvatarRejectionReason,
 } from "@deskohub/workspace-customer-api";
@@ -8,10 +9,12 @@ import { CustomerApi } from "../../../customer-api/customer-api.service";
 import {
   accountAtom,
   customerDataRuntime,
+  readAccount,
 } from "../../../customer-api/customer-data-runtime";
 import {
   customerWrite,
   refreshAfterWrite,
+  settleChange,
 } from "../../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
@@ -66,19 +69,49 @@ const refreshWhenLinkRequired =
       )
     );
 
-// One customer API write that changes the account's avatar.
+// The photo the account has; none when the read can't tell. The Workspace also
+// answers without one while it can't look it up, so that isn't "no photo".
+const photoOf = (account: CustomerAccountState) =>
+  account.kind === "linked" && account.avatar.kind === "available"
+    ? Option.fromNullOr(account.avatar.avatar)
+    : Option.none();
+
+type AvatarPhoto = Option.Option.Value<ReturnType<typeof photoOf>>;
+
+/**
+ * One customer API write that changes the account's avatar. An unclear answer
+ * is settled by the photo the account has now: `saved` tells it from the one
+ * on screen before the write.
+ */
 const writeAvatar = <A, E, R>({
   get,
   write,
+  saved,
 }: {
   readonly get: Atom.FnContext;
   readonly write: Effect.Effect<A, E, R>;
-}) =>
-  write.pipe(
+  readonly saved: (
+    now: AvatarPhoto,
+    shown: Option.Option<AvatarPhoto>
+  ) => boolean;
+}) => {
+  const account = AsyncResult.value(get.registry.get(accountAtom));
+  return write.pipe(
     customerWrite,
+    Effect.asVoid,
+    Effect.catchTags(
+      settleChange(
+        Effect.map(readAccount, (now) =>
+          Option.map(photoOf(now), (photo) =>
+            saved(photo, Option.flatMap(account, photoOf))
+          )
+        )
+      )
+    ),
     refreshAfterWrite(get, [accountAtom]),
     refreshWhenLinkRequired(get)
   );
+};
 
 // The image the customer picked, checked against the upload contract; none
 // when they cancelled.
@@ -107,6 +140,9 @@ const uploadAvatar = ({
       write: Effect.flatMap(Effect.service(CustomerApi), (api) =>
         api.account.uploadAvatar({ payload })
       ),
+      // Every upload gets a version of its own.
+      saved: ({ version }, shown) =>
+        !Option.exists(shown, (photo) => photo.version === version),
     })
   );
 
@@ -141,6 +177,7 @@ const removeAvatar = (get: Atom.FnContext) =>
         write: Effect.flatMap(Effect.service(CustomerApi), (api) =>
           api.account.removeAvatar()
         ),
+        saved: () => false,
       }).pipe(Effect.as<AvatarStep>("removed"))
     )
   );

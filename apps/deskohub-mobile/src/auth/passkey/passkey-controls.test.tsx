@@ -29,6 +29,7 @@ import {
   PasskeyNoCredential,
   PasskeyNotSupported,
   PasskeyRejected,
+  PasskeyUnconfirmed,
 } from "./passkey-failure";
 
 /** The ceremonies the controls run; each test sets the ones it needs. */
@@ -197,6 +198,29 @@ describe("AddPasskeyAction", () => {
     expect(String(notice?.message).length).toBeGreaterThan(0);
     expect(action.button()?.variant).toBe("primary");
     expect(action.button()?.icon).toBe(RotateCcw);
+  });
+
+  test("a passkey that may be saved is neither created nor failed, and the list is read again", async () => {
+    const steps: Array<string> = [];
+    ceremonies = {
+      ...ceremonies,
+      addPasskey: () => Effect.fail(new PasskeyUnconfirmed({})),
+    };
+    const action = await draw(AddPasskeyAction, {
+      kind: "another",
+      onAdded: () => steps.push("added"),
+      onUnconfirmed: () => steps.push("unconfirmed"),
+      onReauthenticationRequired: () => undefined,
+    });
+
+    await action.press();
+
+    expect(steps).toEqual(["unconfirmed"]);
+    expect(action.notice()?.tone).toBe("warning");
+    expect(action.notice()?.title).toBeUndefined();
+    expect(String(action.notice()?.message).length).toBeGreaterThan(0);
+    // Not a retry: the passkey may be there already.
+    expect(action.button()?.variant).toBe("secondary");
   });
 
   test("a created passkey leaves no notice; the screen confirms it", async () => {

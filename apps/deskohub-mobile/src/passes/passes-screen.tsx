@@ -279,8 +279,15 @@ export function GiftPurchaseCard({
       });
       return;
     }
+    const failed = Exit.isSuccess(outcome)
+      ? {
+          "not-resent": m.passes_invitation_not_resent,
+          unknown: m.passes_invitation_unknown,
+          unavailable: m.passes_invitation_unconfirmed,
+        }[outcome.value.status]
+      : m.passes_invitation_unconfirmed;
     toast.show({
-      message: m.passes_invitation_unconfirmed({}, { locale }),
+      message: failed({}, { locale }),
       tone: "neutral",
     });
   };

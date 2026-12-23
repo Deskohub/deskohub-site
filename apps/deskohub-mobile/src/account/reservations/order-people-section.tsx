@@ -1,5 +1,5 @@
 import type {
-  CustomerReservationInviteeId,
+  CustomerReservationInvitee,
   CustomerReservationPeople,
 } from "@deskohub/workspace-customer-api";
 import Interpolate from "@doist/react-interpolate";
@@ -36,6 +36,7 @@ import {
 } from "./access-window-text";
 import { shortDate } from "./booking-ticket-text";
 import {
+  InvitationResend,
   inviteeResend,
   OrderContact,
   orderContactOf,
@@ -49,6 +50,11 @@ import {
 import type { ReservationOrder } from "./status-refresh";
 import { TeamTableInviteeForm } from "./team-table-invitee-form";
 import { teamTableInviteeAdditionEndsAt } from "./team-table-invitees";
+
+const laterInstant = (left: string | null, right: string | null) =>
+  Date.parse(left ?? "") > Date.parse(right ?? "") || right === null
+    ? left
+    : right;
 
 /** The booking's day or days, as the change request names them. */
 const bookedDaysText = (order: ReservationOrder, locale: AppLocale) =>
@@ -113,6 +119,10 @@ export function OrderPeopleSection({
   const [resentUntil, setResentUntil] = useState<
     Readonly<Record<string, string>>
   >({});
+  // The order shown keeps an older email's time until it is read again.
+  const [resentAt, setResentAt] = useState<Readonly<Record<string, string>>>(
+    {}
+  );
   const [sending, setSending] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
   const [now, setNow] = useState(() => DateTime.nowUnsafe());
@@ -142,13 +152,20 @@ export function OrderPeopleSection({
     return () => clearTimeout(timer);
   }, [nextOpening]);
 
-  const send = async (
-    inviteeId: CustomerReservationInviteeId,
-    email: string
-  ) => {
+  const send = async (invitee: CustomerReservationInvitee) => {
+    const { id: inviteeId, email } = invitee;
     setSending(inviteeId);
     setFailure(undefined);
-    const exit = await resend(inviteeId);
+    const exit = await resend({
+      invitee: {
+        id: inviteeId,
+        invitationSentAt: laterInstant(
+          invitee.invitationSentAt,
+          resentAt[inviteeId] ?? null
+        ),
+      },
+      kind: order.kind,
+    });
     setSending(undefined);
     setNow(DateTime.nowUnsafe());
     if (Exit.isFailure(exit)) {
@@ -161,6 +178,7 @@ export function OrderPeopleSection({
     const answer = exit.value;
     if (answer._tag === "Sent") {
       setResentUntil((held) => ({ ...held, [inviteeId]: answer.availableAt }));
+      setResentAt((held) => ({ ...held, [inviteeId]: answer.sentAt }));
       toast.show({
         message: m.reservations_people_resent({ email }, { locale }),
         tone: "confirmation",
@@ -172,9 +190,13 @@ export function OrderPeopleSection({
       setResentUntil((held) => ({ ...held, [inviteeId]: retryAt }));
     }
     setFailure(
-      answer._tag === "TooSoon"
-        ? m.reservations_people_resend_later({}, { locale })
-        : m.account_error_unexpected({}, { locale })
+      InvitationResend.$match(answer, {
+        TooSoon: () => m.reservations_people_resend_later({}, { locale }),
+        NotSent: () => m.reservations_people_not_resent({ email }, { locale }),
+        Unknown: () =>
+          m.reservations_people_resend_unknown({ email }, { locale }),
+        Refused: () => m.account_error_unexpected({}, { locale }),
+      })
     );
   };
 
@@ -239,7 +261,7 @@ export function OrderPeopleSection({
                     )}
                     busy={sending === invitee.id}
                     disabled={sending !== undefined || Option.isSome(opensAt)}
-                    onPress={() => void send(invitee.id, invitee.email)}
+                    onPress={() => void send(invitee)}
                   />
                 ))
               )}

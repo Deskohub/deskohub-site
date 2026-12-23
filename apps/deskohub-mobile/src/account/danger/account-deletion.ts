@@ -3,7 +3,7 @@ import {
   type CustomerAccountState,
   RequestCustomerAccountDeletion,
 } from "@deskohub/workspace-customer-api";
-import { Cause, Effect, Exit, Match, Option, Predicate, Schema } from "effect";
+import { Effect, Exit, Match, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { ReauthenticationOutcome } from "../../auth/reauthentication";
 import { CustomerApi } from "../../customer-api/customer-api.service";
@@ -11,7 +11,10 @@ import {
   accountAtom,
   customerDataRuntime,
 } from "../../customer-api/customer-data-runtime";
-import { customerWrite } from "../../customer-api/customer-request";
+import {
+  customerWrite,
+  whenUnclear,
+} from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
   type CustomerViewError,
@@ -32,15 +35,14 @@ export const deletionOffer = (account: CustomerAccountState): DeletionOffer => {
   return model.deletionPending ? "pending" : "offered";
 };
 
-const isUnconfirmed = <A, E>(exit: Exit.Exit<A, E>) =>
-  Exit.isFailure(exit) &&
-  Option.exists(Cause.findErrorOption(exit.cause), (error) =>
-    Predicate.isTagged(error, "CustomerWriteUnconfirmed")
-  );
+/** The server's answer, or that it gave none that tells. */
+interface DeletionAnswer {
+  readonly status: CustomerAccountDeletionResult["status"] | "unconfirmed";
+}
 
 /**
- * POST /account/deletion { confirmed: true }. Every outcome but `deleted`
- * (and an unconfirmed write) refetches the account, which may now show the
+ * POST /account/deletion { confirmed: true }. Every outcome but `deleted`,
+ * an unclear answer included, refetches the account, which may now show the
  * deletion pending. A deleted account is not refetched: its session is gone,
  * and the 401 would only race the sign-out that ends its registry.
  */
@@ -53,14 +55,17 @@ export const requestAccountDeletionAtom = customerDataRuntime.fn(
       Effect.service(CustomerApi),
     ]).pipe(
       Effect.flatMap(([payload, api]) =>
-        api.account.requestDeletion({ payload }).pipe(customerWrite)
+        api.account.requestDeletion({ payload }).pipe(
+          customerWrite,
+          Effect.map((answer): DeletionAnswer => answer),
+          Effect.catchTags(
+            whenUnclear(() => Effect.succeed({ status: "unconfirmed" }))
+          )
+        )
       ),
-      Effect.onExit((exit) =>
+      Effect.tap(({ status }) =>
         Effect.sync(() => {
-          const accountRemains = Exit.isSuccess(exit)
-            ? exit.value.status !== "deleted"
-            : isUnconfirmed(exit);
-          if (accountRemains) get.refresh(accountAtom);
+          if (status !== "deleted") get.refresh(accountAtom);
         })
       ),
       Effect.withSpan("Account.requestDeletion")
@@ -69,22 +74,19 @@ export const requestAccountDeletionAtom = customerDataRuntime.fn(
 
 /** How one deletion attempt ended, as the danger zone shows it. */
 export type DeletionAttempt =
-  | { readonly kind: CustomerAccountDeletionResult["status"] }
-  /** Sent, but the answer never arrived; the account was refetched. */
-  | { readonly kind: "unconfirmed" }
+  /** `unconfirmed`: nobody knows; the account was refetched. */
+  | { readonly kind: DeletionAnswer["status"] }
   | { readonly kind: "request-failed"; readonly error: CustomerViewError };
 
 export const deletionAttemptOf = <E extends CustomerRequestFailure>(
-  exit: Exit.Exit<CustomerAccountDeletionResult, E>
+  exit: Exit.Exit<DeletionAnswer, E>
 ): DeletionAttempt =>
   Exit.match(exit, {
     onSuccess: ({ status }) => ({ kind: status }),
-    onFailure: (cause) => {
-      const error = viewErrorOf(cause);
-      return error._tag === "Unconfirmed"
-        ? { kind: "unconfirmed" }
-        : { kind: "request-failed", error };
-    },
+    onFailure: (cause) => ({
+      kind: "request-failed",
+      error: viewErrorOf(cause),
+    }),
   });
 
 /**

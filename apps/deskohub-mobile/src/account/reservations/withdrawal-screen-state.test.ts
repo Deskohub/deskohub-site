@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   CustomerFeatureUnavailable,
+  CustomerRateLimited,
   CustomerReservationNotFound,
   type CustomerReservationOrderId,
   CustomerServiceUnavailable,
@@ -25,7 +26,9 @@ import {
 } from "./reservations-list-state";
 import { rowOffersWithdrawal } from "./withdrawal-eligibility";
 import {
+  WithdrawalConfirmationFailure,
   type WithdrawalFailure,
+  WithdrawalOutcome,
   WithdrawalScreenState,
   type WithdrawalStatementQuote,
   withdrawAtom,
@@ -57,10 +60,7 @@ const receipt: CustomerWithdrawalReceipt = {
 };
 const failed = (error: WithdrawalFailure) =>
   AsyncResult.failure<never, WithdrawalFailure>(Cause.fail(error));
-const idle = AsyncResult.initial<
-  CustomerWithdrawalReceipt,
-  WithdrawalFailure
->();
+const idle = AsyncResult.initial<WithdrawalOutcome, WithdrawalFailure>();
 
 const stateOf = ({
   quoteResult = AsyncResult.success(quote()),
@@ -75,7 +75,7 @@ const stateOf = ({
   >;
   readonly statementQuote?: WithdrawalStatementQuote;
   readonly submission?: AsyncResult.AsyncResult<
-    CustomerWithdrawalReceipt,
+    WithdrawalOutcome,
     WithdrawalFailure
   >;
   readonly typedName?: string;
@@ -183,10 +183,16 @@ describe("withdrawalScreenState: the statement", () => {
 
   test("keeps the statement with the failure when the confirmation failed", () => {
     const shown = statement(
-      stateOf({ submission: failed(new CustomerServiceUnavailable()) })
+      stateOf({ submission: failed(new CustomerRateLimited()) })
     );
 
-    expect(shown.failure).toEqual(Option.some(CustomerViewError.Unavailable()));
+    expect(shown.failure).toEqual(
+      Option.some(
+        WithdrawalConfirmationFailure.Failed({
+          error: CustomerViewError.RateLimited(),
+        })
+      )
+    );
   });
 
   test("shows a refusal the confirmation answers with instead of the statement", () => {
@@ -202,9 +208,13 @@ describe("withdrawalScreenState: the statement", () => {
 
 describe("withdrawalScreenState: the receipt", () => {
   test("replaces the statement with the receipt once the withdrawal is recorded", () => {
-    expect(stateOf({ submission: AsyncResult.success(receipt) })).toEqual(
-      WithdrawalScreenState.Received({ quote: quote(), receipt })
-    );
+    expect(
+      stateOf({
+        submission: AsyncResult.success(
+          WithdrawalOutcome.Received({ receipt })
+        ),
+      })
+    ).toEqual(WithdrawalScreenState.Received({ quote: quote(), receipt }));
   });
 });
 
@@ -324,7 +334,11 @@ describe("withdrawAtom over the Workspace", () => {
     const current = statement(
       stateOf({
         quoteResult: AsyncResult.initial(true),
-        statementQuote: { quote: originalQuote, refundChanged: false },
+        statementQuote: {
+          quote: originalQuote,
+          refundChanged: false,
+          nameRequired: true,
+        },
         submission,
         typedName,
         nameAttempted: true,
@@ -356,7 +370,7 @@ describe("withdrawAtom over the Workspace", () => {
     const confirmed = await confirm(registry, payload);
     expect(confirmed).toMatchObject({
       _tag: "Success",
-      value: { refundAmount: freshQuote.refundAmount },
+      value: { receipt: { refundAmount: freshQuote.refundAmount } },
     });
     expect(
       stateOf({
@@ -365,7 +379,11 @@ describe("withdrawAtom over the Workspace", () => {
             new CustomerWithdrawalRefused({ reason: "already_withdrawn" })
           )
         ),
-        statementQuote: { quote: current.quote, refundChanged: true },
+        statementQuote: {
+          quote: current.quote,
+          refundChanged: true,
+          nameRequired: true,
+        },
         submission: confirmed,
       })
     ).toMatchObject({ _tag: "Received", quote: freshQuote });
@@ -394,5 +412,112 @@ describe("withdrawAtom over the Workspace", () => {
       customerName: "Alex Example",
     });
     expect(AsyncResult.isSuccess(named)).toBe(true);
+  });
+
+  /** What the screen shows after confirming, with the statement it confirmed. */
+  const shownAfter = (
+    submission: Awaited<ReturnType<typeof confirm>>,
+    confirmed: Partial<WithdrawalStatementQuote> = {}
+  ) =>
+    stateOf({
+      statementQuote: {
+        quote: quote({ contractId: orderId }),
+        refundChanged: false,
+        nameRequired: false,
+        ...confirmed,
+      },
+      submission,
+    });
+
+  const sentWithdrawals = (calls: readonly string[]) =>
+    calls.filter((call) => call === "withdrawFromReservation");
+
+  test.each([
+    "unavailable-once-applied",
+    "transport-failure",
+    "unreadable-answer",
+  ] as const)(
+    "a recorded withdrawal whose answer was %s shows as recorded",
+    async (answer) => {
+      const { registry, workspace } = makeFakeCustomerData("linked");
+      workspace.withdrawal = quote({ contractId: orderId });
+      workspace.fail("withdrawFromReservation", answer);
+      await settle(registry, reservationHistoryAtom);
+
+      const submission = await confirm(registry, { locale: "en-US" });
+
+      expect(shownAfter(submission)._tag).toBe("Recorded");
+      expect(sentWithdrawals(workspace.calls)).toHaveLength(1);
+      const after = await settle(registry, reservationHistoryAtom);
+      if (!Result.isSuccess(after)) throw new Error("the list didn't load");
+      expect(listed(after.success)?.status).toBe("cancelled");
+    }
+  );
+
+  test("an unclear answer to a withdrawal nobody received says so and lets the customer confirm again", async () => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    workspace.withdrawal = quote({ contractId: orderId });
+    workspace.fail("withdrawFromReservation", "service-unavailable");
+
+    const submission = await confirm(registry, { locale: "en-US" });
+
+    expect(statement(shownAfter(submission))).toMatchObject({
+      pending: false,
+      failure: Option.some({ _tag: "NotReceived" }),
+    });
+    expect(sentWithdrawals(workspace.calls)).toHaveLength(1);
+
+    const again = await confirm(registry, { locale: "en-US" });
+    expect(shownAfter(again)._tag).toBe("Received");
+  });
+
+  test("an unclear answer to a withdrawal the order no longer allows says none was received", async () => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    workspace.withdrawal = "period_ended";
+    workspace.fail("withdrawFromReservation", "service-unavailable");
+
+    const submission = await confirm(registry, { locale: "en-US" });
+
+    expect(shownAfter(submission)).toMatchObject({
+      _tag: "NotReceived",
+      reason: "period_ended",
+    });
+  });
+
+  test.each([
+    ["service-unavailable", Option.none()],
+    ["transport-failure", Option.none()],
+    ["session-required", Option.some(CustomerViewError.SessionRequired())],
+    ["rate-limited", Option.some(CustomerViewError.RateLimited())],
+  ] as const)(
+    "when the check after an unclear answer is %s, nobody claims an outcome",
+    async (check, reason) => {
+      const { registry, workspace } = makeFakeCustomerData("linked");
+      workspace.withdrawal = quote({ contractId: orderId });
+      workspace.fail("withdrawFromReservation", "unavailable-once-applied");
+      workspace.fail("getWithdrawalQuote", check, 3);
+
+      const submission = await confirm(registry, { locale: "en-US" });
+
+      expect(statement(shownAfter(submission)).failure).toMatchObject(
+        Option.some({ _tag: "Unconfirmed", reason })
+      );
+      expect(sentWithdrawals(workspace.calls)).toHaveLength(1);
+    }
+  );
+
+  test("the name the server asked for stays asked for after an unclear answer", async () => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    workspace.withdrawal = quote({ contractId: orderId });
+    workspace.fail("withdrawFromReservation", "service-unavailable");
+
+    const submission = await confirm(registry, {
+      locale: "en-US",
+      customerName: "Alex Example",
+    });
+
+    expect(
+      statement(shownAfter(submission, { nameRequired: true })).name.kind
+    ).toBe("input");
   });
 });

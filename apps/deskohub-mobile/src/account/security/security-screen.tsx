@@ -212,6 +212,7 @@ export function SecurityScreen() {
         });
         refreshPasskeys();
       }}
+      onUnconfirmed={refreshPasskeys}
       onReauthenticationRequired={() => {
         dispatch(SecurityScreenEvent.AddReauthenticationRequired());
         void confirmItsYou();

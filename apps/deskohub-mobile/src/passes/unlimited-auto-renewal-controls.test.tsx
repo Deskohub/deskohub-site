@@ -202,9 +202,17 @@ test("the app confirms cancellation, refreshes after browser handoff, and leaves
   }
 });
 
-test.each(["customer", "replaced", "pending", "unavailable"] as const)(
-  "a lost cancellation response closes the dialog and reflects the reconciliation result (%s)",
-  async (result) => {
+const unclearCancellations = (
+  ["unreadable-answer", "unavailable-once-applied"] as const
+).flatMap((answer) =>
+  (["customer", "replaced", "pending", "unavailable"] as const).map(
+    (result) => [answer, result] as const
+  )
+);
+
+test.each(unclearCancellations)(
+  "a cancellation whose answer was %s closes the dialog and shows what the check found (%s)",
+  async (answer, result) => {
     const { registry, workspace } = makeFakeCustomerData("linked");
     workspace.autoRenewals = {
       enrollmentAvailable: false,
@@ -220,7 +228,7 @@ test.each(["customer", "replaced", "pending", "unavailable"] as const)(
         },
       ],
     };
-    workspace.fail("cancelUnlimitedAutoRenewal", "unreadable-answer");
+    workspace.fail("cancelUnlimitedAutoRenewal", answer);
     try {
       await render(
         <AppLocaleProvider locale="en-US">
@@ -265,23 +273,24 @@ test.each(["customer", "replaced", "pending", "unavailable"] as const)(
       if (result === "pending")
         workspace.autoRenewalCancellationApplied = false;
       if (result === "unavailable")
-        workspace.fail("getUnlimitedAutoRenewals", "service-unavailable");
+        workspace.fail("getUnlimitedAutoRenewals", "service-unavailable", 3);
       await press(m.passes_renewal_confirm({}, { locale: "en-US" }));
 
       const options = { locale: "en-US" } as const;
       const stopped = m.passes_renewal_stopped({}, options);
       const replaced = m.passes_renewal_replaced({}, options);
+      const notStopped = m.passes_renewal_not_stopped({}, options);
       const unknown = m.passes_renewal_cancel_unconfirmed({}, options);
       const expected = {
         customer: stopped,
         replaced,
-        pending: unknown,
+        pending: notStopped,
         unavailable: unknown,
       };
       await act(async () => {
         await Effect.runPromise(
           eventually(() =>
-            [...container().querySelectorAll('span[aria-live="polite"]')].some(
+            [...container().querySelectorAll("span[aria-live]")].some(
               (region) => region.textContent === expected[result]
             )
           )

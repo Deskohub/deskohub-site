@@ -140,6 +140,7 @@ type EndpointName =
   | "listPassOffers"
   | "listPasses"
   | "getPassPurchaseStatus"
+  | "resendPassInvitation"
   | "getUnlimitedAutoRenewals"
   | "cancelUnlimitedAutoRenewal";
 
@@ -945,10 +946,26 @@ const serverLayer = (workspace: FakeWorkspace) => {
               });
             }
             const now = Date.now();
-            return {
+            const sent = {
               invitationSentAt: new Date(now).toISOString(),
               resendAvailableAt: new Date(now + 5 * 60_000).toISOString(),
             };
+            const people = {
+              ...found.state.people,
+              invitees: found.state.people.invitees.map((invitee) =>
+                invitee.id === params.inviteeId
+                  ? { ...invitee, ...sent }
+                  : invitee
+              ),
+            };
+            yield* update((data) => ({
+              ...data,
+              orders: new Map(data.orders).set(params.orderId, {
+                ...found,
+                state: { ...found.state, people },
+              }),
+            }));
+            return sent;
           })
         )
         .handle("getReservationStatus", ({ params }) =>
@@ -1169,7 +1186,27 @@ const serverLayer = (workspace: FakeWorkspace) => {
         .handle("getPassBookingOptions", passesUnavailable)
         .handle("getUnlimitedAccess", passesUnavailable)
         .handle("getReservationPassFunding", passesUnavailable)
-        .handle("resendPassInvitation", passesUnavailable)
+        // Queues a gift's invitation, which then can't be sent again for now.
+        .handle("resendPassInvitation", ({ params }) =>
+          Effect.suspend(() => {
+            const list = workspace.passList;
+            if (list === undefined) return passesUnavailable();
+            const gift = list.boughtForOthers.find(
+              ({ passId }) => passId === params.passId
+            );
+            if (gift?.canResend !== true)
+              return Effect.succeed({ status: "unavailable" as const });
+            workspace.passList = {
+              ...list,
+              boughtForOthers: list.boughtForOthers.map((entry) =>
+                entry === gift
+                  ? { ...gift, invitation: "pending", canResend: false }
+                  : entry
+              ),
+            };
+            return Effect.succeed({ status: "queued" as const });
+          })
+        )
         .handle("getUnlimitedAutoRenewals", () =>
           Effect.succeed(workspace.autoRenewals)
         )

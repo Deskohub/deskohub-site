@@ -137,23 +137,33 @@ describe("web passkey ceremonies", () => {
     expect(calls).toBe(0);
   });
 
-  test("reports a plugin call that rejected or resolved an unexpected shape", async () => {
+  test("reports a plugin call that rejected", async () => {
     const ceremonies = setup({
       signIn: async () => {
         throw new TypeError("Failed to fetch");
       },
-      addPasskey: async () => ({ data: { id: 7 }, error: null }),
     });
 
     expect(await failureOf(ceremonies.signIn)).toMatchObject({
       _tag: "PasskeyCeremonyFailed",
       step: "request",
     });
-    expect(await failureOf(ceremonies.addPasskey())).toMatchObject({
-      _tag: "PasskeyCeremonyFailed",
-      step: "response",
-    });
   });
+
+  // The plugin answers a lost connection to the server as UNKNOWN_ERROR.
+  test.each([
+    failed("UNKNOWN_ERROR", 500),
+    { data: null, error: { status: 503 } },
+    { data: { id: 7 }, error: null },
+  ] satisfies ReadonlyArray<PasskeyPluginResult>)(
+    "a passkey the server may have saved stays unconfirmed (%#)",
+    async (answer) => {
+      const ceremonies = setup({ addPasskey: async () => answer });
+      expect((await failureOf(ceremonies.addPasskey()))._tag).toBe(
+        "PasskeyUnconfirmed"
+      );
+    }
+  );
 
   test("refuses a second ceremony until the plugin call settles, even after an interruption", async () => {
     const release = Deferred.makeUnsafe<void>();
