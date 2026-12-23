@@ -78,6 +78,35 @@
   "passesAudit": "Nhật ký kiểm tra",
   "passesWithdrawalSubmitted": "Đã gửi yêu cầu rút khỏi hợp đồng",
   "passesWithdrawalCompleted": "Đã hủy sau khi rút khỏi hợp đồng",
+  "passesHeldWithdrawalsTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{formattedCount} yêu cầu rút lại hợp đồng thẻ đang bị kẹt."
+      }
+    }
+  ],
+  "passesHeldWithdrawalsDescription": "Khách hàng đã rút lại hợp đồng nhưng thẻ chưa được hủy hoặc email chưa được gửi. Vui lòng mở thẻ để xem lý do và cách xử lý.",
+  "passesHeldWithdrawalsItem": "{product}, rút lại lúc {time}",
+  "passesWithdrawalHeldTitle": "Yêu cầu rút lại này đang bị kẹt.",
+  "passesWithdrawalHeldBody": "Đáng lẽ yêu cầu này đã xong. Vui lòng khắc phục những mục bên dưới rồi thử lại. Nếu không có mục nào và thử lại không được, vui lòng liên hệ nhóm phát triển.",
+  "passesWithdrawalBlockedByChange": "Cần hoàn tất thay đổi đang dở của thẻ này trước. Vui lòng hoàn tất rồi thử lại.",
+  "passesWithdrawalDotyposUnavailable": "Hiện không đọc được Dotypos nên chưa biết còn lượt đặt chỗ nào. Vui lòng tải lại trang sau vài phút.",
+  "passesWithdrawalDaysLeft": "Các lượt đặt chỗ còn phải hủy",
+  "passesWithdrawalDayNotCancelled": "Dotypos chưa hủy lượt đặt chỗ này. Hệ thống vẫn tiếp tục thử. Nếu vẫn còn, vui lòng hủy trong Dotypos rồi thử lại.",
+  "passesWithdrawalDayMovedToKept": "Nhân viên đã chuyển lượt đặt chỗ này sang ngày {date}, là ngày khách hàng vẫn được giữ. Yêu cầu rút lại sẽ hoàn tất khi ngày đó trôi qua. Để hoàn tất sớm hơn, vui lòng hủy lượt đặt chỗ trong Dotypos rồi thử lại.",
+  "passesWithdrawalDayTwoBookings": "Dotypos có nhiều lượt đặt chỗ cho ngày này. Vui lòng hủy các lượt thừa trong Dotypos rồi thử lại.",
+  "passesWithdrawalDayNotFound": "Hệ thống không tìm thấy lượt đặt chỗ này trong Dotypos. Vui lòng kiểm tra ngày đó trong Dotypos, hủy lượt đặt chỗ còn sót lại và nhờ nhóm phát triển hoàn tất yêu cầu rút lại.",
+  "passesWithdrawalDayDeskMove": "Cần hoàn tất việc chuyển sang bàn khác trước. Vui lòng xem lịch sử đổi chỗ. Nếu cần kiểm tra việc đổi chỗ, vui lòng liên hệ nhóm phát triển.",
+  "passesWithdrawalKeptTitle": "Các lượt đặt chỗ được giữ lại trong Dotypos",
+  "passesWithdrawalKeptBody": "Trong Dotypos, các lượt đặt chỗ này thuộc về khách hàng khác nên yêu cầu rút lại không hủy chúng. Nếu đây là nhầm lẫn, vui lòng hủy trong Dotypos.",
+  "passesWithdrawalStepCancellation": "Hủy thẻ",
+  "passesWithdrawalNotFound": "Thẻ này không có yêu cầu rút lại nào.",
   "passesReservationPack": "Gói lượt vào",
   "passesReservationUnlimited": "Ngày dùng thẻ không giới hạn",
   "passesTerms": "Điều kiện Giao dịch Chung",

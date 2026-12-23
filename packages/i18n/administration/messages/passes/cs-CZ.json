@@ -78,6 +78,37 @@
   "passesAudit": "Auditní historie",
   "passesWithdrawalSubmitted": "Podáno odstoupení",
   "passesWithdrawalCompleted": "Zrušení po odstoupení dokončeno",
+  "passesHeldWithdrawalsTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} odstoupení od permanentky vázne.",
+        "countPlural=few": "{formattedCount} odstoupení od permanentky váznou.",
+        "countPlural=other": "{formattedCount} odstoupení od permanentky vázne."
+      }
+    }
+  ],
+  "passesHeldWithdrawalsDescription": "Zákazník odstoupil, ale permanentka ještě není zrušená nebo neodešly e-maily. Otevři permanentku a zjisti, proč to vázne a co s tím.",
+  "passesHeldWithdrawalsItem": "{product}, odstoupeno {time}",
+  "passesWithdrawalHeldTitle": "Tohle odstoupení vázne.",
+  "passesWithdrawalHeldBody": "Už mělo být vyřízené. Oprav, co je uvedeno níže, a zkus to znovu. Když tu nic není a nový pokus nepomůže, obrať se na vývojáře.",
+  "passesWithdrawalBlockedByChange": "Nejdřív se musí dokončit rozpracovaná změna této permanentky. Dokonči ji a zkus to znovu.",
+  "passesWithdrawalDotyposUnavailable": "Dotypos teď není dostupný, takže nevíme, které rezervace zbývají. Za pár minut obnov stránku.",
+  "passesWithdrawalDaysLeft": "Rezervace, které zbývá zrušit",
+  "passesWithdrawalDayNotCancelled": "Dotypos tuhle rezervaci ještě nezrušil. Systém to zkouší dál. Když zůstane, zruš ji v Dotyposu a zkus to znovu.",
+  "passesWithdrawalDayMovedToKept": "Obsluha přesunula tuhle rezervaci na {date}, a ten den zákazníkovi zůstává. Odstoupení se dokončí, až den uplyne. Chceš-li to dřív, zruš rezervaci v Dotyposu a zkus to znovu.",
+  "passesWithdrawalDayTwoBookings": "Dotypos má na tenhle den víc rezervací. Zruš v Dotyposu ty navíc a zkus to znovu.",
+  "passesWithdrawalDayNotFound": "Systém tuhle rezervaci v Dotyposu nenašel. Podívej se v Dotyposu na ten den, zruš případnou zbylou rezervaci a požádej vývojáře o dokončení odstoupení.",
+  "passesWithdrawalDayDeskMove": "Nejdřív se musí dokončit přesazení k jinému stolu. Podívej se do historie přesazení. Když přesazení vyžaduje kontrolu, obrať se na vývojáře.",
+  "passesWithdrawalKeptTitle": "Rezervace ponechané v Dotyposu",
+  "passesWithdrawalKeptBody": "Tyhle rezervace mají v Dotyposu jiného zákazníka, proto je odstoupení nechalo být. Pokud je to chyba, zruš je v Dotyposu.",
+  "passesWithdrawalStepCancellation": "Zrušení permanentky",
+  "passesWithdrawalNotFound": "Tahle permanentka nemá žádné odstoupení.",
   "passesReservationPack": "Balíček vstupů",
   "passesReservationUnlimited": "Den neomezené permanentky",
   "passesTerms": "Obchodní podmínky",

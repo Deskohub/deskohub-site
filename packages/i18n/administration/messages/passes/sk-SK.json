@@ -78,6 +78,38 @@
   "passesAudit": "Auditná história",
   "passesWithdrawalSubmitted": "Podané odstúpenie od zmluvy",
   "passesWithdrawalCompleted": "Zrušenie po odstúpení dokončené",
+  "passesHeldWithdrawalsTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} odstúpenie od permanentky viazne.",
+        "countPlural=few": "{formattedCount} odstúpenia od permanentky viaznu.",
+        "countPlural=many": "{formattedCount} odstúpenia od permanentky viazne.",
+        "countPlural=other": "{formattedCount} odstúpení od permanentky viazne."
+      }
+    }
+  ],
+  "passesHeldWithdrawalsDescription": "Zákazník odstúpil, ale permanentka ešte nie je zrušená alebo neodišli e-maily. Otvorte permanentku a zistite, prečo to viazne a čo s tým.",
+  "passesHeldWithdrawalsItem": "{product}, odstúpené {time}",
+  "passesWithdrawalHeldTitle": "Toto odstúpenie viazne.",
+  "passesWithdrawalHeldBody": "Už malo byť vybavené. Opravte, čo je uvedené nižšie, a skúste to znova. Ak tu nič nie je a nový pokus nepomôže, obráťte sa na vývojárov.",
+  "passesWithdrawalBlockedByChange": "Najprv sa musí dokončiť rozpracovaná zmena tejto permanentky. Dokončite ju a skúste to znova.",
+  "passesWithdrawalDotyposUnavailable": "Dotypos teraz nie je dostupný, takže nevieme, ktoré rezervácie zostávajú. O pár minút obnovte stránku.",
+  "passesWithdrawalDaysLeft": "Rezervácie, ktoré treba ešte zrušiť",
+  "passesWithdrawalDayNotCancelled": "Dotypos túto rezerváciu ešte nezrušil. Systém to skúša ďalej. Ak zostane, zrušte ju v Dotypose a skúste to znova.",
+  "passesWithdrawalDayMovedToKept": "Obsluha presunula túto rezerváciu na {date} a ten deň zákazníkovi zostáva. Odstúpenie sa dokončí, keď deň uplynie. Ak to má byť skôr, zrušte rezerváciu v Dotypose a skúste to znova.",
+  "passesWithdrawalDayTwoBookings": "Dotypos má na tento deň viac rezervácií. Zrušte v Dotypose tie navyše a skúste to znova.",
+  "passesWithdrawalDayNotFound": "Systém túto rezerváciu v Dotypose nenašiel. Pozrite sa v Dotypose na ten deň, zrušte prípadnú zvyšnú rezerváciu a požiadajte vývojárov o dokončenie odstúpenia.",
+  "passesWithdrawalDayDeskMove": "Najprv sa musí dokončiť presadenie k inému stolu. Pozrite si históriu presadení. Ak presadenie treba skontrolovať, obráťte sa na vývojárov.",
+  "passesWithdrawalKeptTitle": "Rezervácie ponechané v Dotypose",
+  "passesWithdrawalKeptBody": "Tieto rezervácie majú v Dotypose iného zákazníka, preto ich odstúpenie nechalo tak. Ak je to chyba, zrušte ich v Dotypose.",
+  "passesWithdrawalStepCancellation": "Zrušenie permanentky",
+  "passesWithdrawalNotFound": "Táto permanentka nemá žiadne odstúpenie.",
   "passesReservationPack": "Balík vstupov",
   "passesReservationUnlimited": "Deň neobmedzenej permanentky",
   "passesTerms": "Obchodné podmienky",

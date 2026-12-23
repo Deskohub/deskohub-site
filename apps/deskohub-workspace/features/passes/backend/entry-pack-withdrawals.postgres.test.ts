@@ -6,6 +6,7 @@ import {
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { readPassWithdrawal } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import {
@@ -413,8 +414,15 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       status: "consumed",
       reservation_state: "cancellation_failed",
     });
+    const unfinishedDays = async () =>
+      Option.getOrThrow(await run(readPassWithdrawal(pack.id))).days;
+    expect(await unfinishedDays()).toEqual([
+      { date: "2027-03-30", reason: "not-cancelled", bookedOn: null },
+      { date: "2027-03-31", reason: "not-cancelled", bookedOn: null },
+    ]);
     await run(cancel(input));
     await run(cancel(input));
+    expect(await unfinishedDays()).toEqual([]);
     for (const id of [past, today]) {
       expect(await claim(id)).toMatchObject({
         status: "consumed",

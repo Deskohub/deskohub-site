@@ -56,6 +56,45 @@ const Summary = Schema.Struct({
   buyer: Schema.NullOr(Party),
   paid: Schema.NullOr(Money),
 });
+const PassWithdrawal = Schema.Struct({
+  passId: Schema.String,
+  product: Product,
+  submittedAt: Schema.String,
+  refundAmount: Money,
+  settlement: Schema.Literals(["settled", "in_progress", "needs_attention"]),
+  steps: Schema.Array(
+    Schema.Struct({
+      step: Schema.Literals([
+        "receipt",
+        "operator_notice",
+        "contract_cancellation",
+      ]),
+      status: Schema.Literals(["done", "failed", "pending"]),
+      doneAt: Schema.NullOr(Schema.String),
+      attempts: Schema.Number,
+      failureCode: Schema.NullOr(Schema.String),
+      retryAt: Schema.NullOr(Schema.String),
+    })
+  ),
+  isHeldUp: Schema.Boolean,
+  blocker: Schema.NullOr(
+    Schema.Literals(["pass-change", "dotypos-unavailable"])
+  ),
+  days: Schema.Array(
+    Schema.Struct({
+      date: Schema.String,
+      reason: Schema.Literals([
+        "not-cancelled",
+        "moved-to-kept-day",
+        "two-bookings",
+        "booking-not-found",
+        "desk-move",
+      ]),
+      bookedOn: Schema.NullOr(Schema.String),
+    })
+  ),
+  givenAwayDates: Schema.Array(Schema.String),
+});
 const early = Schema.optionalKey(Schema.Literal(true));
 const Detail = Schema.Struct({
   pass: Summary,
@@ -174,6 +213,7 @@ const Detail = Schema.Struct({
   deskLabels: Schema.Array(
     Schema.Struct({ tableId: Schema.String, label: Schema.String })
   ),
+  withdrawalProgress: Schema.optionalKey(PassWithdrawal),
 });
 
 const schemasFor = (tag: string) => {
@@ -290,6 +330,41 @@ const schemasFor = (tag: string) => {
           Schema.TaggedStruct("AdminPassChangeRefused", {
             reason: Schema.String,
           }),
+          passesUnavailable,
+        ]),
+      };
+    case "AdminPasses.listHeldWithdrawals":
+      return {
+        request: Schema.Undefined,
+        success: Schema.Struct({
+          total: Schema.Number,
+          withdrawals: Schema.Array(
+            Schema.Struct({
+              passId: Schema.String,
+              product: Product,
+              submittedAt: Schema.String,
+            })
+          ),
+        }),
+        error: passesUnavailable,
+      };
+    case "AdminPasses.retryWithdrawal":
+      return {
+        request: Schema.Struct({ passId: Schema.String }),
+        success: Schema.Struct({
+          result: Schema.Struct({
+            outcome: Schema.Literals([
+              "settled",
+              "failed",
+              "already_settled",
+              "in_progress",
+            ]),
+            withdrawal: PassWithdrawal,
+          }),
+          invalidated: Schema.Array(Schema.String),
+        }),
+        error: Schema.Union([
+          Schema.TaggedStruct("AdminPassWithdrawalNotFound", {}),
           passesUnavailable,
         ]),
       };

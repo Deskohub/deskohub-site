@@ -19,7 +19,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AdminDiscounts` | `codesPage`, `customerCodeCreation`, `customerSections`, `customerVoucherCreation`, `dashboard`, `getCode`, `getVoucher`, `mutate`, `salesPage`, `vouchersPage` |
 | `AdminEmails` | `authorizeImageUpload`, `createReusableEmail`, `getReusableEmail`, `listLibrary`, `previewDraft`, `writeReusableEmail` |
 | `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
-| `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listPasses`, `listReservationPassLinks` |
+| `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `retryWithdrawal` |
 | `AdminPayments` | `listFioOrderMovements`, `listFioSettlementQueue`, `listOperations`, `listOrders`, `loadOperation`, `loadOrder`, `recordFioManualRefund` |
 | `AdminReservations` | `cancelReservation`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
 | `AnalyticsWarehouse` | `dotyposCustomers` |
@@ -169,6 +169,8 @@ The operation reference identifies the [shared administration contract](../../..
 | `administration.cancelReservation` | `POST /reservations/:reservationId/cancellation` | `admin_cancel_reservation` | `reservations cancel` |
 | `administration.restoreReservation` | `POST /reservations/:reservationId/restoration` | `admin_restore_reservation` | `reservations restore` |
 | `administration.retryReservationWithdrawal` | `POST /reservations/:reservationId/withdrawal/retry` | `admin_retry_reservation_withdrawal` | `reservations retry-withdrawal` |
+| `administration.listHeldPassWithdrawals` | `GET /passes/held-withdrawals` | `admin_list_held_pass_withdrawals` | `passes held-withdrawals` |
+| `administration.retryPassWithdrawal` | `POST /passes/:passId/withdrawal/retry` | `admin_retry_pass_withdrawal` | `passes retry-withdrawal` |
 | `administration.backfillReservationProductDetails` | `POST /reservations/product-details-backfill` | `admin_backfill_reservation_product_details` | `reservations backfill-product-details` |
 | `administration.mutateReservationAccess.retry-failed` | `POST /reservations/:reservationId/access` | `admin_reservation_access_retry_failed` | `reservations retry-access` |
 | `administration.mutateReservationAccess.reissue` | `POST /reservations/:reservationId/access` | `admin_reservation_access_reissue` | `reservations refresh-access` |

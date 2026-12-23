@@ -78,6 +78,38 @@
   "passesAudit": "Журнал аудиту",
   "passesWithdrawalSubmitted": "Подано відмову від договору",
   "passesWithdrawalCompleted": "Скасування після відмови завершено",
+  "passesHeldWithdrawalsTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} відмова від абонемента затрималася.",
+        "countPlural=few": "{formattedCount} відмови від абонемента затрималися.",
+        "countPlural=many": "{formattedCount} відмов від абонемента затрималися.",
+        "countPlural=other": "{formattedCount} відмови від абонемента затрималися."
+      }
+    }
+  ],
+  "passesHeldWithdrawalsDescription": "Клієнт відмовився від договору, але абонемент ще не скасовано або листи не надіслано. Відкрийте абонемент, щоб побачити причину й подальші дії.",
+  "passesHeldWithdrawalsItem": "{product}, відмова від {time}",
+  "passesWithdrawalHeldTitle": "Ця відмова затрималася.",
+  "passesWithdrawalHeldBody": "Її вже мало бути опрацьовано. Усуньте те, що вказано нижче, і спробуйте ще раз. Якщо нічого не вказано, а нова спроба не допомагає, зверніться до розробників.",
+  "passesWithdrawalBlockedByChange": "Спершу має завершитися розпочата зміна цього абонемента. Завершіть її та спробуйте ще раз.",
+  "passesWithdrawalDotyposUnavailable": "Зараз Dotypos недоступний, тому невідомо, які бронювання залишилися. Оновіть сторінку за кілька хвилин.",
+  "passesWithdrawalDaysLeft": "Бронювання, які ще слід скасувати",
+  "passesWithdrawalDayNotCancelled": "Dotypos ще не скасував це бронювання. Система повторює спроби. Якщо воно залишиться, скасуйте його в Dotypos і спробуйте ще раз.",
+  "passesWithdrawalDayMovedToKept": "Персонал переніс це бронювання на {date}, а цей день залишається за клієнтом. Відмову буде завершено, коли день мине. Щоб завершити раніше, скасуйте бронювання в Dotypos і спробуйте ще раз.",
+  "passesWithdrawalDayTwoBookings": "У Dotypos на цей день є кілька бронювань. Скасуйте зайві в Dotypos і спробуйте ще раз.",
+  "passesWithdrawalDayNotFound": "Система не знайшла цього бронювання в Dotypos. Перевірте цей день у Dotypos, скасуйте бронювання, якщо воно залишилося, і попросіть розробників завершити відмову.",
+  "passesWithdrawalDayDeskMove": "Спершу має завершитися перенесення за інший стіл. Перегляньте історію змін місця. Якщо зміну місця слід перевірити, зверніться до розробників.",
+  "passesWithdrawalKeptTitle": "Бронювання, залишені в Dotypos",
+  "passesWithdrawalKeptBody": "У Dotypos ці бронювання належать іншому клієнту, тому відмова їх не скасувала. Якщо це помилка, скасуйте їх у Dotypos.",
+  "passesWithdrawalStepCancellation": "Скасування абонемента",
+  "passesWithdrawalNotFound": "Для цього абонемента немає відмови.",
   "passesReservationPack": "Пакет відвідувань",
   "passesReservationUnlimited": "День за безлімітним абонементом",
   "passesTerms": "Загальні умови",

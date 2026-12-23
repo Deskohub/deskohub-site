@@ -934,6 +934,7 @@ describe("overview contract", () => {
       },
       newCustomers: { customers: [], unavailable: false, value: 0 },
       refundAttention: { unavailable: false, value: 2 },
+      passWithdrawalAttention: { unavailable: false, value: 1 },
     });
 
     expect(
@@ -951,6 +952,7 @@ describe("overview contract", () => {
       uniqueCustomers: { ...unreported, customers: [] },
       newCustomers: { ...unreported, customers: [] },
       refundAttention: unreported,
+      passWithdrawalAttention: unreported,
     });
   });
 });

@@ -14,6 +14,7 @@ import {
   AdministrationInvoiceId,
   AdministrationLegacyUsername,
   AdministrationOverview,
+  AdministrationPassId,
   AdministrationReservationActivity,
   type AdministrationReservationDetailType,
   type AdministrationReservationRestorationResultType,
@@ -479,6 +480,72 @@ describe("dhw mutation commands", () => {
     ).pipe(Effect.runPromise);
 
     expect(retries).toEqual(["reservation-1"]);
+    expect(output).toEqual([JSON.stringify(result)]);
+  });
+
+  const passId = AdministrationPassId.make(
+    "01980000-0000-7000-8000-000000000005"
+  );
+  const heldPassWithdrawal = {
+    passId,
+    product: "unlimited",
+    submittedAt: "2026-12-01T08:00:00Z",
+    refundAmount: { value: 450_000, exponent: 2, currency: "CZK" },
+    settlement: "needs_attention",
+    steps: [],
+    isHeldUp: true,
+    blocker: null,
+    days: [
+      { date: "2026-12-10", reason: "two-bookings", bookedOn: null },
+      {
+        date: "2026-12-11",
+        reason: "moved-to-kept-day",
+        bookedOn: "2026-12-03",
+      },
+    ],
+    givenAwayDates: ["2026-12-12"],
+  } as const;
+
+  test("lists each held-up pass withdrawal with the days that hold it up", async () => {
+    const { layer, output } = makeCommandLayer({
+      listHeldPassWithdrawals: () =>
+        Effect.succeed({ total: 1, withdrawals: [heldPassWithdrawal] }),
+    });
+
+    await runCommand(["passes", "held-withdrawals"], layer).pipe(
+      Effect.runPromise
+    );
+
+    const lines = output.join("\n");
+    expect(lines).toContain(passId);
+    for (const { date, reason, bookedOn } of heldPassWithdrawal.days) {
+      expect(lines).toContain(date);
+      expect(lines).toContain(reason);
+      if (bookedOn) expect(lines).toContain(bookedOn);
+    }
+    expect(lines).toContain("2026-12-12");
+  });
+
+  test("retries only the confirmed pass withdrawal and prints its result", async () => {
+    const retries: string[] = [];
+    const result = {
+      outcome: "failed",
+      withdrawal: heldPassWithdrawal,
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      retryPassWithdrawal: (_accessToken, id) =>
+        Effect.sync(() => {
+          retries.push(id);
+          return result;
+        }),
+    });
+
+    await runCommand(
+      ["--json", "passes", "retry-withdrawal", passId, "--yes"],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(retries).toEqual([passId]);
     expect(output).toEqual([JSON.stringify(result)]);
   });
 
@@ -2287,6 +2354,8 @@ const makeCommandLayer = ({
   authenticatedSession = session,
   revokeSession = () => Effect.succeed({ changed: false }),
   retryReservationWithdrawal = () => Effect.die("not used"),
+  listHeldPassWithdrawals = () => Effect.die("not used"),
+  retryPassWithdrawal = () => Effect.die("not used"),
   stateDirectory = `/tmp/dhw-command-test-${crypto.randomUUID()}`,
 }: {
   readonly backfillLegacyAdministrator?: WorkspaceAdminApiClient["Service"]["backfillLegacyAdministrator"];
@@ -2313,6 +2382,8 @@ const makeCommandLayer = ({
   readonly authenticatedSession?: CliSessionType;
   readonly revokeSession?: WorkspaceAdminApiClient["Service"]["revokeSession"];
   readonly retryReservationWithdrawal?: WorkspaceAdminApiClient["Service"]["retryReservationWithdrawal"];
+  readonly listHeldPassWithdrawals?: WorkspaceAdminApiClient["Service"]["listHeldPassWithdrawals"];
+  readonly retryPassWithdrawal?: WorkspaceAdminApiClient["Service"]["retryPassWithdrawal"];
   readonly stateDirectory?: string;
 } = {}) => {
   const mutations: unknown[] = [];
@@ -2330,6 +2401,8 @@ const makeCommandLayer = ({
     backfillReservationProductDetails,
     cancelReservation,
     retryReservationWithdrawal,
+    listHeldPassWithdrawals,
+    retryPassWithdrawal,
     restoreReservation,
     createInvoice,
     createStandaloneAccessCode: (

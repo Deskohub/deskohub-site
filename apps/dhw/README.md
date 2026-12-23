@@ -12,9 +12,10 @@ Sessions may be listed, renamed, and revoked. A session label helps an operator 
 
 Operators may read:
 
-- the administration overview, including recent and new customers and reservations awaiting refund work;
+- the administration overview, including recent and new customers and reservations awaiting refund work, and pass withdrawals that are held up;
 - reservations and their current lifecycle;
 - committed operator cancellation and restoration events for a reservation with `dhw reservations audit <reservation-id>`. Use `--before <event-id>` with the cursor returned for the next page. Each page read is recorded;
+- customers' pass withdrawals that are held up, with the reason and what to do;
 - bookings, payment orders, and payment operations, with the reservation or pass each paid for;
 - all linked reservations per day over the last year;
 - customers, their Workspace reservation history, and their reservations per day over the last year;
@@ -42,6 +43,7 @@ Operators may:
 - create, update, archive, unarchive, or delete saved campaign audiences;
 - send a campaign's test emails, then send the campaign with the confirmation code from the latest test email, and retry the recipients it didn't reach, optionally including those whose delivery is unconfirmed and who may already have the email. The customer's dates, products and statuses an Email Library email shows read in the language each email is sent in;
 - fill the booked product of older meeting-room and office reservations from their Dotypos booking, first as a dry run;
+- retry a customer's held-up pass withdrawal, which can send its emails and cancel the pass's bookings in Dotypos;
 - cancel an invoice with a credit note. The confirmation says when the customer, who already received the invoice, will be emailed a cancellation notice, when the invoice's reservation is cancelled with it, and when the invoice bills an active pass, which stays active; the cancellation is refused if the notice or the reservation changed since. Cancelling a reservation cancels its invoice the same way, and its confirmation says so;
 - hide a cancelled invoice from the dashboard, which can't be undone; it stays readable here;
 - retry a cancelled invoice's failed cancellation notices, which never sends the invoice email again;
@@ -51,7 +53,7 @@ Operators may:
 
 Creating a code may create its discount benefit atomically. Fixed-money values use the currency's minor units. An omitted schedule or global-use limit means unrestricted along that dimension.
 
-Destructive or access-broadening operations require explicit confirmation. This includes granting or revoking the administrator role, deleting resources, removing the final audience restriction, revoking a session, changing a customer's discount group, removing a customer from a restricted code, archiving or deleting a campaign audience, deleting a campaign, sending or retrying a campaign, activating, pausing, resuming, or archiving an automation, or filling reservation products. Non-interactive execution must provide that confirmation deliberately.
+Destructive or access-broadening operations require explicit confirmation. This includes granting or revoking the administrator role, deleting resources, removing the final audience restriction, revoking a session, changing a customer's discount group, removing a customer from a restricted code, archiving or deleting a campaign audience, deleting a campaign, sending or retrying a campaign, retrying a pass withdrawal, activating, pausing, resuming, or archiving an automation, or filling reservation products. Non-interactive execution must provide that confirmation deliberately.
 
 Discount-management mutations and the creation or duplication of campaigns and campaign audiences are safe to retry after an ambiguous connection failure. The same administration session and request identity must return the original result rather than apply the mutation twice.
 

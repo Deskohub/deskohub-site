@@ -1082,6 +1082,34 @@
                           "value"
                         ],
                         "additionalProperties": false
+                      },
+                      "passWithdrawalAttention": {
+                        "type": "object",
+                        "properties": {
+                          "unavailable": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "unavailable",
+                          "value"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6272,6 +6300,666 @@
                           "paidAmount",
                           "refundBasis",
                           "steps"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "outcome",
+                      "withdrawal"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "CliSessionUnauthorized",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliSessionUnauthorizedEncoded"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "CliResourceNotFound",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliResourceNotFoundEncoded"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "CliServiceUnavailable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliServiceUnavailableEncoded"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "listHeldPassWithdrawals": {
+        "method": "GET",
+        "path": "/api/v1/cli/passes/held-withdrawals",
+        "parseOptions": {
+          "headers": null,
+          "params": null,
+          "query": null,
+          "payload": {}
+        },
+        "decodedParameters": {
+          "headers": null,
+          "params": null,
+          "query": null
+        },
+        "middleware": [
+          "@deskohub/workspace-admin-api/AdministrationActionRecord",
+          "@deskohub/workspace-admin-api/AdministrationAuthentication"
+        ],
+        "annotations": {
+          "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
+            "kind": "read",
+            "idempotent": true
+          }
+        },
+        "effectiveAnnotations": {
+          "minimumDhwVersion": {
+            "_tag": "None"
+          },
+          "outdatedDhwRefusal": "CliInputInvalid"
+        },
+        "operation": {
+          "tags": [
+            "administration"
+          ],
+          "operationId": "administration.listHeldPassWithdrawals",
+          "parameters": [],
+          "security": [
+            {
+              "bearer": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Success",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "total": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "withdrawals": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "passId": {
+                              "$ref": "#/components/schemas/AdministrationPassId"
+                            },
+                            "product": {
+                              "type": "string",
+                              "enum": [
+                                "entry-pack",
+                                "unlimited"
+                              ]
+                            },
+                            "submittedAt": {
+                              "type": "string"
+                            },
+                            "refundAmount": {
+                              "type": "object",
+                              "properties": {
+                                "value": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "Infinity",
+                                        "-Infinity",
+                                        "NaN"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "exponent": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "Infinity",
+                                        "-Infinity",
+                                        "NaN"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "currency": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "value",
+                                "exponent",
+                                "currency"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "settlement": {
+                              "type": "string",
+                              "enum": [
+                                "settled",
+                                "in_progress",
+                                "needs_attention"
+                              ]
+                            },
+                            "steps": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "step": {
+                                    "type": "string",
+                                    "enum": [
+                                      "receipt",
+                                      "operator_notice",
+                                      "contract_cancellation"
+                                    ]
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "done",
+                                      "failed",
+                                      "pending"
+                                    ]
+                                  },
+                                  "doneAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "attempts": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "failureCode": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "retryAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "step",
+                                  "status",
+                                  "doneAt",
+                                  "attempts",
+                                  "failureCode",
+                                  "retryAt"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "isHeldUp": {
+                              "type": "boolean"
+                            },
+                            "blocker": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass-change",
+                                    "dotypos-unavailable"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "days": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "date": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "not-cancelled",
+                                      "moved-to-kept-day",
+                                      "two-bookings",
+                                      "booking-not-found",
+                                      "desk-move"
+                                    ]
+                                  },
+                                  "bookedOn": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "date",
+                                  "reason",
+                                  "bookedOn"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "givenAwayDates": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "passId",
+                            "product",
+                            "submittedAt",
+                            "refundAmount",
+                            "settlement",
+                            "steps",
+                            "isHeldUp",
+                            "blocker",
+                            "days",
+                            "givenAwayDates"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "total",
+                      "withdrawals"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "CliSessionUnauthorized",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliSessionUnauthorizedEncoded"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "CliServiceUnavailable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliServiceUnavailableEncoded"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "retryPassWithdrawal": {
+        "method": "POST",
+        "path": "/api/v1/cli/passes/:passId/withdrawal/retry",
+        "parseOptions": {
+          "headers": null,
+          "params": null,
+          "query": null,
+          "payload": {}
+        },
+        "decodedParameters": {
+          "headers": null,
+          "params": {
+            "dialect": "draft-2020-12",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "passId": {
+                  "$ref": "#/$defs/AdministrationPassId"
+                }
+              },
+              "required": [
+                "passId"
+              ],
+              "additionalProperties": true
+            },
+            "definitions": {
+              "AdministrationPassId": {
+                "type": "string",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+                "format": "uuid",
+                "description": "Identifier of a pass and of the order that bought it."
+              }
+            }
+          },
+          "query": null
+        },
+        "middleware": [
+          "@deskohub/workspace-admin-api/AdministrationActionRecord",
+          "@deskohub/workspace-admin-api/AdministrationAuthentication"
+        ],
+        "annotations": {
+          "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
+            "kind": "destructive",
+            "idempotent": false,
+            "preview": {
+              "_tag": "Read",
+              "operations": [
+                "administration.listHeldPassWithdrawals"
+              ]
+            }
+          }
+        },
+        "effectiveAnnotations": {
+          "minimumDhwVersion": {
+            "_tag": "None"
+          },
+          "outdatedDhwRefusal": "CliInputInvalid"
+        },
+        "operation": {
+          "tags": [
+            "administration"
+          ],
+          "operationId": "administration.retryPassWithdrawal",
+          "parameters": [
+            {
+              "name": "passId",
+              "in": "path",
+              "schema": {
+                "$ref": "#/components/schemas/AdministrationPassId"
+              },
+              "required": true
+            }
+          ],
+          "security": [
+            {
+              "bearer": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Success",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "settled",
+                          "failed",
+                          "already_settled",
+                          "in_progress"
+                        ]
+                      },
+                      "withdrawal": {
+                        "type": "object",
+                        "properties": {
+                          "passId": {
+                            "$ref": "#/components/schemas/AdministrationPassId"
+                          },
+                          "product": {
+                            "type": "string",
+                            "enum": [
+                              "entry-pack",
+                              "unlimited"
+                            ]
+                          },
+                          "submittedAt": {
+                            "type": "string"
+                          },
+                          "refundAmount": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "Infinity",
+                                      "-Infinity",
+                                      "NaN"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "exponent": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "Infinity",
+                                      "-Infinity",
+                                      "NaN"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "currency": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "exponent",
+                              "currency"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "settlement": {
+                            "type": "string",
+                            "enum": [
+                              "settled",
+                              "in_progress",
+                              "needs_attention"
+                            ]
+                          },
+                          "steps": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "step": {
+                                  "type": "string",
+                                  "enum": [
+                                    "receipt",
+                                    "operator_notice",
+                                    "contract_cancellation"
+                                  ]
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "done",
+                                    "failed",
+                                    "pending"
+                                  ]
+                                },
+                                "doneAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "attempts": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "failureCode": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "retryAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "step",
+                                "status",
+                                "doneAt",
+                                "attempts",
+                                "failureCode",
+                                "retryAt"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "isHeldUp": {
+                            "type": "boolean"
+                          },
+                          "blocker": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "pass-change",
+                                  "dotypos-unavailable"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "days": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "date": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not-cancelled",
+                                    "moved-to-kept-day",
+                                    "two-bookings",
+                                    "booking-not-found",
+                                    "desk-move"
+                                  ]
+                                },
+                                "bookedOn": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "date",
+                                "reason",
+                                "bookedOn"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "givenAwayDates": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "passId",
+                          "product",
+                          "submittedAt",
+                          "refundAmount",
+                          "settlement",
+                          "steps",
+                          "isHeldUp",
+                          "blocker",
+                          "days",
+                          "givenAwayDates"
                         ],
                         "additionalProperties": false
                       }

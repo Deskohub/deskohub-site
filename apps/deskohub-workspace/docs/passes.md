@@ -153,6 +153,12 @@ proportional charge applies once use has started:
   continues to the end of it. Once the last day has ended, the service is fully
   provided and the membership can't be withdrawn from.
 
+A withdrawal cancels every booking the customer no longer has a right to,
+including a day staff moved in Dotypos to a date after the membership ends. It
+leaves alone a booking staff gave to another customer. A withdrawal that takes
+longer than an hour is shown to administrators with the reason and what to do.
+[Workspace administration](administration-dashboard.md#withdrawals-that-are-held-up)
+
 ## Administration
 
 Operators can view, cancel, and adjust passes and grant complimentary ones.
