@@ -1,6 +1,7 @@
 "use client";
 
 import { EmailId } from "@deskohub/workspace-admin-api";
+import { useController } from "react-hook-form";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
@@ -25,6 +26,7 @@ import { textLink } from "@/shared/components/ui/text-link";
 import type { CampaignPurpose } from "../../body/campaign-content";
 import type { CampaignDelivery } from "../../campaign-states";
 import type { AudienceOption } from "../audiences/audience-page-data.server";
+import { CampaignPurposeBadge } from "../campaign-list/campaign-badges";
 import type {
   CampaignComposerPublishedEmail,
   CampaignComposerTemplate,
@@ -341,6 +343,12 @@ function PublishedEmailField({
   readonly locale: Locale;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
 }) {
+  const { field: campaignPurpose } = useController({
+    control,
+    name: "purpose",
+  });
+  const purposeOf = (selected: string | undefined) =>
+    publishedEmails.find(({ emailId }) => emailId === selected)?.purpose;
   return (
     <FormField
       control={control}
@@ -351,9 +359,12 @@ function PublishedEmailField({
             {m.emailCampaignsComposerPublishedEmailLabel({}, { locale })}
           </FormLabel>
           <Select
-            onValueChange={(value) =>
-              field.onChange(value === "inline" ? "" : EmailId.make(value))
-            }
+            onValueChange={(value) => {
+              field.onChange(value === "inline" ? "" : EmailId.make(value));
+              // The email decides who may be mailed.
+              const purpose = purposeOf(value);
+              if (purpose) campaignPurpose.onChange(purpose);
+            }}
             value={field.value || "inline"}
           >
             <FormControl>
@@ -376,16 +387,23 @@ function PublishedEmailField({
                     )}
                   </SelectItem>
                 )}
-              {publishedEmails.map(({ emailId, title }) => (
+              {publishedEmails.map(({ emailId, purpose, title }) => (
                 <SelectItem key={emailId} value={emailId}>
-                  {title}
+                  <span className="flex items-center gap-2">
+                    {title}
+                    <CampaignPurposeBadge locale={locale} purpose={purpose} />
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           {field.value && (
             <p className="text-navy-blue/55 text-xs">
-              {m.emailCampaignsComposerPublishedEmailConsent({}, { locale })}
+              {{
+                marketing: m.emailCampaignsComposerPublishedEmailConsent,
+                operational:
+                  m.emailCampaignsComposerPurposeOperationalDescription,
+              }[purposeOf(field.value) ?? "marketing"]({}, { locale })}
             </p>
           )}
         </FormItem>
@@ -409,6 +427,7 @@ export function CampaignSettingsFields({
   onDeliveryChange,
   template,
   publishedEmails,
+  purposeMismatch = false,
   templates,
   triggerMismatch = false,
 }: {
@@ -424,6 +443,8 @@ export function CampaignSettingsFields({
   readonly template: CampaignComposerTemplate | undefined;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
   readonly templates: readonly CampaignComposerTemplate[];
+  /** The linked email's purpose isn't the campaign's, so saving is refused. */
+  readonly purposeMismatch?: boolean;
   readonly triggerMismatch?: boolean;
 }) {
   return (
@@ -442,6 +463,17 @@ export function CampaignSettingsFields({
           locale={locale}
           publishedEmails={publishedEmails}
         />
+      )}
+      {purposeMismatch && (
+        <p
+          className="rounded-lg border border-burned-orange/25 bg-burned-orange/5 px-3 py-2 text-burned-orange-ink text-xs"
+          role="alert"
+        >
+          {m.emailCampaignsComposerPublishedEmailPurposeMismatch(
+            {},
+            { locale }
+          )}
+        </p>
       )}
       {triggerMismatch && (
         <p

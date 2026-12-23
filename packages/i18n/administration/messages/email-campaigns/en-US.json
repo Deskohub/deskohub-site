@@ -1342,5 +1342,6 @@
   "emailCampaignsSendingFailureRecipientsUnavailable": "Recipients couldn't be resolved because Dotypos or the database is unavailable. Nothing was sent and the code still works; try again in a moment.",
   "emailCampaignsSendingFailureEmailSetupMissing": "Campaign email isn't configured for this deployment. Ask a developer to check its campaign email environment variables.",
   "emailCampaignsComposerEditPublishedEmail": "Edit email in library",
+  "emailCampaignsComposerPublishedEmailPurposeMismatch": "This email’s purpose no longer matches the campaign’s, and the purpose decides whether recipients need marketing consent. Choose another email, or switch to “Write in campaign”, save, and choose this email again.",
   "emailCampaignsComposerPublishedEmailTriggerMismatch": "This email uses trigger values that don’t match this automation’s trigger. Choose a matching email or update the flow."
 }

@@ -33,6 +33,7 @@ import {
   closeTabWhenAppTakesOver,
   currentHandoffTabPage,
 } from "./close-tab-on-handoff";
+import { isEmailAddress } from "./email-address";
 import {
   GoogleSignInButton,
   useGoogleSignInEnabled,
@@ -103,8 +104,6 @@ const signInStatus = ({
 
 /** The sign-in status takes the five newest attempts at most. */
 const heldSignInAttempts = 5;
-
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const unexpected = () =>
   new WebSignInFailure({ operation: "send-email", reason: "failed" });
@@ -479,7 +478,7 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     if (busy || emailField.kind === "waiting") return;
     const address =
       emailField.kind === "locked" ? emailField.email : email.trim();
-    const valid = emailPattern.test(address);
+    const valid = isEmailAddress(address);
     setInvalidEmail(!valid);
     if (!valid) return;
     void send.start(address, accountExpectation()).then((exit) => {

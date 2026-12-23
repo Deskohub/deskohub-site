@@ -303,7 +303,7 @@
   "administrationOperationColumnOperation": "ऑपरेशन",
   "administrationOperationColumnOrder": "ऑर्डर",
   "administrationOperationColumnOrigin": "स्रोत",
-  "administrationOperationColumnReservation": "बुकिंग",
+  "administrationOperationColumnReservation": "बुकिंग या पास",
   "administrationOperationColumnResult": "परिणाम",
   "administrationOperationColumnType": "प्रकार",
   "administrationOperationCount": [
@@ -346,7 +346,7 @@
   "administrationOrderColumnLastOperation": "अंतिम ऑपरेशन",
   "administrationOrderColumnOrder": "ऑर्डर",
   "administrationOrderColumnReconciliation": "मिलान",
-  "administrationOrderColumnReservation": "बुकिंग",
+  "administrationOrderColumnReservation": "बुकिंग या पास",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -488,6 +488,7 @@
   "administrationProviderResultThreeDSecureFailed": "3-D Secure जाँच विफल",
   "administrationProviderResultThreeDSecureValidated": "3-D Secure से पुष्टि हुई",
   "administrationProviderResultVoided": "निरस्त किया गया",
+  "administrationPaymentRelatedPass": "पास",
   "administrationPaymentReservationOrdersEmpty": "इस बुकिंग से कोई Nexi ऑर्डर जुड़ा नहीं है।",
   "administrationPaymentStateAbandoned": "पूरा नहीं हुआ",
   "administrationPaymentStatePaid": "भुगतान हो गया",
@@ -517,6 +518,7 @@
   "administrationPaymentTimelineStartedDescription": "भुगतान का प्रयास {attemptId} ({provider})।",
   "administrationPaymentTimelineStartedTitle": "भुगतान शुरू हुआ",
   "administrationPaymentTimelineUnsuccessfulTitle": "भुगतान सफल नहीं हुआ",
+  "administrationPaymentViewPass": "पास देखें",
   "administrationRefundAttentionDescription": "इनका भुगतान मिल गया था, लेकिन बुकिंग दी नहीं जा सकी या रद्द कर दी गई। पैसे अपने-आप वापस नहीं होते। उन्हें Nexi में वापस करें; Nexi से धनवापसी की सूचना मिलते ही ये बुकिंग इस सूची से हट जाएँगी।",
   "administrationRefundAttentionReview": "धनवापसी की जाँच करें",
   "administrationRefundAttentionTitle": [
