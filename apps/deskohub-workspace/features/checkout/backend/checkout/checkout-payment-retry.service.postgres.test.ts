@@ -570,7 +570,7 @@ describe.skipIf(!testDatabase)(
           readonly pack: "active" | "cancelled";
           readonly usedSameDay?: true;
         },
-        use: (order: RetriedOrder) => Promise<void>
+        check: (order: RetriedOrder) => Promise<void>
       ) => {
         // Its own holder: one entry a day counts across all a holder's packs.
         const holder = await run(workspaceFixtures(db).customerAccount({}));
@@ -601,7 +601,7 @@ describe.skipIf(!testDatabase)(
           if (input.usedSameDay) {
             await claim((await orderToRetry(ofHolder)).id, "reserved");
           }
-          await use(order);
+          await check(order);
         } finally {
           for (const statement of [
             "delete from pass_entry_claims where pass_id = $1",
