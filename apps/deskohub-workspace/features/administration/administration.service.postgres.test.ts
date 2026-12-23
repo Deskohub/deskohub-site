@@ -28,6 +28,7 @@ import {
   type FulfillmentState,
   fioPaymentSettlements,
   legalEvidenceEvents,
+  orders,
   paymentAttempts,
   type ReservationState,
   reservationAccessGrants,
@@ -117,6 +118,10 @@ describe.skipIf(!testDatabase)(
       await testDatabase.pool.query(
         "delete from workspace_reservations where id = any($1)",
         [reservationIds]
+      );
+      await testDatabase.pool.query(
+        "delete from orders where kind = 'pass-purchase' and dotypos_customer_id like $1",
+        [`%-customer-${runId}`]
       );
       await testDatabase.pool.query(
         "delete from customer_marketing_consents where dotypos_customer_id like $1",
@@ -944,6 +949,185 @@ describe.skipIf(!testDatabase)(
           }
         );
         expect(result.dateFilterUnavailable).toBe(false);
+      });
+
+      describe("pass buyers", () => {
+        const passOnly = makeCustomerId("pass-only");
+        const booked = makeCustomerId("pass-booked");
+        const unpaid = makeCustomerId("pass-unpaid");
+        const complimentary = makeCustomerId("pass-complimentary");
+        const passCustomers = new Set<string>([
+          passOnly,
+          booked,
+          unpaid,
+          complimentary,
+        ]);
+        const firstPaidAt = Temporal.Instant.from("2096-01-01T00:00:00Z");
+        const lastPaidAt = Temporal.Instant.from("2096-03-01T00:00:00Z");
+        const bookedAt = Temporal.Instant.from("2096-02-01T00:00:00Z");
+
+        const passOrder = (
+          dotyposCustomerId: DotyposCustomerId,
+          payment: Pick<
+            typeof orders.$inferInsert,
+            "paidAt" | "paymentState"
+          > = { paymentState: "paid", paidAt: firstPaidAt }
+        ): typeof orders.$inferInsert => ({
+          kind: "pass-purchase",
+          dotyposCustomerId,
+          fulfillmentState: "not_started",
+          ...payment,
+        });
+
+        beforeAll(async () => {
+          await Effect.runPromise(
+            testDatabase.db.insert(orders).values([
+              passOrder(passOnly),
+              passOrder(passOnly, {
+                paymentState: "paid",
+                paidAt: lastPaidAt,
+              }),
+              passOrder(booked),
+              passOrder(complimentary, { paymentState: "complimentary" }),
+              ...(
+                [
+                  "not_started",
+                  "pending",
+                  "failed",
+                  "cancelled",
+                  "expired",
+                ] as const
+              ).map((paymentState) => passOrder(unpaid, { paymentState })),
+            ])
+          );
+          await insertReservation({
+            customerId: booked,
+            fulfillmentState: "fulfilled",
+            label: "pass-booked",
+            reservationState: "confirmed",
+            updatedAt: bookedAt,
+          });
+          await grantConsent(passOnly);
+        });
+
+        const listAll = async (input: AdministrationCustomerListInput) => {
+          const pages = [];
+          for (let page = 1; ; page += 1) {
+            const result = await run((administration) =>
+              administration.listCustomers({ ...input, page })
+            );
+            pages.push(result);
+            if (page >= result.pageCount) return pages;
+          }
+        };
+
+        const summarize = (
+          items: readonly {
+            readonly customerId: string;
+            readonly lastActivityAt: string;
+            readonly marketingConsent: string;
+            readonly reservationCount: number;
+          }[]
+        ) =>
+          items.flatMap(
+            ({
+              customerId,
+              lastActivityAt,
+              marketingConsent,
+              reservationCount,
+            }) =>
+              passCustomers.has(customerId)
+                ? [
+                    {
+                      customerId,
+                      lastActivityAt,
+                      marketingConsent,
+                      reservationCount,
+                    },
+                  ]
+                : []
+          );
+
+        const passOnlySummary = {
+          customerId: passOnly,
+          lastActivityAt: lastPaidAt.toString(),
+          marketingConsent: "active",
+          reservationCount: 0,
+        };
+        const bookedSummary = {
+          customerId: booked,
+          lastActivityAt: bookedAt.toString(),
+          marketingConsent: "absent",
+          reservationCount: 1,
+        };
+
+        test("lists and exports everyone who paid for a pass, once each and counted", async () => {
+          const pages = await listAll({});
+          const items = pages.flatMap((page) => page.items);
+          expect(summarize(items)).toEqual([passOnlySummary, bookedSummary]);
+          expect(pages.map(({ total }) => total)).toEqual(
+            pages.map(() => items.length)
+          );
+          expect(
+            summarize(
+              await run((administration) => administration.exportCustomers({}))
+            )
+          ).toEqual([passOnlySummary, bookedSummary]);
+        });
+
+        test("dates a customer's last activity by a pass bought after their last booking", async () => {
+          const returning = makeCustomerId("pass-returning");
+          await insertReservation({
+            customerId: returning,
+            fulfillmentState: "fulfilled",
+            label: "pass-returning",
+            reservationState: "confirmed",
+            updatedAt: firstPaidAt,
+          });
+          await Effect.runPromise(
+            testDatabase.db.insert(orders).values(
+              passOrder(returning, {
+                paymentState: "paid",
+                paidAt: lastPaidAt,
+              })
+            )
+          );
+          const exported = await run((administration) =>
+            administration.exportCustomers({})
+          );
+          expect(
+            exported.find(({ customerId }) => customerId === returning)
+          ).toMatchObject({
+            lastActivityAt: lastPaidAt.toString(),
+            reservationCount: 1,
+          });
+        });
+
+        test("filters pass buyers by their marketing consent", async () => {
+          for (const [marketingConsent, expected] of [
+            ["active", [passOnlySummary]],
+            ["withdrawn", []],
+            ["absent", [bookedSummary]],
+          ] as const) {
+            const pages = await listAll({ marketingConsent });
+            expect(summarize(pages.flatMap(({ items }) => items))).toEqual([
+              ...expected,
+            ]);
+            expect(
+              summarize(
+                await run((administration) =>
+                  administration.exportCustomers({ marketingConsent })
+                )
+              )
+            ).toEqual([...expected]);
+          }
+        });
+
+        test("a booking-date range keeps only the pass buyers who booked in it", async () => {
+          const result = await listInRange(range, [booking("pass-booked")]);
+          expect(result.total).toBe(1);
+          expect(summarize(result.items)).toEqual([bookedSummary]);
+        });
       });
 
       describe("paging", () => {

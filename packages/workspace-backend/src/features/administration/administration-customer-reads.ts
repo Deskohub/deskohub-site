@@ -40,12 +40,17 @@ import {
   sql,
   sum,
 } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Schema } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
+import {
+  WorkspaceDatabase,
+  type WorkspaceDatabaseClient,
+} from "../../db/database.service";
 import { equalsAny } from "../../db/equals-any";
 import {
   customerMarketingConsents,
   discountApplications,
+  orders,
   paymentAttempts,
   workspaceReservations,
 } from "../../db/schema";
@@ -90,7 +95,8 @@ export type CustomerReservationsInput = ReservationFamilyExclusion & {
 };
 
 /**
- * The customer list's criteria. `from` and `to` are inclusive Workspace
+ * The criteria of the customer list, which holds everyone with a reservation
+ * or a paid pass order. `from` and `to` are inclusive Workspace
  * calendar dates: a customer belongs to the list only with a successful
  * reservation whose booking starts in the range. `marketingConsent` keeps
  * customers in that current consent state.
@@ -232,30 +238,50 @@ const toCustomerMarketingConsent = (
       }
     : null;
 
-const successfulReservationCount =
-  sql<number>`count(*) filter (where ${successfulReservationCondition})`.mapWith(
-    Number
-  );
-
 /**
- * The reservation's customer's current marketing consent state. The customer
- * list filters and displays this one definition, so both always agree.
+ * Everything that puts a customer on the customer list: one row per
+ * reservation and per paid pass order. A pass order counts as activity when it
+ * was paid, but never as a reservation.
  */
-const customerMarketingConsentState = marketingConsentState(
-  workspaceReservations.dotyposCustomerId
-);
+const customerListEntries = (db: WorkspaceDatabaseClient) =>
+  db
+    .select({
+      customerId: workspaceReservations.dotyposCustomerId,
+      isSuccessfulReservation:
+        sql<boolean>`${successfulReservationCondition}`.as(
+          "is_successful_reservation"
+        ),
+      activityAt: workspaceReservations.updatedAt,
+    })
+    .from(workspaceReservations)
+    .unionAll(
+      db
+        .select({
+          customerId: orders.dotyposCustomerId,
+          isSuccessfulReservation: sql<boolean>`false`.as(
+            "is_successful_reservation"
+          ),
+          activityAt: sql<Temporal.Instant>`${orders.paidAt}`.as("activity_at"),
+        })
+        .from(orders)
+        .where(
+          and(eq(orders.kind, "pass-purchase"), eq(orders.paymentState, "paid"))
+        )
+    )
+    .as("customer_list_entries");
 
 /**
- * Selects every reservation of a customer who has a successful reservation
- * among the given Dotypos bookings, so the customer's aggregates keep their
+ * The customers who have a successful reservation among the given Dotypos
+ * bookings. It selects customers, not entries, so their aggregates keep their
  * full history.
  */
-const customerWithSuccessfulReservationAmong = (
+const hasSuccessfulReservationAmong = (
+  customerId: AnyPgColumn<{ data: DotyposCustomerId }>,
   reservationIds: readonly DotyposReservationId[]
 ): SQL =>
   reservationIds.length === 0
     ? sql`false`
-    : sql`${workspaceReservations.dotyposCustomerId} in (
+    : sql`${customerId} in (
         select ${workspaceReservations.dotyposCustomerId}
         from ${workspaceReservations}
         where ${and(
@@ -271,6 +297,19 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
   const { db } = yield* WorkspaceDatabase;
   const dotypos = yield* DotyposService;
   const customerDirectory = yield* AdministrationCustomerDirectory;
+
+  const listEntries = customerListEntries(db);
+  /**
+   * The listed customer's current marketing consent state. The list filters
+   * and displays this one definition, so both always agree.
+   */
+  const customerMarketingConsentState = marketingConsentState(
+    listEntries.customerId
+  );
+  const successfulReservationCount =
+    sql<number>`count(*) filter (where ${listEntries.isSuccessfulReservation})`.mapWith(
+      Number
+    );
 
   /**
    * The customer list's filter. A booking-date range Dotypos can't answer
@@ -293,7 +332,8 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
       // A booking Dotypos cancelled doesn't count, even when Deskohub
       // still records it as fulfilled.
       conditions.push(
-        customerWithSuccessfulReservationAmong(
+        hasSuccessfulReservationAmong(
+          listEntries.customerId,
           [...(dateReservations ?? [])].flatMap(([id, reservation]) =>
             reservation.status === "CANCELLED" ? [] : [id]
           )
@@ -319,25 +359,25 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
     input: Pick<AdministrationCustomerListInput, "direction" | "sort">,
     where: SQL | undefined
   ) => {
-    const lastActivityAt = max(workspaceReservations.updatedAt);
+    const lastActivityAt = max(listEntries.activityAt);
     const order = input.direction === "asc" ? asc : desc;
     return db
       .select({
-        customerId: workspaceReservations.dotyposCustomerId,
+        customerId: listEntries.customerId,
         marketingConsent: customerMarketingConsentState,
         reservationCount: successfulReservationCount,
         lastActivityAt,
       })
-      .from(workspaceReservations)
+      .from(listEntries)
       .where(where)
-      .groupBy(workspaceReservations.dotyposCustomerId)
+      .groupBy(listEntries.customerId)
       .orderBy(
         order(
           input.sort === "reservations"
             ? successfulReservationCount
             : lastActivityAt
         ),
-        asc(workspaceReservations.dotyposCustomerId)
+        asc(listEntries.customerId)
       );
   };
 
@@ -379,9 +419,9 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
         yield* getCustomerListFilter(input);
       const countRows = yield* db
         .select({
-          value: countDistinct(workspaceReservations.dotyposCustomerId),
+          value: countDistinct(listEntries.customerId),
         })
-        .from(workspaceReservations)
+        .from(listEntries)
         .where(where);
       const total = Number(countRows[0]?.value ?? 0);
       const pagination = getAdministrationPagination({
