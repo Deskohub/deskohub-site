@@ -159,28 +159,30 @@ function InvoiceReviewActions({
   readonly reviewTotal: string | null;
 }) {
   return (
-    <DialogFooter className="pb-6">
-      <DialogClose asChild>
-        <Button disabled={isCreating} type="button" variant="secondary">
-          {m.accountingInvoiceFormGoBack({}, { locale })}
+    <div className="pb-6">
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button disabled={isCreating} type="button" variant="secondary">
+            {m.accountingInvoiceFormGoBack({}, { locale })}
+          </Button>
+        </DialogClose>
+        <Button
+          disabled={
+            isCreating ||
+            isPreviewing ||
+            !open ||
+            !previewUrl ||
+            reviewTotal === null
+          }
+          onClick={onCreate}
+          tone="danger"
+          type="button"
+        >
+          {isCreating
+            ? m.accountingInvoiceFormCreating({}, { locale })
+            : m.accountingInvoiceFormCreate({}, { locale })}
         </Button>
-      </DialogClose>
-      <Button
-        disabled={
-          isCreating ||
-          isPreviewing ||
-          !open ||
-          !previewUrl ||
-          reviewTotal === null
-        }
-        onClick={onCreate}
-        tone="danger"
-        type="button"
-      >
-        {isCreating
-          ? m.accountingInvoiceFormCreating({}, { locale })
-          : m.accountingInvoiceFormCreate({}, { locale })}
-      </Button>
-    </DialogFooter>
+      </DialogFooter>
+    </div>
   );
 }
