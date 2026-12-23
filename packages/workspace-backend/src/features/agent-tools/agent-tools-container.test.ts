@@ -11,11 +11,9 @@ import { ContainerAuthGateway } from "../account/auth/container-auth";
 import { CustomerAgentTokenAuthority } from "../account/backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { rejectEventStreams } from "./agent-tool-mcp-handler";
 import { AgentToolViewDocuments } from "./agent-tool-view";
-import {
-  AgentToolsGatewayContainer,
-  rejectEventStreams,
-} from "./agent-tools-container";
+import { AgentToolsGatewayContainer } from "./agent-tools-container";
 import { AgentToolsGateway } from "./agent-tools-gateway";
 
 /** What the container's process provides; providers build per request. */
@@ -52,7 +50,7 @@ const mcpPost = (id: number, method: string, params?: ToolCall) =>
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? {} }),
   });
 
-test("both gateway containers refuse a subscriptions/listen stream", async () => {
+test("refuses a subscriptions/listen stream", async () => {
   const rejection = await Effect.runPromise(
     rejectEventStreams(mcpPost(7, "subscriptions/listen"))
   );

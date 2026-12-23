@@ -18,6 +18,7 @@ import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
   Cause,
+  Config,
   Context,
   Effect,
   Logger,
@@ -336,10 +337,30 @@ type LogValueCensorship = WeakMap<object, unknown>;
 // gets that same result and the censored value keeps its shape.
 type CensorSteps = Generator<unknown, unknown, unknown>;
 
-// An error's cause keeps its shape only as a structured error or a record.
+// A failure that is no native error, such as a missing setting's
+// `ConfigError` or a provider's parsed error body, yielded to be censored by
+// `censorPlainFailure` instead of as an ordinary record.
+class PlainFailure {
+  readonly failure: LogAnnotations | Config.ConfigError;
+  constructor(failure: PlainFailure["failure"]) {
+    this.failure = failure;
+  }
+}
+
+// The cause a log record names: the caller chose a plain record's fields.
 function* censorErrorCause(cause: unknown): CensorSteps {
+  if (cause instanceof Config.ConfigError) return yield new PlainFailure(cause);
   return isStructuredErrorCause(cause) || isPlainObject(cause)
     ? yield cause
+    : CENSORED_LOG_VALUE;
+}
+
+// What an effect failed with, or the cause inside an error. Nobody chose a
+// plain object's fields for a log: it can be a whole provider payload.
+function* censorFailure<T>(failure: T): CensorSteps {
+  if (isStructuredErrorCause(failure)) return yield failure;
+  return failure instanceof Config.ConfigError || isPlainObject(failure)
+    ? yield new PlainFailure(failure)
     : CENSORED_LOG_VALUE;
 }
 
@@ -515,12 +536,15 @@ function* censorDrizzleQueryError(
   };
   seen.set(value, result);
 
-  result.cause = yield* censorErrorCause(value.cause);
+  result.cause = yield* censorFailure(value.cause);
   return result;
 }
 
 // An error's own data property: an accessor could compute anything.
-const findOwnDataProperty = (value: Error, key: string) => {
+const findOwnDataProperty = (
+  value: Error | PlainFailure["failure"],
+  key: string
+) => {
   const property = Object.getOwnPropertyDescriptor(value, key);
   return property && "value" in property ? property : undefined;
 };
@@ -546,7 +570,7 @@ const findOwnStack = (value: Error): unknown => {
 };
 
 const censorErrorClassification = (
-  value: Error,
+  value: Error | PlainFailure["failure"],
   result: MutableLogAnnotations
 ) => {
   for (const key of errorClassificationKeys) {
@@ -587,7 +611,7 @@ function* censorNativeError(
   }
 
   if ("cause" in value) {
-    result.cause = yield* censorErrorCause(value.cause);
+    result.cause = yield* censorFailure(value.cause);
   }
 
   const errors = findOwnDataProperty(value, "errors");
@@ -595,6 +619,52 @@ function* censorNativeError(
     result.errors = yield* censorAggregatedErrors(errors.value);
   }
 
+  return result;
+}
+
+// What censoring an error writes besides its classification. Some errors carry
+// a cause that was censored before, which keeps these when censored again.
+const censoredErrorKeys = ["message", "stack", "parameterCount"] as const;
+
+// A plain failure keeps only the fields that classify it, its causes, and
+// what `censoredErrorKeys` names.
+function* censorPlainFailure(
+  value: PlainFailure["failure"],
+  seen: LogValueCensorship
+): CensorSteps {
+  const result: MutableLogAnnotations = {};
+  seen.set(value, result);
+  censorErrorClassification(value, result);
+
+  const errorType = findOwnDataProperty(value, "errorType");
+  if (errorType) {
+    result.errorType = censorErrorClassificationValue(errorType.value);
+  }
+  const message = findOwnDataProperty(value, "message")?.value;
+  for (const key of censoredErrorKeys) {
+    const property = findOwnDataProperty(value, key);
+    if (!property) continue;
+    result[key] =
+      key === "parameterCount"
+        ? censorErrorClassificationValue(property.value)
+        : yield* censorLogRecordValue(
+            key,
+            property.value,
+            seen,
+            undefined,
+            Predicate.isString(message) ? message : undefined
+          );
+  }
+
+  const cause = findOwnDataProperty(value, "cause");
+  if (cause) result.cause = yield* censorFailure(cause.value);
+
+  const errors = findOwnDataProperty(value, "errors")?.value;
+  if (Array.isArray(errors)) {
+    const censored: unknown[] = [];
+    for (const error of errors) censored.push(yield* censorFailure(error));
+    result.errors = censored;
+  }
   return result;
 }
 
@@ -663,6 +733,9 @@ const findCensorSteps = <T>(
   value: T,
   seen: LogValueCensorship
 ): CensorSteps | undefined => {
+  if (value instanceof PlainFailure) {
+    return startCensorSteps(value.failure, seen, censorPlainFailure);
+  }
   if (Array.isArray(value)) return startCensorSteps(value, seen, censorArray);
   if (isMap(value)) return startCensorSteps(value, seen, censorMap);
   if (isHeaders(value)) return startCensorSteps(value, seen, censorHeaders);
@@ -676,6 +749,7 @@ const findCensorSteps = <T>(
 // and a cause its censored reasons; any other value is kept as it is.
 const censorWithoutSteps = <T>(value: T, seen: LogValueCensorship): unknown => {
   if (Predicate.isString(value)) return censorUrlString(value);
+  if (value instanceof PlainFailure) return seen.get(value.failure);
   if (Predicate.isObjectOrArray(value) && seen.has(value)) {
     return seen.get(value);
   }
@@ -740,17 +814,16 @@ const censorCauseInternal = (
   for (const reason of cause.reasons) {
     if (Cause.isFailReason(reason)) {
       reasons.push(
-        Cause.makeFailReason(
-          runCensorSteps(censorErrorCause(reason.error), seen)
-        )
+        Cause.makeFailReason(runCensorSteps(censorFailure(reason.error), seen))
       );
     } else if (Cause.isDieReason(reason)) {
       // A defect can be any thrown value, so only a structured error keeps
       // its shape; a plain object could be a whole payload.
       reasons.push(
         Cause.makeDieReason(
-          isStructuredErrorCause(reason.defect)
-            ? censorLogValueInternal(reason.defect, seen)
+          isStructuredErrorCause(reason.defect) ||
+            reason.defect instanceof Config.ConfigError
+            ? runCensorSteps(censorFailure(reason.defect), seen)
             : CENSORED_LOG_VALUE
         )
       );

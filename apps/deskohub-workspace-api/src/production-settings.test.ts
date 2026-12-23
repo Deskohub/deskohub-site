@@ -114,6 +114,7 @@ test("the scan ignores harmless strings and forms", () => {
     'import { process } from "@deskohub/units"; process(unit);',
     "Bun.file(path);",
     'const optional = Config.String("NAME").pipe(Config.option);',
+    "const missing = cause instanceof Config.ConfigError;",
   ]) {
     expect({ text, unresolved: scan(text).unresolved }).toEqual({
       text,

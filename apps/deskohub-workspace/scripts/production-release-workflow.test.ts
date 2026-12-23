@@ -305,16 +305,61 @@ describe("deploy-workspace-production workflow", () => {
     expect(rawWorkflow.includes("BETTER_AUTH")).toBe(false);
   });
 
-  test("exposes the Neon API key only to the production migration", () => {
+  test("moves campaign texts only after a committed cutover, and can't undo or hide it", () => {
+    const move = doc.jobs["move-campaign-texts"];
+    expect(move.needs).toBe("cutover");
+    // A skipped Cloud Run job must not skip the move silently.
+    expect(move.if).toBe(
+      "$" + "{{ !cancelled() && needs.cutover.result == 'success' }}"
+    );
+    const step = stepByName("Move campaign texts to the Email Library");
+    expect(move.steps).toContainEqual(step);
+    expect(step["continue-on-error"]).toBeUndefined();
+    expect(step["timeout-minutes"]).toBeGreaterThan(0);
+    for (const job of Object.values(doc.jobs))
+      expect([job.needs].flat()).not.toContain("move-campaign-texts");
+  });
+
+  test("Workspace CI runs the campaign text move from a clean install, as the release does", () => {
+    const install = "bun install --frozen-lockfile";
+    const afterInstall = (steps: readonly WorkflowStep[] = []) =>
+      steps.slice(steps.findIndex(({ run }) => run === install) + 1);
+    const [generate, move] = afterInstall(
+      doc.jobs["move-campaign-texts"].steps
+    );
+    expect(move).toBe(stepByName("Move campaign texts to the Email Library"));
+
+    const ci = parseWorkflow(
+      resolve(import.meta.dir, "../../../.github/workflows/workspace-tests.yml")
+    );
+    // Any step between them could generate what the release job lacks.
+    const [ciGenerate, ciMove] = afterInstall(
+      ci.jobs["validate-workspace"]?.steps
+    );
+    expect(ciGenerate?.run).toBeDefined();
+    expect(ciGenerate?.run).toBe(generate?.run);
+    expect(ciMove?.["working-directory"]).toBe(move?.["working-directory"]);
+    const script = "bun scripts/move-campaign-texts.ts";
+    for (const step of [move, ciMove]) {
+      expect(step?.run?.trim()).toEndWith(script);
+      expect(step?.["continue-on-error"]).toBeUndefined();
+    }
+  });
+
+  test("exposes the Neon API key only to the steps that write the production database", () => {
     // Dependency install and the Next build run third-party code, so the
-    // database-admin credential stays scoped to the one step that uses it.
+    // database-admin credential stays scoped to the steps that use it.
+    const databaseSteps = [
+      "Migrate production database",
+      "Move campaign texts to the Email Library",
+    ];
     for (const job of Object.values(doc.jobs)) {
       expect(Object.keys(job.env ?? {})).not.toContain("NEON_API_KEY");
     }
-    const keyOutsideMigration = allSteps
-      .filter((step) => step.name !== "Migrate production database")
+    const keyOutsideDatabaseSteps = allSteps
+      .filter((step) => !databaseSteps.includes(step.name ?? ""))
       .some((step) => JSON.stringify(step.env ?? {}).includes("NEON_API_KEY"));
-    expect(keyOutsideMigration).toBe(false);
+    expect(keyOutsideDatabaseSteps).toBe(false);
   });
 
   test("never sends a production magic link as a release probe", () => {

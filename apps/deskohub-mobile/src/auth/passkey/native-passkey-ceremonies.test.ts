@@ -461,6 +461,34 @@ describe("adding a passkey", () => {
     expect(created).toBe(false);
   });
 
+  test.each([
+    ["an unavailable server", refused(503, "SERVICE_UNAVAILABLE")],
+    ["an unreadable answer", ok({ id: 7 })],
+  ] as const)(
+    "a passkey sent for saving stays unconfirmed after %s",
+    async (_answer, reply) => {
+      const { ceremonies } = setup({
+        ...registrationReplies,
+        "/passkey/verify-registration": reply,
+      });
+
+      expect((await failureOf(ceremonies.addPasskey()))._tag).toBe(
+        "PasskeyUnconfirmed"
+      );
+    }
+  );
+
+  test("an unavailable server before the prompt saved nothing", async () => {
+    const { ceremonies } = setup({
+      ...registrationReplies,
+      "/passkey/generate-register-options": refused(503, "SERVICE_UNAVAILABLE"),
+    });
+
+    expect((await failureOf(ceremonies.addPasskey()))._tag).toBe(
+      "PasskeyRejected"
+    );
+  });
+
   test("reports a passkey the authenticator already holds", async () => {
     const { ceremonies, calls } = setup(registrationReplies, {
       create: async () => {
