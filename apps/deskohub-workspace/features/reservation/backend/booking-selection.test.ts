@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { type DotyposTable, DotyposTableSchema } from "@deskohub/dotypos";
+import { withEarlySetup } from "@deskohub/workspace-backend/features/reservation/backend/booking-selection";
 import { getShareableReservationUrl } from "@deskohub/workspace-backend/features/reservation/backend/shareable-reservation-url";
 import { BookingSelectionRejected } from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
 import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
@@ -16,7 +17,6 @@ import {
   getRebookingSelection,
   resolveBookingQuoteSelection,
   resolveMeetingRoomSelection,
-  withEarlySetup,
 } from "./booking-selection";
 import { OvernightStayReleaseGate } from "./overnight-stay-release-gate";
 
@@ -101,7 +101,7 @@ describe("withEarlySetup", () => {
     name: "table-4",
     seats: "4",
     id: "table-4",
-    tags: ["reservation:table"],
+    tags: ["reservation:table", "cowork:open-space"],
   });
   const selections = {
     cowork: { family: "cowork", date: tomorrow, tier: "open-space" },
