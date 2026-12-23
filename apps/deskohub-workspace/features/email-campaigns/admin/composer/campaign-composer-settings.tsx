@@ -389,8 +389,8 @@ function PublishedEmailField({
                 )}
               {publishedEmails.map(({ emailId, purpose, title }) => (
                 <SelectItem key={emailId} value={emailId}>
-                  <span className="flex items-center gap-2">
-                    {title}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate">{title}</span>
                     <CampaignPurposeBadge locale={locale} purpose={purpose} />
                   </span>
                 </SelectItem>

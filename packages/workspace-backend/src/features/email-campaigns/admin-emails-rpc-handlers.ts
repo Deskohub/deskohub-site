@@ -7,6 +7,7 @@ import {
   AdminEmailsUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
+import { answerUnavailable } from "../../shared/answer-unavailable";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { RequireAdministratorLive } from "../account/auth/rpc-session";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
@@ -18,11 +19,7 @@ import {
 import { CampaignImageService } from "./backend/campaign-image.service";
 
 /** Any failure the library can't name, and any defect, answers as unavailable. */
-const orUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(() => new AdminEmailsUnavailable()),
-    Effect.catchDefect(() => Effect.fail(new AdminEmailsUnavailable()))
-  );
+const orUnavailable = answerUnavailable(() => new AdminEmailsUnavailable());
 
 /**
  * Library writes expire pages by path on the website, not by cache tag, so
@@ -31,12 +28,12 @@ const orUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const mutation = <A>(result: A) => ({ result, invalidated: [] });
 
 /** The handlers with each call scoped to the image service it provides. */
-const handlersWith = <Provided = never>(
+const handlersWith = <Provided = never, ProvisionError = never>(
   withImages: <A, E, R>(
     effect: Effect.Effect<A, E, R>
   ) => Effect.Effect<
     A,
-    E | AdminEmailImageUploadUnavailable,
+    E | ProvisionError,
     Exclude<R, CampaignImageService> | Provided
   >
 ) =>
@@ -45,7 +42,10 @@ const handlersWith = <Provided = never>(
       "AdminEmails.authorizeImageUpload": () =>
         withImages(
           CampaignImageService.use((images) => images.authorizeUpload)
-        ).pipe(Effect.withSpan("AdminEmails.authorizeImageUpload")),
+        ).pipe(
+          answerUnavailable(() => new AdminEmailImageUploadUnavailable()),
+          Effect.withSpan("AdminEmails.authorizeImageUpload")
+        ),
       "AdminEmails.listLibrary": () =>
         EmailLibrary.use((library) => library.list()).pipe(
           orUnavailable,
@@ -87,22 +87,20 @@ const handlersWith = <Provided = never>(
             )
           ),
           Effect.map(mutation),
-          Effect.catchTags({
-            EmailNotFound: () => Effect.fail(new AdminEmailNotFound()),
-            EmailPublicationInvalid: () =>
-              Effect.fail(new AdminEmailPublicationInvalid()),
-            EmailImageNotAllowed: () =>
-              Effect.fail(new AdminEmailPublicationInvalid()),
-          }),
-          Effect.catchIf(
-            (error) =>
-              !(
-                error instanceof AdminEmailNotFound ||
-                error instanceof AdminEmailPublicationInvalid
-              ),
-            () => Effect.fail(new AdminEmailsUnavailable())
+          answerUnavailable(
+            () => new AdminEmailsUnavailable(),
+            (failure) => {
+              switch (failure._tag) {
+                case "EmailNotFound":
+                  return new AdminEmailNotFound();
+                case "EmailPublicationInvalid":
+                case "EmailImageNotAllowed":
+                  return new AdminEmailPublicationInvalid();
+                default:
+                  return undefined;
+              }
+            }
           ),
-          Effect.catchDefect(() => Effect.fail(new AdminEmailsUnavailable())),
           Effect.withSpan("AdminEmails.writeReusableEmail")
         ),
       "AdminEmails.previewDraft": ({ draft, locale, values, omittedFields }) =>
@@ -147,13 +145,9 @@ const imagesLive = CampaignImageService.FromConfig.pipe(
  * calls read the host's database; nothing is configured at startup.
  */
 export const AdminEmailsRpcHandlers = Layer.merge(
-  handlersWith<Layer.Services<typeof imagesLive>>((effect) =>
-    effect.pipe(
-      Effect.provide(imagesLive),
-      Effect.catchCause(() =>
-        Effect.fail(new AdminEmailImageUploadUnavailable())
-      )
-    )
-  ),
+  handlersWith<
+    Layer.Services<typeof imagesLive>,
+    Layer.Error<typeof imagesLive>
+  >((effect) => Effect.provide(effect, imagesLive)),
   RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
 ).pipe(Layer.provide(EmailLibrary.Default));

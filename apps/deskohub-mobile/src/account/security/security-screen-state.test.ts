@@ -346,6 +346,21 @@ describe("adding a passkey", () => {
     expect(state.announcement).toBeUndefined();
   });
 
+  test("says a passkey may be saved until the next attempt", () => {
+    const unconfirmed = run(
+      SecurityScreenEvent.PasskeyAddStarted(),
+      SecurityScreenEvent.PasskeyAddUnconfirmed(),
+      SecurityScreenEvent.PasskeyAddSettled()
+    );
+    expect(unconfirmed.addUnconfirmed).toBe(true);
+    expect(
+      securityScreenReducer(
+        unconfirmed,
+        SecurityScreenEvent.PasskeyAddStarted()
+      ).addUnconfirmed
+    ).toBe(false);
+  });
+
   test("stays held until the ceremony has settled", () => {
     const state = run(
       SecurityScreenEvent.PasskeyAddStarted(),

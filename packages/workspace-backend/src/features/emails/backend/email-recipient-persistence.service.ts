@@ -30,6 +30,7 @@ import {
   emailVersions,
 } from "../../../db/schema/emails";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
+import { onceEmailContentLocale } from "../email-content-locale";
 
 export class EmailPreparationConflict extends Data.TaggedError(
   "EmailPreparationConflict"
@@ -252,7 +253,7 @@ export class EmailRecipientPersistence extends Context.Service<
                 const definition = version?.document.values.find(
                   (value) => value.name === valueName
                 );
-                if (!definition)
+                if (!version || !definition)
                   return yield* new EmailPreparationConflict({
                     preparationId,
                     reason: "invalid-snapshot",
@@ -260,7 +261,7 @@ export class EmailRecipientPersistence extends Context.Service<
                 const validated = yield* Schema.decodeEffect(
                   emailValueSnapshotForDefinition(
                     definition,
-                    preparation.locale
+                    onceEmailContentLocale(version.document, preparation.locale)
                   )
                 )(value).pipe(
                   Effect.mapError(

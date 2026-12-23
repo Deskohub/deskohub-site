@@ -9,6 +9,8 @@ const accessMetaKey = "cz.deskohub.workspace/access";
 
 const publicTool = { [accessMetaKey]: "public" } as const;
 
+const readOnly = { readOnlyHint: true } as const;
+
 /**
  * The tools as `/api/mcp` lists them without a token, trimmed to what tests
  * read: the public read tools first, then a signed-in tool and the booking
@@ -24,6 +26,7 @@ export const publishedAgentTools = [
       properties: { locale: localeProperty },
       additionalProperties: false,
     },
+    annotations: readOnly,
     _meta: publicTool,
   },
   {
@@ -40,6 +43,7 @@ export const publishedAgentTools = [
       required: ["family", "date"],
       additionalProperties: false,
     },
+    annotations: readOnly,
     _meta: publicTool,
   },
   {
@@ -58,6 +62,7 @@ export const publishedAgentTools = [
       required: ["family", "date"],
       additionalProperties: false,
     },
+    annotations: readOnly,
     _meta: publicTool,
   },
   {
@@ -80,6 +85,7 @@ export const publishedAgentTools = [
       properties: { locale: localeProperty },
       additionalProperties: false,
     },
+    annotations: readOnly,
     _meta: {
       [accessMetaKey]: "public",
       ui: { resourceUri: "ui://dh-workspace/booking-v4.html" },

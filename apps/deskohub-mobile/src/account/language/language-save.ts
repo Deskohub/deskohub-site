@@ -7,10 +7,12 @@ import {
 import {
   accountAtom,
   customerDataRuntime,
+  readAccount,
 } from "../../customer-api/customer-data-runtime";
 import {
   customerWrite,
   refreshAfterWrite,
+  settleChange,
   whenWriteMayHaveApplied,
 } from "../../customer-api/customer-request";
 import {
@@ -31,10 +33,9 @@ export interface LanguageChoice {
 
 /**
  * Saves the account's language (PUT /account/locale), the one the app and
- * its emails use. Once saved, the app shows it at once and asks Better Auth
- * to read the session again, whose saved locale then takes over
- * (`active-locale.ts`). An unconfirmed save shows nothing new but reads the
- * session too, which tells whether it was applied. Either also reads the
+ * its emails use. Once saved, or found saved after an unclear answer, the app
+ * shows it at once and asks Better Auth to read the session again, whose
+ * saved locale then takes over (`active-locale.ts`). It also reads the
  * account again: the profile forms read a phone in the phone region of its
  * saved language, as the Workspace does.
  */
@@ -44,6 +45,14 @@ export const saveLanguageAtom = customerDataRuntime.fn(
       api.account.updateLocale({ payload: { locale } })
     ).pipe(
       customerWrite,
+      Effect.asVoid,
+      Effect.catchTags(
+        settleChange(
+          Effect.map(readAccount, (account) =>
+            Option.some(account.locale === locale)
+          )
+        )
+      ),
       Effect.tap(() => Effect.sync(() => show(locale))),
       whenWriteMayHaveApplied(
         Effect.flatMap(
@@ -51,8 +60,7 @@ export const saveLanguageAtom = customerDataRuntime.fn(
           (session) => session.recheck
         )
       ),
-      refreshAfterWrite(get, [accountAtom]),
-      Effect.asVoid
+      refreshAfterWrite(get, [accountAtom])
     )
 );
 

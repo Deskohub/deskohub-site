@@ -455,6 +455,7 @@
   "administrationPaymentAttemptStatePending": "Zahlung ausstehend",
   "administrationPaymentInvalidProviderTime": "Ungültige Zeitangabe des Anbieters",
   "administrationPaymentNeedsRefund": "Erstattung erforderlich",
+  "administrationPaymentNoRefundRecorded": "Keine Erstattung erfasst",
   "administrationPaymentNexiOrder": "Nexi-Bestellung",
   "administrationPaymentNoLocalAttempt": "Kein lokaler Zahlungsversuch",
   "administrationPaymentNotReported": "Nicht angegeben",

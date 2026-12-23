@@ -23,7 +23,7 @@ import {
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import {
   type CampaignEmailPublication,
-  getCampaignEmailPublication,
+  getLinkedCampaignEmail,
   writtenCampaignContent,
 } from "../../backend/campaign-published-email";
 import {
@@ -42,10 +42,10 @@ export type AutomatedCampaign = CampaignRow & {
 
 /**
  * An automated campaign's working copy as stored now: the campaign row, its
- * automation row with the decoded flow, its audience, its latest linked
- * library email publication (when linked and still of the campaign's
- * purpose), and the draft hash of what activation would publish. The hash is none until a flow, an audience, and
- * (when linked) an available published email exist.
+ * automation row with the decoded flow, its audience, its linked library
+ * email publication (when linked and still of the campaign's purpose), and
+ * the draft hash of what activation would publish. The hash is none until a
+ * flow, an audience, and (when linked) an available published email exist.
  */
 export type AutomationWorkingCopy = {
   readonly campaign: AutomatedCampaign;
@@ -78,24 +78,13 @@ export const loadAutomationWorkingCopy = (
     Effect.bind("row", () => selectWorkingCopy(campaignId)),
     Effect.bind("flow", ({ row }) => decodeStoredFlow(row.automation.flow)),
     Effect.let("audience", ({ row }) => Option.fromNullishOr(row.audience)),
-    Effect.bind("publishedEmail", ({ row: { campaign } }) => {
-      const { emailId } = campaign;
-      return emailId === null
-        ? Effect.succeed(Option.none<CampaignEmailPublication>())
-        : Effect.flatMap(WorkspaceTransaction, ({ db }) =>
-            getCampaignEmailPublication(db, emailId).pipe(
-              Effect.map((publication) =>
-                Option.fromNullishOr(publication).pipe(
-                  // Publishing takes the purpose from the email, so a
-                  // republished one must not switch who may be mailed.
-                  Option.filter(
-                    ({ document }) => document.purpose === campaign.purpose
-                  )
-                )
-              )
-            )
-          );
-    }),
+    Effect.bind("publishedEmail", ({ row: { campaign } }) =>
+      Effect.flatMap(WorkspaceTransaction, ({ db }) =>
+        getLinkedCampaignEmail(db, campaign).pipe(
+          Effect.map(Option.fromUndefinedOr)
+        )
+      )
+    ),
     Effect.map(
       ({ row, flow, audience, publishedEmail }): AutomationWorkingCopy => {
         const { campaign } = row;

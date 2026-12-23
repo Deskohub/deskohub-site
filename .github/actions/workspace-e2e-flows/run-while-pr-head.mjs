@@ -42,7 +42,13 @@ const readPrHead = async () => {
         timeout: 20_000,
       }
     );
-    return /^[0-9a-f]{40}(?=\t)/.exec(stdout)?.[0];
+    // Git also lists refs that only end this way, such as a branch named
+    // `x/refs/pull/7/head`.
+    return stdout
+      .split("\n")
+      .map((line) => line.split("\t"))
+      .find(([, ref]) => ref === `refs/pull/${prNumber}/head`)?.[0]
+      ?.match(/^[0-9a-f]{40}$/)?.[0];
   } catch {
     return undefined;
   }
