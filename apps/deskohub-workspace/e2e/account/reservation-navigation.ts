@@ -388,11 +388,16 @@ const expectUpcomingAccess = async <Located>(
   await expect(page.locator("[data-reservation-access-code]")).toHaveCount(0);
 };
 
-const expectInvalidAccess = async <Located>(
+/** A signed-out visitor is sent back to their email and told nothing of the booking. */
+const expectReopenLinkAccess = async <Located>(
   page: ReservationHistoryPage<Located>,
   expect: ReservationHistoryExpect<Located>,
   fixture: WorkspaceE2EReservationHistoryFixture
 ) => {
+  const reopenLinkTitle = m.reservationAccessReopenLinkTitle(
+    {},
+    { locale: "en-US" satisfies Locale }
+  );
   const invalidLinkTitle = m.reservationAccessInvalidLinkTitle(
     {},
     { locale: "en-US" satisfies Locale }
@@ -402,8 +407,11 @@ const expectInvalidAccess = async <Located>(
     { locale: "en-US" satisfies Locale }
   );
   await expect(
-    page.getByRole("heading", { exact: true, level: 1, name: invalidLinkTitle })
+    page.getByRole("heading", { exact: true, level: 1, name: reopenLinkTitle })
   ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { exact: true, level: 1, name: invalidLinkTitle })
+  ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { exact: true, level: 1, name: upcomingTitle })
   ).toHaveCount(0);
@@ -411,6 +419,12 @@ const expectInvalidAccess = async <Located>(
     page.getByText(fixture.reservationId, { exact: true })
   ).toHaveCount(0);
   await expect(page.locator("[data-reservation-access-code]")).toHaveCount(0);
+  await expect(page.locator("[data-reservation-access-upcoming]")).toHaveCount(
+    0
+  );
+  await expect(page.locator("[data-reservation-access-booked-by]")).toHaveCount(
+    0
+  );
 };
 
 const runReservationHistoryNavigationPair = async ({
@@ -468,7 +482,7 @@ const verifyPrivateRoutes = async <Located>(
       "assertion"
     );
 
-    const invalidAccessResponse = await runReservationHistoryStage(
+    const signedOutAccessResponse = await runReservationHistoryStage(
       "anonymous-access-load",
       () =>
         page.goto(urls.accessUrl, {
@@ -480,11 +494,11 @@ const verifyPrivateRoutes = async <Located>(
       "anonymous-access-assert",
       async () => {
         equal(
-          invalidAccessResponse?.status(),
+          signedOutAccessResponse?.status(),
           200,
           "tokenless reservation access link did not load"
         );
-        await expectInvalidAccess(page, expect, input.fixture);
+        await expectReopenLinkAccess(page, expect, input.fixture);
       },
       "assertion"
     );
