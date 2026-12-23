@@ -131,11 +131,13 @@ The detail (`AdministrationService.loadReservation`, contract `AdministrationRes
 
 - Each creation intent has one client-generated attempt ID. The form keeps it across retries of an unchanged window and generates a new one when any field changes.
 - The server claims the attempt in an append-only attempt log before calling the provider, so one intent never reaches the provider twice.
-- A claim older than `standaloneAccessCodeAttemptStaleAfterMilliseconds` (60 seconds) becomes ambiguous with `standalone_attempt_stale`. A fresh claim reports `in-progress`. The same ID with different input, actor, or source is a mismatch.
+- Replaying the ID of a claim older than `standaloneAccessCodeAttemptStaleAfterMilliseconds` (60 seconds) records it as ambiguous with `standalone_attempt_stale`: its client got no answer, so its code may be left over. A fresh claim reports `in-progress`. The same ID with different input, actor, or source is a mismatch.
+- Saving the provider's answer is retried for a few seconds and never holds back the PIN. If it still fails, the error log names the attempt ID.
 - Capacity is per exact device and window: provider variances 2 and 3 allow two live codes. A `rejected` event frees its variance and a `reconciled` event frees its attempt. `created` and `ambiguous` don't.
 - Events store safe metadata and outcomes only, never the PIN.
 - An `ambiguous` attempt never calls the provider again. End it in the UI and direct the operator to the Igloohome app over Bluetooth.
-- While a window has an unreconciled `ambiguous` or stale attempt, refuse new attempts with `cleanup-required` under the device-and-window lock, before any provider call, even with spare capacity. The outcome names the cleanup target.
+- While a window has an unreconciled `ambiguous` attempt, refuse new attempts with `cleanup-required` under the device-and-window lock, before any provider call, even with spare capacity. The outcome names the cleanup target.
+- A stale attempt that has only its `started` event doesn't block a new attempt: its code may have been handed out and be in use, so never tell staff to remove it. It keeps its variance, the new attempt logs its ID as a warning, and a confirmation that names it still reconciles it.
 - With the operator's `providerCredentialRemovedAttemptId` confirmation, append one `reconciled` event for that target (idempotent under concurrency) and claim the new attempt in the same transaction. Another unresolved target produces another `cleanup-required` outcome.
 - Replaying a reconciled attempt's own ID without confirmation still reports `ambiguous`. With confirmation it records the reconciliation and returns `reconciled`, so the client can issue a fresh attempt.
 

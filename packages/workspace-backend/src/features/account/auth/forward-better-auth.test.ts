@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { gatewayRequestBodyLimit } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Option, Schema } from "effect";
+import { requestAnonymisation } from "../backend/requested-person-anonymisation";
 import { forwardBetterAuth } from "./forward-better-auth";
-import { reportAccountDeletion } from "./forwarded-account-deletion";
 import { magicLinkPreviewE2ELogCode } from "./magic-link-policy";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
 
@@ -165,9 +165,12 @@ const forwardDeletion = (status: number, tombstoned: boolean) =>
           await Effect.runPromise(
             Effect.sleep("1 millis").pipe(
               Effect.andThen(
-                Effect.sync(() => {
-                  if (tombstoned) reportAccountDeletion(deletedAccountId);
-                })
+                tombstoned
+                  ? requestAnonymisation({
+                      reason: "deleted-account",
+                      accountId: deletedAccountId,
+                    })
+                  : Effect.void
               )
             )
           );

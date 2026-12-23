@@ -8,6 +8,7 @@ import {
 import { Effect, Stream } from "effect";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { forwardBetterAuth } from "./features/account/auth/forward-better-auth";
+import { forwardAnonymisingExchange } from "./features/account/backend/forward-anonymising-exchange";
 import { AdminApiGateway } from "./features/admin-cli/admin-api-gateway";
 import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
 import { WebMcpGateway } from "./features/agent-tools/web-mcp-gateway";
@@ -75,7 +76,7 @@ export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
                 userAgent,
               });
             case "customer-api":
-              return forwardExchange(exchange, {
+              return forwardAnonymisingExchange(exchange, {
                 surface: "customer-api",
                 routes: customerApiRoutes,
                 publicOrigin,

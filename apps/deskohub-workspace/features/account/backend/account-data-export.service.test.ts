@@ -57,6 +57,7 @@ const smallLimits = {
   discountApplications: 6,
   invoices: 7,
   invoiceDeliveries: 8,
+  replacedMarketingConsents: 15,
   legalEvidenceEvents: 9,
   accessGrants: 10,
   withdrawals: 11,
@@ -73,6 +74,7 @@ const productionLimits = {
   discountApplications: 2000,
   invoices: 500,
   invoiceDeliveries: 500,
+  replacedMarketingConsents: 500,
   legalEvidenceEvents: 2000,
   accessGrants: 500,
   withdrawals: 500,
@@ -154,6 +156,13 @@ const expectedReads = (
   },
   { source: "marketingConsent", input: exportCustomerId },
   {
+    source: "replacedMarketingConsents",
+    input: {
+      customerId: exportCustomerId,
+      limit: limits.replacedMarketingConsents,
+    },
+  },
+  {
     source: "legalEvidenceEvents",
     input: { workspaceReservationIds, limit: limits.legalEvidenceEvents },
   },
@@ -221,6 +230,7 @@ const sectionSources = [
   "invoices",
   "invoiceDeliveries",
   "marketingConsent",
+  "replacedMarketingConsents",
   "legalEvidenceEvents",
   "accessGrants",
   "withdrawals",
@@ -336,6 +346,16 @@ describe("AccountDataExportService.download", () => {
     ]);
     expect(archive.json("consents.json")).toEqual({
       marketingConsent: null,
+      replacedMarketingConsents: [
+        {
+          documentHash: "synthetic-marketing-document",
+          locale: "cs-CZ",
+          grantedAt: "2026-06-01T08:00:00Z",
+          withdrawnAt: "2026-06-02T08:00:00Z",
+          grantSource: "account",
+          replacedAt: "2026-06-03T08:00:00Z",
+        },
+      ],
       analyticsConsentDecisions: [
         {
           decision: "grant",
@@ -474,6 +494,7 @@ describe("AccountDataExportService load failures", () => {
     invoices: "invoices",
     invoiceDeliveries: "invoice-deliveries",
     marketingConsent: "marketing-consent",
+    replacedMarketingConsents: "marketing-consent",
     legalEvidenceEvents: "legal-evidence",
     accessGrants: "access-grants",
     withdrawals: "withdrawals",
@@ -500,6 +521,9 @@ describe("AccountDataExportService load failures", () => {
     invoices: unreadableQuery,
     invoiceDeliveries: unreadableQuery,
     marketingConsent: Effect.fail(new MarketingConsentUnavailable({ cause })),
+    replacedMarketingConsents: Effect.fail(
+      new MarketingConsentUnavailable({ cause })
+    ),
     legalEvidenceEvents: unreadableQuery,
     accessGrants: Effect.fail(
       new ReservationAccessStorageError({
