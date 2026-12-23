@@ -43,25 +43,23 @@ export async function ReservationAttention({
     counts,
     getRequestLocale(),
   ]);
-  const shown = [
-    attention > refunds && { count: attention, queue: "needs_attention" },
-    refunds > 0 && { count: refunds, queue: "needs_refund" },
+  const alerts = [
+    { count: attention, due: attention > refunds, queue: "needs_attention" },
+    { count: refunds, due: refunds > 0, queue: "needs_refund" },
   ] as const;
 
-  return shown.map((alert) => {
-    if (!alert || alert.queue === status) return null;
-    const { description, review, title } = queues[alert.queue];
+  return alerts.map(({ count, due, queue }) => {
+    if (!due || queue === status) return null;
+    const { description, review, title } = queues[queue];
     return (
-      <AdministrationAlert className="mb-6" key={alert.queue} status="error">
-        <p className="font-semibold">
-          {title({ count: alert.count }, { locale })}
-        </p>
+      <AdministrationAlert className="mb-6" key={queue} status="error">
+        <p className="font-semibold">{title({ count }, { locale })}</p>
         <p>{description({}, { locale })}</p>
         <Link
           className="mt-1 inline-block font-semibold underline underline-offset-4"
           href={`${administrationHref(
             "/[locale]/admin/reservations"
-          )}?status=${alert.queue}`}
+          )}?status=${queue}`}
         >
           {review({}, { locale })}
         </Link>
