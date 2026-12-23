@@ -113,6 +113,7 @@ const endlessSuite = `#!/usr/bin/env bash
 setsid bash -c 'trap "" TERM; echo $$ > "$GH_FIXTURES/descendant.pid"; for _ in {1..100}; do sleep 0.1; done' &
 until [[ -s "$GH_FIXTURES/descendant.pid" ]]; do sleep 0.05; done
 echo "descendant=$(cat "$GH_FIXTURES/descendant.pid")"
+touch "$GH_FIXTURES/suite.ready"
 wait
 `;
 
@@ -220,7 +221,7 @@ describe("Workspace E2E run superseded before its test job", () => {
     const { calls, result } = await runSuite(
       shaA,
       endlessSuite,
-      `"$([[ -s "$GH_FIXTURES/descendant.pid" ]] && echo ${shaB} || echo ${shaA})"`
+      `"$([[ -e "$GH_FIXTURES/suite.ready" ]] && echo ${shaB} || echo ${shaA})"`
     );
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(shaB.slice(0, 7));

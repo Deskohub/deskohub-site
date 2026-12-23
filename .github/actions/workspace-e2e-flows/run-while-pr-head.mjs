@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -112,14 +113,15 @@ const stopTree = async (rootPid) => {
 };
 
 const child = spawn(command, commandArgs, { stdio: "inherit" });
-/** @type {Promise<{ exitCode: number }>} */
-const finished = new Promise((resolve) => {
-  child.once("error", (error) => {
-    console.error(`Could not start ${command}: ${error.message}`);
-    resolve({ exitCode: 127 });
-  });
-  child.once("exit", (code) => resolve({ exitCode: code ?? 1 }));
-});
+// The Node types this project resolves leave out that a child process is an
+// event emitter.
+const childEvents = /** @type {import("node:events").EventEmitter} */ (
+  /** @type {unknown} */ (child)
+);
+// Rejects, and so fails the step, if the command can't start.
+const finished = once(childEvents, "exit").then(([code]) => ({
+  exitCode: Number(code ?? 1),
+}));
 
 const outcome = await Promise.race([
   finished,
