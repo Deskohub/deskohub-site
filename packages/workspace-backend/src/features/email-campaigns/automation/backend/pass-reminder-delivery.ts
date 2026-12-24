@@ -8,7 +8,6 @@ import type {
   EmailDocument,
   EmailVersionId,
 } from "@deskohub/workspace-admin-api";
-import type { AutomationTriggerKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
 import {
   type PassReminderContext,
   passReminderContext,
@@ -54,12 +53,10 @@ import {
   campaignEligibility,
   consentingCampaignCustomers,
 } from "../../backend/campaign-reachability";
+import type { PassReminderTrigger } from "./automation-run-trigger";
 
 export type PassReminderRun = {
-  readonly triggerKind: AutomationTriggerKind;
-  readonly triggerAt: Temporal.Instant;
-  readonly triggerPassId: OrderId | null;
-  readonly passReminderContext: PassReminderContext | null;
+  readonly trigger: PassReminderTrigger;
   readonly dotyposCustomerId: DotyposCustomerId;
 };
 
@@ -176,28 +173,20 @@ export const makePassReminderDelivery = Effect.gen(function* () {
     run: PassReminderRun,
     includeDeskLabel?: true
   ) {
-    const context = decodePassReminderContext(run.passReminderContext);
-    if (
-      run.triggerPassId === null ||
-      Option.isNone(context) ||
-      (context.value.product === "entry-pack"
-        ? run.triggerKind !== "entry-pack-expiring"
-        : run.triggerKind !== "unlimited-ending") ||
-      !(yield* gate.decision)
-    ) {
+    const { at, reminder } = run.trigger;
+    if (Option.isNone(reminder) || !(yield* gate.decision)) {
       return Option.none<PassReminderCandidate>();
     }
+    const { passId, context } = reminder.value;
 
     const now = yield* currentInstant;
     const candidate = yield* passes.readDue({
-      kind: context.value.product,
-      dueDate: plainDateStringSchema.make(
-        getWorkspaceDate(run.triggerAt).toString()
-      ),
+      kind: context.product,
+      dueDate: plainDateStringSchema.make(getWorkspaceDate(at).toString()),
       now,
-      passId: run.triggerPassId,
-      holderAccountId: context.value.holderAccountId,
-      holderVersion: context.value.holderVersion,
+      passId,
+      holderAccountId: context.holderAccountId,
+      holderVersion: context.holderVersion,
       ...(includeDeskLabel && { includeDeskLabel }),
     });
     return Option.filter(
@@ -288,14 +277,10 @@ export const makePassReminderDelivery = Effect.gen(function* () {
           claim: input.claim,
           failureCodeOnStalePayload: passReminderWithdrawnCode,
           prepare: Effect.gen(function* () {
-            const { triggerPassId, locale, dotyposCustomerId } = input.run;
-            const snapshot = decodePassReminderContext(
-              input.run.passReminderContext
-            );
+            const { trigger, locale, dotyposCustomerId } = input.run;
             if (
-              triggerPassId === null ||
               locale === null ||
-              Option.isNone(snapshot) ||
+              Option.isNone(trigger.reminder) ||
               send.campaign.purpose !== "marketing" ||
               batch.dotyposCustomerIds.length !== 1 ||
               batch.dotyposCustomerIds[0] !== dotyposCustomerId
@@ -314,7 +299,10 @@ export const makePassReminderDelivery = Effect.gen(function* () {
               if (!version) return Option.none();
               const rendered = renderPassReminderPublishedEmail({
                 document: version.document,
-                reminder: { passId: triggerPassId, snapshot: snapshot.value },
+                reminder: {
+                  passId: trigger.reminder.value.passId,
+                  snapshot: trigger.reminder.value.context,
+                },
                 locale,
                 profile: profiles.get(dotyposCustomerId),
               });
