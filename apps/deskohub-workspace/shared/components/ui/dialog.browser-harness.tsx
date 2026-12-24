@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "./button";
+import { CardDialogContent } from "./card-dialog-content";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "./dialog";
+import { DialogSheetContent } from "./dialog-sheet";
 import { FieldControlButton } from "./field-control-button";
 import {
   Sheet,
@@ -17,6 +19,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "./sheet";
+import { WideDialogContent } from "./wide-dialog-content";
 
 function SlottedButtonFixture() {
   const [loading, setLoading] = useState(false);
@@ -131,5 +134,26 @@ createRoot(root).render(
         <SheetDescription>Choose a reservation option.</SheetDescription>
       </SheetContent>
     </Sheet>
+    <Dialog>
+      <DialogTrigger>Open card</DialogTrigger>
+      <CardDialogContent closeLabel="Close">
+        <DialogTitle>Reservation card</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+      </CardDialogContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open compact</DialogTrigger>
+      <DialogSheetContent closeLabel="Close">
+        <DialogTitle>Reservation compact</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+      </DialogSheetContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open wide</DialogTrigger>
+      <WideDialogContent closeLabel="Close">
+        <DialogTitle>Reservation wide</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+      </WideDialogContent>
+    </Dialog>
   </>
 );
