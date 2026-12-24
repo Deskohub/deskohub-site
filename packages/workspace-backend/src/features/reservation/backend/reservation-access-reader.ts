@@ -116,6 +116,10 @@ export const makeReservationAccessReader = <
   readonly findById: (
     id: WorkspaceReservationId
   ) => Effect.Effect<WorkspaceReservation | null, LookupE, LookupR>;
+  /** Whether the customer withdrew, while the row may still be confirmed. */
+  readonly isWithdrawn: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, LookupE, LookupR>;
   readonly authorizeViewer: (
     input: ReservationAccessRequest
   ) => Effect.Effect<
@@ -126,7 +130,8 @@ export const makeReservationAccessReader = <
   readonly dotypos: typeof DotyposService.Service;
   readonly accessCodes: IWorkspaceCheckoutAccessCodeService;
 }) => {
-  const { findById, authorizeViewer, dotypos, accessCodes } = input;
+  const { findById, isWithdrawn, authorizeViewer, dotypos, accessCodes } =
+    input;
 
   const annotateRequest = <A, E, R>(
     effect: Effect.Effect<A, E, R>,
@@ -143,7 +148,8 @@ export const makeReservationAccessReader = <
 
   /**
    * The order's local row, when the requester may see its code and the order
-   * is paid, confirmed, and placed in Dotypos; otherwise the answer.
+   * is paid, confirmed, placed in Dotypos and not withdrawn from; otherwise
+   * the answer.
    */
   const findGrantedReservation = Effect.fn(function* (
     input: ReservationAccessRequest
@@ -173,6 +179,20 @@ export const makeReservationAccessReader = <
         viewer.value,
         reservation !== "missing" &&
           reservation.reservationDetails.kind === "table"
+      );
+    }
+    const isTeamTable = reservation.reservationDetails.kind === "table";
+    const withdrawn = yield* isWithdrawn(reservation.id).pipe(
+      Effect.tapError(() =>
+        Effect.logWarning("Reservation access withdrawal lookup failed")
+      ),
+      Effect.orElseSucceed(() => "failed" as const)
+    );
+    if (withdrawn !== false) {
+      return unavailableAccess(
+        withdrawn === "failed" ? "lookup-failed" : "reservation-state",
+        viewer.value,
+        isTeamTable
       );
     }
     return {

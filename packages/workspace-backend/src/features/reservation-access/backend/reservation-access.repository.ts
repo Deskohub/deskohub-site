@@ -30,6 +30,7 @@ import {
   readLimitSentinel,
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
+import { isWorkspaceReservationWithdrawnWithDatabase } from "../../reservation/backend/workspace-reservation-lookup";
 
 const reservationAccessGrantSelection = {
   id: reservationAccessGrants.id,
@@ -165,7 +166,7 @@ export interface IReservationAccessRepository {
    * Starts provisioning a `pending` or `failed` grant still at the bounds the
    * request read, while its reservation is confirmed. `taken` when the grant
    * moved on; `not_issuable` when the reservation is no longer confirmed,
-   * such as one an administrator is cancelling.
+   * such as one an administrator is cancelling, or its customer withdrew.
    */
   readonly claim: (input: {
     readonly id: ReservationAccessGrantId;
@@ -622,7 +623,17 @@ export class ReservationAccessRepository extends Context.Service<
                 )
                 .limit(1)
                 .for("share");
-              if (!issuable) return "not_issuable" as const;
+              // Recording a withdrawal locks the row without moving it, so
+              // read the ledger once the lock above is held.
+              if (
+                !issuable ||
+                (yield* isWorkspaceReservationWithdrawnWithDatabase(
+                  input.reservationId,
+                  db
+                ))
+              ) {
+                return "not_issuable" as const;
+              }
 
               yield* db
                 .update(reservationAccessGrants)

@@ -400,9 +400,7 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
 
     // Dotypos fails first, so the booking stays unfinished for a while.
     booking.duringCancellation.push(
-      ...Array.from({ length: 3 }, () =>
-        Effect.fail(new Error("Synthetic Dotypos failure"))
-      )
+      Effect.fail(new Error("Synthetic Dotypos failure"))
     );
     await booking.withdraw();
 
@@ -416,6 +414,8 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
       swept: true,
       claimed: { fulfillmentState: "processing" },
     });
+    // The failure touched the booking. The next retry comes minutes later.
+    await booking.crashSending();
     expect(await booking.retry()).toBe("settled");
     expect(await booking.read()).toEqual(ended);
   });

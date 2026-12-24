@@ -877,7 +877,6 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       !latePaymentStatusKind &&
       !recordedCancellation &&
       !cancelledInDotypos &&
-      reservation.paymentState === "paid" &&
       (reservation.cancellationCause === "customer_withdrawal" ||
         (yield* reservations.isWithdrawn(reservation.id)));
     const now = yield* currentInstant;

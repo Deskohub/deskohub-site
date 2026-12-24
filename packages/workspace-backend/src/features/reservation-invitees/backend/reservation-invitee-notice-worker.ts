@@ -27,7 +27,6 @@ import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "../../reservation/backend/workspace-reservation.service";
-import { WithdrawalRepository } from "../../withdrawal/backend/withdrawal.repository";
 import {
   InvitationResendRefused,
   ReservationInvitations,
@@ -60,7 +59,6 @@ const makeNoticeWorker = Effect.gen(function* () {
   const invites = yield* ReservationInvitees;
   const reservations = yield* WorkspaceReservationService;
   const orders = yield* WorkspaceReservationRepository;
-  const withdrawals = yield* WithdrawalRepository;
   const renderer = yield* ReservationInvitations;
   const transport = yield* ReservationInviteeNoticeTransport;
   const { ring } = yield* SealedStateKeys;
@@ -395,12 +393,9 @@ const makeNoticeWorker = Effect.gen(function* () {
                     order.reservationDetails.kind !== "table")
                 )
                   return null;
-                const withdrawal = yield* withdrawals.findByContract({
-                  kind: "reservation",
-                  id: reservationId,
-                });
-                if (Option.isSome(withdrawal)) return null;
               }
+              // The cancellation replaces this notice once it is through.
+              if (yield* orders.isWithdrawn(reservationId)) return null;
             }
             const reservation =
               yield* reservations.getReservation(reservationId);

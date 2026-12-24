@@ -6,6 +6,7 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
+import { PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS } from "@deskohub/workspace-backend/features/reservation/fulfillment-run-staleness";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { type FulfillmentState, workspaceReservations } from "@/db/schema";
@@ -51,8 +52,9 @@ const { recordCheckoutAnalytics } = await import(
   "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
 );
 const { FulfillmentLedger } = await import("./fulfillment-ledger.repository");
-const { PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS, ReservationFulfillment } =
-  await import("./reservation-fulfillment.service");
+const { ReservationFulfillment } = await import(
+  "./reservation-fulfillment.service"
+);
 const { WorkspaceReservationEmailService } = await import(
   "./workspace-reservation-email.service"
 );

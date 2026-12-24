@@ -1,6 +1,7 @@
 import type { WorkspaceReservationRow } from "../../db/schema";
 import type { RequestedCancellationCause } from "./backend/workspace-reservation.repository";
 import { isFulfilledReservation } from "./fulfilled-reservation";
+import { staleProcessingCutoff } from "./fulfillment-run-staleness";
 
 /** How long a `cancelling` claim stays its owner's before another may resume it. */
 export const REQUESTED_CANCELLATION_RETRY_AFTER_MS = 60 * 1000;
@@ -9,9 +10,11 @@ export const REQUESTED_CANCELLATION_RETRY_AFTER_MS = 60 * 1000;
  * The fulfillment states of a first delivery that a cancellation waits for. An
  * operator's waits for the delivery's outcome, which decides whether the
  * booking is finished. A customer's withdrawal ends the contract whatever that
- * outcome is, and its report may never come, so it waits only for the run that
- * is confirming the booking and sending the email. That run always ends, or
- * the stalled-fulfillment sweep starts it again.
+ * outcome is, and its report may never come, so it waits only for a run that
+ * is sending the email now. A run without progress past
+ * `staleProcessingCutoff` stalled or crashed, no other run takes over a
+ * withdrawn booking, and one that resumes checks before it sends, so the
+ * withdrawal stops waiting for it.
  */
 export const cancellationBlockingDeliveries = {
   operator: ["processing", "awaiting_delivery"],
@@ -28,15 +31,26 @@ export const cancellationBlockingDeliveries = {
 export const getCancellationBlockingDelivery = (
   reservation: Pick<
     WorkspaceReservationRow,
-    "fulfillmentState" | "fulfilledAt"
+    "fulfillmentState" | "fulfilledAt" | "updatedAt"
   >,
-  cause: RequestedCancellationCause = "operator"
-) =>
-  isFulfilledReservation(reservation)
-    ? undefined
-    : cancellationBlockingDeliveries[cause].find(
-        (state) => state === reservation.fulfillmentState
-      );
+  cause: RequestedCancellationCause = "operator",
+  now = Temporal.Now.instant()
+) => {
+  if (isFulfilledReservation(reservation)) return undefined;
+  if (
+    cause === "customer_withdrawal" &&
+    reservation.fulfillmentState === "processing" &&
+    Temporal.Instant.compare(
+      reservation.updatedAt,
+      staleProcessingCutoff(now)
+    ) <= 0
+  ) {
+    return undefined;
+  }
+  return cancellationBlockingDeliveries[cause].find(
+    (state) => state === reservation.fulfillmentState
+  );
+};
 
 /**
  * Whether an administrator or the customer may cancel the reservation now: it
@@ -59,7 +73,7 @@ export const canCancelReservation = (
   cause: RequestedCancellationCause = "operator"
 ) =>
   Boolean(reservation.dotyposReservationId?.trim()) &&
-  getCancellationBlockingDelivery(reservation, cause) === undefined &&
+  getCancellationBlockingDelivery(reservation, cause, now) === undefined &&
   (allowPendingPayment || reservation.paymentState !== "pending") &&
   (["held", "hold_expired", "confirmed", "cancellation_failed"].includes(
     reservation.reservationState

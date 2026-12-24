@@ -110,9 +110,13 @@ const makeInvitedReservations = Effect.gen(function* () {
         providerId,
       }: (typeof orders)[number]) {
         const record = liveById.get(providerId);
+        const facts = {
+          ...row,
+          withdrawn: yield* reservations.isWithdrawn(row.id),
+        };
         const status = record
-          ? getReservationStatus(record, row)
-          : (getLocalReservationStatus(row) ?? "requires-attention");
+          ? getReservationStatus(record, facts)
+          : (getLocalReservationStatus(facts) ?? "requires-attention");
         const timing = record
           ? yield* getDotyposReservationAccessTiming({
               reservationId: row.id,

@@ -98,6 +98,7 @@ import {
   recordOfficeInvitees,
   type SealedOfficePeople,
 } from "../../reservation-invitees/backend/reservation-invitees.service";
+import { staleProcessingCutoff } from "../fulfillment-run-staleness";
 import { cancellationBlockingDeliveries } from "../reservation-cancellation-policy";
 import { accessUpdateFailedCondition } from "./access-update-failure";
 import { makeAvailabilityClaims } from "./availability-claims";
@@ -117,6 +118,7 @@ import {
   decodeOptionalWorkspaceReservation,
   decodeWorkspaceReservation,
   findWorkspaceReservationByIdWithDatabase,
+  isWorkspaceReservationWithdrawnWithDatabase,
   selectCurrentWorkspaceReservationBySessionKey,
   type WorkspaceReservation,
 } from "./workspace-reservation-lookup";
@@ -294,7 +296,10 @@ export interface IWorkspaceReservationRepository {
   readonly isAccessUpdateFailed: (
     id: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
-  /** Whether its customer withdrew from it, settled or not. */
+  /**
+   * Whether its customer withdrew from it, or from the Entry pack that pays
+   * for it, settled or not (`isWithdrawnReservation`).
+   */
   readonly isWithdrawn: (
     id: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
@@ -967,7 +972,13 @@ const recordRequestedCancellationClaim = Effect.fnUntraced(function* (
           isNotNull(workspaceReservations.fulfilledAt),
           notInArray(workspaceReservations.fulfillmentState, [
             ...cancellationBlockingDeliveries[input.cause],
-          ])
+          ]),
+          input.cause === "customer_withdrawal"
+            ? and(
+                eq(workspaceReservations.fulfillmentState, "processing"),
+                lte(workspaceReservations.updatedAt, staleProcessingCutoff(now))
+              )
+            : undefined
         )
       )
     )
@@ -1551,13 +1562,10 @@ export class WorkspaceReservationRepository extends Context.Service<
             .pipe(retryDatabaseRead);
           return failed !== undefined;
         }),
-        isWithdrawn: Effect.fn("workspaceReservations.isWithdrawn")(
-          function* (id) {
-            const [withdrawal] =
-              yield* selectReservationWithdrawal(id).pipe(retryDatabaseRead);
-            return withdrawal !== undefined;
-          }
-        ),
+        isWithdrawn: (id) =>
+          isWorkspaceReservationWithdrawnWithDatabase(id, db).pipe(
+            retryDatabaseRead
+          ),
         findByAttemptKeys: Effect.fn("workspaceReservations.findByAttemptKeys")(
           function* (checkoutAttemptKeys) {
             const [reservation] =

@@ -22,6 +22,7 @@ import {
   fulfillmentOrderFixture,
   fulfillmentQueryFailure,
   fulfillmentReservationId,
+  standingBookingProgress,
 } from "./reservation-fulfillment.test-utils";
 import type { IWorkspaceReservationEmailService } from "./workspace-reservation-email.service";
 
@@ -141,6 +142,8 @@ describe("ReservationFulfillment.run production email acceptance", () => {
                 findById: mock(() => Effect.succeed(order)),
               }),
               Layer.mock(FulfillmentLedger, {
+                findPaidFulfillmentProgress: () =>
+                  Effect.succeed(standingBookingProgress),
                 retainActiveCustomerEmailDeliveryLocale: mock(
                   (
                     input: Parameters<
@@ -251,6 +254,8 @@ describe("ReservationFulfillment.run production email acceptance", () => {
                 findById: mock(() => Effect.succeed(order)),
               }),
               Layer.mock(FulfillmentLedger, {
+                findPaidFulfillmentProgress: () =>
+                  Effect.succeed(standingBookingProgress),
                 retainActiveCustomerEmailDeliveryLocale: mock(
                   (
                     input: Parameters<
@@ -368,6 +373,8 @@ describe("ReservationFulfillment.run production email acceptance", () => {
                 findById: mock(() => Effect.succeed(order)),
               }),
               Layer.mock(FulfillmentLedger, {
+                findPaidFulfillmentProgress: () =>
+                  Effect.succeed(standingBookingProgress),
                 retainActiveCustomerEmailDeliveryLocale: mock(
                   (
                     input: Parameters<
@@ -523,6 +530,8 @@ describe("ReservationFulfillment.run production email acceptance", () => {
                 findById: mock(() => Effect.succeed(order)),
               }),
               Layer.mock(FulfillmentLedger, {
+                findPaidFulfillmentProgress: () =>
+                  Effect.succeed(standingBookingProgress),
                 claimPaidFulfillment,
                 retainActiveCustomerEmailDeliveryLocale,
                 markAwaitingCustomerEmailDelivery,
@@ -645,6 +654,8 @@ describe("ReservationFulfillment.run production email acceptance", () => {
                 findById: mock(() => Effect.succeed(order)),
               }),
               Layer.mock(FulfillmentLedger, {
+                findPaidFulfillmentProgress: () =>
+                  Effect.succeed(standingBookingProgress),
                 retainActiveCustomerEmailDeliveryLocale: mock(
                   (
                     input: Parameters<
@@ -748,6 +759,8 @@ describe("ReservationFulfillment.run production email acceptance", () => {
                 findById: mock(() => Effect.succeed(order)),
               }),
               Layer.mock(FulfillmentLedger, {
+                findPaidFulfillmentProgress: () =>
+                  Effect.succeed(standingBookingProgress),
                 retainActiveCustomerEmailDeliveryLocale: mock(
                   (
                     input: Parameters<
