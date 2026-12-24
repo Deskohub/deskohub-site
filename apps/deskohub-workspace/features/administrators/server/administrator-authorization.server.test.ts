@@ -292,6 +292,7 @@ describe("administration entry points without the administrator grant", () => {
         discounts.loadDiscountAdminCustomerCodeCreationPageData("customer-id"),
       () => discounts.loadDiscountCustomerSections("customer-id", searchParams),
       passes.loadHeldPassChanges,
+      passes.loadUnreleasedPasses,
       passes.loadHeldPassWithdrawals,
       () => accounting.loadInvoiceAdministrationList(searchParams),
       () => accounting.loadInvoiceCreationPage(),

@@ -717,6 +717,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("AdminPasses.changePass", payload)),
       listAdministrationHeldPassChanges: () =>
         withBackendFailures(client("AdminPasses.listHeldChanges", undefined)),
+      listAdministrationUnreleasedPasses: () =>
+        withBackendFailures(client("AdminPasses.listUnreleased", undefined)),
       listAdministrationHeldPassWithdrawals: () =>
         withBackendFailures(
           client("AdminPasses.listHeldWithdrawals", undefined)

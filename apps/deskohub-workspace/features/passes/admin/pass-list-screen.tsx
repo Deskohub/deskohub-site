@@ -2,7 +2,10 @@ import { type ReactNode, Suspense } from "react";
 import { m } from "@/features/administration/i18n";
 import { AdministrationPage } from "@/features/administration/page-frame";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
-import { PassChangeAttention } from "./pass-change-attention";
+import {
+  PassChangeAttention,
+  UnreleasedPassAttention,
+} from "./pass-change-attention";
 import { AdminPassFilters } from "./pass-list";
 import { loadAdminPasses } from "./pass-page-data.server";
 import { PassWithdrawalAttention } from "./pass-withdrawal-attention";
@@ -24,6 +27,9 @@ export async function AdminPassListScreen({
       </Suspense>
       <Suspense fallback={null}>
         <PassChangeAttention locale={locale} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <UnreleasedPassAttention locale={locale} />
       </Suspense>
       <AdminPassFilters
         actions={actions}

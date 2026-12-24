@@ -5,7 +5,6 @@ import { WorkspaceDatabase } from "../../../db/database.service";
 import { passAdministrationChanges, passPurchases } from "../../../db/schema";
 import { pendingPassChange } from "../backend/pending-pass-change";
 import { heldUpBefore } from "./held-up";
-import { listUnreleasedPasses } from "./unreleased-passes";
 
 const isHeldUp = (before: Temporal.Instant) =>
   and(pendingPassChange, lte(passAdministrationChanges.requestedAt, before));
@@ -22,17 +21,13 @@ export const countHeldPassChanges = Effect.fn(
   return held?.total ?? 0;
 });
 
-/**
- * The oldest held-up pass changes, and the ended passes whose bookings are
- * still there without any change to list them under.
- */
+/** The oldest held-up pass changes. Reads only the database. */
 export const listHeldPassChanges = Effect.fn(
   "administration.listHeldPassChanges"
 )(function* () {
   const { db } = yield* WorkspaceDatabase;
-  const [total, unreleased, held] = yield* Effect.all([
+  const [total, held] = yield* Effect.all([
     countHeldPassChanges(),
-    listUnreleasedPasses(),
     db
       .select({
         passId: passAdministrationChanges.passId,
@@ -70,6 +65,5 @@ export const listHeldPassChanges = Effect.fn(
           days: progress?.conflicts ?? [],
         }) satisfies AdministrationHeldPassChangeType
     ),
-    unreleased,
   };
 });

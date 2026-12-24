@@ -175,10 +175,7 @@ export const AdminHeldPassWithdrawals = Schema.Struct({
   ),
 });
 
-/**
- * The oldest held-up pass changes, and the ended passes that still have
- * bookings; each `total` counts all of them.
- */
+/** The oldest held-up pass changes; `total` counts all of them. */
 export const AdminHeldPassChanges = Schema.Struct({
   total: Schema.Int,
   changes: Schema.Array(
@@ -192,16 +189,18 @@ export const AdminHeldPassChanges = Schema.Struct({
       days: Schema.Array(PassDate),
     })
   ),
-  unreleased: Schema.Struct({
-    total: Schema.Int,
-    passes: Schema.Array(
-      Schema.Struct({
-        passId: PassId,
-        validFrom: PassDate,
-        days: Schema.Array(UnreleasedPassDay),
-      })
-    ),
-  }),
+});
+
+/** Ended passes that still have bookings; `total` counts all of them. */
+export const AdminUnreleasedPasses = Schema.Struct({
+  total: Schema.Int,
+  passes: Schema.Array(
+    Schema.Struct({
+      passId: PassId,
+      validFrom: PassDate,
+      days: Schema.Array(UnreleasedPassDay),
+    })
+  ),
 });
 
 /** What retrying a pass withdrawal did, and how it stands now. */
@@ -514,6 +513,10 @@ export class AdminPassesRpcs extends RpcGroup.make(
   }),
   Rpc.make("AdminPasses.listHeldChanges", {
     success: AdminHeldPassChanges,
+    error: AdminPassesUnavailable,
+  }),
+  Rpc.make("AdminPasses.listUnreleased", {
+    success: AdminUnreleasedPasses,
     error: AdminPassesUnavailable,
   }),
   Rpc.make("AdminPasses.listHeldWithdrawals", {

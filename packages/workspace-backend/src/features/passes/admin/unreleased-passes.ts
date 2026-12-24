@@ -1,35 +1,72 @@
 import type { AdministrationUnreleasedPassType } from "@deskohub/workspace-admin-api";
 import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
-import { and, asc, count, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
-import { Effect } from "effect";
-import { WorkspaceDatabase } from "../../../db/database.service";
-import { passPurchases, workspaceReservations } from "../../../db/schema";
 import {
-  type PassDay,
-  passDayBookedOn,
-} from "../backend/settle-unlimited-pass-days";
-import { findMarkedPassDayBookings } from "../backend/unlimited-pass-holds";
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
+import { Clock, Effect } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import {
+  passAdministrationChanges,
+  passPurchases,
+  workspaceReservations,
+} from "../../../db/schema";
 import {
   isPassDayReleaseDue,
   isUnlimitedPassReleaseDue,
 } from "../backend/unlimited-pass-release-due";
 import { heldUpBefore } from "./held-up";
+import {
+  readUnreleasedPassDays,
+  type UnreleasedPassDay,
+} from "./unreleased-pass-days";
 
-/** Withdrawn passes are left out: the held-up withdrawals list those. */
+/**
+ * Ended an hour ago or more: its payment ran out, or staff's change to it
+ * finished. Withdrawn passes are left out: the held-up withdrawals list those.
+ */
 const unreleasedPasses = Effect.gen(function* () {
   const { db } = yield* WorkspaceDatabase;
+  const before = yield* heldUpBefore;
   return and(
     eq(passPurchases.product, "unlimited"),
     ne(passPurchases.status, "withdrawn"),
     isUnlimitedPassReleaseDue(db),
     or(
       isNull(passPurchases.holdsExpireAt),
-      lte(passPurchases.holdsExpireAt, yield* heldUpBefore)
+      lte(passPurchases.holdsExpireAt, before)
+    ),
+    notExists(
+      db
+        .select({ id: passAdministrationChanges.requestId })
+        .from(passAdministrationChanges)
+        .where(
+          and(
+            eq(passAdministrationChanges.passId, passPurchases.id),
+            or(
+              gt(passAdministrationChanges.completedAt, before),
+              gt(passAdministrationChanges.failedAt, before)
+            )
+          )
+        )
     )
   );
 });
 
-/** How many ended passes still have bookings. Reads only the database. */
+/**
+ * How many ended passes still have bookings. Reads only the database, so it
+ * can include a pass the list leaves out: one whose last booking staff moved
+ * to a day its holder keeps.
+ */
 export const countUnreleasedPasses = Effect.fn(
   "administration.countUnreleasedPasses"
 )(function* () {
@@ -41,85 +78,72 @@ export const countUnreleasedPasses = Effect.fn(
   return unreleased?.total ?? 0;
 });
 
-const releaseReason = ({
-  dotyposReservationId,
-  failureCode,
-  passDayHoldRequestedAt,
-}: PassDay) => {
-  if (dotyposReservationId || !passDayHoldRequestedAt) return "not-cancelled";
-  return failureCode === ambiguousPassDayHoldCode
-    ? "two-bookings"
-    : "booking-not-found";
-};
+/** How long the whole list waits for Dotypos. */
+const dotyposWaitMillis = 10_000;
 
-/**
- * Unpaid and cancelled Unlimited passes whose days should have been released by
- * now, and why each day wasn't. Dotypos is read only for the dates of a day's
- * two bookings; without an answer the day stays listed without them.
- */
-export const listUnreleasedPasses = Effect.fn(
-  "administration.listUnreleasedPasses"
-)(function* () {
+/** The days as the database has them, for when Dotypos can't be read. */
+const readRecordedDays = Effect.fnUntraced(function* (
+  passId: typeof passPurchases.$inferSelect.id
+) {
   const { db } = yield* WorkspaceDatabase;
-  const [total, passes] = yield* Effect.all([
-    countUnreleasedPasses(),
-    db
-      .select({ id: passPurchases.id, validFrom: passPurchases.validFrom })
-      .from(passPurchases)
-      .where(yield* unreleasedPasses)
-      .orderBy(asc(passPurchases.createdAt), asc(passPurchases.id))
-      .limit(20),
-  ]);
-  if (passes.length === 0) return { total, passes: [] };
-  const days = (yield* db
-    .select({ day: workspaceReservations })
+  const rows = yield* db
+    .select({
+      date: workspaceReservations.serviceDate,
+      reason: sql<UnreleasedPassDay["reason"]>`case
+        when ${workspaceReservations.dotyposReservationId} is not null
+          or ${workspaceReservations.passDayHoldRequestedAt} is null then 'not-cancelled'
+        when ${workspaceReservations.failureCode} = ${ambiguousPassDayHoldCode} then 'two-bookings'
+        else 'booking-not-found' end`,
+    })
     .from(workspaceReservations)
     .innerJoin(
       passPurchases,
       eq(passPurchases.id, workspaceReservations.passId)
     )
-    .where(
-      and(
-        inArray(
-          workspaceReservations.passId,
-          passes.map(({ id }) => id)
-        ),
-        isPassDayReleaseDue
-      )
-    )
-    .orderBy(asc(workspaceReservations.serviceDate)))
-    .map(({ day }) => day)
-    .filter(
-      (day): day is PassDay =>
-        day.serviceDate !== null && day.passDayTableId !== null
-    );
-  const doubled = yield* findMarkedPassDayBookings(
-    days.filter((day) => releaseReason(day) === "two-bookings")
-  ).pipe(
-    Effect.timeout("10 seconds"),
-    Effect.orElseSucceed(
-      (): Effect.Success<ReturnType<typeof findMarkedPassDayBookings>> =>
-        new Map()
-    )
+    .where(and(eq(workspaceReservations.passId, passId), isPassDayReleaseDue))
+    .orderBy(asc(workspaceReservations.serviceDate));
+  return rows.flatMap(({ date, reason }): UnreleasedPassDay[] =>
+    date ? [{ date, reason, bookedOn: [] }] : []
   );
-  return {
-    total,
-    passes: passes.map(
-      ({ id, validFrom }) =>
-        ({
-          passId: id,
-          validFrom,
-          days: days
-            .filter(({ passId }) => passId === id)
-            .map((day) => ({
-              date: day.serviceDate,
-              reason: releaseReason(day),
-              bookedOn: (doubled.get(day.id) ?? [])
-                .filter(({ status }) => status !== "CANCELLED")
-                .map((booking) => passDayBookedOn(day, booking))
-                .toSorted(),
-            })),
-        }) satisfies AdministrationUnreleasedPassType
-    ),
-  };
+});
+
+/**
+ * Unpaid and cancelled Unlimited passes whose days should have been released by
+ * now, and why each day wasn't, judged against Dotypos as withdrawals are. A
+ * booking staff moved to a day the holder keeps rightly stays, so it is left
+ * out, and so is a pass with nothing else left. Without an answer from Dotypos
+ * a pass shows the days the database has, without their dates there.
+ */
+export const listUnreleasedPasses = Effect.fn(
+  "administration.listUnreleasedPasses"
+)(function* () {
+  const { db } = yield* WorkspaceDatabase;
+  const [counted, purchases] = yield* Effect.all([
+    countUnreleasedPasses(),
+    db
+      .select()
+      .from(passPurchases)
+      .where(yield* unreleasedPasses)
+      .orderBy(asc(passPurchases.createdAt), asc(passPurchases.id))
+      .limit(20),
+  ]);
+  const startedAt = yield* Clock.currentTimeMillis;
+  const judged = yield* Effect.forEach(
+    purchases,
+    Effect.fnUntraced(function* (purchase) {
+      const waited = (yield* Clock.currentTimeMillis) - startedAt;
+      const days = yield* readUnreleasedPassDays(purchase).pipe(
+        Effect.timeout(Math.max(0, dotyposWaitMillis - waited)),
+        Effect.catch(() => readRecordedDays(purchase.id))
+      );
+      return {
+        passId: purchase.id,
+        validFrom: purchase.validFrom,
+        days: days.filter(({ reason }) => reason !== "moved-to-kept-day"),
+      } satisfies AdministrationUnreleasedPassType;
+    }),
+    { concurrency: 5 }
+  );
+  const passes = judged.filter(({ days }) => days.length > 0);
+  return { total: counted - (judged.length - passes.length), passes };
 });

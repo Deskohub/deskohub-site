@@ -28,8 +28,8 @@ import { AdministrationActionLog } from "@deskohub/workspace-backend/features/ad
 import { recordAdministrationAction } from "@deskohub/workspace-backend/features/admin-cli/administration-action-record";
 import { changePass } from "@deskohub/workspace-backend/features/passes/admin/change-pass";
 import { reconcilePassChanges } from "@deskohub/workspace-backend/features/passes/admin/complete-pass-change";
-import { listHeldPassChanges } from "@deskohub/workspace-backend/features/passes/admin/held-pass-changes";
 import type { passActionInputSchema } from "@deskohub/workspace-backend/features/passes/admin/pass-action-input";
+import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import {
   PassReservationCancellationFailed,
   PassReservationCanceller,
@@ -224,10 +224,24 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     /** What staff are shown, `after` the request. */
     const heldUp = (after: Temporal.DurationLike) =>
-      run(listHeldPassChanges(), later(after));
+      run(
+        Effect.flatMap(PassChangeAdministration, ({ listHeld }) =>
+          listHeld()
+        ).pipe(Effect.provide(PassChangeAdministration.Default)),
+        later(after)
+      );
+    /** What the job that releases ended passes does, `after` the request. */
+    const release = (after: Temporal.DurationLike) =>
+      run(
+        reconcileUnlimitedPassReleases({ now: later(after), limit: 10 }),
+        later(after)
+      );
 
     /** Makes the change as staff do, recorded like every administrator change. */
-    const change = async (input: PassChange) => {
+    const change = async (
+      input: PassChange,
+      after: Temporal.DurationLike = { seconds: 0 }
+    ) => {
       const requestId = crypto.randomUUID();
       const passId = orderIdSchema.make(
         input._tag === "grant" ? requestId : input.passId
@@ -247,7 +261,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             actor: operator,
             channel: { _tag: "AdminUi" },
           })
-        )
+        ),
+        later(after)
       );
       return { passId, status };
     };
@@ -334,14 +349,21 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         lastDay: day(37),
         refundValue: 0,
       });
-    const cancel = (passId: string, until = day(35)) =>
-      change({
-        _tag: "cancel",
-        passId: orderIdSchema.make(passId),
-        expectedValidUntil: until,
-        refundValue: 0,
-        sendCancellationEmail: false,
-      });
+    const cancel = (
+      passId: string,
+      until = day(35),
+      after?: Temporal.DurationLike
+    ) =>
+      change(
+        {
+          _tag: "cancel",
+          passId: orderIdSchema.make(passId),
+          expectedValidUntil: until,
+          refundValue: 0,
+          sendCancellationEmail: false,
+        },
+        after
+      );
 
     describe("a booking request Dotypos never answered", () => {
       test("an extension is undone once the booking hasn't appeared for a day", async () => {
@@ -487,11 +509,6 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
            where pass_id = $1`,
           [passId, day(10)]
         );
-        const release = (after: Temporal.DurationLike) =>
-          run(
-            reconcileUnlimitedPassReleases({ now: later(after), limit: 10 }),
-            later(after)
-          );
         const none = { total: 0, passes: [] };
 
         await release({ minutes: 30 });
@@ -539,6 +556,127 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(liveBookings(passId)).toHaveLength(33);
         await sweep({ minutes: 15 });
         expect(liveBookings(passId)).toHaveLength(33);
+      });
+    });
+
+    describe("an ended pass whose bookings remain", () => {
+      const none = { total: 0, passes: [] };
+      const bookingOf = (passId: string, offset: number) => {
+        const found = [...reservations.values()].find(({ note }) =>
+          note?.includes(`${passId}/${day(offset)}`)
+        );
+        if (!found) throw new Error("Dotypos made no booking.");
+        return found;
+      };
+      const move = (passId: string, offset: number, to: number) => {
+        const booking = bookingOf(passId, offset);
+        reservations.set(booking.id, {
+          ...booking,
+          startDate: `${day(to)}T08:00:00Z`,
+          endDate: `${day(to)}T16:00:00Z`,
+        });
+      };
+      const abandon = async (passId: string) => {
+        await database.pool.query(
+          "update orders set payment_state = 'expired' where id = $1",
+          [passId]
+        );
+        await database.pool.query(
+          "update pass_purchases set status = 'void', holds_expire_at = now() where id = $1",
+          [passId]
+        );
+        await database.pool.query(
+          "update workspace_reservations set reservation_state = 'held', reservation_confirmed_at = null where pass_id = $1",
+          [passId]
+        );
+      };
+
+      test("a cancelled pass keeps a booking staff moved to its last day, unlisted", async () => {
+        const { passId } = await holding();
+        move(passId, 20, 10);
+        expect((await cancel(passId, day(35), { hours: 240 })).status).toBe(
+          "completed"
+        );
+        for (const hours of [240.5, 242, 263]) {
+          await release({ minutes: hours * 60 });
+          expect((await heldUp({ minutes: hours * 60 })).unreleased).toEqual(
+            none
+          );
+          expect(bookingOf(passId, 20).status).toBe("CONFIRMED");
+        }
+        // The day has passed: the visit stays, and nothing is left to release.
+        await release({ hours: 264 });
+        expect((await heldUp({ hours: 264 })).unreleased).toEqual(none);
+        expect(await statesOf(passId, day(20))).toEqual(["cancelled"]);
+        expect(bookingOf(passId, 20).status).toBe("CONFIRMED");
+      });
+
+      test("a cancelled pass's booking staff moved on is listed after an hour, by its date in Dotypos", async () => {
+        const { passId } = await holding();
+        move(passId, 20, 10);
+        await cancel(passId, day(35), { hours: 240 });
+        move(passId, 20, 25);
+        isDown = (operation) => operation === "setReservationStatusIf";
+        await release({ hours: 240, minutes: 30 });
+        expect((await heldUp({ hours: 240, minutes: 30 })).unreleased).toEqual(
+          none
+        );
+        await release({ hours: 242 });
+        expect((await heldUp({ hours: 242 })).unreleased).toEqual({
+          total: 1,
+          passes: [
+            {
+              passId,
+              validFrom: day(5),
+              days: [
+                {
+                  date: day(20),
+                  reason: "not-cancelled",
+                  bookedOn: [day(25)],
+                },
+              ],
+            },
+          ],
+        });
+        isDown = () => false;
+        await release({ hours: 243 });
+        expect((await heldUp({ hours: 243 })).unreleased).toEqual(none);
+        expect(bookingOf(passId, 20).status).toBe("CANCELLED");
+      });
+
+      test("an unpaid pass's bookings Dotypos refuses to cancel show their dates there", async () => {
+        const { passId } = await holding();
+        await abandon(passId);
+        move(passId, 12, 14);
+        const gone = bookingOf(passId, 13);
+        reservations.set(gone.id, { ...gone, status: "CANCELLED" });
+        isDown = (operation) => operation === "setReservationStatusIf";
+        await release({ minutes: 30 });
+        expect((await heldUp({ minutes: 30 })).unreleased).toEqual(none);
+        const daysAfter = async (after: Temporal.DurationLike) => {
+          const { unreleased } = await heldUp(after);
+          return new Map(
+            unreleased.passes[0]?.days.map((listed) => [listed.date, listed])
+          );
+        };
+        const listed = await daysAfter({ hours: 2 });
+        expect(listed.get(day(11))).toMatchObject({ bookedOn: [day(11)] });
+        expect(listed.get(day(12))).toMatchObject({
+          reason: "not-cancelled",
+          bookedOn: [day(14)],
+        });
+        expect(listed.has(day(13))).toBe(false);
+
+        // While Dotypos can't be read, the days still show, without dates.
+        isDown = () => true;
+        expect((await daysAfter({ hours: 3 })).get(day(12))).toMatchObject({
+          reason: "not-cancelled",
+          bookedOn: [],
+        });
+        isDown = () => false;
+        for (const hours of [4, 5]) await release({ hours });
+        expect((await heldUp({ hours: 5 })).unreleased).toEqual(none);
+        expect(liveBookings(passId)).toEqual([]);
       });
     });
 

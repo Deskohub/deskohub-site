@@ -39,6 +39,7 @@ import {
   listHeldPassWithdrawalSummaries,
   PassWithdrawalNotFoundError,
 } from "./pass-withdrawals";
+import { listUnreleasedPasses } from "./unreleased-passes";
 
 /** Storage and Dotypos failures, and defects, read as the passes being unavailable. */
 const unavailableUnlessAnswered = answerUnavailable(
@@ -113,6 +114,8 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
       ),
       "AdminPasses.listHeldChanges": () =>
         listHeldPassChanges().pipe(withSources),
+      "AdminPasses.listUnreleased": () =>
+        listUnreleasedPasses().pipe(withSources),
       "AdminPasses.listHeldWithdrawals": () =>
         listHeldPassWithdrawalSummaries().pipe(unavailableUnlessAnswered),
       "AdminPasses.retryWithdrawal": ({ passId }) =>

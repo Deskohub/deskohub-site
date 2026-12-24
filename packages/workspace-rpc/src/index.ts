@@ -179,6 +179,7 @@ export {
   AdminPassWithdrawalRetryResult,
   AdminReservationPassLink,
   AdminReservationPassLinksRequest,
+  AdminUnreleasedPasses,
 } from "./admin-passes";
 export {
   AdminPaymentsRpcs,

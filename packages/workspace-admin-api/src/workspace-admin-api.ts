@@ -1304,7 +1304,11 @@ export const AdministrationOverview = Schema.Struct({
     AdministrationOverviewCount,
     unreportedOverviewCount
   ),
-  /** Ended passes whose Dotypos bookings should have been cancelled by now. */
+  /**
+   * Ended passes whose Dotypos bookings should have been cancelled by now, as
+   * Workspace has them. `listHeldPassChanges` checks each against Dotypos, so
+   * it can show fewer.
+   */
   passBookingAttention: fieldWithDefault(
     AdministrationOverviewCount,
     unreportedOverviewCount
@@ -2014,7 +2018,8 @@ export type AdministrationHeldPassChange =
 /**
  * An Unlimited pass that was never paid or was cancelled, whose Dotypos
  * bookings should have been cancelled by now. A day with `two-bookings` waits
- * until staff cancel all but one of them in Dotypos.
+ * until staff cancel all but one of them in Dotypos. `bookedOn` is empty while
+ * Dotypos can't be read.
  */
 export const AdministrationUnreleasedPass = Schema.Struct({
   passId: AdministrationPassId,

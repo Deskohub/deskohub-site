@@ -104,6 +104,7 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
         | "changeAdministrationPass"
         | "listAdministrationHeldPassChanges"
         | "listAdministrationHeldPassWithdrawals"
+        | "listAdministrationUnreleasedPasses"
       >
     ) => Effect.Effect<unknown, unknown>
   ) =>
@@ -114,12 +115,16 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
       },
       listAdministrationHeldPassChanges: () => remoteResult,
       listAdministrationHeldPassWithdrawals: () => remoteResult,
+      listAdministrationUnreleasedPasses: () => remoteResult,
     }),
 }));
 
 const { PassChangeRefused } = await import("./pass-change-records");
-const { changeAdministrationPass, listAdministrationHeldPassChanges } =
-  await import("./pass-change-transport.server");
+const {
+  changeAdministrationPass,
+  listAdministrationHeldPassChanges,
+  listAdministrationUnreleasedPasses,
+} = await import("./pass-change-transport.server");
 const { listAdministrationHeldPassWithdrawals } = await import(
   "./pass-withdrawals-transport.server"
 );
@@ -202,6 +207,7 @@ describe("held-up lists over the Workspace backend", () => {
   const lists = [
     listAdministrationHeldPassChanges("en-US"),
     listAdministrationHeldPassWithdrawals("en-US"),
+    listAdministrationUnreleasedPasses("en-US"),
   ];
   beforeEach(() => {
     transport = "rpc";

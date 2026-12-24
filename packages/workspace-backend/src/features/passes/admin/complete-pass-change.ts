@@ -1,5 +1,6 @@
 import { DotyposService } from "@deskohub/dotypos";
 import { passValidityEnd } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   currentInstant,
@@ -38,12 +39,19 @@ import {
 } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
+import {
+  findCancellationRequestedAt,
+  isByEndOfDay,
+  isWorkspaceCancelling,
+} from "../../reservation/backend/dotypos-cancellation";
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { pendingPassChange } from "../backend/pass-administration-pending";
 import { passDayMoveJournal } from "../backend/pass-day-move-journal";
 import {
   type BookedByChange,
   isEndedPassDay,
+  passDayBookedOn,
+  readPassDayBookings,
   readUnlimitedPassDays,
   type SettledPassDays,
   type SettleOptions,
@@ -91,37 +99,85 @@ const finishPassChange = Effect.fn("finishPassChange")(function* (
 });
 
 /**
- * Cancels the pack's bookings after the day of the request, except those whose
- * day has come since: a change that finishes late must not cancel a visit that
- * took place or is taking place, or email the customer about it.
+ * The bookings a pack's cancellation still has to cancel, by their day in
+ * Dotypos, where staff may have moved them. Only bookings entered for a day
+ * after the request count: staff saw those entries counted as unused.
+ *
+ * - One nobody started to cancel stays once its day has come: that visit took
+ *   place or may be taking place.
+ * - One whose cancellation started by the end of its day is finished, however
+ *   late: its entry goes back and the customer gets the usual email. Workspace
+ *   has offered no door access since the first try. If the customer came anyway,
+ *   with a code from an earlier email, the visit costs them no entry.
+ * - One staff cancelled in Dotypos by the end of its day counts as started.
  */
+const readPackBookingsToCancel = Effect.fn("readPackBookingsToCancel")(
+  function* (record: ChangeRecord) {
+    const { db } = yield* WorkspaceDatabase;
+    const requestedOn = getWorkspaceDate(record.requestedAt);
+    const claims = yield* db
+      .select({
+        id: passEntryClaims.reservationId,
+        date: passEntryClaims.date,
+        state: workspaceReservations.reservationState,
+        bookingId: workspaceReservations.dotyposReservationId,
+        cancellationSeenAt: workspaceReservations.dotyposCancellationSeenAt,
+      })
+      .from(passEntryClaims)
+      .innerJoin(
+        workspaceReservations,
+        eq(workspaceReservations.id, passEntryClaims.reservationId)
+      )
+      .where(
+        and(
+          eq(passEntryClaims.passId, record.passId),
+          eq(passEntryClaims.status, "consumed"),
+          gt(
+            passEntryClaims.date,
+            plainDateStringSchema.make(requestedOn.toString())
+          )
+        )
+      )
+      .orderBy(asc(passEntryClaims.date));
+    const bookings = yield* readPassDayBookings(
+      claims.flatMap(({ bookingId }) => bookingId ?? []),
+      { retried: true }
+    );
+    const today = getWorkspaceDate(yield* currentInstant);
+    const toCancel: {
+      readonly id: WorkspaceReservationId;
+      readonly day: PlainDate;
+    }[] = [];
+    for (const { id, date, state, bookingId, cancellationSeenAt } of claims) {
+      const booking = bookingId ? bookings.get(bookingId) : undefined;
+      const day = booking
+        ? passDayBookedOn({ serviceDate: date }, booking)
+        : date;
+      const bookedDay = Temporal.PlainDate.from(day);
+      const isUpcoming = Temporal.PlainDate.compare(bookedDay, today) > 0;
+      const seenAt =
+        booking?.status === "CANCELLED" ? cancellationSeenAt : null;
+      const startedAt =
+        isWorkspaceCancelling(state) || state === "cancelled"
+          ? ((yield* findCancellationRequestedAt(db, id)) ?? record.requestedAt)
+          : seenAt;
+      if (isUpcoming || (startedAt && isByEndOfDay(startedAt, bookedDay)))
+        toCancel.push({ id, day });
+    }
+    return toCancel;
+  }
+);
+
+/** Cancels the pack's bookings its cancellation covers and releases their entries. */
 const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
   record: ChangeRecord,
   sendCancellationEmail: boolean
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
   const reservations = yield* PassReservationCanceller;
-  const requestedOn = getWorkspaceDate(record.requestedAt);
-  const today = getWorkspaceDate(yield* currentInstant);
-  const lastKeptDay =
-    Temporal.PlainDate.compare(requestedOn, today) > 0 ? requestedOn : today;
-  const futureClaims = yield* db
-    .select({ id: passEntryClaims.reservationId, date: passEntryClaims.date })
-    .from(passEntryClaims)
-    .where(
-      and(
-        eq(passEntryClaims.passId, record.passId),
-        eq(passEntryClaims.status, "consumed"),
-        gt(
-          passEntryClaims.date,
-          plainDateStringSchema.make(lastKeptDay.toString())
-        )
-      )
-    )
-    .orderBy(asc(passEntryClaims.date));
   const uncancelled: PlainDate[] = [];
   // A cancelled pack takes no entry back, so the change releases each itself.
-  for (const { id, date } of futureClaims) {
+  for (const { id, day } of yield* readPackBookingsToCancel(record)) {
     const outcome = yield* Effect.result(
       reservations.cancel({
         reservationId: id,
@@ -137,7 +193,7 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
     );
     // One booking that can't be cancelled yet must not keep the others.
     if (Result.isFailure(outcome)) {
-      uncancelled.push(date);
+      uncancelled.push(day);
       continue;
     }
     yield* db

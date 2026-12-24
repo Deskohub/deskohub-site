@@ -2,7 +2,10 @@ import type { DotyposService } from "@deskohub/dotypos";
 import { Context, Effect, Layer } from "effect";
 import type { WorkspaceDatabase } from "../../../db/database.service";
 import { countHeldPassChanges, listHeldPassChanges } from "./held-pass-changes";
-import { countUnreleasedPasses } from "./unreleased-passes";
+import {
+  countUnreleasedPasses,
+  listUnreleasedPasses,
+} from "./unreleased-passes";
 
 const makePassChangeAdministration = Effect.gen(function* () {
   const context = yield* Effect.context<DotyposService | WorkspaceDatabase>();
@@ -11,7 +14,14 @@ const makePassChangeAdministration = Effect.gen(function* () {
       countHeldPassChanges().pipe(Effect.provideContext(context)),
     countUnreleased: () =>
       countUnreleasedPasses().pipe(Effect.provideContext(context)),
-    listHeld: () => listHeldPassChanges().pipe(Effect.provideContext(context)),
+    listHeld: () =>
+      Effect.all(
+        { held: listHeldPassChanges(), unreleased: listUnreleasedPasses() },
+        { concurrency: 2 }
+      ).pipe(
+        Effect.map(({ held, unreleased }) => ({ ...held, unreleased })),
+        Effect.provideContext(context)
+      ),
   };
 });
 

@@ -45,6 +45,8 @@ const dayGuidance = ({
   })[reason];
 
 const unreleasedGuidance = {
+  "not-cancelled":
+    "Dotypos hasn't cancelled this booking yet. Workspace keeps trying. If it stays, cancel it in Dotypos.",
   "booking-not-found":
     "Workspace asked Dotypos for this booking and can't find it. Check that date in Dotypos and cancel a leftover booking. If none turns up within a day, Workspace stops looking.",
   "two-bookings":
@@ -60,9 +62,9 @@ const formatUnreleasedPass = ({
   ...days.map(
     (day) =>
       `\t${day.date}\t${day.reason}\t${movedTo(day)}${
-        day.reason === "two-bookings" || day.reason === "booking-not-found"
-          ? unreleasedGuidance[day.reason]
-          : "Dotypos hasn't cancelled this booking yet. Workspace keeps trying. If it stays, cancel it in Dotypos."
+        day.reason === "desk-move" || day.reason === "moved-to-kept-day"
+          ? dayGuidance(day)
+          : unreleasedGuidance[day.reason]
       }`
   ),
 ];

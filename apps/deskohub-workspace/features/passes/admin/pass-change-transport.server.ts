@@ -4,6 +4,7 @@ import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { changePass } from "@deskohub/workspace-backend/features/passes/admin/change-pass";
 import { listHeldPassChanges } from "@deskohub/workspace-backend/features/passes/admin/held-pass-changes";
 import { PassChangeAdministration as PassChanges } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
+import { listUnreleasedPasses } from "@deskohub/workspace-backend/features/passes/admin/unreleased-passes";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
@@ -63,16 +64,18 @@ export const changeAdministrationPass = (
         )
   );
 
-/** The held-up pass changes, and the ended passes that still have bookings. */
+/** The pass changes held up now. Never waits for Dotypos. */
 export const listAdministrationHeldPassChanges = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
-    listHeldPassChanges().pipe(Effect.provide(heldPassChangeServices)),
+    listHeldPassChanges().pipe(Effect.provide(WorkspaceDatabase.Default)),
     (client) => client.listAdministrationHeldPassChanges()
-  ).pipe(
-    orWhenUnsupported({
-      total: 0,
-      changes: [],
-      unreleased: { total: 0, passes: [] },
-    })
-  );
+  ).pipe(orWhenUnsupported({ total: 0, changes: [] }));
+
+/** The ended passes that still have bookings, with their dates in Dotypos. */
+export const listAdministrationUnreleasedPasses = (locale: SupportedLocale) =>
+  withAdministrationTransport(
+    locale,
+    listUnreleasedPasses().pipe(Effect.provide(heldPassChangeServices)),
+    (client) => client.listAdministrationUnreleasedPasses()
+  ).pipe(orWhenUnsupported({ total: 0, passes: [] }));

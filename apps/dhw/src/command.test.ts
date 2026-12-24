@@ -576,6 +576,11 @@ describe("dhw mutation commands", () => {
           reason: "two-bookings",
           bookedOn: ["2026-12-20", "2026-12-22"],
         },
+        {
+          date: "2026-12-24",
+          reason: "not-cancelled",
+          bookedOn: ["2026-12-28"],
+        },
       ],
     } as const;
     const { layer, output } = makeCommandLayer({
@@ -602,6 +607,8 @@ describe("dhw mutation commands", () => {
       "two-bookings",
       "2026-12-20",
       "2026-12-22",
+      "2026-12-24",
+      "2026-12-28",
     ])
       expect(lines).toContain(shown);
   });

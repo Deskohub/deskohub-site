@@ -19,7 +19,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AdminDiscounts` | `codesPage`, `customerCodeCreation`, `customerSections`, `customerVoucherCreation`, `dashboard`, `getCode`, `getVoucher`, `mutate`, `salesPage`, `vouchersPage` |
 | `AdminEmails` | `authorizeImageUpload`, `createReusableEmail`, `getReusableEmail`, `listLibrary`, `previewDraft`, `writeReusableEmail` |
 | `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
-| `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldChanges`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `retryWithdrawal` |
+| `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldChanges`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `listUnreleased`, `retryWithdrawal` |
 | `AdminPayments` | `listFioOrderMovements`, `listFioSettlementQueue`, `listOperations`, `listOrders`, `loadOperation`, `loadOrder`, `recordFioManualRefund` |
 | `AdminReservations` | `cancelReservation`, `countReservationsNeedingAttention`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
 | `AnalyticsWarehouse` | `dotyposCustomers` |

@@ -456,6 +456,7 @@ export const administrationRpcs = {
   "AdminPasses.listHeldWithdrawals": "read",
   "AdminPasses.listPasses": "read",
   "AdminPasses.listReservationPassLinks": "read",
+  "AdminPasses.listUnreleased": "read",
   "AdminPasses.changePass": {
     operation: "AdminPasses.changePass",
     variant: ["change", "_tag"],
