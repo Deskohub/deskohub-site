@@ -450,15 +450,8 @@ const promotionPreviewRequest = {
   submittedCode: "SYNTHETIC",
 };
 
-const discountRelease = {
-  calendarSales: true,
-  customerDiscounts: true,
-  discountCodes: true,
-  referrals: true,
-};
 const checkoutDiscountRequest = {
   payStateToken: "synthetic.iv.ciphertext.tag",
-  release: discountRelease,
 };
 const freshDiscountPayState = {
   freshPayUrl: "/cs-CZ/checkout/pay?payState=fresh.iv.ciphertext.tag",
@@ -482,16 +475,6 @@ const preparePayStateRequest = {
       coffee: false,
       billing: { purpose: "personal", invoice: "none" },
     },
-  },
-  release: {
-    calendarSales: false,
-    customerDiscounts: false,
-    discountCodes: false,
-    referrals: true,
-    coworkPasses: false,
-    office: false,
-    teamTable: false,
-    overnight: false,
   },
   analyticsConsent: {
     decision: "withdraw",
@@ -533,19 +516,11 @@ const passDisclosure = {
 } as const;
 const passDocument = (path: string) => ({ path, hash: "c".repeat(64) });
 const passCheckoutContext = {
-  release: {
-    coworkPasses: true,
-    calendarSales: false,
-    customerDiscounts: true,
-    discountCodes: true,
-    referrals: true,
-  },
   terms: [
     {
       locale: "cs-CZ",
       termsAndConditions: passDocument("/cs-CZ/legal/terms-and-conditions"),
       operatingRules: passDocument("/cs-CZ/legal/operating-rules"),
-      unlimitedAutoRenewalOffered: true,
     },
   ],
 } as const;
@@ -589,7 +564,6 @@ const paymentDocuments = {
 
 const paymentContext = {
   provider: "nexi",
-  release: preparePayStateRequest.release,
   documents: paymentDocuments,
 };
 
@@ -3620,7 +3594,6 @@ const getCallSample = (tag: string) => {
         request: {
           orderId: preparedPayState.orderId,
           mockPayments: true,
-          release: preparePayStateRequest.release,
         },
         rejected: new PayStateRejected(),
       };
@@ -3700,7 +3673,6 @@ const getCallSample = (tag: string) => {
           returnOutcome: "success",
           includeSupportContact: true,
           provider: "mock",
-          release: { seatingMap: true },
         },
         rejected: new CheckoutStatusUnavailable(),
       };
@@ -3759,12 +3731,12 @@ const getCallSample = (tag: string) => {
       };
     case "Avatar.prepareUpload":
       return {
-        request: { released: true },
+        request: {},
         rejected: new AvatarUnavailable({ reason: "withheld" }),
       };
     case "Avatar.commitUpload":
       return {
-        request: { released: true, token: avatarToken },
+        request: { token: avatarToken },
         rejected: new AccountAccessRefused({
           reason: "link-required",
           linkReason: "deletion-requested",
@@ -3772,7 +3744,7 @@ const getCallSample = (tag: string) => {
       };
     case "Avatar.remove":
       return {
-        request: { released: false },
+        request: {},
         rejected: new AvatarUnavailable({ reason: "namespace" }),
       };
     case "Passes.accountEntryPacks":
@@ -3938,7 +3910,6 @@ const getCallSample = (tag: string) => {
     case "Account.updateProfile":
       return {
         request: {
-          released: true,
           phoneRegion: "CZ",
           profile: syntheticProfile,
         },
@@ -3950,7 +3921,6 @@ const getCallSample = (tag: string) => {
     case "Account.completeProfile":
       return {
         request: {
-          released: true,
           phoneRegion: "CZ",
           profile: { ...syntheticProfile, referralCode: "SYNTHETIC-REF" },
           rememberedReferralCode: "SYNTHETIC-REF",
@@ -4010,7 +3980,6 @@ const getCallSample = (tag: string) => {
     case "Referrals.accountSummary":
       return {
         request: {
-          released: true,
           accountId: "synthetic-account",
           dotyposCustomerId: "synthetic-customer",
         },
@@ -4018,7 +3987,7 @@ const getCallSample = (tag: string) => {
       };
     case "Referrals.acknowledgeSignupNotice":
       return {
-        request: { released: true },
+        request: {},
         rejected: new ReferralNoticeAccessRefused({ reason: "profile-error" }),
       };
     case "ReservationInvoice.state":
@@ -4619,7 +4588,6 @@ const getCallSample = (tag: string) => {
       return {
         request: {
           input: { family: "cowork", date: "2026-06-11", pass_id: "pass" },
-          release: { coworkPasses: true, overnight: false },
         },
         rejected: new WebMcpCustomerUnauthorized(),
       };
@@ -5797,38 +5765,14 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
   }
 });
 
-/** The requests whose release switches the backend decides itself. */
-const withoutReleaseAnswers = {
-  "Account.completeProfile": "released",
-  "Account.updateProfile": "released",
-  "Avatar.commitUpload": "released",
-  "Avatar.prepareUpload": "released",
-  "Avatar.remove": "released",
-  "Checkout.applyDiscountCode": "release",
-  "Checkout.clearDiscountCode": "release",
-  "Checkout.continueReservationPayment": "release",
-  "Checkout.preparePayState": "release",
-  "Checkout.preparePaymentRetry": "release",
-  "Checkout.refreshReservationStatus": "release",
-  "Checkout.submitReservation": "release",
-  "PassesCheckout.beginEntryPack": "release",
-  "PassesCheckout.beginUnlimited": "release",
-  "PassesCheckout.pay": "release",
-  "PassesCheckout.reprice": "release",
-  "Referrals.accountSummary": "released",
-  "Referrals.acknowledgeSignupNotice": "released",
-  "WebMcp.prepareQuote": "release",
-} as const;
-
-test.each(Object.entries(withoutReleaseAnswers))(
-  "%s is readable without the caller's %s answer",
-  (tag, field) => {
-    const payload = WorkspaceRpcs.requests.get(tag)?.payloadSchema;
-    if (payload?.ast._tag !== "Objects")
-      throw new Error(`Missing request ${tag}`);
-    const answer = payload.ast.propertySignatures.find(
-      ({ name }) => name === field
-    );
-    expect(answer && SchemaAST.isOptional(answer.type)).toBe(true);
-  }
-);
+test("no request carries a release answer for the backend to trust", () => {
+  const answers = [...WorkspaceRpcs.requests].flatMap(([tag, rpc]) => {
+    const { ast } = rpc.payloadSchema;
+    return SchemaAST.isObjects(ast)
+      ? ast.propertySignatures.flatMap(({ name }) =>
+          name === "release" || name === "released" ? [tag] : []
+        )
+      : [];
+  });
+  expect(answers).toEqual([]);
+});

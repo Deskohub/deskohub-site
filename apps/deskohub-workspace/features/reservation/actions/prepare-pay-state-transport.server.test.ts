@@ -9,11 +9,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
-import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
-import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { preparePayStateInputSchema } from "./prepare-pay-state.schema";
 
@@ -43,20 +39,6 @@ mock.module("@/shared/backend/queue/vercel-queue-publisher", () => ({
     publish,
   }),
 }));
-mock.module(
-  "@/features/checkout/backend/checkout/checkout-discount-transport.server",
-  () => ({
-    checkoutDiscountRelease: () =>
-      ReferralReleaseGate.isOpen.pipe(
-        Effect.map((referrals) => ({
-          calendarSales: false,
-          customerDiscounts: false,
-          discountCodes: false,
-          referrals,
-        }))
-      ),
-  })
-);
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   RequestCaller: { protectedReservation: () => ({}) },
   withWorkspaceRpcClient: (
@@ -147,15 +129,7 @@ const book = (
       CurrentWorkspaceRequestHeaders,
       new Headers(input.cookie ? { cookie: input.cookie } : {})
     ),
-    Effect.provide(
-      Layer.mergeAll(
-        OfficeReleaseGate.fromDecision(false),
-        CoworkPassesReleaseGate.fromDecision(false),
-        OvernightStayReleaseGate.fromDecision(false),
-        TeamTableReleaseGate.fromDecision(false),
-        ReferralReleaseGate.fromDecision(input.referrals ?? false)
-      )
-    )
+    Effect.provide(ReferralReleaseGate.fromDecision(input.referrals ?? false))
   );
 
 beforeEach(() => {

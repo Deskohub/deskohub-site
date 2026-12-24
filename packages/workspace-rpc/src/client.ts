@@ -89,7 +89,7 @@ import type {
   AdminReservationRestorationRequest,
 } from "./admin-reservations";
 import type { DotyposCustomerSourceRequest } from "./analytics-warehouse";
-import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
+import type { AvatarCommitRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -135,7 +135,7 @@ import type {
   UnlimitedStartDatesRequest,
 } from "./passes";
 import type { PassCheckoutRequests } from "./passes-checkout";
-import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
+import type { ReferralSummaryRequest } from "./referrals";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -829,18 +829,15 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("AdminCli.revokeSession", payload)),
       renameCliSession: (payload: typeof RenameCliSessionRequest.Type) =>
         withBackendFailures(client("AdminCli.renameSession", payload)),
-      prepareAvatarUpload: (payload: typeof AvatarReleaseRequest.Type) =>
-        withBackendFailures(client("Avatar.prepareUpload", payload)),
+      prepareAvatarUpload: () =>
+        withBackendFailures(client("Avatar.prepareUpload", {})),
       commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
         withBackendFailures(client("Avatar.commitUpload", payload)),
-      removeAvatar: (payload: typeof AvatarReleaseRequest.Type) =>
-        withBackendFailures(client("Avatar.remove", payload)),
+      removeAvatar: () => withBackendFailures(client("Avatar.remove", {})),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
-      acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
-        withBackendFailures(
-          client("Referrals.acknowledgeSignupNotice", payload)
-        ),
+      acknowledgeSignupReferralNotice: () =>
+        withBackendFailures(client("Referrals.acknowledgeSignupNotice", {})),
       preparePayState: (payload: typeof PreparePayStateRequest.Type) =>
         withBackendFailures(client("Checkout.preparePayState", payload)),
       openPayState: (payload: typeof OpenPayStateRequest.Type) =>

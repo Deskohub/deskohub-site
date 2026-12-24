@@ -295,7 +295,7 @@ test("revalidates every page tag after rendering", async () => {
     )
   );
   expect(result.summary.code).toBe("SYNTHETIC-REF");
-  expect(summary).toHaveBeenCalledWith({ released: true, ...account });
+  expect(summary).toHaveBeenCalledWith(account);
   expect(localOverview).not.toHaveBeenCalled();
   expect(revalidate).not.toHaveBeenCalled();
   const callback = afterResponse.pop();

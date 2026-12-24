@@ -55,7 +55,7 @@ const schemasFor = (tag: string) => {
     case "Account.updateProfile":
       return {
         request: Schema.Struct({
-          released: Schema.Boolean,
+          released: Schema.optionalKey(Schema.Boolean),
           phoneRegion: Schema.String,
           profile: Schema.Struct(profile),
         }),
@@ -64,7 +64,7 @@ const schemasFor = (tag: string) => {
     case "Account.completeProfile":
       return {
         request: Schema.Struct({
-          released: Schema.Boolean,
+          released: Schema.optionalKey(Schema.Boolean),
           phoneRegion: Schema.String,
           profile: Schema.Struct({
             ...profile,

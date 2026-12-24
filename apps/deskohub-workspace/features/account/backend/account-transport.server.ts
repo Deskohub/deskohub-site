@@ -27,7 +27,6 @@ import {
 } from "@/features/account/customer-account";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
 import { ReferralService } from "@/features/referrals";
-import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "@/features/referrals/signup-intent.repository";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -145,13 +144,11 @@ export const updateProfileWithTransport = Effect.fnUntraced(function* (
       Effect.provide(profileSavingLayer)
     );
   }
-  const released = yield* ReferralReleaseGate.isOpen;
   const profile = yield* Schema.encodeEffect(
     updateCustomerProfileSchema(locale)
   )(input);
   const { result, invalidated } = yield* callAccount(locale, (client) =>
     client.updateAccountProfile({
-      released,
       phoneRegion: defaultPhoneRegion(locale),
       profile,
     })
@@ -176,7 +173,6 @@ export const completeProfileWithTransport = Effect.fnUntraced(function* (
       )
     );
   }
-  const released = yield* ReferralReleaseGate.isOpen;
   const profile = yield* Schema.encodeEffect(
     completeCustomerProfileSchema(locale)
   )(input);
@@ -186,7 +182,6 @@ export const completeProfileWithTransport = Effect.fnUntraced(function* (
   );
   const { result, invalidated } = yield* callAccount(locale, (client) =>
     client.completeAccountProfile({
-      released,
       phoneRegion: defaultPhoneRegion(locale),
       profile,
       rememberedReferralCode,

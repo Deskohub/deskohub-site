@@ -7,7 +7,6 @@ import {
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
-  type ContinueReservationPaymentRequest,
   type SubmitReservationRequest,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
@@ -393,16 +392,12 @@ test("rejects the submission when a message no job sends again cannot be publish
   );
 });
 
-const continueByQr = (
-  released: boolean,
-  release?: (typeof ContinueReservationPaymentRequest.Type)["release"]
-) =>
+const continueByQr = (released: boolean) =>
   Effect.runPromise(
     continueReservationPaymentRpc({
       orderId,
       method: "qr",
       provider: "nexi",
-      ...(release && { release }),
       documents: submitInput.documents,
     }).pipe(
       Effect.provide(
@@ -416,43 +411,23 @@ const continueByQr = (
     )
   );
 
-const olderWebsiteAnswer = {
-  calendarSales: false,
-  customerDiscounts: false,
-  discountCodes: false,
-  referrals: false,
-  coworkPasses: false,
-  office: false,
-  teamTable: false,
-  overnight: false,
-};
+test("resumes a released QR payment, publishing its Fio poll wake", async () => {
+  const { result } = await continueByQr(true);
+  expect(result).toEqual({
+    checkout: { status: "qr_pending" },
+    analytics: [],
+  });
+  expect(published).toEqual([
+    {
+      topic: "workspace-fio-account-poll",
+      message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
+      options: { idempotencyKey: "delivery-1" },
+    },
+  ]);
+});
 
-test.each([
-  ["without a website's answer", undefined],
-  ["against a website's answer", { ...olderWebsiteAnswer, qrPayments: false }],
-])(
-  "resumes a released QR payment %s, publishing its Fio poll wake",
-  async (_name, release) => {
-    const { result } = await continueByQr(true, release);
-    expect(result).toEqual({
-      checkout: { status: "qr_pending" },
-      analytics: [],
-    });
-    expect(published).toEqual([
-      {
-        topic: "workspace-fio-account-poll",
-        message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
-        options: { idempotencyKey: "delivery-1" },
-      },
-    ]);
-  }
-);
-
-test.each([
-  ["without a website's answer", undefined],
-  ["against a website's answer", { ...olderWebsiteAnswer, qrPayments: true }],
-])("denies a withheld QR payment %s", async (_name, release) => {
-  const { result } = await continueByQr(false, release);
+test("denies a withheld QR payment", async () => {
+  const { result } = await continueByQr(false);
   expect(result).toEqual({
     checkout: { status: "unavailable" },
     analytics: [],

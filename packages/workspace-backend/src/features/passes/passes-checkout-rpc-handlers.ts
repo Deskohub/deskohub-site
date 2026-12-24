@@ -287,7 +287,6 @@ const toWireStatus = (status: EntryPackStatus) => {
 export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
   PassesCheckoutRpcs.of({
     "PassesCheckout.beginEntryPack": Effect.fnUntraced(function* ({
-      release: _answer,
       terms,
       rememberedReferralCode,
       buyerProfile,
@@ -324,7 +323,6 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       );
     }),
     "PassesCheckout.beginUnlimited": Effect.fnUntraced(function* ({
-      release: _answer,
       terms,
       rememberedReferralCode,
       buyerProfile,
@@ -381,7 +379,6 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       );
     }),
     "PassesCheckout.reprice": Effect.fnUntraced(function* ({
-      release: _answer,
       terms,
       rememberedReferralCode,
       orderId: id,
@@ -412,7 +409,6 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       );
     }),
     "PassesCheckout.pay": Effect.fnUntraced(function* ({
-      release: _answer,
       terms,
       provider,
       orderId: id,

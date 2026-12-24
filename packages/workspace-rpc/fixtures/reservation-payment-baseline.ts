@@ -6,16 +6,18 @@ import { publications } from "./checkout-replay-baseline";
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 const paymentMethod = Schema.Literals(["card", "qr"]);
 const paymentProvider = Schema.Literals(["nexi", "mock", "fallback"]);
-const paymentRelease = Schema.Struct({
-  calendarSales: Schema.Boolean,
-  customerDiscounts: Schema.Boolean,
-  discountCodes: Schema.Boolean,
-  referrals: Schema.Boolean,
-  coworkPasses: Schema.Boolean,
-  office: Schema.Boolean,
-  teamTable: Schema.Boolean,
-  overnight: Schema.Boolean,
-});
+const paymentRelease = Schema.optionalKey(
+  Schema.Struct({
+    calendarSales: Schema.Boolean,
+    customerDiscounts: Schema.Boolean,
+    discountCodes: Schema.Boolean,
+    referrals: Schema.Boolean,
+    coworkPasses: Schema.Boolean,
+    office: Schema.Boolean,
+    teamTable: Schema.Boolean,
+    overnight: Schema.Boolean,
+  })
+);
 const paymentDocument = Schema.Struct({
   path: Schema.NonEmptyString,
   hash: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
