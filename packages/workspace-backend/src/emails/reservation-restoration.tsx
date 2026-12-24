@@ -22,6 +22,8 @@ export type ReservationRestorationEmailProps = {
    * restoration issued the reservation a new access code.
    */
   readonly accessUrl?: string;
+  /** The reservation took back the entry its cancellation returned. */
+  readonly entryRetaken?: boolean;
 };
 
 /** The subject, which the inbox also previews. */
@@ -37,7 +39,7 @@ export const reservationRestorationEmailSubject = ({
 export function ReservationRestorationEmail(
   props: ReservationRestorationEmailProps
 ) {
-  const { locale, reservation, accessUrl } = props;
+  const { locale, reservation, accessUrl, entryRetaken } = props;
 
   return (
     <WorkspaceEmailLayout
@@ -50,6 +52,11 @@ export function ReservationRestorationEmail(
       <WorkspaceEmailBody>
         {m.reservationRestorationEmailBody({}, { locale })}
       </WorkspaceEmailBody>
+      {entryRetaken && (
+        <WorkspaceEmailBody>
+          {m.reservationRestorationEmailEntryUsed({}, { locale })}
+        </WorkspaceEmailBody>
+      )}
       {accessUrl && (
         <>
           <WorkspaceEmailBody>

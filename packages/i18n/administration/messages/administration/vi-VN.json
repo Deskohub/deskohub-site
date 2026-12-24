@@ -747,6 +747,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Một phần khoản thanh toán đã được hoàn ({amount}). Vui lòng tải lại trang và xác nhận khoản hoàn tiền để kích hoạt lại đặt chỗ.",
   "administrationReservationRestorationErrorSuperseded": "Đặt chỗ này đã được thay thế bằng một đặt chỗ mới hơn nên không thể kích hoạt lại.",
   "administrationReservationRestorationErrorTableUnavailable": "Bàn ban đầu không còn trống vào thời gian này nên không thể kích hoạt lại đặt chỗ.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Gói lượt vào không còn thanh toán được cho ngày này, chẳng hạn vì đã hết lượt vào hoặc khách đã đặt lại ngày đó. Vì vậy không thể kích hoạt lại đặt chỗ.",
   "administrationReservationRestorationFailed": "Không thể kích hoạt lại đặt chỗ.",
   "administrationReservationRestorationFormLabel": "Kích hoạt lại đặt chỗ này",
   "administrationReservationRestorationInterrupted": "Phản hồi về việc kích hoạt lại đã bị gián đoạn. Vui lòng tải lại trang trước khi thử lại.",

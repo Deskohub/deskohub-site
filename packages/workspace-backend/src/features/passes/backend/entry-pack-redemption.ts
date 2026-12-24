@@ -232,34 +232,48 @@ export const reserveEntryPackClaim = Effect.fn("reserveEntryPackClaim")(
   }
 );
 
+/** A released claim as its original author's request for the same pass and date. */
+const findReleasedEntryPackRequest = Effect.fn("findReleasedEntryPackRequest")(
+  function* (reservationId: WorkspaceReservationId) {
+    const { db } = yield* WorkspaceTransaction;
+    const [claim] = yield* db
+      .select({
+        passId: passEntryClaims.passId,
+        date: passEntryClaims.date,
+        holderAccountId: workspaceReservations.authorAccountId,
+      })
+      .from(passEntryClaims)
+      .innerJoin(
+        workspaceReservations,
+        eq(workspaceReservations.id, passEntryClaims.reservationId)
+      )
+      .where(
+        and(
+          eq(passEntryClaims.reservationId, reservationId),
+          eq(passEntryClaims.status, "released")
+        )
+      );
+    if (!claim) return;
+    const { holderAccountId, ...entry } = claim;
+    if (!holderAccountId) return yield* new EntryPackUnavailableError({});
+    return { ...entry, holderAccountId } satisfies EntryPackRequest;
+  }
+);
+
+/** Checks that a returned entry could pay for its booking again. */
+export const checkReturnedEntryPackClaim = Effect.fn(
+  "checkReturnedEntryPackClaim"
+)(function* (reservationId: WorkspaceReservationId) {
+  const request = yield* findReleasedEntryPackRequest(reservationId);
+  if (request) yield* checkEntryPackClaim(reservationId, request);
+});
+
 /** Re-admits only the original author, pass and date of a released claim. */
 export const reserveReleasedEntryPackClaim = Effect.fn(
   "reserveReleasedEntryPackClaim"
 )(function* (reservationId: WorkspaceReservationId) {
-  const { db } = yield* WorkspaceTransaction;
-  const [claim] = yield* db
-    .select({
-      passId: passEntryClaims.passId,
-      date: passEntryClaims.date,
-      holderAccountId: workspaceReservations.authorAccountId,
-    })
-    .from(passEntryClaims)
-    .innerJoin(
-      workspaceReservations,
-      eq(workspaceReservations.id, passEntryClaims.reservationId)
-    )
-    .where(
-      and(
-        eq(passEntryClaims.reservationId, reservationId),
-        eq(passEntryClaims.status, "released")
-      )
-    );
-  if (!claim) return;
-  if (!claim.holderAccountId) return yield* new EntryPackUnavailableError({});
-  yield* reserveEntryPackClaim(reservationId, {
-    ...claim,
-    holderAccountId: claim.holderAccountId,
-  });
+  const request = yield* findReleasedEntryPackRequest(reservationId);
+  if (request) yield* reserveEntryPackClaim(reservationId, request);
 });
 
 export const releaseReservedEntryPackClaim = Effect.fn(
@@ -276,6 +290,54 @@ export const releaseReservedEntryPackClaim = Effect.fn(
       )
     );
 });
+
+/** An entry given back to a pack the holder can still book with. */
+export type ReturnedPackEntry = {
+  /** The first date the pack no longer covers. */
+  readonly validUntil: PlainDate;
+};
+
+/**
+ * Gives a spent entry back to its pack and reopens a finished one. A
+ * withdrawn pack keeps it: the withdrawal already settled what was used and
+ * releases its own bookings. Returns nothing unless the pack is usable.
+ */
+export const returnSpentEntryPackClaim = Effect.fn("returnSpentEntryPackClaim")(
+  function* (reservationId: WorkspaceReservationId) {
+    const { db } = yield* WorkspaceTransaction;
+    const claim = yield* findReservationEntryClaim(db, reservationId);
+    if (claim?.status !== "consumed") return null;
+    const [pack] = yield* db
+      .select({
+        status: passPurchases.status,
+        validUntil: passPurchases.validUntil,
+      })
+      .from(passPurchases)
+      .where(eq(passPurchases.id, claim.passId))
+      .for("no key update");
+    if (!pack || pack.status === "withdrawn") return null;
+    const [returned] = yield* db
+      .update(passEntryClaims)
+      .set({ status: "released" })
+      .where(
+        and(
+          eq(passEntryClaims.reservationId, reservationId),
+          eq(passEntryClaims.status, "consumed")
+        )
+      )
+      .returning({ reservationId: passEntryClaims.reservationId });
+    if (!returned) return null;
+    if (pack.status === "depleted") {
+      yield* db
+        .update(passPurchases)
+        .set({ status: "active" })
+        .where(eq(passPurchases.id, claim.passId));
+    }
+    return pack.status === "active" || pack.status === "depleted"
+      ? ({ validUntil: pack.validUntil } satisfies ReturnedPackEntry)
+      : null;
+  }
+);
 
 /** Payment admission and spending serialize with withdrawal on the pack row. */
 export const lockEntryPackForPayment = Effect.fn("lockEntryPackForPayment")(
@@ -329,3 +391,18 @@ export const consumeEntryPackClaim = Effect.fn("consumeEntryPackClaim")(
       );
   }
 );
+
+/**
+ * Spends a returned entry again for the booking it paid, which has to qualify
+ * as a new one does. Whether there was a returned entry to take.
+ */
+export const retakeReturnedEntryPackClaim = Effect.fn(
+  "retakeReturnedEntryPackClaim"
+)(function* (reservationId: WorkspaceReservationId) {
+  const { db } = yield* WorkspaceTransaction;
+  const claim = yield* findReservationEntryClaim(db, reservationId);
+  if (claim?.status !== "released") return false;
+  yield* reserveReleasedEntryPackClaim(reservationId);
+  yield* consumeEntryPackClaim(reservationId);
+  return true;
+});

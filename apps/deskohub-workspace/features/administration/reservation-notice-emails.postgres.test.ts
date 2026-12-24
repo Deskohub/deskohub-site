@@ -195,6 +195,7 @@ const setUp = async () => {
           service.sendCancellationEmail({
             reservation: details(),
             cancelledAt: Temporal.Instant.from(cancelled_at),
+            returnedEntry: null,
           })
         )
       );

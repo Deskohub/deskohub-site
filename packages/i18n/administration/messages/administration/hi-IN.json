@@ -761,6 +761,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "भुगतान का एक हिस्सा वापस कर दिया गया है ({amount})। बुकिंग फिर से सक्रिय करने के लिए पेज रीफ़्रेश करें और धनवापसी की पुष्टि करें।",
   "administrationReservationRestorationErrorSuperseded": "इस बुकिंग की जगह एक नई बुकिंग ने ले ली है, इसलिए इसे फिर से सक्रिय नहीं किया जा सकता।",
   "administrationReservationRestorationErrorTableUnavailable": "मूल टेबल इस समय अब खाली नहीं है, इसलिए बुकिंग फिर से सक्रिय नहीं की जा सकती।",
+  "administrationReservationRestorationErrorEntryUnavailable": "प्रवेश पैक से अब इस दिन का भुगतान नहीं हो सकता, जैसे कोई प्रवेश बाकी न होने या ग्राहक के वही दिन फिर से बुक कर लेने के कारण। इसलिए बुकिंग फिर से सक्रिय नहीं की जा सकती।",
   "administrationReservationRestorationFailed": "बुकिंग फिर से सक्रिय नहीं की जा सकी।",
   "administrationReservationRestorationFormLabel": "यह बुकिंग फिर से सक्रिय करें",
   "administrationReservationRestorationInterrupted": "फिर से सक्रिय करने का जवाब बीच में रुक गया। अगली कोशिश से पहले पेज रीफ़्रेश करें।",

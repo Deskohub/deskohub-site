@@ -36,6 +36,22 @@ A holder can use one entry per date across all their packs. A date that the
 holder's Unlimited membership already covers at the same tier can't use an
 entry. Every visit must start within the pack's validity.
 
+Customers can't cancel or move a day booked with an entry themselves. When
+staff cancel it before the booked day ends in Prague, the entry goes back to
+the pack and the customer can use it, also for the same day. A pack with no
+entries left becomes active again. The booked day is the one Dotypos shows, and
+the first attempt to cancel decides if a later one has to finish it. The pack's
+last day doesn't change, so an entry returned to an expired pack can't be used.
+The cancellation email says that the entry is back and until when it can be
+used. A withdrawn pack gets no entry back, because the withdrawal has already
+settled it. A booking cancelled only in Dotypos returns no entry.
+
+When staff restore the booking, it uses an entry again, and the restoration
+email says so. The restore is refused when the pack can't pay for that day any
+more: no entry is left, the customer has booked the day again or an Unlimited
+membership covers it, or the pack was cancelled, has a new holder, or no longer
+covers the day.
+
 ## Unlimited membership
 
 | Tier | 30 days |

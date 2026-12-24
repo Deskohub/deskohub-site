@@ -16,6 +16,7 @@ import type {
   StoredWorkspaceReservationDetails,
   WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { ReservationPurpose } from "@deskohub/workspace-domain/features/reservation/reservation-purpose";
 import {
   and,
@@ -54,6 +55,7 @@ import {
   paymentAttempts,
   type ReservationCancellationCause,
   reservationAccessGrants,
+  reservationAuditEvents,
   reservationPaymentWindows,
   type WorkspaceReservationRow,
   workspaceReservations,
@@ -85,9 +87,11 @@ import {
   type entryPackUnavailableFailureCode,
   findReservationEntryClaim,
   isEntryPackClaimCancelledByWithdrawal,
+  type ReturnedPackEntry,
   releaseReservedEntryPackClaim,
   reserveEntryPackClaim,
   reserveReleasedEntryPackClaim,
+  returnSpentEntryPackClaim,
 } from "../../passes/backend/entry-pack-redemption";
 import type { UnboundPassDayHold } from "../../passes/backend/pass-day-hold-ownership";
 import type { PendingPassDayCapacity } from "../../passes/backend/pending-pass-day-capacity";
@@ -534,7 +538,9 @@ export interface IWorkspaceReservationRepository {
    * Records a requested cancellation the claim stamped `claimedAt` completed,
    * marking its paid Nexi payment for refund: the whole payment, or `refund`'s
    * target when less is owed. A full refund that releases promotions gives
-   * the payment's code, voucher and referral claims back.
+   * the payment's code, voucher and referral claims back. When staff started
+   * the cancellation by the end of `bookedDay`, the Entry pack entry that paid
+   * the booking goes back to its pack; returns it when it can be used again.
    */
   readonly markAdministrationCancelled: (
     input: Omit<
@@ -542,9 +548,18 @@ export interface IWorkspaceReservationRepository {
         IWorkspaceReservationRepository["completeRequestedCancellation"]
       >[0],
       "refund"
-    > & { readonly audit: ReservationAuditAttempt }
-  ) => ReturnType<
-    IWorkspaceReservationRepository["completeRequestedCancellation"]
+    > & {
+      readonly audit: ReservationAuditAttempt;
+      /** The Prague day the booking starts on, as Dotypos holds it. */
+      readonly bookedDay: Temporal.PlainDate;
+    }
+  ) => Effect.Effect<
+    ReturnedPackEntry | null,
+    Effect.Error<
+      ReturnType<
+        IWorkspaceReservationRepository["completeRequestedCancellation"]
+      >
+    >
   >;
   readonly completeRequestedCancellation: (input: {
     readonly id: WorkspaceReservationId;
@@ -757,6 +772,29 @@ export const ensureUpdated = (
           message,
         })
       );
+
+/**
+ * When staff first asked for the cancellation under way. Retries after a
+ * failed step record their own events; a booking cancelled again after a
+ * restore starts over.
+ */
+const findCancellationRequestedAt = Effect.fnUntraced(function* (
+  reservationId: WorkspaceReservationId
+) {
+  const { db } = yield* WorkspaceTransaction;
+  const [request] = yield* db
+    .select({ occurredAt: reservationAuditEvents.occurredAt })
+    .from(reservationAuditEvents)
+    .where(
+      and(
+        eq(reservationAuditEvents.reservationId, reservationId),
+        eq(reservationAuditEvents.reason, "operator_cancellation")
+      )
+    )
+    .orderBy(desc(reservationAuditEvents.occurredAt))
+    .limit(1);
+  return request?.occurredAt;
+});
 
 /** Who asked for a cancellation that isn't the checkout's own hold release. */
 export type RequestedCancellationCause = Extract<
@@ -2024,16 +2062,25 @@ export class WorkspaceReservationRepository extends Context.Service<
         completeRequestedCancellation,
         markAdministrationCancelled: (input) =>
           transaction(
-            completeRequestedCancellation(input).pipe(
-              Effect.andThen(
-                appendReservationAuditEvent(input.audit, {
-                  reservationId: input.id,
-                  beforeState: "cancelling",
-                  afterState: "cancelled",
-                  reason: "cancellation_completed",
-                })
-              )
-            )
+            Effect.gen(function* () {
+              yield* completeRequestedCancellation(input);
+              yield* appendReservationAuditEvent(input.audit, {
+                reservationId: input.id,
+                beforeState: "cancelling",
+                afterState: "cancelled",
+                reason: "cancellation_completed",
+              });
+              // Staff ended the payment too, so no charge can use a held entry.
+              yield* releaseReservedEntryPackClaim(input.id);
+              const requestedAt = yield* findCancellationRequestedAt(input.id);
+              const requestedOn = getWorkspaceDate(
+                requestedAt ?? input.cancelledAt
+              );
+              return Temporal.PlainDate.compare(requestedOn, input.bookedDay) <=
+                0
+                ? yield* returnSpentEntryPackClaim(input.id)
+                : null;
+            })
           ),
         completeSupersessionAndCreateDraft: Effect.fn(
           "workspaceReservations.completeSupersessionAndCreateDraft"
