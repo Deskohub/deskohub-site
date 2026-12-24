@@ -64,6 +64,7 @@ import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/in
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
+import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { type OrderId, orderIdSchema } from "@/features/order";
@@ -322,6 +323,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
         throw new Error("A renewal is settled without a payment page");
       },
     }),
+    Layer.mock(PaymentRefundService, {}),
     Layer.mock(ProviderPaymentFinalizationService, {})
   );
   const orderPayments = Layer.effect(
