@@ -100,6 +100,7 @@ import {
 } from "./team-table-rebooking";
 import { usePaymentRecovery } from "./use-payment-recovery";
 import { WhenWithdrawable } from "./withdrawal-offer";
+import { withdrawalRoute } from "./withdrawal-route";
 
 const invoiceFailureMessage = (
   failure: DownloadShareFailure,
@@ -216,16 +217,7 @@ function MoreActions({
                 trailing={
                   <Icon icon={ChevronRight} size={20} color={color.ink3} />
                 }
-                onPress={() =>
-                  router.push(
-                    {
-                      pathname: "/reservations/[orderId]/withdraw",
-                      params: { orderId: order.orderId },
-                    },
-                    // A second tap brings back the same screen, not another.
-                    { dangerouslySingular: true }
-                  )
-                }
+                onPress={() => router.push(...withdrawalRoute(order.orderId))}
               />
             </WhenWithdrawable>
           ),

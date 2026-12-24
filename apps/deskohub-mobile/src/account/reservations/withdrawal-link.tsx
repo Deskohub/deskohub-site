@@ -10,6 +10,7 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
+import { withdrawalRoute } from "./withdrawal-route";
 
 /**
  * The always-visible withdrawal control (§1830a(2)): a small rose link to the
@@ -30,16 +31,7 @@ export function WithdrawalLink({
   return (
     <Pressable
       role="link"
-      onPress={() =>
-        router.push(
-          {
-            pathname: "/reservations/[orderId]/withdraw",
-            params: { orderId },
-          },
-          // A second tap brings back the same screen instead of another.
-          { dangerouslySingular: true }
-        )
-      }
+      onPress={() => router.push(...withdrawalRoute(orderId))}
       hitSlop={space.sm}
       style={({ pressed }) => [style, pressed && styles.pressed]}
     >
