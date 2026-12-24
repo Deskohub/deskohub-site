@@ -244,11 +244,16 @@ export const checkNexiWebhookSecurityToken = (input: {
   };
 };
 
+/**
+ * `cancelled` is only the customer's own choice to leave the payment. A void
+ * gives back money that was already held, which staff or Nexi do, so it is a
+ * failed payment like a refund.
+ */
 export const classifyNexiFailureStatus = (
   providerStatus: string | undefined
 ): NexiFailureStatusKind => {
   const normalized = cleanOptionalString(providerStatus)?.toUpperCase();
-  if (["CANCELED", "CANCELLED", "VOIDED"].includes(normalized ?? "")) {
+  if (["CANCELED", "CANCELLED"].includes(normalized ?? "")) {
     return "cancelled";
   }
   if (["EXPIRED", "TIMEOUT", "TIMED_OUT"].includes(normalized ?? "")) {

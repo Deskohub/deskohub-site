@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  findEndingNexiPaymentOperation,
   isDeclinedNexiPaymentOperation,
   isFailedNexiPaymentOperation,
   isMoneylessNexiPaymentOperation,
@@ -59,6 +60,21 @@ describe("Nexi payment operation results", () => {
     ]) {
       expect(isDeclinedNexiPaymentOperation(operation)).toBe(false);
     }
+  });
+
+  test("the latest failure says how the payment ended, the first one without times", () => {
+    const failure = (operationResult: string, operationTime?: string) => ({
+      operationType: "AUTHORIZATION",
+      operationResult,
+      operationTime,
+    });
+    const declined = failure("DECLINED", "2026-08-06 10:00:00.000");
+    const left = failure("CANCELED", "2026-08-06 10:01:00.000");
+    expect(findEndingNexiPaymentOperation([declined, left])).toBe(left);
+    expect(findEndingNexiPaymentOperation([left, declined])).toBe(left);
+    const untimed = failure("DECLINED");
+    expect(findEndingNexiPaymentOperation([untimed, left])).toBe(untimed);
+    expect(findEndingNexiPaymentOperation([])).toBeUndefined();
   });
 
   // Every operationType and operationResult Nexi documents, plus none and an
@@ -183,11 +199,27 @@ describe("money given back", () => {
       "returned",
     ],
     ["a void", [authorized, captured, operation("VOID", "VOIDED")], "returned"],
+    // Nexi documents this result as "Full or partial amount refunded".
     [
       "a capture reported as refunded",
       [
         operation("AUTHORIZATION", "EXECUTED"),
         operation("CAPTURE", "REFUNDED"),
+      ],
+      "partly_returned",
+    ],
+    [
+      "a capture reported as refunded, with a smaller refund",
+      [operation("CAPTURE", "REFUNDED"), refund("5000")],
+      "partly_returned",
+    ],
+    [
+      "a capture reported as refunded, with refunds of all of it",
+      [
+        operation("AUTHORIZATION", "EXECUTED"),
+        operation("CAPTURE", "REFUNDED"),
+        refund("30000"),
+        refund("5000"),
       ],
       "returned",
     ],
@@ -263,6 +295,16 @@ describe("money given back", () => {
       "a partial refund and a void of the rest",
       [captured, refund("5000"), operation("VOID", "VOIDED", "30000")],
       35_000,
+    ],
+    [
+      "a capture reported as refunded",
+      [authorized, operation("CAPTURE", "REFUNDED")],
+      undefined,
+    ],
+    [
+      "a capture reported as refunded, with a smaller refund",
+      [authorized, operation("CAPTURE", "REFUNDED"), refund("5000")],
+      5000,
     ],
     [
       "a void of an uncaptured authorization",

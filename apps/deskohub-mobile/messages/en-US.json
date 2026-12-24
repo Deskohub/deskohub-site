@@ -901,7 +901,7 @@
   "reservations_step_confirm_delayed": "Taking longer than usual. Your payment went through, so don't book again.",
   "reservations_step_manual_check_body": "Your payment arrived after the hold ended. We'll confirm the booking or refund you.",
   "reservations_refund_note": "Your payment arrived after the spot was released. The money goes back to your card.",
-  "reservations_transfer_may_arrive_note": "This order can't be paid again. If you sent a bank transfer, don't book again: when it arrives, we'll confirm this reservation if the place is still free, or refund you in full. Otherwise, you can book again.",
+  "reservations_transfer_may_arrive_note": "This order can't be paid again. If you sent a bank transfer, don't book again: when it arrives, we'll confirm this reservation if the place is still free, or refund you in full. Otherwise, you can book again and pay with another card or any other method we offer.",
   "reservations_unfinished_bank_step_note": "Your bank didn't confirm the payment in time. If the money still arrives, we'll refund it in full.",
   "reservations_check_again": "Check again",
   "reservations_book_again": "Book again",

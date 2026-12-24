@@ -19,7 +19,7 @@ Use /statechart to read each shortest counterexample in plain words and to regen
 
 ## Coverage
 
-Code sync commit `e5b79d1e144c1799ce3a8b4ee8b844fb18dc28f9`.
+Code sync commit `26f58b1ed26b9f3de6f59bd63daa8797563dcb4a`.
 
 Paths are under `packages/workspace-backend/src/` unless they start with `apps/`.
 
@@ -53,7 +53,7 @@ None open. Checked and closed at the sync commit:
 
 - `OperatorCancellationStands`, #1888: an operator cancel without force was silently reversed when a late payment's recovery rebooked the reservation, also through a payment on the retried page after the cancel. `unrecoverablePaymentFailureCode` now refunds for any operator cancellation, and `settle` refuses `recovered` for one. An operator's claim of a `cancellation_failed` or stalled `cancelling` reservation kept the release's cause, such as `hold_expired`, so a later payment still rebooked it. The claim now records the operator.
 - `PendingRecoveryResolves`, #1888: a cancel stranded a pending recovery whose enqueue was lost. `claimRequestedCancellation` now refunds every pending recovery in the claim transaction and refuses while one is processing, so a cancel can't strand a recovery or race its run.
-- In-place card retry against the window. A failed window card ends the order while the window is still open, unless a QR payment was started. Retry then refuses every order with a window (`findRetry` in `checkout-payment-retry.service.ts`). Without that refusal, a payment on the retried page is stranded, which the fault shows. The model has no QR settlement; `payment-lifecycle.repository.postgres.test.ts` covers a decline against a starting QR payment.
+- In-place card retry against the window. A failed window card ends the order while the window is still open, unless a QR payment was started or the customer cancelled the card and can still choose QR. Retry then refuses every order with a window (`findRetry` in `checkout-payment-retry.service.ts`). Without that refusal, a payment on the retried page is stranded, which the fault shows. The model has no QR settlement; `payment-lifecycle.repository.postgres.test.ts` covers a decline against a starting QR payment and a cancel before one.
 - Forced pending-payment cancellation. `canRecoverPublicReservation` refunds a late window-card payment, and `unrecoverablePaymentFailureCode` refunds one that reached recovery.
 - `PaidBookingFulfilled` and `PendingRecoveryResolves`: the webhook marked its event processed, then sent the collected messages. When the queue refused them, Nexi got a 500, but a repeat was answered as a duplicate and queued nothing. The model had assumed the repeat queued them. Messages are now queued before the event is marked processed. A repeat of an event that an earlier release marked processed also queues the follow-up while the order still waits for it (`resumeFollowUp`). `payment-webhook-follow-up.postgres.test.ts` covers both.
 - Cloud Tasks duplicate names alone. A failed recovery run returns 500, so Cloud Tasks retries the same task for up to 7 days. A re-drive dropped as a duplicate meanwhile loses nothing.

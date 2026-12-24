@@ -49,9 +49,15 @@ export const isSuccessfulNexiRefund = (
   isNexiRefundOperation(operation) &&
   isSuccessfulNexiReturnResult(operation.operationResult);
 
-const toEpochMilliseconds = (value: string | undefined) => {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
+/**
+ * When Nexi says the operation happened, in milliseconds that only compare
+ * with those of the same order: Nexi may leave out the time zone.
+ */
+export const readNexiOperationTime = (
+  operation: Pick<NexiOperation, "operationTime"> | undefined
+) => {
+  if (!operation?.operationTime) return undefined;
+  const parsed = Date.parse(operation.operationTime);
   return Number.isNaN(parsed) ? undefined : parsed;
 };
 
@@ -71,8 +77,8 @@ export const summarizeNexiRefunds = (
 
   const latest = refunds.reduce<NexiOperation | undefined>(
     (current, operation) =>
-      (toEpochMilliseconds(operation.operationTime) ?? -1) >
-      (toEpochMilliseconds(current?.operationTime) ?? -1)
+      (readNexiOperationTime(operation) ?? -1) >
+      (readNexiOperationTime(current) ?? -1)
         ? operation
         : current,
     undefined

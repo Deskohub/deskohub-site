@@ -826,6 +826,13 @@ describe.skipIf(!testDatabase)(
             state: "failed",
             failureCode: "nexi_declined",
           }),
+          leaveCardPage: repository.markTerminal({
+            id: card.id,
+            orderId,
+            state: "cancelled",
+            failureCode: "nexi_payment_failed",
+            providerStatus: "CANCELED",
+          }),
           payAgain: async () => {
             const next = await createHeldReservation(customer);
             return Effect.runPromise(
@@ -893,6 +900,33 @@ describe.skipIf(!testDatabase)(
               orderId: order.orderId,
               id: qr.id,
               providerOperationId: "synthetic-fio-after-decline",
+              paidAt: Temporal.Now.instant(),
+            })
+          )
+        ).toMatchObject({ status: "winner" });
+      });
+
+      test("stays payable by QR for a customer who left the card page", async () => {
+        const order = await startCardWithVoucher();
+        expect(await Effect.runPromise(order.leaveCardPage)).toMatchObject({
+          changed: true,
+          attempt: { state: "cancelled" },
+        });
+        expect(await order.readOrder()).toEqual({
+          paymentState: "pending",
+          reservationState: "held",
+        });
+        expect(await order.payAgain()).toMatchObject({
+          failure: { reason: "claim_conflict" },
+        });
+
+        const qr = await Effect.runPromise(order.startQr);
+        expect(
+          await Effect.runPromise(
+            order.repository.recordVerifiedQrPayment({
+              orderId: order.orderId,
+              id: qr.id,
+              providerOperationId: "synthetic-fio-after-cancel",
               paidAt: Temporal.Now.instant(),
             })
           )

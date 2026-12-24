@@ -6,6 +6,7 @@ interface NexiOperationAnswer {
   readonly operationType?: string;
   readonly operationResult?: string;
   readonly operationAmount?: string;
+  readonly operationTime?: string;
 }
 
 /** What Nexi reports of an order: its operations, and any totals beside them. */
@@ -35,6 +36,32 @@ const captured = { operationType: "CAPTURE", operationResult: "EXECUTED" };
 export const nexiMoneyAnswers = {
   declined: {
     operations: [{ ...authorized, operationResult: "DECLINED" }],
+  },
+  "cancelled by the customer": {
+    operations: [{ ...authorized, operationResult: "CANCELED" }],
+  },
+  "declined, then cancelled by the customer": {
+    operations: [
+      {
+        ...authorized,
+        operationResult: "DECLINED",
+        operationTime: "2026-08-06 10:00:00.000",
+      },
+      {
+        ...authorized,
+        operationResult: "CANCELED",
+        operationTime: "2026-08-06 10:01:00.000",
+      },
+    ],
+  },
+  "without operations": { operations: [] },
+  "of an unknown result": {
+    operations: [{ ...authorized, operationResult: "SOMETHING_NEW" }],
+  },
+  "of an unknown type": {
+    operations: [
+      { operationType: "SOMETHING_NEW", operationResult: "EXECUTED" },
+    ],
   },
   authorized: { operations: [authorized] },
   captured: { operations: [authorized, captured] },
@@ -67,6 +94,16 @@ export const nexiMoneyAnswers = {
       captured,
       { operationType: "REFUND", operationResult: "VOIDED" },
     ],
+  },
+  "with a refund pending": {
+    operations: [
+      authorized,
+      captured,
+      { operationType: "REFUND", operationResult: "PENDING" },
+    ],
+  },
+  "refunded by an unknown amount": {
+    operations: [authorized, { ...captured, operationResult: "REFUNDED" }],
   },
   "partly refunded": {
     operations: [

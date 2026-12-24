@@ -169,17 +169,18 @@ NexiCaptures(a) ==
 
 \* A failure webhook reaches markTerminal. It ends the attempt and payment_state
 \* (repositories/payment-terminal-transitions.ts). A window order whose QR payment
-\* was started stays pending for the transfer instead, for the rest of the window
+\* was started, or whose customer cancelled the card and can still choose QR,
+\* stays pending instead, for the rest of the window
 \* (payment-lifecycle.repository.ts markTerminal). The model has no QR settlement,
 \* so either may happen to a window order.
 NexiFails(a) ==
   /\ att[a] = "pending"
   /\ nexi[a] = "none"
   /\ att' = [att EXCEPT ![a] = "failed"]
-  /\ \E qrStarted \in BOOLEAN:
-       /\ qrStarted => hasWindow /\ a = "A"
+  /\ \E payableByQr \in BOOLEAN:
+       /\ payableByQr => hasWindow /\ a = "A"
        /\ payState' =
-            IF ~qrStarted /\ booking = "held" /\ payState = "pending"
+            IF ~payableByQr /\ booking = "held" /\ payState = "pending"
                /\ active = a
               THEN "failed" ELSE payState
   /\ UNCHANGED <<booking, cause, operatorCancelled, active, nexi, seen,

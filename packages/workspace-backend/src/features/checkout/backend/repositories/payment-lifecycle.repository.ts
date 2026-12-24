@@ -1661,8 +1661,10 @@ export class PaymentLifecycleRepository extends Context.Service<
                 .for("update");
               if (
                 qrAttemptId === null &&
-                // Without a card page the customer is still choosing how to pay.
+                // A customer without a card page, or who left it, can still
+                // choose QR.
                 previous?.state !== "created" &&
+                input.state !== "cancelled" &&
                 reservation?.reservationState === "held" &&
                 reservation.paymentState === "pending" &&
                 reservation.activePaymentAttemptId === input.id
@@ -1670,8 +1672,8 @@ export class PaymentLifecycleRepository extends Context.Service<
                 return yield* terminalTransitions.markTerminal(input);
               }
 
-              // The customer may have scanned the QR code already, so the
-              // reservation and its claims stay for that transfer until the
+              // The customer can still pay by QR, or may have scanned the code
+              // already, so the reservation and its claims stay until the
               // window ends. Only the card payment is over.
               const terminalAt = Temporal.Now.instant();
               const attempt = yield* markPaymentAttemptTerminal({
