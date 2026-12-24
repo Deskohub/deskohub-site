@@ -804,7 +804,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     test("refunds late money for a booking whose pack staff cancelled meanwhile", async () => {
       const { reservation, result } = await exercisePayment({
-        serviceDate: "2099-06-12",
+        serviceDate: "2099-06-02",
         coffee: true,
         outcome: "failed",
       });
@@ -857,7 +857,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     test("refunding an earlier payment page neither returns a spent entry nor takes a returned one", async () => {
       const { reservation } = await exercisePayment({
-        serviceDate: "2099-06-13",
+        serviceDate: "2099-06-09",
         coffee: true,
         outcome: "paid",
       });
