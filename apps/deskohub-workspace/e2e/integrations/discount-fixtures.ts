@@ -4,6 +4,7 @@ import {
 } from "@deskohub/dotypos";
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
+import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
 import { excludedColumn } from "@/db/excluded-column";
 import {
   discountApplications,
@@ -31,6 +32,7 @@ import {
   voucherIdSchema,
 } from "@/features/discounts/persistence-contracts";
 import type { WorkspaceProductTarget } from "@/features/discounts/product-target";
+import { PromotionClaims } from "@/features/discounts/promotion-claims";
 import type { Money } from "@/shared/money/money";
 import { type WorkspaceE2EError, workspaceE2EError } from "../errors";
 import { log } from "../runtime";
@@ -138,6 +140,42 @@ const voucherFixtures: readonly VoucherFixture[] = [
   discountCodeFixtures.accountReferralVoucher,
 ];
 
+/**
+ * Releases the credit that unfinished payments of earlier runs still reserve
+ * on the fixture vouchers. The app would release it by itself later, which
+ * would raise the credit in the middle of this run. The run holds its preview
+ * database alone and seeds before its first case, so none of these claims
+ * belongs to a running case.
+ */
+const releaseLeftoverVoucherClaims = Effect.fnUntraced(function* (
+  releasedAt: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceTransaction;
+  const leftovers = yield* db
+    .select({ paymentAttemptId: voucherRedemptions.paymentAttemptId })
+    .from(voucherRedemptions)
+    .where(
+      and(
+        inArray(
+          voucherRedemptions.voucherId,
+          voucherFixtures.map(({ id }) => id)
+        ),
+        eq(voucherRedemptions.state, "reserved")
+      )
+    )
+    .for("update");
+  yield* Effect.forEach(
+    leftovers,
+    ({ paymentAttemptId }) =>
+      PromotionClaims.release({
+        paymentAttemptId,
+        releasedAt,
+        releaseReason: "e2e_fixture_reset",
+      }),
+    { discard: true }
+  );
+});
+
 // One statement per table keeps the seed to a fixed number of round trips
 // inside its transaction. Parents precede children so foreign keys and the
 // promotion-code sync triggers, which read discount_codes, see their rows.
@@ -150,8 +188,9 @@ export const seedDiscountE2EFixtures: Effect.Effect<
 
   yield* runDatabaseOperation(
     "seed E2E discount fixtures",
-    db.transaction(
-      Effect.fn(function* (tx) {
+    WorkspaceDatabase.make(db).transaction(
+      Effect.gen(function* () {
+        const { db: tx } = yield* WorkspaceTransaction;
         const updatedAt = Temporal.Now.instant();
         yield* tx
           .insert(discounts)
@@ -192,6 +231,8 @@ export const seedDiscountE2EFixtures: Effect.Effect<
             )
           )
           .onConflictDoNothing();
+
+        yield* releaseLeftoverVoucherClaims(updatedAt);
 
         // Earlier runs' active uses stay counted, so every run on a reused
         // preview database gets exactly one capacity use and one run's credit.
