@@ -75,6 +75,19 @@ const PaymentRetryStart = Schema.Union([
   }),
   Schema.Struct({
     state: Schema.Literals(["spot_unavailable", "payment_settling", "refused"]),
+    /** Why a `refused` order can't be paid again; absent when it isn't found. */
+    reason: Schema.optionalKey(
+      Schema.Literals([
+        "paid",
+        "payment_in_progress",
+        "late_payment",
+        "superseded",
+        "reservation_cancelled",
+        "reservation_ended",
+        "details_unavailable",
+        "needs_review",
+      ])
+    ),
   }),
 ]);
 

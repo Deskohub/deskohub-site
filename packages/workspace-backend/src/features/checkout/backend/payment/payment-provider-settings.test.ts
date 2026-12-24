@@ -102,9 +102,7 @@ test("a rejected Nexi connection only selects mock for a synthetic retry on a pr
       )
     )
   );
-  expect(error.creationRejection?.providerStatus).toBe(
-    NEXI_HPP_REQUEST_NOT_SENT_STATUS
-  );
+  expect(error.creationFailureStatus).toBe(NEXI_HPP_REQUEST_NOT_SENT_STATUS);
   expect(error.creationRejection?.failureCode).toBe(
     NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE
   );

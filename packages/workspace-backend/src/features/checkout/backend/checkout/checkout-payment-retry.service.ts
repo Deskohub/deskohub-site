@@ -2,14 +2,17 @@ import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { isEndedUnpaidPaymentState } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { hasReservationIntervalEnded } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
+import {
+  hasReservationIntervalEnded,
+  type ReservationInterval,
+} from "@deskohub/workspace-domain/features/reservation/reservation-interval";
 import {
   currentInstant,
   instantStringSchema,
   temporalInstantToIsoString,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Match, Option } from "effect";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { readStoredBookingContact } from "../../../account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "../../../account/backend/customer-account-link.repository";
@@ -18,6 +21,7 @@ import { AccountingDocumentSnapshots } from "../../../accounting/accounting-docu
 import type { ReservationAuthorizationUnavailableError } from "../../../reservation/backend/reservation-authorization-error";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import {
+  isRetryReacquirableCancellation,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "../../../reservation/backend/workspace-reservation.repository";
@@ -32,6 +36,7 @@ import {
   type PaymentAttempt,
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
+import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   findOrderCoworkStay,
   type RecreatedReservation,
@@ -65,10 +70,12 @@ export { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
  * Why an order's payment can't be tried again in place; booking the same
  * selection again is the way on. The order is `paid`; its payment is still
  * open or under way (`payment_in_progress`); a `late_payment` of it is being
- * checked; a newer booking in its checkout `superseded` it; its reservation
+ * checked; another booking in its checkout `superseded` it; its reservation
  * was cancelled for another reason than its unpaid hold
  * (`reservation_cancelled`) or has ended (`reservation_ended`); its details
- * can't be rebuilt from the records that own them (`details_unavailable`);
+ * can't be rebuilt from the records that own them, it was payable by QR too,
+ * whose one payment window admits no retry, or its Entry pack can't cover it
+ * again (`details_unavailable`);
  * or its records disagree in a way a person must look at (`needs_review`).
  */
 type PaymentRetryRefusalReason =
@@ -143,6 +150,36 @@ export interface ICheckoutPaymentRetryService {
   ) => Effect.Effect<PaymentRetryPreparation, PaymentRetryError>;
 }
 
+type PaymentRetryStart =
+  | { readonly state: "ready"; readonly payUrl: string }
+  | { readonly state: "spot_unavailable" | "payment_settling" }
+  | {
+      readonly state: "refused";
+      readonly reason?: PaymentRetryRefusalReason;
+    };
+
+/**
+ * What the status page does next: open the Pay page of the same order, say
+ * its spot was taken, say a payment may still settle, or say why the order
+ * can't be paid again and offer booking the selection again. An order that
+ * isn't found is refused without a reason.
+ */
+export const toPaymentRetryStart = (
+  preparation: PaymentRetryPreparation
+): PaymentRetryStart =>
+  Match.value(preparation).pipe(
+    Match.discriminatorsExhaustive("state")({
+      ready: ({ payState }) => ({
+        state: "ready" as const,
+        payUrl: payState.freshPayUrl,
+      }),
+      spot_unavailable: () => ({ state: "spot_unavailable" as const }),
+      payment_settling: () => ({ state: "payment_settling" as const }),
+      not_retryable: ({ reason }) => ({ state: "refused" as const, reason }),
+      not_found: () => ({ state: "refused" as const }),
+    })
+  );
+
 const notFound: PaymentRetryPreparation = { state: "not_found" };
 const refused = (
   reason: PaymentRetryRefusalReason
@@ -172,6 +209,7 @@ export const makeCheckoutPaymentRetry = <R>(
       const invitees = yield* ReservationInvitees;
       const paymentAttempts = yield* PaymentAttemptRepository;
       const latePaymentRecoveries = yield* LatePaymentRecoveryRepository;
+      const qrPayments = yield* QrPaymentRepository;
       const snapshots = yield* AccountingDocumentSnapshots;
       const promotionCodes = yield* AttemptPromotionCodesRepository;
       const accountLinks = yield* CustomerAccountLinkRepository;
@@ -254,6 +292,77 @@ export const makeCheckoutPaymentRetry = <R>(
       });
 
       /**
+       * Why the order can't be paid again, read from its records as they are
+       * now; undefined while it still can be. A released hold is no reason: the
+       * retry books it again unless another booking of its checkout took over.
+       */
+      const findOrderRefusal = Effect.fnUntraced(function* (
+        order: WorkspaceReservation
+      ): Effect.fn.Return<
+        PaymentRetryRefusalReason | undefined,
+        PaymentRetryError
+      > {
+        if (order.paymentState === "paid") return "paid";
+        const latePaymentRecovery =
+          yield* latePaymentRecoveries.findLatestByWorkspaceReservationId(
+            order.id
+          );
+        if (latePaymentRecovery) return "late_payment";
+        if (!isEndedUnpaidPaymentState(order.paymentState)) {
+          return "payment_in_progress";
+        }
+        const current = yield* reservations.findCurrentByCheckoutSessionKey(
+          order.checkoutSessionKey
+        );
+        if (current && current.id !== order.id) return "superseded";
+        const cancelled =
+          order.reservationState === "cancelled" ||
+          order.reservationState === "cancelling";
+        if (
+          !cancelled ||
+          isRetryReacquirableCancellation(order.cancellationCause)
+        ) {
+          return undefined;
+        }
+        return order.cancellationCause === "checkout_superseded"
+          ? "superseded"
+          : "reservation_cancelled";
+      });
+
+      /**
+       * What to tell the customer when the hold service refused the order: it
+       * may have changed since it was first read (paid in another tab, a late
+       * payment, a cancellation), so its records are read again.
+       */
+      const explainHoldRefusal = Effect.fnUntraced(function* (input: {
+        readonly orderId: WorkspaceReservationId;
+        readonly retriedAttemptId: PaymentAttempt["id"];
+        readonly interval: Pick<ReservationInterval, "endsAt">;
+      }): Effect.fn.Return<PaymentRetryPreparation, PaymentRetryError> {
+        const order = yield* reservations.findById(input.orderId);
+        if (!order) return notFound;
+        const refusal = yield* findOrderRefusal(order);
+        if (refusal) return refused(refusal);
+        if (
+          hasReservationIntervalEnded(input.interval, yield* currentInstant)
+        ) {
+          return refused("reservation_ended");
+        }
+        const newest = yield* paymentAttempts.findNewestForReservation(
+          order.id
+        );
+        if (
+          newest?.id !== input.retriedAttemptId ||
+          order.reservationState === "cancelling"
+        ) {
+          return yield* new PaymentRetryUnavailableError({
+            message: "The order changed while its retry was prepared.",
+          });
+        }
+        return refused("needs_review");
+      });
+
+      /**
        * Everything a retry reads before it touches the hold: the attempt it
        * retries, and the order rebuilt from the records that own its facts.
        */
@@ -265,15 +374,15 @@ export const makeCheckoutPaymentRetry = <R>(
         | {
             readonly recreated: RecreatedReservation;
             readonly snapshot: AccountingDocumentSnapshot;
+            readonly interval: ReservationInterval;
           },
         PaymentRetryError
       > {
         const { order, attempt } = input;
-        const current = yield* reservations.findCurrentByCheckoutSessionKey(
-          order.checkoutSessionKey
-        );
-        if (current?.id !== order.id) return refused("superseded");
-
+        // The Pay page refuses it, so its hold is never booked again.
+        if (yield* qrPayments.findPaymentWindow(order.id)) {
+          return refused("details_unavailable");
+        }
         const snapshot = yield* snapshots
           .find(attempt.id)
           .pipe(
@@ -312,7 +421,7 @@ export const makeCheckoutPaymentRetry = <R>(
         ) {
           return refused("reservation_ended");
         }
-        return { recreated, snapshot };
+        return { recreated, snapshot, interval: interval.value };
       });
 
       const prepare = Effect.fn("CheckoutPaymentRetryService.prepare")(
@@ -323,22 +432,16 @@ export const makeCheckoutPaymentRetry = <R>(
 
           const order = yield* reservations.findById(input.orderId);
           if (!order) return notFound;
-          if (order.paymentState === "paid") return refused("paid");
-          const latePaymentRecovery =
-            yield* latePaymentRecoveries.findLatestByWorkspaceReservationId(
-              order.id
-            );
-          if (latePaymentRecovery) return refused("late_payment");
+          const orderRefusal = yield* findOrderRefusal(order);
+          if (orderRefusal) return refused(orderRefusal);
 
           // The retry pays the order again after its newest attempt, the active
           // one or, once a retry was prepared, the one that retry cleared.
           const attempt = yield* paymentAttempts.findNewestForReservation(
             order.id
           );
-          if (!attempt || !isEndedUnpaidPaymentState(order.paymentState)) {
-            return refused("payment_in_progress");
-          }
           if (
+            !attempt ||
             !isEndedUnpaidPaymentState(attempt.state) ||
             (order.activePaymentAttemptId !== null &&
               order.activePaymentAttemptId !== attempt.id)
@@ -391,17 +494,19 @@ export const makeCheckoutPaymentRetry = <R>(
             return { state: "spot_unavailable" } as const;
           }
           if (hold.kind === "refused") {
-            switch (hold.reason) {
-              case "not_retryable":
-                return refused("reservation_cancelled");
-              case "release_in_progress":
-                return yield* new PaymentRetryUnavailableError({
-                  message: "The order's hold is being released right now.",
-                });
-              case "release_refused":
-              case "changed":
-                return refused("needs_review");
+            if (hold.reason === "release_in_progress") {
+              return yield* new PaymentRetryUnavailableError({
+                message: "The order's hold is being released right now.",
+              });
             }
+            if (hold.reason === "entry_pack_unavailable") {
+              return refused("details_unavailable");
+            }
+            return yield* explainHoldRefusal({
+              orderId: order.id,
+              retriedAttemptId: attempt.id,
+              interval: retry.interval,
+            });
           }
           const holdExpiresAt = hold.reservation.reservationHoldExpiresAt;
           if (!holdExpiresAt) return refused("needs_review");

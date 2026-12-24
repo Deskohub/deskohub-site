@@ -232,8 +232,8 @@ export const reserveEntryPackClaim = Effect.fn("reserveEntryPackClaim")(
   }
 );
 
-/** A released claim as its original author's request for the same pass and date. */
-const findReleasedEntryPackRequest = Effect.fn("findReleasedEntryPackRequest")(
+/** The original author, pass and date of a reservation's released claim. */
+const findReleasedEntryPackClaim = Effect.fn("findReleasedEntryPackClaim")(
   function* (reservationId: WorkspaceReservationId) {
     const { db } = yield* WorkspaceTransaction;
     const [claim] = yield* db
@@ -253,27 +253,26 @@ const findReleasedEntryPackRequest = Effect.fn("findReleasedEntryPackRequest")(
           eq(passEntryClaims.status, "released")
         )
       );
-    if (!claim) return;
-    const { holderAccountId, ...entry } = claim;
-    if (!holderAccountId) return yield* new EntryPackUnavailableError({});
-    return { ...entry, holderAccountId } satisfies EntryPackRequest;
+    if (!claim) return undefined;
+    if (!claim.holderAccountId) return yield* new EntryPackUnavailableError({});
+    return { ...claim, holderAccountId: claim.holderAccountId };
   }
 );
 
-/** Checks that a returned entry could pay for its booking again. */
-export const checkReturnedEntryPackClaim = Effect.fn(
-  "checkReturnedEntryPackClaim"
+/** Fails when a released claim could not be re-admitted now. */
+export const checkReleasedEntryPackClaim = Effect.fn(
+  "checkReleasedEntryPackClaim"
 )(function* (reservationId: WorkspaceReservationId) {
-  const request = yield* findReleasedEntryPackRequest(reservationId);
-  if (request) yield* checkEntryPackClaim(reservationId, request);
+  const claim = yield* findReleasedEntryPackClaim(reservationId);
+  if (claim) yield* checkEntryPackClaim(reservationId, claim);
 });
 
 /** Re-admits only the original author, pass and date of a released claim. */
 export const reserveReleasedEntryPackClaim = Effect.fn(
   "reserveReleasedEntryPackClaim"
 )(function* (reservationId: WorkspaceReservationId) {
-  const request = yield* findReleasedEntryPackRequest(reservationId);
-  if (request) yield* reserveEntryPackClaim(reservationId, request);
+  const claim = yield* findReleasedEntryPackClaim(reservationId);
+  if (claim) yield* reserveEntryPackClaim(reservationId, claim);
 });
 
 export const releaseReservedEntryPackClaim = Effect.fn(

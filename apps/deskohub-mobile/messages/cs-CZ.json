@@ -1192,7 +1192,6 @@
   "booking_checkout_retry_title": "Platba nebyla dokončena",
   "booking_checkout_retry_lead": "Údaje rezervace jsme zachovali. Před opakováním platby prosím znovu potvrď podmínky.",
   "booking_checkout_retry_pay": "Zkusit platbu znovu",
-  "reservations_payment_retry_settling": "Předchozí platba může ještě projít. Než zaplatíš znovu, zkontroluj stav za pár minut.",
   "booking_gate_support_title": "Musíme zkontrolovat tvůj účet",
   "booking_gate_support_body": "Dokud ho nezkontrolujeme, nemůžeš rezervovat.",
   "booking_gate_unavailable_title": "Tvůj účet se nenačetl",

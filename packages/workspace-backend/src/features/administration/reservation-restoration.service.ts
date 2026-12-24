@@ -37,7 +37,7 @@ import { PaymentRefundService } from "../checkout/backend/payment/payment-refund
 import { getRestorationBooking } from "../checkout/backend/reservation/restoration-booking";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import {
-  checkReturnedEntryPackClaim,
+  checkReleasedEntryPackClaim,
   retakeReturnedEntryPackClaim,
 } from "../passes/backend/entry-pack-redemption";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
@@ -229,7 +229,7 @@ export class ReservationRestorationService extends Context.Service<
        * entry can't pay for the day again. The restore's record takes it.
        */
       const requireReturnedEntryAvailable = (id: WorkspaceReservationId) =>
-        transaction(checkReturnedEntryPackClaim(id)).pipe(
+        transaction(checkReleasedEntryPackClaim(id)).pipe(
           Effect.mapError((cause) =>
             restorationError(
               cause._tag === "EntryPackUnavailableError"

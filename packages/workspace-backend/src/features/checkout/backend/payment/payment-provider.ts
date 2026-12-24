@@ -109,11 +109,16 @@ export class PaymentProviderError extends Data.TaggedError(
   readonly message: string;
   readonly cause?: unknown;
   readonly notFound?: boolean;
-  readonly transportErrorTag?: string;
   readonly invalidInput?: boolean;
+  /**
+   * Why creating a session failed, stored as the attempt's provider status.
+   * A closed classification: never provider text, which may echo customer
+   * data.
+   */
+  readonly creationFailureStatus?: string;
+  /** The provider definitely created nothing, so the attempt ends. */
   readonly creationRejection?: {
     readonly failureCode: ProviderPaymentFailureCode;
-    readonly providerStatus: string;
   };
 }> {}
 

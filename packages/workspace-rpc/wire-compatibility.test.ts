@@ -5218,6 +5218,28 @@ test("a published campaign email carries its purpose, which older websites drop"
   );
 });
 
+test("a refused payment retry carries its reason, which older websites drop", () => {
+  const tag = "Checkout.preparePaymentRetry";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing payment retry RPC");
+  const response = {
+    result: { retry: { state: "refused", reason: "late_payment" } },
+    invalidated: [],
+  };
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(
+    readPreparePaymentRetryBaseline(tag, "success", bytes)
+  ).toEqual({ result: { retry: { state: "refused" } }, invalidated: [] });
+});
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(

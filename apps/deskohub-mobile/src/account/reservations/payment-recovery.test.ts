@@ -191,15 +191,25 @@ describe("retryPayment", () => {
 });
 
 describe("paymentRetryRefusal", () => {
-  test("a payment that may still settle is checked later, never booked again", () => {
-    expect(paymentRetryRefusal("payment_settling")).toEqual(
-      PaymentRetryOutcome.CheckLater()
-    );
-  });
+  const withPayment = [
+    "payment_settling",
+    "payment_in_progress",
+    "paid",
+    "late_payment",
+  ] as const;
+
+  test.each(withPayment)(
+    "an order with a payment (%s) is checked later, never booked again",
+    (reason) => {
+      expect(paymentRetryRefusal(reason)).toEqual(
+        PaymentRetryOutcome.CheckLater({ reason })
+      );
+    }
+  );
 
   test("every other refusal books the same selection again", () => {
     for (const reason of CustomerPaymentRetryRefusedReason.literals) {
-      if (reason === "payment_settling") continue;
+      if (withPayment.some((paid) => paid === reason)) continue;
       expect(paymentRetryRefusal(reason)).toEqual(
         PaymentRetryOutcome.BookAgain({ reason })
       );
