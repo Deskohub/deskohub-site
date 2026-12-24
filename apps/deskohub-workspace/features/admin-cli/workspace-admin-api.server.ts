@@ -48,8 +48,9 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
   layer.pipe(
     Layer.provide(AdministrationService.Live),
     Layer.provide(ReservationAdministrationService.Live),
-    Layer.provide(PassWithdrawalAdministration.Live),
-    Layer.provide(WithdrawalService.Live),
+    Layer.provide(
+      Layer.merge(PassWithdrawalAdministration.Live, WithdrawalService.Live)
+    ),
     Layer.provide(ReservationProductDetailsBackfill.Live),
     Layer.provide(AdministratorRoster.Live),
     Layer.provide(LegacyAdministratorBackfill.Live),
