@@ -295,6 +295,7 @@ const unsettledPaymentInstructions = {
     "Nexi holds its money without charging it. Cancel the authorization in Nexi.",
   mismatch:
     "Nexi reports a different amount or order than Workspace asked for. Compare them, then cancel or refund the payment in Nexi.",
+  partly_refunded: "Nexi refunded only part of it. Refund the rest in Nexi.",
 } satisfies Record<
   AdministrationReservationDetailType["unsettledPayments"][number]["problem"],
   string

@@ -1068,7 +1068,9 @@ describe("dhw mutation commands", () => {
         output.push(args.join(" "));
       },
     } satisfies Console.Console);
-    const paymentLines = async (problem: "not_captured" | "mismatch") => {
+    const paymentLines = async (
+      problem: "not_captured" | "mismatch" | "partly_refunded"
+    ) => {
       output.length = 0;
       const { layer } = makeCommandLayer({
         getReservation: () =>
@@ -1105,9 +1107,11 @@ describe("dhw mutation commands", () => {
 
     const held = await paymentLines("not_captured");
     const mismatched = await paymentLines("mismatch");
-    expect(held).toHaveLength(1);
-    expect(mismatched).toHaveLength(1);
-    expect(held).not.toEqual(mismatched);
+    const partlyRefunded = await paymentLines("partly_refunded");
+    const lines = [held, mismatched, partlyRefunded].flat();
+    expect(lines).toHaveLength(3);
+    expect(new Set(lines).size).toBe(3);
+    expect(lines.join()).not.toContain("undefined");
     expect(held[0]).toContain("synthetic-nexi-order");
   });
 
