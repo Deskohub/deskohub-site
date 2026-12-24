@@ -38,6 +38,10 @@ import {
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import { loadAutomationEntryVersions } from "./automation-run-entry";
 import { AutomationRunTransitions } from "./automation-run-transitions";
+import {
+  automationRunTriggerColumns,
+  withAutomationRunTrigger,
+} from "./automation-run-trigger";
 import { lockTriggeringReservations } from "./automation-triggering-reservations";
 import { automationUnitRequestCostLimit } from "./automation-unit-handler";
 import { planAutomationUnits } from "./automation-unit-planning";
@@ -235,9 +239,7 @@ export class AutomationIntakePlanning extends Context.Service<
           .select({
             campaignId: runs.campaignId,
             runId: runs.id,
-            kind: runs.triggerKind,
-            triggerAt: runs.triggerAt,
-            reservationId: runs.triggerReservationId,
+            ...automationRunTriggerColumns,
           })
           .from(runs)
           .innerJoin(workspaceReservations, undoneCancellation)
@@ -253,18 +255,27 @@ export class AutomationIntakePlanning extends Context.Service<
           .pipe(
             Effect.flatMap((undone) =>
               Effect.forEach(
-                Map.groupBy(undone, ({ campaignId }) => campaignId),
+                Map.groupBy(
+                  undone.map(withAutomationRunTrigger).flatMap((run) =>
+                    run.trigger._tag === "Reservation"
+                      ? [
+                          {
+                            ...run,
+                            trigger: run.trigger,
+                            reservationId: run.trigger.reservationId,
+                          },
+                        ]
+                      : []
+                  ),
+                  ({ campaignId }) => campaignId
+                ),
                 ([campaignId, ofCampaign]) =>
                   endWithdrawn(
                     campaignId,
                     ofCampaign,
                     (run, cancellations) =>
                       withdrawnByWorkspaceCancellation(
-                        {
-                          kind: run.kind,
-                          at: run.triggerAt,
-                          reservationId: run.reservationId,
-                        },
+                        run.trigger,
                         cancellations
                       ),
                     at

@@ -44,19 +44,37 @@ export type ReservationWithdrawalFacts = {
   readonly paymentState: PaymentState;
   /** Absent on reservations made before checkout asked for the purpose. */
   readonly purpose: ReservationPurpose | null;
-  /** When the customer concluded the contract by submitting payment. */
-  readonly contractAt: Temporal.Instant;
+  /**
+   * When the confirmation first reached the customer, which concludes the
+   * contract; null while no delivery is recorded.
+   */
+  readonly confirmationDeliveredAt: Temporal.Instant | null;
+  /** Whether the customer asked for the service within the withdrawal period. */
+  readonly earlyPerformanceRequested: boolean;
   readonly paidAmount: Money;
   readonly schedule: ReservationServiceSchedule;
 };
 
 /**
+ * When a reservation's withdrawal period ends, exclusive. It counts from the
+ * first delivery of the confirmation. While none is recorded (unknown, late or
+ * bounced) the period hasn't begun, so it ends no earlier than one starting
+ * `now` would.
+ */
+export const getReservationWithdrawalPeriodEnd = (
+  {
+    confirmationDeliveredAt,
+  }: Pick<ReservationWithdrawalFacts, "confirmationDeliveredAt">,
+  now: Temporal.Instant
+) => getConsumerWithdrawalPeriodCutoff(confirmationDeliveredAt ?? now);
+
+/**
  * A reservation's withdrawal standing at `now`. A consumer may withdraw from a
- * paid, confirmed reservation until the withdrawal period ends while some unit
- * of its service hasn't started. Before the service starts the refund is the
- * whole amount paid; afterwards a started unit counts as supplied, so the
- * refund is the unstarted share, and a reservation whose every unit started
- * can't be withdrawn from.
+ * paid, confirmed reservation until the withdrawal period ends. The refund is
+ * the whole amount paid unless the customer asked for an early start: then a
+ * started unit counts as supplied, the refund is the unstarted share, and a
+ * reservation whose every unit started can't be withdrawn from. The terms
+ * close a Team Table at its booked start either way.
  */
 export const assessReservationWithdrawal = (
   facts: ReservationWithdrawalFacts,
@@ -68,9 +86,17 @@ export const assessReservationWithdrawal = (
   if (facts.purpose === "business") {
     return { withdrawable: false, reason: "business_purpose" };
   }
-  const periodEndsAt = getConsumerWithdrawalPeriodCutoff(facts.contractAt);
+  const periodEndsAt = getReservationWithdrawalPeriodEnd(facts, now);
   if (Temporal.Instant.compare(now, periodEndsAt) >= 0) {
     return { withdrawable: false, reason: "period_ended" };
+  }
+  if (!facts.earlyPerformanceRequested && facts.schedule.kind !== "table") {
+    return {
+      withdrawable: true,
+      refundAmount: facts.paidAmount,
+      refundBasis: { kind: "full" },
+      periodEndsAt,
+    };
   }
   const { unit, starts } = getReservationServiceUnits(facts.schedule);
   const refund = getUnstartedServiceRefund({

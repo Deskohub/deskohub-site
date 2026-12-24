@@ -191,7 +191,6 @@
   "accountReservationValidity": "Platnost",
   "accountReservationSetupFrom": "Příprava od {time}",
   "withdrawalLoading": "Načítáme podrobnosti odstoupení od smlouvy.",
-  "withdrawalUnavailableTitle": "Od této rezervace nejde odstoupit online",
   "withdrawalRefusedNotWithdrawable": "Online odstoupit jde jen od zaplacené a potvrzené rezervace.",
   "withdrawalRefusedBusinessPurpose": "Rezervace je objednaná na firmu, takže se na ni odstoupení od smlouvy nevztahuje.",
   "withdrawalRefusedPeriodEnded": "Lhůta pro odstoupení od smlouvy už uplynula.",

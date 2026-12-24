@@ -190,7 +190,6 @@
   "accountReservationValidity": "वैधता",
   "accountReservationSetupFrom": "तैयारी: {time} से",
   "withdrawalLoading": "अनुबंध से हटने का विवरण लोड हो रहा है।",
-  "withdrawalUnavailableTitle": "इस बुकिंग से ऑनलाइन नहीं हटा जा सकता",
   "withdrawalRefusedNotWithdrawable": "ऑनलाइन केवल भुगतान की गई और पुष्ट बुकिंग से ही हटा जा सकता है।",
   "withdrawalRefusedBusinessPurpose": "यह बुकिंग किसी व्यवसाय के लिए की गई थी, इसलिए इस पर अनुबंध से हटने का अधिकार लागू नहीं होता।",
   "withdrawalRefusedPeriodEnded": "अनुबंध से हटने की समय-सीमा समाप्त हो चुकी है।",

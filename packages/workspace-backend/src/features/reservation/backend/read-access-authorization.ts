@@ -62,7 +62,7 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
       .withActiveAccount(
         accountId,
         resolveHeldCustomerAccountLink(
-          customerAccountLinkSteps(links, dotypos, (id) =>
+          customerAccountLinkSteps(links, dotypos, sections, (id) =>
             // An existing link wins. Without one, guard before querying Dotypos.
             marker === "unreadable"
               ? Effect.succeed(true)

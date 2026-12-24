@@ -192,7 +192,6 @@
   "accountReservationValidity": "Термін дії",
   "accountReservationSetupFrom": "Підготовка з {time}",
   "withdrawalLoading": "Завантажуємо подробиці відмови від договору.",
-  "withdrawalUnavailableTitle": "Від цього бронювання не можна відмовитися онлайн",
   "withdrawalRefusedNotWithdrawable": "Онлайн можна відмовитися лише від оплаченого й підтвердженого бронювання.",
   "withdrawalRefusedBusinessPurpose": "Бронювання оформлено на компанію, тому право на відмову від договору на нього не поширюється.",
   "withdrawalRefusedPeriodEnded": "Строк для відмови від договору вже минув.",

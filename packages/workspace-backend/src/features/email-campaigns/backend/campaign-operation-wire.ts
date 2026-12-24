@@ -1,7 +1,6 @@
 import {
   type AdministrationOperationError,
   AutomationDryRunCustomer,
-  AutomationDryRunEmail,
   AutomationDryRun as AutomationDryRunSchema,
   AutomationRunDetail,
   AutomationRunPage,
@@ -97,8 +96,8 @@ const AutomationRunSummaryWithLifecycle = Schema.Struct({
 
 /**
  * The three automation reads answer the Admin UI with each customer's
- * lifecycle and each email's preheader, which the admin API leaves out, so
- * the wire extends their outputs.
+ * lifecycle, which the admin API leaves out, so the wire extends their
+ * outputs.
  */
 const outputsWithLifecycle = {
   getAutomationDryRun: Schema.Struct({
@@ -107,12 +106,6 @@ const outputsWithLifecycle = {
       Schema.Struct({
         ...AutomationDryRunCustomer.fields,
         lifecycle: CustomerLifecycle,
-      })
-    ),
-    emails: Schema.Array(
-      Schema.Struct({
-        ...AutomationDryRunEmail.fields,
-        preheader: Schema.optionalKey(Schema.String),
       })
     ),
   }),

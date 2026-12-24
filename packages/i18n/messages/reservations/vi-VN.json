@@ -11,6 +11,7 @@
   "reservationStatusAttention": "Cần chú ý",
   "reservationWithdrawalAction": "Rút khỏi hợp đồng",
   "withdrawalConfirmTitle": "Rút khỏi hợp đồng",
+  "withdrawalUnavailableTitle": "Không thể rút khỏi đặt chỗ này trực tuyến",
   "withdrawalReservationReference": "Mã đặt chỗ",
   "withdrawalReservationLabel": "Đặt chỗ",
   "withdrawalCustomerName": "Tên",

@@ -21,7 +21,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
 | `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listPasses`, `listReservationPassLinks` |
 | `AdminPayments` | `listFioOrderMovements`, `listFioSettlementQueue`, `listOperations`, `listOrders`, `loadOperation`, `loadOrder`, `recordFioManualRefund` |
-| `AdminReservations` | `cancelReservation`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
+| `AdminReservations` | `cancelReservation`, `countReservationsNeedingAttention`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
 | `AnalyticsWarehouse` | `dotyposCustomers` |
 | `Avatar` | `commitUpload`, `prepareUpload`, `remove` |
 | `Capabilities` | `exchange` |

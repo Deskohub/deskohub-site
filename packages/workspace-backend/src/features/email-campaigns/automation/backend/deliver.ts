@@ -20,7 +20,6 @@ import {
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import type { AutomationSendDeferralCause } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
 import { automationTickAtOrBefore } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
-import { isPassReminderKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-triggers";
 import type {
   CampaignId,
   CampaignSendId,
@@ -88,6 +87,14 @@ import {
   type AutomationRunExpectation,
   AutomationRunTransitions,
 } from "./automation-run-transitions";
+import {
+  type AutomationRunTrigger,
+  automationRunTriggerColumns,
+  hasReadableTrigger,
+  type ReadableAutomationRunTrigger,
+  triggeringReservationOf,
+  withAutomationRunTrigger,
+} from "./automation-run-trigger";
 import { lockTriggeringReservations } from "./automation-triggering-reservations";
 import {
   AutomationUnitFetchFailure,
@@ -100,7 +107,6 @@ import {
 import { makePassHolderGuard } from "./pass-holder-guard";
 import {
   makePassReminderDelivery,
-  type PassReminderRun,
   type PreparedPassReminder,
   renderPassReminderPublishedEmail,
 } from "./pass-reminder-delivery";
@@ -165,9 +171,10 @@ type SendStep = Extract<
   { readonly _tag: "Send" }
 >;
 
-type DeliverRun = PassReminderRun & {
+type DeliverRun = {
   readonly id: AutomationRunId;
-  readonly triggerReservationId: WorkspaceReservationId | null;
+  readonly dotyposCustomerId: DotyposCustomerId;
+  readonly trigger: AutomationRunTrigger;
 };
 
 /** What a deliver unit read live, outside any transaction (§5.9 step 1). */
@@ -214,21 +221,13 @@ export const makeDeliverHandler = Effect.gen(function* () {
   const runSettlement = yield* AutomationRunSettlement;
   const context = yield* Effect.context<WorkspaceDatabase | DotyposService>();
 
-  const passTrigger = {
-    dotyposCustomerId: runs.dotyposCustomerId,
-    triggerKind: runs.triggerKind,
-    triggerAt: runs.triggerAt,
-    triggerPassId: runs.triggerPassId,
-    passReminderContext: runs.passReminderContext,
-  };
-
   /** The unit's runs still open at their send step and owned by it. */
   const loadRuns = (unit: ClaimedAutomationUnit<DeliverSubject>) =>
     db
       .select({
         id: runs.id,
-        ...passTrigger,
-        triggerReservationId: runs.triggerReservationId,
+        dotyposCustomerId: runs.dotyposCustomerId,
+        ...automationRunTriggerColumns,
       })
       .from(runs)
       .where(
@@ -240,11 +239,17 @@ export const makeDeliverHandler = Effect.gen(function* () {
           eq(runs.phase, "ready")
         )
       )
-      .orderBy(asc(runs.id));
+      .orderBy(asc(runs.id))
+      .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)));
 
+  /** The send's run, if it reminds of a pass, with its recipient's language. */
   const loadPassReminderForSend = (sendId: CampaignSendId) =>
     db
-      .select({ ...passTrigger, locale: emailCampaignRecipients.locale })
+      .select({
+        dotyposCustomerId: runs.dotyposCustomerId,
+        ...automationRunTriggerColumns,
+        locale: emailCampaignRecipients.locale,
+      })
       .from(runs)
       .leftJoin(
         emailCampaignRecipients,
@@ -260,7 +265,17 @@ export const makeDeliverHandler = Effect.gen(function* () {
         )
       )
       .limit(1)
-      .pipe(Effect.map(([run]) => Option.fromNullishOr(run)));
+      .pipe(
+        Effect.map(([row]) =>
+          Option.flatMap(
+            Option.map(Option.fromNullishOr(row), withAutomationRunTrigger),
+            ({ trigger, ...run }) =>
+              trigger._tag === "PassReminder"
+                ? Option.some({ ...run, trigger })
+                : Option.none()
+          )
+        )
+      );
 
   /** The flow of the version an automated send pins. */
   const loadSendVersionFlow = (sendId: CampaignSendId) =>
@@ -289,10 +304,9 @@ export const makeDeliverHandler = Effect.gen(function* () {
   const readVisits = (open: readonly DeliverRun[]) =>
     Effect.flatMap(ReservationVisits, (visits) =>
       visits.ofReservations(
-        open.flatMap((run) =>
-          run.triggerReservationId !== null &&
-          readsTriggeringVisit(run.triggerKind)
-            ? [run.triggerReservationId]
+        open.flatMap(({ trigger }) =>
+          trigger._tag === "Reservation" && readsTriggeringVisit(trigger.kind)
+            ? [trigger.reservationId]
             : []
         )
       )
@@ -347,9 +361,12 @@ export const makeDeliverHandler = Effect.gen(function* () {
       Effect.bind("passReminder", ({ version, runs: [run, ...other] }) =>
         run &&
         other.length === 0 &&
-        isPassReminderKind(run.triggerKind) &&
+        run.trigger._tag === "PassReminder" &&
         version.purpose === "marketing"
-          ? passReminders.prepare(run)
+          ? passReminders.prepare({
+              dotyposCustomerId: run.dotyposCustomerId,
+              trigger: run.trigger,
+            })
           : Effect.succeed(Option.none<PreparedPassReminder>())
       ),
       Effect.bind("emailDocument", ({ version }) =>
@@ -475,7 +492,9 @@ export const makeDeliverHandler = Effect.gen(function* () {
     return Effect.Do.pipe(
       Effect.bind("cancellations", () =>
         lockTriggeringReservations(
-          input.facts.runs.map((run) => run.triggerReservationId)
+          input.facts.runs.flatMap(({ trigger }) =>
+            Option.toArray(triggeringReservationOf(trigger))
+          )
         )
       ),
       Effect.bind("ready", () =>
@@ -498,6 +517,15 @@ export const makeDeliverHandler = Effect.gen(function* () {
           .for("update")
           .pipe(Effect.map((locked) => new Set(locked.map(({ id }) => id))))
       ),
+      Effect.tap(({ ready }) =>
+        failUnreadable({
+          runIds: input.facts.runs.flatMap((run) =>
+            ready.has(run.id) && !hasReadableTrigger(run) ? [run.id] : []
+          ),
+          expect,
+          at: input.at,
+        })
+      ),
       Effect.bind("alreadySent", () =>
         sendStep.oncePerCustomer
           ? customersAlreadySentOnce(db, input.facts.campaignId, customers)
@@ -513,12 +541,13 @@ export const makeDeliverHandler = Effect.gen(function* () {
         ({ ready, cancellations, alreadySent, oneOffEmails }) =>
           Arr.groupBy(
             input.facts.runs
-              .flatMap((run) => (ready.has(run.id) ? [run] : []))
+              .filter(hasReadableTrigger)
+              .filter((run) => ready.has(run.id))
               .map((run) => ({
                 run,
                 verdict: deliverVerdictOf({
                   trigger: triggerVerdictOf({
-                    run,
+                    trigger: run.trigger,
                     facts: input.facts,
                     cancellations,
                     at: input.at,
@@ -588,6 +617,25 @@ export const makeDeliverHandler = Effect.gen(function* () {
       )
     );
   };
+
+  /** Runs whose stored trigger can't be read are never mailed. */
+  const failUnreadable = (input: {
+    readonly runIds: readonly AutomationRunId[];
+    readonly expect: AutomationRunExpectation;
+    readonly at: Temporal.Instant;
+  }) =>
+    Effect.logError("Automation runs with an unreadable trigger failed", {
+      runIds: input.runIds,
+    }).pipe(
+      Effect.andThen(
+        AutomationRunTransitions.end({
+          ...input,
+          outcome: "failed",
+          reason: "evaluation-unavailable",
+        })
+      ),
+      Effect.when(Effect.succeed(input.runIds.length > 0))
+    );
 
   /**
    * Stores deferred runs `waiting` at the Send step until their recheck,
@@ -960,40 +1008,39 @@ export const makeDeliverHandler = Effect.gen(function* () {
  * yet.
  */
 const triggerVerdictOf = (input: {
-  readonly run: DeliverRun;
-  readonly facts: DeliverFacts;
+  readonly trigger: ReadableAutomationRunTrigger;
+  readonly facts: Pick<DeliverFacts, "passReminder" | "visits">;
   readonly cancellations: WorkspaceCancellations;
   readonly at: Temporal.Instant;
-}): "send" | "withdraw" | "defer" => {
-  const { run } = input;
-  if (isPassReminderKind(run.triggerKind)) {
-    return Option.isSome(input.facts.passReminder) ? "send" : "withdraw";
-  }
-  const reservation = run.triggerReservationId;
-  if (reservation === null) return "send";
-  if (
-    withdrawnByWorkspaceCancellation(
-      { kind: run.triggerKind, at: run.triggerAt, reservationId: reservation },
-      input.cancellations
-    )
-  ) {
-    return "withdraw";
-  }
-  return Match.value(
-    triggeringVisitVerdict({
-      kind: run.triggerKind,
-      visit: Option.flatten(
-        Option.fromNullishOr(input.facts.visits.get(reservation))
-      ),
-      asOf: input.at,
+}): "send" | "withdraw" | "defer" =>
+  Match.value(input.trigger).pipe(
+    Match.tagsExhaustive({
+      Customer: () => "send" as const,
+      PassReminder: () =>
+        Option.isSome(input.facts.passReminder)
+          ? ("send" as const)
+          : ("withdraw" as const),
+      Reservation: (trigger) =>
+        withdrawnByWorkspaceCancellation(trigger, input.cancellations)
+          ? ("withdraw" as const)
+          : Match.value(
+              triggeringVisitVerdict({
+                kind: trigger.kind,
+                visit: Option.flatten(
+                  Option.fromNullishOr(
+                    input.facts.visits.get(trigger.reservationId)
+                  )
+                ),
+                asOf: input.at,
+              })
+            ).pipe(
+              Match.when("current", () => "send" as const),
+              Match.when("withdrawn", () => "withdraw" as const),
+              Match.when("moved", () => "defer" as const),
+              Match.exhaustive
+            ),
     })
-  ).pipe(
-    Match.when("current", () => "send" as const),
-    Match.when("withdrawn", () => "withdraw" as const),
-    Match.when("moved", () => "defer" as const),
-    Match.exhaustive
   );
-};
 
 /** Claims go in customer order, so concurrent claimers can't deadlock. */
 const claimOrder = Order.mapInput(
