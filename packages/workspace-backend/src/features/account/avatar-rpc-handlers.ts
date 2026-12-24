@@ -5,10 +5,13 @@ import { Config, Effect, Layer, Schema } from "effect";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { accountAccessRefused } from "./account-rpc-handlers";
+import { decideReleaseForCaller } from "./auth/caller-release";
 import {
   AccountFeatureWithheldError,
   requireAccountFeature,
 } from "./backend/account-feature-withheld";
+import { AccountAvatarReleaseGate } from "./backend/account-release-gates";
+import { AccountAvatarReleaseGateForRun } from "./backend/account-release-gates-run";
 import type { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import { CustomerAccountSections } from "./backend/customer-account-sections";
@@ -61,15 +64,23 @@ const CustomerAvatarSettingsFromConfig = Layer.effect(
 );
 
 /**
- * The verified session, the website's avatar release decision, then the
+ * The verified session, the avatar release for the caller, then the
  * session's linked account, in the order the website admits a mutation: a
  * withheld release refuses before the deletion refusal.
  */
-const admit = (released: boolean) =>
-  requireVerifiedSession.pipe(
-    Effect.andThen(requireAccountFeature("avatars", Effect.succeed(released))),
-    Effect.andThen(requireLinkedCustomerAccount)
-  );
+const admitted = requireVerifiedSession.pipe(
+  Effect.andThen(
+    requireAccountFeature(
+      "avatars",
+      decideReleaseForCaller(
+        AccountAvatarReleaseGate.isOpen.pipe(
+          Effect.provide(AccountAvatarReleaseGateForRun)
+        )
+      )
+    )
+  ),
+  Effect.andThen(requireLinkedCustomerAccount)
+);
 
 /**
  * The account's media critical section: under the account lock, with the
@@ -105,8 +116,8 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
       // Signing writes nothing: the upload stays in the account's staging
       // folder until committed, and deletion clears staging too.
       "Avatar.prepareUpload": Effect.fnUntraced(
-        function* ({ released }) {
-          const account = yield* admit(released);
+        function* () {
+          const account = yield* admitted;
           const namespace = yield* requireCustomerAvatarNamespace;
           const cloudinary = yield* CloudinaryService;
           return yield* guarded(
@@ -118,8 +129,8 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
         Effect.mapError(avatarRefused)
       ),
       "Avatar.commitUpload": Effect.fnUntraced(
-        function* ({ released, token }) {
-          const account = yield* admit(released);
+        function* ({ token }) {
+          const account = yield* admitted;
           const namespace = yield* requireCustomerAvatarNamespace;
           const cloudinary = yield* CloudinaryService;
           if (!Schema.is(CustomerAvatarStagingToken)(token)) {
@@ -154,8 +165,8 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
         Effect.mapError(avatarRefused)
       ),
       "Avatar.remove": Effect.fnUntraced(
-        function* ({ released }) {
-          const account = yield* admit(released);
+        function* () {
+          const account = yield* admitted;
           const namespace = yield* requireCustomerAvatarNamespace;
           const cloudinary = yield* CloudinaryService;
           const outcome = yield* guarded(

@@ -15,6 +15,7 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
@@ -71,6 +72,18 @@ const statusAuthorization = Layer.effect(
   }))
 );
 
+/** The seating map release for the caller, decided once per refresh. */
+const seatingMap = Layer.unwrap(
+  Effect.map(
+    decideReleaseForCaller(
+      SeatingMapReleaseGate.isOpen.pipe(
+        Effect.provide(SeatingMapReleaseGate.Live)
+      )
+    ),
+    SeatingMapReleaseGate.fromDecision
+  )
+);
+
 type StatusServices<E, R> = (
   input: typeof RefreshReservationStatusRequest.Type,
   analytics: (typeof PaymentAnalytics.Type)[],
@@ -106,10 +119,7 @@ const runtime = (
               ReservationInvitees.OverDatabaseAndKeys.pipe(
                 Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
               ),
-              Layer.succeed(SeatingMapReleaseGate, {
-                isOpen: Effect.succeed(input.release.seatingMap),
-                decision: Effect.succeed(input.release.seatingMap),
-              })
+              seatingMap
             )
           ),
           Layer.provideMerge(payments.layer),

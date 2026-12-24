@@ -11,6 +11,7 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
 import { prepareWorkspacePayState } from "../reservation/backend/reservation-booking.service";
 import { PayState, signedPayStateSchema } from "./backend/checkout/pay-state";
@@ -21,6 +22,10 @@ import {
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
+import {
+  decideCheckoutRelease,
+  decideDiscountRelease,
+} from "./checkout-release-decision";
 import {
   authorizeMockPaymentRpc,
   decideMockPaymentRpc,
@@ -48,8 +53,7 @@ const payableCheckout = PayableCheckout.Default.pipe(
 );
 
 const discountMutation = <A extends object, E, R>(
-  effect: Effect.Effect<A, E, R>,
-  release: Parameters<typeof checkoutDiscountRuntime>[0]
+  effect: Effect.Effect<A, E, R>
 ) =>
   collectCacheInvalidation(
     effect.pipe(
@@ -61,9 +65,12 @@ const discountMutation = <A extends object, E, R>(
         )
       ),
       Effect.provide(
-        checkoutDiscountRuntime(release).pipe(
-          Layer.provideMerge(payableCheckout)
-        )
+        Layer.unwrap(
+          Effect.map(
+            decideReleaseForCaller(decideDiscountRelease),
+            checkoutDiscountRuntime
+          )
+        ).pipe(Layer.provideMerge(payableCheckout))
       ),
       Effect.mapError(() => new PayStateRejected())
     )
@@ -105,8 +112,9 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
       const referralCookie = { value: input.referralCode };
       const schedules: ReservationHoldCleanupSchedule[] = [];
       const events: (typeof preparePayStateAnalyticsSchema.Type)[number][] = [];
+      const release = yield* decideReleaseForCaller(decideCheckoutRelease);
       return yield* collectCacheInvalidation(
-        (submission.entryPackId && !input.release.coworkPasses
+        (submission.entryPackId && !release.coworkPasses
           ? Effect.fail(new EntryPackUnavailableError({}))
           : prepareWorkspacePayState(submission)
         ).pipe(
@@ -163,6 +171,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
           Effect.provide(
             preparePayStateRuntime(
               input,
+              release,
               referralCookie,
               events,
               schedules
@@ -214,22 +223,18 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
     "Checkout.applyDiscountCode": Effect.fnUntraced(function* ({
       payStateToken,
       submittedCode,
-      release,
     }) {
       const { locale } = yield* Caller;
       return yield* discountMutation(
-        applyDiscountCodeToPayState({ payStateToken, submittedCode, locale }),
-        release
+        applyDiscountCodeToPayState({ payStateToken, submittedCode, locale })
       );
     }),
     "Checkout.clearDiscountCode": Effect.fnUntraced(function* ({
       payStateToken,
-      release,
     }) {
       const { locale } = yield* Caller;
       return yield* discountMutation(
-        clearDiscountCodeFromPayState({ payStateToken, locale }),
-        release
+        clearDiscountCodeFromPayState({ payStateToken, locale })
       );
     }),
   })

@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Option,
+  Redacted,
+  Schema,
+  SchemaAST,
+} from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readAccountBaseline } from "./fixtures/account-baseline";
@@ -5676,3 +5684,39 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
     });
   }
 });
+
+/** The requests whose release switches the backend decides itself. */
+const withoutReleaseAnswers = {
+  "Account.completeProfile": "released",
+  "Account.updateProfile": "released",
+  "Avatar.commitUpload": "released",
+  "Avatar.prepareUpload": "released",
+  "Avatar.remove": "released",
+  "Checkout.applyDiscountCode": "release",
+  "Checkout.clearDiscountCode": "release",
+  "Checkout.continueReservationPayment": "release",
+  "Checkout.preparePayState": "release",
+  "Checkout.preparePaymentRetry": "release",
+  "Checkout.refreshReservationStatus": "release",
+  "Checkout.submitReservation": "release",
+  "PassesCheckout.beginEntryPack": "release",
+  "PassesCheckout.beginUnlimited": "release",
+  "PassesCheckout.pay": "release",
+  "PassesCheckout.reprice": "release",
+  "Referrals.accountSummary": "released",
+  "Referrals.acknowledgeSignupNotice": "released",
+  "WebMcp.prepareQuote": "release",
+} as const;
+
+test.each(Object.entries(withoutReleaseAnswers))(
+  "%s is readable without the caller's %s answer",
+  (tag, field) => {
+    const payload = WorkspaceRpcs.requests.get(tag)?.payloadSchema;
+    if (payload?.ast._tag !== "Objects")
+      throw new Error(`Missing request ${tag}`);
+    const answer = payload.ast.propertySignatures.find(
+      ({ name }) => name === field
+    );
+    expect(answer && SchemaAST.isOptional(answer.type)).toBe(true);
+  }
+);

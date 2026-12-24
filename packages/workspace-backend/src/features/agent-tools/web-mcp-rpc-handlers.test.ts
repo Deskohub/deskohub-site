@@ -7,7 +7,6 @@ import {
 import { getQuoteResultSchema } from "@deskohub/workspace-domain/features/agent-tools/get-quote.schema";
 import { layerCallerContextClient } from "@deskohub/workspace-rpc";
 import {
-  type WebMcpPrepareQuoteRequest,
   WebMcpPrepareQuoteResult,
   WebMcpRpcs,
 } from "@deskohub/workspace-rpc/web-mcp";
@@ -33,6 +32,7 @@ import {
 } from "../../shared/backend/request-budget/request-budget.service";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
+import { onlyReleased } from "../feature-flags/backend/fixed-release-switches.test-utils";
 import { makeWebMcpRpcHandlers } from "./web-mcp-rpc-handlers";
 
 // A pool that never connects: every stubbed call issues no query.
@@ -94,24 +94,21 @@ const sealingConfiguration = ConfigProvider.layer(
   })
 );
 
-const openRelease = { coworkPasses: true, overnight: true };
-
 const prepareQuote = (
   dependencies: {
     readonly standing: Parameters<typeof account>[0];
     readonly spend: RequestBudgetSpend;
+    readonly passesReleased?: boolean;
   },
-  payload: {
-    readonly input: Schema.Json;
-    readonly release?: (typeof WebMcpPrepareQuoteRequest.Type)["release"];
-  }
+  payload: { readonly input: Schema.Json }
 ) =>
   Effect.runPromise(
     RpcTest.makeClient(WebMcpRpcs, { flatten: true }).pipe(
       Effect.flatMap((client) =>
         client("WebMcp.prepareQuote", {
-          input: payload.input,
-          release: payload.release ?? openRelease,
+          ...payload,
+          // An older website's answer, which the backend's own switch overrules.
+          release: { coworkPasses: true, overnight: true },
         })
       ),
       Effect.exit,
@@ -132,7 +129,12 @@ const prepareQuote = (
             userAgent: Option.none(),
           })
         ).pipe(
-          Layer.provide(untouchedDatabase),
+          Layer.provide([
+            untouchedDatabase,
+            dependencies.passesReleased === false
+              ? onlyReleased("overnight_stays")
+              : onlyReleased("cowork_passes", "overnight_stays"),
+          ]),
           Layer.provideMerge(sealingConfiguration)
         )
       )
@@ -156,11 +158,8 @@ const granted = RequestBudgetSpend.Granted();
 describe("WebMcp.prepareQuote", () => {
   test("closed pass funding refuses before reading the session", async () => {
     const exit = await prepareQuote(
-      { standing: "unauthenticated", spend: granted },
-      {
-        input: null,
-        release: { ...openRelease, coworkPasses: false },
-      }
+      { standing: "unauthenticated", spend: granted, passesReleased: false },
+      { input: null }
     );
 
     expect(exit).toEqual(failedWith("WebMcpPassesClosed"));

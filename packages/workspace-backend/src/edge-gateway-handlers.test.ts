@@ -7,12 +7,14 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Cause, Context, Effect, Exit, Layer, Option, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
+import { WorkspaceDatabase } from "./db/database.service";
 import { EdgeGatewayRpcHandlers } from "./edge-gateway-handlers";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { AdminApiGateway } from "./features/admin-cli/admin-api-gateway";
 import { AgentToolsGateway } from "./features/agent-tools/agent-tools-gateway";
 import { WebMcpGateway } from "./features/agent-tools/web-mcp-gateway";
 import { CustomerApiGateway } from "./features/customer-api/customer-api-gateway";
+import { onlyReleased } from "./features/feature-flags/backend/fixed-release-switches.test-utils";
 import { CallerContextLive } from "./workspace-rpc-handlers";
 
 const publicOrigin = "https://workspace.example";
@@ -77,7 +79,13 @@ const forward = (
           EdgeGatewayRpcHandlers,
           CallerContextLive,
           callerLayer
-        ).pipe(Layer.provide(gatewayLayer))
+        ).pipe(
+          Layer.provide([
+            gatewayLayer,
+            onlyReleased(),
+            Layer.mock(WorkspaceDatabase, {}),
+          ])
+        )
       )
     )
   );
@@ -96,7 +104,13 @@ const forwardStream = (exchange: typeof HttpExchangeRequest.Type) =>
           EdgeGatewayRpcHandlers,
           CallerContextLive,
           callerLayer
-        ).pipe(Layer.provide(gateways({ auth: null })))
+        ).pipe(
+          Layer.provide([
+            gateways({ auth: null }),
+            onlyReleased(),
+            Layer.mock(WorkspaceDatabase, {}),
+          ])
+        )
       )
     )
   );

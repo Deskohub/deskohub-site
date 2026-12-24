@@ -69,6 +69,7 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
+import type { CheckoutRelease } from "./checkout-release-decision";
 import {
   checkoutNexiService,
   reservationPaymentAccount,
@@ -333,9 +334,7 @@ export const paymentFinalizationRuntime = (input: {
 
 export const checkoutPaymentRuntime = (input: {
   readonly provider: PaymentProviderMode;
-  readonly release: Parameters<typeof checkoutDiscountRuntime>[0] & {
-    readonly coworkPasses: boolean;
-  };
+  readonly release: CheckoutRelease;
   readonly analytics: ICheckoutAnalytics;
   /** Collects the queue messages the caller publishes after the call. */
   readonly publications: QueuePublication[];
@@ -364,10 +363,7 @@ export const checkoutPaymentRuntime = (input: {
               Duration.millis(timeout)
             ),
             checkoutDiscountRuntime(input.release),
-            Layer.succeed(CoworkPassesReleaseGate, {
-              isOpen: Effect.succeed(input.release.coworkPasses),
-              decision: Effect.succeed(input.release.coworkPasses),
-            })
+            CoworkPassesReleaseGate.fromDecision(input.release.coworkPasses)
           )
         ),
         Layer.provideMerge(PayableCheckout.Default),
