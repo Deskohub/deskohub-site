@@ -82,7 +82,9 @@ resource.
   a minute, or after the seconds in its `Retry-After`, an hour at most.
   When only the server's own fetch limits refuse the fetch, the copy is
   served for an hour, because any caller can spend those limits. Without a
-  usable copy the answer is 503 `temporarily_unavailable`.
+  usable copy the answer is 503 `temporarily_unavailable`. A code exchange
+  resolves the client before it consumes the code, so the same code works on
+  the retry.
 - Any other failure refuses the client: a 3xx or any other 4xx, an
   invalid document, an unresolvable name, a TLS failure, or a private
   address. A refusal also dates `updated_at` to 1970, so no instance serves
@@ -95,7 +97,10 @@ resource.
   exchange or refresh answers 503 `temporarily_unavailable`, also when the
   assertion names a key the cached document lacks. No signature is accepted
   without its key. A bad signature or a refused key document is
-  `invalid_client`.
+  `invalid_client`. Each instance looks unknown keys up at most once in ten
+  seconds per key document. The request that looked gets `invalid_client` for
+  a key still unknown; others in those seconds get the 503, since the key may
+  have been published after the lookup.
 - `onClientResolutionFailed` logs a reason code (`document-refused`,
   `fetch-limited`, `host-error`, `network-failure`, `timed-out`) and whether
   the copy was served, never the client URL. A 503 from the token

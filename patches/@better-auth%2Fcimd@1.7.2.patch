@@ -54,7 +54,7 @@ index fad216b..1c42bdd 100644
 +export { type CimdClientCreatedEvent, type CimdClientRefreshedEvent, type CimdClientResolutionFailedEvent, type CimdMetadataFetchPolicy, type CimdMetadataProfile, type CimdMetadataValidationOptions, type CimdMetadataValidationResult, type CimdOptions, cimd, createCimdClientDiscovery, isCimdClientIdUrlCandidate, validateCimdMetadata, validateClientIdUrl };
 \ No newline at end of file
 diff --git a/dist/index.mjs b/dist/index.mjs
-index ac68cec..f3d18df 100644
+index ac68cec..cb94d2c 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1,5 +1,5 @@
@@ -147,7 +147,7 @@ index ac68cec..f3d18df 100644
  	const metadataCache = /* @__PURE__ */ new Map();
  	const inFlightResolutionByClientId = /* @__PURE__ */ new Map();
  	const lastFetchStartAtMsByClientId = /* @__PURE__ */ new Map();
-@@ -667,7 +691,86 @@ function createCimdResolver(cimdOptions) {
+@@ -667,7 +691,89 @@ function createCimdResolver(cimdOptions) {
  			originState.activeFetchCount -= 1;
  		};
  	};
@@ -173,7 +173,13 @@ index ac68cec..f3d18df 100644
 +		update: { updatedAt: /* @__PURE__ */ new Date(0) }
 +	});
 +	const settleFailedResolution = async (ctx, oauthOptions, clientId, existingClient, error) => {
-+		if (temporaryFetchFailures.has(error)) throw error;
++		const temporaryFailure = temporaryFetchFailures.get(error);
++		if (temporaryFailure !== void 0) {
++			// Set before the in-flight entry is released, so no request falls
++			// between them and meets the per-client interval instead.
++			if (existingClient) deferFailedHost(clientId, temporaryFailure.retryAfterSeconds);
++			throw error;
++		}
 +		try {
 +			if (!(error instanceof APIError)) throw error;
 +			if (existingClient && isWithinStaleBound(existingClient, staleIfErrorMs)) await endStoredClientGrace(ctx, oauthOptions, clientId);
@@ -210,7 +216,7 @@ index ac68cec..f3d18df 100644
 +			});
 +			throw error;
 +		}
-+		const { reason, retryAfterSeconds } = failure;
++		const { reason } = failure;
 +		const oauthOptions = ctx.context.getPlugin("oauth-provider").options;
 +		// Read again: a concurrent refusal or revocation may have landed while
 +		// the fetch was running.
@@ -222,10 +228,7 @@ index ac68cec..f3d18df 100644
 +			servedStoredClient,
 +			context: ctx
 +		});
-+		if (servedStoredClient) {
-+			if (reason !== "fetch-limited") deferFailedHost(clientId, retryAfterSeconds);
-+			return storedClient;
-+		}
++		if (servedStoredClient) return storedClient;
 +		// The host's last answer was a refusal, and only this server's limits
 +		// keep it from being asked again.
 +		if (reason === "fetch-limited" && storedClient && new Date(storedClient.updatedAt).getTime() === 0) throw invalidClient("Metadata document was refused");
@@ -235,7 +238,7 @@ index ac68cec..f3d18df 100644
  		if (!isCimdClientIdUrlCandidate(clientId)) return null;
  		const provider = ctx.context.getPlugin("oauth-provider");
  		if (!provider) throw new BetterAuthError("cimd discovery invoked without the oauth-provider plugin installed");
-@@ -678,6 +781,7 @@ function createCimdResolver(cimdOptions) {
+@@ -678,6 +784,7 @@ function createCimdResolver(cimdOptions) {
  			if (existingClient) return existingClient;
  			return persistMetadataDocumentClient(ctx, clientId, cachedEntry.metadata, cimdOptions, oauthOptions);
  		}
@@ -243,7 +246,7 @@ index ac68cec..f3d18df 100644
  		const inFlightResolution = inFlightResolutionByClientId.get(clientId);
  		if (inFlightResolution) return inFlightResolution;
  		const releaseMetadataFetchPermit = acquireMetadataFetchPermit(clientId);
-@@ -692,8 +796,9 @@ function createCimdResolver(cimdOptions) {
+@@ -692,8 +799,9 @@ function createCimdResolver(cimdOptions) {
  			const nextEntry = createCacheEntry(metadata, fetched.status === "modified" ? fetched.cacheHeaders : mergeCacheHeaders(cachedEntry.responseCacheHeaders, fetched.cacheHeaders), metadataRevalidationInterval, Date.now());
  			if (nextEntry) storeCacheEntry(clientId, nextEntry);
  			else metadataCache.delete(clientId);
@@ -254,7 +257,7 @@ index ac68cec..f3d18df 100644
  		inFlightResolutionByClientId.set(clientId, resolution);
  		try {
  			return await resolution;
-@@ -702,6 +807,13 @@ function createCimdResolver(cimdOptions) {
+@@ -702,6 +810,13 @@ function createCimdResolver(cimdOptions) {
  			releaseMetadataFetchPermit();
  		}
  	};

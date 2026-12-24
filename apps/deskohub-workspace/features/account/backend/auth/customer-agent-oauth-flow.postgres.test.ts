@@ -1083,10 +1083,13 @@ describe.skipIf(!testDatabase)(
 
     describe("while an assistant's metadata document can't be refetched", () => {
       /** A connected assistant and the ways it uses its tokens. */
-      const connectOnHost = async () => {
+      const connectOnHost = async (
+        options: Parameters<typeof makeTestAuth>[0] = {}
+      ) => {
         const agent = makeAgentOnHost();
         const sentLinks: CapturedMagicLink[] = [];
         const auth = makeTestAuth({
+          ...options,
           sentLinks,
           clientMetadataTransport: agent.clientMetadataTransport,
         });
@@ -1256,6 +1259,65 @@ describe.skipIf(!testDatabase)(
           await ageStoredClient(agent.clientId, 2);
           expect(await check()).toBe("unavailable");
           expect(agent.fetches()).toBe(spent);
+        });
+      });
+
+      test("accepts checks that arrive while the fetch of a failing host is given up", async () => {
+        const interleaving = makeInterleavingDatabase();
+        const { agent, check } = await connectOnHost({
+          database: interleaving.database,
+          createCustomerAccount: realCreateCustomerAccount,
+        });
+        // Older than the hour that this server's own fetch limits allow.
+        await ageStoredClient(agent.clientId, 2);
+        const before = agent.fetches();
+        const reasons: string[] = [];
+        agent.answerWith(() => {
+          // The failed fetch reads the stored client again before serving it.
+          interleaving.before("findOne", "oauthClient", async () => {
+            reasons.push(await check());
+          });
+          return hostError();
+        });
+
+        for (const seconds of [2, 70]) {
+          await secondsLater(seconds, async () => {
+            reasons.push(
+              ...(await Promise.all(Array.from({ length: 5 }, () => check())))
+            );
+          });
+        }
+
+        expect(reasons).toEqual(Array.from({ length: 12 }, () => "Success"));
+        expect(agent.fetches()).toBe(before + 2);
+      });
+
+      test("doesn't spend the code of an assistant it asks to retry", async () => {
+        const { agent, auth, customer } = await connectOnHost();
+        const code = await authorizeSignedIn(
+          auth,
+          customer.cookie,
+          agent,
+          "granted"
+        );
+        await ageStoredClient(agent.clientId, 25);
+        agent.answerWith(hostError);
+        await secondsLater(2, async () => {
+          const refused = await exchangeCode(auth, code);
+          expect(refused.status).toBe(503);
+          expect(refused.headers.get("retry-after")).toBe("5");
+          expect((await readTokenError(refused)).error).toBe(
+            "temporarily_unavailable"
+          );
+        });
+
+        agent.answerWith(agent.publish({ "cache-control": "max-age=1" }));
+        await secondsLater(8, async () => {
+          expect((await exchangeCode(auth, code)).status).toBe(200);
+          // The code still works only once.
+          const repeated = await exchangeCode(auth, code);
+          expect(repeated.status).toBe(400);
+          expect((await readTokenError(repeated)).error).toBe("invalid_grant");
         });
       });
 
@@ -3071,12 +3133,16 @@ describe.skipIf(!testDatabase)(
         } = await makeDirectoryClients();
         let answerKeys: MetadataAnswer | undefined;
         const sentLinks: CapturedMagicLink[] = [];
+        let keyFetches = 0;
         const auth = makeTestAuth({
           sentLinks,
-          clientMetadataTransport: async (input, init) =>
-            answerKeys && String(input) === chatGptClientMetadata.jwks_uri
-              ? answerKeys(init)
-              : documents.transport(input),
+          clientMetadataTransport: async (input, init) => {
+            if (String(input) !== chatGptClientMetadata.jwks_uri) {
+              return documents.transport(input);
+            }
+            keyFetches += 1;
+            return answerKeys ? answerKeys(init) : documents.transport(input);
+          },
         });
         const { cookie } = await signIn(auth, sentLinks);
         const pkce = await makePkce();
@@ -3125,6 +3191,7 @@ describe.skipIf(!testDatabase)(
           answerKeysWith: (answer: MetadataAnswer | undefined) => {
             answerKeys = answer;
           },
+          keyFetches: () => keyFetches,
         };
       };
 
@@ -3197,9 +3264,66 @@ describe.skipIf(!testDatabase)(
         expect((await readTokenError(forged)).error).toBe("invalid_client");
 
         answerKeysWith(undefined);
-        const unknown = await requestToken(auth, await signedByOtherKey());
+        await secondsLater(11, async () => {
+          const unknown = await requestToken(auth, await signedByOtherKey());
+          expect(unknown.status).toBe(401);
+          expect((await readTokenError(unknown)).error).toBe("invalid_client");
+        });
+      });
+
+      test("looks unknown keys up once in ten seconds, and accepts a new key after them", async () => {
+        const {
+          auth,
+          client,
+          exchange,
+          refreshForm,
+          answerKeysWith,
+          keyFetches,
+        } = await authorizeSigned();
+        const exchanged = await exchange();
+        expect(exchanged.status).toBe(200);
+        const tokens = await readTokenResponse(exchanged);
+        const newKey = await makeClientSigningKey();
+        const signedByNewKey = async () =>
+          requestToken(auth, {
+            ...(await refreshForm(tokens)),
+            client_assertion: await newKey.assertion(client.clientId),
+          });
+
+        // The lookup answers for the first request. The key may have been
+        // published since it, so the others are asked to retry.
+        const before = keyFetches();
+        const unknown = await signedByNewKey();
         expect(unknown.status).toBe(401);
         expect((await readTokenError(unknown)).error).toBe("invalid_client");
+        for (const response of await Promise.all(
+          Array.from({ length: 5 }, signedByNewKey)
+        )) {
+          expect(response.status).toBe(503);
+          expect(Number(response.headers.get("retry-after"))).toBeWithin(1, 11);
+        }
+        expect(keyFetches()).toBe(before + 1);
+
+        answerKeysWith(() => Response.json(newKey.jwks));
+        await secondsLater(11, async () => {
+          expect((await signedByNewKey()).status).toBe(200);
+        });
+        expect(keyFetches()).toBe(before + 2);
+
+        // A failing key host is asked no more often.
+        answerKeysWith(hostError);
+        const otherKey = await makeClientSigningKey();
+        await secondsLater(30, async () => {
+          for (let index = 0; index < 5; index += 1) {
+            await expectRetryLater(
+              await requestToken(auth, {
+                ...(await refreshForm(tokens)),
+                client_assertion: await otherKey.assertion(client.clientId),
+              })
+            );
+          }
+        });
+        expect(keyFetches()).toBe(before + 3);
       });
 
       test.each([
