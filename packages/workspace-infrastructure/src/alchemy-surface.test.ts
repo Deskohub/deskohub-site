@@ -300,9 +300,9 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants, one enqueuer grant per queue producer and one
       // tasks invoker actAs grant per queue publisher.
-      "GCP.IAM.Member": 24,
+      "GCP.IAM.Member": 25,
       "GCP.CloudTasks.Queue": 7,
-      "GCP.CloudScheduler.Job": 10,
+      "GCP.CloudScheduler.Job": 11,
       "GCP.Monitoring.AlertPolicy": 4,
     });
     // The publisher and API reader grants name the declared bucket's output.
@@ -394,8 +394,8 @@ describe("Alchemy beta.87 surface", () => {
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
       "GCP.Run.Service": 4,
-      // Twenty-four foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 30,
+      // Twenty-five foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 31,
     });
     for (const id of [
       "TasksWorkerInvoker",
