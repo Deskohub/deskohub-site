@@ -271,6 +271,8 @@ export const staffHandoffs = {
   },
   reservations: {
     "AdminReservations.cancelReservation": workflows.reservations,
+    "AdminReservations.countReservationsNeedingAttention":
+      workflows.reservations,
     "AdminReservations.countReservationsNeedingRefund": workflows.reservations,
     "AdminReservations.exportReservations": workflows.reservations,
     "AdminReservations.findReservationId": workflows.reservations,

@@ -1,4 +1,8 @@
-import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
+import {
+  customerLifecycle,
+  type DotyposCustomerId,
+  DotyposService,
+} from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import type { CustomerProfileSave } from "@deskohub/workspace-customer-api";
@@ -32,7 +36,7 @@ import {
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, isNull } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
+import { Data, DateTime, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   customerAccounts,
@@ -144,6 +148,11 @@ const isVoidedUnlimitedDraft = ({
   order.activePaymentAttemptId === null &&
   (order.paymentState === "not_started" || order.paymentState === "expired");
 
+/**
+ * The Dotypos customer a pass names as its holder: the holder account's
+ * linked one, else the current customer of the holder's email, else a new one
+ * under the recipient's name. A customer whose record expired gets a new one.
+ */
 export const resolvePassHolderCustomer = Effect.fn("resolvePassHolderCustomer")(
   function* (input: {
     readonly accountId: CustomerAccountId;
@@ -164,36 +173,54 @@ export const resolvePassHolderCustomer = Effect.fn("resolvePassHolderCustomer")(
       new UnlimitedPassAdmissionError({ reason: "holder-unavailable" });
     if (!holder) return yield* unavailable();
     if (holder.customerId) return holder.customerId;
-    const dotypos = yield* DotyposService;
-    const lookup = () =>
-      dotypos.findCustomer(
-        { firstName: "", email: input.email },
-        { lookupFields: ["email"] }
-      );
-    const existing = yield* lookup();
-    if (existing._tag === "Matched") return existing.customer.id;
-    if (existing._tag !== "NotFound" || !input.recipientName)
-      return yield* unavailable();
-    const { firstName, lastName = "" } = splitCustomerName(input.recipientName);
-    const created = yield* dotypos.createCustomer({
-      email: input.email,
-      firstName,
-      lastName,
-      addressLine1: "",
-      addressLine2: "",
-      city: "",
-      zip: "",
-      country: "",
-      companyName: "",
-      companyId: "",
-      vatId: "",
-    });
-    if (created.id) return created.id;
-    const reread = yield* lookup();
-    if (reread._tag === "Matched") return reread.customer.id;
-    return yield* unavailable();
+    return yield* resolveCustomerByEmail(input).pipe(
+      WorkspaceLockSections.customerEmail(input.email),
+      Effect.flatMap((id) => (id ? Effect.succeed(id) : unavailable()))
+    );
   }
 );
+
+const resolveCustomerByEmail = Effect.fnUntraced(function* (input: {
+  readonly email: string;
+  readonly recipientName?: string;
+}) {
+  const dotypos = yield* DotyposService;
+  const lookup = Effect.gen(function* () {
+    const found = yield* dotypos.findCustomer(
+      { firstName: "", email: input.email },
+      { lookupFields: ["email"] }
+    );
+    if (found._tag === "NotFound") return { kind: "none" as const };
+    if (found._tag !== "Matched") return { kind: "unusable" as const };
+    const lifecycle = customerLifecycle(
+      found.customer,
+      yield* DateTime.nowAsDate
+    );
+    return lifecycle === "active"
+      ? { kind: "current" as const, id: found.customer.id }
+      : { kind: "none" as const };
+  });
+  const existing = yield* lookup;
+  if (existing.kind === "current") return existing.id;
+  if (existing.kind === "unusable" || !input.recipientName) return undefined;
+  const { firstName, lastName = "" } = splitCustomerName(input.recipientName);
+  const created = yield* dotypos.createCustomer({
+    email: input.email,
+    firstName,
+    lastName,
+    addressLine1: "",
+    addressLine2: "",
+    city: "",
+    zip: "",
+    country: "",
+    companyName: "",
+    companyId: "",
+    vatId: "",
+  });
+  if (created.id) return created.id;
+  const reread = yield* lookup;
+  return reread.kind === "current" ? reread.id : undefined;
+});
 
 const retireUnrecordedUnlimitedDraft = Effect.fn(
   "retireUnrecordedUnlimitedDraft"
@@ -490,9 +517,7 @@ const continueUnlimitedPassPurchase = Effect.fn(
                 ...(input.recipientName && {
                   recipientName: input.recipientName,
                 }),
-              }).pipe(
-                WorkspaceLockSections.unlimitedGiftCustomer(holderAccountId)
-              ),
+              }),
             }
           : buyer;
 

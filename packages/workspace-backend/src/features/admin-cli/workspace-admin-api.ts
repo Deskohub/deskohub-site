@@ -200,19 +200,28 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               .pipe(
                 Effect.flatMap((source) => administration.loadOverview(source))
               ),
+            attentionNeeded: administration.countReservationsNeedingAttention(),
             refundsNeeded: administration.countReservationsNeedingRefund(),
             heldPassWithdrawals: passWithdrawals.countHeld(),
           },
           { concurrency: "unbounded" }
         ).pipe(
-          Effect.map(({ overview, refundsNeeded, heldPassWithdrawals }) => ({
-            ...overview,
-            refundAttention: { unavailable: false, value: refundsNeeded },
-            passWithdrawalAttention: {
-              unavailable: false,
-              value: heldPassWithdrawals,
-            },
-          })),
+          Effect.map(
+            ({
+              attentionNeeded,
+              overview,
+              refundsNeeded,
+              heldPassWithdrawals,
+            }) => ({
+              ...overview,
+              attention: { unavailable: false, value: attentionNeeded },
+              refundAttention: { unavailable: false, value: refundsNeeded },
+              passWithdrawalAttention: {
+                unavailable: false,
+                value: heldPassWithdrawals,
+              },
+            })
+          ),
           mapServiceFailure
         )
       )

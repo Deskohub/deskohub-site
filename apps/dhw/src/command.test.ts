@@ -406,7 +406,7 @@ describe("dhw mutation commands", () => {
     );
   });
 
-  test("includes refund attention in overview JSON", async () => {
+  test("reports what needs attention in the overview", async () => {
     const overview = Schema.decodeUnknownSync(AdministrationOverview)({
       today: { completed: 1, unavailable: false, value: 2 },
       upcoming: { completed: 3, unavailable: false, value: 4 },
@@ -421,6 +421,7 @@ describe("dhw mutation commands", () => {
         unavailable: false,
         value: 8,
       },
+      attention: { unavailable: false, value: 11 },
       refundAttention: { unavailable: false, value: 9 },
     });
     const { layer, output } = makeCommandLayer({
@@ -429,9 +430,15 @@ describe("dhw mutation commands", () => {
 
     await runCommand(["--json", "overview"], layer).pipe(Effect.runPromise);
 
-    expect(JSON.parse(output.join("")).refundAttention).toEqual(
-      overview.refundAttention
-    );
+    expect(JSON.parse(output.join(""))).toMatchObject({
+      attention: overview.attention,
+      refundAttention: overview.refundAttention,
+    });
+    output.length = 0;
+    await runCommand(["overview"], layer).pipe(Effect.runPromise);
+    const lines = output.join("").split("\n");
+    expect(lines.some((line) => line.includes("11"))).toBe(true);
+    expect(lines.some((line) => line.includes("9"))).toBe(true);
   });
 
   test("requires explicit confirmation for non-interactive revocation", async () => {

@@ -520,7 +520,23 @@
   "administrationPaymentTimelineStartedTitle": "Payment started",
   "administrationPaymentTimelineUnsuccessfulTitle": "Payment unsuccessful",
   "administrationPaymentViewPass": "View pass",
-  "administrationRefundAttentionDescription": "Their payment was received, but the reservation could not be provided or was cancelled. Refunds are not issued automatically; refund them in Nexi and they leave this list once Nexi reports the refund.",
+  "administrationReservationAttentionDescription": "Something about them needs a decision or a fix, such as a payment to review or access details that did not reach the customer. The status in the list says what.",
+  "administrationReservationAttentionReview": "Review reservations",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} reservation needs attention.",
+        "countPlural=other": "{formattedCount} reservations need attention."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "A payment for each of them has to be returned, which does not happen automatically. Refund a card payment in Nexi. Return a QR payment from Fio and record the refund on its order. A reservation leaves this list once its refund is reported or recorded.",
   "administrationRefundAttentionReview": "Review refunds",
   "administrationRefundAttentionTitle": [
     {
@@ -677,13 +693,13 @@
   "administrationReservationLifecycleStageHeld": "Held",
   "administrationReservationLifecycleStageHeldNote": "Reservation is held",
   "administrationReservationLifecycleStageHoldExpired": "Hold expired",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Waiting for the held booking to be released",
+  "administrationReservationLifecycleStageHoldExpiredNote": "The hold ended before a booking was made",
   "administrationReservationLifecycleStagePaid": "Paid",
   "administrationReservationLifecycleStagePaidNote": "Payment was recorded",
   "administrationReservationLifecycleStageReached": "Reached",
   "administrationReservationLifecycleStageStarted": "Started",
   "administrationReservationLifecycleStageStartedNote": "Checkout workflow created",
-  "administrationReservationLifecycleWaitingForCleanup": "Waiting for cleanup",
+  "administrationReservationLifecycleExpiredUnbooked": "Expired before it was booked",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -845,7 +861,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "The held reservation reached its expiry time.",
   "administrationReservationTimelineHoldExpiredTitle": "Reservation hold expired",
   "administrationReservationTimelineLabel": "Reservation history",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi reported payment after Workspace released the reservation. The reservation was not fulfilled and the payment requires an operator refund.",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub recorded the completed payment.",
   "administrationReservationTimelinePaymentFailedDescription": "An online payment attempt failed.",
   "administrationReservationTimelinePaymentFailedTitle": "Payment failed",

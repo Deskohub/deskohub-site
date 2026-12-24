@@ -434,7 +434,8 @@ describe("WithdrawalService.withdraw", () => {
               reservationState: "confirmed",
               paymentState: "paid",
               purpose: "personal",
-              contractAt: startsAt.subtract({ hours: 24 }),
+              confirmationDeliveredAt: startsAt.subtract({ hours: 24 }),
+              earlyPerformanceRequested: true,
               paidAmount,
               schedule: {
                 kind: "meeting-room",

@@ -1250,6 +1250,53 @@ describe("CheckoutStatusPage", () => {
     ).toBe("/en-US/reservation/office");
   });
 
+  test.each(["awaiting_delivery", "failed"] as const)(
+    "keeps the PIN link and calendar and offers support while new access details are %s",
+    (fulfillmentStatus) => {
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          status={{
+            ...reconstructedCoworkStatus,
+            fulfillmentStatus,
+            supportContactPrefill: {
+              name: "Ada Lovelace",
+              email: testEmailAddressForAda,
+            },
+          }}
+        />
+      );
+
+      expect(
+        view.container.querySelector("#checkout-status-access")
+      ).not.toBeNull();
+      expect(
+        view.getByRole("button", {
+          name: m.checkoutStatusAddToCalendar({}, { locale: "en-US" }),
+        })
+      ).toBeTruthy();
+      const contactUrl = new URL(
+        view.container
+          .querySelector("#checkout-status-support-contact")
+          ?.getAttribute("href") ?? "",
+        "https://deskohub.local"
+      );
+      expect(contactUrl.searchParams.get("message")).toContain(
+        reconstructedCoworkStatus.orderId
+      );
+    }
+  );
+
+  test("offers no support contact once the new access details are delivered", () => {
+    const view = render(
+      <CheckoutStatusPage locale="en-US" status={reconstructedCoworkStatus} />
+    );
+
+    expect(
+      view.container.querySelector("#checkout-status-support-contact")
+    ).toBeNull();
+  });
+
   test("renders prefilled support contact link for failed fulfillment", () => {
     const view = render(
       <CheckoutStatusPage

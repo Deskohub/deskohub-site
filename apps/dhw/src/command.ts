@@ -197,6 +197,10 @@ const overviewCommand = Command.make("overview", {}, () =>
             overview.newCustomers
           ),
           formatOverviewCount(
+            "Reservations needing attention",
+            overview.attention
+          ),
+          formatOverviewCount(
             "Reservations needing a refund",
             overview.refundAttention
           ),
@@ -245,7 +249,7 @@ const reservationsListCommand = Command.make(
     ).pipe(
       Flag.optional,
       Flag.withDescription(
-        "Reservation status. Use needs_attention for refunds owed or failing withdrawal settlements."
+        "Reservation status. Every reservation is in_progress, complete or cancelled. Use needs_refund for refunds owed, and needs_attention for everything staff have to act on, including those refunds, payments to review, and failed cancellations, confirmations or withdrawals."
       )
     ),
     type: Flag.Literals("type", AdministrationReservationFamily.literals).pipe(

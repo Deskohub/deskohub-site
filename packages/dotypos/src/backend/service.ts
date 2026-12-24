@@ -3,12 +3,14 @@ import {
   Clock,
   Context,
   Data,
+  DateTime,
   Effect,
   flow,
   identity,
   Layer,
   Match,
   Option,
+  Order,
   Predicate,
   Ref,
   Schedule,
@@ -600,6 +602,10 @@ export type FindCustomerOptions = {
 };
 
 export type FindCustomerResult = Data.TaggedEnum<{
+  /**
+   * `customer` is the one current match, or the one that expired last when
+   * none is current. `matches` also holds the other expired ones.
+   */
   Matched: {
     readonly customer: DotyposCustomer;
     readonly matches: readonly DotyposCustomer[];
@@ -1042,15 +1048,30 @@ const customerLookupSearches = (
   return searches;
 };
 
-/** Active matches decide the outcome; deleted ones only tell a deleted customer from none. */
+const latestExpiryFirst = Order.flip(
+  Order.mapInput(Order.Number, ({ expireDate }: DotyposCustomer) =>
+    expireDate == null ? 0 : Date.parse(expireDate)
+  )
+);
+
+/**
+ * Current matches decide the outcome. Without one, the customer that expired
+ * last is the match. Deleted ones only tell a deleted customer from none.
+ * `matches` keeps every customer that is not deleted, expired ones included.
+ */
 const customerLookupResult = (
   matchingCustomers: readonly DotyposCustomer[],
-  normalizedCustomerData: DotyposCustomerLookupData
+  normalizedCustomerData: DotyposCustomerLookupData,
+  now: Date
 ) => {
-  const activeMatchingCustomers = matchingCustomers.filter(
+  const existingCustomers = matchingCustomers.filter(
     (customer) => !customer.deleted
   );
-  const [customer] = activeMatchingCustomers;
+  const currentCustomers = existingCustomers.filter(
+    (customer) => customerLifecycle(customer, now) === "active"
+  );
+  const customer =
+    currentCustomers[0] ?? existingCustomers.toSorted(latestExpiryFirst)[0];
 
   if (customer === undefined) {
     return matchingCustomers.length > 0
@@ -1066,10 +1087,13 @@ const customerLookupResult = (
         };
   }
 
-  if (hasAtLeastTwoCustomers(activeMatchingCustomers)) {
+  if (
+    currentCustomers.length > 1 &&
+    hasAtLeastTwoCustomers(existingCustomers)
+  ) {
     return {
       _tag: "Ambiguous" as const,
-      matches: activeMatchingCustomers,
+      matches: existingCustomers,
       normalizedCustomerData,
     };
   }
@@ -1077,7 +1101,8 @@ const customerLookupResult = (
   return {
     _tag: "Matched" as const,
     customer,
-    matches: activeMatchingCustomers,
+    isCurrent: currentCustomers.length > 0,
+    matches: existingCustomers,
     normalizedCustomerData,
   };
 };
@@ -1219,7 +1244,12 @@ export interface IDotyposService {
     details: DotyposCustomerDetails,
     provisioningId?: string
   ) => Effect.Effect<DotyposCustomerWriteRecord, DotyposWriteFailure>;
-  /** A lookup, then either a fill-missing PUT whose failures are swallowed or a create retried like createReservation. */
+  /**
+   * A lookup, then a fill-missing PUT of the current customer, whose failures
+   * are swallowed, or a create when none is current. The create retries only
+   * rate limiting; after an empty answer the customer is looked up once more.
+   * Callers serialize calls for one email, or two could both create.
+   */
   readonly findOrCreateCustomer: (
     customerData: DotyposCustomerLookupData,
     options?: FindCustomerOptions
@@ -2483,7 +2513,11 @@ const makeDotyposService: Effect.Effect<
         }
       }
 
-      return customerLookupResult(matchingCustomers, normalizedCustomerData);
+      return customerLookupResult(
+        matchingCustomers,
+        normalizedCustomerData,
+        yield* DateTime.nowAsDate
+      );
     },
     (effect, _input, options) =>
       effect.pipe(Effect.annotateLogs(getCustomerLookupLogAnnotations(options)))
@@ -2653,7 +2687,7 @@ const makeDotyposService: Effect.Effect<
     return existingCustomer;
   });
 
-  /** Creates the customer a lookup found no active match for. */
+  /** Creates the customer a lookup found no current match for. */
   const createLookedUpCustomer = Effect.fnUntraced(function* (
     normalizedCustomerData: DotyposCustomerLookupData
   ) {
@@ -2774,8 +2808,9 @@ const makeDotyposService: Effect.Effect<
             )
           )
         ),
-        Match.tag("Matched", (matchedLookup) =>
-          Effect.succeed(matchedLookup.matches[0])
+        // An expired customer stays as it is, for its owner to reactivate.
+        Match.tag("Matched", ({ customer, isCurrent }) =>
+          Effect.succeed(isCurrent ? customer : undefined)
         ),
         Match.tag("NotFound", () => Effect.as(Effect.void, undefined)),
         // Deleted profiles never served active lookups before; keep creating
@@ -2791,7 +2826,21 @@ const makeDotyposService: Effect.Effect<
         );
       }
 
-      return yield* createLookedUpCustomer(normalizedCustomerData);
+      return yield* createLookedUpCustomer(normalizedCustomerData).pipe(
+        Effect.catchIf(
+          (failure) =>
+            failure._tag === "DotyposUnavailable" &&
+            failure.reason === "empty-response",
+          (failure) =>
+            lookupCustomer(customerData, options, "findOrCreateCustomer").pipe(
+              Effect.flatMap((reread) =>
+                reread._tag === "Matched" && reread.isCurrent
+                  ? Effect.succeed(reread.customer)
+                  : Effect.fail(failure)
+              )
+            )
+        )
+      );
     },
     (effect, _input, options) =>
       effect.pipe(

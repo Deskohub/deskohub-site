@@ -197,7 +197,6 @@ const ReservationTimelineEvent = Schema.Struct({
     "hold_expired",
     "hold_cancelled",
     "reservation_cancelled",
-    "late_payment",
     "late_payment_recovery_started",
     "late_payment_recovered",
     "late_payment_recovery_refund_required",
@@ -465,6 +464,10 @@ export class AdminReservationsRpcs extends RpcGroup.make(
   }),
   Rpc.make("AdminReservations.getReservationOverview", {
     success: AdminReservationOverview,
+    error: AdminReservationsUnavailable,
+  }),
+  Rpc.make("AdminReservations.countReservationsNeedingAttention", {
+    success: Schema.Number,
     error: AdminReservationsUnavailable,
   }),
   Rpc.make("AdminReservations.countReservationsNeedingRefund", {

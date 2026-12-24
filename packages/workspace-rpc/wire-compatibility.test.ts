@@ -1853,6 +1853,7 @@ const successValues = {
     },
   ],
   "AdminReservations.getReservationOverview": [adminReservationOverview],
+  "AdminReservations.countReservationsNeedingAttention": [0, 4],
   "AdminReservations.countReservationsNeedingRefund": [0, 4],
   "AdminReservations.getReservationActivity": [
     { from: "2025-09-11", to: "2026-09-10", dates: null },
@@ -4204,6 +4205,7 @@ const getCallSample = (tag: string) => {
       };
     case "AdminReservations.getOverview":
     case "AdminReservations.getReservationOverview":
+    case "AdminReservations.countReservationsNeedingAttention":
     case "AdminReservations.countReservationsNeedingRefund":
     case "AdminReservations.getReservationActivity":
       return {

@@ -1767,6 +1767,171 @@ describe("DotyposService customer lookup", () => {
   });
 });
 
+describe("DotyposService expired customers", () => {
+  const longExpired = customer({
+    id: "long-expired",
+    email: adaAddress,
+    expireDate: "1900-01-01T00:00:00.000Z",
+  });
+  const expired = customer({
+    id: "expired",
+    email: adaAddress,
+    expireDate: "1950-01-01T00:00:00.000Z",
+  });
+  const deleted = customer({ id: "deleted", email: adaAddress, deleted: true });
+  const current = customer({
+    id: "current",
+    email: adaAddress,
+    lastName: "Lovelace",
+    phone: "+420601111222",
+  });
+  const otherCurrent = customer({ id: "other-current", email: adaAddress });
+  const contact = {
+    firstName: "Ada",
+    lastName: "Lovelace",
+    email: adaAddress,
+    phone: phoneNumber("+420 601 111 222"),
+  };
+
+  /**
+   * Dotypos' customer list, kept across calls. `answer` replaces what a
+   * create answers after it has stored the customer.
+   */
+  const makeCustomerStore = (
+    seed: readonly Customer[],
+    answer: (created: Customer) => Response = (created) =>
+      Response.json([created])
+  ) => {
+    const customers = [...seed];
+    const created: Customer[] = [];
+    const fetchMock = mockDotyposFetch(async (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (url.pathname !== "/clouds/cloud-id/customers") {
+        return new Response("Not found", { status: 404 });
+      }
+      if (request.method === "GET") {
+        return Response.json({ data: customers, nextPage: null });
+      }
+      const [details] = await request.json();
+      const stored = customer({
+        id: `created-${created.length + 1}`,
+        email: details.email,
+        firstName: details.firstName,
+        lastName: details.lastName,
+        phone: details.phone,
+      });
+      created.push(stored);
+      customers.push(stored);
+      return answer(stored);
+    });
+    return { created, fetchMock };
+  };
+
+  const find = (seed: readonly Customer[]) =>
+    runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.findCustomer(contact, { lookupFields: ["email"] })
+      ),
+      makeCustomerStore(seed).fetchMock
+    );
+
+  const findOrCreate = (fetchMock: typeof globalThis.fetch) =>
+    runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos
+          .findOrCreateCustomer(contact, { lookupFields: ["email"] })
+          .pipe(Effect.result)
+      ),
+      fetchMock
+    );
+
+  test.each([
+    ["listed after it", [expired, current]],
+    ["listed before it", [current, expired]],
+  ])("finds the current customer beside an expired one %s", async (_, seed) => {
+    expect(await find(seed)).toMatchObject({
+      _tag: "Matched",
+      customer: { id: "current" },
+      matches: seed.map(({ id }) => ({ id })),
+    });
+  });
+
+  test("two current customers stay ambiguous beside an expired one", async () => {
+    expect(await find([current, expired, otherCurrent])).toMatchObject({
+      _tag: "Ambiguous",
+    });
+  });
+
+  test("finds the customer that expired last when every one is expired", async () => {
+    expect(await find([longExpired, expired, deleted])).toMatchObject({
+      _tag: "Matched",
+      customer: { id: "expired" },
+      matches: [{ id: "long-expired" }, { id: "expired" }],
+    });
+  });
+
+  test.each([
+    ["an expired customer", [expired]],
+    ["several expired customers", [longExpired, expired]],
+    ["an expired and a deleted customer", [expired, deleted]],
+  ])("creates one customer for %s and reuses it", async (_, seed) => {
+    const { created, fetchMock } = makeCustomerStore(seed);
+
+    const first = await findOrCreate(fetchMock);
+    const second = await findOrCreate(fetchMock);
+
+    expect(first).toMatchObject({
+      _tag: "Success",
+      success: {
+        id: "created-1",
+        firstName: contact.firstName,
+        lastName: contact.lastName,
+        email: contact.email,
+        phone: contact.phone,
+      },
+    });
+    expect(second).toMatchObject({ success: { id: "created-1" } });
+    expect(created).toHaveLength(1);
+  });
+
+  test("uses a renewed customer without creating one", async () => {
+    const { created, fetchMock } = makeCustomerStore([longExpired, current]);
+
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      success: { id: "current" },
+    });
+    expect(created).toHaveLength(0);
+  });
+
+  test("uses the stored customer when a create answers with an empty array", async () => {
+    const { created, fetchMock } = makeCustomerStore([expired], () =>
+      Response.json([])
+    );
+
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      _tag: "Success",
+      success: { id: "created-1" },
+    });
+    expect(created).toHaveLength(1);
+  });
+
+  test("a repeated call after an unclear create uses the stored customer", async () => {
+    const { created, fetchMock } = makeCustomerStore([expired], () =>
+      Response.json({ error: "server", code: 503 }, { status: 503 })
+    );
+
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "DotyposUncertain" },
+    });
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      success: { id: "created-1" },
+    });
+    expect(created).toHaveLength(1);
+  });
+});
+
 describe("DotyposService customer changes", () => {
   const changedSince = DotyposTimestampSchema.make(BigInt("1759320000123456"));
   const createdFrom = DotyposTimestampSchema.make(BigInt("1759310000000001"));
@@ -5867,6 +6032,8 @@ type CreationRetryScenario = {
   readonly label: string;
   readonly steps: readonly CreationOutcomeStep[];
   readonly expectedPostCount: number;
+  /** For `findOrCreateCustomer`, where it differs. */
+  readonly expectedCustomerPostCount?: number;
   readonly expectedTag?: string;
   readonly expectedReason?: string;
   readonly expectedHttpStatus?: number;
@@ -5890,6 +6057,7 @@ const creationRetryScenarios: readonly CreationRetryScenario[] = [
     label: "empty array four times",
     steps: ["empty-array", "empty-array", "empty-array", "empty-array"],
     expectedPostCount: 4,
+    expectedCustomerPostCount: 1,
     expectedTag: "DotyposUnavailable",
     expectedReason: "empty-response",
   },
@@ -6042,7 +6210,11 @@ describe("DotyposService creation retry guard", () => {
         request.method === "POST" && new URL(request.url).pathname === postPath
       );
     }).length;
-    expect(postCount).toBe(scenario.expectedPostCount);
+    expect(postCount).toBe(
+      operation === "findOrCreateCustomer"
+        ? (scenario.expectedCustomerPostCount ?? scenario.expectedPostCount)
+        : scenario.expectedPostCount
+    );
     if (!scenario.expectedTag) {
       expect(result).toMatchObject({ _tag: "Success" });
       return;
@@ -6170,7 +6342,7 @@ describe("DotyposService creation retry guard", () => {
       "customer.createAfterLookup": {
         effect: "write",
         repeat: "unsafe",
-        retry: "creation",
+        retry: "rate-limited",
       },
       "customers.page": { effect: "read", repeat: "safe", retry: "none" },
       "customers.changes": { effect: "read", repeat: "safe", retry: "none" },

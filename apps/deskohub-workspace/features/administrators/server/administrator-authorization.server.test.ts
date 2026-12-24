@@ -246,7 +246,7 @@ describe("administration entry points without the administrator grant", () => {
     const operations = [
       authorization.authorizeAdministratorPage,
       administration.loadAdministrationOverview,
-      administration.loadAdministrationRefundAttention,
+      administration.loadAdministrationReservationAttention,
       administration.loadAdministrationReservationActivity,
       administration.loadAdministrationReservationOverview,
       () =>

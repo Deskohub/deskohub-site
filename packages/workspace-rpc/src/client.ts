@@ -610,6 +610,13 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminReservations.getReservationOverview", undefined)
         ),
+      countAdministrationReservationsNeedingAttention: () =>
+        withBackendFailures(
+          client(
+            "AdminReservations.countReservationsNeedingAttention",
+            undefined
+          )
+        ),
       countAdministrationReservationsNeedingRefund: () =>
         withBackendFailures(
           client("AdminReservations.countReservationsNeedingRefund", undefined)
