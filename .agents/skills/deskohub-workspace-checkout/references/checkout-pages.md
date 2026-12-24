@@ -22,6 +22,10 @@ A reservation page restored from signed Pay state shows availability as it will 
 - Exclude only that checkout's verified current replaceable hold, after confirming in the inventory snapshot that it's still Dotypos `NEW`. Keep every other reservation and Calendar limitation.
 - Keep `ensureAvailable` and table assignment structurally unable to receive an exclusion. Submission cancels the old hold, then runs the full availability check before creating the replacement.
 
+## Pay page outages
+
+`loadPayableCheckout` in the Pay page (`app/[locale]/(site)/(minimal-header)/checkout/pay/page.tsx`) tells an answer from an outage. `isOrderUnconfirmed` classifies every load failure exhaustively. A refused order or token, or a reservation Dotypos no longer has, shows the expired link with a restart. A Dotypos, database, backend, or configuration outage shows `CheckoutPayUnconfirmed`, which offers no payment and links to the same Pay URL. Never show an outage as an expired link.
+
 ## Reservation records
 
 - Customer-facing reads of Dotypos reservation details go through `ReservationRecords` (`features/reservation/backend/reservation-records.ts`). `CheckoutStatusService` and `CustomerReservationHistoryService` take the records layer through `withRecords`. Their `Live` layers, which the status page and account history use, read `ReservationRecords.Live`, so a staff edit in Dotypos shows on the next load; keep browser pages live. Only the MCP read tools (`CustomerAgentToolsLive`) pass `SharedReservationRecordsLive`, because agent reads are the quota risk. Booking checks, fulfillment, cleanup, and writes read Dotypos directly.

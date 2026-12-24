@@ -139,7 +139,7 @@ export function CheckoutDiscountCodeForm({
             defaultValue={defaultCode ?? ""}
             id="checkout-discount-code"
             aria-describedby={errorId}
-            aria-invalid={rejection ? true : undefined}
+            aria-invalid={isCodeUnjudged(rejection) ? undefined : true}
             autoCapitalize="characters"
             autoComplete="off"
             lettercase="upper"
@@ -164,6 +164,12 @@ export function CheckoutDiscountCodeForm({
     </>
   );
 }
+
+/** Whether nothing said the typed code is wrong, so it can be sent again. */
+const isCodeUnjudged = (rejection: DiscountCodeRejection | undefined) =>
+  rejection === undefined ||
+  rejection === "not-checked" ||
+  rejection === "payment-in-progress";
 
 /** The field error for a code change the server refused. */
 function DiscountCodeRejectionMessage({
