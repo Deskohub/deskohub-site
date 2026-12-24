@@ -35,6 +35,7 @@ test("records the supplied documents as the accepted versions", () => {
     locale: "cs-CZ",
     acceptedAt: "2026-06-10T08:00:00Z",
     earlyPerformanceConsent: true,
+    entryPackEarlyStartRequested: true,
   });
   expect(Object.keys(evidence).sort()).toEqual(
     ["a".repeat(64), "b".repeat(64)].sort()
