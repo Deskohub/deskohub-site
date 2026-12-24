@@ -158,9 +158,26 @@ export function FioMovementEvidence({
                   {m.administrationFioViewOrder({}, { locale })}
                 </AdministrationLink>
               )}
-              {source !== "queue" &&
-                movement.disposition === "refund_required" && (
-                  <FioRefundForm locale={locale} settlementId={movement.id} />
+              {movement.disposition === "review_required" && (
+                <p className="mt-4 border-t border-navy-blue/10 pt-3 text-sm">
+                  {m.administrationFioReviewInstruction({}, { locale })}
+                </p>
+              )}
+              {/* A transfer that belongs to no order has only its queue. */}
+              {movement.canRecordRefund &&
+                (source !== "queue" || movement.orderId === null) && (
+                  <FioRefundForm
+                    instruction={
+                      movement.orderId === null
+                        ? m.administrationFioUnmatchedInstruction(
+                            {},
+                            { locale }
+                          )
+                        : m.administrationFioRefundInstruction({}, { locale })
+                    }
+                    locale={locale}
+                    settlementId={movement.id}
+                  />
                 )}
             </li>
           );

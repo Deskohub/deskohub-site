@@ -1,8 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { DotyposReservationIdSchema } from "@deskohub/dotypos";
+import { reservationIdForOrder } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import {
   fioPaymentSettlements,
+  latePaymentRecoveries,
   paymentAttempts,
   reservationPaymentWindows,
   workspaceReservations,
@@ -53,7 +56,8 @@ const runSettlement = <A, E>(
     | QrPaymentRepository
     | FioPaymentSettlementRepository
   >,
-  fulfillmentQueue: Partial<PaidFulfillmentQueueService["Service"]> = {}
+  fulfillmentQueue: Partial<PaidFulfillmentQueueService["Service"]> = {},
+  recoveryQueue: Partial<LatePaymentRecoveryQueueService["Service"]> = {}
 ) => {
   const databaseLayer = requireTestDatabase(database).layer;
   return Effect.runPromise(
@@ -89,7 +93,7 @@ const runSettlement = <A, E>(
                 )
               ),
               Layer.mock(PaidFulfillmentQueueService, fulfillmentQueue),
-              Layer.mock(LatePaymentRecoveryQueueService, {})
+              Layer.mock(LatePaymentRecoveryQueueService, recoveryQueue)
             )
           )
         )
@@ -377,7 +381,6 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
       ["debit", czk(-500), null],
       ["foreign-zero", eur("0.0000"), null],
       ["foreign-debit", eur("-0.50"), null],
-      ["unlinked", czk(500), null],
     ] as const;
 
     await runSettlement(
@@ -389,8 +392,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
             ...movement,
             movementId,
             amount,
-            variableSymbol:
-              movementId === "unlinked" ? "9999999999" : variableSymbol,
+            variableSymbol,
           });
         }
         const evidence = yield* service.listForAccount({ accountKey });
@@ -488,6 +490,120 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
       { enqueue: () => Effect.void }
     );
   });
+
+  test("records the return of a credit that belongs to no order once, and keeps it listed", async () => {
+    const returned = { ...movement, movementId: "returned-unmatched-credit" };
+    const debit = {
+      ...movement,
+      movementId: "unmatched-debit",
+      amount: { ...movement.amount, decimalAmount: "-100.2500" },
+    };
+    await runSettlement(
+      Effect.gen(function* () {
+        const service = yield* FioPaymentSettlementService;
+        const repository = yield* FioPaymentSettlementRepository;
+        yield* service.recordMovement(returned);
+        yield* service.recordMovement(debit);
+        const listed = (movementId: string) =>
+          repository
+            .listForStaff({
+              kind: "unmatched",
+              // Skips the page of unrelated receipts another test adds.
+              beforeId: "ffffffff-ffff-7fff-8fff-000000000000",
+            })
+            .pipe(
+              Effect.map((rows) =>
+                requireValue(
+                  rows.find((row) => row.movementId === movementId),
+                  movementId
+                )
+              )
+            );
+        const credit = yield* listed(returned.movementId);
+        expect(credit).toMatchObject({ canRecordRefund: true });
+        expect(yield* listed(debit.movementId)).toMatchObject({
+          canRecordRefund: false,
+        });
+
+        const at = movement.observedAt.add({ hours: 1 });
+        const [first, second] = yield* Effect.all(
+          [
+            service.markManualRefunded(credit.id, at),
+            service.markManualRefunded(credit.id, at.add({ hours: 1 })),
+          ],
+          { concurrency: 2 }
+        );
+        expect(first).toMatchObject({ disposition: "refunded", orderId: null });
+        expect(second).toEqual(first);
+        // The other member of staff sees that it went back.
+        expect(yield* listed(returned.movementId)).toMatchObject({
+          disposition: "refunded",
+          canRecordRefund: false,
+          refundedAt: first?.refundedAt,
+        });
+        const { id } = yield* listed(debit.movementId);
+        expect(yield* service.markManualRefunded(id, at)).toBeNull();
+
+        // Another poll of the same transfer doesn't open it again.
+        yield* service.recordMovement(returned);
+        expect(yield* listed(returned.movementId)).toMatchObject({
+          disposition: "refunded",
+        });
+      })
+    );
+  });
+
+  test.each(["pending", "processing"] as const)(
+    "sends a late payment to recovery again while its recovery is %s",
+    async (state) => {
+      const { attemptId, orderId } = await createQrReservation(
+        state === "pending" ? "1234567892" : "1234567893"
+      );
+      const { db } = requireTestDatabase(database);
+      const movementId = `recovering-${state}`;
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          yield* db.insert(latePaymentRecoveries).values({
+            paymentAttemptId: attemptId,
+            workspaceReservationId: reservationIdForOrder(orderId),
+            originalDotyposReservationId: DotyposReservationIdSchema.make(
+              `original-${state}`
+            ),
+            state,
+            verifiedPaidAt: movement.observedAt,
+            claimedAt: state === "processing" ? movement.observedAt : null,
+            providerOperationId: movementId,
+          });
+          yield* db.insert(fioPaymentSettlements).values({
+            orderId,
+            paymentAttemptId: attemptId,
+            accountKey,
+            movementId,
+            variableSymbol: "1234567892",
+            amountValue: 14_500,
+            currency: "CZK",
+            bookingDate: "2026-11-18",
+            observedAt: movement.observedAt,
+            disposition: "recovery_pending",
+          });
+        })
+      );
+      const enqueued: string[] = [];
+      await runSettlement(
+        Effect.flatMap(FioPaymentSettlementService, (settlements) =>
+          settlements.retryPendingDispatch(accountKey)
+        ),
+        { enqueue: () => Effect.void },
+        {
+          enqueue: ({ paymentAttemptId }) =>
+            Effect.sync(() => {
+              enqueued.push(paymentAttemptId);
+            }),
+        }
+      );
+      expect(enqueued).toContain(attemptId);
+    }
+  );
 });
 
 const createQrReservation = (variableSymbol = "1234567890") => {
@@ -523,7 +639,7 @@ const createQrReservation = (variableSymbol = "1234567890") => {
         qrAttemptId: attempt.id,
         expiresAt: movement.observedAt.add({ minutes: 30 }),
       });
-      return { orderId, variableSymbol };
+      return { attemptId: attempt.id, orderId, variableSymbol };
     })
   );
 };

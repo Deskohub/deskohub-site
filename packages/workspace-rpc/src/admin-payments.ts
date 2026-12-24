@@ -42,6 +42,12 @@ export const FioStaffSettlement = Schema.Struct({
   ),
   refundedAt: Schema.NullOr(Instant),
   refundTargetValue: Schema.NullOr(Schema.Number),
+  /** Staff can record that they sent the transfer back. */
+  canRecordRefund: Schema.optionalKey(Schema.Boolean),
+  /** What the transfer's order bought. */
+  orderKind: Schema.optionalKey(
+    Schema.NullOr(Schema.Literals(["reservation", "pass-purchase"]))
+  ),
 });
 
 export const FioOrderMovementsRequest = Schema.Struct({
@@ -242,7 +248,11 @@ export class AdminPaymentsRpcs extends RpcGroup.make(
   Rpc.make("AdminPayments.recordFioManualRefund", {
     payload: FioManualRefundRequest,
     success: Mutation(
-      Schema.Struct({ orderId: Schema.String, refundedAt: Instant })
+      Schema.Struct({
+        /** Absent for a transfer that belongs to no order. */
+        orderId: Schema.optionalKey(Schema.String),
+        refundedAt: Instant,
+      })
     ),
     error: Schema.Union([FioRefundUnavailable, AdminPaymentsUnavailable]),
   })

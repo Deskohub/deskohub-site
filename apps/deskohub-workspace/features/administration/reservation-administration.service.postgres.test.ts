@@ -653,6 +653,167 @@ describe.skipIf(!testDatabase)(
       ).toEqual([{ refund_state: "refunded" }]);
     });
 
+    describe("a QR payment whose late recovery needs review", () => {
+      const refundedAt = Temporal.Instant.from("2026-11-20T10:00:00Z");
+
+      /** A held booking whose late QR payment Workspace couldn't settle. */
+      const bookingUnderReview = async (name: string) => {
+        const { reservation, paymentAttemptId } =
+          await requireKit().issueReservationInvoice();
+        const movementId = `review-${name}`;
+        const { query } = requireKit();
+        await query(
+          "update workspace_reservations set reservation_state = 'held', fulfillment_state = 'not_started', fulfilled_at = null, failure_code = 'late_payment_original_confirmed' where id = $1",
+          [reservation.id]
+        );
+        await query(
+          "update payment_attempts set provider = 'fio', provider_order_id = $2, last_provider_operation_id = $2 where id = $1",
+          [paymentAttemptId, movementId]
+        );
+        await query(
+          `insert into late_payment_recoveries
+            (payment_attempt_id, workspace_reservation_id, original_dotypos_reservation_id, state, verified_paid_at, completed_at, failure_code, provider_operation_id)
+            values ($1, $2, 'original-' || $2, 'review_required', now(), now(), 'late_payment_original_confirmed', $3)`,
+          [paymentAttemptId, reservation.id, movementId]
+        );
+        await query(
+          `insert into fio_payment_settlements
+            (order_id, payment_attempt_id, account_key, movement_id, variable_symbol, amount_value, currency, booking_date, observed_at, disposition)
+            select order_id, id, 'synthetic-account', $2, '9000000001', amount_value, currency, current_date, now(), 'review_required'
+            from payment_attempts where id = $1`,
+          [paymentAttemptId, movementId]
+        );
+        const transfer = async () => {
+          const [row] = await runFioRepository(
+            Effect.flatMap(FioPaymentSettlementRepository, (repo) =>
+              repo.listForOrder(standaloneReservationOrderId(reservation.id))
+            )
+          );
+          return requireValue(row, "QR transfer");
+        };
+        const { id } = await transfer();
+        const payment = async () => {
+          const [row] = await query<{
+            refund_state: string;
+            refunded: number | null;
+            paid: number;
+          }>(
+            "select refund_state, refunded_amount_value::int as refunded, amount_value::int as paid from payment_attempts where id = $1",
+            [paymentAttemptId]
+          );
+          return requireValue(row, "payment attempt");
+        };
+        const recordRefund = (at = refundedAt) =>
+          runFioRepository(
+            Effect.flatMap(FioPaymentSettlementRepository, (repo) =>
+              repo.markManualRefunded(id, at)
+            )
+          );
+        const owed = async () =>
+          (
+            await runFioRepository(
+              Effect.flatMap(FioPaymentSettlementRepository, (repo) =>
+                repo.listForStaff({ kind: "refund_required" })
+              )
+            )
+          ).some((row) => row.id === id);
+        return { owed, payment, recordRefund, reservation, transfer };
+      };
+      type Reviewed = Awaited<ReturnType<typeof bookingUnderReview>>;
+
+      const expectRefundedOnce = async (reviewed: Reviewed) => {
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "refunded",
+          canRecordRefund: false,
+        });
+        const { paid, refund_state, refunded } = await reviewed.payment();
+        expect({ refund_state, refunded }).toEqual({
+          refund_state: "refunded",
+          refunded: paid,
+        });
+        expect(await reviewed.owed()).toBe(false);
+        // Recording it again answers with the first refund.
+        const again = await reviewed.recordRefund(refundedAt.add({ hours: 5 }));
+        expect(again?.refundedAt?.equals(refundedAt)).toBe(true);
+      };
+
+      test("owes a refund once staff cancel the booking, which they can then record", async () => {
+        const reviewed = await bookingUnderReview("cancelled");
+        const { cancel } = makeCancellation();
+        await cancel(await cancellationInput(reviewed.reservation.id));
+
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "refund_required",
+          canRecordRefund: true,
+        });
+        expect(await reviewed.owed()).toBe(true);
+        await reviewed.recordRefund();
+        await expectRefundedOnce(reviewed);
+      });
+
+      test("can't be recorded as returned while the booking stands", async () => {
+        const reviewed = await bookingUnderReview("standing");
+        expect(await reviewed.recordRefund()).toBeNull();
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "review_required",
+          canRecordRefund: false,
+        });
+        expect((await reviewed.payment()).refund_state).toBe("not_required");
+        expect(await reviewed.owed()).toBe(false);
+      });
+
+      // A recovery that cancelled the booking itself never marks the payment.
+      test.each(["not_required", "required"])(
+        "is owed on a booking already cancelled, its payment %s",
+        async (refundState) => {
+          const reviewed = await bookingUnderReview(`ended-${refundState}`);
+          await requireKit().query(
+            "update workspace_reservations set reservation_state = 'cancelled', reservation_cancelled_at = now() where id = $1",
+            [reviewed.reservation.id]
+          );
+          await requireKit().query(
+            "update payment_attempts set refund_state = $2 where workspace_reservation_id = $1",
+            [reviewed.reservation.id, refundState]
+          );
+          expect(await reviewed.owed()).toBe(true);
+          await reviewed.recordRefund();
+          await expectRefundedOnce(reviewed);
+        }
+      );
+
+      test("is returned once when a cancellation and the recording meet", async () => {
+        for (let round = 0; round < 5; round++) {
+          const reviewed = await bookingUnderReview(`race-${round}`);
+          const { cancel } = makeCancellation();
+          const input = await cancellationInput(reviewed.reservation.id);
+          const [, recorded] = await Promise.all([
+            cancel(input),
+            reviewed.recordRefund(),
+          ]);
+          // Recording waits for the cancellation, or came before it.
+          if (recorded === null) await reviewed.recordRefund();
+          await expectRefundedOnce(reviewed);
+        }
+      });
+
+      test("goes back to an accepted payment when the cancelled booking is restored", async () => {
+        const reviewed = await bookingUnderReview("restored");
+        const { cancel } = makeCancellation();
+        await cancel(await cancellationInput(reviewed.reservation.id));
+        const { restore } = makeRestoration();
+        expect(await restore(reviewed.reservation.id)).toMatchObject({
+          outcome: "restored",
+        });
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "winner",
+          canRecordRefund: false,
+        });
+        // Nothing went back, so nothing can be recorded as returned.
+        expect(await reviewed.recordRefund()).toBeNull();
+        expect((await reviewed.payment()).refund_state).toBe("not_required");
+      });
+    });
+
     test("a failed invoice cancellation rolls the reservation's completion back with it", async () => {
       const { invoice, reservation } =
         await requireKit().issueReservationInvoice();

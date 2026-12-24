@@ -18,6 +18,7 @@ import {
 import { m } from "@/features/administration/i18n";
 import type { loadAdministrationOrder } from "@/features/administration/page-data.server";
 import { getProviderValueLabel } from "@/features/administration/payment-presentation";
+import type { FioStaffSettlement } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -86,37 +87,39 @@ let order: Order = fullOrder;
 const administrationPageData = await import(
   "@/features/administration/page-data.server"
 );
-const loadFioMovements = mock((id: string) =>
-  Promise.resolve(
-    id !== fioPendingRefund.orderId
-      ? []
-      : [
-          { ...fioPendingRefund, refundTargetValue: 4_567 },
-          {
-            ...fioPendingRefund,
-            id: "01980000-0000-7000-8000-000000000045",
-            movementId: "9012345004",
-            refundTargetValue: null,
-          },
-          {
-            ...fioDiscrepancy,
-            orderId: fioPendingRefund.orderId,
-            paymentAttemptId: fioPendingRefund.paymentAttemptId,
-            variableSymbol: fioPendingRefund.variableSymbol,
-            disposition: "refund_required" as const,
-            discrepancyReason: "currency_mismatch" as const,
-          },
-          {
-            ...fioPendingRefund,
-            id: "01980000-0000-7000-8000-000000000042",
-            movementId: "9012345003",
-            amountValue: 8_000_000_000_000_001,
-            disposition: "refunded" as const,
-            refundedAt: Temporal.Instant.from("2026-11-21T09:00:00Z"),
-            discrepancyReason: "amount_mismatch" as const,
-          },
-        ]
-  )
+const loadFioMovements = mock(
+  (id: string): Promise<FioStaffSettlement[]> =>
+    Promise.resolve(
+      id !== fioPendingRefund.orderId
+        ? []
+        : [
+            { ...fioPendingRefund, refundTargetValue: 4_567 },
+            {
+              ...fioPendingRefund,
+              id: "01980000-0000-7000-8000-000000000045",
+              movementId: "9012345004",
+              refundTargetValue: null,
+            },
+            {
+              ...fioDiscrepancy,
+              orderId: fioPendingRefund.orderId,
+              paymentAttemptId: fioPendingRefund.paymentAttemptId,
+              variableSymbol: fioPendingRefund.variableSymbol,
+              disposition: "refund_required" as const,
+              discrepancyReason: "currency_mismatch" as const,
+            },
+            {
+              ...fioPendingRefund,
+              id: "01980000-0000-7000-8000-000000000042",
+              movementId: "9012345003",
+              amountValue: 8_000_000_000_000_001,
+              disposition: "refunded" as const,
+              refundedAt: Temporal.Instant.from("2026-11-21T09:00:00Z"),
+              discrepancyReason: "amount_mismatch" as const,
+              canRecordRefund: false,
+            },
+          ]
+    )
 );
 mock.module(
   "@/features/administration/fio-settlement-page-data.server",
@@ -337,6 +340,42 @@ describe("OrderAdministrationDetail", () => {
     expect(
       view.getAllByRole("button", { name: "Record manual refund" })
     ).toHaveLength(3);
+    expect(
+      linksTo(container, `/admin/reservations/${fioOrderId}`)
+    ).toHaveLength(1);
     expect(loadNexiOrder).not.toHaveBeenCalled();
+  });
+
+  test("links the pass a Fio payment bought, not a reservation", async () => {
+    const passId = fioPendingRefund.orderId;
+    assert(passId);
+    loadFioMovements.mockResolvedValueOnce([
+      { ...fioPendingRefund, orderKind: "pass-purchase" },
+    ]);
+    const container = await prerenderOrderDetail(passId);
+    expect(linksTo(container, `/admin/passes/${passId}`)).toHaveLength(1);
+    expect(container.querySelectorAll("a[href*=reservations]")).toHaveLength(0);
+  });
+
+  test("offers no refund recording while a payment under review has its booking", async () => {
+    const reviewedOrderId = fioPendingRefund.orderId;
+    assert(reviewedOrderId);
+    loadFioMovements.mockResolvedValueOnce([
+      {
+        ...fioPendingRefund,
+        disposition: "review_required",
+        canRecordRefund: false,
+      },
+    ]);
+    const container = await prerenderOrderDetail(reviewedOrderId);
+    const view = within(container);
+    expect(view.getByText("Review required")).toBeTruthy();
+    // Staff read what to do instead.
+    expect(
+      view.getByText(m.administrationFioReviewInstruction({}, { locale }))
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Record manual refund" })
+    ).toBeNull();
   });
 });

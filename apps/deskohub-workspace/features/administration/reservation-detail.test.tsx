@@ -321,7 +321,12 @@ describe("AdministrationReservationDetail", () => {
     detail = loadFixtureReservation("0198-admin-fixture-attention");
     const refundedAt = Temporal.Instant.from("2026-11-20T10:42:00Z");
     loadFioMovements.mockResolvedValueOnce([
-      { ...fioPendingRefund, disposition: "refunded", refundedAt },
+      {
+        ...fioPendingRefund,
+        disposition: "refunded",
+        refundedAt,
+        canRecordRefund: false,
+      },
     ]);
 
     const view = await prerenderReservationDetail();

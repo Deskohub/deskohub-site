@@ -56,6 +56,8 @@ const pendingRefund: FioStaffSettlement = {
   discrepancyReason: null,
   refundedAt: null,
   refundTargetValue: 125_000,
+  canRecordRefund: true,
+  orderKind: "reservation",
 };
 
 const nexiOrderId = NexiOrderIdSchema.make("synthetic-nexi-order");
@@ -100,6 +102,7 @@ type Scenario =
   | "movements"
   | "queue"
   | "refund"
+  | "refundUnmatched"
   | "refundMissing"
   | "refundFailing"
   | "queueDefect"
@@ -137,7 +140,12 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
       return Effect.succeed(
         scenario === "refundMissing"
           ? null
-          : { ...pendingRefund, disposition: "refunded", refundedAt }
+          : {
+              ...pendingRefund,
+              ...(scenario === "refundUnmatched" && { orderId: null }),
+              disposition: "refunded",
+              refundedAt,
+            }
       );
     },
   });
@@ -303,6 +311,15 @@ test("records a manual refund as a mutation", async () => {
     },
   });
   expect(calls.refunded).toBe(settlementId);
+});
+
+test("records the return of a transfer that belongs to no order", async () => {
+  expect((await runPayments("refundUnmatched")).result).toEqual(
+    Result.succeed({
+      result: { refundedAt: "2026-11-02T10:00:00Z" },
+      invalidated: [],
+    })
+  );
 });
 
 test("refuses a settlement that isn't waiting for a refund", async () => {

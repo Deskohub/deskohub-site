@@ -5054,6 +5054,27 @@ test.each([
   );
 });
 
+test("a FIO transfer says whether its return can be recorded, and which kind of order it paid", () => {
+  const tag = "AdminPayments.listFioOrderMovements";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const reporting = [
+    { ...fioSettlement, canRecordRefund: true, orderKind: "pass-purchase" },
+  ];
+  const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+  // A website from before the fields drops them.
+  expect<unknown>(readAdminPaymentsBaseline(tag, "success", bytes)).toEqual([
+    fioSettlement,
+  ]);
+});
+
 test("an invoice names its pass product, which older websites drop", () => {
   const recordedDetail = successValues["AdminInvoices.getInvoice"][0];
   const recordedPreview =

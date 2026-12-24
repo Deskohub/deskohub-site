@@ -25,6 +25,10 @@ const fromWire = (
   settlement: typeof FioStaffSettlementWire.Type
 ): FioStaffSettlement => ({
   ...settlement,
+  // A backend from before these fields lists only returns staff can record.
+  canRecordRefund:
+    settlement.canRecordRefund ?? settlement.disposition === "refund_required",
+  orderKind: settlement.orderKind ?? null,
   orderId:
     settlement.orderId === null ? null : orderIdSchema.make(settlement.orderId),
   paymentAttemptId:
@@ -92,7 +96,10 @@ export const recordFioManualRefund = (
           })
         ),
         Effect.map(({ result }) => ({
-          orderId: orderIdSchema.make(result.orderId),
+          orderId:
+            result.orderId === undefined
+              ? null
+              : orderIdSchema.make(result.orderId),
           refundedAt: result.refundedAt,
         })),
         Effect.catchTag("FioRefundUnavailable", () =>

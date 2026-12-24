@@ -22,6 +22,8 @@ export const fioPendingRefund: FioStaffSettlement = {
   discrepancyReason: null,
   refundedAt: null,
   refundTargetValue: null,
+  canRecordRefund: true,
+  orderKind: "reservation",
 };
 
 export const fioDiscrepancy: FioStaffSettlement = {
@@ -36,4 +38,5 @@ export const fioDiscrepancy: FioStaffSettlement = {
   decimalAmount: "100.2500",
   disposition: "discrepancy",
   discrepancyReason: "reference_invalid",
+  orderKind: null,
 };

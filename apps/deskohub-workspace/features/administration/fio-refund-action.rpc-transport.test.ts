@@ -122,6 +122,17 @@ describe("FIO settlements over the Workspace backend", () => {
     expect(localLayer).not.toHaveBeenCalled();
   });
 
+  test("records the return of a transfer without an order remotely", async () => {
+    remoteResult = Effect.succeed({
+      result: { refundedAt: "2026-09-10T09:00:00Z" },
+      invalidated: [],
+    });
+
+    expect(await recordFioManualRefund({ settlementId })).toEqual({
+      data: { orderId: null, refundedAt: "2026-09-10T09:00:00Z" },
+    });
+  });
+
   test("words a remote refusal like the local one", async () => {
     remoteResult = Effect.fail(new FioRefundUnavailable());
 
@@ -161,6 +172,35 @@ describe("FIO settlements over the Workspace backend", () => {
       { name: "listFioSettlementQueue", payload: { kind: "refund_required" } },
     ]);
   });
+
+  test.each([
+    ["refund_required", true],
+    ["discrepancy", false],
+  ] as const)(
+    "reads %s from a backend that doesn't say whether it can be recorded",
+    async (disposition, canRecordRefund) => {
+      const {
+        canRecordRefund: _recordable,
+        orderKind: _kind,
+        ...earlier
+      } = fioPendingRefund;
+      remoteResult = Effect.succeed([
+        {
+          ...earlier,
+          disposition,
+          observedAt: fioPendingRefund.observedAt.toString(),
+        },
+      ]);
+
+      const page = await loadAdministrationFioQueue(
+        "refund_required",
+        undefined
+      );
+      expect(page.movements).toEqual([
+        { ...fioPendingRefund, disposition, canRecordRefund, orderKind: null },
+      ]);
+    }
+  );
 
   test("never calls the backend for a non-administrator", async () => {
     request.access.set("not-administrator");

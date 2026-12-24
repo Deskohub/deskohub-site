@@ -157,7 +157,7 @@ Workspace confirms the reservation from the first eligible payment it verifies a
 
 A positive transfer with the order’s reference but a different amount or currency goes to staff for a full refund in the currency received. It never pays for the reservation, even in part. A later exact payment can still qualify under the usual rules.
 
-Workspace can discover a QR credit after the payment window during later QR activity. It checks whether it can still provide the accepted reservation at the accepted price. If the reservation was superseded, cancelled by an operator, or already fulfilled, staff can see the credit without reopening the hold. Staff issue any Fio refund manually.
+Workspace can discover a QR credit after the payment window during later QR activity. It checks whether it can still provide the accepted reservation at the accepted price. If the reservation was superseded, cancelled by an operator, or already fulfilled, staff can see the credit without reopening the hold. If the check can't tell what happened to the reservation, staff review it. They keep the reservation, or cancel it and return the credit. Staff issue any Fio refund manually.
 
 Payment notifications are triggers, not sole proof. Workspace confirms the current payment facts before changing a reservation to paid. A duplicate notification must not repeat payment, redemption, confirmation, or delivery work.
 

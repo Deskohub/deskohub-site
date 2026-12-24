@@ -28,13 +28,18 @@ const recordRefund = defineAdministrationAction(
       failure instanceof FioRefundUnavailable
         ? m.administrationFioRefundUnavailable({}, { locale })
         : undefined,
-    revalidates: (_, { orderId }: { readonly orderId: OrderId }) => [
+    revalidates: (_, { orderId }: { readonly orderId: OrderId | null }) => [
       administrationHref("/[locale]/admin"),
       administrationHref("/[locale]/admin/orders"),
-      administrationHref("/[locale]/admin/orders/[orderId]", { orderId }),
-      administrationHref("/[locale]/admin/reservations/[reservationId]", {
-        reservationId: orderId,
-      }),
+      // A transfer that belongs to no order has no page of its own.
+      ...(orderId === null
+        ? []
+        : [
+            administrationHref("/[locale]/admin/orders/[orderId]", { orderId }),
+            administrationHref("/[locale]/admin/reservations/[reservationId]", {
+              reservationId: orderId,
+            }),
+          ]),
     ],
   },
   ({ settlementId }, { locale }) =>
