@@ -111,7 +111,7 @@ const configuration = ConfigProvider.layer(
     DOTYPOS_CLOUD_ID: "1",
     DOTYPOS_EMPLOYEE_ID: "1",
     DOTYPOS_REFRESH_TOKEN: "synthetic-refresh-token",
-    GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: "calendar@synthetic.invalid",
+    GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: testEmailAddress("calendar"),
     GOOGLE_CALENDAR_PRIVATE_KEY: "synthetic-private-key",
     GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "synthetic-limitations",
     GOOGLE_CALENDAR_SALES_ID: "synthetic-sales",
@@ -564,7 +564,8 @@ describe.skipIf(testDatabase === null)(
     test("refuses an expired cookie", async () => {
       const expired = await accessCookie(
         booking.orderId,
-        Temporal.Duration.from({ hours: 25 })
+        // Longer than any browser keeps a cookie.
+        Temporal.Duration.from({ hours: 401 * 24 })
       );
       expect(
         await decisions(booking, { cookie: `${expired.name}=${expired.value}` })
