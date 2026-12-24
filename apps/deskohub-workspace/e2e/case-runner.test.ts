@@ -474,6 +474,70 @@ describe("case finalization", () => {
       expect.objectContaining({ stepId: "retry" }),
     ]);
   });
+
+  const nestedCase = async (
+    inner: Effect.Effect<void, WorkspaceE2EError>,
+    outer: {
+      readonly after?: (
+        nested: Effect.Effect<void, WorkspaceE2EError>
+      ) => Effect.Effect<void, WorkspaceE2EError>;
+      readonly timeoutMs?: number;
+    } = {}
+  ) => {
+    const observations: E2ETelemetryObservation[] = [];
+    await runCase(
+      {
+        body: (step) => {
+          const nested = step({
+            execute: inner,
+            id: "release-hold",
+            timeoutMs: 100,
+          });
+          return step({
+            execute: outer.after?.(nested) ?? nested,
+            id: "complete-payment",
+            timeoutMs: outer.timeoutMs ?? 500,
+          });
+        },
+      },
+      observations
+    );
+    return annotations(observations);
+  };
+
+  test.each([
+    ["fails", Effect.fail(workspaceE2EError("not released")), 500, "failed"],
+    ["dies", Effect.die(new Error("not released")), 500, "failed"],
+    ["times out", Effect.never, 500, "timed_out"],
+    ["outlives the outer step", Effect.never, 50, "timed_out"],
+  ] as const)(
+    "names the nested step that %s, not the step around it",
+    async (_, inner, timeoutMs, outcome) => {
+      expect(await nestedCase(inner, { timeoutMs })).toEqual([
+        expect.objectContaining({ outcome, stepId: "release-hold" }),
+      ]);
+    }
+  );
+
+  test("names the outer step when its own failure follows a nested step", async () => {
+    const providerFailure = Effect.fail(
+      workspaceE2EError("provider error page")
+    );
+    const releaseFailure = Effect.fail(workspaceE2EError("not released"));
+
+    for (const [inner, after] of [
+      [Effect.void, Effect.andThen(providerFailure)],
+      [
+        releaseFailure,
+        (nested: Effect.Effect<void, WorkspaceE2EError>) =>
+          nested.pipe(Effect.ignore, Effect.andThen(providerFailure)),
+      ],
+    ] as const) {
+      expect(await nestedCase(inner, { after })).toEqual([
+        expect.objectContaining({ stepId: "complete-payment" }),
+      ]);
+    }
+  });
 });
 
 describe("step permits", () => {
