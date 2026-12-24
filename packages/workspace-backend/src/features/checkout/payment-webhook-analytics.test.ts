@@ -38,6 +38,8 @@ mock.module("./checkout-payment-runtime", () => ({
       Layer.succeed(CheckoutAnalytics, analytics),
       Layer.succeed(PaymentProviders, {
         activeProviders: [],
+        selectForCustomer: () =>
+          Effect.die(new Error("The webhook selected a payment provider")),
         forAttempt: () => {
           throw new Error("The webhook reached a payment provider");
         },
@@ -119,7 +121,12 @@ beforeEach(() => {
   refuses = false;
 });
 
-const settle = {
+type Outcome = Exit.Exit<
+  { readonly result: { readonly analytics: readonly unknown[] } },
+  unknown
+>;
+
+const settle: Record<"Nexi" | "mock", () => Promise<Outcome>> = {
   Nexi: () =>
     Effect.runPromiseExit(
       processNexiWebhookRpc({ notification: {} }).pipe(
