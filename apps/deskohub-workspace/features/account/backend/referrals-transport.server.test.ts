@@ -134,15 +134,15 @@ test.each([
   },
   {
     error: new CallerEmailUnverified(),
-    message: m.accountProfileError({}, { locale: "en-US" }),
+    message: m.accountUnavailableDescription({}, { locale: "en-US" }),
   },
   {
     error: new ReferralNoticeAccessRefused({ reason: "profile-error" }),
-    message: m.accountProfileError({}, { locale: "en-US" }),
+    message: m.accountUnavailableDescription({}, { locale: "en-US" }),
   },
   {
     error: new BackendUnavailable({ reason: "protocol" }),
-    message: m.accountProfileError({}, { locale: "en-US" }),
+    message: m.accountUnavailableDescription({}, { locale: "en-US" }),
   },
 ])(
   "preserves the notice message for $error._tag",
@@ -174,7 +174,10 @@ test.each([
     released: false,
     message: m.accountUnavailableDescription({}, { locale: "en-US" }),
   },
-  { released: true, message: m.accountProfileError({}, { locale: "en-US" }) },
+  {
+    released: true,
+    message: m.accountUnavailableDescription({}, { locale: "en-US" }),
+  },
 ])(
   "reports the notice error with no preview binding when released is $released",
   async ({ released, message }) => {

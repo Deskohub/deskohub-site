@@ -271,13 +271,19 @@ describe("withdrawal actions", () => {
 
   test("refuse a signed-out request without touching withdrawals", async () => {
     currentUser = Effect.succeed(null);
-    const { withdrawFromContract } = await importActions();
+    const { quoteContractWithdrawal, withdrawFromContract } =
+      await importActions();
+    const signIn = {
+      serverError: m.accountSessionExpired({}, { locale: "en-US" }),
+    };
 
-    const withdrawal = await withdrawFromContract({
-      contract: reservation,
-    });
-
-    expect(withdrawal.serverError).toBeString();
+    expect(await withdrawFromContract({ contract: reservation })).toEqual(
+      signIn
+    );
+    // The read that settles an unclear withdrawal gives the same reason.
+    expect(await quoteContractWithdrawal({ contract: reservation })).toEqual(
+      signIn
+    );
     expect(calls).toEqual([]);
   });
 });

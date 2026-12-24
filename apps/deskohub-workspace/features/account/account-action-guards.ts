@@ -6,8 +6,11 @@ import type { AccountFeatureWithheldError } from "./backend/account-feature-with
 import type { CustomerAccountAccessError } from "./customer-account";
 
 /**
- * Words a refused account operation in the action's locale. A withheld
- * feature reads as "unavailable", without naming the feature.
+ * Words a refused account operation in the action's locale, never naming an
+ * action, since every account action uses it. An unavailable account doesn't
+ * say whether a change was applied, so it reads as unreachable, not as a
+ * failed change; a form settles such an answer with `settleUnclearAction`. A
+ * withheld feature reads the same, without naming the feature.
  */
 export const accountActionError =
   (locale: Locale) =>
@@ -41,5 +44,5 @@ const accountActionErrorMessage = (
   ) {
     return m.accountDeletionPendingError({}, { locale });
   }
-  return m.accountProfileError({}, { locale });
+  return m.accountUnavailableDescription({}, { locale });
 };
