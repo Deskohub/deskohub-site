@@ -940,6 +940,7 @@
   "emailCampaignsComposerOperationalReasonLabel": "Lý do ở chân trang",
   "emailCampaignsComposerPreheaderHint": "Hầu hết hộp thư hiển thị dòng này sau tiêu đề email.",
   "emailCampaignsComposerPreheaderLabel": "Dòng xem trước",
+  "emailCampaignsComposerPurposeKept": "Ở ít nhất một ngôn ngữ, nội dung này vẫn giống email gốc nên giữ mục đích của email đó. Để chọn mục đích khác, vui lòng sửa nội dung ở mọi ngôn ngữ.",
   "emailCampaignsComposerPurposeLabel": "Mục đích",
   "emailCampaignsComposerPurposeMarketing": "Tiếp thị",
   "emailCampaignsComposerPurposeMarketingDescription": "Chỉ khách hàng đã đồng ý nhận thông tin tiếp thị. Mỗi email đều có liên kết hủy đăng ký.",

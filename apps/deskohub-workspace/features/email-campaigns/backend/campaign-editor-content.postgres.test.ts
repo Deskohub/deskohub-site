@@ -13,6 +13,7 @@ import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/fea
 import { writtenEmailDocument } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-published-email";
 import { CampaignTextMove } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-text-move.service";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
+import type { CampaignPurpose } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { Effect, Layer } from "effect";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
@@ -599,5 +600,84 @@ describe.skipIf(!testDatabase)("a campaign's text, by its state", () => {
     });
     expect(edited.content["cs-CZ"]).toEqual(before.content["cs-CZ"]);
     expect(edited.content["en-US"]?.bodyMarkdown).toBe("Plain **news**");
+  });
+
+  /** Republishes the campaign's library email, as an administrator does. */
+  const republish = async (
+    campaignId: CampaignId,
+    {
+      purpose,
+      text,
+    }: { readonly purpose: CampaignPurpose; readonly text: string },
+    versionNumber: number
+  ) => {
+    if (!testDatabase) throw new Error("no database");
+    const { emailId } = await invoke("getCampaign", { campaignId });
+    if (!emailId) throw new Error("the campaign wasn't moved");
+    await publishEmailVersion(
+      testDatabase.db,
+      emailId,
+      writtenEmailDocument({
+        purpose,
+        templateKey: "workspace",
+        locales: campaignContentFixture(text),
+      }),
+      versionNumber
+    );
+    return emailId;
+  };
+
+  const editable = [
+    "one-off draft",
+    "automation draft",
+    "active automation",
+    "paused automation",
+  ] as const;
+
+  test.each(editable)(
+    "%s: unlinking an email republished with another purpose leaves the last text of its own purpose",
+    async (state) => {
+      const campaignId = await states[state]();
+      await moveTextsToLibrary();
+      const { purpose } = await invoke("getCampaign", { campaignId });
+      await republish(campaignId, { purpose, text: "Poslední vlastní" }, 98);
+      const last = await invoke("getCampaignEditorContent", { campaignId });
+      await republish(
+        campaignId,
+        {
+          purpose: purpose === "marketing" ? "operational" : "marketing",
+          text: "Jiný účel",
+        },
+        99
+      );
+
+      // The composer starts the campaign's own text from this read.
+      const shown = await invoke("getCampaignEditorContent", { campaignId });
+      expect(shown.content).toEqual(last.content);
+      // Nothing can be sent until the email is replaced.
+      expect(shown.locales).toEqual([]);
+
+      const unlinked = await invoke("updateCampaign", {
+        campaignId,
+        emailId: null,
+      });
+      expect(unlinked.emailId).toBeUndefined();
+      expect(unlinked.purpose).toBe(purpose);
+      const kept = await invoke("getCampaignEditorContent", { campaignId });
+      expect(kept.content).toEqual(last.content);
+      expect(kept.locales).toEqual(last.locales);
+    }
+  );
+
+  test("a copy of a campaign whose email changed purpose holds the last text of its own purpose", async () => {
+    const { id: campaignId } = await createDraft();
+    await moveTextsToLibrary();
+    const before = await readCopy(campaignId);
+    await republish(
+      campaignId,
+      { purpose: "operational", text: "Jiný účel" },
+      99
+    );
+    expect(await readCopy(campaignId)).toEqual(before);
   });
 });

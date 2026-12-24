@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
+import type { CampaignPurpose } from "../../body/campaign-content";
 import type { CampaignDelivery } from "../../campaign-states";
 import type { AudienceOption } from "../audiences/audience-page-data.server";
 import type { CampaignOperationFailureCopy } from "../campaign-operation-failure";
@@ -59,8 +60,8 @@ const saveFailureCopies = {
 
 /**
  * Saves the composer: creates a new campaign and opens its page, or updates
- * the saved one and marks the fields it sent saved. `created` holds once a
- * new campaign exists, while its page opens.
+ * the saved one, marks the fields it sent saved and refreshes the page.
+ * `created` holds once a new campaign exists, while its page opens.
  */
 export const useCampaignComposerSave = ({
   audience,
@@ -69,6 +70,8 @@ export const useCampaignComposerSave = ({
   editable,
   form,
   initialFields,
+  onSaved,
+  purposeOf,
   routeLocale,
 }: {
   readonly audience: AudienceOption | undefined;
@@ -78,15 +81,28 @@ export const useCampaignComposerSave = ({
   readonly editable: readonly Locale[];
   readonly form: CampaignComposerForm;
   readonly initialFields: CampaignComposerFields;
+  /**
+   * The saved campaign holds `fields` with `purpose`; its page hasn't
+   * refreshed yet.
+   */
+  readonly onSaved: (
+    fields: CampaignComposerFields,
+    purpose: CampaignPurpose
+  ) => void;
+  /** The purpose a save of `fields` sends. */
+  readonly purposeOf: (fields: CampaignComposerFields) => CampaignPurpose;
   readonly routeLocale: Locale;
 }) => {
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [saveError, setSaveError] = useState<string>();
   /** Set once a new campaign is created, while its page opens. */
   const [created, setCreated] = useState(false);
-  /** The fields of the save in flight, which its success marks saved. */
-  const [submittedFields, setSubmittedFields] =
-    useState<CampaignComposerFields>(initialFields);
+  /** The save in flight, whose success marks its fields saved. */
+  const [submitted, setSubmitted] = useState({
+    fields: initialFields,
+    purpose: initialFields.purpose,
+  });
 
   const create = useCampaignOperation("createCampaign", {
     failureCopy: campaignSaveFailureCopy,
@@ -107,8 +123,12 @@ export const useCampaignComposerSave = ({
     failureCopy: saveFailureCopies[delivery],
     onSuccess: () => {
       // Edits made while the save ran stay unsaved.
-      form.reset(submittedFields, { keepValues: true });
-      router.refresh();
+      const { fields, purpose } = submitted;
+      form.reset(fields.emailId ? fields : { ...fields, purpose }, {
+        keepValues: true,
+      });
+      onSaved(fields, purpose);
+      startRefresh(() => router.refresh());
     },
     onFailure: setSaveError,
   });
@@ -121,11 +141,12 @@ export const useCampaignComposerSave = ({
     // second one.
     if (created) return;
     setSaveError(undefined);
-    setSubmittedFields(values);
     const emailId = values.emailId || undefined;
+    const purpose = purposeOf(values);
+    setSubmitted({ fields: values, purpose });
     const fields = {
       title: values.title.trim(),
-      purpose: values.purpose,
+      purpose,
       templateKey: values.templateKey,
       audienceId: audience?.id ?? null,
     };
@@ -137,7 +158,10 @@ export const useCampaignComposerSave = ({
           ? { emailId }
           : {
               ...(initialFields.emailId && { emailId: null }),
-              content: toAdministrationCampaignContentChange(values, editable),
+              content: toAdministrationCampaignContentChange(
+                { ...values, purpose },
+                editable
+              ),
             }),
       });
     } else {
@@ -149,7 +173,7 @@ export const useCampaignComposerSave = ({
           ...(emailId && { emailId }),
           content: emailId
             ? {}
-            : toAdministrationCampaignContent(values, editable),
+            : toAdministrationCampaignContent({ ...values, purpose }, editable),
         },
       });
     }
@@ -158,6 +182,8 @@ export const useCampaignComposerSave = ({
   return {
     created,
     creating: create.isExecuting,
+    /** The page is loading what the last save stored. */
+    refreshing,
     save,
     saveError,
     saving: create.isExecuting || update.isExecuting,

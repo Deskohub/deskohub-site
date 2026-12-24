@@ -1008,6 +1008,7 @@
   "emailCampaignsComposerOperationalReasonLabel": "Důvod v patičce",
   "emailCampaignsComposerPreheaderHint": "Většina e-mailových schránek ho zobrazuje za předmětem.",
   "emailCampaignsComposerPreheaderLabel": "Text náhledu",
+  "emailCampaignsComposerPurposeKept": "Text je aspoň v jednom jazyce stejný jako v e-mailu, ze kterého pochází, a proto má i jeho účel. Jiný účel můžete vybrat, až text změníte ve všech jazycích.",
   "emailCampaignsComposerPurposeLabel": "Účel",
   "emailCampaignsComposerPurposeMarketing": "Marketingová",
   "emailCampaignsComposerPurposeMarketingDescription": "Jen zákazníci se souhlasem s marketingem. Každý e-mail obsahuje odkaz na odhlášení.",
