@@ -163,9 +163,12 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
   };
 
   const inMemory = makeInMemoryDotypos({ tables: [table] });
-  const outage = (operation: string) =>
+  const outage = (operation: DotyposUnavailable["operation"]) =>
     new DotyposUnavailable({ operation, reason: "server" });
-  const whenUp = <A, E, R>(operation: string, effect: Effect.Effect<A, E, R>) =>
+  const whenUp = <A, E, R>(
+    operation: DotyposUnavailable["operation"],
+    effect: Effect.Effect<A, E, R>
+  ) =>
     Effect.suspend(
       (): Effect.Effect<A, E | DotyposUnavailable, R> =>
         world.dotyposDown ? Effect.fail(outage(operation)) : effect
@@ -205,21 +208,19 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
         return { status: "submitted" as const, orderId };
       }),
     getOrder: ({ orderId }) =>
-      Effect.suspend(() => {
+      Effect.gen(function* () {
         const charge = charges.find((sent) => sent.orderId === orderId);
         if (world.nexi === "unreachable" || !charge)
-          return Effect.fail(new NetworkError({ message: "synthetic outage" }));
+          return yield* new NetworkError({ message: "synthetic outage" });
         if (world.nexi === "unknown-order")
-          return Effect.fail(
-            new ExternalAPIError({
-              service: "Nexi",
-              operation: "Get order",
-              statusCode: 404,
-            })
-          );
+          return yield* new ExternalAPIError({
+            service: "Nexi",
+            operation: "Get order",
+            statusCode: 404,
+          });
         const { amount, currency } = charge;
         const paid = world.nexi === "paid";
-        return Effect.succeed({
+        return {
           orderId,
           reportedStatus: { orderId, capturedAmount: paid ? amount : "0" },
           amount,
@@ -237,7 +238,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
                     currency,
                   },
                 ],
-        });
+        };
       }),
   });
 
@@ -315,7 +316,12 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
           billing: null,
         }),
     }),
-    Layer.mock(PaymentProviders, { activeProviders: ["nexi"] }),
+    Layer.mock(PaymentProviders, {
+      activeProviders: ["nexi"],
+      forAttempt: () => {
+        throw new Error("A renewal is settled without a payment page");
+      },
+    }),
     Layer.mock(ProviderPaymentFinalizationService, {})
   );
   const orderPayments = Layer.effect(
@@ -360,6 +366,13 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
       const start = Temporal.PlainDate.from(firstDay);
       const party = { accountId, customerId };
       const product = { kind: "unlimited", tier: "reserved-desk" } as const;
+      const quote = {
+        product,
+        discountableSubtotal: price,
+        discountedSubtotal: price,
+        totalDiscount: currencyCZK(0),
+        discounts: [],
+      };
       const purchase = yield* transaction(
         recordUnlimitedPassOrder({
           orderId: orderIdSchema.make(crypto.randomUUID()),
@@ -369,13 +382,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
           holder: party,
           createdAt: now,
           selection: { startDate: plainDate(start), tier: "reserved-desk" },
-          quote: {
-            product,
-            discountableSubtotal: price,
-            discountedSubtotal: price,
-            totalDiscount: currencyCZK(0),
-            discounts: [],
-          },
+          quote,
           days: Array.from({ length: unlimitedPassDays }, (_, offset) => ({
             serviceDate: plainDate(start.add({ days: offset })),
             tableId,
@@ -412,7 +419,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
               delivery: { email },
               product,
               serviceDate: purchase.validFrom,
-              quote: purchase.quote,
+              quote,
             },
           })
         )
