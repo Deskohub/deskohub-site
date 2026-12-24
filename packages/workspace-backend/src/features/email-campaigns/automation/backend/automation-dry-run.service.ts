@@ -12,7 +12,10 @@ import type {
   AutomationPreviewStatusType as AutomationPreviewStatus,
   AutomationDryRunType as DryRunReport,
 } from "@deskohub/workspace-admin-api";
-import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import {
+  type AdministrationVerdict,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import { automationPageCursor } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-page-cursor";
 import { automationTickAtOrAfter } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
@@ -614,7 +617,7 @@ export class AutomationDryRun extends Context.Service<
             Effect.flatMap(({ draft, now, reusable, occurrence }) =>
               Option.match(reusable, {
                 onSome: (preview) =>
-                  Effect.as(reportVerdict("unchanged"), preview),
+                  Effect.as(reportDryRun(preview, "unchanged"), preview),
                 onNone: () =>
                   createPreview(
                     {
@@ -626,7 +629,9 @@ export class AutomationDryRun extends Context.Service<
                       now,
                     },
                     occurrence
-                  ).pipe(Effect.tap(() => reportVerdict("changed"))),
+                  ).pipe(
+                    Effect.tap((preview) => reportDryRun(preview, "changed"))
+                  ),
               })
             ),
             Effect.map(previewStatus)
@@ -936,6 +941,12 @@ const nextFires = (
   }
   return fires;
 };
+
+/** Reports a dry run that is still running as `pending`, else as `finished`. */
+const reportDryRun = (
+  { status }: AutomationPreviewRow,
+  finished: AdministrationVerdict
+) => reportVerdict(status === "running" ? "pending" : finished);
 
 const previewStatus = (
   preview: AutomationPreviewRow

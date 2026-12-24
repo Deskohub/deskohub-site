@@ -400,35 +400,35 @@ describe.skipIf(!database)("Withdrawal email delivery on Postgres", () => {
     });
   });
 
-  test("an administrator's retry is recorded as done once every step is", async () => {
+  test("an administrator's retry is recorded as pending until every step is done", async () => {
     const withdrawal = await setUp();
     withdrawal.onSend(() => "refuses");
     withdrawal.contractCancels(false);
     await withdrawal.run(withdrawal.firstRun);
 
-    const failed = "failed: WithdrawalSettlementFailed";
-    expect(await withdrawal.recordRetry()).toBe(failed);
+    // Each step that fails is tried again on a schedule.
+    expect(await withdrawal.recordRetry()).toBe("pending");
     // The receipt goes out, and the steps after it fail.
     withdrawal.onSend((category) =>
       category === receipt ? "answers" : "refuses"
     );
-    expect(await withdrawal.recordRetry()).toBe(failed);
+    expect(await withdrawal.recordRetry()).toBe("pending");
     expect(withdrawal.delivered()).toEqual({ receipts: 1, notices: 0 });
     withdrawal.onSend(() => "answers");
-    expect(await withdrawal.recordRetry()).toBe(failed);
+    expect(await withdrawal.recordRetry()).toBe("pending");
     withdrawal.contractCancels(true);
     expect(await withdrawal.recordRetry()).toBe("succeeded");
     expect(await withdrawal.recordRetry()).toBe("replayed");
     expect(withdrawal.delivered()).toEqual(once);
   });
 
-  test("a retry while another run holds the withdrawal is recorded as under way", async () => {
+  test("a retry while another run holds the withdrawal is recorded as pending", async () => {
     const withdrawal = await setUp();
     withdrawal.onSend(() => "slow");
     const running = withdrawal.fork(withdrawal.firstRun);
     await withdrawal.untilSuspended();
 
-    expect(await withdrawal.recordRetry()).toBe("succeeded");
+    expect(await withdrawal.recordRetry()).toBe("pending");
 
     withdrawal.answerSlow();
     await Effect.runPromise(Fiber.join(running));

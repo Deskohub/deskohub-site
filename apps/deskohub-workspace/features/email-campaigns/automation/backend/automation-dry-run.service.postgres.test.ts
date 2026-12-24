@@ -2756,6 +2756,11 @@ describe.skipIf(!testDatabase)(
         expect(
           Object.values(preview.counts).reduce((sum, value) => sum + value, 0)
         ).toBe(rows.length);
+        const ends: RecordedEnd[] = [];
+        expect((await start(campaignId, ends)).previewId).toBe(
+          started.previewId
+        );
+        expect(ends).toEqual([{ outcome: "replayed" }]);
       });
 
       test("returns the dry run of the current draft and supersedes an older one", async () => {
@@ -2765,10 +2770,7 @@ describe.skipIf(!testDatabase)(
         const ends: RecordedEnd[] = [];
         const first = await start(campaignId, ends);
         expect((await start(campaignId, ends)).previewId).toBe(first.previewId);
-        expect(ends).toEqual([
-          { outcome: "succeeded" },
-          { outcome: "replayed" },
-        ]);
+        expect(ends).toEqual([{ outcome: "pending" }, { outcome: "pending" }]);
 
         await editFlow(campaignId, scheduleFlow("tuesday", "vip-only"));
         const second = await start(campaignId);

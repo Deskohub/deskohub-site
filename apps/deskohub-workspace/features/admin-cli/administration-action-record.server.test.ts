@@ -217,8 +217,8 @@ describe("administration action record", () => {
   test.each([
     ["settled", { outcome: "succeeded" }],
     ["already_settled", { outcome: "replayed" }],
-    ["in_progress", { outcome: "succeeded" }],
-    ["failed", { outcome: "failed", failure: "WithdrawalSettlementFailed" }],
+    ["in_progress", { outcome: "pending" }],
+    ["failed", { outcome: "pending" }],
   ] as const)(
     "records a withdrawal retry that answers %s and returns the current settlement over HTTP",
     async (outcome, end) => {

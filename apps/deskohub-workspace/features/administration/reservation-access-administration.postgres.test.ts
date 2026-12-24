@@ -354,14 +354,14 @@ describe.skipIf(!testDatabase)(
     });
 
     test.each(["pending", "provisioning"] as const)(
-      "access another run is issuing again, now %s, is under way",
+      "access another run is issuing again, now %s, is pending",
       async (state) => {
         await using booking = await setUp({
           grant: "failed",
           fulfilled: false,
         });
         booking.takeOverAs(state);
-        expect(await booking.retry()).toBe("succeeded");
+        expect(await booking.retry()).toBe("pending");
         expect(await booking.grant()).toMatchObject([{ state }]);
       }
     );

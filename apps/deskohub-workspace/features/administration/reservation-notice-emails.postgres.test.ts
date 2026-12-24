@@ -539,7 +539,7 @@ describe.skipIf(!testDatabase)(
             // The queue takes over an invoice whose buyer was frozen at payment.
             expect(await booking.recordRestore()).toBe(
               origin === "payment"
-                ? "succeeded"
+                ? "pending"
                 : "failed: RestoredInvoiceNotIssued"
             );
             booking.stopQueue();

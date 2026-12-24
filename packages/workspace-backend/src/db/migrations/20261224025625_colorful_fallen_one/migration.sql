@@ -1,0 +1,2 @@
+ALTER TABLE "administration_actions" ADD COLUMN "changed_record_id" text;--> statement-breakpoint
+ALTER TABLE "administration_actions" DROP CONSTRAINT "administration_actions_outcome_check", ADD CONSTRAINT "administration_actions_outcome_check" CHECK ("outcome" in ('started', 'succeeded', 'pending', 'replayed', 'failed', 'defect', 'interrupted'));

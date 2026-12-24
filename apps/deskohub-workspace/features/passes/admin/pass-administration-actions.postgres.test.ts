@@ -10,6 +10,7 @@ import {
   type DotyposOperation,
   DotyposTableSchema,
   DotyposUnavailable,
+  DotyposUncertain,
   DotyposVersionConflict,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
@@ -55,15 +56,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       plainDateStringSchema.make(today.add({ days: offset }).toString());
     /** Whether Dotypos refuses the next request for an operation. */
     let refuses = (_operation: DotyposOperation) => false;
-    /** What happens while Dotypos handles an operation, before its answer. */
+    /** What happens while Dotypos handles an operation, before it's done. */
     let meanwhile = (
       _operation: DotyposOperation
     ): Effect.Effect<void, DotyposVersionConflict> => Effect.void;
+    /** What happens to the answer once Dotypos did what was asked. */
+    let answering = (
+      _operation: DotyposOperation
+    ): Effect.Effect<void, DotyposUncertain> => Effect.void;
     /** Whether a booking the pass paid for can be cancelled. */
     let bookingsCancel = true;
     beforeEach(() => {
       refuses = () => false;
       meanwhile = () => Effect.void;
+      answering = () => Effect.void;
       bookingsCancel = true;
     });
     const provider = makeInMemoryDotypos({
@@ -87,13 +93,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       Effect.suspend(() =>
         refuses(operation)
           ? Effect.fail(new DotyposUnavailable({ operation, reason: "server" }))
-          : Effect.andThen(meanwhile(operation), answer)
+          : meanwhile(operation).pipe(
+              Effect.andThen(answer),
+              Effect.tap(() => answering(operation))
+            )
       );
     const { service } = provider;
     const dotypos = DotyposServiceMock({
       ...service,
       createReservation: (input) =>
         unlessRefused("createReservation", service.createReservation(input)),
+      listReservations: (input) =>
+        unlessRefused("listReservations", service.listReservations(input)),
       reassignReservationCustomerIfMatches: (input) =>
         unlessRefused(
           "reassignReservationCustomerIfMatches",
@@ -617,11 +628,23 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         return (operation: DotyposOperation) =>
           operation === wanted && ++used > count;
       };
+      const grantedTo = async (holder: string) =>
+        (
+          await database.pool.query(
+            "select id from pass_purchases where holder_account_id = $1",
+            [holder]
+          )
+        ).rows[0].id;
+      /** The request's time limit ends while Dotypos doesn't answer. */
+      const cutShort = Effect.andThen(
+        TestClock.adjust("16 seconds"),
+        Effect.never
+      );
       const undoing = { status: "pending", undoing: true };
       const underWay = { status: "pending", undoing: false };
       const failed = "failed: PassChangeFailed";
 
-      test("a cancelled pass was cancelled, while its bookings still are", async () => {
+      test("cancelling a pass is pending until its bookings are cancelled", async () => {
         const { id } = await seedHolder();
         const { passId, attemptId } = await seedPass(id, {
           product: "entry-pack",
@@ -638,8 +661,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         });
 
         bookingsCancel = false;
-        // The reconciler keeps cancelling the booking, so this is under way.
-        expect(await cancel()).toBe("succeeded");
+        // Access ended, and the reconciler keeps cancelling the booking.
+        expect(await cancel()).toBe("pending");
         expect(await statusOf(passId)).toBe("cancelled");
         expect(await storedChange(passId)).toEqual(underWay);
         // Staff still make the refund in Nexi.
@@ -651,7 +674,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(refund.rows).toEqual([
           { refund_state: "required", target: 100_000 },
         ]);
-        expect(await cancel()).toBe("succeeded");
+        expect(await cancel()).toBe("pending");
         bookingsCancel = true;
         expect(await cancel()).toBe("succeeded");
         expect(await cancel()).toBe("replayed");
@@ -679,7 +702,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(await granted()).toBe("replayed");
       });
 
-      test("a shortened pass is under way until its last days are released", async () => {
+      test("shortening a pass is pending until its last days are released", async () => {
         const holder = await seedHolder();
         const passId = await grantUnlimited(holder.email, 70);
         const shorten = recordedChange({
@@ -692,7 +715,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         let released = 0;
         refuses = (operation) =>
           operation === "setReservationStatusIfMatches" && ++released > 1;
-        expect(await shorten()).toBe("succeeded");
+        expect(await shorten()).toBe("pending");
         refuses = () => false;
         expect(await shorten()).toBe("succeeded");
         expect(await shorten()).toBe("replayed");
@@ -701,7 +724,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       test("a reassignment waits for Dotypos, then is made once", async () => {
         const { holder, recipient, passId, reassign } = await reassigning();
         refuses = after(3, "reassignReservationCustomerIfMatches");
-        expect(await reassign()).toBe("succeeded");
+        expect(await reassign()).toBe("pending");
         expect(await storedChange(passId)).toEqual(underWay);
         expect((await passOf(passId)).holder).toBe(holder.id);
         refuses = () => false;
@@ -710,7 +733,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(await reassign()).toBe("replayed");
       });
 
-      test("a reassignment one day's booking conflicts with failed, before it is undone", async () => {
+      test("a reassignment one day's booking conflicts with is pending until it is undone", async () => {
         const { holder, passId, reassign } = await reassigning();
         const conflicts = after(3, "reassignReservationCustomerIfMatches");
         meanwhile = (operation) =>
@@ -719,7 +742,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 new DotyposVersionConflict({ operation, message: "Synthetic" })
               )
             : Effect.void;
-        expect(await reassign()).toBe(failed);
+        expect(await reassign()).toBe("pending");
         expect(await storedChange(passId)).toEqual(undoing);
         meanwhile = () => Effect.void;
         expect(await reassign()).toBe(failed);
@@ -731,7 +754,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ["finished in time", 0],
         ["stopped waiting", 60],
       ])(
-        "a reassignment the pass started during failed, when the request %s",
+        "a reassignment the pass started during is pending until it is undone, when the request %s",
         async (_ends, seconds) => {
           const { holder, passId, reassign } = await reassigning();
           const start = Temporal.PlainDate.from(day(5))
@@ -742,7 +765,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             lastDay(operation)
               ? TestClock.setTime(start.add({ seconds }).epochMilliseconds)
               : Effect.void;
-          expect(await reassign(start.subtract({ seconds: 10 }))).toBe(failed);
+          expect(await reassign(start.subtract({ seconds: 10 }))).toBe(
+            "pending"
+          );
           expect((await storedChange(passId)).status).toBe("pending");
           meanwhile = () => Effect.void;
           expect(await reassign(start)).toBe(failed);
@@ -751,31 +776,38 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         }
       );
 
-      test("a reassignment refused once its days had moved failed", async () => {
+      test("a reassignment refused once its days had moved is pending while it is tried again", async () => {
         const { holder, recipient, passId, reassign } = await reassigning();
         const lastDay = after(29, "reassignReservationCustomerIfMatches");
+        let overlap = "";
         meanwhile = (operation) =>
           lastDay(operation)
-            ? Effect.asVoid(
-                Effect.promise(() =>
-                  seedPass(recipient.id, {
+            ? Effect.promise(async () => {
+                overlap = (
+                  await seedPass(recipient.id, {
                     product: "unlimited",
                     from: 10,
                     until: 40,
                   })
-                )
-              )
+                ).passId;
+              })
             : Effect.void;
-        expect(await reassign()).toBe("failed: PassChangeRefused");
+        expect(await reassign()).toBe("pending");
         expect(await storedChange(passId)).toEqual(underWay);
-        expect(await reassign()).toBe("failed: PassChangeRefused");
+        expect(await reassign()).toBe("pending");
         expect((await passOf(passId)).holder).toBe(holder.id);
+        await database.pool.query(
+          "update pass_purchases set status = 'void' where id = $1",
+          [overlap]
+        );
+        expect(await reassign()).toBe("succeeded");
+        expect((await passOf(passId)).holder).toBe(recipient.id);
       });
 
       test("an extension waits for Dotypos, then is made once", async () => {
         const { passId, extend } = await extending();
         refuses = after(1, "setReservationStatusIfMatches");
-        expect(await extend()).toBe("succeeded");
+        expect(await extend()).toBe("pending");
         expect(await storedChange(passId)).toEqual(underWay);
         expect((await passOf(passId)).until).toBe(day(35));
         refuses = () => false;
@@ -784,32 +816,32 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(await extend()).toBe("replayed");
       });
 
-      test("an extension that loses a new day failed, also while the others can't be released", async () => {
+      test("an extension that loses a new day is pending until the others are released", async () => {
         const { passId, extend } = await extending();
         const lost = after(1, "createReservation");
         refuses = (operation) =>
           lost(operation) || operation === "setReservationStatusIfMatches";
-        expect(await extend()).toBe(failed);
+        expect(await extend()).toBe("pending");
         expect(await storedChange(passId)).toEqual(undoing);
-        expect(await extend()).toBe(failed);
+        expect(await extend()).toBe("pending");
         refuses = () => false;
         expect(await extend()).toBe(failed);
         expect((await storedChange(passId)).status).toBe("failed");
         expect((await passOf(passId)).until).toBe(day(35));
       });
 
-      test("an extension being undone failed, also when the request stops waiting for it", async () => {
+      test("an extension being undone is pending when the request stops waiting for it", async () => {
         const { passId, extend } = await extending();
         refuses = after(1, "createReservation");
         meanwhile = (operation) =>
           operation === "setReservationStatusIfMatches"
-            ? Effect.andThen(TestClock.adjust("16 seconds"), Effect.never)
+            ? cutShort
             : Effect.void;
-        expect(await extend()).toBe(failed);
+        expect(await extend()).toBe("pending");
         expect(await storedChange(passId)).toEqual(undoing);
       });
 
-      test("an extension refused once its days were booked failed", async () => {
+      test("an extension refused once its days were booked is pending", async () => {
         const { passId, extend } = await extending();
         const lastDay = after(3, "setReservationStatusIfMatches");
         meanwhile = (operation) =>
@@ -823,23 +855,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 )
               )
             : Effect.void;
-        expect(await extend()).toBe("failed: PassChangeRefused");
+        expect(await extend()).toBe("pending");
         expect(await storedChange(passId)).toEqual(underWay);
         expect((await passOf(passId)).until).toBe(day(35));
       });
 
-      test("a grant that loses a day failed, also while the others can't be released", async () => {
+      test("a grant that loses a day is pending until the others are released", async () => {
         const { holder, grant } = await granting();
         const lost = after(3, "createReservation");
         refuses = (operation) =>
           lost(operation) || operation === "setReservationStatusIfMatches";
-        expect(await grant()).toBe(failed);
-        const passId = (
-          await database.pool.query(
-            "select id from pass_purchases where holder_account_id = $1",
-            [holder.id]
-          )
-        ).rows[0].id;
+        expect(await grant()).toBe("pending");
+        const passId = await grantedTo(holder.id);
         expect(await storedChange(passId)).toEqual(undoing);
         expect(await statusOf(passId)).toBe("pending_payment");
         refuses = () => false;
@@ -847,23 +874,24 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(await statusOf(passId)).toBe("void");
       });
 
-      test("a grant whose days are held is under way until they are confirmed or expire", async () => {
+      test("a grant whose days are held is pending until they are confirmed or expire", async () => {
         const confirmed = await granting();
         refuses = (operation) => operation === "setReservationStatusIfMatches";
-        expect(await confirmed.grant()).toBe("succeeded");
+        expect(await confirmed.grant()).toBe("pending");
         refuses = () => false;
         expect(await confirmed.grant()).toBe("succeeded");
         expect(await confirmed.grant()).toBe("replayed");
 
         const expired = await granting();
         refuses = (operation) => operation === "setReservationStatusIfMatches";
-        expect(await expired.grant()).toBe("succeeded");
-        expect(
-          await expired.grant(Temporal.Now.instant().add({ hours: 24 }))
-        ).toBe(failed);
+        expect(await expired.grant()).toBe("pending");
+        const tomorrow = Temporal.Now.instant().add({ hours: 24 });
+        expect(await expired.grant(tomorrow)).toBe("pending");
+        refuses = () => false;
+        expect(await expired.grant(tomorrow)).toBe(failed);
       });
 
-      test("a cancelled Unlimited pass was cancelled, while its days are still released", async () => {
+      test("cancelling an Unlimited pass is pending until its days are released", async () => {
         const holder = await seedHolder();
         const passId = await grantUnlimited(holder.email, 5);
         const cancel = recordedChange({
@@ -874,13 +902,103 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           sendCancellationEmail: false,
         });
         refuses = after(1, "setReservationStatusIfMatches");
-        expect(await cancel()).toBe("succeeded");
+        expect(await cancel()).toBe("pending");
         expect(await statusOf(passId)).toBe("cancelled");
         expect(await storedChange(passId)).toEqual(underWay);
         refuses = () => false;
         expect(await cancel()).toBe("succeeded");
         expect(await cancel()).toBe("replayed");
       });
+
+      /** Waits until a refused day of the pass is saved as lost. */
+      const lostDaySaved = (passId: () => Promise<string>) =>
+        Effect.promise(async () => {
+          const id = await passId();
+          for (;;) {
+            const { rows } = await database.pool.query(
+              `select 1 from workspace_reservations
+               where pass_id = $1 and reservation_state = 'hold_expired'`,
+              [id]
+            );
+            if (rows.length > 0) return;
+            await Bun.sleep(20);
+          }
+        });
+
+      test.each(["extension", "grant"] as const)(
+        "a change that lost a day is pending when the time limit ends before the undo starts: %s",
+        async (kind) => {
+          const { change, passId } =
+            kind === "extension"
+              ? await extending().then(({ extend, passId }) => ({
+                  change: extend,
+                  passId: async () => passId,
+                }))
+              : await granting().then(({ grant, holder }) => ({
+                  change: grant,
+                  passId: () => grantedTo(holder.id),
+                }));
+          // Days are booked in pairs: one is refused, the other's answer is lost.
+          let asked = 0;
+          refuses = (operation) =>
+            operation === "createReservation" && ++asked === 3;
+          let booked = 0;
+          answering = (operation) =>
+            operation === "createReservation" && ++booked === 3
+              ? Effect.andThen(lostDaySaved(passId), cutShort)
+              : Effect.void;
+          expect(await change()).toBe("pending");
+          expect(await storedChange(await passId())).toEqual(underWay);
+          answering = () => Effect.void;
+          expect(await change()).toBe(failed);
+          expect((await storedChange(await passId())).status).toBe("failed");
+        }
+      );
+
+      test("a grant whose hold ended is pending while Dotypos is slow, then failed", async () => {
+        const { holder, grant } = await granting();
+        const unclear = after(3, "createReservation");
+        let answered = false;
+        answering = (operation) => {
+          if (answered || !unclear(operation)) return Effect.void;
+          answered = true;
+          return Effect.fail(
+            new DotyposUncertain({ operation, reason: "timeout" })
+          );
+        };
+        expect(await grant()).toBe("pending");
+        const passId = await grantedTo(holder.id);
+        const later = Temporal.Now.instant().add({ minutes: 11 });
+        meanwhile = (operation) =>
+          operation === "listReservations" ? cutShort : Effect.void;
+        expect(await grant(later)).toBe("pending");
+        expect((await storedChange(passId)).status).toBe("pending");
+        meanwhile = () => Effect.void;
+        expect(await grant(later.add({ minutes: 1 }))).toBe(failed);
+        expect(await statusOf(passId)).toBe("void");
+      });
+
+      test.each([
+        ["completed", "succeeded"],
+        ["failed", "failed: PassChangeFailed"],
+      ])(
+        "a change that %s while the request gave up on it says so",
+        async (settled, recorded) => {
+          const { passId, reassign } = await reassigning();
+          const settle = Effect.promise(() =>
+            database.pool.query(
+              `update pass_administration_changes set ${settled}_at = now()
+               where pass_id = $1 and completed_at is null and failed_at is null`,
+              [passId]
+            )
+          );
+          meanwhile = (operation) =>
+            operation === "reassignReservationCustomerIfMatches"
+              ? Effect.andThen(settle, cutShort)
+              : Effect.void;
+          expect(await reassign()).toBe(recorded);
+        }
+      );
 
       test("an Entry pack is granted, extended and reassigned at once, its gift email sent later", async () => {
         const holder = await seedHolder();

@@ -602,7 +602,7 @@ describe.skipIf(!testDatabase)(
       );
       expect(await retryRecord()).toBe("failed: CampaignDeliveryQueueFailed");
       queueAvailable = true;
-      expect(await retryRecord()).toBe("succeeded");
+      expect(await retryRecord()).toBe("pending");
       expect(await storedStatus(campaignId)).toBe("sending");
       expect(await retryRecord()).toBe("failed: CampaignNotRetryable");
       expect(await sendRecord(mailedCode())).toBe("failed: CampaignReadOnly");
@@ -613,7 +613,7 @@ describe.skipIf(!testDatabase)(
         await recorded("campaigns.sendCampaign", (sends) =>
           sends.send({ campaignId: id, confirmationCode: mailedCode() })
         )
-      ).toBe("succeeded");
+      ).toBe("pending");
       expect(enqueued).toHaveLength(2);
     });
 

@@ -3,7 +3,6 @@ import { reportReplayedAnswer } from "@deskohub/workspace-domain/features/admin-
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { remainingPassRefundValue } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
-import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
 import { sameMoneyUnit } from "@deskohub/workspace-domain/shared/money/money";
 import { and, eq, isNull } from "drizzle-orm";
@@ -34,24 +33,6 @@ export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
 }> {}
 
 const sameChange = Schema.toEquivalence(passChangeSchema);
-
-/**
- * Whether a pending change can't be made any more, so what it did so far is
- * only being undone: a run gave it up, or the pass it reassigns has started.
- * Every later run goes on undoing it, so it can only end as failed.
- */
-export const isPassChangeBeingUndone = (
-  change: Pick<
-    typeof passAdministrationChanges.$inferSelect,
-    "change" | "holdRollbackAt" | "transferProgress"
-  >,
-  { validFrom }: Pick<typeof passPurchases.$inferSelect, "validFrom">,
-  now: Temporal.Instant
-) =>
-  change.holdRollbackAt !== null ||
-  change.transferProgress?.rollingBack === true ||
-  (change.change._tag === "reassign" &&
-    getWorkspaceDate(now).toString() >= validFrom);
 
 export const lockPassForChange = Effect.fn("lockPassForChange")(function* (
   id: OrderId

@@ -324,6 +324,7 @@ const endOf = (
     if (replayed || verdict === "unchanged") {
       return Option.some({ outcome: "replayed" });
     }
+    if (verdict === "pending") return Option.some({ outcome: "pending" });
     return verdict === undefined && reportsItsVerdict(operation)
       ? Option.none()
       : Option.some({ outcome: "succeeded" });

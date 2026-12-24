@@ -299,8 +299,8 @@ const reportRecovery = ({ state }: ReservationAccessGrant) =>
   reportAnswer(state, {
     issued: "changed",
     expired: "changed",
-    pending: "under-way",
-    provisioning: "under-way",
+    pending: "pending",
+    provisioning: "pending",
     uncertain: { failed: "ReservationAccessUncertain" },
     failed: { failed: "ReservationAccessNotIssued" },
   });

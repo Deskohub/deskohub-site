@@ -6,11 +6,13 @@ import { Context, Effect, Option } from "effect";
  * have changed something before it ended.
  *
  * - `started`: still running, or it ended without a known outcome.
- * - `succeeded`: the operation made the change, or accepted one that is still
- *   under way.
- * - `replayed`: the request changed nothing, because what it asked for already
- *   held: an earlier request with the same request ID made the change, or the
- *   record was already in that state.
+ * - `succeeded`: the operation made the change.
+ * - `pending`: the change is stored and was still being made when the request
+ *   ended, so it may yet be made or fail. This row stays `pending`: look at
+ *   the changed record for the result.
+ * - `replayed`: the request changed nothing: an earlier request with the same
+ *   request ID already asked for the change, or the record was already as
+ *   asked.
  * - `failed`: the operation failed with a declared error, or its answer says
  *   that it failed.
  * - `defect` and `interrupted`: it died or was interrupted.
@@ -18,6 +20,7 @@ import { Context, Effect, Option } from "effect";
 export const administrationActionOutcomes = [
   "started",
   "succeeded",
+  "pending",
   "replayed",
   "failed",
   "defect",
@@ -30,14 +33,14 @@ export type AdministrationActionOutcome =
  * What a change did. A change made of several steps has one main step, the
  * one staff asked for, and its verdict follows that step: `changed` once this
  * request completed it, even if a later step, such as an email, failed and is
- * still owed; `failed` while it isn't complete, even if an earlier step
- * stands. When the main step was already complete, the later step this
+ * still owed; `pending` while the server still works on it; `failed` when it
+ * was refused or given up, even if an earlier step stands. When the main step was already complete, the later step this
  * request picks up takes its place, and with none owed nothing changed.
  *
  * - `changed`: it made the change;
  * - `unchanged`: it had nothing to do, as what it asked for already held;
- * - `under-way`: it accepted the change, which isn't final yet but can still
- *   be made. One that is already being undone is `failed`;
+ * - `pending`: it stored the change, which isn't finished yet. Don't predict
+ *   how it ends, also when it is already being undone;
  * - `changed-then-failed`: it made the change, and the error it fails with is
  *   about a later step. Report it only once the change can't be undone;
  * - `failed`: the change wasn't made. The value is a fixed error tag or
@@ -46,7 +49,7 @@ export type AdministrationActionOutcome =
 export type AdministrationVerdict =
   | "changed"
   | "unchanged"
-  | "under-way"
+  | "pending"
   | "changed-then-failed"
   | { readonly failed: string };
 

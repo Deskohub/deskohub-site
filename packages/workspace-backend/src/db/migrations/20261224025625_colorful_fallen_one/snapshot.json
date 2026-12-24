@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "db5e646e-c671-4604-9282-d3860ec5bf77",
+  "id": "55cfeaeb-a845-45d0-9d5e-bd3dd5303b8d",
   "prevIds": [
     "c6a7580d-b3ea-491c-9fa0-043540b0a413"
   ],
@@ -23902,7 +23902,7 @@
       "table": "administration_actions"
     },
     {
-      "value": "\"outcome\" in ('started', 'succeeded', 'replayed', 'failed', 'defect', 'interrupted')",
+      "value": "\"outcome\" in ('started', 'succeeded', 'pending', 'replayed', 'failed', 'defect', 'interrupted')",
       "name": "administration_actions_outcome_check",
       "entityType": "checks",
       "schema": "public",

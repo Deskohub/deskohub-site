@@ -1,9 +1,8 @@
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { reportAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
-import { Effect, Match, Result } from "effect";
+import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { passAdministrationChanges, passPurchases } from "../../../db/schema";
 import {
@@ -18,10 +17,7 @@ import { beginUnlimitedPassChange } from "./begin-unlimited-pass-change";
 import { completePassChange } from "./complete-pass-change";
 import { grantPass } from "./grant-pass";
 import type { passActionInputSchema } from "./pass-action-input";
-import {
-  isPassChangeBeingUndone,
-  PassChangeRefused,
-} from "./pass-change-records";
+import { PassChangeRefused } from "./pass-change-records";
 
 const admissionRefusals = {
   "holder-unavailable": "holder-unavailable",
@@ -42,8 +38,6 @@ const passChangeStatus = (change: {
   if (change.failedAt) return "failed" as const;
   return "pending" as const;
 };
-
-const passChangeFailed = { failed: "PassChangeFailed" } as const;
 
 /**
  * Grants, reassigns, shortens or cancels a pass as the current administrator
@@ -128,41 +122,27 @@ export const changePass = Effect.fn("changePass")(function* (
         ),
     })
   );
-  const attempt =
+  // Another run can settle a change this one gives up on.
+  const latestChange = db
+    .select()
+    .from(passAdministrationChanges)
+    .where(eq(passAdministrationChanges.requestId, record.requestId))
+    .pipe(
+      Effect.map(([latest]) => latest ?? record),
+      Effect.orElseSucceed(() => record)
+    );
+  const status = passChangeStatus(
     passChangeStatus(record) === "pending"
       ? yield* completePassChange(record).pipe(
           Effect.timeout("16 seconds"),
-          Effect.result
+          Effect.catch(() => latestChange)
         )
-      : Result.succeed(record);
-  const refused =
-    Result.isFailure(attempt) &&
-    (attempt.failure._tag === "PassChangeRefused" ||
-      attempt.failure._tag === "UnlimitedPassAdmissionError");
-  // The attempt saves its decisions as it goes, also when it is cut short.
-  const [latest] = yield* db
-    .select({ change: passAdministrationChanges, pass: passPurchases })
-    .from(passAdministrationChanges)
-    .innerJoin(
-      passPurchases,
-      eq(passPurchases.id, passAdministrationChanges.passId)
-    )
-    .where(eq(passAdministrationChanges.requestId, record.requestId));
-  if (!latest) return yield* new PassChangeRefused({ reason: "not-found" });
-  const status = passChangeStatus(latest.change);
-  const now = yield* currentInstant;
+      : record
+  );
   yield* reportAnswer(status, {
     completed: "changed",
-    failed: passChangeFailed,
-    // Staff see it as pending; the record says whether it can still be made.
-    pending: Match.value({
-      undone: isPassChangeBeingUndone(latest.change, latest.pass, now),
-      refused,
-    }).pipe(
-      Match.when({ undone: true }, () => passChangeFailed),
-      Match.when({ refused: true }, () => ({ failed: "PassChangeRefused" })),
-      Match.orElse(() => "under-way" as const)
-    ),
+    failed: { failed: "PassChangeFailed" },
+    pending: "pending",
   });
   return { passId: record.passId, status };
 });

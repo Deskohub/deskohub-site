@@ -144,7 +144,7 @@ const restoredInvoiceVerdict = (
   if (!invoice) return "unchanged";
   if (invoice.invoiceId) return "changed";
   return invoice.outcome === "retrying"
-    ? "under-way"
+    ? "pending"
     : { failed: "RestoredInvoiceNotIssued" };
 };
 

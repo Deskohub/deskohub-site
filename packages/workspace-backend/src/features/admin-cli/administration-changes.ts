@@ -157,11 +157,12 @@ export const changedRecordSources = {
   >;
 
 /**
- * Whether a change can return an answer without having changed anything:
+ * Whether a change can return an answer without having made the change:
  *
- * - `reports-its-verdict`: it can, because the record was already as asked or
- *   the answer carries a failure, so the code that makes the answer reports
- *   what it did with `reportAnswer`, `reportChanged` or `reportVerdict`;
+ * - `reports-its-verdict`: it can, because the record was already as asked,
+ *   the change isn't finished yet or the answer carries a failure, so the code
+ *   that makes the answer reports what it did with `reportAnswer`,
+ *   `reportChanged` or `reportVerdict`;
  * - `changes-or-fails`: it can't. It fails whenever it doesn't make the
  *   change.
  */
@@ -219,8 +220,8 @@ export const changeAnswers = {
   "campaigns.duplicateCampaign": "changes-or-fails",
   "campaigns.deleteCampaign": "changes-or-fails",
   "campaigns.testSendCampaign": "changes-or-fails",
-  "campaigns.sendCampaign": "changes-or-fails",
-  "campaigns.retryCampaign": "changes-or-fails",
+  "campaigns.sendCampaign": "reports-its-verdict",
+  "campaigns.retryCampaign": "reports-its-verdict",
   "automations.updateAutomationFlow": "changes-or-fails",
   "automations.dryRunAutomation": "reports-its-verdict",
   "automations.activateAutomation": "reports-its-verdict",

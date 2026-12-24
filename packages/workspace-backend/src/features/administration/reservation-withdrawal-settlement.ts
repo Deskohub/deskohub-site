@@ -26,8 +26,9 @@ export const retryReservationWithdrawal = Effect.fn(
   yield* reportAnswer(answer.value.outcome, {
     settled: "changed",
     already_settled: "unchanged",
-    in_progress: "under-way",
-    failed: { failed: "WithdrawalSettlementFailed" },
+    in_progress: "pending",
+    // A step that failed is tried again on a schedule until it's done.
+    failed: "pending",
   });
   return {
     outcome: answer.value.outcome,

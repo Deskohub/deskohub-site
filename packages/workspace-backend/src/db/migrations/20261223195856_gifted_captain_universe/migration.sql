@@ -1,1 +1,0 @@
-ALTER TABLE "administration_actions" ADD COLUMN "changed_record_id" text;
