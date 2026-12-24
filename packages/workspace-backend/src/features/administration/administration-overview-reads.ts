@@ -37,6 +37,7 @@ import {
   isAdministrationDateInRange,
 } from "./reservation-booked-date";
 import { isCompletedReservation } from "./reservation-status";
+import { reservationRecordFactsSelection } from "./reservation-status-facts";
 
 export type AdministrationOverviewMetric = {
   readonly completed: number;
@@ -75,6 +76,7 @@ type AdministrationOverviewRow = Pick<
 > & {
   readonly id: DotyposReservationId | null;
   readonly customerId: DotyposCustomerId;
+  readonly withdrawn: boolean;
 };
 
 /**
@@ -239,6 +241,7 @@ export const makeAdministrationOverviewReads = Effect.gen(function* () {
         fulfilledAt: workspaceReservations.fulfilledAt,
         paymentState: workspaceReservations.paymentState,
         reservationState: workspaceReservations.reservationState,
+        withdrawn: reservationRecordFactsSelection.withdrawn,
       })
       .from(workspaceReservations)
       .where(isNotNull(workspaceReservations.dotyposReservationId))

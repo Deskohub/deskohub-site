@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   reservationAccessGrants,
@@ -12,20 +12,16 @@ import {
  */
 export const fulfillmentGracePeriod = { minutes: 10 } as const;
 
-/** Workspace asked for a door code and got none, or can't tell. */
-const newDoorCodeRefused = exists(
+/**
+ * Workspace asked for a door code and got none, or can't tell. A set of ids,
+ * not a correlated `exists`, keeps the lists that read it cheap to plan.
+ */
+const newDoorCodeRefused = inArray(
+  workspaceReservations.id,
   new QueryBuilder()
-    .select({ id: reservationAccessGrants.id })
+    .select({ id: reservationAccessGrants.workspaceReservationId })
     .from(reservationAccessGrants)
-    .where(
-      and(
-        eq(
-          reservationAccessGrants.workspaceReservationId,
-          workspaceReservations.id
-        ),
-        inArray(reservationAccessGrants.state, ["failed", "uncertain"])
-      )
-    )
+    .where(inArray(reservationAccessGrants.state, ["failed", "uncertain"]))
 );
 
 /**

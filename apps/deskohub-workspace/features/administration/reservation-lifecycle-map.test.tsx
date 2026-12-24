@@ -134,7 +134,7 @@ describe("ReservationLifecycleMap", () => {
     const lifecycle = getAdministrationReservationLifecycle({
       fulfillmentState: "not_started",
       fulfilledAt: null,
-      latePaymentRecovery: "pending",
+      latePaymentRecovering: true,
       paymentState: "paid",
       reservationState: "cancelled",
     });

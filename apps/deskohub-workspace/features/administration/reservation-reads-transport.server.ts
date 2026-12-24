@@ -51,16 +51,29 @@ export const readAdministrationReservationOverview = <E>(
     (client) => client.getAdministrationReservationOverview()
   );
 
-/** How many reservations await refund work. */
-export const countAdministrationReservationsNeedingRefund = (
+/** How many reservations the two work queues staff act on hold. */
+export const countAdministrationReservationsNeedingStaff = (
   locale: SupportedLocale
 ) =>
   withAdministrationTransport(
     locale,
     locally((administration) =>
-      administration.countReservationsNeedingRefund()
+      Effect.all(
+        {
+          attention: administration.countReservationsNeedingAttention(),
+          refunds: administration.countReservationsNeedingRefund(),
+        },
+        { concurrency: "unbounded" }
+      )
     ),
-    (client) => client.countAdministrationReservationsNeedingRefund()
+    (client) =>
+      Effect.all(
+        {
+          attention: client.countAdministrationReservationsNeedingAttention(),
+          refunds: client.countAdministrationReservationsNeedingRefund(),
+        },
+        { concurrency: "unbounded" }
+      )
   );
 
 /** Reservations per day over the activity range. */
