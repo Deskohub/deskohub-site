@@ -47,6 +47,7 @@ import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-
 import { PaymentProvidersFromNexi } from "@/features/checkout/backend/payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -54,7 +55,6 @@ import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { unlimitedPassDays } from "../pass-offer";
 import { settlePassPurchase } from "./entry-pack-settlement";
-import { PassPaymentTermsLive } from "./pass-payment-terms.server";
 import { recordUnlimitedPassOrder } from "./unlimited-pass-orders";
 
 const testDatabase = process.env.WORKSPACE_TEST_DATABASE_URL
@@ -309,7 +309,7 @@ describe.skipIf(!testDatabase)(
           listLimitations: () => Effect.succeed([]),
         }),
         Layer.mock(AccountingDocumentSnapshots, {}),
-        PassPaymentTermsLive,
+        PublishedPaymentDocumentsLive,
         recordCheckoutAnalytics().layer,
         Layer.effect(
           PaymentProviders,
