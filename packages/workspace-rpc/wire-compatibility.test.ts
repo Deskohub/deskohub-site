@@ -5010,6 +5010,36 @@ test("Unlimited card replacement survives the account exit and older clients can
   );
 });
 
+test("an older website reads a calendar sale customers never get as associated", () => {
+  const tag = "AdminDiscounts.salesPage";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing sales page RPC");
+  const [sale] = adminCalendarSales.events;
+  const page = (association: { readonly withheldFromCustomers?: true }) => ({
+    calendar: {
+      ...adminCalendarSales,
+      events: [
+        { ...sale, association: { ...sale.association, ...association } },
+      ],
+    },
+    discounts: [],
+  });
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const marked = page({ withheldFromCustomers: true });
+  const bytes = binary(Schema.encodeUnknownSync(codec)(marked));
+
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(marked);
+  // A reader from before the field drops it.
+  expect<unknown>(readAdminDiscountsBaseline(tag, "success", bytes)).toEqual(
+    page({})
+  );
+});
+
 const { reservationId: _, stateLabel, ...staffOrderPayment } = staffOrder.link;
 const staffPassId = "01980000-0000-7000-8000-0000000000bb";
 

@@ -13223,6 +13223,9 @@
                                         },
                                         "discountLabel": {
                                           "type": "string"
+                                        },
+                                        "withheldFromCustomers": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [

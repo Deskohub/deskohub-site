@@ -2839,6 +2839,7 @@ export const AdministrationCalendarSale = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   start: Schema.String,
+  /** An all-day event's last day, or a timed one's end date-time. */
   end: Schema.String,
   status: Schema.String,
   eventUrl: Schema.String,
@@ -2847,6 +2848,8 @@ export const AdministrationCalendarSale = Schema.Struct({
       kind: Schema.Literal("associated"),
       discountId: AdministrationStoredDiscountId,
       discountLabel: Schema.String,
+      /** Customers never get the sale, because the event can't be read as one. */
+      withheldFromCustomers: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({ kind: Schema.Literal("missing-description") }),
     Schema.Struct({ kind: Schema.Literal("invalid-description") }),
