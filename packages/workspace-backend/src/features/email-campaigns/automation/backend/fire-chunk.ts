@@ -25,6 +25,7 @@ import {
   enterAutomationRuns,
   loadAutomationEntryVersions,
 } from "./automation-run-entry";
+import { AutomationRunTrigger } from "./automation-run-trigger";
 import {
   enterScheduleFire,
   fireChunkSubjectSchema,
@@ -312,8 +313,6 @@ const occurrenceOf = (
 ): AutomationTriggerOccurrence => ({
   dotyposCustomerId: customerId,
   dedupKey: scheduleDedupKey(fireAt, customerId),
-  kind: "schedule",
-  at: fireAt,
+  trigger: AutomationRunTrigger.Customer({ kind: "schedule", at: fireAt }),
   eventId: null,
-  reservationId: null,
 });

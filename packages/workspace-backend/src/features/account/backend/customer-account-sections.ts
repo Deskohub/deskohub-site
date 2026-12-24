@@ -97,6 +97,16 @@ interface ICustomerAccountSections {
   readonly withOptionalAccount: <A, E, R>(
     section: OptionalAccountSection<A, E, R>
   ) => Effect.Effect<A, E | CustomerAccountAccessError, R>;
+  /**
+   * Runs `section` holding the lock of the Dotypos customer `email` names
+   * (`WorkspaceLockSections.customerEmail`). Enter it after the account
+   * section. The lock's own failure is `unavailable` (`account-link.lock`);
+   * the section's failures pass through unchanged.
+   */
+  readonly withCustomerEmail: <A, E, R>(
+    email: string,
+    section: Effect.Effect<A, E, R>
+  ) => Effect.Effect<A, E | CustomerAccountAccessError, R>;
 }
 
 export class CustomerAccountSections extends Context.Service<
@@ -192,19 +202,33 @@ export class CustomerAccountSections extends Context.Service<
           }
         );
 
-      /**
-       * The lock's own SqlError is the only failure the registry adds. The
-       * work's failures cross the lock wrapped, so a SqlError of the work is
-       * never taken for the lock's.
-       */
       const holdAccount = <A, E, R>(
         accountId: CustomerAccountId,
         work: Effect.Effect<A, E, R>,
         passPurchaseOrderId?: OrderId
       ): Effect.Effect<A, E | CustomerAccountAccessError, R> =>
-        (passPurchaseOrderId
-          ? holdCustomerAccountAndPassPurchase(accountId, passPurchaseOrderId)
-          : WorkspaceLockSections.customerAccount(accountId))(
+        hold(
+          passPurchaseOrderId
+            ? holdCustomerAccountAndPassPurchase(accountId, passPurchaseOrderId)
+            : WorkspaceLockSections.customerAccount(accountId),
+          work
+        );
+
+      const withCustomerEmail: ICustomerAccountSections["withCustomerEmail"] = (
+        email,
+        section
+      ) => hold(WorkspaceLockSections.customerEmail(email), section);
+
+      /**
+       * The lock's own SqlError is the only failure the registry adds. The
+       * work's failures cross the lock wrapped, so a SqlError of the work is
+       * never taken for the lock's.
+       */
+      const hold = <A, E, R>(
+        lock: ReturnType<typeof WorkspaceLockSections.customerAccount>,
+        work: Effect.Effect<A, E, R>
+      ): Effect.Effect<A, E | CustomerAccountAccessError, R> =>
+        lock(
           work.pipe(Effect.mapError((error) => new SectionFailure({ error })))
         ).pipe(
           Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
@@ -231,6 +255,7 @@ export class CustomerAccountSections extends Context.Service<
       return {
         currentAccountId,
         withActiveAccount,
+        withCustomerEmail,
         withOptionalAccount,
       } satisfies ICustomerAccountSections;
     })

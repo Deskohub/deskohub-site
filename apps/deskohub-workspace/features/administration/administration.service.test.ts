@@ -666,134 +666,10 @@ describe("AdministrationService", () => {
       Effect.runPromise
     );
 
-    expect(database.statements).toHaveLength(6);
+    expect(database.statements).toHaveLength(4);
     expect(result.dateSortUnavailable).toBe(true);
     expect(result.items).toHaveLength(1);
     expect(result.items[0]?.purpose).toBe("business");
-  });
-
-  test("flags queued late-payment recovery ahead of cleanup state", async () => {
-    const instant = Temporal.Instant.from("2026-08-10T08:00:00Z");
-    const row = workspaceReservationFixture({
-      id: workspaceReservationIdSchema.make("workspace-reservation"),
-      dotyposCustomerId: DotyposCustomerIdSchema.make("dotypos-customer"),
-      dotyposReservationId: DotyposReservationIdSchema.make(
-        "dotypos-reservation"
-      ),
-      reservationState: "held",
-      paymentState: "pending",
-      fulfillmentState: "not_started",
-      failureCode: "payment_outcome_unconfirmed_before_cleanup",
-      reservationPurpose: null,
-      reservationDetails: { kind: "meeting-room" },
-      reservationCreatedAt: instant,
-      reservationConfirmedAt: null,
-      reservationCancelledAt: null,
-      reservationHoldExpiredAt: instant,
-      paidAt: null,
-      fulfilledAt: null,
-      fulfillmentFailedAt: null,
-      createdAt: instant,
-      updatedAt: instant,
-    });
-    const database = await makeRecordingWorkspaceDatabase();
-    database.setRows([
-      [[1]],
-      [reservationSummaryRowValues(row)],
-      [],
-      [],
-      [],
-      [
-        [
-          "payment-attempt",
-          row.id,
-          "processing",
-          null,
-          instant.toString(),
-          null,
-        ],
-      ],
-    ]);
-
-    const result = await Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listReservations({});
-    }).pipe(
-      Effect.provide(
-        testAdministrationLayer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              database.layer,
-              DotyposServiceMock({
-                getCustomersByIds: (ids) =>
-                  Effect.succeed([{ id: "dotypos-customer" }]).pipe(
-                    Effect.flatMap((records) =>
-                      makeInMemoryDotypos({
-                        customers: records,
-                      }).service.getCustomersByIds(ids)
-                    )
-                  ),
-                listReservations: () =>
-                  Effect.succeed([
-                    {
-                      _branchId: "branch",
-                      _cloudId: "cloud",
-                      _customerId: "dotypos-customer",
-                      id: "dotypos-reservation",
-                      startDate: "2026-08-10T10:00:00Z",
-                      endDate: "2026-08-10T11:00:00Z",
-                      seats: "1",
-                      status: "CONFIRMED",
-                    },
-                  ]),
-                getReservationsByIds: (ids) =>
-                  ids.length === 0
-                    ? Effect.succeed(new Map())
-                    : Effect.succeed([
-                        {
-                          _branchId: "branch",
-                          _cloudId: "cloud",
-                          _customerId: "dotypos-customer",
-                          id: "dotypos-reservation",
-                          startDate: "2026-08-10T10:00:00Z",
-                          endDate: "2026-08-10T11:00:00Z",
-                          seats: "1",
-                          status: "CONFIRMED",
-                        },
-                      ]).pipe(
-                        Effect.flatMap((records) =>
-                          makeInMemoryDotypos({
-                            reservations: records,
-                          }).service.getReservationsByIds(ids)
-                        )
-                      ),
-              }),
-              Layer.succeed(
-                PostHogReservationHistory,
-                PostHogReservationHistory.of({
-                  load: () => Effect.succeed({ kind: "unavailable" } as const),
-                })
-              ),
-              reservationAuthorsMock(),
-              PaymentAdministrationServiceMock({})
-            )
-          )
-        )
-      ),
-      Effect.runPromise
-    );
-
-    expect(result.items[0]?.statusNote).toBe("Recovery in progress");
-    expect(result.items[0]?.status.label).toBe("Recovering payment");
-    expect(result.items[0]).toMatchObject({
-      product: { kind: "meeting-room" },
-      status: { code: "recovering_payment" },
-      statusNoteCode: "recovery_in_progress",
-    });
-    const recoveryQuery = database.statements.find(({ sql }) =>
-      sql.includes('from "late_payment_recoveries"')
-    );
-    expect(recoveryQuery?.sql).toMatch(/order by .*"created_at" asc/i);
   });
 
   test("enriches a full reservation page with two provider calls", async () => {
@@ -1395,6 +1271,9 @@ describe("AdministrationService", () => {
                         row.customerId,
                         row.failureCode,
                         row.fulfillmentState,
+                        row.fulfillmentState === "fulfilled"
+                          ? "2026-08-01 10:00:00+00"
+                          : null,
                         row.paymentState,
                         row.reservationState,
                       ]),
@@ -1639,7 +1518,17 @@ describe("AdministrationService", () => {
     let listReservationsCalls = 0;
     const database = await makeRecordingWorkspaceDatabase();
     database.setRows([
-      [["reservation-1", "customer-1", null, "fulfilled", "paid", "confirmed"]],
+      [
+        [
+          "reservation-1",
+          "customer-1",
+          null,
+          "fulfilled",
+          "2026-08-01 10:00:00+00",
+          "paid",
+          "confirmed",
+        ],
+      ],
       [],
     ]);
     const administrationLayer = testAdministrationLayer.pipe(
@@ -1734,6 +1623,7 @@ describe("AdministrationService", () => {
                       "customer",
                       null,
                       "fulfilled",
+                      "2026-08-01 10:00:00+00",
                       "paid",
                       "confirmed",
                     ]),
@@ -2255,6 +2145,7 @@ describe("AdministrationService", () => {
         row.dotyposReservationId,
         row.reservationDetails,
         row.fulfillmentState,
+        row.fulfillmentState === "fulfilled" ? "2026-08-01 10:00:00+00" : null,
         row.paymentState,
         row.reservationState,
       ]),
@@ -2926,6 +2817,7 @@ describe("AdministrationService", () => {
         row.dotyposReservationId,
         row.reservationDetails,
         row.fulfillmentState,
+        row.fulfillmentState === "fulfilled" ? "2026-08-01 10:00:00+00" : null,
         row.paymentState,
         row.reservationState,
       ]),

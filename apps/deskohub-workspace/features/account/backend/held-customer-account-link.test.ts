@@ -55,7 +55,7 @@ const makeDependencies = (
     overrides.held ?? { session: initial }
   );
   const calls = sections.events;
-  const { withActiveAccount } = Effect.runSync(
+  const { withActiveAccount, withCustomerEmail } = Effect.runSync(
     Effect.service(CustomerAccountSections).pipe(Effect.provide(sections.layer))
   );
   const dependencies: HeldResolution = {
@@ -94,7 +94,16 @@ const makeDependencies = (
           )
         : Effect.succeed(undefined);
     },
+    settlePending: (_email, { customerId }) => {
+      calls.push("settle-pending");
+      return Effect.succeed({ customerId: customerId ?? "", active: false });
+    },
+    cancelPending: () => {
+      calls.push("cancel-pending");
+      return Effect.void;
+    },
     withActiveAccount,
+    withCustomerEmail,
     ...overrides,
   };
   return { dependencies, calls };
@@ -250,6 +259,42 @@ describe("resolveHeldCustomerAccountLink in the account section", () => {
     expect(
       calls.filter((step) => ["reserve", "claim", "reactivate"].includes(step))
     ).toEqual(["reserve", "claim"]);
+  });
+
+  test("a current customer replaces a reserved one only once that one can't come back", async () => {
+    const reserved = { id: crypto.randomUUID(), customerId: "60111" };
+    const makeSuperseded = (active: boolean) => {
+      const built = makeDependencies({
+        pending: () => Effect.succeed(reserved),
+        matches: { kind: "matched", state: "active", customerId: "60222" },
+        settlePending: (email, intent) => {
+          expect([email, intent]).toEqual([verifiedEmail, reserved]);
+          return Effect.succeed({ customerId: "60111", active });
+        },
+        cancelPending: (_accountId, intent) => {
+          expect(intent).toEqual(reserved);
+          built.calls.push("cancel-pending");
+          return Effect.void;
+        },
+      });
+      return built;
+    };
+
+    const settled = makeSuperseded(false);
+    expect(await runResolution(settled.dependencies)).toMatchObject({
+      _tag: "Success",
+      success: { dotyposCustomerId: "60222" },
+    });
+    expect(settled.calls).toContain("cancel-pending");
+    expect(settled.calls).not.toContain("reactivate");
+
+    const cameBack = makeSuperseded(true);
+    await expectAccessError(
+      await runResolution(cameBack.dependencies),
+      "unavailable"
+    );
+    expect(cameBack.calls).not.toContain("cancel-pending");
+    expect(cameBack.calls).not.toContain("claim");
   });
 
   test("returns the durable link without touching the provider", async () => {

@@ -1031,7 +1031,10 @@ describe("CheckoutStatusService", () => {
         webAuthorized,
         sharedWindowExpiresAt,
         onProviderRefresh,
+        accessUpdateFailed = false,
       }: {
+        /** Whether a finished booking's new access details are not getting through. */
+        readonly accessUpdateFailed?: boolean;
         readonly dotypos?: ReturnType<typeof makeDotypos>;
         readonly includeSupportContact?: boolean;
         readonly sharedWindowExpiresAt?: Temporal.Instant;
@@ -1107,6 +1110,8 @@ describe("CheckoutStatusService", () => {
                   }),
                 }),
                 Layer.mock(WorkspaceReservationRepository, {
+                  isAccessUpdateFailed: () =>
+                    Effect.succeed(accessUpdateFailed),
                   findById: mock(() =>
                     Effect.succeed(
                       makeReservation({
@@ -1156,6 +1161,40 @@ describe("CheckoutStatusService", () => {
         status: "paid_awaiting_delivery",
         supportContactPrefill: { email: testEmailAddress("ada") },
       });
+    });
+
+    test.each([
+      ["not_started", false, "not_started"],
+      ["processing", false, "processing"],
+      ["awaiting_delivery", false, "awaiting_delivery"],
+      ["failed", false, "failed"],
+      ["not_started", true, "failed"],
+      ["awaiting_delivery", true, "failed"],
+    ] as const)(
+      "keeps a delivered booking confirmed and reachable for support while its new access details are %p (not getting through: %p)",
+      async (fulfillmentState, accessUpdateFailed, fulfillmentStatus) => {
+        const status = await getPaidStatus(
+          paidAt.add({ hours: 24 }),
+          { fulfillmentState, fulfilledAt: paidAt },
+          { accessUpdateFailed }
+        );
+
+        expect(status).toMatchObject({
+          status: "fulfilled",
+          fulfillmentStatus,
+          supportContactPrefill: { email: testEmailAddress("ada") },
+        });
+      }
+    );
+
+    test("leaves the contact lookup out once the access details are delivered", async () => {
+      const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
+        fulfillmentState: "fulfilled",
+        fulfilledAt: paidAt,
+      });
+
+      expect(status).toMatchObject({ status: "fulfilled" });
+      expect(status).not.toHaveProperty("supportContactPrefill");
     });
 
     test.each([

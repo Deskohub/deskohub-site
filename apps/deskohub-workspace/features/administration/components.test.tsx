@@ -561,6 +561,7 @@ describe("administration reservation components", () => {
       <ReservationLifecycleMap
         lifecycle={getAdministrationReservationLifecycle({
           fulfillmentState: "not_started",
+          fulfilledAt: null,
           paymentState: "expired",
           reservationState: "held",
         })}

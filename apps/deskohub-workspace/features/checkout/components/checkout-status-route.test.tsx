@@ -5,6 +5,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import type { OrderFulfillmentState } from "@deskohub/workspace-domain/features/order/order";
 import { Context, Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
@@ -313,7 +314,8 @@ const orderId = Schema.decodeSync(workspaceReservationIdSchema)(
 );
 
 const statusOf = (
-  status: CheckoutStatusViewModel["status"]
+  status: CheckoutStatusViewModel["status"],
+  fulfillmentStatus: OrderFulfillmentState = "fulfilled"
 ): CheckoutStatusViewModel =>
   status === "not_found"
     ? { orderId, returnOutcome: "unknown", status }
@@ -323,7 +325,7 @@ const statusOf = (
         returnOutcome: "success",
         status,
         paymentStatus: "paid",
-        fulfillmentStatus: "fulfilled",
+        fulfillmentStatus,
       };
 
 const renderRoute = async ({
@@ -428,6 +430,22 @@ describe("CheckoutStatusRoute", () => {
     expect(loadCalls[0]?.input.returnOutcome).toBe("unknown");
     expect(html).toContain('data-auto-refresh="false"');
   });
+
+  test.each([
+    ["not_started", true],
+    ["processing", true],
+    ["awaiting_delivery", true],
+    ["failed", false],
+  ] as const)(
+    "refreshes a confirmed reservation while its new access details are %s: %p",
+    async (fulfillmentStatus, refreshes) => {
+      loadResult = Effect.succeed(statusOf("fulfilled", fulfillmentStatus));
+
+      expect((await renderRoute()).html).toContain(
+        `data-auto-refresh="${refreshes}"`
+      );
+    }
+  );
 
   test("passes the modal presentation to the status page", async () => {
     loadResult = Effect.succeed(statusOf("fulfilled"));
