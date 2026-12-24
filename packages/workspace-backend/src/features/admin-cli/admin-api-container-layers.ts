@@ -376,10 +376,10 @@ export const provideAdminApiContainerServices =
       Layer.provide(
         PassWithdrawalAdministration.Default.pipe(
           Layer.provideMerge(withdrawals),
-          Layer.provide(ContainerDotypos)
+          Layer.provide(ContainerDotypos),
+          Layer.merge(PassChangeAdministration.Default)
         )
       ),
-      Layer.provide(PassChangeAdministration.Default),
       Layer.provide(
         ReservationProductDetailsBackfill.Default.pipe(
           Layer.provide(ContainerDotypos)
