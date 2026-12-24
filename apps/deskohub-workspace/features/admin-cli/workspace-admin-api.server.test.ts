@@ -521,6 +521,9 @@ describe("Workspace Admin API", () => {
           lastAttemptAt: "2026-12-01T10:00:00Z",
           isBeingUndone: true,
           days: ["2026-12-10"],
+          undecidedBookings: [
+            { reservationId: "synthetic-reservation", day: "2026-12-10" },
+          ],
         },
       ],
       unreleased: {

@@ -611,6 +611,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(bookingOf(passId, 20).status).toBe("CONFIRMED");
       });
 
+      test("a kept day staff move past the end of a finished cancellation stays, unlisted", async () => {
+        const { passId } = await holding();
+        await cancel(passId, day(35), { hours: 240 });
+        move(passId, 10, 25);
+        isDown = (operation) => operation === "setReservationStatusIf";
+        await release({ hours: 242 });
+        expect((await heldUp({ hours: 242 })).unreleased).toEqual(none);
+        isDown = () => false;
+        await release({ hours: 243 });
+        expect(bookingOf(passId, 10).status).toBe("CONFIRMED");
+      });
+
       test("a cancelled pass's booking staff moved on is listed after an hour, by its date in Dotypos", async () => {
         const { passId } = await holding();
         move(passId, 20, 10);

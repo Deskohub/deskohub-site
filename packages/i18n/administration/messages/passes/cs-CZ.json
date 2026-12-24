@@ -95,6 +95,7 @@
   ],
   "passesHeldChangesDescription": "Systém to zkouší dál a každou změnu sám dokončí nebo vrátí, obvykle do dne poté, co Dotypos zase funguje. Otevři permanentku a zjisti, které rezervace v Dotyposu zkontrolovat. Když má Dotypos na jeden den dvě rezervace, změna čeká, dokud tam jednu nezrušíš. Když změna vázne déle, napiš vývojářům.",
   "passesHeldChangesItem": "{product}, {change}, zadáno {time}",
+  "passesUndecidedBookings": "Tyhle rezervace někdo zrušil v Dotyposu, ale systém nepozná, jestli to bylo do konce dne rezervace. Pokud ano, vstup se zákazníkovi vrátí. Otevři rezervaci, dej ji zrušit a odpověz na otázku. Změna se pak dokončí sama.",
   "passesUnreleasedTitle": [
     {
       "declarations": [

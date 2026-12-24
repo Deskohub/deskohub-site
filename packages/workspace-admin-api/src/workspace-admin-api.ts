@@ -2011,6 +2011,14 @@ export const AdministrationHeldPassChange = Schema.Struct({
   isBeingUndone: Schema.Boolean,
   /** The dates whose Dotypos bookings hold it up; none when not known. */
   days: Schema.Array(Schema.String),
+  /**
+   * Entry pack bookings cancelled in Dotypos after which nothing shows whether
+   * that was before the end of `day`. The change waits until an operator
+   * answers while cancelling the reservation.
+   */
+  undecidedBookings: Schema.Array(
+    Schema.Struct({ reservationId: Schema.String, day: Schema.String })
+  ),
 });
 export type AdministrationHeldPassChange =
   typeof AdministrationHeldPassChange.Type;

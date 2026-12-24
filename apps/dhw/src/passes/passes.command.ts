@@ -109,6 +109,7 @@ const formatHeldPassChange = ({
   lastAttemptAt,
   isBeingUndone,
   days,
+  undecidedBookings,
 }: AdministrationHeldPassChangeType) => [
   [
     passId,
@@ -123,6 +124,10 @@ const formatHeldPassChange = ({
   ...(days.length > 0
     ? [`\tCheck these days' bookings in Dotypos: ${days.join(", ")}`]
     : []),
+  ...undecidedBookings.map(
+    ({ reservationId, day }) =>
+      `\t${day}: this booking was cancelled in Dotypos, but Workspace can't tell whether that was before the day ended. If it was, the customer keeps the entry. Answer with: dhw reservations cancel ${reservationId} --cancelled-in-time yes|no`
+  ),
 ];
 
 const heldChangesCommand = Command.make("held-changes", {}, () =>

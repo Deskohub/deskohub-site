@@ -187,6 +187,9 @@ export const AdminHeldPassChanges = Schema.Struct({
       lastAttemptAt: Schema.NullOr(Instant),
       isBeingUndone: Schema.Boolean,
       days: Schema.Array(PassDate),
+      undecidedBookings: Schema.Array(
+        Schema.Struct({ reservationId: PassReservationId, day: PassDate })
+      ),
     })
   ),
 });

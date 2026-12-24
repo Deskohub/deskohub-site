@@ -357,6 +357,12 @@ const schemasFor = (tag: string) => {
               lastAttemptAt: Schema.NullOr(Schema.String),
               isBeingUndone: Schema.Boolean,
               days: Schema.Array(Schema.String),
+              undecidedBookings: Schema.Array(
+                Schema.Struct({
+                  reservationId: Schema.String,
+                  day: Schema.String,
+                })
+              ),
             })
           ),
         }),

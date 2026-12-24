@@ -63,6 +63,7 @@ export const listHeldPassChanges = Effect.fn(
           isBeingUndone:
             holdRollbackAt !== null || progress?.rollingBack === true,
           days: progress?.conflicts ?? [],
+          undecidedBookings: progress?.undecided ?? [],
         }) satisfies AdministrationHeldPassChangeType
     ),
   };

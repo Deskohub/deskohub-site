@@ -18,6 +18,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { passReservationCancellerOver } from "@deskohub/workspace-backend/features/administration/pass-reservation-cancellation";
 import { applyPackAdjustment } from "@deskohub/workspace-backend/features/passes/admin/apply-pass-adjustment";
 import { completePassChange } from "@deskohub/workspace-backend/features/passes/admin/complete-pass-change";
+import { listHeldPassChanges } from "@deskohub/workspace-backend/features/passes/admin/held-pass-changes";
 import { reserveEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { listHeldEntryPacks } from "@deskohub/workspace-backend/features/passes/backend/held-entry-packs";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -151,6 +152,7 @@ const setUp = async ({
   let dotyposCancellations = 0;
   /** Dotypos versions a booking on every change. */
   let version = Temporal.Instant.from("2026-01-01T08:00:00Z");
+  let hidesVersion = false;
   const changeInDotypos = (to: typeof status) => {
     status = to;
     version = version.add({ minutes: 1 });
@@ -168,7 +170,7 @@ const setUp = async ({
       endDate: interval.endsAt,
       seats: "1",
       status,
-      versionDate: version.toString(),
+      ...(!hidesVersion && { versionDate: version.toString() }),
     });
   const provider = makeEmailProviderFake();
   const dotypos = Layer.mock(DotyposService, {
@@ -263,7 +265,7 @@ const setUp = async ({
                 reservedFrom: Temporal.Instant.from(interval.startsAt),
                 reservedUntil: Temporal.Instant.from(interval.endsAt),
                 providerStatus: status,
-                providerUpdatedAt: version.toString(),
+                providerUpdatedAt: hidesVersion ? null : version.toString(),
               });
               afterDetailsRead();
               return details;
@@ -384,6 +386,9 @@ const setUp = async ({
           requireValue(packCancellation, "Expected a cancelled pack")
         )
       ),
+    /** The held-up changes as staff see them. */
+    heldPassChanges: async () =>
+      (await runtime.runPromise(listHeldPassChanges())).changes,
     /**
      * Lets days go by. The clock can't move, so everything recorded, the
      * booking and its entry move back instead.
@@ -496,6 +501,11 @@ const setUp = async ({
     /** Staff change the booking in Dotypos, without Workspace. */
     changeInDotypos,
     dotyposVersion: () => version.toString(),
+    /** Dates the booking's last change in Dotypos; undefined leaves it out. */
+    dateDotyposChange: (at: Temporal.Instant | undefined) => {
+      hidesVersion = at === undefined;
+      if (at) version = at;
+    },
     dotyposCancellations: () => dotyposCancellations,
     /** What the Dotypos webhook records after reading the booking. */
     see: (seenAt: Temporal.Instant) =>
@@ -1259,6 +1269,145 @@ describe.skipIf(!testDatabase)(
             conflicts: [today.add({ days: 7 }).toString()],
           },
         });
+      }));
+
+    describe("a booking staff cancelled in Dotypos that Workspace hadn't noticed", () => {
+      const quiet = {
+        workspace: "cancelled",
+        dotypos: "CANCELLED",
+        claim: "consumed",
+        mails: 0,
+      };
+      const undecided = { ...quiet, workspace: "confirmed" };
+      const midnight = today.toZonedDateTime("Europe/Prague").toInstant();
+      /** Its day is `days - 3` days ago once the change is tried again. */
+      const unnoticed = async (booking: Booking, days: number) => {
+        await interruptions.untouched(booking);
+        await booking.daysGoBy(days);
+        booking.changeInDotypos("CANCELLED");
+      };
+
+      test.each([
+        ["on its day", 3, undefined, gone],
+        ["on its day, changed today", 3, midnight, gone],
+        [
+          "a second before its day ended",
+          4,
+          midnight.subtract({ seconds: 1 }),
+          gone,
+        ],
+        ["as its day ended", 4, midnight, quiet],
+      ] as const)("cancelled %s", (_when, days, changedAt, outcome) =>
+        withBooking({ day: in3Days }, async (booking) => {
+          await unnoticed(booking, days);
+          booking.dateDotyposChange(changedAt);
+
+          expect(
+            (await booking.retryPackCancellation()).completedAt
+          ).not.toBeNull();
+          expect(await packOutcome(booking)).toEqual(outcome);
+          expect(booking.dotyposCancellations()).toBe(0);
+        })
+      );
+
+      test("a first sighting in time outlasts a later edit in Dotypos", () =>
+        withBooking({ day: in3Days }, async (booking) => {
+          await unnoticed(booking, 4);
+          await booking.see(midnight.subtract({ hours: 1 }));
+          booking.dateDotyposChange(midnight.add({ seconds: 1 }));
+          await booking.retryPackCancellation();
+          expect(await packOutcome(booking)).toEqual(gone);
+        }));
+
+      test.each([
+        ["has no change date", undefined, "yes", "released"],
+        ["has no change date", undefined, "no", "consumed"],
+        [
+          "was edited after Workspace saw it",
+          Temporal.Now.instant(),
+          "yes",
+          "released",
+        ],
+      ] as const)(
+        "waits for staff when it %s (changed %s), and follows the answer %s",
+        (_why, changedAt, answer, claim) =>
+          withBooking({ day: in3Days }, async (booking) => {
+            await unnoticed(booking, 4);
+            if (changedAt) await booking.see(midnight);
+            booking.dateDotyposChange(changedAt);
+
+            // Trying again never decides it.
+            for (let attempt = 0; attempt < 2; attempt++) {
+              expect(await booking.retryPackCancellation()).toMatchObject({
+                completedAt: null,
+                transferProgress: {
+                  conflicts: [],
+                  undecided: [
+                    { reservationId: booking.reservationId, day: yesterday },
+                  ],
+                },
+              });
+              expect(await packOutcome(booking)).toEqual(undecided);
+            }
+
+            expect(await booking.heldPassChanges()).toMatchObject([
+              {
+                change: "cancel",
+                undecidedBookings: [
+                  { reservationId: booking.reservationId, day: yesterday },
+                ],
+              },
+            ]);
+
+            const bookingUpdatedAt = changedAt?.toString() ?? null;
+            expect(
+              await booking.cancel({
+                dotyposCancellation: { bookingUpdatedAt },
+              })
+            ).toMatchObject({ failure: { reason: "cancelled_in_dotypos" } });
+            expect(
+              await booking.cancel({
+                dotyposCancellation: {
+                  bookingUpdatedAt,
+                  cancelledInTime: answer === "yes",
+                },
+              })
+            ).toMatchObject({ success: { outcome: "cancelled" } });
+
+            expect(await booking.retryPackCancellation()).toMatchObject({
+              transferProgress: { undecided: [] },
+            });
+            expect(await packOutcome(booking)).toEqual({ ...gone, claim });
+          })
+      );
+
+      test("one cancelled late is recorded after an interrupted first try too", () =>
+        withBooking({ day: in3Days }, async (booking) => {
+          await unnoticed(booking, 4);
+          booking.dateDotyposChange(midnight);
+          await booking.retryPackCancellation();
+          // As if that try had stopped before it recorded the cancellation.
+          await booking.query(
+            "update workspace_reservations set reservation_state = 'cancellation_failed', reservation_cancelled_at = null where id = $1",
+            [booking.reservationId]
+          );
+          await booking.query(
+            "update pass_administration_changes set completed_at = null where pass_id = (select pass_id from pass_entry_claims where reservation_id = $1)",
+            [booking.reservationId]
+          );
+
+          expect(
+            (await booking.retryPackCancellation()).completedAt
+          ).not.toBeNull();
+          expect(await packOutcome(booking)).toEqual(quiet);
+        }));
+    });
+
+    test("a booking entered up to the request and moved later stays", () =>
+      withBooking({ day: date(today.toString()) }, async (booking) => {
+        booking.moveInDotypos(in3Days);
+        expect((await booking.cancelPack()).completedAt).not.toBeNull();
+        expect(await packOutcome(booking)).toEqual(kept);
       }));
 
     test("a booking staff first tried to cancel after its day keeps its entry spent", () =>

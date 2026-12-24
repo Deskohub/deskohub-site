@@ -1537,6 +1537,7 @@ const successValues = {
           lastAttemptAt: "2026-09-10T09:00:00Z",
           isBeingUndone: true,
           days: ["2026-09-12"],
+          undecidedBookings: [],
         },
         {
           passId: adminPassId,
@@ -1546,6 +1547,9 @@ const successValues = {
           lastAttemptAt: null,
           isBeingUndone: false,
           days: [],
+          undecidedBookings: [
+            { reservationId: "reservation-1", day: "2026-09-13" },
+          ],
         },
       ],
     },

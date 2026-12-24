@@ -36,14 +36,19 @@ import {
   emptyPassTransferProgress,
   type LostPassDayReason,
   type PassTransferProgress,
+  type UndecidedPackBooking,
 } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
 import {
   findCancellationRequestedAt,
+  findCancelledInTimeAnswer,
   isByEndOfDay,
   isWorkspaceCancelling,
+  judgeDotyposCancellation,
+  readDotyposChangedAt,
 } from "../../reservation/backend/dotypos-cancellation";
+import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { pendingPassChange } from "../backend/pass-administration-pending";
 import { passDayMoveJournal } from "../backend/pass-day-move-journal";
@@ -85,7 +90,11 @@ const finishPassChange = Effect.fn("finishPassChange")(function* (
       ...(status === "completed" ? { completedAt: now } : { failedAt: now }),
       // Nothing is left to check, but the reasons days were lost stay.
       ...(record.transferProgress && {
-        transferProgress: { ...record.transferProgress, conflicts: [] },
+        transferProgress: {
+          ...record.transferProgress,
+          conflicts: [],
+          ...(record.transferProgress.undecided && { undecided: [] }),
+        },
       }),
     })
     .where(
@@ -99,9 +108,11 @@ const finishPassChange = Effect.fn("finishPassChange")(function* (
 });
 
 /**
- * The bookings a pack's cancellation still has to cancel, by their day in
+ * The bookings a pack's cancellation still has to finish, by their day in
  * Dotypos, where staff may have moved them. Only bookings entered for a day
- * after the request count: staff saw those entries counted as unused.
+ * after the request count: staff saw those entries counted as unused. One
+ * entered for an earlier day stays even when staff move it to a later one,
+ * because its entry was counted as used.
  *
  * - One nobody started to cancel stays once its day has come: that visit took
  *   place or may be taking place.
@@ -110,10 +121,17 @@ const finishPassChange = Effect.fn("finishPassChange")(function* (
  *   has offered no door access since the first try. If the customer came anyway,
  *   with a code from an earlier email, the visit costs them no entry.
  * - One staff cancelled in Dotypos by the end of its day counts as started.
+ *   Workspace seeing it first, now, on that day is enough. After the day, the
+ *   booking's last change in Dotypos decides, as in `judgeDotyposCancellation`.
+ * - One staff cancelled in Dotypos later is only recorded: the entry stays used
+ *   and the customer gets no email.
+ * - One whose dates don't show which is left undecided. Staff answer when they
+ *   cancel it in Workspace, and the change follows that answer.
  */
-const readPackBookingsToCancel = Effect.fn("readPackBookingsToCancel")(
+const readPackBookingsToFinish = Effect.fn("readPackBookingsToFinish")(
   function* (record: ChangeRecord) {
     const { db } = yield* WorkspaceDatabase;
+    const reservations = yield* WorkspaceReservationRepository;
     const requestedOn = getWorkspaceDate(record.requestedAt);
     const claims = yield* db
       .select({
@@ -143,28 +161,63 @@ const readPackBookingsToCancel = Effect.fn("readPackBookingsToCancel")(
       claims.flatMap(({ bookingId }) => bookingId ?? []),
       { retried: true }
     );
-    const today = getWorkspaceDate(yield* currentInstant);
+    const now = yield* currentInstant;
+    const today = getWorkspaceDate(now);
     const toCancel: {
       readonly id: WorkspaceReservationId;
       readonly day: PlainDate;
+      readonly returnsEntry: boolean;
     }[] = [];
+    const undecided: UndecidedPackBooking[] = [];
     for (const { id, date, state, bookingId, cancellationSeenAt } of claims) {
       const booking = bookingId ? bookings.get(bookingId) : undefined;
       const day = booking
         ? passDayBookedOn({ serviceDate: date }, booking)
         : date;
       const bookedDay = Temporal.PlainDate.from(day);
-      const isUpcoming = Temporal.PlainDate.compare(bookedDay, today) > 0;
+      const isCancelledInDotypos = booking?.status === "CANCELLED";
+      const changedAt = booking && readDotyposChangedAt(booking);
       const seenAt =
-        booking?.status === "CANCELLED" ? cancellationSeenAt : null;
+        booking && (isCancelledInDotypos || cancellationSeenAt)
+          ? yield* reservations.recordDotyposCancellation({
+              id,
+              cancelled: isCancelledInDotypos,
+              // Cancelled by its last change, which a later edit would hide.
+              seenAt:
+                changedAt && Temporal.Instant.compare(changedAt, now) < 0
+                  ? changedAt
+                  : now,
+            })
+          : null;
+      const isWorkspaceCancelled = state === "cancelled";
       const startedAt =
-        isWorkspaceCancelling(state) || state === "cancelled"
+        isWorkspaceCancelling(state) || isWorkspaceCancelled
           ? ((yield* findCancellationRequestedAt(db, id)) ?? record.requestedAt)
-          : seenAt;
-      if (isUpcoming || (startedAt && isByEndOfDay(startedAt, bookedDay)))
-        toCancel.push({ id, day });
+          : null;
+      const answer = isWorkspaceCancelled
+        ? yield* findCancelledInTimeAnswer(db, id)
+        : null;
+      if (answer === false) continue;
+      if (
+        answer ||
+        Temporal.PlainDate.compare(bookedDay, today) > 0 ||
+        (startedAt && isByEndOfDay(startedAt, bookedDay))
+      ) {
+        toCancel.push({ id, day, returnsEntry: true });
+        continue;
+      }
+      if (!isCancelledInDotypos) continue;
+      // Without a sighting, Workspace asked for this cancellation itself, late.
+      const verdict = seenAt
+        ? judgeDotyposCancellation({ bookedDay, changedAt, seenAt })
+        : "late";
+      if (verdict === "in-time") toCancel.push({ id, day, returnsEntry: true });
+      else if (isWorkspaceCancelled) continue;
+      else if (verdict === "late")
+        toCancel.push({ id, day, returnsEntry: false });
+      else undecided.push({ reservationId: id, day });
     }
-    return toCancel;
+    return { toCancel, undecided };
   }
 );
 
@@ -177,11 +230,12 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
   const reservations = yield* PassReservationCanceller;
   const uncancelled: PlainDate[] = [];
   // A cancelled pack takes no entry back, so the change releases each itself.
-  for (const { id, day } of yield* readPackBookingsToCancel(record)) {
+  const { toCancel, undecided } = yield* readPackBookingsToFinish(record);
+  for (const { id, day, returnsEntry } of toCancel) {
     const outcome = yield* Effect.result(
       reservations.cancel({
         reservationId: id,
-        sendCancellationEmail,
+        sendCancellationEmail: sendCancellationEmail && returnsEntry,
         actor: {
           source: "admin-ui",
           administrator: {
@@ -196,6 +250,7 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
       uncancelled.push(day);
       continue;
     }
+    if (!returnsEntry) continue;
     yield* db
       .update(passEntryClaims)
       .set({ status: "released" })
@@ -206,8 +261,8 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
         )
       );
   }
-  if (uncancelled.length > 0)
-    return yield* saveUnresolvedDays(record, uncancelled);
+  if (uncancelled.length + undecided.length > 0)
+    return yield* saveProgress(record, { conflicts: uncancelled, undecided });
   return yield* transaction(finishPassChange(record, "completed"));
 });
 

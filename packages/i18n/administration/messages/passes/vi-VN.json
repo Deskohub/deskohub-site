@@ -93,6 +93,7 @@
   ],
   "passesHeldChangesDescription": "Hệ thống vẫn tiếp tục thử và sẽ tự hoàn tất hoặc hoàn tác từng thay đổi, thường trong vòng một ngày sau khi Dotypos hoạt động lại. Vui lòng mở thẻ để xem cần kiểm tra lượt đặt chỗ nào trên Dotypos. Nếu Dotypos có hai lượt đặt chỗ cho cùng một ngày, thay đổi sẽ chờ đến khi bạn hủy một lượt tại đó. Nếu thay đổi bị kẹt lâu hơn, vui lòng liên hệ nhóm phát triển.",
   "passesHeldChangesItem": "{product}, {change}, yêu cầu lúc {time}",
+  "passesUndecidedBookings": "Các lượt đặt chỗ này đã bị hủy trong Dotypos, nhưng hệ thống không xác định được việc hủy có diễn ra trước khi hết ngày đặt chỗ hay không. Nếu có, khách hàng được trả lại lượt vào. Vui lòng mở lượt đặt chỗ, chọn hủy và trả lời câu hỏi. Sau đó thay đổi sẽ tự hoàn tất.",
   "passesUnreleasedTitle": [
     {
       "declarations": [

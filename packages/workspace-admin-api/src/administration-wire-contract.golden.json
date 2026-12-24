@@ -6925,6 +6925,25 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "undecidedBookings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "reservationId": {
+                                    "type": "string"
+                                  },
+                                  "day": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "reservationId",
+                                  "day"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
@@ -6934,7 +6953,8 @@
                             "requestedAt",
                             "lastAttemptAt",
                             "isBeingUndone",
-                            "days"
+                            "days",
+                            "undecidedBookings"
                           ],
                           "additionalProperties": false
                         }

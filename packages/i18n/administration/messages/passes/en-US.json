@@ -94,6 +94,7 @@
   ],
   "passesHeldChangesDescription": "Workspace keeps trying and finishes or undoes each change by itself, usually within a day after Dotypos works again. Open the pass to see which bookings to check in Dotypos. If Dotypos has two bookings for one day, the change waits until you cancel one of them there. If a change stays longer, ask the developers.",
   "passesHeldChangesItem": "{product}, {change}, requested {time}",
+  "passesUndecidedBookings": "These bookings were cancelled in Dotypos, but Workspace can't tell whether that was before the day ended. If it was, the customer keeps the entry. Open the reservation, choose to cancel it and answer the question. The change then finishes by itself.",
   "passesUnreleasedTitle": [
     {
       "declarations": [

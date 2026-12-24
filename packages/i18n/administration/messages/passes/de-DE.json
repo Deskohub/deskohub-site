@@ -94,6 +94,7 @@
   ],
   "passesHeldChangesDescription": "Das System versucht es weiter und schließt jede Änderung selbst ab oder macht sie rückgängig, meist innerhalb eines Tages, nachdem Dotypos wieder funktioniert. Öffnen Sie den Pass, um zu sehen, welche Buchungen Sie in Dotypos prüfen sollten. Enthält Dotypos für einen Tag zwei Reservierungen, wartet die Änderung, bis Sie dort eine davon stornieren. Hängt eine Änderung länger fest, wenden Sie sich an die Entwickler.",
   "passesHeldChangesItem": "{product}, {change}, angefordert am {time}",
+  "passesUndecidedBookings": "Diese Reservierungen wurden in Dotypos storniert, aber das System erkennt nicht, ob das vor Ende des gebuchten Tages war. Wenn ja, bekommt der Kunde den Eintritt zurück. Öffnen Sie die Reservierung, stornieren Sie sie und beantworten Sie die Frage. Die Änderung wird dann von selbst abgeschlossen.",
   "passesUnreleasedTitle": [
     {
       "declarations": [

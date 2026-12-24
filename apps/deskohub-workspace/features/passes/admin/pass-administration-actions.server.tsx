@@ -44,6 +44,7 @@ import {
   remainingPassRefundValue,
 } from "./pass-adjustments";
 import { passChangeLabels } from "./pass-change-labels";
+import { UndecidedPackBookings } from "./undecided-pack-bookings";
 
 /** What the pass page needs to offer the changes a pass allows, and their history. */
 export const readPassActionData = Effect.fn("readPassActionData")(function* (
@@ -338,6 +339,14 @@ export async function PassAdministrationAudit({
                   { dates: formatDates(event.transferProgress.conflicts) },
                   { locale }
                 )}
+              </AdministrationAlert>
+            )}
+            {!!event.transferProgress?.undecided?.length && (
+              <AdministrationAlert status="error">
+                <UndecidedPackBookings
+                  bookings={event.transferProgress.undecided}
+                  locale={locale}
+                />
               </AdministrationAlert>
             )}
             {lostDayNotices.map(([reason, message]) => {

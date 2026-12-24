@@ -14,6 +14,7 @@ import {
   loadUnreleasedPasses,
 } from "./pass-page-data.server";
 import { BookedOn, formatDates } from "./pass-withdrawal-section";
+import { UndecidedPackBookings } from "./undecided-pack-bookings";
 
 type UnreleasedPass = Awaited<
   ReturnType<typeof loadUnreleasedPasses>
@@ -42,7 +43,8 @@ export async function PassChangeAttention({
       </p>
       <p>{m.passesHeldChangesDescription({}, { locale })}</p>
       <ul className="mt-1">
-        {changes.map(({ passId, product, change, requestedAt }) => {
+        {changes.map((held) => {
+          const { passId, product, change, requestedAt } = held;
           const label = m.passesHeldChangesItem(
             {
               product: (product === "unlimited"
@@ -58,6 +60,10 @@ export async function PassChangeAttention({
               <PassLink canOpenPass={canOpenPass} passId={passId}>
                 {label}
               </PassLink>
+              <UndecidedPackBookings
+                bookings={held.undecidedBookings}
+                locale={locale}
+              />
             </li>
           );
         })}

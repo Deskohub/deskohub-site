@@ -17,6 +17,7 @@ const held = {
       lastAttemptAt: null,
       isBeingUndone: false,
       days: [],
+      undecidedBookings: [],
     },
   ],
 } as const;
@@ -59,6 +60,27 @@ test("counts every held-up change and links to the pass", async () => {
   const html = await render();
   expect(html).toContain("12");
   expect(html).toContain(`/admin/passes/${passId}`);
+});
+
+test("asks about a booking nobody can date, and links to its reservation", async () => {
+  answer = {
+    total: 1,
+    changes: [
+      {
+        ...held.changes[0],
+        product: "entry-pack",
+        change: "cancel",
+        undecidedBookings: [
+          { reservationId: "undecided-reservation", day: "2026-12-10" },
+        ],
+      },
+    ],
+  };
+  // The answer is given on the reservation, whether or not the pass opens.
+  canOpenPass = false;
+  const html = await render();
+  expect(html).toContain("/admin/reservations/undecided-reservation");
+  expect(html).toContain(formatAdministrationPlainDate("2026-12-10", "en-US"));
 });
 
 test("still warns while the pass pages are closed, without a dead link", async () => {

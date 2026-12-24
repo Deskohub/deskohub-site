@@ -566,6 +566,9 @@ describe("dhw mutation commands", () => {
       lastAttemptAt: "2026-12-01T10:00:00Z",
       isBeingUndone: true,
       days: ["2026-12-10", "2026-12-11"],
+      undecidedBookings: [
+        { reservationId: "undecided-reservation", day: "2026-12-12" },
+      ],
     } as const;
     const unreleased = {
       passId: AdministrationPassId.make("01980000-0000-7000-8000-0000000000c9"),
@@ -602,6 +605,8 @@ describe("dhw mutation commands", () => {
       change.requestedAt,
       change.lastAttemptAt,
       ...change.days,
+      "2026-12-12",
+      "dhw reservations cancel undecided-reservation --cancelled-in-time",
       "13",
       unreleased.passId,
       "two-bookings",
