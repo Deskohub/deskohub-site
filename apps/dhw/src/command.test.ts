@@ -1194,7 +1194,8 @@ describe("dhw mutation commands", () => {
       },
     } satisfies Console.Console);
     const paymentLines = async (
-      problem: "not_captured" | "mismatch" | "partly_refunded"
+      problem: "not_captured" | "mismatch" | "partly_refunded",
+      restorationOwed?: AdministrationReservationDetailType["restorationOwed"]
     ) => {
       output.length = 0;
       const { layer } = makeCommandLayer({
@@ -1213,6 +1214,7 @@ describe("dhw mutation commands", () => {
             unsettledPayments: [
               { paymentAttemptId: "synthetic-attempt", problem },
             ],
+            ...(restorationOwed && { restorationOwed }),
             reservation: {
               id: reservationId,
               customerId: "synthetic-customer",
@@ -1233,6 +1235,12 @@ describe("dhw mutation commands", () => {
     const held = await paymentLines("not_captured");
     const mismatched = await paymentLines("mismatch");
     const partlyRefunded = await paymentLines("partly_refunded");
+    const linesWithoutOwed = output.length;
+    // What an unfinished restore owes is printed as well as the payment.
+    expect(
+      await paymentLines("partly_refunded", { email: true, invoice: true })
+    ).toEqual(partlyRefunded);
+    expect(output.length).toBeGreaterThan(linesWithoutOwed);
     const lines = [held, mismatched, partlyRefunded].flat();
     expect(lines).toHaveLength(3);
     expect(new Set(lines).size).toBe(3);

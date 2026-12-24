@@ -271,8 +271,24 @@ describe("AdministrationReservationDetail", () => {
     const offersEmail = async (
       restorationOwed: ReservationDetailData["restorationOwed"]
     ) => {
-      detail = { ...fixture, restorationOwed };
+      detail = {
+        ...fixture,
+        restorationOwed,
+        unsettledPayments: fixture.paymentAttempts
+          .slice(0, 1)
+          .map(({ id }) => ({ paymentAttemptId: id, problem: "mismatch" })),
+      };
       const view = await prerenderReservationDetail();
+      // Money staff have to settle in Nexi keeps its own alert beside it.
+      const mismatch = m.administrationReservationNoticePaymentMismatch(
+        {},
+        { locale }
+      );
+      expect(
+        view
+          .getAllByRole("alert")
+          .filter(({ textContent }) => textContent?.includes(mismatch))
+      ).toHaveLength(1);
       return (
         view.queryByRole("button", {
           name: m.administrationReservationRestorationOwedEmailSend(

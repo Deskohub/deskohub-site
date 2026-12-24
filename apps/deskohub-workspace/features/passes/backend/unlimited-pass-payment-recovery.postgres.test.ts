@@ -141,6 +141,7 @@ import {
   createUnlimitedPassHolds,
   readUnlimitedPassDays,
   reconfirmUnlimitedPassHolds,
+  releaseUnlimitedPassDays,
 } from "./unlimited-pass-holds";
 import { recordUnlimitedPassOrder } from "./unlimited-pass-orders";
 
@@ -1463,6 +1464,138 @@ it("requires a full refund for a verified superseded attempt without touching th
         "expired"
       );
       expect(provider.reservations.size).toBe(initialRecords);
+    }).pipe(Effect.provide(servicesFor(provider.service)))
+  );
+});
+
+it("keeps the renewal terms accepted at payment when that payment is recovered late", async () => {
+  const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
+  renewalPreviewEnabled.mockReturnValue(true);
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db, transaction } = yield* WorkspaceDatabase;
+        const purchase = yield* recordPurchase(now, 745, "reserved-desk", true);
+        const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+          purchase
+        ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
+        assert(disclosure);
+        const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
+          purchase.quote
+        );
+        const attemptId = yield* recordAttempt(purchase.id, "expired", now);
+        // The terms were published again after the customer had paid.
+        const acceptedTermsHash = "a".repeat(64);
+        yield* transaction(
+          recordUnlimitedAutoRenewalAuthorization(
+            attemptId,
+            purchase.holderVersion,
+            { ...disclosure, termsHash: acceptedTermsHash },
+            getPassPurchasePriceFingerprint(quote),
+            now
+          )
+        );
+        const readAuthorization = Effect.map(
+          db
+            .select()
+            .from(unlimitedAutoRenewalAuthorizations)
+            .where(
+              eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
+            ),
+          ([authorization]) => authorization
+        );
+        const accepted = yield* readAuthorization;
+        yield* db
+          .update(orders)
+          .set({ paymentState: "expired", activePaymentAttemptId: attemptId })
+          .where(eq(orders.id, purchase.id));
+        yield* settlePassPurchase(purchase.id);
+
+        const handler = yield* makeEntryPackOrderPaymentHandler;
+        // The pass is granted, then its receipt fails: no invoice data here.
+        yield* Effect.result(
+          handler.startRecovery({
+            orderId: purchase.id,
+            paymentAttemptId: attemptId,
+            verifiedPaidAt: now,
+          })
+        );
+
+        const recovered = yield* readState(purchase.id);
+        expect(recovered.purchase?.status).toBe("active");
+        expect(accepted?.termsHash).toBe(acceptedTermsHash);
+        expect(yield* readAuthorization).toEqual(accepted);
+        expect(
+          (yield* listUnlimitedAutoRenewals(purchase.holderAccountId)).get(
+            purchase.id
+          )?.status
+        ).toBe("pending");
+      }).pipe(Effect.provide(servicesFor(provider.service)))
+    );
+  } finally {
+    renewalPreviewEnabled.mockReturnValue(false);
+  }
+});
+
+it("refunds an earlier payment page of a pass staff cancelled without booking its days again", async () => {
+  const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { db } = yield* WorkspaceDatabase;
+      const purchase = yield* recordPurchase(now, 785);
+      const earlierId = yield* recordAttempt(purchase.id, "expired", now);
+      yield* createUnlimitedPassHolds(purchase);
+      const paidId = yield* recordAttempt(purchase.id, "paid", now);
+      yield* db
+        .update(orders)
+        .set({
+          paymentState: "paid",
+          activePaymentAttemptId: paidId,
+          paidAt: now,
+        })
+        .where(eq(orders.id, purchase.id));
+      yield* settlePassPurchase(purchase.id);
+      yield* confirmUnlimitedPassDays(purchase);
+      yield* settlePassPurchase(purchase.id, paidId);
+      const [cancelled] = yield* db
+        .update(passPurchases)
+        .set({ status: "cancelled", accessEndsOn: purchase.validFrom })
+        .where(eq(passPurchases.id, purchase.id))
+        .returning();
+      assert(cancelled);
+      const isReleased = Effect.map(
+        readUnlimitedPassDays(purchase.id),
+        (days) =>
+          days.every(({ reservationState }) => reservationState === "cancelled")
+      );
+      // The first days are still booked when the payment is reported.
+      const recordsBefore = provider.reservations.size;
+      const handler = yield* makeEntryPackOrderPaymentHandler;
+      const report = handler.startRecovery({
+        orderId: purchase.id,
+        paymentAttemptId: earlierId,
+        verifiedPaidAt: now,
+      });
+      yield* report;
+      expect(yield* releaseUnlimitedPassDays(cancelled)).toEqual([]);
+      yield* report;
+      yield* handler.resumeRecovery({
+        orderId: purchase.id,
+        paymentAttemptId: earlierId,
+      });
+
+      const { attempts, purchase: ended } = yield* readState(purchase.id);
+      expect(ended?.status).toBe("cancelled");
+      expect(attempts.find(({ id }) => id === earlierId)).toMatchObject({
+        state: "paid",
+        refundState: "required",
+        refundTargetValue: price.value,
+      });
+      expect(attempts.find(({ id }) => id === paidId)?.refundState).toBe(
+        "not_required"
+      );
+      expect(yield* isReleased).toBe(true);
+      expect(provider.reservations.size).toBe(recordsBefore);
     }).pipe(Effect.provide(servicesFor(provider.service)))
   );
 });
