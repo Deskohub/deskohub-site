@@ -19,7 +19,7 @@ Use /statechart to read each shortest counterexample in plain words and to regen
 
 ## Coverage
 
-Code sync commit `e5b79d1e144c1799ce3a8b4ee8b844fb18dc28f9`.
+Code sync commit `26f58b1ed26b9f3de6f59bd63daa8797563dcb4a`.
 
 Paths are under `packages/workspace-backend/src/` unless they start with `apps/`.
 
