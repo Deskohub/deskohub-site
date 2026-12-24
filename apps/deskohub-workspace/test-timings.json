@@ -251,7 +251,6 @@
     "e2e/playwright-checkout/cleanup-plan.test.ts": 451,
     "e2e/playwright-checkout/run-plan.test.ts": 224,
     "e2e/playwright-checkout/unlimited-pass-cleanup-plan.test.ts": 560,
-    "e2e/playwright-checkout/unlimited-pass-recovery-evidence.test.ts": 62,
     "e2e/playwright-runner.test.ts": 7,
     "e2e/playwright-trace-reporter.test.ts": 89,
     "e2e/playwright-trace-sanitizer.browser-acceptance.test.ts": 490,

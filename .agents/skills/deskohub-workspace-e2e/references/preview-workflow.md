@@ -991,8 +991,6 @@ Nightly cases never run against a PR (D38). `resolve-target` passes `include_nig
   ```
 
   After the paid journey's cleanup and shard release, repeat the dispatch with `unlimited_review_locale=cs-CZ` for Czech Workspace checkout and terms. This draft-only run selects only the Unlimited case, holds the period through the normal journal and stops before Pay. The Czech artifact provides no payment acceptance or Nexi screenshots. Keep the original locale of each issued checkout.
-
-  The draft-only `recover_unlimited_run=45856799102` input uses the same allocator and protected checkout environment for a single interrupted synthetic run. It verifies the original GitHub run, the durable buyer and reservation markers, and the exact sandbox payment outcome before invoking the app status route and owned cleanup. The recovery skips fixture admission and the browser suite. Verify all pass-day cancellations, profile expiry, account tombstone, and lease release before dispatching a review.
 - If Vercel finishes a preview before an open internal PR exists for its SHA, the `repository_dispatch` E2E run skips with `No eligible open internal PR matches the exact deployment SHA`. Once the PR exists, restart it with the manual dispatch from `main`, using the exact SHA, immutable preview URL, and branch:
 
   ```bash
