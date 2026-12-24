@@ -160,6 +160,8 @@
   "discountsCalendarOpenEvent": "Відкрити в Календарі Google: {title}",
   "discountsCalendarEditDiscount": "Редагувати знижку для події: {title}",
   "discountsCalendarAssociated": "Привʼязано",
+  "discountsCalendarWithheld": "Не діє",
+  "discountsCalendarWithheldHint": "Клієнти не отримують цю акцію. Подія повинна мати назву й тривати весь день, як і серія повторень, до якої вона може належати.",
   "discountsCalendarDiscountNotFound": "Знижку не знайдено",
   "discountsCalendarInvalidDescription": "Неправильний опис",
   "discountsCalendarMissingDiscountId": "Без ID знижки",

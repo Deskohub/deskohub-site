@@ -1148,6 +1148,35 @@ describe("dhw discounts, codes, vouchers, and sales", () => {
     ]);
   });
 
+  test("marks a calendar sale customers never get", async () => {
+    const [sale] = calendar.events;
+    const association = {
+      kind: "associated",
+      discountId: "discount-1",
+      discountLabel: "Summer",
+    };
+    const text = await runInspection(["sales", "list"], {
+      getDiscountDashboard: {
+        ...dashboard,
+        calendar: {
+          ...calendar,
+          events: [
+            { ...sale, association },
+            {
+              ...sale,
+              association: { ...association, withheldFromCustomers: true },
+            },
+          ],
+        },
+      },
+    });
+
+    const [, working, withheld] = text.output.map((line) => line.split("\t"));
+    expect(working).toHaveLength(5);
+    expect(withheld?.slice(0, 5)).toEqual(working);
+    expect(withheld).toHaveLength(6);
+  });
+
   test("lists calendar sales and flags an unavailable calendar", async () => {
     const json = await runInspection(["--json", "sales", "list"], {
       getDiscountDashboard: dashboard,

@@ -205,11 +205,12 @@ describe.skipIf(!database)(
         max_uses: number | null;
         max_uses_per_customer: number | null;
       }>(
-        `select dcc.dotypos_customer_id as customer, c.code, c.enabled, c.max_uses, c.max_uses_per_customer
+        `select pcc.dotypos_customer_id as customer, p.code, p.enabled, c.max_uses, c.max_uses_per_customer
          from discount_codes c
-         join discount_code_customers dcc on dcc.code_id = c.id
+         join promotion_codes p on p.id = c.promotion_code_id
+         join promotion_code_customers pcc on pcc.promotion_code_id = p.id
         where c.discount_id = $1
-        order by dcc.dotypos_customer_id`,
+        order by pcc.dotypos_customer_id`,
         [discountId]
       );
       return rows;

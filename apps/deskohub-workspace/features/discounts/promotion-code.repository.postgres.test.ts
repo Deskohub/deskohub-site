@@ -146,8 +146,6 @@ describe.skipIf(!testDatabase)(
       await Effect.runPromise(
         testDatabase.db.insert(discountCodes).values({
           id: codeId,
-          code: promotion.code,
-          enabled: true,
           promotionCodeId: promotion.promotionCodeId,
           discountId,
         })

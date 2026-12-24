@@ -6,8 +6,8 @@ import {
   WorkspaceTransaction,
 } from "@deskohub/workspace-backend/db/database.service";
 import {
-  discountCodes,
   emailCampaignRecipients,
+  promotionCodes,
 } from "@deskohub/workspace-backend/db/schema";
 import {
   type EmailDeliveryOutcome,
@@ -60,13 +60,14 @@ const activeRecipientOffer = (db: WorkspaceDatabaseClient) =>
           eq(emailDiscountIssuances.preparationId, emailPreparations.id),
           notExists(
             db
-              .select({ id: discountCodes.id })
-              .from(discountCodes)
+              .select({ id: promotionCodes.id })
+              .from(promotionCodes)
               .where(
                 and(
-                  eq(discountCodes.code, emailDiscountIssuances.code),
+                  eq(promotionCodes.code, emailDiscountIssuances.code),
+                  eq(promotionCodes.kind, "discount"),
                   eq(emailDiscountIssuances.state, "issued"),
-                  eq(discountCodes.enabled, true)
+                  eq(promotionCodes.enabled, true)
                 )
               )
           )

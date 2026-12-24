@@ -46,7 +46,6 @@ export {
   type DiscountCode,
   type DiscountLabels,
   type DiscountProductTarget,
-  discountCodeCustomers,
   discountCodes,
   discountProductTargets,
   discounts,

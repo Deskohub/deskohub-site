@@ -148,6 +148,8 @@
   "discountsCalendarOpenEvent": "Mở {title} trong Lịch Google",
   "discountsCalendarEditDiscount": "Chỉnh sửa mức giảm giá cho {title}",
   "discountsCalendarAssociated": "Đã liên kết",
+  "discountsCalendarWithheld": "Không áp dụng",
+  "discountsCalendarWithheldHint": "Khách hàng không nhận được khuyến mãi này. Sự kiện phải có tên và kéo dài cả ngày; nếu sự kiện thuộc một chuỗi lặp lại thì chuỗi đó cũng phải là cả ngày.",
   "discountsCalendarDiscountNotFound": "Không tìm thấy mức giảm giá",
   "discountsCalendarInvalidDescription": "Mô tả không hợp lệ",
   "discountsCalendarMissingDiscountId": "Không có ID mức giảm giá",
