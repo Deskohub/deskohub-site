@@ -1,7 +1,5 @@
 "use client";
 
-import type { OfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
-import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import type {
   ReservationOrderData,
@@ -12,13 +10,9 @@ import type { FieldPath, FieldValues, UseFormReturn } from "react-hook-form";
 import { usePrepareReservationSiteTool } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import type { CheckoutStatusSummaryPresentation } from "@/features/checkout/checkout-status-summary-presentation";
-import type {
-  CheckoutSummary,
-  CheckoutSummaryDiscount,
-} from "@/features/checkout/checkout-summary";
+import type { CheckoutSummaryDiscount } from "@/features/checkout/checkout-summary";
 import { CheckoutPayPageSkeleton } from "@/features/checkout/components/checkout-pay-page-skeleton";
 import { type Locale, m } from "@/features/i18n";
-import type { OrderId } from "@/features/order";
 import { Form } from "@/shared/components/ui/form";
 import type { Money } from "@/shared/money/money";
 import { ReservationBillingFields } from "./reservation-billing-fields";
@@ -30,6 +24,7 @@ import {
   type ReservationFormFieldVisitor,
   type ReservationFormSubmission,
   type ReservationFormSubmissionContext,
+  type ReservationSpace,
   type ReservationSubmitOptions,
   submitReservationForm,
 } from "./reservation-checkout-form-submission";
@@ -49,7 +44,10 @@ import { useCheckoutEmailVerification } from "./use-checkout-email-verification"
 import { useReservationCheckout } from "./use-reservation-checkout";
 import { useReservationCheckoutStep } from "./use-reservation-checkout-step";
 
-export type { ReservationFormSubmission } from "./reservation-checkout-form-submission";
+export type {
+  ReservationFormSubmission,
+  ReservationSpace,
+} from "./reservation-checkout-form-submission";
 
 /** The selected option's advertised price, as checkout submits and shows it. */
 export type ReservationCheckoutAdvertisedPrice = {
@@ -73,12 +71,6 @@ type ReservationCheckoutFormProps<
   Data extends ReservationFormData,
 > = {
   readonly advertisedPrice: ReservationCheckoutAdvertisedPrice;
-  readonly heldOfficePrice?: Pick<
-    ReservationCheckoutAdvertisedPrice,
-    "sale" | "total"
-  > & {
-    readonly summary: CheckoutSummary;
-  };
   readonly availability: {
     /**
      * Whether availability for the current selection has not settled yet. A
@@ -90,22 +82,17 @@ type ReservationCheckoutFormProps<
   };
   readonly checkoutCustomer: ReservationCheckoutCustomerForm;
   readonly checkoutSessionId?: CheckoutSessionId;
-  readonly entryPackId?: OrderId;
-  readonly applyEntryPack?: (passId: OrderId) => boolean;
   readonly children: ReactNode;
   readonly fields: ReservationCheckoutFormFields<Input>;
   readonly form: UseFormReturn<Input, unknown, Data>;
-  readonly getOfficeSelection?: (data: Data) => CheckoutOfficeSelection;
   readonly getReservation: (data: Data) => ReservationOrderIssuanceData;
   readonly locale: Locale;
   readonly confirmSelection?: () => Promise<boolean>;
-  readonly onEntryPackUnavailable?: () => void;
   /** The space picked at the first step, summarized at the contact step. */
   readonly selectionSummary: CheckoutStatusSummaryPresentation;
   /** The family the form books, and its selection values from link parameters. */
   readonly selection: {
     readonly kind: ReservationOrderData["kind"];
-    readonly officeSelection?: OfficeReservationDetails;
     /** Some linked choices depend on information that the link cannot supply. */
     readonly canApply?: (searchParams: URLSearchParams) => boolean;
     /** Runs when the site tool puts a link's selection on the form. */
@@ -116,6 +103,8 @@ type ReservationCheckoutFormProps<
       visit: ReservationFormFieldVisitor<Input>
     ) => void;
   };
+  /** Absent for a space that books at its advertised price with no extras. */
+  readonly space?: ReservationSpace<Data>;
 };
 
 /**
@@ -147,14 +136,13 @@ function useReservationFormCustomer(
 /** Lets the site tool fill and submit the form as the customer would. */
 function useReservationFormSiteTool<Input extends FieldValues>({
   advertisedPrice,
-  applyEntryPack,
   asksMarketingConsent,
   availability,
-  entryPackId,
   fields,
   form,
   locale,
   selection,
+  space,
   submit,
 }: {
   readonly advertisedPrice: {
@@ -163,8 +151,6 @@ function useReservationFormSiteTool<Input extends FieldValues>({
     readonly token?: string;
   };
   readonly asksMarketingConsent: boolean;
-  readonly applyEntryPack?: (passId: OrderId) => boolean;
-  readonly entryPackId?: OrderId;
   readonly availability: {
     readonly isPending: boolean;
     readonly unavailableMessage?: string;
@@ -176,15 +162,15 @@ function useReservationFormSiteTool<Input extends FieldValues>({
     Input,
     ReservationFormData
   >["selection"];
+  readonly space?: Pick<ReservationSpace<never>, "siteTool">;
   readonly submit: (
     options: ReservationSubmitOptions
   ) => Promise<ReservationFormSubmission>;
 }) {
   const { marketingConsent } = fields;
   usePrepareReservationSiteTool({
+    ...space?.siteTool,
     asksMarketingConsent,
-    ...(applyEntryPack && { applyEntryPack }),
-    ...(entryPackId && { entryPackId }),
     hasMarketingConsent: () =>
       Object.is(form.getValues(marketingConsent.name), marketingConsent.value),
     giveMarketingConsent: () =>
@@ -222,7 +208,6 @@ function useReservationFormSiteTool<Input extends FieldValues>({
     },
     kind: selection.kind,
     locale,
-    officeSelection: selection.officeSelection,
     readiness: {
       isPending:
         availability.isPending ||
@@ -468,35 +453,32 @@ export function ReservationCheckoutForm<
   Data extends ReservationFormData,
 >({
   advertisedPrice,
-  applyEntryPack,
   availability,
   checkoutCustomer,
   checkoutSessionId,
   children,
-  entryPackId,
   fields,
   form,
-  getOfficeSelection,
   getReservation,
-  heldOfficePrice,
   locale,
   confirmSelection,
-  onEntryPackUnavailable,
   selectionSummary,
   selection,
+  space,
 }: ReservationCheckoutFormProps<Input, Data>) {
   const checkoutStep = useReservationCheckoutStep();
   const { asksMarketingConsent, booksForSomeoneElse, customer } =
     useReservationFormCustomer(checkoutCustomer);
   const emailVerification = useCheckoutEmailVerification({ locale });
+  const onOfferRefused = space?.onOfferRefused;
   const checkout = useReservationCheckout({
     initialCheckoutSessionId: checkoutSessionId,
     locale,
-    onEntryPackUnavailable:
-      onEntryPackUnavailable &&
+    onOfferRefused:
+      onOfferRefused &&
       (() => {
         checkoutStep.goTo("selection");
-        onEntryPackUnavailable();
+        onOfferRefused();
       }),
   });
   const isSubmissionActiveRef = useRef(false);
@@ -509,13 +491,11 @@ export function ReservationCheckoutForm<
     checkoutCustomer,
     checkoutStep,
     emailVerification,
-    entryPackId,
     fields,
     form,
-    getOfficeSelection,
     getReservation,
-    displayedOfficePrice: heldOfficePrice?.summary,
     locale,
+    space,
   });
   const submit = (options?: ReservationSubmitOptions) =>
     submitReservationForm(submission, options);
@@ -523,17 +503,16 @@ export function ReservationCheckoutForm<
     advertisedPrice,
     asksMarketingConsent,
     availability,
-    ...(applyEntryPack && { applyEntryPack }),
-    ...(entryPackId && { entryPackId }),
     fields,
     form,
     locale,
     selection,
+    space,
     submit,
   });
 
   const isContactStep = checkoutStep.step === "contact";
-  const displayedPrice = heldOfficePrice ?? advertisedPrice;
+  const displayedPrice = space?.price ?? advertisedPrice;
   const isSubmitDisabled = isReservationSubmitDisabled(
     submission,
     isContactStep
@@ -594,7 +573,7 @@ export function ReservationCheckoutForm<
             asksMarketingConsent={asksMarketingConsent}
             checkoutCustomer={checkoutCustomer}
             customer={customer}
-            holderOnly={entryPackId !== undefined}
+            holderOnly={space?.holderOnly}
             isContactStep={isContactStep}
             locale={locale}
             onChangeSelection={() => checkoutStep.goTo("selection")}
