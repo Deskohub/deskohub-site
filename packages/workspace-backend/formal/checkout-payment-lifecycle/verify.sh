@@ -64,6 +64,10 @@ checks=(
   reclaimKeepsReleaseCause:OperatorCancellationStands:INVARIANT
   cancelKeepsPendingRecovery:PendingRecoveryResolves:PROPERTY
   ackFailedRecoveryTask:PendingRecoveryResolves:PROPERTY
+  eventProcessedBeforeQueued:PaidBookingFulfilled:PROPERTY
+  eventProcessedBeforeQueued:PendingRecoveryResolves:PROPERTY
+  nexiNeverRepeats:PaidBookingFulfilled:PROPERTY
+  nexiNeverRepeats:PendingRecoveryResolves:PROPERTY
   deadlock:deadlock:DEADLOCK
 )
 
@@ -119,7 +123,7 @@ for check in "${checks[@]}"; do
       printf 'Finding %s no longer reproduces: remove it from findings\n' "$rule" >&2
       exit 1
     fi
-  elif ! expect_break "$fault" "$fault" "$rule" "$kind"; then
+  elif ! expect_break "$fault-$rule" "$fault" "$rule" "$kind"; then
     printf 'Expected %s to violate %s\n' "$fault" "$rule" >&2
     exit 1
   fi
