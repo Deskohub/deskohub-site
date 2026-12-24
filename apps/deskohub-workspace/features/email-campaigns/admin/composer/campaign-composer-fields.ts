@@ -58,7 +58,11 @@ export const createCampaignComposerFields = (locale: Locale) =>
     templateKey: CampaignTemplateKey,
     /** Empty means no audience yet. */
     audienceId: Schema.String,
-    emailId: Schema.optionalKey(Schema.Union([EmailId, Schema.Literal("")])),
+    /**
+     * The library email to send; unset or empty means the campaign's own text.
+     * The picker registers it as `undefined` until something is chosen.
+     */
+    emailId: Schema.optional(Schema.Union([EmailId, Schema.Literal("")])),
     locales: Schema.Struct(
       mapSupportedLocales(() => CampaignComposerLocaleFields)
     ),

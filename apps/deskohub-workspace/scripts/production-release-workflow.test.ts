@@ -215,7 +215,11 @@ describe("deploy-workspace-production workflow", () => {
       ].join(" ")
     );
     expect(vercelRestore.run).toContain("workspace-vercel-baseline.json");
-    const gcpRecoveryCondition = `${restoresUnverified} && steps.promote-gcp.outputs.possibly_started == 'true'`;
+    const gcpRecoveryCondition = [
+      "always() && steps.promote-gcp.outputs.possibly_started == 'true'",
+      "&& (steps.verified.outcome != 'success'",
+      "|| steps.confirm-gcp.outputs.no_longer_serves == 'true')",
+    ].join(" ");
     expect(gcpRestore.if?.replaceAll(/\s+/g, " ")).toBe(gcpRecoveryCondition);
     expect(
       stepByName("Refresh production Google Cloud credentials for recovery").if
@@ -257,6 +261,7 @@ describe("deploy-workspace-production workflow", () => {
       "Verify canonical Vercel smoke",
       "Verify canonical Cloud Run health",
       "Commit the verified production cutover",
+      "Record that the release passed its checks",
       "Restore and verify the recorded Vercel baseline",
       "Restore and verify the recorded Cloud Run baseline",
       "Submit published pages to IndexNow",
@@ -272,9 +277,126 @@ describe("deploy-workspace-production workflow", () => {
     expect(commit.if).toContain("steps.smoke-vercel.outcome == 'success'");
     expect(commit.if).toContain("steps.smoke-gcp.outcome == 'success'");
     const indexNow = stepByName("Submit published pages to IndexNow");
-    expect(indexNow.if).toBe("steps.verified.outcome == 'success'");
+    expect(indexNow.if).toBe(
+      "success() && steps.verified.outcome == 'success'"
+    );
     expect(indexNow["continue-on-error"]).toBe(true);
     expect(indexNow["timeout-minutes"]).toBeGreaterThan(0);
+  });
+
+  test("records a good release only after every check of the cutover", () => {
+    const confirms = (step: WorkflowStep) =>
+      step.run?.includes("release.run.ts confirm") === true;
+    const steps = cutover.steps ?? [];
+    expect(allSteps.filter(confirms)).toHaveLength(1);
+    const confirm = steps.find(confirms);
+    // Without a status function, a step runs only while all before it passed.
+    expect(confirm?.if).toBe(
+      "needs.vercel-baseline.outputs.backend-deploy == 'true'"
+    );
+    const checks = steps.flatMap((step, index) =>
+      step.name?.startsWith("Verify") ? [index] : []
+    );
+    expect(checks.length).toBeGreaterThan(4);
+    expect(steps.findIndex(confirms)).toBeGreaterThan(Math.max(...checks));
+    for (const index of checks) {
+      expect(steps[index]?.["continue-on-error"]).toBeUndefined();
+    }
+  });
+
+  describe("a release that passed every check", () => {
+    const confirm = stepByName("Record that the release passed its checks");
+    const report = stepByName(
+      "Report a live release whose checks are not recorded"
+    );
+    const restoreGcp = stepByName(
+      "Restore and verify the recorded Cloud Run baseline"
+    );
+    const restoreVercel = stepByName(
+      "Restore and verify the recorded Vercel baseline"
+    );
+    const followVercel = stepByName(
+      "Return Vercel to the baseline Cloud Run serves"
+    );
+    /** Which steps run, with GitHub's own operators read as JavaScript. */
+    const runs = (step: WorkflowStep, facts: Record<string, string>) => {
+      const expression = (step.if ?? "")
+        .replaceAll("always()", "true")
+        .replaceAll(
+          /(?:steps|needs)\.[\w.-]+/g,
+          (path) => `"${facts[path] ?? ""}"`
+        );
+      expect(expression).toMatch(/^(?:[\s()!=&|]|true|"[^"]*"|'[^']*')*$/);
+      return Boolean(new Function(`return (${expression});`)());
+    };
+    const live = {
+      "needs.vercel-baseline.outputs.backend-deploy": "true",
+      "steps.promote-gcp.outputs.possibly_started": "true",
+      "steps.promote-vercel.outputs.promoted": "true",
+      "steps.verified.outcome": "success",
+    };
+    const endings = (facts: Record<string, string>) =>
+      [restoreVercel, restoreGcp, followVercel, report]
+        .filter((step) => runs(step, facts))
+        .map(({ name }) => name);
+
+    test("stays live and is reported when that cannot be recorded", () => {
+      // An outage, the step's own time limit, or no credentials at all.
+      for (const outcome of ["failure", "cancelled", "skipped"]) {
+        expect(
+          endings({ ...live, "steps.confirm-gcp.outcome": outcome })
+        ).toEqual([report.name]);
+      }
+      expect(report.run).toContain("release confirm --release-id");
+      expect(report.run?.trim()).toEndWith("exit 1");
+      expect(confirm["continue-on-error"]).toBeUndefined();
+    });
+
+    test("ends quietly once that is recorded", () => {
+      expect(
+        endings({ ...live, "steps.confirm-gcp.outcome": "success" })
+      ).toEqual([]);
+    });
+
+    test("returns Vercel only after Cloud Run when it no longer serves", () => {
+      const gone = {
+        ...live,
+        "steps.confirm-gcp.outcome": "failure",
+        "steps.confirm-gcp.outputs.no_longer_serves": "true",
+      };
+      expect(endings(gone)).toEqual([restoreGcp.name]);
+      expect(
+        endings({ ...gone, "steps.restore-gcp.outcome": "failure" })
+      ).toEqual([restoreGcp.name]);
+      expect(
+        endings({ ...gone, "steps.restore-gcp.outcome": "success" })
+      ).toEqual([restoreGcp.name, followVercel.name]);
+      const steps = cutover.steps ?? [];
+      expect(steps.indexOf(followVercel)).toBeGreaterThan(
+        steps.indexOf(restoreGcp)
+      );
+      expect(followVercel.run).toBe(restoreVercel.run);
+      expect(confirm.run).toContain('"$status" == 3');
+    });
+
+    test("still rolls back both providers when a check failed", () => {
+      expect(
+        endings({
+          ...live,
+          "steps.verified.outcome": "skipped",
+          "steps.confirm-gcp.outcome": "skipped",
+        })
+      ).toEqual([restoreVercel.name, restoreGcp.name]);
+    });
+
+    test("lets no later job run until that is recorded", () => {
+      // Any failed step fails the job, and nothing here hides the failure.
+      for (const [name, job] of Object.entries(doc.jobs)) {
+        if ([job.needs].flat().includes("cutover")) {
+          expect(job.if, name).toContain("needs.cutover.result == 'success'");
+        }
+      }
+    });
   });
 
   test("reserves time for both cutover finalizers", () => {
