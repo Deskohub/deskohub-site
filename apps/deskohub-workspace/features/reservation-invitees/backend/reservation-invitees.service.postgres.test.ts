@@ -57,8 +57,8 @@ import { reservationCustomerEmailSchema } from "@/features/reservation/reservati
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
-import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
+import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import {
   fixtureReservationAuthorId,
   workspaceFixtures,
