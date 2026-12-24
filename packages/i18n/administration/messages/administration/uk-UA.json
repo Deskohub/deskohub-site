@@ -221,7 +221,7 @@
   "administrationCustomerSearchUnavailable": "Пошук клієнтів тимчасово недоступний.",
   "administrationCustomerSearching": "Пошук…",
   "administrationCustomerListDateFilterUnavailable": "Дати бронювань тимчасово недоступні, тому клієнтів не можна фільтрувати за датою бронювання. Спробуйте ще раз трохи згодом.",
-  "administrationCustomerListEmpty": "Ще жоден клієнт не має бронювання.",
+  "administrationCustomerListEmpty": "Ще жоден клієнт не має бронювання чи абонемента.",
   "administrationCustomerListEmptyFiltered": "Жоден клієнт не відповідає цим фільтрам.",
   "administrationCustomerListItemSummary": [
     {
@@ -477,6 +477,7 @@
   "administrationPaymentAttemptStatePending": "Очікує оплати",
   "administrationPaymentInvalidProviderTime": "Недійсна позначка часу від платіжного сервісу",
   "administrationPaymentNeedsRefund": "Потрібне повернення коштів",
+  "administrationPaymentNoRefundRecorded": "Повернення коштів не зафіксовано",
   "administrationPaymentNexiOrder": "Замовлення Nexi",
   "administrationPaymentNoLocalAttempt": "Без локальної спроби оплати",
   "administrationPaymentNotReported": "Не вказано",

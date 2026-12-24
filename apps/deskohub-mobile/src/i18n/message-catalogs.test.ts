@@ -60,6 +60,14 @@ const wholeCountCategories = (locale: string): ReadonlyArray<string> => {
   );
 };
 
+/**
+ * Placeholders a translation leaves out on purpose. German guidance discourages
+ * other content on a button that places a paid order; the total stands above it.
+ */
+const omittedPlaceholders: Readonly<
+  Record<string, Readonly<Record<string, ReadonlyArray<string>>>>
+> = { "de-DE": { booking_checkout_pay: ["amount"] } };
+
 const baseCatalog = readCatalog(inlangSettings.baseLocale);
 
 // Every catalog carries the base catalog's messages in its order, so a
@@ -80,7 +88,9 @@ describe.each(
       const message = catalog[key];
       expect({ key, placeholders: placeholdersOf(message) }).toEqual({
         key,
-        placeholders: placeholdersOf(baseMessage),
+        placeholders: placeholdersOf(baseMessage).filter(
+          (name) => !omittedPlaceholders[locale]?.[key]?.includes(name)
+        ),
       });
     }
   });

@@ -12,6 +12,7 @@
     "alchemy.run.ts",
     "backend-preview.alchemy.ts",
     "release.run.ts",
-    "test-clock.preload.ts"
+    "test-clock.preload.ts",
+    "test-cleanup.preload.ts"
   ]
 }

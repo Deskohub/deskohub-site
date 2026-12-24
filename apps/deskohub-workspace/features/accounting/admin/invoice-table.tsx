@@ -162,7 +162,7 @@ const getInvoiceColumns = (
         <div>
           {actor && <p>{actor}</p>}
           <p className={actor ? "text-xs text-navy-blue/55" : undefined}>
-            {getInvoiceSourceLabel(invoice.source, locale)}
+            {getInvoiceSourceLabel(invoice, locale)}
           </p>
         </div>
       );

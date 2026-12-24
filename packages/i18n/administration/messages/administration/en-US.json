@@ -211,7 +211,7 @@
   "administrationCustomerSearchUnavailable": "Customer search is temporarily unavailable.",
   "administrationCustomerSearching": "Searching…",
   "administrationCustomerListDateFilterUnavailable": "Booking dates are temporarily unavailable, so customers can't be filtered by reservation date. Try again shortly.",
-  "administrationCustomerListEmpty": "No customers have reservations yet.",
+  "administrationCustomerListEmpty": "No customers have a reservation or a pass yet.",
   "administrationCustomerListEmptyFiltered": "No customers match these filters.",
   "administrationCustomerListItemSummary": [
     {
@@ -455,6 +455,7 @@
   "administrationPaymentAttemptStatePending": "Pending",
   "administrationPaymentInvalidProviderTime": "Invalid provider timestamp",
   "administrationPaymentNeedsRefund": "Needs refund",
+  "administrationPaymentNoRefundRecorded": "No refund recorded",
   "administrationPaymentNexiOrder": "Nexi order",
   "administrationPaymentNoLocalAttempt": "No local payment attempt",
   "administrationPaymentNotReported": "Not reported",

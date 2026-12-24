@@ -1149,11 +1149,56 @@ describe("reauthentication", () => {
     await expectStillSignedIn(server, store, ada, adaCookie);
   });
 
+  test("a refused link still signs in after signing out", async () => {
+    const server = makeFakeAuthServer(origin);
+    const store = makeMemorySecureStore();
+    const adaCookie = await signedInAs(server, store, ada);
+    const app = launchApp(server, store);
+    const link = { kind: "token", token: server.issueMagicLink(bob) } as const;
+
+    // Refused twice: tapping it again while signed in changes nothing.
+    for (const _attempt of [1, 2]) {
+      const refused = await app.runtime.runPromiseExit(
+        completeAuthCallback(link)
+      );
+      expect(failureTag(refused)).toBe("AccountSwitchRefused");
+      expect(server.openSessions()).toEqual([ada]);
+      expect(storedCookie(store)).toBe(adaCookie);
+    }
+    expect(server.callsTo("/sign-out")).toEqual([]);
+
+    await app.runtime.runPromise(signOutOf(app.client));
+    expect(await app.runtime.runPromise(completeAuthCallback(link))).toEqual(
+      bob
+    );
+    expect(server.openSessions()).toEqual([bob]);
+  });
+
+  test("ends only the new session when a link's account can't be confirmed", async () => {
+    const server = makeFakeAuthServer(origin);
+    const store = makeMemorySecureStore();
+    const adaCookie = await signedInAs(server, store, ada);
+    const app = launchApp(server, store);
+    await app.runtime.runPromise(
+      startPendingSignIn(Option.some({ user: ada }))
+    );
+    const sessionBefore = server.sessionTokens();
+    server.failSessionReads(100);
+
+    const exit = await app.runtime.runPromiseExit(
+      completeAuthCallback({ kind: "token", token: server.issueMagicLink(ada) })
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(server.callsTo("/sign-out")).toHaveLength(1);
+    expect(server.sessionTokens()).toEqual(sessionBefore);
+    expect(storedCookie(store)).toBe(adaCookie);
+  });
+
   test("shows the server's account-switch refusal as one and stays signed in", async () => {
     const server = makeFakeAuthServer(origin);
     const store = makeMemorySecureStore();
     const adaCookie = await signedInAs(server, store, ada);
-    server.refuseAccountSwitches();
     const app = launchApp(server, store);
 
     const exit = await app.runtime.runPromiseExit(
@@ -1170,7 +1215,6 @@ describe("reauthentication", () => {
     const server = makeFakeAuthServer(origin);
     const store = makeMemorySecureStore();
     const adaCookie = await signedInAs(server, store, ada);
-    server.refuseAccountSwitches();
     // The reauthentication email's link for Bob opens in the mail app while
     // the auth session waits.
     let link: string | undefined;

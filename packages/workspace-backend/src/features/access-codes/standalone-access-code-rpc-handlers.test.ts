@@ -18,14 +18,19 @@ import {
   RequireAdministrator,
   StandaloneAccessCodeRpcs,
 } from "@deskohub/workspace-rpc";
-import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
-import { ConfigProvider, Effect, Layer, Logger, Option, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../db/database.service";
 import {
   databaseClient,
   databasePostgresLayer,
 } from "../../db/database-client";
+import {
+  capturedCloudLog,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -306,8 +311,37 @@ test("creates through the real gate only for a granted administrator", async () 
   });
 });
 
+test("logs why a creation was unavailable, which its answer leaves out", async () => {
+  const log = capturedCloudLog();
+  const create = mock(() =>
+    Effect.fail(
+      new StandaloneAccessCodeCreationError({
+        attemptId,
+        outcome: "unavailable",
+        message: "unavailable",
+        cause: databaseFailure(),
+      })
+    )
+  );
+  const handlers = StandaloneAccessCodeRpcHandlersOver.pipe(
+    Layer.provide(Layer.succeed(StandaloneAccessCodeAdministration, { create }))
+  );
+  const result = await runGated(true, handlers, (createCode) =>
+    createCode(request).pipe(Effect.provide(log.layer))
+  );
+  expect(result).toEqual({
+    result: { status: "failed", outcome: { outcome: "unavailable" } },
+    invalidated: [],
+  });
+  expectFailureLogged(log.lines, {
+    rpc: "AdminAccess.createStandaloneAccessCode",
+    answer: "StandaloneAccessCodeCreationError",
+    causes: databaseFailureCauses,
+  });
+});
+
 test("answers unavailable when the lock's target device is not configured", async () => {
-  const logs: unknown[] = [];
+  const log = capturedCloudLog();
   const handlers = StandaloneAccessCodeRpcHandlers.pipe(
     // A pool that never connects: the refusal comes before any attempt is logged.
     Layer.provide(
@@ -331,22 +365,12 @@ test("answers unavailable when the lock's target device is not configured", asyn
     )
   );
   const failure = await runGated(true, handlers, (createCode) =>
-    Effect.flip(createCode(request)).pipe(
-      Effect.provide(
-        Logger.layer([
-          Logger.make((options) => {
-            const { message, cause } = censorLoggerOptions(options);
-            logs.push({ message, reasons: cause.reasons });
-          }),
-        ])
-      )
-    )
+    Effect.flip(createCode(request)).pipe(Effect.provide(log.layer))
   );
   expect(failure).toMatchObject({ _tag: "StandaloneAccessCodeUnavailable" });
-  expect(logs).toContainEqual(
-    expect.objectContaining({
-      message: ["Standalone access code RPC failed"],
-      reasons: [expect.objectContaining({ _tag: "Die" })],
-    })
-  );
+  expectFailureLogged(log.lines, {
+    rpc: "AdminAccess.createStandaloneAccessCode",
+    answer: "StandaloneAccessCodeUnavailable",
+    causes: ["Die"],
+  });
 });

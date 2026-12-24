@@ -77,6 +77,7 @@ import {
   InvoiceAdministrationService,
 } from "@/features/accounting/admin/invoice-administration.service";
 import { InvoiceAdministrationNotFoundError } from "@/features/accounting/admin/invoice-administration-identifier";
+import { invoiceAdministrationDetail } from "@/features/accounting/admin/invoice-detail.test-utils";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
@@ -1057,6 +1058,46 @@ describe("Workspace Admin API", () => {
       { administration, channel: assistantChannel }
     );
     expect(detail.reservation.type).toBe("table");
+  });
+
+  test("names a pass invoice's product beside the source released dhw versions decode", async () => {
+    const detail = invoiceAdministrationDetail({
+      source: "pass-purchase",
+      passProduct: "unlimited",
+      cancellationPlan: {
+        customerNotice: "not_owed",
+        reservation: "none",
+        passStaysActive: "unlimited",
+      },
+    });
+    const invoices = Layer.mock(InvoiceAdministrationService, {
+      get: () => Effect.succeed(detail),
+      list: () =>
+        Effect.succeed({
+          items: [detail],
+          total: 1,
+          page: 1,
+          pageSize: 24,
+          pageCount: 1,
+        }),
+    });
+
+    const [read, page] = await Promise.all([
+      callAdministrationApi(
+        (client) => client.getInvoice({ params: { invoiceId: detail.id } }),
+        { invoices }
+      ),
+      callAdministrationApi((client) => client.listInvoices({ query: {} }), {
+        invoices,
+      }),
+    ]);
+
+    for (const invoice of [read, page.items[0]])
+      expect(invoice).toMatchObject({
+        source: "legacy",
+        passProduct: "unlimited",
+      });
+    expect(read.cancellationPlan?.passStaysActive).toBe("unlimited");
   });
 
   test("returns invoice creation defaults", async () => {
