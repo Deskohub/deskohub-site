@@ -236,6 +236,9 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
         mayHoldMoney:
           !verification.provider.operationsHoldNoMoney ||
           hasProviderPaymentMoney(verification.provider),
+        ...(verification.provider.moneyReturned && {
+          moneyReturned: true as const,
+        }),
       };
       if (verification.status === "failure") {
         return {

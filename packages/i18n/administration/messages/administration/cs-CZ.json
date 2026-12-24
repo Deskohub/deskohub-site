@@ -755,6 +755,8 @@
   "administrationReservationNoEmailAddress": "Bez e-mailové adresy",
   "administrationReservationNoticeLatePaymentRefundRequired": "Nexi nahlásilo platbu až poté, co Workspace tuto rezervaci uvolnil. Rezervaci nevyřizujte a platbu vraťte v Nexi.",
   "administrationReservationNoticeLatePaymentRefunded": "Nexi nahlásilo vrácení pozdní platby. Nic dalšího už vracet nemusíte.",
+  "administrationReservationNoticeMoneyNotCaptured": "Nexi blokuje peníze za platbu, která tu skončila jako nezaplacená, a ještě je nestrhlo. Tato platba rezervaci neplatí. Zrušte autorizaci v Nexi, aby se peníze zákazníkovi uvolnily. Toto upozornění pak zhruba do hodiny zmizí.",
+  "administrationReservationNoticePaymentMismatch": "Nexi hlásí platbu, která tu skončila jako nezaplacená, a její částka nebo údaje objednávky neodpovídají této rezervaci. Nepovažujte ji za zaplacenou. Porovnejte ji v Nexi a pak ji tam zrušte nebo vraťte. Toto upozornění pak zhruba do hodiny zmizí.",
   "administrationReservationNoticePaymentReview": "Automatický úklid ponechal rezervaci blokovanou, protože Nexi nahlásilo aktivitu platby nebo se nepodařilo ověřit její výsledek.",
   "administrationReservationNoticeRecovered": "Workspace zajistil platnou rezervaci a pokračoval v běžném vyřízení zaplacené rezervace.",
   "administrationReservationNoticeRecoveryInProgress": "Workspace kontroluje původní rezervaci a aktuální dostupnost. Dokud obnova probíhá, rezervaci ručně nevyřizujte ani nevracejte peníze.",

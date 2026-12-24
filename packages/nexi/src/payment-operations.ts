@@ -1,4 +1,8 @@
-import { isNexiRefundOperation } from "./refunds";
+import {
+  isNexiRefundOperation,
+  isSuccessfulNexiReturnResult,
+  readNexiMinorUnits,
+} from "./refunds";
 import type { NexiOperation } from "./types";
 
 /** Results of a payment that was refused or abandoned and moved no money. */
@@ -80,3 +84,50 @@ export const mayHoldNexiPayment = (
   paymentOperationTypes.has(operation.operationType?.toUpperCase() ?? "") &&
   !isNexiFailureResult(operation.operationResult) &&
   !isMoneylessNexiPaymentOperation(operation);
+
+type NexiMoneyOperation = Pick<
+  NexiOperation,
+  "operationType" | "operationResult" | "amount"
+>;
+
+const returningOperationTypes = new Set(["REFUND", "VOID", "CANCEL"]);
+
+const returnedOperationResults = new Set(["VOIDED", "REFUNDED"]);
+
+const isReturnedPaymentOperation = (operation: NexiMoneyOperation) =>
+  isPaymentOperationWithResult(operation, returnedOperationResults);
+
+const isSuccessfulReturn = (operation: NexiMoneyOperation) =>
+  returningOperationTypes.has(operation.operationType?.toUpperCase() ?? "") &&
+  isSuccessfulNexiReturnResult(operation.operationResult);
+
+/** NaN once an amount is missing, so it compares as neither more nor less. */
+const sumAmounts = (operations: readonly NexiMoneyOperation[]) =>
+  operations.reduce(
+    (sum, { amount }) => sum + (readNexiMinorUnits(amount) ?? Number.NaN),
+    0
+  );
+
+/**
+ * Whether everything the order's payments held went back to the cardholder,
+ * by a void or by refunds that cover it. Anything missing, unfinished or
+ * unrecognized reads as not returned.
+ */
+export const isNexiPaymentReturned = (
+  operations: readonly NexiMoneyOperation[]
+) => {
+  const holding = operations.filter(mayHoldNexiPayment);
+  const heldAs = (type: string) =>
+    sumAmounts(
+      holding.filter(
+        ({ operationType }) => operationType?.toUpperCase() === type
+      )
+    );
+  const returns = operations.filter(isSuccessfulReturn);
+  // A capture takes the money its authorization held, so they don't add up.
+  return (
+    (returns.length > 0 || operations.some(isReturnedPaymentOperation)) &&
+    sumAmounts(returns) >= heldAs("AUTHORIZATION") &&
+    sumAmounts(returns) >= heldAs("CAPTURE")
+  );
+};

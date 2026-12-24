@@ -99,6 +99,18 @@ async function ReservationDetailContent({
         />
       )}
 
+      {detail.unsettledPayments.map(({ paymentAttemptId, problem }) => (
+        <UnsettledPaymentNotice
+          key={paymentAttemptId}
+          locale={locale}
+          nexiOrderId={
+            detail.paymentAttempts.find(({ id }) => id === paymentAttemptId)
+              ?.providerOrderId ?? null
+          }
+          problem={problem}
+        />
+      ))}
+
       {detail.withdrawal && (
         <div className="mb-6">
           <ReservationWithdrawalSection
@@ -613,6 +625,40 @@ function ReservationOperatorNotice({
     >
       <p className="font-semibold">{title({}, { locale })}</p>
       <p>{message({}, { locale })}</p>
+    </AdministrationAlert>
+  );
+}
+
+/** Tells staff to settle a payment's money in Nexi, with its order there. */
+function UnsettledPaymentNotice({
+  locale,
+  nexiOrderId,
+  problem,
+}: {
+  readonly locale: Locale;
+  readonly nexiOrderId: string | null;
+  readonly problem: ReservationDetailData["unsettledPayments"][number]["problem"];
+}) {
+  const message = {
+    not_captured: m.administrationReservationNoticeMoneyNotCaptured,
+    mismatch: m.administrationReservationNoticePaymentMismatch,
+  }[problem];
+  return (
+    <AdministrationAlert className="mb-5" role="alert" status="error">
+      <p className="font-semibold">
+        {m.administrationReservationLifecyclePaymentNeedsReview({}, { locale })}
+      </p>
+      <p>{message({}, { locale })}</p>
+      {nexiOrderId && (
+        <p className="mt-1">
+          <NexiOrderLink locale={locale} orderId={nexiOrderId}>
+            {m.administrationNexiOrderName(
+              { orderId: nexiOrderId },
+              { locale }
+            )}
+          </NexiOrderLink>
+        </p>
+      )}
     </AdministrationAlert>
   );
 }

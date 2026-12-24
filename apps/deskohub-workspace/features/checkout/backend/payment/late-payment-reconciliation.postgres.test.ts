@@ -3,6 +3,12 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
+import {
+  safePaymentAttemptSelection,
+  safeReservationSelection,
+} from "@deskohub/workspace-backend/features/administration/administration-read-core";
+import { getAdministrationReservationStatus } from "@deskohub/workspace-backend/features/administration/reservation-status";
+import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { reconcileStalledPaidFulfillments } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-reconciliation";
 import { reconcileLatePayments } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-reconciliation";
 import {
@@ -15,7 +21,7 @@ import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/
 import { PaymentAttemptRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
 import { UnreportedPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/unreported-payment.repository";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
@@ -74,14 +80,19 @@ type ProviderAnswer =
   | "unpaid"
   | "authorized"
   | "wrong amount"
-  | "unreachable";
+  | "unreachable"
+  | "voided"
+  | "wrong amount, refunded";
 
 const verificationFor = (answer: ProviderAnswer): PaymentVerification => ({
   providerOperationId: "synthetic-operation",
   providerStatus: answer === "paid" ? "EXECUTED" : "DECLINED",
-  mismatches: answer === "wrong amount" ? ["amount"] : [],
+  mismatches: answer.startsWith("wrong amount") ? ["amount"] : [],
   hasActivity: true,
   mayHoldMoney: answer !== "unpaid",
+  ...((answer === "voided" || answer === "wrong amount, refunded") && {
+    moneyReturned: true,
+  }),
   status: answer === "paid" ? "success" : "pending",
 });
 
@@ -385,6 +396,36 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     };
   };
 
+  /** What staff see of the booking, and whether their queue holds it. */
+  const readStaffItem = async (id: WorkspaceReservationId) => {
+    const isBooking = eq(workspaceReservations.id, id);
+    const [row] = await run(
+      db
+        .select(safeReservationSelection)
+        .from(workspaceReservations)
+        .where(isBooking)
+    );
+    const queued = await run(
+      db
+        .select({ id: workspaceReservations.id })
+        .from(workspaceReservations)
+        .where(and(isBooking, reservationStatusCondition("needs_attention")))
+    );
+    const attempts = await run(
+      db
+        .select(safePaymentAttemptSelection)
+        .from(paymentAttempts)
+        .where(eq(paymentAttempts.workspaceReservationId, id))
+    );
+    return {
+      queued: queued.length === 1,
+      group: getAdministrationReservationStatus(requireValue(row, "row")).group,
+      problems: attempts.flatMap(
+        ({ unsettledProblem }) => unsettledProblem ?? []
+      ),
+    };
+  };
+
   const confirmed = {
     reservation: "confirmed",
     payment: "paid",
@@ -543,6 +584,89 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       }
     );
 
+    test.each([
+      ["authorized", "not_captured", "voided"],
+      ["wrong amount", "mismatch", "wrong amount, refunded"],
+      ["authorized", "not_captured", "unpaid"],
+    ] as const)(
+      "shows staff a payment the provider reports as %s (%s) until it reports it %s",
+      async (answer, problem, settledAnswer) => {
+        const { attemptId, reservationId } = await insertEndedCard({
+          reservation: "cancelled",
+          failureCode: unfinishedBankStep,
+        });
+        const order = `order-${attemptId}`;
+        const quiet = { queued: false, group: "cancelled", problems: [] };
+        expect(await readStaffItem(reservationId)).toEqual(quiet);
+
+        answers.set(order, answer);
+        await sweep();
+        const item = { queued: true, group: "attention", problems: [problem] };
+        expect(await readStaffItem(reservationId)).toEqual(item);
+
+        // It is asked about hourly however old it gets, or it would never clear.
+        await pool.query(
+          "update payment_attempts set created_at = now() - interval '30 days' where id = $1",
+          [attemptId]
+        );
+        await sweep(61);
+        expect(lookups).toHaveLength(2);
+        expect(await readStaffItem(reservationId)).toEqual(item);
+
+        answers.set(order, settledAnswer);
+        await sweep(122);
+        expect(await readStaffItem(reservationId)).toEqual(quiet);
+
+        // Settled and out of the window, it is never asked about again.
+        await sweep(60 * 24);
+        expect(lookups).toHaveLength(3);
+        // The reason its hold was released still refuses a retry in place.
+        const { rows } = await pool.query(
+          "select failure_code from payment_attempts where id = $1",
+          [attemptId]
+        );
+        expect(rows).toEqual([{ failure_code: unfinishedBankStep }]);
+      }
+    );
+
+    test("hands a held payment to its recovery once the provider reports it paid", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      answers.set(`order-${payment.attemptId}`, "authorized");
+      await sweep();
+
+      reportPaid(payment.attemptId);
+      await sweep(61);
+      await deliverRecoveries();
+
+      expect(await read(payment)).toMatchObject(refunded);
+      expect(await readStaffItem(payment.reservationId)).toEqual({
+        queued: true,
+        group: "attention",
+        problems: [],
+      });
+    });
+
+    test("reports the held card of a booking its later payment confirmed", async () => {
+      const { attemptId, reservationId } = await insertSharedWindow({
+        reservation: "confirmed",
+        paidByQr: true,
+        cardState: "pending",
+      });
+      answers.set(`order-${attemptId}`, "authorized");
+
+      await sweep();
+
+      expect(await readStaffItem(reservationId)).toEqual({
+        queued: true,
+        group: "attention",
+        problems: ["not_captured"],
+      });
+      expect(await read({ reservationId, attemptId })).toMatchObject({
+        reservation: "confirmed",
+        payment: "paid",
+      });
+    });
+
     test("leaves a payment that is still open to its own checks", async () => {
       const reservationId = await insertBooking({ payment: "pending" });
       const attemptId = await insertAttempt({
@@ -677,6 +801,33 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
 
       await deliverRecoveries();
       expect(await read(payment)).toMatchObject(refunded);
+    });
+
+    test("keeps a held payment with staff while the provider stays away", async () => {
+      const { attemptId, reservationId } = await insertEndedCard({
+        reservation: "cancelled",
+      });
+      const order = `order-${attemptId}`;
+      answers.set(order, "authorized");
+      await sweep();
+      await pool.query(
+        "update payment_attempts set created_at = now() - interval '30 days' where id = $1",
+        [attemptId]
+      );
+
+      answers.set(order, "unreachable");
+      await sweep(61);
+      expect(await readStaffItem(reservationId)).toMatchObject({
+        queued: true,
+        problems: ["not_captured"],
+      });
+
+      answers.set(order, "voided");
+      await sweep(66);
+      expect(await readStaffItem(reservationId)).toMatchObject({
+        queued: false,
+        problems: [],
+      });
     });
 
     test("settles a paid booking whose hold ran out without any notification", async () => {

@@ -399,9 +399,8 @@ export function CheckoutStatusPage({
   const reviewSandbox = status.status !== "not_found" && status.reviewSandbox;
   const paymentPageReopenable =
     status.status !== "not_found" && status.paymentPageReopenable;
-  // Released at an unfinished bank step, the order can only be booked again.
   const paymentRetryClosed =
-    status.status !== "not_found" && !!status.paymentUnfinishedAtBankStep;
+    status.status !== "not_found" && !!status.paymentRetryUnavailable;
 
   const headline = (
     <CheckoutStatusHeadline

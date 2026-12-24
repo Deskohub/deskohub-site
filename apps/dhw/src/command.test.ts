@@ -966,6 +966,7 @@ describe("dhw mutation commands", () => {
         discounts: [],
         orders: [],
         paymentAttempts: [],
+        unsettledPayments: [],
         reservation: {
           id: reservationId,
           customerId: "booked-for-customer",
@@ -1030,6 +1031,7 @@ describe("dhw mutation commands", () => {
         discounts: [],
         orders: [],
         paymentAttempts: [],
+        unsettledPayments: [],
         reservation: {
           id: reservationId,
           customerId: "meeting-room-customer",
@@ -1056,6 +1058,51 @@ describe("dhw mutation commands", () => {
     expect(output.filter((line) => line.startsWith("Early setup"))).toEqual([
       "Early setup: from 2026-08-10T07:45:00Z, booked 2026-08-10T08:00:00Z to 2026-08-10T09:00:00Z",
     ]);
+  });
+
+  test("names each payment staff have to settle in Nexi, with its own instruction", async () => {
+    const output: string[] = [];
+    const capturedOutput = Layer.succeed(Console.Console, {
+      ...globalThis.console,
+      log: (...args: ReadonlyArray<unknown>) => {
+        output.push(args.join(" "));
+      },
+    } satisfies Console.Console);
+    const paymentLines = async (problem: "not_captured" | "mismatch") => {
+      output.length = 0;
+      const { layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({
+            author: null,
+            accessGrant: null,
+            discounts: [],
+            orders: [],
+            paymentAttempts: [],
+            unsettledPayments: [
+              { paymentAttemptId: "synthetic-attempt", problem },
+            ],
+            reservation: {
+              id: reservationId,
+              customerId: "synthetic-customer",
+              customer: null,
+              date: "2026-08-10",
+              typeLabel: "Cowork",
+              status: { label: "Recovery review" },
+            },
+          } as unknown as AdministrationReservationDetailType),
+      });
+      await runCommand(
+        ["reservations", "get", reservationId],
+        Layer.mergeAll(layer, capturedOutput)
+      ).pipe(Effect.runPromise);
+      return output.filter((line) => line.includes("synthetic-attempt"));
+    };
+
+    const held = await paymentLines("not_captured");
+    const mismatched = await paymentLines("mismatch");
+    expect(held).toHaveLength(1);
+    expect(mismatched).toHaveLength(1);
+    expect(held).not.toEqual(mismatched);
   });
 
   test("dry-runs the product-details backfill across every batch without confirmation", async () => {

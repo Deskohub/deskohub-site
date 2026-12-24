@@ -915,6 +915,7 @@
   "reservations_step_confirm_delayed": "Trvá to dlhšie než zvyčajne. Platba prešla, takže nerezervuj znova.",
   "reservations_step_manual_check_body": "Platba prišla až po skončení blokácie. Rezerváciu potvrdíme, alebo ti peniaze vrátime.",
   "reservations_refund_note": "Platba prišla až po uvoľnení miesta. Peniaze sa vrátia na tvoju kartu.",
+  "reservations_transfer_may_arrive_note": "Túto objednávku už nie je možné znova zaplatiť. Ak máš odoslaný bankový prevod, nerezervuj si znova: keď príde, rezerváciu potvrdíme, ak bude miesto stále voľné, alebo ti peniaze vrátime v plnej výške. Inak si môžeš rezervovať znova.",
   "reservations_unfinished_bank_step_note": "Banka platbu nepotvrdila včas. Ak peniaze predsa prídu, vrátime ti ich v plnej výške.",
   "reservations_check_again": "Skontrolovať znova",
   "reservations_book_again": "Rezervovať znova",

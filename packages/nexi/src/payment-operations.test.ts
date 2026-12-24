@@ -4,6 +4,7 @@ import {
   isFailedNexiPaymentOperation,
   isMoneylessNexiPaymentOperation,
   isNexiFailureResult,
+  isNexiPaymentReturned,
 } from "./payment-operations";
 
 describe("Nexi payment operation results", () => {
@@ -102,5 +103,61 @@ describe("Nexi payment operation results", () => {
         ).toBe(false);
       }
     }
+  });
+});
+
+describe("money given back", () => {
+  const operation = (
+    operationType: string,
+    operationResult: string | undefined,
+    amount: string | undefined = "35000"
+  ) => ({ operationType, operationResult, amount });
+  const authorized = operation("AUTHORIZATION", "AUTHORIZED");
+  const captured = operation("CAPTURE", "EXECUTED");
+
+  test.each([
+    ["a voided authorization", [authorized, operation("VOID", "VOIDED")]],
+    [
+      "an authorization reported as voided",
+      [operation("AUTHORIZATION", "VOIDED")],
+    ],
+    [
+      "a cancelled authorization",
+      [authorized, operation("CANCEL", "EXECUTED")],
+    ],
+    ["a full refund", [authorized, captured, operation("REFUND", "EXECUTED")]],
+    [
+      "a refund in parts",
+      [
+        captured,
+        operation("REFUND", "EXECUTED", "30000"),
+        operation("REFUND", "VOIDED", "5000"),
+      ],
+    ],
+  ] as const)("is found after %s", (_name, operations) => {
+    expect(isNexiPaymentReturned(operations)).toBe(true);
+  });
+
+  // Reading any of these as returned would hide money staff still have to act on.
+  test.each([
+    ["nothing", []],
+    ["an authorization", [authorized]],
+    ["a failed void", [authorized, operation("VOID", "FAILED")]],
+    ["a pending refund", [captured, operation("REFUND", "PENDING")]],
+    ["a partial refund", [captured, operation("REFUND", "EXECUTED", "30000")]],
+    [
+      "one of two payments refunded",
+      [captured, captured, operation("REFUND", "EXECUTED")],
+    ],
+    [
+      "a payment without an amount",
+      [
+        { operationType: "CAPTURE", operationResult: "EXECUTED" },
+        operation("REFUND", "EXECUTED"),
+      ],
+    ],
+    ["an unknown operation", [operation("SOMETHING_NEW", "EXECUTED")]],
+  ] as const)("is not assumed after %s", (_name, operations) => {
+    expect(isNexiPaymentReturned(operations)).toBe(false);
   });
 });

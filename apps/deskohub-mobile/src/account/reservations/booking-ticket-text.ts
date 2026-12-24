@@ -142,6 +142,7 @@ export const moneyNoteText = (note: TicketMoneyNote, locale: AppLocale) =>
   ({
     refund: m.reservations_refund_note,
     "unfinished-bank-step": m.reservations_unfinished_bank_step_note,
+    "transfer-may-arrive": m.reservations_transfer_may_arrive_note,
   })[note]({}, { locale });
 
 const stepTitle = ({ name, state }: TicketStep, locale: AppLocale): string =>

@@ -835,6 +835,7 @@ describe("getReservationStatus", () => {
           status: "expired",
           paymentStatus: "expired",
           fulfillmentStatus: "not_started",
+          paymentRetryUnavailable: true,
           paymentUnfinishedAtBankStep: true,
         })
       ),
@@ -844,6 +845,7 @@ describe("getReservationStatus", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       status: "expired",
+      paymentRetryUnavailable: true,
       paymentUnfinishedAtBankStep: true,
     });
   });

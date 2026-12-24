@@ -22,6 +22,7 @@ import {
   isFailedNexiPaymentOperation,
   isMoneylessNexiPaymentOperation,
   isNexiFailureResult,
+  isNexiPaymentReturned,
   mayHoldNexiPayment,
 } from "../payment-operations";
 import type {
@@ -835,6 +836,13 @@ const toProviderPaymentFacts = ({
   operationId,
   operationCount: operations.length,
   operationsHoldNoMoney: operations.every(isMoneylessNexiPaymentOperation),
+  moneyReturned: isNexiPaymentReturned(
+    operations.map((operation) => ({
+      operationType: operation.operationType,
+      operationResult: operation.operationResult,
+      amount: getOperationAmount(operation)?.amount,
+    }))
+  ),
   amount: evidence.amount?.amount,
   currency: evidence.amount?.currency,
   authorizedAmount: order.orderStatus?.authorizedAmount,

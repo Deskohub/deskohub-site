@@ -194,8 +194,13 @@ const unfinishedBankStepCopy: StatusCopyEntry = {
 const getStatusCopyEntry = (status: CheckoutStatusViewModel) => {
   const accessUpdate = getOrderAccessUpdate(status);
   if (accessUpdate) return accessUpdateCopy[accessUpdate];
-  return status.status !== "not_found" && status.paymentUnfinishedAtBankStep
-    ? unfinishedBankStepCopy
+  if (status.status === "not_found") return statusCopy.not_found;
+  if (status.paymentUnfinishedAtBankStep) return unfinishedBankStepCopy;
+  return status.paymentRetryUnavailable
+    ? {
+        ...statusCopy[status.status],
+        lead: m.checkoutStatusPaymentRetryUnavailableLead,
+      }
     : statusCopy[status.status];
 };
 

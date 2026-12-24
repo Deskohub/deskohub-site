@@ -165,9 +165,15 @@ type CheckoutReservationStatusViewModelBase = CheckoutStatusViewModelBase &
      */
     readonly paymentPageReopenable?: true;
     /**
+     * Marks an unpaid order whose payment can never be retried in place, so
+     * only booking again is left. With `paymentUnfinishedAtBankStep` it was
+     * released at the bank step; otherwise it could also be paid by QR, and a
+     * bank transfer sent for it may still arrive.
+     */
+    readonly paymentRetryUnavailable?: true;
+    /**
      * Marks an unpaid order released while its payment was unfinished at the
-     * bank step. It can't be paid again in place, and money that still
-     * arrives on it is refunded.
+     * bank step. Money that still arrives on it is refunded.
      */
     readonly paymentUnfinishedAtBankStep?: true;
     /**
@@ -915,13 +921,20 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     const paymentPageReopenable =
       statusKind === "pending" &&
       pendingPaymentTiming?.paymentPageReopenable === true;
+    // The retry itself refuses both kinds of order.
+    const { offersPaymentRetryInPlace } = checkoutStatusTraits[statusKind];
     const paymentUnfinishedAtBankStep =
-      checkoutStatusTraits[statusKind].offersPaymentRetryInPlace &&
+      offersPaymentRetryInPlace &&
       (yield* isPaymentUnfinishedAtBankStep(reservation));
+    const paymentRetryUnavailable =
+      paymentUnfinishedAtBankStep ||
+      (offersPaymentRetryInPlace &&
+        (yield* qrPayments.findPaymentWindow(reservation.id)) !== null);
     return {
       latePaymentStatusKind,
       statusKind,
       paymentPageReopenable,
+      paymentRetryUnavailable,
       paymentUnfinishedAtBankStep,
     };
   });
@@ -968,6 +981,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
           statusKind,
           fulfillmentStatus,
           paymentPageReopenable,
+          paymentRetryUnavailable,
           paymentUnfinishedAtBankStep,
           supportContactPrefill,
           reservationPeople,
@@ -1077,6 +1091,9 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         ...(supportContactPrefill && { supportContactPrefill }),
         ...(paymentPageReopenable && {
           paymentPageReopenable: true as const,
+        }),
+        ...(paymentRetryUnavailable && {
+          paymentRetryUnavailable: true as const,
         }),
         ...(paymentUnfinishedAtBankStep && {
           paymentUnfinishedAtBankStep: true as const,

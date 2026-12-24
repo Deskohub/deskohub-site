@@ -364,6 +364,7 @@ export const loadFixtureReservation = (
     canCancel: true,
     dotyposCancellation: null,
     withdrawal: null,
+    unsettledPayments: [],
     canRestore: false,
     restoration: null,
     timeline: [

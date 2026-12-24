@@ -762,6 +762,7 @@ const customerOrderStateFields = (
     fulfillmentStatus,
     reviewSandbox,
     paymentPageReopenable,
+    paymentRetryUnavailable,
     paymentUnfinishedAtBankStep,
     summary,
     ...reservation
@@ -777,6 +778,7 @@ const customerOrderStateFields = (
   }),
   ...(reviewSandbox && { reviewSandbox }),
   ...(paymentPageReopenable && { paymentPageReopenable }),
+  ...(paymentRetryUnavailable && { paymentRetryUnavailable }),
   ...(paymentUnfinishedAtBankStep && { paymentUnfinishedAtBankStep }),
   ...(summary && {
     startsAt: summary.reservedFrom.toString(),
