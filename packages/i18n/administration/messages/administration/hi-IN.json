@@ -520,7 +520,23 @@
   "administrationPaymentTimelineStartedTitle": "भुगतान शुरू हुआ",
   "administrationPaymentTimelineUnsuccessfulTitle": "भुगतान सफल नहीं हुआ",
   "administrationPaymentViewPass": "पास देखें",
-  "administrationRefundAttentionDescription": "इनका भुगतान मिल गया था, लेकिन बुकिंग दी नहीं जा सकी या रद्द कर दी गई। पैसे अपने-आप वापस नहीं होते। उन्हें Nexi में वापस करें; Nexi से धनवापसी की सूचना मिलते ही ये बुकिंग इस सूची से हट जाएँगी।",
+  "administrationReservationAttentionDescription": "इनके बारे में कोई फ़ैसला या सुधार ज़रूरी है, जैसे किसी भुगतान की जाँच करना या वे प्रवेश विवरण भेजना जो ग्राहक तक नहीं पहुँचे। क्या करना है, यह सूची में दी गई स्थिति बताती है।",
+  "administrationReservationAttentionReview": "बुकिंग की जाँच करें",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} बुकिंग पर ध्यान देना ज़रूरी है।",
+        "countPlural=other": "{formattedCount} बुकिंग पर ध्यान देना ज़रूरी है।"
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "इनमें से हर बुकिंग का एक भुगतान वापस करना है और यह अपने-आप नहीं होता। कार्ड से हुआ भुगतान Nexi में वापस करें। QR से हुआ भुगतान Fio से वापस भेजें और धनवापसी को ऑर्डर में दर्ज करें। धनवापसी की सूचना मिलने या दर्ज होने पर बुकिंग इस सूची से हट जाएगी।",
   "administrationRefundAttentionReview": "धनवापसी की जाँच करें",
   "administrationRefundAttentionTitle": [
     {
@@ -677,13 +693,13 @@
   "administrationReservationLifecycleStageHeld": "होल्ड पर",
   "administrationReservationLifecycleStageHeldNote": "बुकिंग होल्ड पर है",
   "administrationReservationLifecycleStageHoldExpired": "होल्ड का समय समाप्त",
-  "administrationReservationLifecycleStageHoldExpiredNote": "होल्ड पर रखी गई बुकिंग के छोड़े जाने का इंतज़ार",
+  "administrationReservationLifecycleStageHoldExpiredNote": "बुकिंग बनने से पहले ही होल्ड समाप्त हो गया",
   "administrationReservationLifecycleStagePaid": "भुगतान हो गया",
   "administrationReservationLifecycleStagePaidNote": "भुगतान दर्ज किया गया",
   "administrationReservationLifecycleStageReached": "पूरा हुआ चरण",
   "administrationReservationLifecycleStageStarted": "शुरू हुई",
   "administrationReservationLifecycleStageStartedNote": "ऑर्डर की प्रक्रिया बनाई गई",
-  "administrationReservationLifecycleWaitingForCleanup": "होल्ड हटने का इंतज़ार",
+  "administrationReservationLifecycleExpiredUnbooked": "बुकिंग बनने से पहले समय समाप्त",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -845,7 +861,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "होल्ड पर रखी गई बुकिंग का समय समाप्त हो गया।",
   "administrationReservationTimelineHoldExpiredTitle": "बुकिंग की होल्ड समाप्त हुई",
   "administrationReservationTimelineLabel": "बुकिंग का इतिहास",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi ने भुगतान की सूचना तब दी, जब Workspace बुकिंग को छोड़ चुका था। बुकिंग पर कार्रवाई नहीं हुई और भुगतान मैन्युअल रूप से वापस करना ज़रूरी है।",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub ने पूरा हुआ भुगतान दर्ज किया।",
   "administrationReservationTimelinePaymentFailedDescription": "ऑनलाइन भुगतान का प्रयास विफल रहा।",
   "administrationReservationTimelinePaymentFailedTitle": "भुगतान विफल रहा",

@@ -463,6 +463,7 @@ export const administrationRpcs = {
   "AdminPayments.loadOrder": "read",
   "AdminPayments.recordFioManualRefund": "change",
 
+  "AdminReservations.countReservationsNeedingAttention": "read",
   "AdminReservations.countReservationsNeedingRefund": "read",
   "AdminReservations.exportReservations": "read",
   "AdminReservations.findReservationId": "read",

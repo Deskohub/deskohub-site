@@ -6,7 +6,6 @@ import { eq } from "drizzle-orm";
 import { Effect, Match, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { passAdministrationChanges, passPurchases } from "../../../db/schema";
-import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import {
   ensurePassHolderAccount,
   findPassHolderAccount,
@@ -97,9 +96,7 @@ export const changePass = Effect.fn("changePass")(function* (
               accountId: holderAccountId,
               email: change.email,
               recipientName: change.recipientName,
-            }).pipe(
-              WorkspaceLockSections.unlimitedGiftCustomer(holderAccountId)
-            )
+            })
           : undefined;
       const input = {
         requestId,

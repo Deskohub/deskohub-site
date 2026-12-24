@@ -78,6 +78,7 @@ const run = (
             dateSortUnavailable: true,
           });
     },
+    countReservationsNeedingAttention: () => Effect.succeed(5),
     countReservationsNeedingRefund: () =>
       scenario.failing === "dotypos"
         ? Effect.die(
@@ -254,11 +255,15 @@ test("finds a reservation by an administrator's identifier", async () => {
   expect(successOf(result)).toBe(reservationId);
 });
 
-test("counts reservations awaiting refund work", async () => {
-  const { result } = await run({}, (client) =>
+test("counts the reservations in each work queue", async () => {
+  const attention = await run({}, (client) =>
+    client("AdminReservations.countReservationsNeedingAttention", undefined)
+  );
+  expect(successOf(attention.result)).toBe(5);
+  const refunds = await run({}, (client) =>
     client("AdminReservations.countReservationsNeedingRefund", undefined)
   );
-  expect(successOf(result)).toBe(3);
+  expect(successOf(refunds.result)).toBe(3);
 });
 
 test("reads Dotypos failures and defects as unavailable", async () => {

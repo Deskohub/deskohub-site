@@ -1,8 +1,12 @@
-import type { DotyposCustomerId } from "@deskohub/dotypos";
+import {
+  type DotyposCustomerId,
+  toCustomerEmailIdentity,
+} from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Effect, Order } from "effect";
+import { budgetKeyDigest } from "../shared/backend/request-budget/request-budget-key";
 import { WorkspaceTransaction } from "./database.service";
 import type { DatabaseQueryError } from "./sql-constraint";
 import {
@@ -53,6 +57,16 @@ const reservationOrderSection = (orderId: WorkspaceReservationId) => ({
   name: "reservationOrder",
   rank: 5,
   pair: ["reservation-order", orderId] as const,
+});
+
+/** The key is a digest, so no email reaches the database. */
+const customerEmailLock = (email: string) => ({
+  name: "customerEmail",
+  rank: 51,
+  pair: [
+    "customer-email",
+    budgetKeyDigest("customer-email", toCustomerEmailIdentity(email)),
+  ] as const,
 });
 
 /** Takes two existing section keys together without another pool permit. */
@@ -124,12 +138,9 @@ export const WorkspaceLocks = {
       rank: 50,
       pair: ["manual-invoice-creation", invoiceId],
     }),
-  manualInvoiceNewCustomer: (): TransactionLock =>
-    take({
-      name: "manualInvoiceNewCustomer",
-      rank: 51,
-      pair: ["manual-invoice-new-customer", "global"],
-    }),
+  /** The key of `WorkspaceLockSections.customerEmail`, inside a transaction. */
+  customerEmail: (email: string): TransactionLock =>
+    take(customerEmailLock(email)),
   /** A single `hashtext` key, sharing the one-bigint space with `checkoutSession`. */
   manualInvoiceIssue: (invoiceId: string): TransactionLock =>
     take({ name: "manualInvoiceIssue", rank: 52, hashed: invoiceId }),
@@ -270,14 +281,14 @@ export const WorkspaceLockSections = {
       ? holdSections([account, ...remainingAccounts, first, ...rest])
       : holdSections([first, ...rest]);
   },
-  unlimitedGiftCustomer: (holder: CustomerAccountId) =>
-    holdSection({
-      name: "unlimitedGiftCustomer",
-      rank: 22,
-      pair: ["unlimited-gift-customer", holder],
-    }),
   passPurchaseFulfillment: (orderId: OrderId) =>
     holdSection(passPurchaseFulfillmentSection(orderId)),
+  /**
+   * Serializes finding, creating and reactivating the Dotypos customer of one
+   * email. Dotypos accepts several customers with one email, so every path
+   * that may create one holds this from its lookup to the provider's answer.
+   */
+  customerEmail: (email: string) => holdSection(customerEmailLock(email)),
   reservationInviteeNotices: (orderId: WorkspaceReservationId) =>
     holdSection(reservationInviteeNotices(orderId)),
 } as const;
