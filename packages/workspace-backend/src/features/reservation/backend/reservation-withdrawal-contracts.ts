@@ -1,4 +1,8 @@
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import {
+  type LegalEvidenceMap,
+  paymentSubmitLegalEvidenceSource,
+} from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   formatReservationDisplayDate,
@@ -7,7 +11,10 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { LegalEvidenceEventRepository } from "../../checkout/backend/repositories/legal-evidence-event.repository";
+import {
+  type CustomerLegalEvidenceEventRecord,
+  LegalEvidenceEventRepository,
+} from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "../../checkout/backend/repositories/payment-attempt.repository";
 import {
   type WithdrawableContract,
@@ -29,9 +36,8 @@ const kind = "reservation" as const;
 
 /**
  * Reads reservations as withdrawable contracts: cowork, meeting-room and
- * office bookings the signed-in customer authored and paid. The contract is
- * concluded when the customer submits payment, the instant checkout records
- * the accepted terms.
+ * office bookings the signed-in customer authored and paid. The terms conclude
+ * the contract when the confirmation is delivered, which `fulfilledAt` records.
  */
 export class ReservationWithdrawalContracts extends Context.Service<
   ReservationWithdrawalContracts,
@@ -79,11 +85,9 @@ export class ReservationWithdrawalContracts extends Context.Service<
                 reservation.activePaymentAttemptId
               )
             : null;
-          const contractAt = getContractAt(evidence) ?? reservation.paidAt;
           if (
             paidAttempt?.state !== "paid" ||
-            paidAttempt.workspaceReservationId !== reservation.id ||
-            !contractAt
+            paidAttempt.workspaceReservationId !== reservation.id
           ) {
             return Option.none();
           }
@@ -91,7 +95,8 @@ export class ReservationWithdrawalContracts extends Context.Service<
             reservationState: reservation.reservationState,
             paymentState: reservation.paymentState,
             purpose: reservation.reservationPurpose,
-            contractAt,
+            confirmationDeliveredAt: reservation.fulfilledAt,
+            earlyPerformanceRequested: hasRequestedEarlyPerformance(evidence),
             paidAmount: paidAttempt.amount,
             schedule: getReservationServiceSchedule(
               reservation.reservationDetails,
@@ -127,26 +132,39 @@ export class ReservationWithdrawalContracts extends Context.Service<
 /** Legal evidence a reservation's checkout records: well under this many events. */
 export const maxLegalEvidencePerReservation = 50;
 
-/** The legal document whose acceptance at payment submit concludes the contract. */
-const termsDocumentKey = "terms-and-conditions";
+/**
+ * The accepted terms as evidence stores them. Evidence keys differ from the
+ * documents' page paths, so the type admits only a stored key.
+ */
+const termsDocumentKey: LegalEvidenceMap[string]["documentKey"] =
+  "termsAndConditions";
 
 /**
- * When the customer accepted the terms at payment submit, the contract
- * instant. A submission repeated after a change records evidence again; the
- * latest is the one the payment followed, and it gives the longer period.
+ * Whether the customer asked, with the terms they accepted last at payment
+ * submit, for the service within the withdrawal period. No record, or one from
+ * before acknowledgements were stored, proves no request.
  */
-export const getContractAt = (
-  evidence: readonly {
-    readonly documentKey: string;
-    readonly accepted: boolean;
-    readonly acceptedAt: Temporal.Instant;
-  }[]
+export const hasRequestedEarlyPerformance = (
+  evidence: readonly Pick<
+    CustomerLegalEvidenceEventRecord,
+    | "documentKey"
+    | "source"
+    | "accepted"
+    | "acceptedAt"
+    | "earlyPerformanceConsent"
+  >[]
 ) =>
   evidence
-    .filter((event) => event.accepted && event.documentKey === termsDocumentKey)
-    .map((event) => event.acceptedAt)
-    .sort(Temporal.Instant.compare)
-    .at(-1);
+    .filter(
+      (event) =>
+        event.accepted &&
+        event.documentKey === termsDocumentKey &&
+        event.source === paymentSubmitLegalEvidenceSource
+    )
+    .toSorted((left, right) =>
+      Temporal.Instant.compare(left.acceptedAt, right.acceptedAt)
+    )
+    .at(-1)?.earlyPerformanceConsent === true;
 
 /** Names the reservation for the statement: product, then when it runs. */
 export const getReservationContractLabel = (
