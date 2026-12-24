@@ -478,6 +478,40 @@ describe("Team Table booking", () => {
       },
     });
   });
+
+  test("refuses a checkout that asks for early setup, before any hold", async () => {
+    const submitted: unknown[] = [];
+    const api = makeCustomerApiTestServer({
+      bookingCatalog: openCatalog,
+      bookingCheckout: {
+        inventory,
+        operations: Layer.mock(CustomerCheckoutOperations, {
+          preparePayState: (input) => {
+            submitted.push(input.reservation);
+            return Effect.fail(
+              new WorkspaceTableUnavailableError({
+                date,
+                reservation: { kind: "table" },
+              })
+            );
+          },
+        }),
+      },
+    });
+    const create = bookingCalls[3];
+
+    await api.handle(customerApiRequest(create));
+    expect(submitted).toHaveLength(1);
+    const early = await api.handle(
+      customerApiRequest({
+        ...create,
+        body: { ...create.body, earlySetup: true },
+      })
+    );
+
+    expect(early.status).toBe(400);
+    expect(submitted).toHaveLength(1);
+  });
 });
 
 const getStatus = {

@@ -844,6 +844,44 @@ describe("createCheckout", () => {
       expect(roomLine).toBeDefined();
       expect(roomLine).not.toHaveProperty("earlySetup");
     });
+
+    test.each([
+      {
+        family: "cowork",
+        tier: "open-space",
+        date: workspaceDateFromToday(2),
+      },
+      { family: "office", seats: 1, date: workspaceDateFromToday(2) },
+    ] as const)(
+      "refuses a $family checkout that asks for it, before any hold",
+      async (selection) => {
+        const preparation = recordingPreparation(readyHold);
+        const api = makeCustomerApiTestServer({
+          bookingCheckout: checkoutWith({
+            inventory: officeInventory,
+            operations: operationsWith(preparation),
+            releases: {
+              referral: ReferralReleaseGate.fromDecision(false),
+              office: OfficeReleaseGate.fromDecision(true),
+              overnightStay: OvernightStayReleaseGate.fromDecision(false),
+            },
+          }),
+        });
+
+        const response = await api.handle(
+          customerApiRequest(
+            createCheckout(createBody({ selection, earlySetup: true }))
+          )
+        );
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({
+          _tag: "CustomerBookingSelectionInvalid",
+          field: "earlySetup",
+        });
+        expect(preparation.inputs).toEqual([]);
+      }
+    );
   });
 });
 

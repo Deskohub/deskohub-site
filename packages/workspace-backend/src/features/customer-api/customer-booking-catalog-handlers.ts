@@ -41,7 +41,10 @@ import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-pr
 import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerings";
 import { getPaymentSubmitLegalDocuments } from "../legal/payment-submit-evidence";
 import { MeetingRoomReleaseGate } from "../meeting-room/backend/meeting-room-release-gate";
-import { resolveBookingQuoteSelection } from "../reservation/backend/booking-selection";
+import {
+  resolveBookingQuoteSelection,
+  withEarlySetup,
+} from "../reservation/backend/booking-selection";
 import { buildEntryPackBookingQuote } from "../reservation/backend/entry-pack-booking-quote";
 import { OvernightStayReleaseGate } from "../reservation/backend/overnight-stay-release-gate";
 import { AvailabilityQueryInvalid } from "../reservation/backend/workspace-availability.service";
@@ -60,7 +63,6 @@ import {
 import {
   answerBookingSelectionFailure,
   toBookingSelectionInput,
-  withEarlySetup,
 } from "./customer-booking-selection";
 import { toCustomerCheckoutSummary } from "./customer-checkout-summary";
 
@@ -271,8 +273,10 @@ const quoteSelection = Effect.fn("customerApi.quoteSelection")(function* (
     }),
     locale,
     now,
-  });
-  const reservation = yield* withEarlySetup(selection, earlySetup === "true");
+  }).pipe(
+    Effect.flatMap((quoted) => withEarlySetup(quoted, earlySetup === "true"))
+  );
+  const { reservation } = selection;
   const advertised = passId
     ? yield* buildEntryPackBookingQuote({
         reservation,
@@ -299,10 +303,7 @@ const quoteSelection = Effect.fn("customerApi.quoteSelection")(function* (
     ...(!passId && {
       websiteSelectionPath: getSelectionPath(
         locale,
-        selection.reservationSelection.kind === "meeting-room" &&
-          earlySetup === "true"
-          ? { ...selection.reservationSelection, earlySetup: true }
-          : selection.reservationSelection
+        selection.reservationSelection
       ),
     }),
     ...customerQuoteFields(advertised, now, summary),
