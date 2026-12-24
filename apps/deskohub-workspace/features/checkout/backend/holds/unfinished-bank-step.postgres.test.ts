@@ -55,6 +55,8 @@ type NexiOperationAnswer = {
   readonly operationResult?: string;
 };
 type NexiAnswer = {
+  /** Nexi answers every request with 503. */
+  readonly unavailable?: boolean;
   readonly operations: readonly NexiOperationAnswer[];
   readonly totals?: {
     readonly authorizedAmount?: string;
@@ -75,7 +77,7 @@ const authorization = (operationResult?: string): NexiAnswer => ({
 const bankStepOpen = authorization("THREEDS_VALIDATED");
 
 /** Nexi answering an order lookup; the test environment pays in EUR. */
-const nexiAnswering = ({ operations, totals }: NexiAnswer) =>
+const nexiAnswering = ({ operations, totals, unavailable }: NexiAnswer) =>
   NexiService.Live.pipe(
     Layer.provide(
       Layer.merge(
@@ -88,6 +90,7 @@ const nexiAnswering = ({ operations, totals }: NexiAnswer) =>
           FetchHttpClient.Fetch,
           Object.assign(
             async (request: RequestInfo | URL) => {
+              if (unavailable) return Response.json({}, { status: 503 });
               const url = request instanceof Request ? request.url : request;
               const amount = { amount: "35000", currency: "EUR" };
               return Response.json({
@@ -351,6 +354,27 @@ describe.skipIf(!testDatabase)(
           reservation: { reservationState: "held", paymentState: "pending" },
           attempt: { state: "pending" },
         });
+      });
+
+      test("fails the cleanup while Nexi doesn't answer, so its queue asks again", async () => {
+        const booking = await insertBooking(payment);
+        cancelReservation.mockClear();
+
+        await expect(
+          cleanUp(booking, 24, { operations: [], unavailable: true })
+        ).rejects.toThrow();
+        expect(cancelReservation).not.toHaveBeenCalled();
+        expect(await read(booking)).toMatchObject({
+          reservation: {
+            reservationState: "held",
+            paymentState: "pending",
+            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+          },
+          attempt: { state: "pending" },
+        });
+
+        expect(await cleanUp(booking, 24.1)).toBe("cancelled");
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
       });
 
       test("releases the booking after 24 hours", async () => {

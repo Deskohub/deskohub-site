@@ -431,9 +431,7 @@ describe("ReservationHoldCleanupService.cancelOrderHold trace", () => {
     const { outcome, trace } = await cancelOrderHold(
       cancellingCollaborators({
         finalization: {
-          finalizePendingProviderPayment: succeed(
-            "provider_verification_failed"
-          ),
+          finalizePendingProviderPayment: succeed("pending"),
         },
       }),
       {}
