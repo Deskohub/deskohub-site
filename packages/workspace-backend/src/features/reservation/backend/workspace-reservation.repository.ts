@@ -965,10 +965,9 @@ const recordRequestedCancellationClaim = Effect.fnUntraced(function* (
         // Mirrors `getCancellationBlockingDelivery`.
         or(
           isNotNull(workspaceReservations.fulfilledAt),
-          notInArray(
-            workspaceReservations.fulfillmentState,
-            cancellationBlockingDeliveries[input.cause]
-          )
+          notInArray(workspaceReservations.fulfillmentState, [
+            ...cancellationBlockingDeliveries[input.cause],
+          ])
         )
       )
     )
