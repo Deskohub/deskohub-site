@@ -38,11 +38,11 @@ describe.skipIf(!testDatabase)(
       const [codes, promotions, customers, targets, issued] = await Promise.all(
         [
           pool.query(
-            "select id, code, enabled, discount_id, max_uses, max_uses_per_customer, promotion_code_id, valid_from is not null as has_valid_from, valid_until is not null as has_valid_until from discount_codes where id = any($1) order by code",
+            "select id, discount_id, max_uses, max_uses_per_customer, promotion_code_id from discount_codes where id = any($1) order by id",
             [discountCodeIds]
           ),
           pool.query(
-            "select id, kind, code, enabled from promotion_codes where id = any($1) order by code",
+            "select id, kind, code, enabled, valid_from is not null as has_valid_from, valid_until is not null as has_valid_until from promotion_codes where id = any($1) order by code",
             [codeIds]
           ),
           pool.query(
@@ -69,12 +69,9 @@ describe.skipIf(!testDatabase)(
     };
 
     afterAll(async () => {
-      // Deleting a discount code also deletes its synced promotion code.
-      await pool.query("delete from discount_codes where id = any($1)", [
-        discountCodeIds,
-      ]);
+      // Deleting a promotion also deletes its discount code or voucher.
       await pool.query("delete from promotion_codes where id = any($1)", [
-        voucherIds,
+        codeIds,
       ]);
       await pool.query("delete from discounts where id = any($1)", [
         discountDefinitionFixtureIds,
@@ -123,7 +120,7 @@ describe.skipIf(!testDatabase)(
         [partialDiscountId, JSON.stringify({ kind: "meeting-room" })]
       );
       await pool.query(
-        "update discount_codes set enabled = false where id = $1",
+        "update promotion_codes set enabled = false where id = $1",
         [discountCodeFixtures.partial.id]
       );
       await pool.query(

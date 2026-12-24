@@ -269,31 +269,22 @@ export const seedDiscountE2EFixtures: Effect.Effect<
           .insert(discountCodes)
           .values(
             codeFixtures.map((fixture) => ({
-              code: fixture.code,
               discountId: fixture.discountId,
-              enabled: fixture.enabled,
               id: fixture.id,
               maxUses: fixture.maxUses ?? null,
               maxUsesPerCustomer: fixture.maxUsesPerCustomer ?? null,
               promotionCodeId: promotionCodeIdSchema.make(fixture.id),
-              validFrom: fixture.validFrom ?? null,
-              validUntil: fixture.validUntil ?? null,
             }))
           )
           .onConflictDoUpdate({
             target: discountCodes.id,
             set: {
-              code: excludedColumn(discountCodes.code),
               discountId: excludedColumn(discountCodes.discountId),
-              enabled: excludedColumn(discountCodes.enabled),
               maxUses: excludedColumn(discountCodes.maxUses),
               maxUsesPerCustomer: excludedColumn(
                 discountCodes.maxUsesPerCustomer
               ),
               promotionCodeId: excludedColumn(discountCodes.promotionCodeId),
-              updatedAt,
-              validFrom: excludedColumn(discountCodes.validFrom),
-              validUntil: excludedColumn(discountCodes.validUntil),
             },
           });
         yield* tx.delete(promotionCodeCustomers).where(

@@ -48,7 +48,7 @@ export class AttemptPromotionCodesRepository extends Context.Service<
       const findDiscountCode = (paymentAttemptId: PaymentAttemptId) =>
         db
           .select({
-            code: discountCodes.code,
+            code: promotionCodes.code,
             discountId: discountApplications.publicDiscountId,
           })
           .from(discountCodeRedemptions)
@@ -59,6 +59,10 @@ export class AttemptPromotionCodesRepository extends Context.Service<
           .innerJoin(
             discountCodes,
             eq(discountCodes.id, discountCodeRedemptions.codeId)
+          )
+          .innerJoin(
+            promotionCodes,
+            eq(promotionCodes.id, discountCodes.promotionCodeId)
           )
           .where(eq(discountCodeRedemptions.paymentAttemptId, paymentAttemptId))
           .limit(1);

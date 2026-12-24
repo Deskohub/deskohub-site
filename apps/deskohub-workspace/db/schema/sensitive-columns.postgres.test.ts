@@ -34,8 +34,6 @@ import type { PoolClient } from "pg";
 import type { WorkspaceDatabaseClient } from "@/db/database.service";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
 import { invoiceNumberSchema } from "@/features/accounting/invoice";
-import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
-import { promotionCodeIdSchema } from "@/features/discounts/persistence-contracts";
 import { seedCampaignSend } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
 import { orderIdSchema } from "@/features/order";
 import { getEntryPackValidity } from "@/features/passes/pass-offer";
@@ -72,8 +70,6 @@ import {
   cliSessions,
   contractWithdrawals,
   customerMarketingManagementTokens,
-  discountCodes,
-  discounts,
   emailCampaignConfirmationCodes,
   emailCampaignRecipients,
   emailCampaignSends,
@@ -349,37 +345,6 @@ const rowFixtures = new Map([
         dotyposCustomerId: "synthetic-customer",
         purpose: "link",
         expiresAt: inAnHour(),
-      }),
-  }),
-  rowFixture(discountCodes, {
-    values: { code: promotionCode },
-    row: (db) =>
-      Effect.gen(function* () {
-        const [discount] = yield* db
-          .insert(discounts)
-          .values({
-            labels: { "en-US": "Synthetic", "cs-CZ": "Synthetic" },
-            percentageBasisPoints: 1000,
-          })
-          .returning({ id: discounts.id });
-        assert(discount, "the discount insert returned no row");
-        const promotionCodeId = promotionCodeIdSchema.make(
-          syntheticId("promotion")
-        );
-        yield* db.insert(promotionCodes).values({
-          id: promotionCodeId,
-          kind: "discount",
-          code: canonicalPromotionCodeSchema.make(
-            promotionCode(promotionCodeId)
-          ),
-          enabled: true,
-        });
-        return {
-          id: syntheticId("discount-code"),
-          enabled: true,
-          promotionCodeId,
-          discountId: discount.id,
-        };
       }),
   }),
   rowFixture(emailCampaignConfirmationCodes, {

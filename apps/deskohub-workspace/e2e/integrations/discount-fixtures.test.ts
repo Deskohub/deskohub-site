@@ -64,9 +64,8 @@ test("seeds every fixture table with one statement in one transaction", async ()
   const capacityOneOffset = discountCodeParams.indexOf(
     discountCodeFixtures.capacityOne.id
   );
-  // id, code, enabled, valid_from, valid_until, promotion_code_id,
-  // discount_id, max_uses
-  expect(discountCodeParams[capacityOneOffset + 7]).toBe(3);
+  // id, promotion_code_id, discount_id, max_uses
+  expect(discountCodeParams[capacityOneOffset + 3]).toBe(3);
 
   const voucherParams = statementParams(recording, "vouchers");
   const issuedValue = (id: string) =>

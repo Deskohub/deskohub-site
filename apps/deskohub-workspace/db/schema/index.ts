@@ -33,7 +33,6 @@ export {
   type DiscountProductTarget,
   discountApplications,
   discountCodeClaimStates,
-  discountCodeCustomers,
   discountCodeRedemptions,
   discountCodes,
   discountProductTargets,

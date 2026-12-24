@@ -744,14 +744,12 @@ export class DiscountAdministration extends Context.Service<
               yield* db
                 .update(discountCodes)
                 .set({
-                  ...toPromotionCodeValues(input),
                   discountId: input.discountId,
                   maxUses: input.maxUses,
                   ...(input.maxUsesPerCustomer !== undefined && {
                     maxUsesPerCustomer: input.maxUsesPerCustomer,
                   }),
                   ...Option.getOrUndefined(serviceDates),
-                  updatedAt: Temporal.Now.instant(),
                 })
                 .where(eq(discountCodes.id, input.id));
               yield* db

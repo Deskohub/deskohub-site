@@ -663,7 +663,7 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
           await pool.query(
             change === "withdraw"
               ? "update customer_marketing_consents set withdrawn_at = now() where dotypos_customer_id = $1"
-              : "update discount_codes set enabled = false where id in (select code_id from discount_code_customers where dotypos_customer_id = $1)",
+              : "update promotion_codes set enabled = false where id in (select promotion_code_id from promotion_code_customers where dotypos_customer_id = $1)",
             [recipients[0].dotyposCustomerId]
           );
         };
@@ -671,7 +671,7 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
       disableFirstCodeAfterRequest: () => {
         afterFirstRecipientRequest = () =>
           pool.query(
-            "update discount_codes set enabled = false where id in (select code_id from discount_code_customers where dotypos_customer_id = $1)",
+            "update promotion_codes set enabled = false where id in (select promotion_code_id from promotion_code_customers where dotypos_customer_id = $1)",
             [recipients[0].dotyposCustomerId]
           );
       },
@@ -785,12 +785,13 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
           restricted: boolean;
           valid_window: boolean;
         }>(
-          `select c.enabled, c.max_uses = 1 and c.max_uses_per_customer = 1 and exists (
-           select 1 from discount_code_customers a
-           where a.code_id = c.id and a.dotypos_customer_id = p.dotypos_customer_id
-         ) as restricted, c.valid_until between c.created_at + interval '29 days 23 hours' and c.created_at + interval '30 days 1 hour' as valid_window
+          `select promotion.enabled, c.max_uses = 1 and c.max_uses_per_customer = 1 and exists (
+           select 1 from promotion_code_customers a
+           where a.promotion_code_id = promotion.id and a.dotypos_customer_id = p.dotypos_customer_id
+         ) as restricted, promotion.valid_until between promotion.created_at + interval '29 days 23 hours' and promotion.created_at + interval '30 days 1 hour' as valid_window
          from email_preparations p join email_discount_issuances i on i.preparation_id = p.id
-         join discount_codes c on c.code = i.code where p.send_id = $1`,
+         join promotion_codes promotion on promotion.code = i.code
+         join discount_codes c on c.promotion_code_id = promotion.id where p.send_id = $1`,
           [sendId]
         ),
       issuanceIdentity,
@@ -1297,7 +1298,7 @@ describe.skipIf(!database)("one-off campaigns with a published offer", () => {
     run.answerWith("interrupt");
     expect(Exit.isFailure(await run.deliver())).toBe(true);
     await pool.query(
-      "update discount_codes set enabled = false where id in (select code_id from discount_code_customers where dotypos_customer_id = $1)",
+      "update promotion_codes set enabled = false where id in (select promotion_code_id from promotion_code_customers where dotypos_customer_id = $1)",
       [run.recipients[0].dotyposCustomerId]
     );
     run.answerWith("accept");
