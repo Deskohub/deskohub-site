@@ -412,7 +412,7 @@ export const fireEntering = (db: Pick<WorkspaceDatabaseClient, "select">) =>
  * no replay can settle any more doesn't keep its fire open.
  */
 export const pruneFireAddresses = (
-  db: Pick<WorkspaceDatabaseClient, "select" | "delete">,
+  db: Pick<WorkspaceDatabaseClient, "select" | "selectDistinct" | "delete">,
   input: { readonly at: Temporal.Instant; readonly fireLimit: number }
 ) => {
   const over = db
