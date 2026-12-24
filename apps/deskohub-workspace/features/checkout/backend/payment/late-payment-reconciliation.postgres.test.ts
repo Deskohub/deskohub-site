@@ -12,6 +12,11 @@ import { reservationStatusCondition } from "@deskohub/workspace-backend/features
 import { reconcileStalledPaidFulfillments } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-reconciliation";
 import { LatePaymentMoneyService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.service";
 import { reconcileLatePayments } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-reconciliation";
+import {
+  type NexiMoneyAnswer,
+  nexiAnswering,
+  nexiMoneyAnswers,
+} from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
 import { PaymentRefundService } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
 import {
@@ -63,11 +68,6 @@ import {
   LatePaymentRecoveryQueueService,
   latePaymentRecoveryTopic,
 } from "./late-payment-recovery-queue.service";
-import {
-  type NexiMoneyAnswer,
-  nexiAnswering,
-  nexiMoneyAnswers,
-} from "./nexi-order-answers.test-utils";
 import { withReservationPaymentHandlers } from "./order-payment-handlers.test-utils";
 import { PaymentProvidersFromNexi } from "./payment-providers";
 

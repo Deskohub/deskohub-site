@@ -8,6 +8,7 @@ import {
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -44,7 +45,6 @@ import {
   latePaymentAfterAdministrationCancellationFailureCode,
 } from "../repositories/late-payment-recovery.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
-import { latePaymentMoneyAnswering } from "./late-payment-money.test-utils";
 import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
