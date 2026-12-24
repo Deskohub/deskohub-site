@@ -48,8 +48,8 @@ import { AutomationUnitDefect } from "./automation-unit-handler";
 
 /**
  * An address's keys within one scope, such as a schedule fire: one per
- * signing key, the current one first. The first is stored and any is
- * recognized, so rotating the secret mid-fire forgets no address.
+ * signing key, the current one first. Any is recognized, so rotating the
+ * secret mid-fire forgets no address.
  */
 export type AddressKeys = Arr.NonEmptyReadonlyArray<string>;
 
@@ -102,47 +102,73 @@ export const fireAddressesOf = (input: {
       );
 
 /**
- * Remembers the addresses, each as it is now and under the current signing
- * key: a customer whose profile email changed since moves to the new one.
+ * Remembers the addresses, each as it is now: a customer whose profile email
+ * changed since moves to the new one. An address keeps the oldest listed key
+ * it already has in the fire, and its sharers are aligned to it, so every
+ * check finds them by one key and a deployment that doesn't list a new
+ * secret yet still recognizes it.
  */
 export const recordFireAddresses = Effect.fn("automationFireAddresses.record")(
   function* (campaignId: CampaignId, addresses: readonly FireAddress[]) {
     if (addresses.length === 0) return;
     const { db } = yield* WorkspaceTransaction;
-    const known = new Map(
-      (yield* db
-        .select()
-        .from(fireAddresses)
-        .where(
-          and(
-            eq(fireAddresses.campaignId, campaignId),
-            inArray(
-              fireAddresses.fireAt,
-              addresses.map(({ fireAt }) => fireAt)
-            ),
+    const known = yield* db
+      .select()
+      .from(fireAddresses)
+      .where(
+        and(
+          eq(fireAddresses.campaignId, campaignId),
+          inArray(
+            fireAddresses.fireAt,
+            addresses.map(({ fireAt }) => fireAt)
+          ),
+          or(
             inArray(
               fireAddresses.dotyposCustomerId,
               addresses.map(({ dotyposCustomerId }) => dotyposCustomerId)
+            ),
+            inArray(
+              fireAddresses.addressKey,
+              addresses.flatMap(({ keys }) => keys)
             )
           )
-        )).map((row) => [entrantKey(row), row.addressKey])
+        )
+      );
+    const inFire = new Set(known.map(({ addressKey }) => addressKey));
+    const keptKeys = new Map<string, string>();
+    for (const { keys } of addresses) {
+      const kept = keys.findLast((key) => inFire.has(key)) ?? keys[0];
+      for (const key of keys) keptKeys.set(key, kept);
+    }
+    const stored = new Map(
+      known.map((row) => [entrantKey(row), row.addressKey])
     );
-    const changed = [
-      ...new Map(
-        addresses.map((address) => [entrantKey(address), address])
-      ).values(),
-    ].filter((address) => known.get(entrantKey(address)) !== address.keys[0]);
-    if (changed.length === 0) return;
-    yield* db
-      .insert(fireAddresses)
-      .values(
-        changed.map(({ dotyposCustomerId, fireAt, keys }) => ({
+    const current = new Map(
+      [
+        ...known,
+        ...addresses.map(({ keys, ...entrant }) => ({
+          ...entrant,
+          addressKey: keys[0],
+        })),
+      ].map(({ dotyposCustomerId, fireAt, addressKey }) => {
+        const row = {
           campaignId,
           fireAt,
           dotyposCustomerId,
-          addressKey: keys[0],
-        }))
-      )
+          addressKey: keptKeys.get(addressKey) ?? addressKey,
+        };
+        return [entrantKey(row), row];
+      })
+    );
+    const changed = [...current]
+      .filter(([entrant, { addressKey }]) => stored.get(entrant) !== addressKey)
+      .map(([, row]) => row)
+      // One lock order for commits that align the same address.
+      .toSorted((a, b) => (a.dotyposCustomerId < b.dotyposCustomerId ? -1 : 1));
+    if (changed.length === 0) return;
+    yield* db
+      .insert(fireAddresses)
+      .values(changed)
       .onConflictDoUpdate({
         target: [
           fireAddresses.campaignId,
@@ -209,14 +235,6 @@ export const judgeFireAddresses = Effect.fn("automationFireAddresses.judge")(
           member.dotyposCustomerId !== run.dotyposCustomerId
       ),
     }));
-    // Sharers stored under an older key move to the current one, so the
-    // checks before each request find them by the key alone.
-    yield* recordFireAddresses(
-      input.campaignId,
-      sharedRuns.flatMap((run) =>
-        run.sharers.map((sharer) => ({ ...sharer, keys: run.keys }))
-      )
-    );
     const sharers = [
       ...new Set(
         sharedRuns.flatMap((run) =>

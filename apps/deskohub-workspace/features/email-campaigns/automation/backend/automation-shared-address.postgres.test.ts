@@ -620,6 +620,152 @@ describe.skipIf(!database)(
       ]);
     });
 
+    test("a deployment without the new secret finds an address the new one already mailed", async () => {
+      const first = await fixtures.addCustomer("deployed-a", { email: shared });
+      const second = await fixtures.addCustomer("deployed-b", {
+        email: shared,
+      });
+      const campaignId = await activate({ skipPassHolders: true });
+      await scenario.planUntilQueued(firstFire, "deliver");
+      const secrets = requireValue(process.env.BETTER_AUTH_SECRETS);
+      process.env.BETTER_AUTH_SECRETS = rotated(secrets);
+      try {
+        await scenario.process(await unitOf(campaignId, first), firstFire);
+      } finally {
+        process.env.BETTER_AUTH_SECRETS = secrets;
+      }
+      expect(mailedTo(shared)).toBe(1);
+
+      await scenario.process(await unitOf(campaignId, second), firstFire);
+
+      expect(mailedTo(shared)).toBe(1);
+      expect((await endings(campaignId)).get(second)).toEqual([
+        "skipped",
+        "already-sent-once",
+      ]);
+    });
+
+    test("a withdrawn customer who enters late after a rotation stops an email not yet requested", async () => {
+      const { last } = await addCustomersApart("rotated-late", 128);
+      const campaignId = await activate({ skipPassHolders: true });
+      const restore = failReadsOf(last);
+      const lateFire = firstFire.add({ hours: 1 });
+      try {
+        await scenario.plan(firstFire);
+        for (const unit of await read.units(campaignId))
+          await scenario.process(unit.id, firstFire);
+        await scenario.planUntilQueued(lateFire, "deliver");
+      } finally {
+        restore();
+      }
+      const units = await read.units(campaignId);
+      const queued = requireValue(
+        units.find(
+          (unit) => unit.kind === "deliver" && unit.status === "enqueued"
+        )
+      );
+      const chunk = requireValue(
+        units.find(
+          (unit) => unit.kind === "fire-chunk" && unit.status !== "done"
+        )
+      );
+      const mailed = requireValue(
+        (await read.runs(campaignId)).find(
+          (run) => run.work_unit_id === queued.id
+        )
+      ).dotypos_customer_id;
+      // The late customer shares the address of the email being sent.
+      const { customers } = scenario.dotypos;
+      const { email } = requireValue(customers.get(mailed));
+      customers.set(last, { ...requireValue(customers.get(last)), email });
+
+      const fetched = scenario.dotypos.gate("getCustomersByIds");
+      const guarded = scenario.dotypos.gate("getCustomersByIds");
+      const delivery = scenario.start(queued.id, lateFire);
+      await fetched.reached;
+      fetched.release();
+      await guarded.reached;
+      await withdrawConsent(last);
+      const secrets = requireValue(process.env.BETTER_AUTH_SECRETS);
+      process.env.BETTER_AUTH_SECRETS = rotated(secrets);
+      try {
+        await scenario.process(chunk.id, lateFire);
+        guarded.release();
+        await delivery.done;
+      } finally {
+        process.env.BETTER_AUTH_SECRETS = secrets;
+      }
+
+      expect(mailedTo(requireValue(email))).toBe(0);
+      expect((await endings(campaignId)).get(mailed)).toEqual([
+        "skipped",
+        "consent-withdrawn",
+      ]);
+    });
+
+    test("consent withdrawn is found when deployments with and without the new secret entered the two", async () => {
+      // Everyone shares the address; the last customer fills a second chunk.
+      for (let index = 0; index < 100; index += 1) {
+        await fixtures.addCustomer(
+          `mixed-a-${String(index).padStart(3, "0")}`,
+          { email: shared }
+        );
+      }
+      const last = await fixtures.addCustomer("mixed-z", { email: shared });
+      const campaignId = await activate({ skipPassHolders: true });
+      await scenario.plan(firstFire);
+      const chunks = (await read.units(campaignId))
+        .filter((unit) => unit.kind === "fire-chunk")
+        .toSorted((a, b) => a.key.localeCompare(b.key));
+      expect(chunks).toHaveLength(2);
+      const secrets = requireValue(process.env.BETTER_AUTH_SECRETS);
+      const both = rotated(secrets);
+      let delivered: string;
+      try {
+        process.env.BETTER_AUTH_SECRETS = both;
+        await scenario.process(requireValue(chunks[1]).id, firstFire);
+        expect([...(await endings(campaignId)).keys()]).toEqual([last]);
+        process.env.BETTER_AUTH_SECRETS = secrets;
+        await scenario.process(requireValue(chunks[0]).id, firstFire);
+        const keys = (await fireAddresses(campaignId)).map(
+          (row) => row.address_key
+        );
+        expect(new Set(keys).size).toBe(2);
+
+        process.env.BETTER_AUTH_SECRETS = both;
+        await scenario.planUntilQueued(firstFire, "deliver");
+        const queued = (await read.units(campaignId))
+          .filter(
+            (unit) => unit.kind === "deliver" && unit.status === "enqueued"
+          )
+          .map((unit) => unit.id);
+        const run = requireValue(
+          (await read.runs(campaignId)).find(
+            ({ dotypos_customer_id, work_unit_id }) =>
+              dotypos_customer_id !== last && queued.includes(work_unit_id)
+          )
+        );
+        delivered = run.dotypos_customer_id;
+        const fetched = scenario.dotypos.gate("getCustomersByIds");
+        const guarded = scenario.dotypos.gate("getCustomersByIds");
+        const delivery = scenario.start(run.work_unit_id, firstFire);
+        await fetched.reached;
+        fetched.release();
+        await guarded.reached;
+        await withdrawConsent(last);
+        guarded.release();
+        await delivery.done;
+      } finally {
+        process.env.BETTER_AUTH_SECRETS = secrets;
+      }
+
+      expect(mailedTo(shared)).toBe(0);
+      expect((await endings(campaignId)).get(delivered)).toEqual([
+        "skipped",
+        "consent-withdrawn",
+      ]);
+    });
+
     test("a secret rotated during the fire still recognises the address", async () => {
       await fixtures.addCustomer("rotated-a", { email: shared });
       await fixtures.addCustomer("rotated-b", { email: shared });
