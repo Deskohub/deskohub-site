@@ -817,24 +817,22 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
             Effect.orElseSucceed(() => owed)
           )
         : Effect.succeed(owed);
-    const result = yield* deliveries
-      .deliverByInvoiceId({ invoiceId: id })
-      .pipe(
-        Effect.tapError((error) =>
-          orStillSending(owedEmailsAfterFailure(error)).pipe(
-            Effect.flatMap(reportOwedEmailsFailure)
-          )
-        ),
-        Effect.catchIf(
-          ({ code }) => code === "email_already_accepted",
-          () =>
-            new InvoiceEmailAlreadyAcceptedError({
-              invoiceId: id,
-              message:
-                "The email provider already accepted this invoice email with earlier content, so it refused the changed repeat. The recipient most likely has it: check with them first. For 24 hours after the first attempt a retry is refused; later, it sends another copy.",
-            })
+    const result = yield* deliveries.deliverByInvoiceId({ invoiceId: id }).pipe(
+      Effect.tapError((error) =>
+        orStillSending(owedEmailsAfterFailure(error)).pipe(
+          Effect.flatMap(reportOwedEmailsFailure)
         )
-      );
+      ),
+      Effect.catchIf(
+        ({ code }) => code === "email_already_accepted",
+        () =>
+          new InvoiceEmailAlreadyAcceptedError({
+            invoiceId: id,
+            message:
+              "The email provider already accepted this invoice email with earlier content, so it refused the changed repeat. The recipient most likely has it: check with them first. For 24 hours after the first attempt a retry is refused; later, it sends another copy.",
+          })
+      )
+    );
     const retried = {
       changed: result.status === "delivered" && result.changed,
       needsAttention: yield* needsAttention(stored.id),
