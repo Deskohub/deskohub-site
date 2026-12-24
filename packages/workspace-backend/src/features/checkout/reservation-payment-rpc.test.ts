@@ -27,6 +27,12 @@ import {
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../shared/cache-invalidation";
+import {
+  capturedCloudLog,
+  databaseFailure,
+  databaseFailureCauses,
+  expectNothingPersonal,
+} from "../../shared/testing/cloud-log-fixtures";
 import { onlyReleased } from "../feature-flags/backend/fixed-release-switches.test-utils";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
 import {
@@ -203,11 +209,13 @@ const handlerPublisher = Layer.suspend(() =>
   collectQueuePublications(published)
 );
 
-const submit = () =>
+const submit = (log = capturedCloudLog()) =>
   Effect.runPromise(
     submitReservationRpc(submitInput).pipe(
       Effect.provide(
-        Layer.mergeAll(caller, database, handlerPublisher, onlyReleased())
+        Layer.mergeAll(caller, database, handlerPublisher, onlyReleased()).pipe(
+          Layer.provideMerge(log.layer)
+        )
       )
     )
   );
@@ -298,6 +306,38 @@ test("maps an unavailable spot and other checkout errors to typed outcomes", asy
     status: "rejected",
     reason: "legal_consent_required",
   });
+});
+
+test("logs why a checkout failed, and no refusal the answer already explains", async () => {
+  const failed = capturedCloudLog();
+  submitOutcome = () =>
+    Effect.fail(
+      new CheckoutError({
+        code: "checkout_failed",
+        message: "Reservation wasn't saved.",
+        cause: databaseFailure(),
+      })
+    );
+  expect((await submit(failed)).result.checkout).toMatchObject({
+    status: "rejected",
+  });
+  expect(failed.lines).toHaveLength(1);
+  expect(JSON.parse(failed.lines[0] ?? "").severity).toBe("ERROR");
+  for (const cause of ["CheckoutError", ...databaseFailureCauses]) {
+    expect(failed.lines[0]).toContain(`"${cause}"`);
+  }
+  expectNothingPersonal(failed.lines);
+
+  const refused = capturedCloudLog();
+  submitOutcome = () =>
+    Effect.fail(
+      new CheckoutError({
+        code: "legal_consent_required",
+        message: "Consent missing.",
+      })
+    );
+  await submit(refused);
+  expect(refused.lines).toEqual([]);
 });
 
 test("tells the caller to forget a referral the checkout consumed", async () => {

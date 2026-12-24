@@ -24,6 +24,11 @@ import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/c
 import { openReservationAccessCookie } from "./features/reservation/backend/reservation-access-cookie";
 import { createReservationAccessToken } from "./features/reservation/backend/reservation-access-token";
 import {
+  capturedCloudLog,
+  crash,
+  expectNothingPersonal,
+} from "./shared/testing/cloud-log-fixtures";
+import {
   CallerContextLive,
   CapabilityRpcHandlers,
   WorkspaceRpcHandlers,
@@ -234,4 +239,54 @@ test("exchanges a link through RPC for a cookie bound to its reservation and loc
   expect(result.claims).toMatchObject({ orderId, locale: caller.locale });
   expect(result.wrongOrder).toBeInstanceOf(CapabilityExchangeRejected);
   expect(result.wrongKind).toBeInstanceOf(CapabilityExchangeRejected);
+});
+
+/** Unsubscribes over a service whose call ends as `outcome`. */
+const unsubscribeOver = async (outcome: Effect.Effect<never>) => {
+  const { lines, layer } = capturedCloudLog();
+  const exit = await Effect.runPromise(
+    RpcTest.makeClient(EmailPreferencesRpcs).pipe(
+      Effect.flatMap((client) =>
+        client["EmailPreferences.unsubscribeOneClick"]({ token })
+      ),
+      Effect.exit,
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          WorkspaceRpcHandlers.pipe(
+            Layer.provide(
+              Layer.mock(CampaignUnsubscribeService)({
+                unsubscribe: () => outcome,
+              })
+            )
+          ),
+          CallerContextLive,
+          layerCallerContextClient({
+            correlationId: crypto.randomUUID(),
+            locale: "cs-CZ",
+            clientAddress: Option.none(),
+            userAgent: Option.none(),
+          })
+        ).pipe(Layer.provideMerge(layer))
+      )
+    )
+  );
+  return { exit, lines: lines.filter((line) => line.includes('"ERROR"')) };
+};
+
+test("logs a crashed call's nested causes and still crashes it", async () => {
+  const { exit, lines } = await unsubscribeOver(Effect.die(crash()));
+
+  expect(exit).toMatchObject({
+    _tag: "Failure",
+    cause: { reasons: [{ _tag: "Die" }] },
+  });
+  const crashes = lines.filter((line) => line.includes("rpc_call_crashed"));
+  expect(crashes).toHaveLength(1);
+  expect(crashes[0]).toContain('"errorType":"TypeError"');
+  expect(crashes[0]).toContain('"errorType":"RangeError"');
+  expect(crashes[0]).toContain(
+    '"rpcMethod":"EmailPreferences.unsubscribeOneClick"'
+  );
+  expectNothingPersonal(lines);
 });

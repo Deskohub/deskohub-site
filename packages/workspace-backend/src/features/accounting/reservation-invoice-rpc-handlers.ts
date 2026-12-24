@@ -6,7 +6,7 @@ import {
   ReservationInvoiceRpcs,
   ReservationInvoiceUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Schema } from "effect";
+import { Data, Effect, Layer, Option, Schema } from "effect";
 import {
   answerFailure,
   answerUnavailable,
@@ -37,6 +37,9 @@ const callerReservationAccess = Effect.fnUntraced(function* (
   return { orderId, locale, accessCookie };
 });
 
+/** The caller sent a buyer address that isn't one. */
+class InvoiceAddressInvalid extends Data.TaggedError("InvoiceAddressInvalid") {}
+
 /**
  * Creates or resends the caller's reservation invoice over `management`,
  * built per call so a process without its storage, Dotypos or email
@@ -53,15 +56,18 @@ export const manageReservationInvoiceOver = <E, R>(
         yield* service.resendPostOrderInvoice(access);
         return { status: "resent" as const };
       }
-      const { address } = yield* Schema.decodeUnknownEffect(
+      const form = Schema.decodeUnknownOption(
         postOrderInvoiceAddressFormSchema
       )({ address: request.address });
+      if (Option.isNone(form)) return yield* new InvoiceAddressInvalid();
+      const { address } = form.value;
       return yield* service.createPostOrderInvoice({ ...access, address });
     },
     Effect.provide(management),
     answerUnavailable(
       () => new ReservationInvoiceUnavailable(),
       (failure) =>
+        failure instanceof InvoiceAddressInvalid ||
         isPostOrderInvoiceRefusal(failure)
           ? new ReservationInvoiceUnavailable()
           : undefined

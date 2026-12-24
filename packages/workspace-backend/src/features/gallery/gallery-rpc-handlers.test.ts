@@ -1,15 +1,19 @@
 import { expect, test } from "bun:test";
 import { layerCallerContextClient } from "@deskohub/workspace-rpc";
 import { GalleryRpcs } from "@deskohub/workspace-rpc/gallery";
-import { ConfigProvider, Effect, Layer, Logger, Option } from "effect";
+import { ConfigProvider, Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { WorkspaceSessionAuthority } from "../account/auth/rpc-session";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { GalleryRpcHandlers } from "./gallery-rpc-handlers";
 
 test("logs why the gallery is unavailable when the media account is not configured", async () => {
-  const warnings: { message: unknown; causes: number }[] = [];
+  const log = capturedCloudLog();
   const result = await Effect.runPromise(
     RpcTest.makeClient(GalleryRpcs, { flatten: true }).pipe(
       Effect.flatMap((client) =>
@@ -42,13 +46,7 @@ test("logs why the gallery is unavailable when the media account is not configur
             clientAddress: Option.none(),
             userAgent: Option.none(),
           }),
-          Logger.layer([
-            Logger.make(({ logLevel, message, cause }) => {
-              if (logLevel === "Warn") {
-                warnings.push({ message, causes: cause.reasons.length });
-              }
-            }),
-          ])
+          log.layer
         )
       ),
       // Credentials without the cloud name, as production ran before #1861.
@@ -66,7 +64,9 @@ test("logs why the gallery is unavailable when the media account is not configur
     _tag: "Failure",
     failure: { _tag: "GalleryUnavailable" },
   });
-  expect(warnings).toEqual([
-    { message: ["Gallery images unavailable"], causes: 1 },
-  ]);
+  expectFailureLogged(log.lines, {
+    rpc: "Gallery.images",
+    answer: "GalleryUnavailable",
+    causes: ["ConfigError"],
+  });
 });
