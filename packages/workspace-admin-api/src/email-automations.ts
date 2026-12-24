@@ -1,4 +1,4 @@
-import { Array as Arr, Order, Schema, Struct } from "effect";
+import { Array as Arr, Order, Schema } from "effect";
 import {
   ReservationPayment,
   ReservationProductFilter,
@@ -511,11 +511,8 @@ export type AutomationDryRunCustomer = typeof AutomationDryRunCustomer.Type;
 
 export const AutomationDryRunEmail = Schema.Struct({
   locale: AdministrationCampaignLocale,
-  ...Struct.pick(AdministrationCampaignEmailPreview.fields, [
-    "subject",
-    "html",
-    "text",
-  ]),
+  /** Its `preheader`, the line an inbox shows beside the subject, is absent when it has none. */
+  ...AdministrationCampaignEmailPreview.fields,
 });
 export type AutomationDryRunEmail = typeof AutomationDryRunEmail.Type;
 

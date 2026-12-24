@@ -1,5 +1,4 @@
 import type {
-  AdministrationCampaignContent,
   AutomationDryRunRow,
   AutomationFlow,
   AutomationPreviewOutcome,
@@ -131,14 +130,12 @@ const noRowsLabel = ({
  * Everything is formatted here on the server, in Prague time.
  */
 export function AutomationDryRunResults({
-  content,
   cursor,
   dryRun,
   flow,
   locale,
   now,
 }: {
-  readonly content: AdministrationCampaignContent;
   readonly cursor: string | undefined;
   readonly dryRun: AutomationDryRunWithLifecycle;
   /** The working copy the dry run evaluated, which names its steps. */
@@ -167,7 +164,6 @@ export function AutomationDryRunResults({
         replay={replay}
       />
       <DryRunEmails
-        content={content}
         dryRun={dryRun}
         example={flow !== null && isPassReminderTrigger(flow.trigger)}
         locale={locale}
@@ -393,12 +389,10 @@ function DryRunPages({
 
 /** The working copy's email in each locale it covers. */
 function DryRunEmails({
-  content,
   dryRun,
   example,
   locale,
 }: {
-  readonly content: AdministrationCampaignContent;
   readonly dryRun: AutomationDryRunWithLifecycle;
   readonly example: boolean;
   readonly locale: Locale;
@@ -416,7 +410,7 @@ function DryRunEmails({
         emails={dryRun.emails.map((email) => ({
           locale: email.locale,
           subject: email.subject,
-          preheader: email.preheader ?? content[email.locale]?.preheader ?? "",
+          preheader: email.preheader ?? "",
           html: email.html,
         }))}
       />

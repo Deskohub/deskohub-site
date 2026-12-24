@@ -12,17 +12,19 @@ import { AdministrationStoredDiscountId } from "./workspace-admin-api";
 
 const key = Schema.NonEmptyString;
 const path = Schema.Array(key).check(Schema.isMinLength(1));
-const httpUrl = Schema.String.check(Schema.isPattern(/^https?:\/\/[^\s]+$/));
+export const EmailImageSource = Schema.String.check(
+  Schema.isPattern(/^https?:\/\/[^\s]+$/)
+);
 /**
  * Where a link, button, linked image or offer leads. Decoding accepts any web
  * or `mailto:` address so historical publications keep decoding; publication
  * requires `https:` or `mailto:`.
  */
-const destination = Schema.String.check(
+export const EmailDestination = Schema.String.check(
   Schema.isPattern(/^(?:https?:\/\/|mailto:)[^\s]+$/)
 );
 /** Shared destinations of one text-bearing component, named by link key. */
-const links = Schema.optionalKey(Schema.Record(key, destination));
+const links = Schema.optionalKey(Schema.Record(key, EmailDestination));
 /** Formatting a rich text part carries; plain texts must not set it. */
 const marks = {
   bold: Schema.optionalKey(Schema.Boolean),
@@ -142,6 +144,7 @@ export const EmailValueDefinition = Schema.Struct({
   ]),
   fallback: Schema.optionalKey(Schema.Record(key, Schema.String)),
   customerShape: Schema.optionalKey(EmailCustomerField),
+  /** Only versions published while values had a sort of their own hold one. */
   customerSortShape: Schema.optionalKey(EmailCustomerField),
 });
 export type EmailValueDefinition = typeof EmailValueDefinition.Type;
@@ -173,9 +176,9 @@ export const EmailBodyComponent = Schema.Union([
   Schema.TaggedStruct("Spacer", { id: key, when }),
   Schema.TaggedStruct("Image", {
     id: key,
-    src: httpUrl,
+    src: EmailImageSource,
     altKey: key,
-    href: Schema.optionalKey(destination),
+    href: Schema.optionalKey(EmailDestination),
     align: Schema.optionalKey(Schema.Literals(["left", "center", "right"])),
     /** Intrinsic width in whole pixels; unset fills the body column. */
     width: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
@@ -184,7 +187,7 @@ export const EmailBodyComponent = Schema.Union([
   Schema.TaggedStruct("Button", {
     id: key,
     labelKey: key,
-    href: Schema.optionalKey(destination),
+    href: Schema.optionalKey(EmailDestination),
     hrefValue: Schema.optionalKey(EmailValueReference),
     when,
   }),
@@ -211,7 +214,7 @@ export const EmailBodyComponent = Schema.Union([
     id: key,
     value: EmailValueName,
     labelKey: key,
-    href: destination,
+    href: EmailDestination,
     prefillDiscountCode: Schema.optionalKey(Schema.Boolean),
     when,
   }),
@@ -233,17 +236,10 @@ export const EmailTranslation = translationFields;
 export type EmailTranslation = typeof EmailTranslation.Type;
 
 /** Partly configured controls remain serializable until explicit publication. */
-const draftSource = Schema.Struct({
+export const EmailDraftValueSource = Schema.Struct({
   kind: Schema.Literals(["customer", "discount", "trigger"]),
   path: Schema.optionalKey(Schema.Array(Schema.String)),
   fields: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
-  sort: Schema.optionalKey(
-    Schema.Struct({
-      path: Schema.optionalKey(Schema.Array(Schema.String)),
-      direction: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
-    })
-  ),
-  limit: Schema.optionalKey(Schema.Int),
   discountId: Schema.optionalKey(Schema.String),
   validDays: Schema.optionalKey(Schema.Int),
   maxUses: Schema.optionalKey(Schema.Int),
@@ -254,6 +250,16 @@ const draftValueReference = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   field: Schema.optionalKey(Schema.Array(Schema.String)),
 });
+/** How a drafted list block orders and shortens the items it shows. */
+export const emailDraftListSettings = {
+  sort: Schema.optionalKey(
+    Schema.Struct({
+      path: Schema.optionalKey(Schema.Array(Schema.String)),
+      direction: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+    })
+  ),
+  limit: Schema.optionalKey(Schema.Int),
+};
 const draftComponent = Schema.Struct({
   _tag: Schema.Literals([
     "Paragraph",
@@ -292,13 +298,7 @@ const draftComponent = Schema.Struct({
       present: Schema.optionalKey(Schema.Boolean),
     })
   ),
-  sort: Schema.optionalKey(
-    Schema.Struct({
-      path: Schema.optionalKey(Schema.Array(Schema.String)),
-      direction: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
-    })
-  ),
-  limit: Schema.optionalKey(Schema.Int),
+  ...emailDraftListSettings,
   fields: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -307,6 +307,12 @@ const draftComponent = Schema.Struct({
       })
     )
   ),
+});
+export const EmailDraftValueDefinition = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
+  source: Schema.optionalKey(EmailDraftValueSource),
+  customerShape: Schema.optionalKey(EmailCustomerField),
+  fallback: Schema.optionalKey(Schema.Record(key, Schema.String)),
 });
 export const EmailDraft = Schema.Struct({
   purpose: Schema.optionalKey(AdministrationCampaignPurpose),
@@ -323,17 +329,7 @@ export const EmailDraft = Schema.Struct({
       })
     )
   ),
-  values: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        name: Schema.optionalKey(Schema.String),
-        source: Schema.optionalKey(draftSource),
-        customerShape: Schema.optionalKey(EmailCustomerField),
-        customerSortShape: Schema.optionalKey(EmailCustomerField),
-        fallback: Schema.optionalKey(Schema.Record(key, Schema.String)),
-      })
-    )
-  ),
+  values: Schema.optionalKey(Schema.Array(EmailDraftValueDefinition)),
 }).annotate({
   identifier: "EmailDraft",
 });

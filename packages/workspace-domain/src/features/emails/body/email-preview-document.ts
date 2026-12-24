@@ -11,6 +11,7 @@ import {
   isEmailTriggerInlineField,
   isEmailTriggerUrlField,
 } from "@deskohub/workspace-admin-api";
+import { parseCoworkBookingLink } from "@deskohub/workspace-admin-api/cowork-booking-link";
 import { Array as Arr, Match, Option, Schema } from "effect";
 import { emailCustomerValueField } from "./email-sample-values";
 
@@ -215,7 +216,13 @@ const previewComponent = (
     ),
     Match.when("Record", () => definition?.source.kind === "customer"),
     Match.when("List", () => isUsableList(component, definition)),
-    Match.when("Offer", () => definition?.source.kind === "discount"),
+    Match.when(
+      "Offer",
+      () =>
+        definition?.source.kind === "discount" &&
+        (!component.prefillDiscountCode ||
+          parseCoworkBookingLink(href ?? "") !== null)
+    ),
     Match.orElse(() => true)
   );
   return usable ? decodeComponent(candidate) : Option.none();
@@ -273,8 +280,9 @@ const previewTranslation = (
 /**
  * A renderable email from a draft still being written, for its preview. It
  * keeps what is finished and drops the rest: unfinished components and value
- * definitions, value references they would break, and broken links. A missing
- * text, or a language without any, renders empty. It never fails.
+ * definitions, value references they would break, broken links, and offers
+ * whose link can't take their code. A missing text, or a language without
+ * any, renders empty.
  */
 export const previewEmailDocument = (
   draft: EmailDraft,

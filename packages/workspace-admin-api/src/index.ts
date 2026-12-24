@@ -467,6 +467,7 @@ export {
   requiredEmailLocale,
   requiredEmailValueNames,
 } from "./email-publication";
+export { SavedEmailDraft } from "./email-saved-draft";
 export {
   documentEmailTriggerEvents,
   EmailTriggerEvent,

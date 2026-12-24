@@ -13,6 +13,10 @@ export const EmailCustomerSelection = Schema.Struct({
   fields: Schema.optionalKey(
     Schema.Array(fieldPath).check(Schema.isMinLength(1))
   ),
+  /**
+   * List blocks sort and limit their items, and new publications hold neither
+   * here. Versions published before that keep theirs, and send with them.
+   */
   sort: Schema.optionalKey(
     Schema.Struct({
       path: Schema.Array(Schema.NonEmptyString),
