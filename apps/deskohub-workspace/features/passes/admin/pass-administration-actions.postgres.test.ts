@@ -110,10 +110,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           "reassignReservationCustomerIfMatches",
           service.reassignReservationCustomerIfMatches(input)
         ),
-      setReservationStatusIfMatches: (input) =>
+      setReservationStatusIf: (input) =>
         unlessRefused(
-          "setReservationStatusIfMatches",
-          service.setReservationStatusIfMatches(input)
+          "setReservationStatusIf",
+          service.setReservationStatusIf(input)
         ),
     });
 
@@ -714,7 +714,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         });
         let released = 0;
         refuses = (operation) =>
-          operation === "setReservationStatusIfMatches" && ++released > 1;
+          operation === "setReservationStatusIf" && ++released > 1;
         expect(await shorten()).toBe("pending");
         refuses = () => false;
         expect(await shorten()).toBe("succeeded");
@@ -806,7 +806,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
       test("an extension waits for Dotypos, then is made once", async () => {
         const { passId, extend } = await extending();
-        refuses = after(1, "setReservationStatusIfMatches");
+        refuses = after(1, "setReservationStatusIf");
         expect(await extend()).toBe("pending");
         expect(await storedChange(passId)).toEqual(underWay);
         expect((await passOf(passId)).until).toBe(day(35));
@@ -820,7 +820,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         const { passId, extend } = await extending();
         const lost = after(1, "createReservation");
         refuses = (operation) =>
-          lost(operation) || operation === "setReservationStatusIfMatches";
+          lost(operation) || operation === "setReservationStatusIf";
         expect(await extend()).toBe("pending");
         expect(await storedChange(passId)).toEqual(undoing);
         expect(await extend()).toBe("pending");
@@ -834,16 +834,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         const { passId, extend } = await extending();
         refuses = after(1, "createReservation");
         meanwhile = (operation) =>
-          operation === "setReservationStatusIfMatches"
-            ? cutShort
-            : Effect.void;
+          operation === "setReservationStatusIf" ? cutShort : Effect.void;
         expect(await extend()).toBe("pending");
         expect(await storedChange(passId)).toEqual(undoing);
       });
 
-      test("an extension refused once its days were booked is pending", async () => {
+      test("an extension refused once its days were booked is pending until they are released", async () => {
         const { passId, extend } = await extending();
-        const lastDay = after(3, "setReservationStatusIfMatches");
+        const lastDay = after(3, "setReservationStatusIf");
+        // The pass is withdrawn during the last booking; releasing them fails.
+        refuses = after(4, "setReservationStatusIf");
         meanwhile = (operation) =>
           lastDay(operation)
             ? Effect.asVoid(
@@ -856,7 +856,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               )
             : Effect.void;
         expect(await extend()).toBe("pending");
-        expect(await storedChange(passId)).toEqual(underWay);
+        expect(await storedChange(passId)).toEqual(undoing);
+        refuses = () => false;
+        meanwhile = () => Effect.void;
+        expect(await extend()).toBe(failed);
+        expect((await storedChange(passId)).status).toBe("failed");
         expect((await passOf(passId)).until).toBe(day(35));
       });
 
@@ -864,7 +868,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         const { holder, grant } = await granting();
         const lost = after(3, "createReservation");
         refuses = (operation) =>
-          lost(operation) || operation === "setReservationStatusIfMatches";
+          lost(operation) || operation === "setReservationStatusIf";
         expect(await grant()).toBe("pending");
         const passId = await grantedTo(holder.id);
         expect(await storedChange(passId)).toEqual(undoing);
@@ -876,14 +880,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
       test("a grant whose days are held is pending until they are confirmed or expire", async () => {
         const confirmed = await granting();
-        refuses = (operation) => operation === "setReservationStatusIfMatches";
+        refuses = (operation) => operation === "setReservationStatusIf";
         expect(await confirmed.grant()).toBe("pending");
         refuses = () => false;
         expect(await confirmed.grant()).toBe("succeeded");
         expect(await confirmed.grant()).toBe("replayed");
 
         const expired = await granting();
-        refuses = (operation) => operation === "setReservationStatusIfMatches";
+        refuses = (operation) => operation === "setReservationStatusIf";
         expect(await expired.grant()).toBe("pending");
         const tomorrow = Temporal.Now.instant().add({ hours: 24 });
         expect(await expired.grant(tomorrow)).toBe("pending");
@@ -901,7 +905,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           refundValue: 0,
           sendCancellationEmail: false,
         });
-        refuses = after(1, "setReservationStatusIfMatches");
+        refuses = after(1, "setReservationStatusIf");
         expect(await cancel()).toBe("pending");
         expect(await statusOf(passId)).toBe("cancelled");
         expect(await storedChange(passId)).toEqual(underWay);
