@@ -7,28 +7,44 @@ const reservationRequest = Schema.Struct({ orderId: Schema.NonEmptyString });
 const unlimitedRequest = Schema.Struct({ orderId });
 const teamTable = Schema.Struct({ name: Schema.optionalKey(Schema.String) });
 
+const accessWindow = {
+  accessStartsAt: Schema.String,
+  accessEndsAt: Schema.String,
+  accessDays: Schema.optionalKey(
+    Schema.Struct({ from: Schema.String, through: Schema.String })
+  ),
+  bookedBy: Schema.optionalKey(
+    Schema.Struct({ name: Schema.NullOr(Schema.String) })
+  ),
+};
+
 export const ReservationAccessState = Schema.Union([
   Schema.Struct({
+    ...accessWindow,
     state: Schema.Literal("available"),
     code: Schema.NonEmptyString,
-    accessStartsAt: Schema.String,
-    accessEndsAt: Schema.String,
-    accessDays: Schema.optionalKey(
-      Schema.Struct({ from: Schema.String, through: Schema.String })
-    ),
     teamTable: Schema.optionalKey(teamTable),
     viewer: Schema.Literals(["customer", "invitee"]),
-    bookedBy: Schema.optionalKey(
-      Schema.Struct({ name: Schema.NullOr(Schema.String) })
-    ),
   }),
-  Schema.Struct({ state: Schema.Literal("invalid_link") }),
+  Schema.Struct({
+    state: Schema.Literal("invalid_link"),
+    /** Opening the emailed link again helps. Older websites ignore it. */
+    reopenLink: Schema.optionalKey(Schema.Literal(true)),
+  }),
   Schema.Struct({ state: Schema.Literal("pass-purchase") }),
   Schema.Struct({
     state: Schema.Literal("unavailable"),
     reason: Schema.Literals(["reservation-state", "lookup-failed"]),
     viewer: Schema.optionalKey(Schema.Literal("invitee")),
     teamTable: Schema.optionalKey(teamTable),
+    /**
+     * Present before the day access starts: when the code will show. A
+     * website from before the field reads a plain unavailable state, so the
+     * two can be released in either order.
+     */
+    upcoming: Schema.optionalKey(
+      Schema.Struct({ ...accessWindow, codeShownFrom: Schema.String })
+    ),
   }),
 ]);
 

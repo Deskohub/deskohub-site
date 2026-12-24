@@ -4,7 +4,10 @@ import {
   type ReservationEmailReservation,
   reservationEmailDetails,
 } from "./_components/reservation-email-details";
-import { ReservationEmailActionPanel } from "./_components/reservation-email-sections";
+import {
+  ReservationEmailActionPanel,
+  showPinAction,
+} from "./_components/reservation-email-sections";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -63,10 +66,7 @@ export function ReservationRestorationEmail(
             {m.reservationRestorationEmailNewAccessCode({}, { locale })}
           </WorkspaceEmailBody>
           <ReservationEmailActionPanel
-            action={{
-              button: m.reservationShowPinCode({}, { locale }),
-              url: accessUrl,
-            }}
+            action={showPinAction(accessUrl, locale)}
             locale={locale}
           />
         </>

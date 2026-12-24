@@ -5342,6 +5342,70 @@ test("a refused payment retry carries its reason, which older websites drop", ()
   ).toEqual({ result: { retry: { state: "refused" } }, invalidated: [] });
 });
 
+test("an access answer before its day says when the code shows, which older websites read as unavailable", () => {
+  const tag = "ReservationAccess.state";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing reservation access RPC");
+  const unavailable = {
+    state: "unavailable",
+    reason: "reservation-state",
+    viewer: "invitee",
+    teamTable: { name: "Fixture table" },
+  };
+  const response = {
+    ...unavailable,
+    upcoming: {
+      codeShownFrom: "2026-06-09T22:00:00Z",
+      accessStartsAt: "2026-06-10T09:00:00Z",
+      accessEndsAt: "2026-06-10T20:00:00Z",
+      bookedBy: { name: "Sam Example" },
+    },
+  };
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(
+    readProtectedReservationBaseline(tag, "success", bytes)
+  ).toEqual(unavailable);
+});
+
+test.each([
+  {
+    tag: "Capabilities.exchange",
+    recorded: capabilityCookie,
+    added: { keepForSeconds: 34_560_000 },
+    readOlder: readBaseline,
+  },
+  {
+    tag: "ReservationAccess.state",
+    recorded: { state: "invalid_link" },
+    added: { reopenLink: true },
+    readOlder: readProtectedReservationBaseline,
+  },
+] as const)(
+  "older websites drop what returning with an emailed link adds to $tag",
+  ({ tag, recorded, added, readOlder }) => {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error("Missing RPC");
+    const response = { ...recorded, ...added };
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+    expect<unknown>(readOlder(tag, "success", bytes)).toEqual(recorded);
+  }
+);
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(

@@ -18,6 +18,7 @@ import {
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 
 import { Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import {
   type IWorkspaceCheckoutAccessCodeService,
   WorkspaceCheckoutAccessCodeService,
@@ -109,6 +110,8 @@ const makeProviderReservation = (
 
 type HarnessOptions = {
   readonly accessToken?: ReservationAccessToken;
+  /** When the request arrives; long after every reservation by default. */
+  readonly at?: Temporal.Instant;
   readonly authorized?: boolean;
   readonly viewer?: "customer" | "invitee";
   readonly inputLocale?: Locale;
@@ -206,6 +209,12 @@ const runAccess = async (options: HarnessOptions = {}) => {
         })
       )
     ),
+    (effect) =>
+      TestClock.setTime(
+        (options.at ?? Temporal.Instant.from("2027-01-01T00:00:00Z"))
+          .epochMilliseconds
+      ).pipe(Effect.andThen(effect)),
+    Effect.provide(TestClock.layer()),
     Effect.runPromise
   );
 
@@ -274,7 +283,10 @@ describe("ReservationAccessService", () => {
   test("returns an invalid-link state without reads when the request is not authorized", async () => {
     const result = await runAccess({ authorized: false });
 
-    expect(result.access).toEqual({ state: "invalid_link" });
+    expect(result.access).toEqual({
+      state: "invalid_link",
+      reopenLink: true,
+    });
     expect(result.findById).not.toHaveBeenCalled();
     expect(result.getReservation).not.toHaveBeenCalled();
     expect(result.resolveCustomerAccessCode).not.toHaveBeenCalled();
@@ -354,7 +366,7 @@ describe("ReservationAccessService", () => {
     }
   });
 
-  test("resolves the current code without a local display window", async () => {
+  test("resolves the current code from the day access starts", async () => {
     const accessToken = await createAccessToken();
     const result = await runAccess({ accessToken });
 
@@ -383,6 +395,160 @@ describe("ReservationAccessService", () => {
       state: "unavailable",
       reason: "lookup-failed",
       viewer: "invitee",
+    });
+  });
+
+  describe("before the day access starts", () => {
+    // [case, provider start, provider end, last moment hidden]
+    const cases = [
+      [
+        "a later day",
+        "2026-06-20T08:15:00Z",
+        "2026-06-20T09:00:00Z",
+        "2026-06-19T21:59:59.999Z",
+      ],
+      [
+        "several days",
+        "2026-06-19T22:00:00Z",
+        "2026-06-23T22:00:00Z",
+        "2026-06-19T21:59:59.999Z",
+      ],
+      [
+        "a start just after midnight",
+        "2026-06-19T22:15:00Z",
+        "2026-06-20T09:00:00Z",
+        "2026-06-19T21:59:59.999Z",
+      ],
+      [
+        "a start just before midnight",
+        "2026-06-19T21:45:00Z",
+        "2026-06-20T01:00:00Z",
+        "2026-06-18T21:59:59.999Z",
+      ],
+      [
+        "the 23-hour day",
+        "2026-03-29T10:00:00Z",
+        "2026-03-29T12:00:00Z",
+        "2026-03-28T22:59:59.999Z",
+      ],
+      [
+        "the 25-hour day",
+        "2026-10-25T10:00:00Z",
+        "2026-10-25T12:00:00Z",
+        "2026-10-24T21:59:59.999Z",
+      ],
+    ] as const;
+
+    for (const [name, startDate, endDate, lastHidden] of cases) {
+      for (const live of [false, true]) {
+        test(`${name}: ${live ? "a live record" : "the access page"} says when the code shows and shows it from Prague midnight`, async () => {
+          const provider = makeProviderReservation({ startDate, endDate });
+          const request = {
+            authorized: true,
+            ...(live
+              ? { liveRecord: provider.reservation }
+              : { providerReservation: provider }),
+          };
+          const before = Temporal.Instant.from(lastHidden);
+          const hidden = await runAccess({ ...request, at: before });
+          const shown = await runAccess({
+            ...request,
+            at: before.add({ milliseconds: 1 }),
+          });
+
+          expect(hidden.access).toMatchObject({
+            state: "upcoming",
+            codeShownFrom: before.add({ milliseconds: 1 }),
+            accessStartsAt: Temporal.Instant.from(startDate),
+            accessEndsAt: Temporal.Instant.from(endDate),
+          });
+          expect(hidden.access).not.toHaveProperty("code");
+          expect(hidden.resolveCustomerAccessCode).not.toHaveBeenCalled();
+          expect(shown.access).toMatchObject({
+            state: "available",
+            code: resolvedCode,
+          });
+        });
+      }
+    }
+
+    test("an early-setup meeting room just after midnight opens on the setup's day", async () => {
+      // Booked from 00:15 on 20 June, held for setup from 23:45 the day before.
+      const { access } = await runAccess({
+        authorized: true,
+        at: Temporal.Instant.from("2026-06-18T21:59:59Z"),
+        reservation: makeReservation({
+          reservationDetails: {
+            kind: "meeting-room",
+            duration: "hour:1",
+            earlySetup: true,
+          },
+        }),
+        providerReservation: makeProviderReservation({
+          startDate: "2026-06-19T21:45:00Z",
+          endDate: "2026-06-19T23:15:00Z",
+        }),
+      });
+      expect(access).toMatchObject({
+        state: "upcoming",
+        codeShownFrom: Temporal.Instant.from("2026-06-18T22:00:00Z"),
+        accessStartsAt: Temporal.Instant.from("2026-06-19T21:45:00Z"),
+      });
+    });
+
+    test.each([
+      "not_started",
+      "processing",
+      "awaiting_delivery",
+      "failed",
+    ] as const)(
+      "a finished booking that moved keeps its code hidden while its new access details are %s",
+      async (fulfillmentState) => {
+        const request = {
+          authorized: true,
+          reservation: makeReservation({
+            fulfillmentState,
+            fulfilledAt: Temporal.Instant.from("2026-06-01T08:00:00Z"),
+          }),
+        };
+        const midnight = Temporal.Instant.from("2026-06-19T22:00:00Z");
+        const hidden = await runAccess({
+          ...request,
+          at: midnight.subtract({ milliseconds: 1 }),
+        });
+        const shown = await runAccess({ ...request, at: midnight });
+
+        expect(hidden.access).toMatchObject({
+          state: "upcoming",
+          codeShownFrom: midnight,
+        });
+        expect(hidden.access).not.toHaveProperty("code");
+        expect(hidden.resolveCustomerAccessCode).not.toHaveBeenCalled();
+        expect(shown.access).toMatchObject({
+          state: "available",
+          code: resolvedCode,
+        });
+      }
+    );
+
+    test("shows no opening time for a reservation cancelled here or in Dotypos", async () => {
+      const at = Temporal.Instant.from("2026-06-01T08:00:00Z");
+      for (const options of [
+        { reservation: makeReservation({ reservationState: "cancelled" }) },
+        {
+          providerReservation: makeProviderReservation({ status: "CANCELLED" }),
+        },
+      ]) {
+        const { access } = await runAccess({
+          authorized: true,
+          at,
+          ...options,
+        });
+        expect(access).toEqual({
+          state: "unavailable",
+          reason: "reservation-state",
+        });
+      }
     });
   });
 
@@ -516,7 +682,10 @@ describe("ReservationAccessService", () => {
         liveRecord: liveRecord(),
       });
 
-      expect(result.access).toEqual({ state: "invalid_link" });
+      expect(result.access).toEqual({
+        state: "invalid_link",
+        reopenLink: true,
+      });
       expect(result.isAuthorized).toHaveBeenCalledWith(
         expect.objectContaining({ orderId, permission: "view-access-code" })
       );
