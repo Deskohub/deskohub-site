@@ -271,7 +271,7 @@ export function AccountUnlimitedAutoRenewalControls({
         <p className="text-sm text-muted-foreground">
           {m.accountUnlimitedAutoRenewalScope({}, { locale })}
         </p>
-        {pendingRenewal && hasManualRenewal && (
+        {pendingRenewal && !pendingRenewal.inProgress && hasManualRenewal && (
           <p className="mt-1 text-sm text-muted-foreground">
             {m.accountUnlimitedAutoRenewalManualRenewNote({}, { locale })}
           </p>

@@ -211,6 +211,12 @@ test.each([
   });
   // A renewal under way can still be stopped for the periods after it.
   expect(stop !== null).toBe(state === "in-progress");
+  // The renewal date has come, so nothing can be renewed before it.
+  expect(
+    view.queryByText(
+      m.accountUnlimitedAutoRenewalManualRenewNote({}, { locale })
+    )
+  ).toBeNull();
 });
 
 test("ignores another membership's card verification on return", async () => {
