@@ -73,6 +73,7 @@ import {
   readUnlimitedAutoRenewalDisclosure,
 } from "./unlimited-auto-renewal";
 import {
+  findRenewalOfOrder,
   recordUnlimitedRenewalAgreement,
   startRenewalCharge,
 } from "./unlimited-auto-renewal-ledger";
@@ -582,8 +583,12 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       if (winningAttempt && order.paymentState === "paid")
         return "fulfill" as const;
 
+      // The customer was told to buy that period themselves once the renewal's
+      // charge was written off, so its money goes back and never buys a pass.
       const canRecover =
-        winningAttempt && isEndedUnpaidPaymentState(order.paymentState);
+        winningAttempt &&
+        isEndedUnpaidPaymentState(order.paymentState) &&
+        !(yield* findRenewalOfOrder(db, orderId));
       const capturedAt = newCapture?.paidAt ?? order.paidAt;
       if (canRecover && newCapture) {
         // The order retains the winning capture time when later refund writes

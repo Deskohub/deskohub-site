@@ -20,7 +20,8 @@ import type { WorkspaceEmailDetail } from "./workspace-email-detail";
 export type UnlimitedRenewalFailureOutcome =
   | "payment-failed"
   | "not-charged"
-  | "refunded";
+  | "unconfirmed"
+  | "refund";
 
 export type UnlimitedRenewalFailureEmailProps = {
   readonly locale: Locale;
@@ -35,17 +36,28 @@ export const unlimitedRenewalFailureEmailSubject = ({
   locale,
   outcome,
 }: Pick<UnlimitedRenewalFailureEmailProps, "locale" | "outcome">) =>
-  outcome === "payment-failed"
-    ? m.unlimitedRenewalPaymentFailedEmailSubject({}, { locale })
-    : m.unlimitedRenewalNotRenewedEmailSubject({}, { locale });
+  outcomeCopy[outcome].subject({}, { locale });
 
-const outcomeBody = {
-  "payment-failed": m.unlimitedRenewalPaymentFailedEmailBody,
-  "not-charged": m.unlimitedRenewalNotRenewedEmailBody,
-  refunded: m.unlimitedRenewalRefundedEmailBody,
+const outcomeCopy = {
+  "payment-failed": {
+    subject: m.unlimitedRenewalPaymentFailedEmailSubject,
+    body: m.unlimitedRenewalPaymentFailedEmailBody,
+  },
+  "not-charged": {
+    subject: m.unlimitedRenewalNotRenewedEmailSubject,
+    body: m.unlimitedRenewalNotRenewedEmailBody,
+  },
+  unconfirmed: {
+    subject: m.unlimitedRenewalNotRenewedEmailSubject,
+    body: m.unlimitedRenewalUnconfirmedEmailBody,
+  },
+  refund: {
+    subject: m.unlimitedRenewalRefundedEmailSubject,
+    body: m.unlimitedRenewalRefundedEmailBody,
+  },
 } satisfies Record<
   UnlimitedRenewalFailureOutcome,
-  typeof m.unlimitedRenewalPaymentFailedEmailBody
+  Record<"subject" | "body", typeof m.unlimitedRenewalPaymentFailedEmailBody>
 >;
 
 export const unlimitedRenewalFailureDetails = ({
@@ -83,7 +95,7 @@ export function UnlimitedRenewalFailureEmail(
     <WorkspaceEmailLayout locale={locale} preview={subject}>
       <WorkspaceEmailHeading>{subject}</WorkspaceEmailHeading>
       <WorkspaceEmailBody>
-        {outcomeBody[outcome]({}, { locale })}
+        {outcomeCopy[outcome].body({}, { locale })}
       </WorkspaceEmailBody>
       <WorkspaceEmailDetails details={unlimitedRenewalFailureDetails(props)} />
       <Section className="mt-6 text-center">

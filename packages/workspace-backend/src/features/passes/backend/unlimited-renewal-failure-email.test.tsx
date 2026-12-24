@@ -77,7 +77,11 @@ describe("sendUnlimitedRenewalFailureEmail", () => {
         name: "Ada Lovelace",
       });
       expect(message?.idempotencyKey).toBe(
-        unlimitedRenewalFailureEmailIdempotencyKey(agreementId, renewalOn)
+        unlimitedRenewalFailureEmailIdempotencyKey(
+          agreementId,
+          renewalOn,
+          "payment-failed"
+        )
       );
       expect(message?.tags).toEqual([
         unlimitedRenewalFailureEmailKind.category,

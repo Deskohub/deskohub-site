@@ -39,7 +39,7 @@ export const subscriptionHandoffs = {
   cancelRenewal: {
     path: "/account/passes",
     instruction:
-      "Sign in, choose the membership and confirm stopping renewal. Check the resulting status.",
+      "Sign in, choose the membership and confirm stopping renewal. Check the resulting status. On the renewal day, a charge that already started may still buy one more period, or is refunded in full.",
   },
   changeCard: {
     path: "/account/passes",

@@ -14,7 +14,6 @@ import {
   isNull,
   lt,
   ne,
-  notInArray,
   or,
   type SQL,
 } from "drizzle-orm";
@@ -29,7 +28,6 @@ import {
   passPurchases,
   type UnlimitedRenewalEndReason,
   type UnlimitedRenewalNoticeKind,
-  type UnlimitedRenewalProblem,
 } from "../../../db/schema";
 import { isRenewalAgreementOpen } from "./unlimited-auto-renewals";
 
@@ -61,23 +59,43 @@ export const recordUnlimitedRenewalAgreement = Effect.fn(
   });
 });
 
-const noticesOfEnd = (
-  reason: UnlimitedRenewalEndReason
-): readonly UnlimitedRenewalNoticeKind[] => {
-  switch (reason) {
-    case "payment-failed":
-      return ["customer-not-renewed"];
-    case "not-renewed":
-      return ["customer-not-renewed", "staff-not-renewed"];
-    default:
-      return [];
+/**
+ * The renewal the order was placed to charge. The order that first accepted
+ * the agreement is none, although its pass carries the agreement too.
+ */
+export const findRenewalOfOrder = Effect.fn("findRenewalOfOrder")(function* (
+  db: WorkspaceDatabaseClient,
+  orderId: OrderId
+) {
+  const [renewal] = yield* db
+    .select({ agreementId: agreements.id, renewalOn: passPurchases.validFrom })
+    .from(agreements)
+    .innerJoin(passPurchases, eq(passPurchases.id, agreements.renewalOrderId))
+    .where(eq(agreements.renewalOrderId, orderId));
+  return renewal;
+});
+
+/**
+ * Queues the emails about what came of the order's renewal charge. They follow
+ * from the money, so they go out however the agreement ended and whenever the
+ * charge is decided. Does nothing for an order that isn't a renewal.
+ */
+export const queueRenewalChargeNotices = Effect.fn("queueRenewalChargeNotices")(
+  function* (orderId: OrderId, kinds: readonly UnlimitedRenewalNoticeKind[]) {
+    const { db } = yield* WorkspaceTransaction;
+    const renewal = yield* findRenewalOfOrder(db, orderId);
+    if (!renewal) return;
+    yield* db
+      .insert(notices)
+      .values(kinds.map((kind) => ({ ...renewal, kind })))
+      .onConflictDoNothing();
   }
-};
+);
 
 /**
  * Ends every open agreement `which` selects, once and for all passes that
- * would follow. The emails an end calls for are queued with it, and the days
- * of a renewal that wasn't charged yet are given back. Returns what ended.
+ * would follow, and gives back the days of a renewal that wasn't charged yet.
+ * Returns what ended.
  */
 const endRenewalAgreements = Effect.fnUntraced(function* (
   db: WorkspaceDatabaseClient,
@@ -85,27 +103,13 @@ const endRenewalAgreements = Effect.fnUntraced(function* (
   end: {
     readonly reason: UnlimitedRenewalEndReason;
     readonly at: Temporal.Instant;
-    readonly problem?: UnlimitedRenewalProblem;
   }
 ) {
   const ended = yield* db
     .update(agreements)
-    .set({
-      endedAt: end.at,
-      endReason: end.reason,
-      ...(end.problem && { renewalProblem: end.problem }),
-    })
+    .set({ endedAt: end.at, endReason: end.reason })
     .where(and(isRenewalAgreementOpen, which))
     .returning();
-  const due = ended.flatMap((agreement) =>
-    noticesOfEnd(end.reason).map((kind) => ({
-      agreementId: agreement.id,
-      kind,
-      renewalOn: agreement.nextRenewalOn,
-    }))
-  );
-  if (due.length > 0)
-    yield* db.insert(notices).values(due).onConflictDoNothing();
   const uncharged = ended.flatMap(({ renewalOrderId, chargeStartedAt }) =>
     renewalOrderId && !chargeStartedAt ? [renewalOrderId] : []
   );
@@ -160,9 +164,9 @@ export const endRenewalsForAccount = (
   }).pipe(Effect.asVoid);
 
 /**
- * Ends the agreements whose renewal date passed without a charge: those due
- * before `today`, and those due today once `todayMissed`. One whose charge
- * began stays open until Nexi's answer settles it.
+ * Ends the agreements whose renewal date passed without a charge, and queues
+ * the emails about it: those due before `today`, and those due today once
+ * `todayMissed`. One whose charge began stays open until it is settled.
  */
 export const endMissedRenewals = Effect.fn("endMissedRenewals")(
   function* (input: {
@@ -171,7 +175,7 @@ export const endMissedRenewals = Effect.fn("endMissedRenewals")(
     readonly todayMissed: boolean;
   }) {
     const { db } = yield* WorkspaceTransaction;
-    return yield* endRenewalAgreements(
+    const missed = yield* endRenewalAgreements(
       db,
       and(
         isNotNull(agreements.currentPassId),
@@ -185,16 +189,24 @@ export const endMissedRenewals = Effect.fn("endMissedRenewals")(
       ),
       { reason: "not-renewed", at: input.at }
     );
+    const due = missed.flatMap(({ id, nextRenewalOn }) =>
+      (["customer-not-renewed", "staff-not-renewed"] as const).map((kind) => ({
+        agreementId: id,
+        kind,
+        renewalOn: nextRenewalOn,
+      }))
+    );
+    if (due.length > 0)
+      yield* db.insert(notices).values(due).onConflictDoNothing();
   }
 );
 
-/** The renewal's order ended unpaid, so its agreement renews no more. */
+/** The renewal's order gave no pass, so its agreement renews no more. */
 export const endRenewalOfOrder = Effect.fn("endRenewalOfOrder")(function* (
   orderId: OrderId,
   end: {
     readonly reason: "payment-failed" | "not-renewed";
     readonly at: Temporal.Instant;
-    readonly problem?: UnlimitedRenewalProblem;
   }
 ) {
   const { db } = yield* WorkspaceTransaction;
@@ -297,13 +309,7 @@ const moveAgreementToPass = (
     .where(
       and(
         eq(agreements.id, agreementId),
-        eq(agreements.renewalOrderId, id),
-        // The customer was told that this renewal failed, so a payment found
-        // later gives them its pass and renews nothing after it.
-        or(
-          isNull(agreements.endReason),
-          notInArray(agreements.endReason, ["payment-failed", "not-renewed"])
-        )
+        eq(agreements.renewalOrderId, id)
       )
     )
     .returning({ id: agreements.id });

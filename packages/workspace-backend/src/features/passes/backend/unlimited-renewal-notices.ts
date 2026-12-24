@@ -37,10 +37,13 @@ type RenewalNoticeRow = {
   > | null;
 };
 
+const isStaffNotice = (kind: UnlimitedRenewalNoticeKind) =>
+  kind.startsWith("staff-");
+
 /** Only a staff notice goes out for a customer without a login. */
 const recipientOf = ({ notice, login }: RenewalNoticeRow): EmailRecipient => {
   if (!login) return workspaceEmailRecipient;
-  if (notice.kind === "staff-not-renewed")
+  if (isStaffNotice(notice.kind))
     return internalWorkspaceEmailRecipientFor(login.email);
   const name = login.name.trim();
   return { email: login.email, ...(name && { name }) };
@@ -51,11 +54,13 @@ const describeNotice = (row: RenewalNoticeRow) => {
   const { agreement, notice, pass, login } = row;
   return {
     agreementId: agreement.id,
+    kind: notice.kind,
     passId: pass.id,
+    /** The renewal's own order, once its charge began. */
+    chargedOrderId: agreement.chargeStartedAt && agreement.renewalOrderId,
     acceptedAttemptId: agreement.acceptedAttemptId,
     renewalOn: notice.renewalOn,
     amount: renewalAmount(agreement),
-    endReason: agreement.endReason,
     problem: agreement.renewalProblem,
     locale: login?.locale ?? pass.locale,
     recipient: recipientOf(row),
@@ -102,9 +107,7 @@ const claimRenewalNotices = Effect.fnUntraced(function* (input: {
         .where(
           and(
             eq(notices.kind, input.kind),
-            input.kind === "staff-not-renewed"
-              ? undefined
-              : isNotNull(authUser.id),
+            isStaffNotice(input.kind) ? undefined : isNotNull(authUser.id),
             or(
               eq(notices.state, "pending"),
               and(

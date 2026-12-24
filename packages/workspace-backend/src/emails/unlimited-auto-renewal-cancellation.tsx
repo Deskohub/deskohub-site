@@ -18,6 +18,8 @@ export type UnlimitedAutoRenewalCancellationEmailProps = {
   readonly cancelledAt: Temporal.Instant;
   /** The inclusive final day of paid access for the current period. */
   readonly lastPaidDay: PlainDate;
+  /** The charge for the next period had begun, so its result still counts. */
+  readonly chargeUnderWay: boolean;
 };
 
 export const unlimitedAutoRenewalCancellationEmailSubject = ({
@@ -59,14 +61,17 @@ export const unlimitedAutoRenewalCancellationDetails = ({
 export function UnlimitedAutoRenewalCancellationEmail(
   props: UnlimitedAutoRenewalCancellationEmailProps
 ) {
-  const { locale } = props;
+  const { locale, chargeUnderWay } = props;
+  const body = chargeUnderWay
+    ? m.unlimitedAutoRenewalCancelledUnderWayEmailBody
+    : m.unlimitedAutoRenewalCancelledEmailBody;
   const subject = unlimitedAutoRenewalCancellationEmailSubject(props);
 
   return (
     <WorkspaceEmailLayout locale={locale} preview={subject}>
       <WorkspaceEmailHeading>{subject}</WorkspaceEmailHeading>
       <WorkspaceEmailBody>
-        {m.unlimitedAutoRenewalCancelledEmailBody({}, { locale })}
+        {body({}, { locale })}
       </WorkspaceEmailBody>
       <WorkspaceEmailDetails
         details={unlimitedAutoRenewalCancellationDetails(props)}

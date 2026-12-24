@@ -77,6 +77,7 @@ export type AccountUnlimitedAutoRenewalHolding =
     }
   | {
       readonly status: "cancelled";
+      readonly inProgress?: true;
       readonly reason?: UnlimitedAutoRenewalStopReason;
       readonly failure?: UnlimitedAutoRenewalFailure;
     }
@@ -255,6 +256,7 @@ function autoRenewalOf(
   return {
     autoRenewal: {
       status: "cancelled",
+      ...(autoRenewal.inProgress && { inProgress: true as const }),
       ...(autoRenewal.reason && { reason: autoRenewal.reason }),
       ...(autoRenewal.failure && { failure: autoRenewal.failure }),
     },

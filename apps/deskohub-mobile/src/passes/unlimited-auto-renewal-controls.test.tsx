@@ -263,6 +263,60 @@ test.each([
   }
 );
 
+test("the app says before and after a stop that a charge may be under way", async () => {
+  const show = async (
+    state:
+      | { readonly status: "pending"; readonly inProgress: true }
+      | { readonly status: "cancelled"; readonly inProgress?: true }
+  ) => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    workspace.autoRenewals = {
+      enrollmentAvailable: false,
+      renewalEveryDays: 30,
+      renewals: [
+        { orderId: passId, ...state, termsPath: "/en-US/terms#auto-renewal" },
+      ],
+    };
+    await render(
+      <AppLocaleProvider locale="en-US">
+        <RegistryContext.Provider value={registry}>
+          <ToastProvider>
+            <UnlimitedAutoRenewalControls passes={[pass]} />
+          </ToastProvider>
+        </RegistryContext.Provider>
+      </AppLocaleProvider>
+    );
+    const shown =
+      state.status === "pending"
+        ? m.passes_renewal_in_progress({}, { locale: "en-US" })
+        : m.passes_renewal_stopped({}, { locale: "en-US" });
+    await act(async () => {
+      await Effect.runPromise(
+        eventually(() => container().textContent?.includes(shown))
+      );
+    });
+    return registry;
+  };
+
+  const due = await show({ status: "pending", inProgress: true });
+  try {
+    await press(m.passes_renewal_cancel({}, { locale: "en-US" }));
+    expect(container().textContent).toContain(
+      m.passes_renewal_confirm_under_way({}, { locale: "en-US" })
+    );
+  } finally {
+    due.dispose();
+  }
+
+  const underWay = m.passes_renewal_stopped_under_way({}, { locale: "en-US" });
+  const stopped = await show({ status: "cancelled", inProgress: true });
+  expect(container().textContent).toContain(underWay);
+  stopped.dispose();
+  const settled = await show({ status: "cancelled" });
+  expect(container().textContent).not.toContain(underWay);
+  settled.dispose();
+});
+
 const unclearCancellations = (
   ["unreadable-answer", "unavailable-once-applied"] as const
 ).flatMap((answer) =>

@@ -164,6 +164,35 @@ test("starts card replacement for the pending membership and opens Nexi", async 
   ).toBeTruthy();
 });
 
+test("says before and after a stop that a charge may be under way", () => {
+  const due = renderCard({
+    ...pass,
+    autoRenewal: { status: "pending", nextRenewalOn, amount, inProgress: true },
+  });
+  const warning = m.accountUnlimitedAutoRenewalConfirmUnderWay({}, { locale });
+  expect(due.queryByText(warning)).toBeNull();
+  fireEvent.click(
+    due.getByRole("button", {
+      name: m.accountUnlimitedAutoRenewalCancel({}, { locale }),
+    })
+  );
+  expect(due.getByText(warning)).toBeTruthy();
+  due.unmount();
+
+  const underWay = m.accountUnlimitedAutoRenewalStoppedUnderWay({}, { locale });
+  const stopped = renderCard({
+    ...pass,
+    autoRenewal: { status: "cancelled", reason: "customer", inProgress: true },
+  });
+  expect(stopped.getByText(underWay)).toBeTruthy();
+  stopped.unmount();
+  const settled = renderCard({
+    ...pass,
+    autoRenewal: { status: "cancelled", reason: "customer" },
+  });
+  expect(settled.queryByText(underWay)).toBeNull();
+});
+
 test("offers card replacement only while renewal is pending", () => {
   const stopped = renderCard({
     ...pass,

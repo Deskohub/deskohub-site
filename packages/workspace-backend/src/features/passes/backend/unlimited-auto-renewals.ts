@@ -6,7 +6,16 @@ import {
   currentInstant,
   type PlainDate,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
   WorkspaceDatabase,
@@ -37,10 +46,30 @@ export const isRenewablePass = and(
   eq(paymentAttempts.refundState, "not_required")
 );
 
+/** The agreement's charge was sent and Workspace doesn't know its result yet. */
+const isChargeUnderWay = (db: WorkspaceDatabaseClient) => {
+  const renewalOrders = alias(orders, "renewal_orders");
+  return and(
+    isNotNull(agreements.chargeStartedAt),
+    exists(
+      db
+        .select({ id: renewalOrders.id })
+        .from(renewalOrders)
+        .where(
+          and(
+            eq(renewalOrders.id, agreements.renewalOrderId),
+            eq(renewalOrders.paymentState, "pending")
+          )
+        )
+    )
+  );
+};
+
 /** Each agreement with the pass that renews next, its order and its payment. */
 export const selectRenewingPasses = (db: WorkspaceDatabaseClient) =>
   db
     .select({
+      isChargeUnderWay: sql<boolean>`${isChargeUnderWay(db)}`,
       agreement: agreements,
       purchase: passPurchases,
       paidAttemptId: paymentAttempts.id,
@@ -75,7 +104,10 @@ export type UnlimitedAutoRenewalFailure = Extract<
 export type UnlimitedAutoRenewal = {
   readonly status: "pending" | "cancelled";
   readonly canChangeCard?: true;
-  /** The renewal date has come and the next pass isn't active yet. */
+  /**
+   * The renewal date has come and the next pass isn't active yet. After a stop,
+   * the charge had begun before it and can still buy that pass.
+   */
   readonly inProgress?: true;
   readonly latestCardOrderId?: string;
   readonly reason?: UnlimitedAutoRenewalStopReason;
@@ -129,13 +161,17 @@ export const listUnlimitedAutoRenewals = Effect.fn("listUnlimitedAutoRenewals")(
       and(eq(agreements.accountId, accountId), isRenewablePass)
     );
     return new Map<OrderId, UnlimitedAutoRenewal>(
-      rows.map(({ agreement, purchase }) => {
+      rows.map(({ agreement, purchase, isChargeUnderWay }) => {
         const due = isRenewalDue(agreement, now);
         return [
           purchase.id,
           {
             ...(agreement.endReason
-              ? { status: "cancelled", ...describeStop(agreement.endReason) }
+              ? {
+                  status: "cancelled",
+                  ...describeStop(agreement.endReason),
+                  ...(isChargeUnderWay && { inProgress: true as const }),
+                }
               : {
                   status: "pending",
                   ...(due

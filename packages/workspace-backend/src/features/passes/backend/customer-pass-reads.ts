@@ -111,8 +111,8 @@ export const listCurrentCustomerUnlimitedAutoRenewals = Effect.fn(
           nextRenewalOn: renewal.nextRenewalOn,
           amount: renewal.amount,
           ...(renewal.canChangeCard && { canChangeCard: true }),
-          ...(renewal.inProgress && { inProgress: true }),
         }),
+        ...(renewal.inProgress && { inProgress: true }),
       })
     ),
   };

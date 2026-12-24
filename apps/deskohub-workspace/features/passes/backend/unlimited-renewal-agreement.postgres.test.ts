@@ -2,11 +2,23 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
 
+import { CustomerAccountRepository } from "@deskohub/workspace-backend/features/account/backend/customer-account.repository";
 import { listPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
-import { endPassRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
+import {
+  endPassRenewal,
+  endRenewalForCustomer,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
+import { requireUnlimitedPassWindow } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-orders";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { paymentAttempts, unlimitedRenewalAgreements } from "@/db/schema";
+import {
+  paymentAttempts,
+  unlimitedRenewalAgreements,
+} from "@/db/schema";
+import { authUser } from "@/db/schema/auth";
+import { orderIdSchema } from "@/features/order";
+import { unlimitedPassDays } from "../pass-offer";
 import {
   openRenewalScenario,
   type RenewalScenario,
@@ -424,5 +436,244 @@ it(
     await passNight(renewal);
     expect(renewal.charges).toHaveLength(0);
     expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
+  })
+);
+
+const refundsDue = async ({ run }: RenewalScenario) =>
+  (
+    await run(
+      Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+        db.select().from(paymentAttempts)
+      )
+    )
+  ).filter(
+    ({ refundState, refundTargetValue, amountValue }) =>
+      refundState === "required" && refundTargetValue === amountValue
+  ).length;
+
+/** Runs the scheduler and the reconciliation at each hour of the renewal day. */
+const passHours = async (
+  { tick, reconcile, midnight, source }: RenewalScenario,
+  hours: readonly number[]
+) => {
+  for (const hour of hours) {
+    await tick(midnight(source.validUntil, { hours: hour }));
+    await reconcile(midnight(source.validUntil, { hours: hour, minutes: 1 }));
+  }
+};
+
+/** Everyone who can end a renewal, and who is left to tell about its refund. */
+const endings = {
+  customer: {
+    end: ({ stop, source }: RenewalScenario) => stop(source.id),
+    told: { customer: 1, staff: 1 },
+  },
+  staff: {
+    end: ({ run, source, midnight }: RenewalScenario) =>
+      run(
+        Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+          transaction(
+            endPassRenewal(source.id, "staff", midnight(source.validUntil))
+          )
+        )
+      ),
+    told: { customer: 1, staff: 1 },
+  },
+  withdrawal: {
+    end: ({ run, source, midnight }: RenewalScenario) =>
+      run(
+        Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+          transaction(
+            endPassRenewal(source.id, "withdrawn", midnight(source.validUntil))
+          )
+        )
+      ),
+    told: { customer: 1, staff: 1 },
+  },
+  "account closure": {
+    end: ({ run, accountId, source, midnight }: RenewalScenario) =>
+      run(
+        Effect.gen(function* () {
+          const at = midnight(source.validUntil);
+          const { db } = yield* WorkspaceDatabase;
+          yield* db
+            .update(authUser)
+            .set({ deletionRequestedAt: new Date(at.epochMilliseconds) })
+            .where(eq(authUser.id, accountId));
+          const accounts = yield* CustomerAccountRepository;
+          yield* accounts.tombstone(accountId, at);
+        }).pipe(Effect.provide(CustomerAccountRepository.Default))
+      ),
+    told: { customer: 0, staff: 1 },
+  },
+};
+
+it.each(["customer", "staff", "withdrawal", "account closure"] as const)(
+  "tells of a refund due after a renewal ended by %s during its charge",
+  (who) =>
+    scenario(async (renewal) => {
+      const { source, midnight, world } = renewal;
+      await renewal.remind(source.validUntil);
+      world.nexi = "unreachable";
+      await renewal.tick(midnight(source.validUntil));
+      const { end, told } = endings[who];
+      await end(renewal);
+      const [ended] = await readAgreements(renewal);
+
+      world.nexi = "paid";
+      await passHours(renewal, [25, 26, 50]);
+      expect(await refundsDue(renewal)).toBe(1);
+      expect(renewal.charges).toHaveLength(1);
+      expect(await activePasses(renewal)).toHaveLength(1);
+      expect(failureEmails(renewal)).toEqual(told);
+      expect((await readAgreements(renewal))[0]?.endReason).toBe(
+        ended?.endReason ?? null
+      );
+    })()
+);
+
+it.each(["unknown-order", "empty"] as const)(
+  "refunds a written-off charge (%s) whose payment appears within the week",
+  (nexi) =>
+    scenario(async (renewal) => {
+      const { source, midnight, world } = renewal;
+      await renewal.remind(source.validUntil);
+      world.nexi = nexi;
+      await renewal.tick(midnight(source.validUntil));
+      await renewal.tick(midnight(source.validUntil, { minutes: 40 }));
+      expect((await renewal.renewals()).get(source.id)?.failure).toBe(
+        "payment-failed"
+      );
+      await passHours(renewal, [2, 4]);
+      expect(await refundsDue(renewal)).toBe(0);
+      expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 0 });
+
+      // The first day still runs, so only the write-off keeps the pass away.
+      world.nexi = "paid";
+      await passHours(renewal, [6, 8, 24, 48]);
+      expect(await refundsDue(renewal)).toBe(1);
+      expect(renewal.charges).toHaveLength(1);
+      expect(await activePasses(renewal)).toHaveLength(1);
+      expect(failureEmails(renewal)).toEqual({ customer: 2, staff: 1 });
+    })()
+);
+
+it(
+  "stops asking about a written-off charge after a week",
+  scenario(async (renewal) => {
+    const { source, midnight, world, checks } = renewal;
+    await renewal.remind(source.validUntil);
+    world.nexi = "unknown-order";
+    await renewal.tick(midnight(source.validUntil));
+    await renewal.tick(midnight(source.validUntil, { minutes: 40 }));
+    await passHours(renewal, [24]);
+    await renewal.reconcile(
+      midnight(source.validUntil, { hours: 24, minutes: 20 })
+    );
+    // One lookup an hour, whether or not Nexi answers.
+    expect(checks).toHaveLength(1);
+    await passHours(renewal, [6 * 24]);
+    expect(checks).toHaveLength(2);
+    await passHours(renewal, [7 * 24 + 1, 8 * 24]);
+    expect(checks).toHaveLength(2);
+  })
+);
+
+it(
+  "writes off a charge without an answer after its first day, tells the customer and staff, and lets the customer buy",
+  scenario(async (renewal) => {
+    const { source, midnight, world, accountId } = renewal;
+    const buyThatPeriod = () =>
+      renewal.run(
+        Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+          transaction(
+            requireUnlimitedPassWindow({
+              orderId: orderIdSchema.make(crypto.randomUUID()),
+              holderAccountId: accountId,
+              validFrom: source.validUntil,
+              validUntil: Temporal.PlainDate.from(source.validUntil)
+                .add({ days: 30 })
+                .toString() as typeof source.validUntil,
+            })
+          ).pipe(
+            Effect.as("open" as const),
+            Effect.catchTag("UnlimitedPassAdmissionError", ({ reason }) =>
+              Effect.succeed(reason)
+            )
+          )
+        )
+      );
+    await renewal.remind(source.validUntil);
+    world.nexi = "unreachable";
+    await passHours(renewal, [0, 6, 12]);
+    expect(await buyThatPeriod()).toBe("overlapping-pass");
+    expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
+
+    await passHours(renewal, [25, 26, 48]);
+    expect(await buyThatPeriod()).toBe("open");
+    expect((await renewal.renewals()).get(source.id)).toMatchObject({
+      status: "cancelled",
+      failure: "not-renewed",
+    });
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 1 });
+
+    world.nexi = "paid";
+    await passHours(renewal, [72, 73, 96]);
+    expect(await refundsDue(renewal)).toBe(1);
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(1);
+    expect(failureEmails(renewal)).toEqual({ customer: 2, staff: 2 });
+  })
+);
+
+it(
+  "shows a charge still under way after a stop, and tells the customer when it is declined",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.nexi = "unreachable";
+    await renewal.tick(midnight(source.validUntil));
+    await renewal.stop(source.id);
+    expect((await renewal.renewals()).get(source.id)).toMatchObject({
+      status: "cancelled",
+      reason: "customer",
+      inProgress: true,
+    });
+
+    world.nexi = "declined";
+    await passHours(renewal, [1, 2]);
+    const shown = (await renewal.renewals()).get(source.id);
+    expect(shown).toMatchObject({ status: "cancelled", reason: "customer" });
+    expect(shown?.inProgress).toBeUndefined();
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 0 });
+  })
+);
+
+it(
+  "a stop during the last desk booking refuses the charge that would follow",
+  scenario(async (renewal) => {
+    const { source, midnight, world, run } = renewal;
+    await renewal.remind(source.validUntil);
+    const [agreement] = await readAgreements(renewal);
+    if (!agreement) throw new Error("Missing agreement");
+    let bookings = 0;
+    // Another server records the stop once every earlier check has passed.
+    world.onBooking = Effect.promise(async () => {
+      if (++bookings < unlimitedPassDays) return;
+      await run(
+        Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+          transaction(
+            endRenewalForCustomer(agreement.id, midnight(source.validUntil))
+          )
+        )
+      );
+    });
+    await renewal.tick(midnight(source.validUntil));
+    expect(bookings).toBe(unlimitedPassDays);
+    expect(renewal.charges).toHaveLength(0);
+    world.onBooking = undefined;
+    await passNight(renewal, 10);
+    expect(renewal.charges).toHaveLength(0);
+    expect(await activePasses(renewal)).toHaveLength(1);
   })
 );

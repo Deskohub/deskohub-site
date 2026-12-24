@@ -38,7 +38,7 @@ CREATE TABLE "unlimited_renewal_notices" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "unlimited_renewal_notices_pk" PRIMARY KEY("agreement_id","kind","renewal_on"),
-	CONSTRAINT "unlimited_renewal_notices_kind_check" CHECK ("kind" in ('reminder', 'customer-not-renewed', 'staff-not-renewed')),
+	CONSTRAINT "unlimited_renewal_notices_kind_check" CHECK ("kind" in ('reminder', 'customer-not-renewed', 'staff-not-renewed', 'customer-unconfirmed', 'staff-unconfirmed', 'customer-refund', 'staff-refund')),
 	CONSTRAINT "unlimited_renewal_notices_state_check" CHECK ("state" in ('pending', 'sending', 'sent')
         and ("state" = 'sending') = ("claim_token" is not null)
         and ("state" = 'sending') = ("claim_expires_at" is not null)

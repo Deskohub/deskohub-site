@@ -13,11 +13,19 @@ import { instant } from "../instant";
 import { quotedSqlList } from "./sql-list";
 import { unlimitedRenewalAgreements } from "./unlimited-renewal-agreements";
 
-/** `reminder` precedes a charge. The others say that a renewal didn't happen. */
+/**
+ * `reminder` precedes a charge. The others say what came of a renewal that
+ * gave no pass: nothing was paid, Nexi never said whether it was, or the
+ * payment goes back.
+ */
 export const unlimitedRenewalNoticeKinds = [
   "reminder",
   "customer-not-renewed",
   "staff-not-renewed",
+  "customer-unconfirmed",
+  "staff-unconfirmed",
+  "customer-refund",
+  "staff-refund",
 ] as const;
 export type UnlimitedRenewalNoticeKind =
   (typeof unlimitedRenewalNoticeKinds)[number];

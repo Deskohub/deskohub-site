@@ -63,7 +63,10 @@ import { InvoiceRepository } from "@/features/accounting/backend/invoice.reposit
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
-import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
+import {
+  PaymentProviderError,
+  PaymentProviders,
+} from "@/features/checkout/backend/payment/payment-provider";
 import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -196,6 +199,8 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
       }),
   } satisfies typeof DotyposService.Service;
 
+  /** When a charge already written off was checked again. */
+  const checks: Temporal.Instant[] = [];
   const charges: { orderId: string; amount: string; currency: string }[] = [];
   const gateway = Layer.mock(NexiService, {
     listCustomerContracts: () =>
@@ -203,6 +208,13 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     createMerchantInitiatedPayment: ({ orderId, amount }) =>
       Effect.gen(function* () {
         charges.push({ orderId, ...amount });
+        // Postgres stamps new rows with the real time, not the scenario's.
+        yield* Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+          db
+            .update(paymentAttempts)
+            .set({ createdAt: now })
+            .where(eq(paymentAttempts.providerOrderId, orderId))
+        ).pipe(Effect.provide(suite.layer), Effect.orDie);
         yield* world.onCharge ?? Effect.void;
         if (world.chargeLost)
           return yield* new NetworkError({ message: "synthetic lost request" });
@@ -319,9 +331,26 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     }),
     Layer.mock(PaymentProviders, {
       activeProviders: ["nexi"],
-      forAttempt: () => {
-        throw new Error("A renewal is settled without a payment page");
-      },
+      forAttempt: () => ({
+        unconfirmedSessionFailureCode: "nexi_unused",
+        prepareSession: () => Effect.die("A renewal has no payment page"),
+        lookup: () => Effect.die("A renewal is checked by its outcome"),
+        verify: () =>
+          Effect.suspend(() => {
+            checks.push(now);
+            if (world.nexi === "unreachable" || world.nexi === "unknown-order")
+              return Effect.fail(
+                new PaymentProviderError({ message: "synthetic outage" })
+              );
+            const paid = world.nexi === "paid";
+            return Effect.succeed({
+              status: paid ? ("success" as const) : ("pending" as const),
+              mismatches: [],
+              hasActivity: paid,
+              mayHoldMoney: paid,
+            });
+          }),
+      }),
     }),
     Layer.mock(PaymentRefundService, {}),
     Layer.mock(ProviderPaymentFinalizationService, {})
@@ -481,6 +510,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
   return {
     accountId,
     charges,
+    checks,
     email,
     run,
     sent,

@@ -47,7 +47,6 @@ export const unlimitedRenewalProblems = [
   "card-missing",
   "desk-unavailable",
   "dotypos-unavailable",
-  "refunded",
   "other",
 ] as const;
 export type UnlimitedRenewalProblem = (typeof unlimitedRenewalProblems)[number];

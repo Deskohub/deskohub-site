@@ -37,8 +37,9 @@ export const unlimitedRenewalFailureEmailKind = {
 
 export const unlimitedRenewalFailureEmailIdempotencyKey = (
   agreementId: string,
-  renewalOn: PlainDate
-) => `unlimited-renewal-failure:${agreementId}:${renewalOn}`;
+  renewalOn: PlainDate,
+  outcome: UnlimitedRenewalFailureOutcome
+) => `unlimited-renewal-failure:${agreementId}:${renewalOn}:${outcome}`;
 
 export const sendUnlimitedRenewalFailureEmail = Effect.fn(
   "sendUnlimitedRenewalFailureEmail"
@@ -72,7 +73,8 @@ export const sendUnlimitedRenewalFailureEmail = Effect.fn(
     subject: unlimitedRenewalFailureEmailSubject(input),
     idempotencyKey: unlimitedRenewalFailureEmailIdempotencyKey(
       input.agreementId,
-      input.renewalOn
+      input.renewalOn,
+      input.outcome
     ),
     ...emailKindTags(unlimitedRenewalFailureEmailKind, {
       orderId: input.orderId,

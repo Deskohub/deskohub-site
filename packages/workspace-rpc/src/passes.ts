@@ -73,7 +73,9 @@ const unlimitedSummary = {
       Schema.Struct({
         status: Schema.Literal("pending"),
         canChangeCard: Schema.optionalKey(Schema.Literal(true)),
-        /** The renewal date has come and the next pass isn't active yet. */
+        /**
+         * The renewal date has come and the next pass isn't active yet.
+         */
         inProgress: Schema.optionalKey(Schema.Literal(true)),
         latestCardOrderId: Schema.optionalKey(Schema.String),
         nextRenewalOn: plainDate,
@@ -85,6 +87,8 @@ const unlimitedSummary = {
       }),
       Schema.Struct({
         status: Schema.Literals(["cancelled", "unavailable"]),
+        /** The charge had begun before the stop and can still buy a pass. */
+        inProgress: Schema.optionalKey(Schema.Literal(true)),
         reason: Schema.optionalKey(Schema.Literals(["customer", "replaced"])),
         /** Why renewal stopped without the customer's doing. */
         failure: Schema.optionalKey(

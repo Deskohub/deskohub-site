@@ -3,25 +3,28 @@ import { getWorkspaceCanonicalUrl } from "@deskohub/workspace-domain/shared/util
 import { Effect } from "effect";
 import {
   UnlimitedPassNotRenewedEmail,
+  type UnlimitedPassNotRenewedReason,
   unlimitedPassNotRenewedEmailSubject,
 } from "../../../emails/unlimited-pass-not-renewed";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
 import { internalWorkspaceEmailSubject } from "../../../shared/backend/email/workspace-email-recipients";
 import type { RenewalNotice } from "./unlimited-renewal-notices";
 
-/** Sent once per missed renewal, however often its delivery is retried. */
+/** Sent once per renewal and reason, however often its delivery is retried. */
 export const sendUnlimitedPassNotRenewedEmail = Effect.fn(
   "sendUnlimitedPassNotRenewedEmail"
-)(function* (notice: RenewalNotice) {
+)(function* (notice: RenewalNotice, reason: UnlimitedPassNotRenewedReason) {
   const mailer = yield* EmailServiceTag;
   const { defaultFrom } = yield* EmailConfigTag;
+  // The payment is on the renewal's own order, not on the pass it renewed.
+  const passId = notice.chargedOrderId ?? notice.passId;
   const rendered = yield* renderWorkspaceEmail(
     <UnlimitedPassNotRenewedEmail
       adminUrl={getWorkspaceCanonicalUrl(
-        `/admin/passes/${encodeURIComponent(notice.passId)}`
+        `/admin/passes/${encodeURIComponent(passId)}`
       )}
-      passId={notice.passId}
-      problem={notice.problem ?? "other"}
+      passId={passId}
+      reason={reason}
       renewalOn={notice.renewalOn}
     />
   );
@@ -30,10 +33,10 @@ export const sendUnlimitedPassNotRenewedEmail = Effect.fn(
     from: defaultFrom,
     to: notice.recipient,
     subject: yield* internalWorkspaceEmailSubject(
-      unlimitedPassNotRenewedEmailSubject()
+      unlimitedPassNotRenewedEmailSubject(reason)
     ),
-    idempotencyKey: `unlimited-pass-not-renewed:${notice.agreementId}:${notice.renewalOn}`,
+    idempotencyKey: `unlimited-pass-not-renewed:${notice.agreementId}:${notice.renewalOn}:${notice.kind}`,
     tags: ["workspace-unlimited-pass-not-renewed"],
-    metadata: { orderId: notice.passId, renewalOn: notice.renewalOn },
+    metadata: { orderId: passId, renewalOn: notice.renewalOn },
   });
 });

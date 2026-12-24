@@ -48,7 +48,11 @@ import { NexiAmountFromWorkspaceMoney } from "../../checkout/backend/payment/nex
 import { nexiCurrencyOverride } from "../../checkout/backend/payment/nexi-currency";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
 import { makeDiscountCommitment } from "../../discounts/commitment";
-import { settlePassPurchase } from "./entry-pack-settlement";
+import {
+  hasUnlimitedPassFirstDayEnded,
+  settlePassPurchase,
+  unconfirmedRenewalChargeCode,
+} from "./entry-pack-settlement";
 import { readPassDesksToKeep } from "./pass-desks";
 import { readUnlimitedPassDays } from "./settle-unlimited-pass-days";
 import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
@@ -447,6 +451,11 @@ const chargeRenewal = Effect.fn("chargeUnlimitedRenewal")(function* (
   return { orderId, providerOrderId, attemptId: attempt.id, amount, startedAt };
 });
 
+/**
+ * Settles the charges already sent. One Nexi hasn't answered for when its
+ * pass's first day is over can no longer give that pass, so it is written off:
+ * the customer may buy a pass again, and a payment found later is refunded.
+ */
 const settleStartedCharges = Effect.fn("settleStartedRenewalCharges")(
   function* (input: { now: Temporal.Instant; limit: number }) {
     const { db } = yield* WorkspaceDatabase;
@@ -455,9 +464,11 @@ const settleStartedCharges = Effect.fn("settleStartedRenewalCharges")(
         orderId: orders.id,
         attempt: paymentAttempts,
         startedAt: agreements.chargeStartedAt,
+        pass: { tier: passPurchases.tier, validFrom: passPurchases.validFrom },
       })
       .from(agreements)
       .innerJoin(orders, eq(orders.id, agreements.renewalOrderId))
+      .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
       .innerJoin(
         paymentAttempts,
         eq(paymentAttempts.id, orders.activePaymentAttemptId)
@@ -471,7 +482,8 @@ const settleStartedCharges = Effect.fn("settleStartedRenewalCharges")(
       )
       .orderBy(asc(orders.updatedAt))
       .limit(input.limit);
-    for (const { orderId, attempt, startedAt } of pending) {
+    const handler = (yield* OrderPaymentHandlers).byKind["pass-purchase"];
+    for (const { orderId, attempt, startedAt, pass } of pending) {
       if (!attempt.providerOrderId || !startedAt) continue;
       yield* settleUnlimitedRenewalPayment({
         orderId,
@@ -484,6 +496,18 @@ const settleStartedCharges = Effect.fn("settleStartedRenewalCharges")(
         },
         startedAt,
       }).pipe(
+        Effect.flatMap((outcome) =>
+          handler &&
+          outcome === "pending" &&
+          hasUnlimitedPassFirstDayEnded(pass, input.now)
+            ? handler.markTerminal({
+                orderId,
+                id: attempt.id,
+                state: "expired",
+                failureCode: unconfirmedRenewalChargeCode,
+              })
+            : Effect.void
+        ),
         Effect.catch(() =>
           Effect.logWarning("Scheduled payment remains unresolved")
         )

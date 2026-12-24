@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "7c3092a7-1fdf-40fb-8c2a-694494b96069",
+  "id": "7ee25226-ca43-45d4-8e34-7cf135b5da63",
   "prevIds": [
     "9dc0191f-88c8-4f54-bad4-c5e2f92ca989"
   ],
@@ -26708,7 +26708,7 @@
       "table": "unlimited_renewal_agreements"
     },
     {
-      "value": "\"kind\" in ('reminder', 'customer-not-renewed', 'staff-not-renewed')",
+      "value": "\"kind\" in ('reminder', 'customer-not-renewed', 'staff-not-renewed', 'customer-unconfirmed', 'staff-unconfirmed', 'customer-refund', 'staff-refund')",
       "name": "unlimited_renewal_notices_kind_check",
       "entityType": "checks",
       "schema": "public",

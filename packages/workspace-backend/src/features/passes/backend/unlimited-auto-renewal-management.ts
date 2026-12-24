@@ -64,6 +64,8 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
             lastPaidDay: plainDateStringSchema.make(
               end.subtract({ days: 1 }).toString()
             ),
+            // The agreement was open, so its charge isn't settled yet.
+            chargeUnderWay: agreement.chargeStartedAt !== null,
             locale: pass.locale,
           };
         })
@@ -106,6 +108,7 @@ export const cancelSessionUnlimitedAutoRenewal = Effect.fn(
       locale: session.localePreference ?? result.locale,
       cancelledAt: result.cancelledAt,
       lastPaidDay: result.lastPaidDay,
+      chargeUnderWay: result.chargeUnderWay,
     }).pipe(
       Effect.catch((error) =>
         Effect.logWarning(

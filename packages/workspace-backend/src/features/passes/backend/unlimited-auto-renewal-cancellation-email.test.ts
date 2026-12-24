@@ -57,6 +57,7 @@ describe("sendUnlimitedAutoRenewalCancellationEmail", () => {
         locale: "en-US",
         cancelledAt,
         lastPaidDay,
+        chargeUnderWay: false,
       }).pipe(Effect.provide(emailLayer))
     );
 

@@ -265,6 +265,9 @@ export function AccountUnlimitedAutoRenewalControls({
             })}
           </p>
         )}
+        {autoRenewal.status === "cancelled" && autoRenewal.inProgress && (
+          <p>{m.accountUnlimitedAutoRenewalStoppedUnderWay({}, { locale })}</p>
+        )}
         {replacementFlowCopy && <p>{replacementFlowCopy}</p>}
       </div>
       <div>
@@ -348,6 +351,11 @@ export function AccountUnlimitedAutoRenewalControls({
             <p className="text-sm text-muted-foreground-strong">
               {m.accountUnlimitedAutoRenewalConfirmPrompt({}, { locale })}
             </p>
+            {pendingRenewal.inProgress && (
+              <p className="text-sm text-muted-foreground-strong">
+                {m.accountUnlimitedAutoRenewalConfirmUnderWay({}, { locale })}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={() => execute({ orderId })}
