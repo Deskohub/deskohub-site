@@ -46,6 +46,7 @@ import {
   TableAssignmentUnavailableError,
   WorkspaceTableAssignmentService,
 } from "../reservation/workspace-table-assignment.service";
+import { latePaymentMoneyAnswering } from "./late-payment-money.test-utils";
 import {
   LatePaymentRecoveryService,
   latePaymentRecoveryMaxExecutionSeconds,
@@ -102,6 +103,8 @@ const makeRecoveryHarness = (options: {
   /** The paid checkout's accounting document; a cowork one by default. */
   readonly invoiceDocument?: ReturnType<typeof makeMeetingRoomInvoiceDocument>;
   readonly completeUsingOriginalReservation?: Recoveries["completeUsingOriginalReservation"];
+  /** What the provider says is left of the payment on each check. */
+  readonly money?: Parameters<typeof latePaymentMoneyAnswering>;
 }) => {
   const events: string[] = [];
   let reservation = { ...options.reservation };
@@ -222,6 +225,7 @@ const makeRecoveryHarness = (options: {
     Layer.provide(makeRecordingAdvisoryLock().layer),
     Layer.provide(
       Layer.mergeAll(
+        latePaymentMoneyAnswering(...(options.money ?? [])),
         Layer.mock(LatePaymentRecoveryRepository, {
           findByPaymentAttemptId: mock(() =>
             Effect.sync(() => ({ ...recovery, state: recoveryState }))
@@ -762,5 +766,107 @@ describe("LatePaymentRecoveryService settlement decisions", () => {
     expect(harness.spies.requireRefund).toHaveBeenCalledWith(
       expect.objectContaining({ failureCode: "late_payment_newer_reservation" })
     );
+  });
+});
+
+describe("LatePaymentRecoveryService when the money goes back", () => {
+  const releasedReservation = {
+    ...currentHeldReservation,
+    reservationState: "cancelled" as const,
+  };
+  const returnedMoney = expect.objectContaining({
+    failureCode: "late_payment_money_returned",
+    moneyReturned: "fully",
+  });
+
+  test("releases a hold it was about to reuse", async () => {
+    const harness = makeRecoveryHarness({
+      reservation: currentHeldReservation,
+      originalStatus: "NEW",
+      money: ["kept", "returned"],
+    });
+
+    expect(await harness.recover()).toMatchObject({
+      success: "refund_required",
+    });
+    expect(harness.events).toEqual([
+      "getReservationStatus",
+      ...releaseEvents,
+      "settle:refund_required",
+    ]);
+    expect(harness.spies.requireRefund).toHaveBeenCalledWith(returnedMoney);
+  });
+
+  test("cancels the booking it just made again", async () => {
+    const harness = makeRecoveryHarness({
+      reservation: releasedReservation,
+      originalStatus: "CANCELLED",
+      money: ["kept", "returned"],
+    });
+
+    expect(await harness.recover()).toMatchObject({
+      success: "refund_required",
+    });
+    expect(harness.events).toEqual([
+      "ensureAvailable",
+      "assignTableId",
+      "createReservation",
+      "cancelReservation:replacement-id",
+      "settle:refund_required",
+    ]);
+    expect(harness.spies.requireRefund).toHaveBeenCalledWith(returnedMoney);
+  });
+
+  test("cancels a booking an interrupted run had made before the refund", async () => {
+    const harness = makeRecoveryHarness({
+      reservation: releasedReservation,
+      originalStatus: "CANCELLED",
+      resumedReplacementId: "replacement-id",
+      money: ["returned"],
+    });
+
+    expect(await harness.recover()).toMatchObject({
+      success: "refund_required",
+    });
+    expect(harness.events).toEqual([
+      "cancelReservation:replacement-id",
+      "settle:refund_required",
+    ]);
+    expect(harness.spies.requireRefund).toHaveBeenCalledWith(returnedMoney);
+  });
+
+  test("has staff look at a payment the provider no longer confirms", async () => {
+    const harness = makeRecoveryHarness({
+      reservation: releasedReservation,
+      originalStatus: "CANCELLED",
+      money: ["unconfirmed"],
+    });
+
+    expect(await harness.recover()).toMatchObject({
+      success: "review_required",
+    });
+    expect(harness.spies.createReservation).not.toHaveBeenCalled();
+  });
+
+  test("claims nothing while the provider doesn't answer", async () => {
+    const harness = makeRecoveryHarness({
+      reservation: currentHeldReservation,
+      originalStatus: "NEW",
+      money: ["unanswered"],
+    });
+
+    expect(await harness.recover()).toMatchObject({ _tag: "Failure" });
+    expect(harness.spies.claim).not.toHaveBeenCalled();
+    expect(harness.events).toEqual([]);
+  });
+
+  test("keeps the first answer when the second check goes unanswered", async () => {
+    const harness = makeRecoveryHarness({
+      reservation: currentHeldReservation,
+      originalStatus: "NEW",
+      money: ["kept", "unanswered"],
+    });
+
+    expect(await harness.recover()).toMatchObject({ success: "recovered" });
   });
 });

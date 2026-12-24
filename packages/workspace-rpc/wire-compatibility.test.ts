@@ -5333,6 +5333,7 @@ test("a payment Nexi still holds money of is a field older websites drop", () =>
     unsettledPayments: [
       { paymentAttemptId: "attempt-authorized", problem: "not_captured" },
       { paymentAttemptId: "attempt-mismatch", problem: "mismatch" },
+      { paymentAttemptId: "attempt-partly", problem: "partly_refunded" },
     ],
   };
   for (const [tag, sent, read] of [

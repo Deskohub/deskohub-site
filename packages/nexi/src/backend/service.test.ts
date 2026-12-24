@@ -1222,7 +1222,7 @@ describe("NexiService verifyPaymentOutcome", () => {
             },
           ],
         },
-        status: "success",
+        status: "failure",
         mismatches: [],
         operationId: nexiOperationId("capture-id"),
       },
@@ -1518,6 +1518,82 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
     }
   );
 
+  describe("once a captured payment was given back", () => {
+    const operation = (
+      operationType: string,
+      operationResult: string,
+      operationAmount = "5000"
+    ) => ({
+      operationId: `${operationType}-${operationResult}`,
+      operationType,
+      operationResult,
+      operationAmount,
+      operationCurrency: "CZK",
+    });
+    const verifyOperations = (operations: readonly Schema.Json[]) =>
+      verify({
+        orderStatus: {
+          order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+        },
+        operations,
+      });
+    const capture = operation("CAPTURE", "EXECUTED");
+
+    test.each([
+      ["a full refund", operation("REFUND", "EXECUTED")],
+      ["a refund before settlement", operation("REFUND", "VOIDED")],
+      ["a void", operation("VOID", "VOIDED")],
+    ])("never reports it paid after %s", async (_name, given) => {
+      const result = await verifyOperations([capture, given]);
+
+      expect(result.mismatches).toEqual([]);
+      expect(result.status).toBe("failure");
+      expect(result.provider.money).toBe("returned");
+    });
+
+    test("decides nothing after a partial refund", async () => {
+      const result = await verifyOperations([
+        capture,
+        operation("REFUND", "EXECUTED", "1000"),
+      ]);
+
+      expect(result.status).toBe("pending");
+      expect(result.provider.money).toBe("partly_returned");
+    });
+
+    test("reports a second full payment after a refunded one as paid", async () => {
+      const result = await verifyOperations([
+        capture,
+        operation("REFUND", "EXECUTED"),
+        capture,
+      ]);
+
+      expect(result.status).toBe("success");
+    });
+  });
+
+  test("reads the captured amount rather than the authorized one", async () => {
+    const operation = (operationType: string, operationAmount: string) => ({
+      operationId: operationType,
+      operationType,
+      operationResult: "EXECUTED",
+      operationAmount,
+      operationCurrency: "CZK",
+    });
+    const result = await verify({
+      orderStatus: {
+        order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+      },
+      operations: [
+        operation("AUTHORIZATION", "5000"),
+        operation("CAPTURE", "4000"),
+      ],
+    });
+
+    expect(result.mismatches).toEqual(["amount"]);
+    expect(result.status).toBe("failure");
+  });
+
   test("reports that a payment with the wrong amount was refunded", async () => {
     const capture = {
       operationId: "capture-id",
@@ -1536,14 +1612,14 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
 
     const held = await verifyOperations([capture]);
     expect(held.mismatches).toEqual(["amount"]);
-    expect(held.provider.moneyReturned).toBe(false);
+    expect(held.provider.money).toBe("kept");
 
     const refunded = await verifyOperations([
       capture,
       { ...capture, operationId: "refund-id", operationType: "REFUND" },
     ]);
     expect(refunded.mismatches).toEqual(["amount"]);
-    expect(refunded.provider.moneyReturned).toBe(true);
+    expect(refunded.provider.money).toBe("returned");
   });
 
   test("keeps the operation ID absent when the successful capture omits it", async () => {
@@ -1594,7 +1670,7 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
       operationId: nexiOperationId("authorization-id"),
       operationCount: 1,
       operationsHoldNoMoney: false,
-      moneyReturned: false,
+      money: "kept",
       amount: "5000",
       currency: "EUR",
       authorizedAmount: undefined,

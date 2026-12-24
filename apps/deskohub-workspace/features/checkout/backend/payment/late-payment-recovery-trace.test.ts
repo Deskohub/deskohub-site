@@ -77,6 +77,7 @@ import {
   TableAssignmentUnavailableError,
   WorkspaceTableAssignmentService,
 } from "../reservation/workspace-table-assignment.service";
+import { latePaymentMoneyAnswering } from "./late-payment-money.test-utils";
 import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
 
 interface Scenario {
@@ -375,6 +376,7 @@ const recover = async (scenario: Scenario) => {
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(LatePaymentRecoveryRepository, recoveries),
+            latePaymentMoneyAnswering(),
             Layer.mock(WorkspaceReservationRepository, reservations),
             Layer.mock(AccountingDocumentSnapshots, {
               find: trace.recordCalls("snapshots", {

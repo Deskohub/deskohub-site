@@ -458,14 +458,27 @@ export interface VerifyPaymentOutcomeInput {
 
 export type PaymentOutcomeStatus = "success" | "failure" | "pending";
 
+/**
+ * What is left of the money an order's payments took:
+ *
+ * - `kept`: a captured payment of at least the expected amount.
+ * - `returned`: nothing, it all went back to the cardholder.
+ * - `partly_returned`: some went back, or how much did isn't certain.
+ * - `not_captured`: no captured money, though an authorization may hold some.
+ */
+export type NexiPaymentMoney =
+  | "kept"
+  | "returned"
+  | "partly_returned"
+  | "not_captured";
+
 export interface ProviderPaymentFacts {
   readonly orderId: NexiOrderId;
   readonly operationId?: NexiOperationId;
   readonly operationCount: number;
   /** Every operation was declined or is known to be unfinished. */
   readonly operationsHoldNoMoney: boolean;
-  /** Everything the payment held went back to the cardholder. */
-  readonly moneyReturned: boolean;
+  readonly money: NexiPaymentMoney;
   readonly amount?: string;
   readonly currency?: string;
   readonly authorizedAmount?: string;

@@ -93,7 +93,9 @@ describe("AdministrationReservationDetail", () => {
     const fixture = loadFixtureReservation("0198-admin-fixture-attention");
     const [attempt] = fixture?.paymentAttempts ?? [];
     if (!fixture || !attempt) throw new Error("Missing fixture payment");
-    const paymentAttempts = (["held", "mismatched"] as const).map((order) => ({
+    const paymentAttempts = (
+      ["held", "mismatched", "partly-refunded"] as const
+    ).map((order) => ({
       ...attempt,
       id: paymentAttemptIdSchema.make(`attempt-${order}`),
       providerOrderId: NexiOrderIdSchema.make(`synthetic-${order}`),
@@ -111,19 +113,29 @@ describe("AdministrationReservationDetail", () => {
           paymentAttemptId: paymentAttemptIdSchema.make("attempt-mismatched"),
           problem: "mismatch",
         },
+        {
+          paymentAttemptId: paymentAttemptIdSchema.make(
+            "attempt-partly-refunded"
+          ),
+          problem: "partly_refunded",
+        },
       ],
     };
 
     const view = await prerenderReservationDetail();
 
     const alerts = view.getAllByRole("alert");
-    expect(alerts).toHaveLength(2);
-    expect(new Set(alerts.map(({ textContent }) => textContent)).size).toBe(2);
+    expect(alerts).toHaveLength(3);
+    expect(new Set(alerts.map(({ textContent }) => textContent)).size).toBe(3);
     expect(
       alerts.map((alert) =>
         within(alert).getByRole("link").getAttribute("href")?.split("/").at(-1)
       )
-    ).toEqual(["synthetic-held", "synthetic-mismatched"]);
+    ).toEqual([
+      "synthetic-held",
+      "synthetic-mismatched",
+      "synthetic-partly-refunded",
+    ]);
   });
 
   test("renders the reservation detail in Czech on a Czech route", async () => {

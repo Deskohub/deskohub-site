@@ -21,8 +21,8 @@ import {
   isFailedNexiPaymentOperation,
   isMoneylessNexiPaymentOperation,
   isNexiFailureResult,
-  isNexiPaymentReturned,
   mayHoldNexiPayment,
+  summarizeKeptNexiMoney,
 } from "../payment-operations";
 import type {
   CreateHostedPaymentPageInput,
@@ -37,6 +37,7 @@ import type {
   NexiOperation,
   NexiOrder,
   NexiOrderId,
+  NexiPaymentMoney,
   PaymentOutcomeStatus,
   PaymentVerificationResult,
   VerifyPaymentOutcomeInput,
@@ -430,8 +431,17 @@ const makeNexiService = Effect.gen(function* () {
       );
 
       const mismatches = getPaymentMismatches(input, evidence);
+      const money = summarizeKeptNexiMoney(
+        operations.map((operation) => ({
+          operationType: operation.operationType,
+          operationResult: operation.operationResult,
+          amount: getOperationAmount(operation)?.amount,
+        })),
+        input.amount
+      );
       const status = resolvePaymentOutcomeStatus({
         mismatches,
+        money,
         paymentOperations,
         providerStatus: evidence.status,
       });
@@ -447,6 +457,7 @@ const makeNexiService = Effect.gen(function* () {
         provider: toProviderPaymentFacts({
           order,
           operations,
+          money,
           paymentOperations,
           evidence,
           orderId: resolvedProviderOrderId,
@@ -696,6 +707,11 @@ const isExecutedPaymentOperation = (operation: Operation) =>
  */
 const selectPaymentOperations = (operations: readonly Operation[]) => ({
   executedPaymentOperation: operations.find(isExecutedPaymentOperation),
+  executedCapture: operations.find(
+    (operation) =>
+      operation.operationType === CAPTURE_OPERATION_TYPE &&
+      isExecutedPaymentOperation(operation)
+  ),
   mayHoldPayment: operations.some(mayHoldNexiPayment),
   failedOperation: operations.find(isFailedNexiPaymentOperation),
 });
@@ -714,11 +730,13 @@ const describePaymentOperations = ({
   failedOperationType: failedOperation?.operationType,
 });
 
-/** The executed payment's amount, else the order's. */
+/** The captured amount, else the executed payment's, else the order's. */
 const getProviderPaymentAmount = (
   order: OrderResponse,
-  { executedPaymentOperation }: PaymentOperations
-) => getOperationAmount(executedPaymentOperation) ?? order.orderStatus?.order;
+  { executedCapture, executedPaymentOperation }: PaymentOperations
+) =>
+  getOperationAmount(executedCapture ?? executedPaymentOperation) ??
+  order.orderStatus?.order;
 
 const getProviderSecurityToken = (
   order: OrderResponse,
@@ -769,25 +787,25 @@ const getPaymentMismatches = (
 };
 
 /**
- * Any mismatch fails the payment; otherwise an executed payment succeeds. A
- * failed operation or failure status fails it, unless another operation may
- * hold money. Anything else is pending.
+ * Any mismatch fails the payment; otherwise one whose money was captured and
+ * kept succeeds, and one whose money all went back fails. A failed operation
+ * or failure status fails it, unless another operation may hold money.
+ * Anything else is pending, a payment that was refunded in part included.
  */
 const resolvePaymentOutcomeStatus = ({
   mismatches,
-  paymentOperations: {
-    executedPaymentOperation,
-    failedOperation,
-    mayHoldPayment,
-  },
+  money,
+  paymentOperations: { failedOperation, mayHoldPayment },
   providerStatus,
 }: {
   readonly mismatches: PaymentVerificationResult["mismatches"];
+  readonly money: NexiPaymentMoney;
   readonly paymentOperations: PaymentOperations;
   readonly providerStatus: string | undefined;
 }): PaymentOutcomeStatus => {
   if (mismatches.length > 0) return "failure";
-  if (executedPaymentOperation) return "success";
+  if (money === "kept") return "success";
+  if (money === "returned") return "failure";
   if (mayHoldPayment) return "pending";
   if (failedOperation || isNexiFailureResult(providerStatus)) return "failure";
   return "pending";
@@ -796,6 +814,7 @@ const resolvePaymentOutcomeStatus = ({
 const toProviderPaymentFacts = ({
   order,
   operations,
+  money,
   paymentOperations,
   evidence,
   orderId,
@@ -803,6 +822,7 @@ const toProviderPaymentFacts = ({
 }: {
   readonly order: OrderResponse;
   readonly operations: readonly Operation[];
+  readonly money: NexiPaymentMoney;
   readonly paymentOperations: PaymentOperations;
   readonly evidence: ProviderPaymentEvidence;
   readonly orderId: NexiOrderId;
@@ -812,13 +832,7 @@ const toProviderPaymentFacts = ({
   operationId,
   operationCount: operations.length,
   operationsHoldNoMoney: operations.every(isMoneylessNexiPaymentOperation),
-  moneyReturned: isNexiPaymentReturned(
-    operations.map((operation) => ({
-      operationType: operation.operationType,
-      operationResult: operation.operationResult,
-      amount: getOperationAmount(operation)?.amount,
-    }))
-  ),
+  money,
   amount: evidence.amount?.amount,
   currency: evidence.amount?.currency,
   authorizedAmount: order.orderStatus?.authorizedAmount,

@@ -94,8 +94,12 @@ interface PaymentVerificationDetails {
    * doesn't rule it out.
    */
   readonly mayHoldMoney: boolean;
-  /** Everything the payment held went back to the customer. */
-  readonly moneyReturned?: true;
+  /**
+   * The payment's money went back to the customer. A payment whose money all
+   * went back is a `failure`, and one refunded in part stays `pending`: only
+   * staff can tell what it still pays for. Neither is ever a `success`.
+   */
+  readonly moneyReturned?: "fully" | "partly" | undefined;
   /** The provider confirms that this session ended and can no longer settle. */
   readonly closedWithoutPayment?: true;
 }
