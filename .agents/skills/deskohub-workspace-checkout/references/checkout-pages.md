@@ -4,6 +4,7 @@
 
 `WorkspaceAvailabilityService.getAvailability` (`features/reservation/backend/workspace-availability.service.ts`) is advisory. It reads `AdvisoryAvailabilityInventory`, whose tables, active Dotypos reservations, and Calendar limitations come from shared `"use cache: remote"` snapshots in `features/reservation/backend/availability-inventory-cache.server.ts`, using the `availabilityTables`, `availabilityCalendar`, and `availabilityReservations` `cacheLife` profiles in `next.config.mjs`.
 
+- `GoogleCalendarWorkspaceLimitationsService` returns one limitation per Prague day an event covers. A partial limitation's `startsAt` and `endsAt` are that day's own `HH:mm` hours, not instants: a day the event runs past ends at `24:00`, and a day it continues into starts at `00:00`.
 - `ensureAvailable` and table assignment always read the providers directly. Never route them through `AdvisoryAvailabilityInventory`.
 - The expired-hold query always runs live.
 - Cache only the `ReservationRecord` projection (`toReservationRecord`, `features/reservation/backend/reservation-record.ts`), never customer IDs or notes. Key snapshots by the normalized Prague-midnight range.

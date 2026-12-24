@@ -6,6 +6,7 @@ import {
   expect,
   mock,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
@@ -1134,6 +1135,57 @@ describe("CoworkReservationForm advertised pricing", () => {
     });
     expect(getAdvertisedPrices).not.toHaveBeenCalled();
     expect(fetchCalls).not.toHaveBeenCalled();
+  });
+
+  test("announces two closures with the same hours apart", () => {
+    workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const initialValues = {
+      ...coworkReservationDefaultValues,
+      date: "2099-07-30",
+    };
+    const notice = { date: "2099-07-30", startsAt: "00:00", endsAt: "24:00" };
+
+    try {
+      const view = renderForm({
+        initialValues,
+        initialAvailability: Object.values(
+          getCoworkAvailabilityQueries({
+            ...initialValues,
+            today: "2099-07-30",
+          })
+        ).map((query) => ({
+          query,
+          availability: {
+            ...availabilityResponse,
+            from: query.from,
+            to: query.to,
+            notices: [
+              { ...notice, summary: "Synthetic closure A" },
+              { ...notice, summary: "Synthetic closure B" },
+            ],
+          },
+          loadedAt: Date.now(),
+        })),
+        today: "2099-07-30",
+      });
+
+      expect(
+        view.getAllByText(
+          m.reservationAvailabilityPartialNotice(
+            { startsAt: notice.startsAt, endsAt: notice.endsAt },
+            { locale: "en-US" }
+          )
+        )
+      ).toHaveLength(2);
+      expect(
+        consoleError.mock.calls.filter(([message]) =>
+          String(message).includes("same key")
+        )
+      ).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   test("shows validation messages when required customer fields are empty", async () => {
