@@ -20,6 +20,7 @@ import {
   fulfillmentStates,
   type LatePaymentRecoveryState,
   latePaymentRecoveries,
+  orders,
   type PaymentRefundState,
   type PaymentState,
   paymentAttempts,
@@ -51,6 +52,8 @@ const testDatabase = await connectWorkspacePostgresTestDatabase();
 
 const now = Temporal.Now.instant();
 
+type Transfer = "winner" | "refund_required" | "review_required" | "refunded";
+
 /** What else is stored about a booking's payment, besides its own states. */
 type PaymentRecords = {
   readonly name: string;
@@ -58,8 +61,8 @@ type PaymentRecords = {
   readonly provider?: "nexi" | "fio";
   readonly refundState?: PaymentRefundState;
   readonly recoveryState?: LatePaymentRecoveryState;
-  /** A second QR transfer, which its payment attempt doesn't carry. */
-  readonly surplusTransfer?: true;
+  /** A QR transfer whose state its payment attempt doesn't carry. */
+  readonly transfer?: Transfer;
   /** The customer withdrew; the amount owed until the booking is cancelled. */
   readonly withdrawalRefund?: number;
   /** A step of settling the withdrawal failed. */
@@ -100,7 +103,20 @@ const paymentRecords: readonly PaymentRecords[] = [
     failureCode: "payment_abandoned_after_provider_cutoff",
   },
   { name: "qr-refund", provider: "fio", refundState: "required" },
-  { name: "qr-surplus", provider: "fio", surplusTransfer: true },
+  { name: "qr-surplus", provider: "fio", transfer: "refund_required" },
+  {
+    name: "qr-review",
+    provider: "fio",
+    recoveryState: "review_required",
+    transfer: "review_required",
+  },
+  {
+    name: "qr-review-refunded",
+    provider: "fio",
+    refundState: "refunded",
+    recoveryState: "review_required",
+    transfer: "refunded",
+  },
   { name: "withdrawn", withdrawalRefund: 0 },
   { name: "withdrawn-owing", withdrawalRefund: 12_000 },
   { name: "withdrawn-failing", withdrawalRefund: 0, withdrawalFailure: true },
@@ -137,7 +153,7 @@ type Payment = {
   readonly refundState: PaymentRefundState;
   readonly recoveryState?: LatePaymentRecoveryState;
   /** The QR transfers received for it. */
-  readonly transfers?: readonly ("winner" | "refund_required" | "refunded")[];
+  readonly transfers?: readonly Transfer[];
 };
 
 const payments: readonly Payment[] = [
@@ -244,6 +260,7 @@ describe.skipIf(!testDatabase)(
       }
     >();
     let withdrawingAccountId: string | undefined;
+    let passOrderId: string | undefined;
     const twoPayments = customerOf({ name: "two-payments" });
     /** Bookings with two payments, by whether one of them owes a refund. */
     const owesRefund = new Map<string, boolean>();
@@ -331,7 +348,7 @@ describe.skipIf(!testDatabase)(
       movementId: string,
       attemptId: string,
       reservationId: WorkspaceReservationId,
-      disposition: "winner" | "refund_required" | "refunded"
+      disposition: Transfer
     ) => ({
       orderId: standaloneReservationOrderId(reservationId),
       paymentAttemptId: paymentAttemptIdSchema.make(attemptId),
@@ -346,7 +363,51 @@ describe.skipIf(!testDatabase)(
       refundedAt: disposition === "refunded" ? now : null,
     });
 
+    /**
+     * Payments of a pass order, which has no booking, each owing a refund.
+     * They must neither count as a booking's nor hide one.
+     */
+    const seedPassOrderRefunds = Effect.gen(function* () {
+      const [order] = yield* db
+        .insert(orders)
+        .values({
+          kind: "pass-purchase",
+          dotyposCustomerId: customerOf({ name: "pass" }),
+          paymentState: "paid",
+          fulfillmentState: "not_started",
+          paidAt: now,
+        })
+        .returning();
+      if (!order) throw new Error("Missing pass order");
+      passOrderId = order.id;
+      const payments = (["nexi", "fio"] as const).map((provider) => ({
+        id: paymentAttemptIdSchema.make(`pass-${provider}-${runId}`),
+        orderId: order.id,
+        provider,
+        providerOrderId: `pass-${provider}-${runId}`,
+        state: "paid" as const,
+        refundState: "required" as const,
+        amountValue: 12_000,
+        amountExponent: 2,
+        currency: "CZK",
+      }));
+      yield* db.insert(paymentAttempts).values(payments);
+      yield* db.insert(fioPaymentSettlements).values({
+        orderId: order.id,
+        paymentAttemptId: paymentAttemptIdSchema.make(`pass-fio-${runId}`),
+        accountKey: "synthetic-status-account",
+        movementId: `pass-${runId}`,
+        variableSymbol: "984201",
+        amountValue: 12_000,
+        currency: "CZK",
+        bookingDate: "2026-10-05",
+        observedAt: now,
+        disposition: "refund_required",
+      });
+    });
+
     beforeAll(async () => {
+      await Effect.runPromise(seedPassOrderRefunds);
       const accountId = await Effect.runPromise(
         workspaceFixtures(db).customerAccount()
       );
@@ -388,12 +449,13 @@ describe.skipIf(!testDatabase)(
                   )
                 );
             }
-            if (records.surplusTransfer) {
+            const { transfer } = records;
+            if (transfer) {
               yield* db
                 .insert(fioPaymentSettlements)
                 .values(
                   rows.map(({ id }) =>
-                    transferRow(id, attemptId(id), id, "refund_required")
+                    transferRow(id, attemptId(id), id, transfer)
                   )
                 );
             }
@@ -501,6 +563,15 @@ describe.skipIf(!testDatabase)(
         "delete from workspace_reservations where id = any($1)",
       ]) {
         await testDatabase.pool.query(statement, [ids]);
+      }
+      if (passOrderId) {
+        for (const statement of [
+          "delete from fio_payment_settlements where order_id = $1",
+          "delete from payment_attempts where order_id = $1",
+          "delete from orders where id = $1",
+        ]) {
+          await testDatabase.pool.query(statement, [passOrderId]);
+        }
       }
       if (withdrawingAccountId) {
         await testDatabase.pool.query(
@@ -611,6 +682,22 @@ describe.skipIf(!testDatabase)(
       },
       60_000
     );
+
+    test("a refund owed on a pass order doesn't hide that a booking's late payment was refunded", async () => {
+      const reservations = await run((administration) =>
+        administration.exportReservations({
+          customerId: customerOf({ name: "refunded-refund_required" }),
+          status: "cancelled",
+        })
+      );
+      const cancelled = reservations.filter(
+        ({ id }) => seeded.get(id)?.booking.reservationState === "cancelled"
+      );
+      expect(cancelled.length).toBeGreaterThan(0);
+      expect(new Set(cancelled.map(({ status }) => status.code))).toEqual(
+        new Set(["refunded"])
+      );
+    });
 
     test("the status shown is the filter that finds it, with two payments", async () => {
       const { needsRefund, problems, reservations } =

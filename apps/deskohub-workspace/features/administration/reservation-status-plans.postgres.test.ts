@@ -7,8 +7,12 @@ import {
   reservationStatusLabel,
 } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { count, desc } from "drizzle-orm";
+import { Effect } from "effect";
 import { workspaceReservations } from "@/db/schema";
-import { fixtureReservationAuthorId } from "@/shared/testing/workspace-fixtures.test-utils";
+import {
+  fixtureReservationAuthorId,
+  workspaceFixtures,
+} from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
 const testDatabase = await createWorkspacePostgresSuiteDatabase("status_plans");
@@ -48,6 +52,27 @@ describe.skipIf(!testDatabase)(
           (id, workspace_reservation_id, provider, provider_order_id, state,
            amount_value, amount_exponent, currency)
         select 'attempt-' || id, id, 'nexi', id, 'paid', 12000, 2, 'CZK'
+        from workspace_reservations`
+      );
+      const accountId = await Effect.runPromise(
+        workspaceFixtures(db).customerAccount()
+      );
+      await pool.query(
+        `insert into contract_withdrawals
+          (contract_kind, contract_id, customer_account_id, locale,
+           contract_label, submitted_at, period_ends_at, paid_amount_value,
+           refund_amount_value, amount_exponent, currency)
+        select 'reservation', id, $1, 'en-US', 'Synthetic booking', now(),
+          now() + interval '1 day', 12000, 12000, 2, 'CZK'
+        from workspace_reservations`,
+        [accountId]
+      );
+      await pool.query(
+        `insert into reservation_access_grants
+          (workspace_reservation_id, device_id, state, reservation_starts_at,
+           access_starts_at, access_ends_at, failed_at, failure_code)
+        select id, 'synthetic-door', 'failed', now(), now(),
+          now() + interval '1 day', now(), 'synthetic_failure'
         from workspace_reservations`
       );
       await pool.query("analyze");
