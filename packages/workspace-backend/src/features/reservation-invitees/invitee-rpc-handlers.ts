@@ -105,7 +105,13 @@ export const reservationInviteeRpcHandlersOver = (
                       status: "cooldown" as const,
                       retryAt: refused.refusal.retryAt.toString(),
                     })
-                  : Effect.fail(refused)
+                  : // The answer doesn't say why the resend was refused.
+                    Effect.andThen(
+                      Effect.logWarning("Invitation resend refused", {
+                        cause: refused,
+                      }),
+                      Effect.fail(refused)
+                    )
               )
             );
           },
