@@ -26,7 +26,7 @@ Use /statechart to read each shortest counterexample in plain words, and to rege
 
 ## Coverage
 
-Code sync commit `ed2a3e01d9df1848ba8b89d5f8ed581eab4f535a`.
+Code sync commit `baf55b4c87a981254d38250bfa880b6c26e78db6`.
 
 Paths are under `packages/workspace-backend/src/features/` unless they start with `apps/`.
 
@@ -35,11 +35,11 @@ QR bank transfer, which Fio settles. It applies only to public reservations.
 - `checkout/backend/payment/fio-payment-settlement.service.ts`: `recordMovement`, `claimSettlement`, `dispatchSettlement`, `retryPendingDispatch` and `compareAmount`.
 - `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `resolveFioRecoverySettlement`, `listPendingDispatch`, `pendingFioRefundCondition`, `listForOrder`, `listForStaff` and `markManualRefunded`.
 - `reservation/backend/workspace-reservation.repository.ts`: `updateWinningFioRefundDisposition`, which cancellation and restoration call.
-- `checkout/backend/repositories/qr-payment.repository.ts`: `findByReference` and `hasPayableAttempts`, which gates polling.
+- `checkout/backend/repositories/qr-payment.repository.ts`: `findByReference`, with `hasPayableAttempts` and `mayReceiveLateTransfer`, which gate polling.
 - `checkout/backend/repositories/payment-lifecycle.repository.ts`: `recordVerifiedQrPayment`, `admitLatePublicSettlement`, `canRecoverPublicReservation`, the window branch of `markPaid` with `requireCardSettlementRefund`, and `expirePublicPaymentWindow`.
-- `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasPayableAttempts` gate in claim and finish. Coverage moves only after every movement succeeds.
+- `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasDemand` gate in claim and finish. A late-transfer job from the five-minute `checkout/backend/payment/late-payment-reconciliation.ts` also polls after the payment window. Coverage moves only after every movement succeeds.
 - `checkout/backend/payment/late-payment-recovery.service.ts` decides the outcome of a late payment. `checkout/backend/repositories/late-payment-recovery.repository.ts` settles it and moves the Fio row to `winner`, `refund_required` or `review_required` through `resolveFioRecoverySettlement`.
-- `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the daily fulfillment backstop. It selects orders through `selectStalledPaidFulfillments` in `checkout/backend/fulfillment/fulfillment-ledger.repository.ts`.
+- `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the five-minute fulfillment backstop. It selects orders through `selectStalledPaidFulfillments` in `checkout/backend/fulfillment/fulfillment-ledger.repository.ts`.
 
 Entry pack paid by Nexi card.
 
@@ -100,7 +100,7 @@ QR side:
 
 - One reservation, two credits and the window's card. The card settles in the window, is refunded after another payment won, or starts late recovery. Its in-place retry, hold cleanup and Nexi lookups belong to `verify-checkout-payment-lifecycle`, and the card's recovery task is assumed queued once admitted.
 - Left out: operator cancellation other than of a reservation whose late payment needs a review, a winner flipped to refund by cancellation or restored, hold release and rebooking details, Team Tables, staff completion after refund eligibility, debits, zero amounts, unmatched or absent references (staff can record the return of an incoming one, once, and the row stays listed), the `0558` payout filter, malformed or oversized statements, and observation-time lateness of a credit booked inside the window.
-- A poll reads the statement only while an attempt on the account is payable, or after a later QR checkout wakes polling. A redelivered failed poll is modeled as replaying dispatch only. A credit sent after the window is read only after later QR activity. The specification accepts that, and the model doesn't promise it happens.
+- A poll reads the statement while an attempt on the account is payable, after a later QR checkout wakes polling, or for the late-payment sweep, which looks for transfers until 7 days after an unpaid window ended. A redelivered failed poll is modeled as replaying dispatch only. The model leaves the sweep out, so it doesn't promise that a credit sent after the window is read. `late-payment-reconciliation.postgres.test.ts` covers that.
 - Liveness rests on bounded retries that the model treats as unbounded. Cloud Tasks redelivers a failed poll for at most 24 hours and a recovery task for at most 7 days (`queue-contracts.ts`), and the model assumes a retry succeeds within them. The recovery outcome is a free choice.
 
 Entry-pack side:

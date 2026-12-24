@@ -143,8 +143,20 @@ export function PassPurchasePay({
     setRenewalChecked(false);
   };
 
-  function handlePurchaseFailure(reason: string) {
-    if (reason === "billing-changed" || reason === "payment-in-progress") {
+  function handlePurchaseFailure({
+    reason,
+    replacedByNewerPurchase,
+  }: {
+    readonly reason: string;
+    readonly replacedByNewerPurchase?: true;
+  }) {
+    if (replacedByNewerPurchase) {
+      setExpired(true);
+      setError(m.unlimitedPassCheckoutReplaced({}, { locale }));
+    } else if (
+      reason === "billing-changed" ||
+      reason === "payment-in-progress"
+    ) {
       goToStatus();
     } else if (reason === "quote-expired") {
       if (returnExpiredQuoteToStatus) {
@@ -182,7 +194,7 @@ export function PassPurchasePay({
         clearConsent();
         setError(m.entryPackCheckoutTermsChanged({}, { locale }));
       } else if (data.status === "purchase_error") {
-        handlePurchaseFailure(data.reason);
+        handlePurchaseFailure(data);
       }
     },
   });
@@ -206,7 +218,7 @@ export function PassPurchasePay({
         clearConsent();
         setError(m.entryPackCheckoutTermsChanged({}, { locale }));
       } else if (data.status === "purchase_error") {
-        handlePurchaseFailure(data.reason);
+        handlePurchaseFailure(data);
       }
     },
   });

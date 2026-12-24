@@ -12,6 +12,7 @@ const noRecordFacts = {
   latePaymentRefunded: false,
   restorationEmailOwed: false,
   restorationInvoiceOwed: false,
+  providerMoneyUnsettled: false,
 } satisfies Record<keyof ReservationRecordFacts, false>;
 
 export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>

@@ -26,6 +26,7 @@ import {
 } from "../../db/schema";
 import { isChainTail } from "../accounting/invoice-reads";
 import { pendingFioRefundCondition } from "../checkout/backend/repositories/fio-payment-settlement.repository";
+import { holdsUnsettledProviderMoney } from "../checkout/backend/repositories/unsettled-provider-money";
 import { accessUpdateFailedCondition } from "../reservation/backend/access-update-failure";
 import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { restorationEmailOwedCondition } from "../reservation/owed-restoration-email";
@@ -55,6 +56,8 @@ export type ReservationRecordFacts = {
    * reservation (`isInvoiceReplacedOnRestoration`).
    */
   readonly restorationInvoiceOwed: boolean;
+  /** The provider holds money of an unpaid payment only staff can settle. */
+  readonly providerMoneyUnsettled: boolean;
 };
 
 /** The stored state a reservation's status is read from. */
@@ -326,6 +329,7 @@ const recordConditions = {
       lostInvoiceWithCancellation
     )
   ),
+  providerMoneyUnsettled: hasPaymentAttempt(holdsUnsettledProviderMoney),
 } satisfies Record<keyof ReservationRecordFacts, SQL>;
 
 /** The record facts as columns, to select with a reservation's row. */
@@ -340,6 +344,7 @@ export const reservationRecordFactsSelection = {
   latePaymentRefunded: sql<boolean>`${recordConditions.latePaymentRefunded}`,
   restorationEmailOwed: sql<boolean>`coalesce(${recordConditions.restorationEmailOwed}, false)`,
   restorationInvoiceOwed: sql<boolean>`${recordConditions.restorationInvoiceOwed}`,
+  providerMoneyUnsettled: sql<boolean>`${recordConditions.providerMoneyUnsettled}`,
 } satisfies Record<keyof ReservationRecordFacts, SQL<boolean>>;
 
 const recorded = (name: keyof ReservationRecordFacts): ReservationFact => ({
@@ -353,6 +358,7 @@ export const latePaymentRecovering = recorded("latePaymentRecovering");
 export const latePaymentNeedsReview = recorded("latePaymentNeedsReview");
 export const latePaymentRefundOwed = recorded("latePaymentRefundOwed");
 export const latePaymentRefunded = recorded("latePaymentRefunded");
+export const providerMoneyUnsettled = recorded("providerMoneyUnsettled");
 
 export const withdrawn: ReservationFact = {
   ...recorded("withdrawn"),

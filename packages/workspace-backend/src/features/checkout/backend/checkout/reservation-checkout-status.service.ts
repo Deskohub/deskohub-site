@@ -66,6 +66,7 @@ import {
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
+import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   type CheckoutReservationStatusKind,
@@ -162,6 +163,18 @@ type CheckoutReservationStatusViewModelBase = CheckoutStatusViewModelBase &
      * cancels an abandoned page.
      */
     readonly paymentPageReopenable?: true;
+    /**
+     * Marks an unpaid order whose payment can never be retried in place, so
+     * only booking again is left. With `paymentUnfinishedAtBankStep` it was
+     * released at the bank step; otherwise it could also be paid by QR, and a
+     * bank transfer sent for it may still arrive.
+     */
+    readonly paymentRetryUnavailable?: true;
+    /**
+     * Marks an unpaid order released while its payment was unfinished at the
+     * bank step. Money that still arrives on it is refunded.
+     */
+    readonly paymentUnfinishedAtBankStep?: true;
     /**
      * What booking the order's reservation again sends, read from the same
      * stored details and Dotypos reservation as the summary.
@@ -839,6 +852,17 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       : fulfillmentStatus;
   });
 
+  /** The newest attempt decides, as it does for a payment retry. */
+  const isPaymentUnfinishedAtBankStep = (reservation: WorkspaceReservation) =>
+    paymentAttempts
+      .findNewestForReservation(reservation.id)
+      .pipe(
+        Effect.map(
+          (attempt) =>
+            attempt?.failureCode === paymentUnfinishedAtBankStepFailureCode
+        )
+      );
+
   /** Derives the customer status from the local and provider states. */
   const resolveStatusKind = Effect.fn(
     "CheckoutStatusService.resolveStatusKind"
@@ -896,10 +920,21 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     const paymentPageReopenable =
       statusKind === "pending" &&
       pendingPaymentTiming?.paymentPageReopenable === true;
+    // The retry itself refuses both kinds of order.
+    const { offersPaymentRetryInPlace } = checkoutStatusTraits[statusKind];
+    const paymentUnfinishedAtBankStep =
+      offersPaymentRetryInPlace &&
+      (yield* isPaymentUnfinishedAtBankStep(reservation));
+    const paymentRetryUnavailable =
+      paymentUnfinishedAtBankStep ||
+      (offersPaymentRetryInPlace &&
+        (yield* qrPayments.findPaymentWindow(reservation.id)) !== null);
     return {
       latePaymentStatusKind,
       statusKind,
       paymentPageReopenable,
+      paymentRetryUnavailable,
+      paymentUnfinishedAtBankStep,
     };
   });
 
@@ -945,6 +980,8 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
           statusKind,
           fulfillmentStatus,
           paymentPageReopenable,
+          paymentRetryUnavailable,
+          paymentUnfinishedAtBankStep,
           supportContactPrefill,
           reservationPeople,
         },
@@ -1053,6 +1090,12 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         ...(supportContactPrefill && { supportContactPrefill }),
         ...(paymentPageReopenable && {
           paymentPageReopenable: true as const,
+        }),
+        ...(paymentRetryUnavailable && {
+          paymentRetryUnavailable: true as const,
+        }),
+        ...(paymentUnfinishedAtBankStep && {
+          paymentUnfinishedAtBankStep: true as const,
         }),
         // A late payment that settled takes over the status, and with it the
         // retry of the payment it replaced.

@@ -5443,6 +5443,61 @@ describe("what a restore left unfinished, which older websites drop", () => {
   });
 });
 
+test("a payment Nexi still holds money of is a field older websites drop", () => {
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  // What the backend sends for one: only codes released websites know.
+  const summary = {
+    ...adminReservation,
+    status: {
+      group: "attention",
+      code: "recovery_review",
+      label: "Recovery review",
+    },
+    statusNote: "Payment needs review",
+    statusNoteCode: "payment_review",
+  };
+  const list = {
+    items: [summary],
+    page: 1,
+    pageCount: 1,
+    total: 1,
+    dateFilterUnavailable: false,
+    dateSortUnavailable: false,
+  };
+  const older = {
+    ...adminReservationDetail,
+    operatorNotice: null,
+    reservation: summary,
+    otherCustomerReservations: [summary],
+    sameDateReservations: [summary],
+  };
+  const detail = {
+    ...older,
+    unsettledPayments: [
+      { paymentAttemptId: "attempt-authorized", problem: "not_captured" },
+      { paymentAttemptId: "attempt-mismatch", problem: "mismatch" },
+      { paymentAttemptId: "attempt-partly", problem: "partly_refunded" },
+    ],
+  };
+  for (const [tag, sent, read] of [
+    ["AdminReservations.listReservations", list, list],
+    ["AdminReservations.getReservation", detail, older],
+  ] as const) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(sent);
+    expect<unknown>(
+      readAdminReservationsBaseline(tag, "success", bytes)
+    ).toEqual(read);
+  }
+});
+
 test("a published campaign email carries its purpose, which older websites drop", () => {
   const tag = "AdminCampaigns.listPublishedEmails";
   const rpc = WorkspaceRpcs.requests.get(tag);
