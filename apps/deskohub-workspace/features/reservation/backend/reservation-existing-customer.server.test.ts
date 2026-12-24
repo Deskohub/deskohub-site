@@ -5,8 +5,9 @@ import {
   type CustomerLastReservation,
   isCustomerLastReservationForKind,
 } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import { ReservationAvailabilityQueryRejected } from "@deskohub/workspace-rpc";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Deferred, Effect, Layer } from "effect";
+import { ConfigProvider, Deferred, Effect, Layer } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import {
   type CurrentLinkedAccount,
@@ -31,17 +32,57 @@ import { reservationCustomerEmailSchema } from "@/features/reservation/reservati
 import {
   getMeetingRoomAvailabilityQuery,
   type WorkspaceAvailability,
+  type WorkspaceAvailabilityQuery,
 } from "@/features/reservation/workspace-availability";
 import { getReviewAccountContact } from "@/features/review-accounts";
 import { CustomerLastReservationService } from "./customer-last-reservation.service";
-import {
-  AvailabilityQueryInvalid,
-  WorkspaceAvailabilityService,
-} from "./workspace-availability.service";
 
 const testEmailAddressForAda = testEmailAddress("ada");
 
 mock.module("server-only", () => ({}));
+
+let answerAvailability: (
+  query: WorkspaceAvailabilityQuery
+) => Effect.Effect<WorkspaceAvailability, ReservationAvailabilityQueryRejected>;
+const rpcClient = await import("@/shared/rpc/workspace-rpc-client.server");
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcClient,
+  withWorkspaceRpcClient: (
+    _caller: Parameters<typeof rpcClient.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcClient.withWorkspaceRpcClient>[1],
+    call: (client: {
+      readonly reservationAvailability: (input: {
+        readonly query: WorkspaceAvailabilityQuery;
+      }) => ReturnType<typeof answerAvailability>;
+    }) => unknown
+  ) =>
+    call({ reservationAvailability: ({ query }) => answerAvailability(query) }),
+}));
+const passGates = await import(
+  "@/features/passes/backend/cowork-passes-release-gate"
+);
+mock.module("@/features/passes/backend/cowork-passes-release-gate", () => ({
+  ...passGates,
+  CoworkPassesReleaseGateForRun:
+    passGates.CoworkPassesReleaseGate.fromDecision(true),
+}));
+const teamGate = await import(
+  "@/features/team-table/backend/team-table-release-gate"
+);
+mock.module(
+  "@/features/team-table/backend/team-table-release-gate-run",
+  () => ({
+    TeamTableReleaseGateForRun:
+      teamGate.TeamTableReleaseGate.fromDecision(true),
+  })
+);
+const readsFromBackend = ConfigProvider.layer(
+  ConfigProvider.fromEnvRecord({
+    ...process.env,
+    WORKSPACE_RESERVATION_READS_TRANSPORT: "rpc",
+    VERCEL_ENV: "production",
+  })
+);
 
 const {
   isRememberedCoworkOfferAvailable,
@@ -495,25 +536,18 @@ describe("loadReservationCheckoutAccount", () => {
 });
 
 describe("remembered reservation option availability", () => {
-  // The checks provide the live availability layer themselves, so the test
-  // swaps it for a fake that answers the current scenario.
+  // The checks load availability as the reservation pages do, so the test
+  // answers for the backend those pages read from.
   const date = "2099-06-10";
   let availability: Effect.Effect<
     WorkspaceAvailability,
-    AvailabilityQueryInvalid
+    ReservationAvailabilityQueryRejected
   >;
-  const getAvailability = mock(
-    (
-      _request: Parameters<
-        WorkspaceAvailabilityService["Service"]["getAvailability"]
-      >[0]
-    ) => availability
-  );
-
-  const originalAvailabilityLive = WorkspaceAvailabilityService.Live;
-  WorkspaceAvailabilityService.Live = Layer.mock(WorkspaceAvailabilityService, {
-    getAvailability,
-  });
+  const queries: WorkspaceAvailabilityQuery[] = [];
+  answerAvailability = (query) => {
+    queries.push(query);
+    return availability;
+  };
 
   const availableOn = (
     overrides: Partial<WorkspaceAvailability> = {}
@@ -533,23 +567,28 @@ describe("remembered reservation option availability", () => {
 
   beforeEach(() => {
     availability = Effect.succeed(availableOn());
-    getAvailability.mockClear();
+    queries.length = 0;
   });
 
   // The checks are Effects the page recipe runs; each test runs one alone.
   const coworkOfferAvailable = (
     offer: Parameters<typeof isRememberedCoworkOfferAvailable>[0]
-  ) => Effect.runPromise(isRememberedCoworkOfferAvailable(offer));
+  ) =>
+    Effect.runPromise(
+      isRememberedCoworkOfferAvailable(offer).pipe(
+        Effect.provide(readsFromBackend)
+      )
+    );
   const meetingRoomReservationAvailable = (
     remembered: Parameters<
       typeof isRememberedMeetingRoomReservationAvailable
     >[0]
   ) =>
-    Effect.runPromise(isRememberedMeetingRoomReservationAvailable(remembered));
-
-  afterAll(() => {
-    WorkspaceAvailabilityService.Live = originalAvailabilityLive;
-  });
+    Effect.runPromise(
+      isRememberedMeetingRoomReservationAvailable(remembered).pipe(
+        Effect.provide(readsFromBackend)
+      )
+    );
 
   test("queries the remembered cowork offer on the form's date", async () => {
     expect(
@@ -567,30 +606,22 @@ describe("remembered reservation option availability", () => {
       })
     ).toBe(true);
 
-    expect(getAvailability.mock.calls).toEqual([
-      [
-        {
-          query: {
-            kind: "cowork",
-            from: date,
-            to: date,
-            date,
-            entryTier: "reserved-desk",
-            monitorOption: "2x27-qhd",
-          },
-        },
-      ],
-      [
-        {
-          query: {
-            kind: "cowork",
-            from: date,
-            to: date,
-            date,
-            entryTier: "open-space",
-          },
-        },
-      ],
+    expect(queries).toEqual([
+      {
+        kind: "cowork",
+        from: date,
+        to: date,
+        date,
+        entryTier: "reserved-desk",
+        monitorOption: "2x27-qhd",
+      },
+      {
+        kind: "cowork",
+        from: date,
+        to: date,
+        date,
+        entryTier: "open-space",
+      },
     ]);
   });
 
@@ -607,7 +638,7 @@ describe("remembered reservation option availability", () => {
     ).toBe(false);
 
     availability = Effect.fail(
-      new AvailabilityQueryInvalid({ message: "Invalid availability date." })
+      new ReservationAvailabilityQueryRejected({ reason: "invalid" })
     );
     expect(
       await coworkOfferAvailable({
@@ -630,10 +661,8 @@ describe("remembered reservation option availability", () => {
         startDateTime: `${date}T09:00`,
       })
     ).toBe(true);
-    expect(interval).not.toBeNull();
-    expect(getAvailability.mock.calls).toEqual([
-      [{ query: interval && getMeetingRoomAvailabilityQuery(interval) }],
-    ]);
+    if (!interval) throw new Error("Expected an interval");
+    expect(queries).toEqual([getMeetingRoomAvailabilityQuery(interval)]);
   });
 
   test("reads the meeting room as unavailable when it's taken, unknown, or the start is invalid", async () => {
@@ -648,17 +677,17 @@ describe("remembered reservation option availability", () => {
     expect(await meetingRoomReservationAvailable(remembered)).toBe(false);
 
     availability = Effect.fail(
-      new AvailabilityQueryInvalid({ message: "Invalid availability date." })
+      new ReservationAvailabilityQueryRejected({ reason: "invalid" })
     );
     expect(await meetingRoomReservationAvailable(remembered)).toBe(false);
 
-    getAvailability.mockClear();
+    queries.length = 0;
     expect(
       await meetingRoomReservationAvailable({
         ...remembered,
         startDateTime: "not-a-start",
       })
     ).toBe(false);
-    expect(getAvailability).not.toHaveBeenCalled();
+    expect(queries).toEqual([]);
   });
 });
