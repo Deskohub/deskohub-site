@@ -80,9 +80,16 @@ type Visit = {
   readonly cookie: Awaited<ReturnType<typeof setCookieOf>> | undefined;
   readonly live?: Partial<DotyposReservation>;
   readonly removedGuest?: boolean;
+  /** The customer withdrew, and the cancellation is still under way. */
+  readonly withdrawn?: boolean;
 };
 
-const provideVisit = ({ now, live, removedGuest = false }: Visit) => {
+const provideVisit = ({
+  now,
+  live,
+  removedGuest = false,
+  withdrawn = false,
+}: Visit) => {
   const signedOut = Effect.fail(
     new CustomerAccountAccessError({ reason: "unauthenticated" })
   );
@@ -113,9 +120,11 @@ const provideVisit = ({ now, live, removedGuest = false }: Visit) => {
             coffee: false,
           },
         }),
+      isWithdrawn: () => Effect.succeed(withdrawn),
       isBookingRunning: () =>
         Effect.succeed(
           record.status === "CONFIRMED" &&
+            !withdrawn &&
             Temporal.Instant.compare(now, at(record.endDate)) < 0
         ),
     }),
@@ -242,6 +251,18 @@ describe.each(viewers)("a %s who opened their emailed link", (viewer) => {
       await visit({ now: openingDay, cookie, live: { status: "CANCELLED" } })
     ).toMatchObject({ state: "unavailable", reason: "reservation-state" });
   });
+
+  test("sees no PIN and no date for it once the customer withdrew", async () => {
+    const cookie = await setCookieOf(viewer);
+
+    for (const now of [openedAt.add({ hours: 1 }), openingDay]) {
+      expect(await visit({ now, cookie, withdrawn: true })).toEqual({
+        state: "unavailable",
+        reason: "reservation-state",
+        ...(viewer === "invitee" && { viewer }),
+      });
+    }
+  });
 });
 
 test("a removed guest loses access at once and isn't sent back to their link", async () => {
@@ -273,6 +294,9 @@ test("the customer's link opens the status page until the booking ends or is can
       live: { status: "CANCELLED" },
     })
   ).toBe(false);
+  expect(await seesStatus({ now: openingDay, cookie, withdrawn: true })).toBe(
+    false
+  );
 });
 
 test("the backend's status and payment reads follow the same rule", async () => {
