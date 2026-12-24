@@ -1,5 +1,6 @@
 import { providerOrderAbandonmentTimeoutMinutes } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import { endedUnpaidPaymentStates } from "@deskohub/workspace-domain/features/order/order";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   and,
   asc,
@@ -27,6 +28,7 @@ import {
   workspaceReservations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
+import { LatePaymentMoneyService } from "../../checkout/backend/payment/late-payment-money.service";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "../../checkout/backend/payment/payment-provider";
 import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
@@ -40,7 +42,10 @@ import { OpenSpaceTableMoves } from "../../team-table/backend/open-space-table-m
 import { reconcileTeamTableHolds } from "../../team-table/backend/reconcile-team-table-holds";
 import { reconcilePassChanges } from "../admin/complete-pass-change";
 import { entryPackGiftInvitationDue } from "./entry-pack-gift";
-import { settlePassPurchase } from "./entry-pack-settlement";
+import {
+  requireFullPassRefund,
+  settlePassPurchase,
+} from "./entry-pack-settlement";
 import { hasPendingPassChange } from "./pass-administration-pending";
 import { checkPassPayment, isEndedPaymentCheckDue } from "./pass-payment-check";
 import { unfinishedPassFulfillmentStates } from "./unfinished-pass-purchase";
@@ -349,12 +354,14 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
 
 /**
  * Records a refund Nexi made since a recovery stopped, so that the recovery
- * can't grant a pass whose money went back. Fails when Nexi doesn't answer.
+ * can't grant a pass whose money went back. When Nexi doesn't say how much did,
+ * staff owe the whole refund. Fails when Nexi doesn't answer.
  */
 const recordReturnedMoney = Effect.fn("passPurchase.recordReturnedMoney")(
   function* (paymentAttemptId: typeof paymentAttempts.$inferSelect.id) {
-    const { db } = yield* WorkspaceDatabase;
+    const { db, transaction } = yield* WorkspaceDatabase;
     const refunds = yield* PaymentRefundService;
+    const money = yield* LatePaymentMoneyService;
     const [row] = yield* db
       .select({ attempt: paymentAttempts, correlationId: orders.correlationId })
       .from(paymentAttempts)
@@ -362,12 +369,29 @@ const recordReturnedMoney = Effect.fn("passPurchase.recordReturnedMoney")(
       .where(eq(paymentAttempts.id, paymentAttemptId));
     const attempt = row && toPaymentAttempt(row.attempt);
     if (row && attempt && isProviderPaymentAttempt(attempt)) {
-      yield* refunds.reconcileAttempt({
+      const refund = yield* refunds.reconcileAttempt({
         attempt,
         correlationId: row.correlationId,
       });
+      if (
+        refund === "no_refund" &&
+        (yield* money.check(paymentAttemptId)) === "partly_returned"
+      ) {
+        yield* transaction(
+          Effect.gen(function* () {
+            const [current] = yield* db
+              .select()
+              .from(paymentAttempts)
+              .where(eq(paymentAttempts.id, paymentAttemptId))
+              .for("update");
+            if (current)
+              yield* requireFullPassRefund(current, yield* currentInstant);
+          })
+        );
+      }
     }
-  }
+  },
+  Effect.provide(LatePaymentMoneyService.Default)
 );
 
 export const runPassPurchaseReconciliation = Effect.fn(

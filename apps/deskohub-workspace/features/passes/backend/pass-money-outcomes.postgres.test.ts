@@ -77,14 +77,21 @@ type Outcome =
 
 const cells: readonly (readonly [NexiMoneyAnswer, Outcome])[] = [
   ["declined", "ended"],
+  ["cancelled by the customer", "ended"],
+  ["declined, then cancelled by the customer", "ended"],
+  ["without operations", "ended"],
+  ["of an unknown result", "not_captured"],
+  ["of an unknown type", "not_captured"],
   ["authorized", "not_captured"],
   ["captured", "granted"],
+  ["with a refund pending", "granted"],
   ["partly captured", "mismatch"],
   ["voided", "ended"],
   ["voided after capture", "ended"],
   ["refunded", "ended"],
   ["refunded before settlement", "ended"],
   ["partly refunded", "partly_refunded"],
+  ["refunded by an unknown amount", "partly_refunded"],
   ["wrong amount", "mismatch"],
   ["wrong amount, refunded", "ended"],
 ];
@@ -96,7 +103,7 @@ const staffStatuses: Partial<Record<string, Outcome>> = {
 };
 
 /** One Dotypos for every test, with a desk for each pass. */
-const desks = Array.from({ length: 60 }, (_, index) =>
+const desks = Array.from({ length: 90 }, (_, index) =>
   Schema.decodeUnknownSync(DotyposTableSchema)({
     id: String(100 + index),
     _cloudId: "1",
@@ -551,5 +558,40 @@ describe.skipIf(!testDatabase)(
       ]);
       expect(job.fulfilled).toEqual([]);
     });
+
+    test.each([
+      ["partly refunded", 5_000],
+      ["refunded by an unknown amount", null],
+    ] as const)(
+      "an Unlimited pass isn't granted when its payment is %s while its days are booked again",
+      async (money, refundedAmountValue) => {
+        const pass = await insertPass("unlimited", "failed");
+        await insertUnsettledNotification(
+          pass.attemptId,
+          pass.now.add({ minutes: 1 })
+        );
+        const job = makeJob(pass);
+        job.failDotypos(true);
+        await job.at(pass.now.add({ minutes: 6 }), "captured").catch(() => {});
+        expect((await read(pass)).attempts).toMatchObject([{ state: "paid" }]);
+
+        job.failDotypos(false);
+        await job.at(pass.now.add({ minutes: 12 }), money);
+
+        // Staff owe the rest, which stays on their refund list until it's back.
+        const { order, purchase, attempts } = await read(pass);
+        expect(order.paymentState).toBe("failed");
+        expect(purchase.status).toBe("void");
+        expect(attempts).toMatchObject([
+          {
+            state: "paid",
+            refundState: "required",
+            refundTargetValue: 35_000,
+            refundedAmountValue,
+          },
+        ]);
+        expect(job.fulfilled).toEqual([]);
+      }
+    );
   }
 );
