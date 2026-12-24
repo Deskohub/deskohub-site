@@ -1,18 +1,28 @@
+-- Release this only once 20261224094619_approved_database_changes is live in
+-- production, never together with it. All pending migrations run in one
+-- transaction, and that one locks every booking until the transaction ends.
+--
 -- Nothing may issue, move or cancel a door code between the backfill and the
--- triggers. The running release holds a code's row while it waits for other
--- tables, so don't queue behind it: let go and retry while the table is busy.
--- Reads continue.
+-- triggers. The running release holds a code's row while it waits for its
+-- booking, so don't queue behind it: let go and retry while the table is busy.
+-- Reads continue. If an earlier migration already wrote in this transaction,
+-- its locks can't be let go, and that request may be waiting for them: try once
+-- and fail, which undoes both migrations.
 DO $$
+DECLARE
+	attempts integer := CASE WHEN pg_current_xact_id_if_assigned() IS NULL THEN 600 ELSE 1 END;
 BEGIN
-	FOR attempt IN 1..600 LOOP
+	FOR attempt IN 1..attempts LOOP
 		BEGIN
 			LOCK TABLE "reservation_access_grants" IN EXCLUSIVE MODE NOWAIT;
 			RETURN;
 		EXCEPTION WHEN lock_not_available THEN
-			PERFORM pg_sleep(0.1);
+			IF attempt < attempts THEN
+				PERFORM pg_sleep(0.1);
+			END IF;
 		END;
 	END LOOP;
-	RAISE lock_not_available USING MESSAGE = 'The table stayed busy for a minute. Nothing was changed; run the migration again.';
+	RAISE lock_not_available USING MESSAGE = 'reservation_access_grants is busy. Nothing was changed; run the migration again.';
 END;
 $$;
 --> statement-breakpoint
@@ -49,7 +59,7 @@ $$ LANGUAGE sql IMMUTABLE;
 --> statement-breakpoint
 -- The PIN each grant holds or held last. Replaced ones left no trace. The lock
 -- accepts a PIN for whole Prague hours, which are whole UTC hours too, and
--- never from before the hour it was issued in.
+-- never from before the hour it was requested in.
 INSERT INTO "reservation_access_pins" (
 	"grant_id", "device_id", "provider_credential_id", "access_name",
 	"valid_from", "valid_until", "issued_at", "retired_at", "retirement_reason"
@@ -59,7 +69,7 @@ SELECT
 	"device_id",
 	"provider_credential_id",
 	coalesce("access_name", left('Deskohub ' || "workspace_reservation_id", 60)),
-	CASE WHEN "issued_hour" < "end_hour" THEN greatest("start_hour", "issued_hour") ELSE "start_hour" END,
+	CASE WHEN "requested_hour" < "end_hour" THEN greatest("start_hour", "requested_hour") ELSE "start_hour" END,
 	"end_hour",
 	"issued_at",
 	CASE WHEN "state" <> 'issued' THEN coalesce("failed_at", "updated_at") END,
@@ -68,7 +78,7 @@ FROM (
 	SELECT
 		*,
 		date_trunc('hour', "access_starts_at", 'UTC') AS "start_hour",
-		date_trunc('hour', "issued_at", 'UTC') AS "issued_hour",
+		date_trunc('hour', coalesce("provisioning_started_at", "issued_at"), 'UTC') AS "requested_hour",
 		date_trunc('hour', "access_ends_at" + interval '1 hour' - interval '1 microsecond', 'UTC') AS "end_hour"
 	FROM "reservation_access_grants"
 	WHERE "provider_credential_id" IS NOT NULL AND "issued_at" IS NOT NULL
@@ -78,7 +88,7 @@ FROM (
 -- that does writes the row first, so this finds nothing left to do.
 CREATE FUNCTION "record_reservation_access_pin"() RETURNS trigger AS $$
 DECLARE
-	"issued_hour" timestamptz := date_trunc('hour', NEW."issued_at", 'UTC');
+	"requested_hour" timestamptz := date_trunc('hour', coalesce(NEW."provisioning_started_at", NEW."issued_at"), 'UTC');
 	"start_hour" timestamptz := date_trunc('hour', NEW."access_starts_at", 'UTC');
 	"end_hour" timestamptz := date_trunc('hour', NEW."access_ends_at" + interval '1 hour' - interval '1 microsecond', 'UTC');
 BEGIN
@@ -91,7 +101,7 @@ BEGIN
 			NEW."device_id",
 			NEW."provider_credential_id",
 			coalesce(NEW."access_name", left('Deskohub ' || NEW."workspace_reservation_id", 60)),
-			CASE WHEN "issued_hour" < "end_hour" THEN greatest("start_hour", "issued_hour") ELSE "start_hour" END,
+			CASE WHEN "requested_hour" < "end_hour" THEN greatest("start_hour", "requested_hour") ELSE "start_hour" END,
 			"end_hour",
 			NEW."issued_at"
 		)

@@ -15,15 +15,20 @@ import {
 } from "../migration-scratch-database.test-utils";
 
 const MIGRATION_DIR = "20261224170327_reservation_access_pins";
+const COMBINED_MIGRATION_DIR = "20261224094619_approved_database_changes";
 const testDatabaseUrl = process.env.WORKSPACE_TEST_DATABASE_URL;
 const accessCode = "246813579";
 
-/** Runs against a database in the state production is in before the migration. */
+/**
+ * Runs against a database in the state production is in before the migration,
+ * or before `first`, an earlier one still pending with it.
+ */
 const beforeMigration = async (
-  run: (pool: Pool, migrateRemaining: () => Promise<void>) => Promise<void>
+  run: (pool: Pool, migrateRemaining: () => Promise<void>) => Promise<void>,
+  first = MIGRATION_DIR
 ) => {
   assert(testDatabaseUrl);
-  const earlier = await linkMigrationsBefore(MIGRATION_DIR);
+  const earlier = await linkMigrationsBefore(first);
   try {
     await withScratchDatabase(testDatabaseUrl, "access_pins", async (pool) => {
       await migrate(drizzle({ client: pool }), { migrationsFolder: earlier });
@@ -146,7 +151,16 @@ describe.skipIf(!testDatabaseUrl)("reservation access PINs migration", () => {
           state: "issued",
           access_code: accessCode,
           ...issued,
+          provisioning_started_at: "2099-07-01T11:19:58Z",
           issued_at: "2099-07-01T11:20:00Z",
+        },
+        // The lock answered after a full hour had passed.
+        "issued-across-hours": {
+          state: "issued",
+          access_code: accessCode,
+          ...issued,
+          provisioning_started_at: "2099-07-01T10:59:59Z",
+          issued_at: "2099-07-01T11:00:01Z",
         },
         "cancelled-here": {
           state: "expired",
@@ -211,6 +225,9 @@ describe.skipIf(!testDatabaseUrl)("reservation access PINs migration", () => {
         "whole-hours": [named("whole-hours")],
         "issued-late": [
           { ...named("issued-late"), valid_from: "2099-07-01 11:00" },
+        ],
+        "issued-across-hours": [
+          { ...named("issued-across-hours"), valid_from: "2099-07-01 10:00" },
         ],
         unnamed: [{ ...pin, access_name: "Deskohub unnamed" }],
         "cancelled-here": [
@@ -392,6 +409,10 @@ describe.skipIf(!testDatabaseUrl)("reservation access PINs migration", () => {
             "update reservation_access_grants set updated_at = now() where id = 'grant-other'"
           );
           expect(changed.rowCount).toBe(1);
+          const read = await request.query(
+            "select id from workspace_reservations where id = 'busy'"
+          );
+          expect(read.rowCount).toBe(1);
         } finally {
           await request.end();
         }
@@ -404,5 +425,43 @@ describe.skipIf(!testDatabaseUrl)("reservation access PINs migration", () => {
       );
       expect(rows).toEqual([{ created: true }]);
     });
+  }, 60_000);
+
+  test("fails at once instead of waiting while an earlier migration's locks are held", async () => {
+    await beforeMigration(async (pool, migrateTogether) => {
+      await insertGrant(pool, "busy", { state: "pending" });
+      // A request claiming a door code: it holds the code's row, then needs
+      // its booking, which the earlier migration has locked by then.
+      const claim = await holdPostgresTransaction(
+        pool,
+        "select id from reservation_access_grants where id = 'grant-busy' for update",
+        []
+      );
+      const outcome = await Promise.race([
+        migrateTogether().then(
+          () => "applied",
+          (error) => String(error.cause?.message)
+        ),
+        Bun.sleep(10_000).then(() => "still waiting"),
+      ]);
+      const booking = await pool.query(
+        "select id from workspace_reservations where id = 'busy' for share nowait"
+      );
+      await claim.commit();
+      expect(outcome).toContain("reservation_access_grants is busy");
+      expect(booking.rowCount).toBe(1);
+
+      // Neither migration is left half done, and repeating them works.
+      const applied = async () =>
+        (
+          await pool.query(
+            "select name from drizzle.__drizzle_migrations where name in ($1, $2) order by name",
+            [COMBINED_MIGRATION_DIR, MIGRATION_DIR]
+          )
+        ).rows.map(({ name }) => name);
+      expect(await applied()).toEqual([]);
+      await migrateTogether();
+      expect(await applied()).toEqual([COMBINED_MIGRATION_DIR, MIGRATION_DIR]);
+    }, COMBINED_MIGRATION_DIR);
   }, 60_000);
 });

@@ -12,7 +12,11 @@ import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { reservationAccessGrants, reservationAccessPins } from "@/db/schema";
+import {
+  reservationAccessGrants,
+  reservationAccessPins,
+  workspaceReservations,
+} from "@/db/schema";
 import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -101,6 +105,21 @@ describe.skipIf(!withTriggers).each([
       Effect.flatMap(ReservationAccessService, (access) =>
         access.issueForReservation({ reservationId, ...span })
       );
+    const restore = Effect.gen(function* () {
+      const { db, transaction } = yield* WorkspaceDatabase;
+      const access = yield* ReservationAccessService;
+      yield* db
+        .update(workspaceReservations)
+        .set({ reservationState: "confirmed" })
+        .where(eq(workspaceReservations.id, reservationId));
+      yield* transaction(
+        access.prepareRestoredAccess({
+          reservationId,
+          ...booking,
+          now: Temporal.Now.instant(),
+        })
+      );
+    });
     const cancel = Effect.flatMap(
       WorkspaceReservationRepository,
       (reservations) =>
@@ -115,6 +134,7 @@ describe.skipIf(!withTriggers).each([
       run,
       issue: (span = booking) => run(issue(span)),
       cancel: () => run(cancel),
+      restore: () => run(restore),
       cancelWhileIssuing: () => {
         whileIssuing = cancel.pipe(Effect.provide(layer));
       },
@@ -169,6 +189,30 @@ describe.skipIf(!withTriggers).each([
     expect((await f.grant())?.providerCredentialId).toBe(
       IgloohomePinIdSchema.make("synthetic-pin-2")
     );
+  });
+
+  test("lists a slot again when the booking moves back to it", async () => {
+    const f = await setUp();
+    await f.issue();
+    await f.issue(movedBy({ hours: 24 }));
+    await f.issue();
+    expect(await f.pins()).toEqual([
+      { ...firstPin, retired: "booking_moved" },
+      { ...nextDayPin, retired: "booking_moved" },
+      { ...firstPin, credential: "synthetic-pin-3", retired: null },
+    ]);
+  });
+
+  test("lists the cancelled PIN beside the one a restored booking gets", async () => {
+    const f = await setUp();
+    await f.issue();
+    await f.cancel();
+    await f.restore();
+    await f.issue();
+    expect(await f.pins()).toEqual([
+      { ...firstPin, retired: "booking_cancelled" },
+      { ...firstPin, credential: "synthetic-pin-2", retired: null },
+    ]);
   });
 
   test("keeps one PIN when the booking moves within its hours", async () => {

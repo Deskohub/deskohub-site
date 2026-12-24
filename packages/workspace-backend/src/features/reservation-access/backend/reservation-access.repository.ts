@@ -11,6 +11,7 @@ import {
   type ReservationAccessGrant,
   type ReservationAccessGrantId,
   type ReservationAccessGrantState,
+  type ReservationAccessPinRetirementReason,
   type ReservationAccessUncertaintyCode,
   reservationAccessGrantIdSchema,
   reservationAccessUncertaintyRetirements,
@@ -128,6 +129,20 @@ export interface ReservationAccessGrantStatus {
   readonly issuedAt: Temporal.Instant | null;
 }
 
+/**
+ * One PIN a reservation was given: the hours the lock accepts it, and when and
+ * why Workspace stopped giving it to the reservation. The PIN, its provider
+ * credential id, the device id and the access name are not part of it.
+ */
+export interface ReservationAccessIssuedPin {
+  readonly workspaceReservationId: WorkspaceReservationId;
+  readonly validFrom: Temporal.Instant;
+  readonly validUntil: Temporal.Instant;
+  readonly issuedAt: Temporal.Instant;
+  readonly retiredAt: Temporal.Instant | null;
+  readonly retirementReason: ReservationAccessPinRetirementReason | null;
+}
+
 export interface IReservationAccessRepository {
   /**
    * Creates the grant, or resets a retryable one, for a target. An issued
@@ -159,6 +174,17 @@ export interface IReservationAccessRepository {
     readonly limit: number;
   }) => Effect.Effect<
     readonly ReservationAccessGrantStatus[],
+    ReservationAccessStorageError | ReadLimitExceededError
+  >;
+  /**
+   * Every PIN the listed reservations were given, earlier ones included,
+   * oldest first. Scoped and bounded like `listForReservations`.
+   */
+  readonly listIssuedPinsForReservations: (input: {
+    readonly workspaceReservationIds: readonly WorkspaceReservationId[];
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly ReservationAccessIssuedPin[],
     ReservationAccessStorageError | ReadLimitExceededError
   >;
   /**
@@ -341,6 +367,51 @@ export class ReservationAccessRepository extends Context.Service<
         return yield* requireWithinReadLimit(rows, input.limit);
       });
 
+      const listIssuedPinsForReservations = Effect.fn(
+        "ReservationAccessRepository.listIssuedPinsForReservations"
+      )(function* (input: {
+        readonly workspaceReservationIds: readonly WorkspaceReservationId[];
+        readonly limit: number;
+      }) {
+        if (input.workspaceReservationIds.length === 0) return [];
+        const rows: readonly ReservationAccessIssuedPin[] = yield* db
+          .select({
+            workspaceReservationId:
+              reservationAccessGrants.workspaceReservationId,
+            validFrom: reservationAccessPins.validFrom,
+            validUntil: reservationAccessPins.validUntil,
+            issuedAt: reservationAccessPins.issuedAt,
+            retiredAt: reservationAccessPins.retiredAt,
+            retirementReason: reservationAccessPins.retirementReason,
+          })
+          .from(reservationAccessPins)
+          .innerJoin(
+            reservationAccessGrants,
+            eq(reservationAccessGrants.id, reservationAccessPins.grantId)
+          )
+          .where(
+            equalsAny(
+              reservationAccessGrants.workspaceReservationId,
+              input.workspaceReservationIds
+            )
+          )
+          .orderBy(
+            asc(reservationAccessPins.issuedAt),
+            asc(reservationAccessPins.id)
+          )
+          .limit(readLimitSentinel(input.limit))
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "load",
+                  message: "Issued reservation PINs could not be loaded.",
+                })
+            )
+          );
+        return yield* requireWithinReadLimit(rows, input.limit);
+      });
+
       const generateGrantId = () =>
         secureRandom
           .uuidV7()
@@ -471,6 +542,7 @@ export class ReservationAccessRepository extends Context.Service<
       return ReservationAccessRepository.of({
         findByReservationId,
         listForReservations,
+        listIssuedPinsForReservations,
         lockForReservation,
         createPending,
         reopenExpired,

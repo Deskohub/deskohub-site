@@ -45,6 +45,7 @@ The lock can't cancel a PIN, and a grant holds only its latest one. `reservation
 - Every write that takes a grant out of `issued` calls `retireCurrentAccessPin` first, in the same transaction and with the grant's row locked. `markIssued` inserts the row, already retired when the grant stopped provisioning during the request.
 - A request with an unknown outcome has no row, because its credential ID was never received; the grant's `uncertain` state stands for it.
 - PINs replaced before the table existed left no trace. The migration recorded only the last one each grant still knew.
+- The self-service data export lists every row's hours and retirement, never the provider credential ID or access name (`listIssuedPinsForReservations`).
 - Two triggers on `reservation_access_grants` serve releases from before the table. `reservation_access_grants_record_pin` records what they do to a PIN, and `reservation_access_grants_copy_start` fills `reservation_starts_at`, the second copy of `access_starts_at`, which only `db/schema/migration-schema.ts` still declares. Drop the triggers, their functions, the column and its declaration together in a later release, once no such release can serve or be rolled back to.
 
 ## Provider outcomes

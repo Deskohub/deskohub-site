@@ -69,6 +69,7 @@ export const ContainerAccountDataExportSources = Layer.effect(
         }),
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
+      issuedPins: accessGrants.listIssuedPinsForReservations,
       withdrawals: (input) =>
         listAccountWithdrawalRecords(input).pipe(withDatabase),
       passkeys: authRecords.passkeys,
