@@ -49,7 +49,7 @@ Admin email campaigns live in `apps/deskohub-workspace/features/email-campaigns/
 - Locale: linked account → latest reservation → consent → `cs-CZ`. The locale condition filters on the same value.
 - Content: the recipient locale's, then the first locale of its registry `fallbackChain` with content, then the first content locale (`campaignContentForRecipient`). Every chain reaches `cs-CZ`, so send, test send and automation activation require Czech content unless the audience is restricted to one locale it has content for (`campaignContentCoversAudience`); missing English content only warns in the composer. Reusable email publication requires only a `cs-CZ` translation (`requiredEmailLocale`); other languages are optional and the editor warns while English is missing.
 - Excluded with a reason: missing from Dotypos, deleted customer, missing email, invalid email (`reservationCustomerEmailSchema`).
-- Duplicates by trimmed, lowercased email: mail the customer who reserved most recently, then the lowest ID, and report the group.
+- Duplicates by trimmed, lowercased email: mail the customer who reserved most recently, then the lowest ID, and report the group. `backend/campaign-mailbox.ts` holds both rules, for one-off sends and automations alike. Plus tags make different mailboxes. A schedule fire lets every sharing customer in and settles the address at delivery (see "One email per address in a schedule fire").
 - Outside production, refuse any send (test sends included) when a recipient is outside `@deskohub.test` (`ensureCampaignRecipientsAllowed`).
 
 ## Confirmation rules
@@ -143,6 +143,19 @@ A flow's Send step may carry three policies (`AutomationStep` `Send` in `@deskoh
 - A restore calls `retractCancellationEvent` (`shared/backend/customer-events/customer-event-retraction.ts`) in its finalize transaction, after it has restored the reservation row. It marks the undone event processed when no intake unit owns it, so the planner neither plans it nor withdraws the restored reservation's runs for it. It skips an event another transaction holds (`SKIP LOCKED`) and never waits, so it adds no lock to the restore's order; intake's reservation recheck withdraws what it skipped. It returns `retracted`, `in_intake`, `processed` or `absent`.
 - The booked event is never replayed. Runs the first cancellation withdrew stay withdrawn.
 - Under D31.7 an automation that took in the first cancellation (its receipt exists, whatever the run's outcome) never fires for a later cancellation of the same reservation. That includes a cancellation intake withdrew because the restore came first. An automation that never received it can fire.
+
+## One email per address in a schedule fire
+
+Customers sharing an address each get a run, whichever fire chunks they came in, and delivery sends the address one email per fire. Event triggers and pass reminders don't share addresses this way: each event or pass sends its own email. The rule lives in `automation/backend/automation-address-claims.ts`.
+
+- The deliver commit claims each sendable schedule run's address in `email_campaign_automation_address_claims` before the customer claims, in the transaction that persists the send. The primary key arbitrates between units committing at once.
+- Within a unit the preferred recipient (`byRecipientPreference`) claims first. Across units the first commit wins, so the chosen customer can differ from a one-off send's; the number of emails can't.
+- A run whose address another open run holds goes back to `waiting` with the deferral cause `shared-email-address` and is rechecked on the tick 15 minutes later. Once the holder has ended, it ends `skipped / already-sent-once`.
+- A holder that ends `skipped`, `failed` or `withdrawn` releases the address, so the other customer still gets the email. A holder that ends `sent` or `unconfirmed` keeps it, because the email may have gone out.
+- Consent takes the stricter result. A holder skipped `consent-withdrawn` keeps the address, and the others end `skipped / consent-withdrawn`; within a unit, a customer who withdrew claims before the rest. Consent withdrawn before the fire leaves that customer out of the pool, as in a one-off send, and doesn't stop a consenting customer's email.
+- The key is an HMAC of the fire and the address under the `address-claim` signing key, never the address or a plain digest. Every listed secret recognizes a claim, so a rotation mid-fire frees none.
+- Planner housekeeping deletes a fire's claims once it has entered all its customers and none of its runs is open. Dry-run rows keep their own key, scoped to the dry run, until the dry run is deleted.
+- The dry run applies the same rule when a unit commits (`onePerAddress` in `automation-previews.ts`), so an address counts once under `would-send` across units and its other customers count as `skipped`.
 
 ## Automation dry run
 
