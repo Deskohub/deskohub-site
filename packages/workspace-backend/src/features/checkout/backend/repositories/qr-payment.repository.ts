@@ -2,7 +2,7 @@ import {
   findReservationOrderId,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, eq, gt, inArray, type SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, ne, or, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
@@ -10,7 +10,14 @@ import {
   reservationPaymentWindows,
   workspaceReservations,
 } from "../../../../db/schema";
+import { fioAccountPolls } from "../../../../db/schema/fio-account-polls";
 import { toPaymentAttempt } from "./payment-attempt.repository";
+
+/**
+ * How long after its payment window a QR payment is still looked for. A
+ * transfer sent before a weekend or holiday can book days later.
+ */
+const lateTransferLookback = { hours: 7 * 24 } as const;
 
 export class QrPaymentRepository extends Context.Service<QrPaymentRepository>()(
   "@deskohub-workspace/checkout/QrPaymentRepository",
@@ -92,6 +99,66 @@ export class QrPaymentRepository extends Context.Service<QrPaymentRepository>()(
             .limit(1);
           return result ? toPaymentAttempt(result.attempt) : null;
         }),
+        /**
+         * Whether an unpaid QR payment's window closed recently enough that a
+         * late transfer for it may still arrive, however its order ended.
+         */
+        mayReceiveLateTransfer: Effect.fnUntraced(function* (
+          accountKey: string
+        ) {
+          const [result] = yield* db
+            .select({ orderId: reservationPaymentWindows.orderId })
+            .from(reservationPaymentWindows)
+            .innerJoin(
+              paymentAttempts,
+              eq(reservationPaymentWindows.qrAttemptId, paymentAttempts.id)
+            )
+            .where(
+              and(
+                eq(reservationPaymentWindows.accountKey, accountKey),
+                mayStillReceiveTransfer()
+              )
+            )
+            .limit(1);
+          return result !== undefined;
+        }),
+        /**
+         * Accounts a late transfer may still reach whose statement nobody has
+         * read since `lastReadBefore`.
+         */
+        findAccountsAwaitingLateTransfers: Effect.fnUntraced(function* (
+          lastReadBefore: Temporal.Instant
+        ) {
+          const rows = yield* db
+            .selectDistinct({
+              accountKey: reservationPaymentWindows.accountKey,
+            })
+            .from(reservationPaymentWindows)
+            .innerJoin(
+              paymentAttempts,
+              eq(reservationPaymentWindows.qrAttemptId, paymentAttempts.id)
+            )
+            .leftJoin(
+              fioAccountPolls,
+              eq(
+                fioAccountPolls.accountKey,
+                reservationPaymentWindows.accountKey
+              )
+            )
+            .where(
+              and(
+                mayStillReceiveTransfer(),
+                or(
+                  isNull(fioAccountPolls.readNotBefore),
+                  lte(
+                    fioAccountPolls.readNotBefore,
+                    new Date(lastReadBefore.epochMilliseconds)
+                  )
+                )
+              )
+            );
+          return rows.map(({ accountKey }) => accountKey);
+        }),
         hasPayableAttempts: Effect.fnUntraced(function* (accountKey: string) {
           const [result] = yield* db
             .select({ id: workspaceReservations.id })
@@ -122,3 +189,15 @@ export class QrPaymentRepository extends Context.Service<QrPaymentRepository>()(
 ) {
   static readonly Default = Layer.effect(this, this.make);
 }
+
+const mayStillReceiveTransfer = () => {
+  const now = Temporal.Now.instant();
+  return and(
+    gt(
+      reservationPaymentWindows.expiresAt,
+      now.subtract(lateTransferLookback)
+    ),
+    lte(reservationPaymentWindows.expiresAt, now),
+    ne(paymentAttempts.state, "paid")
+  );
+};

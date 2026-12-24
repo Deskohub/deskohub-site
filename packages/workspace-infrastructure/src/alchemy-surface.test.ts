@@ -208,6 +208,7 @@ describe("Alchemy beta.87 surface", () => {
       WorkspaceEmailAutomationUnitEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceFioAccountPollEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspaceFioAccountPollEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
+      WorkspaceFioAccountPollEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerApi: `serviceAccount:${apiRuntime}`,

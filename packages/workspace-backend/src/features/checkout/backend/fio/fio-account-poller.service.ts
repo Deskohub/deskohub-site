@@ -80,6 +80,17 @@ export class FioAccountPoller extends Context.Service<
       const settlements = yield* FioPaymentSettlementService;
       const publisher = yield* QueuePublisher;
 
+      /**
+       * Whether the job still has a reason to read: a payable QR payment, or
+       * for a late-transfer job one whose window closed recently.
+       */
+      const hasDemand = Effect.fnUntraced(function* (job: FioPollJob) {
+        if (yield* attempts.hasPayableAttempts(job.accountKey)) return true;
+        return job.lateTransfers
+          ? yield* attempts.mayReceiveLateTransfer(job.accountKey)
+          : false;
+      });
+
       const claim = Effect.fn("FioAccountPoller.claim")(function* (
         job: FioPollJob,
         replayed?: ReplayDispatch
@@ -90,10 +101,10 @@ export class FioAccountPoller extends Context.Service<
             const poll = yield* polls.lockDelivery(accountKey);
             if (poll?.deliveryId !== deliveryId) return;
 
-            const payable = yield* attempts.hasPayableAttempts(accountKey);
+            const demanded = yield* hasDemand(job);
             const now = yield* polls.currentTime(accountKey);
             if (
-              (payable || poll.readId) &&
+              (demanded || poll.readId) &&
               poll.readNotBefore &&
               poll.readNotBefore.getTime() > now.epochMilliseconds
             ) {
@@ -107,7 +118,7 @@ export class FioAccountPoller extends Context.Service<
             // A prior read may still commit local dispatch work. The gate
             // above covers that read even if it already lost its last payable
             // attempt. Replay durable work before another read or retirement.
-            if (!replayed && (!payable || poll.readId)) {
+            if (!replayed && (!demanded || poll.readId)) {
               return {
                 _tag: "ReplayDispatch",
                 readId: poll.readId,
@@ -118,7 +129,7 @@ export class FioAccountPoller extends Context.Service<
                 instant: now.add({ seconds: 1 }),
               });
             }
-            if (!payable) {
+            if (!demanded) {
               yield* polls.update(accountKey, idleDelivery);
               return;
             }
@@ -201,10 +212,13 @@ export class FioAccountPoller extends Context.Service<
                 "Fio polling stopped because a one-day statement exceeds the read limit. Resolve the oversized statement before polling can cover this date."
               );
             }
-            if (
-              !nextWindow ||
-              !(yield* attempts.hasPayableAttempts(accountKey))
-            ) {
+            // A late-transfer job stops once it has read up to today; the
+            // next one is scheduled, not chained every poll spacing.
+            const caughtUp = outcome === "ingested" && read.to === read.today;
+            const continues = caughtUp
+              ? yield* attempts.hasPayableAttempts(accountKey)
+              : yield* hasDemand(job);
+            if (!nextWindow || !continues) {
               yield* polls.update(accountKey, { ...coverage, ...idleDelivery });
               return;
             }
@@ -217,7 +231,13 @@ export class FioAccountPoller extends Context.Service<
               readId: null,
             });
             yield* publishFioPollJob(
-              { accountKey, deliveryId, ...nextWindow },
+              {
+                accountKey,
+                deliveryId,
+                ...nextWindow,
+                ...(!caughtUp &&
+                  job.lateTransfers && { lateTransfers: true }),
+              },
               Duration.seconds(pollSpacingSeconds)
             ).pipe(Effect.provideService(QueuePublisher, publisher));
           })

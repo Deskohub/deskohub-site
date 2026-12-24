@@ -62,7 +62,8 @@ import {
 } from "../reservation/workspace-table-assignment.service";
 
 export const latePaymentRecoveryMaxExecutionSeconds = 5 * 60;
-const recoveryClaimTimeout = () =>
+/** How long a run may hold a recovery before another run takes it over. */
+export const recoveryClaimTimeout = () =>
   Temporal.Duration.from({
     seconds: latePaymentRecoveryMaxExecutionSeconds + 60,
   });

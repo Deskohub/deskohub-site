@@ -191,6 +191,16 @@ export interface ILatePaymentRecoveryRepository {
     readonly CustomerLatePaymentRecoveryRecord[],
     EffectDrizzleQueryError | ReadLimitExceededError
   >;
+  /**
+   * Recoveries that wait without a run, longest first: `pending` ones last
+   * touched at or before `pendingBefore`, and `processing` ones whose run
+   * claimed them at or before `staleProcessingBefore` and never settled them.
+   */
+  readonly selectStalled: (input: {
+    readonly pendingBefore: Temporal.Instant;
+    readonly staleProcessingBefore: Temporal.Instant;
+    readonly limit: number;
+  }) => Effect.Effect<readonly PaymentAttemptId[], EffectDrizzleQueryError>;
   readonly claim: (input: {
     readonly paymentAttemptId: PaymentAttemptId;
     readonly staleProcessingBefore: Temporal.Instant;
@@ -404,6 +414,34 @@ export class LatePaymentRecoveryRepository extends Context.Service<
                 return recovery;
               })
             );
+          }
+        ),
+        selectStalled: Effect.fn("LatePaymentRecoveryRepository.selectStalled")(
+          function* (input) {
+            const rows = yield* db
+              .select({ id: latePaymentRecoveries.paymentAttemptId })
+              .from(latePaymentRecoveries)
+              .where(
+                or(
+                  and(
+                    eq(latePaymentRecoveries.state, "pending"),
+                    lte(latePaymentRecoveries.updatedAt, input.pendingBefore)
+                  ),
+                  and(
+                    eq(latePaymentRecoveries.state, "processing"),
+                    lte(
+                      latePaymentRecoveries.claimedAt,
+                      input.staleProcessingBefore
+                    )
+                  )
+                )
+              )
+              .orderBy(
+                asc(latePaymentRecoveries.updatedAt),
+                asc(latePaymentRecoveries.paymentAttemptId)
+              )
+              .limit(input.limit);
+            return rows.map(({ id }) => id);
           }
         ),
         claim: Effect.fn("LatePaymentRecoveryRepository.claim")(
