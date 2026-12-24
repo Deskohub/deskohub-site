@@ -229,10 +229,6 @@ describe("discount administration audiences", () => {
     // The relational query reads discount code columns followed by its JSON relations.
     const discountCode = {
       id: codeId,
-      code: promotion.code,
-      enabled: promotion.enabled,
-      validFrom: null,
-      validUntil: null,
       promotionCodeId,
       promotionKind: promotion.kind,
       discountId,
@@ -241,7 +237,6 @@ describe("discount administration audiences", () => {
       serviceDateFrom: null,
       serviceDateUntil: null,
       createdAt: timestamp,
-      updatedAt: timestamp,
     };
     recording.setRows([
       [[...Object.values(discountCode), promotion, discount, []]],
