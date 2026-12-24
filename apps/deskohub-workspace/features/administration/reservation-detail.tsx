@@ -47,6 +47,7 @@ import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import { ReservationRestoration } from "./reservation-restoration";
 import { ReservationWithdrawalSection } from "./reservation-withdrawal-section";
+import { UnsettledPaymentNotice } from "./unsettled-payment-notice";
 
 /**
  * The reservation detail screen. It awaits only the route locale, which
@@ -106,6 +107,23 @@ async function ReservationDetailContent({
         reservationId={reservation.id}
         restoreReservation={restoreAdministrationReservation}
       />
+
+      {detail.unsettledPayments.map(({ paymentAttemptId, problem }) => (
+        <UnsettledPaymentNotice
+          key={paymentAttemptId}
+          locale={locale}
+          nexiOrderId={
+            detail.paymentAttempts.find(({ id }) => id === paymentAttemptId)
+              ?.providerOrderId ?? null
+          }
+          message={{
+            not_captured: m.administrationReservationNoticeMoneyNotCaptured,
+            mismatch: m.administrationReservationNoticePaymentMismatch,
+            partly_refunded:
+              m.administrationReservationNoticePaymentPartlyRefunded,
+          }[problem]({}, { locale })}
+        />
+      ))}
 
       {detail.withdrawal && (
         <div className="mb-6">

@@ -329,6 +329,7 @@ for (const { language, kind } of [
         codeUpdates.length > 0 &&
         payload.supersedeOrderId !== undefined;
       let catalogAvailable = true;
+      let replaced = false;
       let quote: CustomerPassPurchase | undefined;
       const fixture = Layer.effect(
         HttpClient.HttpClient,
@@ -505,6 +506,20 @@ for (const { language, kind } of [
               ) {
                 const web = yield* HttpClientRequest.toWeb(request);
                 const body = yield* Effect.promise(() => web.json());
+                if (kind === "unlimited" && !replaced) {
+                  replaced = true;
+                  return HttpClientResponse.fromWeb(
+                    request,
+                    Response.json(
+                      {
+                        _tag: "CustomerPassPurchaseRefused",
+                        reason: "holds-unavailable",
+                        replacedByNewerPurchase: true,
+                      },
+                      { status: 409 }
+                    )
+                  );
+                }
                 submitCalls.push(
                   yield* Schema.decodeUnknownEffect(SubmitCustomerPassPurchase)(
                     body
@@ -722,6 +737,17 @@ for (const { language, kind } of [
         await press("continue");
         expect(beginCalls).toHaveLength(5);
         expect(beginCalls[4]).toEqual(accepted);
+
+        // Another device started a newer purchase: Pay says so, and Continue
+        // starts again with a new order.
+        await press("agreement");
+        await press("continue");
+        expect(notice()).toBe(
+          m.pass_purchase_replaced({}, { locale: language })
+        );
+        await press("continue");
+        expect(beginCalls).toHaveLength(6);
+        expect(beginCalls[5]?.orderId).not.toBe(accepted.orderId);
       }
 
       expect((await button("continue")).disabled).toBe(true);

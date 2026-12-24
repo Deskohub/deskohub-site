@@ -27,6 +27,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -57,6 +58,10 @@ import {
   isFindableAdministrationCustomer,
   nameAdministrationCustomer,
 } from "../../administration/customer-identity";
+import {
+  holdsUnsettledProviderMoney,
+  unsettledPaymentProblem,
+} from "../../checkout/backend/repositories/unsettled-provider-money";
 import { passDayMoveJournal } from "../backend/pass-day-move-journal";
 
 const buyerAccount = alias(customerAccounts, "pass_buyer");
@@ -147,6 +152,17 @@ const passRows = (db: WorkspaceDatabaseClient, today: PassDate) =>
       unlimitedCoffee: passPurchases.unlimitedCoffee,
       unlimitedMonitorOption: passPurchases.unlimitedMonitorOption,
       complimentary: complimentaryOrder,
+      paymentNeedsReview: exists(
+        db
+          .select({ id: paymentAttempts.id })
+          .from(paymentAttempts)
+          .where(
+            and(
+              eq(paymentAttempts.orderId, orders.id),
+              holdsUnsettledProviderMoney
+            )
+          )
+      ).mapWith(Boolean),
       paymentState: orders.paymentState,
       fulfillmentState: orders.fulfillmentState,
       activePaymentAttemptId: orders.activePaymentAttemptId,
@@ -242,6 +258,7 @@ const toPassSummary = (
       ? Temporal.PlainDate.from(row.validFrom).until(today).days + 1
       : null,
   complimentary: row.complimentary,
+  ...(row.paymentNeedsReview && { paymentNeedsReview: true }),
   claimed: isIssuedPass(row.storedStatus) ? !row.gifted || row.claimed : null,
   holder: party(
     row.holderCustomerId,
@@ -478,6 +495,7 @@ export const readAdminPass = Effect.fn("administration.readAdminPass")(
               exponent: paymentAttempts.amountExponent,
               currency: paymentAttempts.currency,
               createdAt: paymentAttempts.createdAt,
+              unsettledProblem: unsettledPaymentProblem,
             })
             .from(paymentAttempts)
             .where(eq(paymentAttempts.orderId, passId))

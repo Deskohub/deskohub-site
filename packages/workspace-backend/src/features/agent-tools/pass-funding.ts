@@ -6,7 +6,7 @@ import {
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
 import { toClosedStandardJSONSchemaV1 } from "@deskohub/workspace-domain/shared/utils/closed-json-schema";
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import type { QuoteSelection } from "../reservation/backend/booking-selection";
 import { buildEntryPackBookingQuote } from "../reservation/backend/entry-pack-booking-quote";
@@ -42,6 +42,12 @@ export const requireAgentPassesOpen = CoworkPassesReleaseGate.isOpen.pipe(
   Effect.filterOrFail(Boolean, AgentToolError.serviceUnavailable)
 );
 
+/** Tells a pack that can't cover the booking from passes that can't be read. */
+export const toPassFundingError = (cause: unknown) =>
+  Predicate.isTagged(cause, "EntryPackUnavailableError")
+    ? AgentToolError.refused("entry_pack_unavailable")(cause)
+    : AgentToolError.passesUnavailable();
+
 export const quoteWithEntryPack = ({
   selection,
   locale,
@@ -55,7 +61,7 @@ export const quoteWithEntryPack = ({
     reservation: selection.reservation,
     passId,
     locale,
-  }).pipe(Effect.mapError(AgentToolError.passesUnavailable));
+  }).pipe(Effect.mapError(toPassFundingError));
 
 export const getFundedReservationUrl = (
   selection: QuoteSelection,

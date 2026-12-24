@@ -26,6 +26,7 @@ import {
   pastPayment,
   paymentAbandoned,
   paymentIs,
+  providerMoneyUnsettled,
   type ReservationFact,
   type ReservationStatusInput,
   reservationIs,
@@ -167,6 +168,8 @@ export const statusRules: readonly ReservationStatusRule[] = [
   // Withdrawing cancels the booking, and the customer or staff were not told,
   // or the booking not cancelled yet.
   { when: withdrawalFailing, code: "cancellation_issue", attention: true },
+  // The status note says that a payment needs review.
+  { when: providerMoneyUnsettled, code: "recovery_review", attention: true },
   // An extra payment refunded on an older attempt leaves the booking as it is.
   { when: allOf(cancelled, latePaymentRefunded), code: "refunded" },
   { when: withdrawn, code: "withdrawn" },

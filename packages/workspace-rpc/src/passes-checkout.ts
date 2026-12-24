@@ -214,6 +214,8 @@ const Refusal = [
   Schema.Struct({
     status: Schema.Literal("purchase_error"),
     reason: purchaseErrorReason,
+    /** The buyer's newer Unlimited purchase ended this one. */
+    replacedByNewerPurchase: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({ status: Schema.Literal("signed_out") }),
 ] as const;

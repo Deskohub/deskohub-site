@@ -1,3 +1,4 @@
+import { LatePaymentMoneyService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -10,6 +11,7 @@ import {
   latePaymentRecoveryTopic,
   processLatePaymentRecoveryMessage,
 } from "@/features/checkout/backend/payment";
+import { PaymentProvidersLive } from "@/features/checkout/backend/payment/payment-providers";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
@@ -38,6 +40,13 @@ const ConsumerLive = LatePaymentRecoveryService.Default.pipe(
     )
   ),
   Layer.provide(UnpaidHoldRelease.Default),
+  Layer.provide(
+    LatePaymentMoneyService.Default.pipe(
+      Layer.provide(
+        Layer.merge(WorkspaceDatabase.Default, PaymentProvidersLive)
+      )
+    )
+  ),
   Layer.provide(databaseRepositories),
   Layer.provide(WorkspaceAvailabilityService.Live),
   Layer.provide(

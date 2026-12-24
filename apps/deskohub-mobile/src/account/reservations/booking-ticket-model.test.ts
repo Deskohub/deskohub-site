@@ -59,7 +59,7 @@ describe("bookingTicketOf", () => {
       expect(ticket.reason).toEqual(Option.some(reason));
       expect(ticket.stub).toEqual({
         _tag: "BookAgain",
-        refundNote: status === "late_payment_refund",
+        note: status === "late_payment_refund" ? "refund" : undefined,
       });
       expect(ticket.followUp).toBe("contact");
       expect(ticket.price).toBe(
@@ -136,7 +136,7 @@ describe("bookingTicketOf", () => {
       expect(offered.stub).toEqual({ _tag: "RetryPayment" });
       expect(bookingTicketOf(status, "stopped", retryRefused).stub).toEqual({
         _tag: "BookAgain",
-        refundNote: false,
+        note: undefined,
       });
     }
     // A refund books again.
@@ -263,6 +263,54 @@ describe("orderTicketModel", () => {
         "checking"
       ).badge
     ).toBe("cancelled");
+  });
+
+  test("books again, never retries, an order released at an unfinished bank step", () => {
+    for (const status of ["cancelled", "expired"] as const) {
+      const ticket = orderTicketModel(
+        {
+          status,
+          paymentStatus: status,
+          fulfillmentStatus: "not_started",
+          paymentRetryUnavailable: true,
+          paymentUnfinishedAtBankStep: true,
+        },
+        "checking",
+        noRecovery
+      );
+      expect(ticket.badge).toBe("not-booked");
+      expect(ticket.stub).toEqual({
+        _tag: "BookAgain",
+        note: "unfinished-bank-step",
+      });
+      // Money can still arrive on it, so it never says it wasn't charged.
+      expect(ticket.price).toBe("none");
+    }
+  });
+
+  test("books again, never retries, an order a bank transfer could still pay", () => {
+    for (const status of ["payment_failed", "cancelled", "expired"] as const) {
+      const order = {
+        status,
+        paymentStatus: "failed",
+        fulfillmentStatus: "not_started",
+      } as const;
+      const retryable = orderTicketModel(order, "checking", noRecovery);
+      expect(retryable.stub).toEqual({ _tag: "RetryPayment" });
+
+      expect(
+        orderTicketModel(
+          { ...order, paymentRetryUnavailable: true },
+          "checking",
+          noRecovery
+        )
+      ).toEqual({
+        ...retryable,
+        // A transfer may be on its way, so it never says nothing was charged.
+        price: "none",
+        stub: { _tag: "BookAgain", note: "transfer-may-arrive" },
+      });
+    }
   });
 
   test("shows any other order by its status", () => {
