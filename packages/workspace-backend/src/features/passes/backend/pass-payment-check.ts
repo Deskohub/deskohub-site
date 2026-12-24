@@ -75,10 +75,7 @@ export const isEndedPaymentCheckDue = (
   and(
     inArray(paymentAttempts.state, ["failed", "cancelled", "expired"]),
     isNotNull(paymentAttempts.providerOrderId),
-    or(
-      isNotNull(paymentAttempts.securityToken),
-      isWrittenOffRenewalCharge(db)
-    ),
+    or(isNotNull(paymentAttempts.securityToken), isWrittenOffRenewalCharge(db)),
     or(
       and(
         gt(paymentAttempts.createdAt, now.subtract(endedPaymentLookback)),

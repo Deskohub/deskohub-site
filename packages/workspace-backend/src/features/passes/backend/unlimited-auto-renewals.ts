@@ -6,15 +6,7 @@ import {
   currentInstant,
   type PlainDate,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import {
-  and,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  isNull,
-  sql,
-} from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {

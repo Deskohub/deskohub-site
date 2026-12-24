@@ -70,9 +70,7 @@ export function UnlimitedAutoRenewalCancellationEmail(
   return (
     <WorkspaceEmailLayout locale={locale} preview={subject}>
       <WorkspaceEmailHeading>{subject}</WorkspaceEmailHeading>
-      <WorkspaceEmailBody>
-        {body({}, { locale })}
-      </WorkspaceEmailBody>
+      <WorkspaceEmailBody>{body({}, { locale })}</WorkspaceEmailBody>
       <WorkspaceEmailDetails
         details={unlimitedAutoRenewalCancellationDetails(props)}
         wrapWords

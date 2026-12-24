@@ -307,10 +307,7 @@ const moveAgreementToPass = (
       chargeStartedAt: null,
     })
     .where(
-      and(
-        eq(agreements.id, agreementId),
-        eq(agreements.renewalOrderId, id)
-      )
+      and(eq(agreements.id, agreementId), eq(agreements.renewalOrderId, id))
     )
     .returning({ id: agreements.id });
 

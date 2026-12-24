@@ -9,13 +9,11 @@ import {
   endRenewalForCustomer,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
 import { requireUnlimitedPassWindow } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-orders";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import {
-  paymentAttempts,
-  unlimitedRenewalAgreements,
-} from "@/db/schema";
+import { paymentAttempts, unlimitedRenewalAgreements } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import { orderIdSchema } from "@/features/order";
 import { unlimitedPassDays } from "../pass-offer";
@@ -582,7 +580,7 @@ it(
 it(
   "writes off a charge without an answer after its first day, tells the customer and staff, and lets the customer buy",
   scenario(async (renewal) => {
-    const { source, midnight, world, accountId } = renewal;
+    const { source, world, accountId } = renewal;
     const buyThatPeriod = () =>
       renewal.run(
         Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
@@ -591,9 +589,11 @@ it(
               orderId: orderIdSchema.make(crypto.randomUUID()),
               holderAccountId: accountId,
               validFrom: source.validUntil,
-              validUntil: Temporal.PlainDate.from(source.validUntil)
-                .add({ days: 30 })
-                .toString() as typeof source.validUntil,
+              validUntil: Schema.decodeSync(plainDateStringSchema)(
+                Temporal.PlainDate.from(source.validUntil)
+                  .add({ days: 30 })
+                  .toString()
+              ),
             })
           ).pipe(
             Effect.as("open" as const),
