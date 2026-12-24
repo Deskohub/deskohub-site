@@ -37,8 +37,8 @@ type StatementQuote = {
 type SettledWithdrawal =
   /** The withdrawal is recorded; its receipt was lost with the answer. */
   | { readonly status: "recorded" }
-  /** No withdrawal is recorded, and the customer can still submit one. */
-  | { readonly status: "not_received" }
+  /** No withdrawal was recorded when it was checked; one may still arrive. */
+  | { readonly status: "not_found_yet" }
   /** No withdrawal is recorded, and one can't be submitted online any more. */
   | {
       readonly status: "not_received_refused";
@@ -58,7 +58,7 @@ const settleWithdrawal = async ({
 >): Promise<SettledWithdrawal> => {
   const { data, serverError } = await quoteContractWithdrawal({ contract });
   if (!data) return { status: "unconfirmed", reason: serverError };
-  if (data.status === "available") return { status: "not_received" };
+  if (data.status === "available") return { status: "not_found_yet" };
   return data.reason === "already_withdrawn"
     ? { status: "recorded" }
     : { status: "not_received_refused", reason: data.reason };
@@ -228,15 +228,16 @@ function dialogView({
   if (submitted?.status === "recorded") {
     return { step: "recorded", receiptEmail: current.quote.receiptEmail };
   }
+  // The check found nothing, but the submission may still be on its way.
+  const unsettled =
+    submitted?.status === "not_found_yet"
+      ? ({ status: "unconfirmed" } as const)
+      : submitted;
   return {
     step: "statement",
     ...current,
     pending: submitting,
-    unsettled:
-      submitted?.status === "not_received" ||
-      submitted?.status === "unconfirmed"
-        ? submitted
-        : undefined,
+    unsettled: unsettled?.status === "unconfirmed" ? unsettled : undefined,
     nameRequired: current.nameRequired || submitted?.status === "name_required",
   };
 }

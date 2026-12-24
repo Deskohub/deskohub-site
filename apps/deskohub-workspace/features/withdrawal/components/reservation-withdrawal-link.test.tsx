@@ -522,7 +522,7 @@ describe("ReservationWithdrawalLink", () => {
     expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps the statement and typed name when the withdrawal wasn't received", async () => {
+  test("doesn't deny a withdrawal the check didn't find, and keeps the statement and typed name", async () => {
     const view = await confirmUnclear(
       () =>
         Promise.resolve({ data: { status: "available", quote: quote(null) } }),
@@ -530,7 +530,12 @@ describe("ReservationWithdrawalLink", () => {
     );
 
     expect(alertText(view)).toBe(
-      textOf(m.withdrawalNotReceived({}, { locale }))
+      textOf(
+        m.withdrawalUnconfirmed(
+          { email: testEmailAddress("customer") },
+          { locale }
+        )
+      )
     );
     expect(view.getByRole("alert").querySelector("a")?.href).toStartWith(
       "mailto:"

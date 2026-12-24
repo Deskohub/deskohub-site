@@ -209,7 +209,6 @@
   "withdrawalLoadFailed": "Не вдалося завантажити подробиці відмови. Спробуйте ще раз.",
   "withdrawalLoadFailedEmail": "Якщо відмовитися від договору тут не вдається, надішліть відмову електронною поштою на <emailLink>workspace@deskohub.cz</emailLink>.",
   "withdrawalRefusedEmail": "Якщо ви вважаєте, що досі маєте право на відмову від договору, напишіть на <emailLink>workspace@deskohub.cz</emailLink>.",
-  "withdrawalNotReceived": "Ми перевірили: ми ще не отримали вашу відмову від договору. Підтвердьте її ще раз або надішліть електронною поштою на <emailLink>workspace@deskohub.cz</emailLink>.",
   "withdrawalNotReceivedRefused": "Ми не отримували від вас відмови від договору. Якщо ви вважаєте, що досі маєте на неї право, напишіть на <emailLink>workspace@deskohub.cz</emailLink>.",
   "withdrawalUnconfirmed": "Не вдалося перевірити, чи отримали ми вашу відмову від договору. Про всяк випадок підтвердьте її ще раз: двічі вона не зарахується. Її також можна надіслати електронною поштою на <emailLink>workspace@deskohub.cz</emailLink>. Коли ми її отримаємо, надішлемо підтвердження на {email}.",
   "withdrawalUnconfirmedAfterReason": "Не вдалося перевірити, чи отримали ми вашу відмову від договору. Якщо підтвердити її тут не вдається, надішліть її електронною поштою на <emailLink>workspace@deskohub.cz</emailLink>. Коли ми її отримаємо, надішлемо підтвердження на {email}.",

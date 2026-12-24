@@ -207,7 +207,6 @@
   "withdrawalLoadFailed": "अनुबंध से हटने का विवरण लोड नहीं हो सका। फिर से कोशिश करें।",
   "withdrawalLoadFailedEmail": "अगर आप यहाँ अनुबंध से नहीं हट पा रहे हैं, तो अपना अनुरोध <emailLink>workspace@deskohub.cz</emailLink> पर email से भेजें।",
   "withdrawalRefusedEmail": "अगर आपको लगता है कि आपके पास अब भी अनुबंध से हटने का अधिकार है, तो <emailLink>workspace@deskohub.cz</emailLink> पर email भेजें।",
-  "withdrawalNotReceived": "हमने जाँच की: अनुबंध से हटने का आपका अनुरोध हमें अभी नहीं मिला है। इसकी फिर से पुष्टि करें, या इसे <emailLink>workspace@deskohub.cz</emailLink> पर ईमेल से भेजें।",
   "withdrawalNotReceivedRefused": "हमें आपसे अनुबंध से हटने का कोई अनुरोध नहीं मिला है। अगर आपको लगता है कि आपके पास अब भी यह अधिकार है, तो <emailLink>workspace@deskohub.cz</emailLink> पर ईमेल भेजें।",
   "withdrawalUnconfirmed": "हम यह जाँच नहीं सके कि अनुबंध से हटने का आपका अनुरोध हमें मिला या नहीं। पक्का करने के लिए इसकी फिर से पुष्टि करें: इसे दो बार नहीं गिना जाएगा। आप इसे <emailLink>workspace@deskohub.cz</emailLink> पर ईमेल से भी भेज सकते हैं। मिलने पर हम {email} पर पुष्टि भेजेंगे।",
   "withdrawalUnconfirmedAfterReason": "हम यह जाँच नहीं सके कि अनुबंध से हटने का आपका अनुरोध हमें मिला या नहीं। अगर आप यहाँ इसकी पुष्टि नहीं कर पा रहे हैं, तो इसे <emailLink>workspace@deskohub.cz</emailLink> पर ईमेल से भेजें। मिलने पर हम {email} पर पुष्टि भेजेंगे।",

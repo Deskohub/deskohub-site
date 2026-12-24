@@ -52,8 +52,8 @@ export type WithdrawalDialogView =
       readonly quote: WithdrawalQuoteData;
       readonly refundChanged: boolean;
       readonly pending: boolean;
-      /** The last submission isn't recorded, or that couldn't be checked. */
-      readonly unsettled: UnsettledWithdrawal | undefined;
+      /** Whether the last submission is recorded couldn't be made certain. */
+      readonly unsettled: UnconfirmedChange | undefined;
       /** The server asked for a typed name the profile couldn't supply. */
       readonly nameRequired: boolean;
     }
@@ -65,10 +65,6 @@ export type WithdrawalDialogView =
     }
   /** The withdrawal is recorded, but its receipt couldn't be read. */
   | { readonly step: "recorded"; readonly receiptEmail: string };
-
-type UnsettledWithdrawal =
-  | { readonly status: "not_received" }
-  | UnconfirmedChange;
 
 /** Withdrawal copy whose `emailLink` tag writes to the provider. */
 function WithdrawalContactCopy({ copy }: { readonly copy: string }) {
@@ -445,7 +441,7 @@ function WithdrawalStatementForm({
   readonly quote: WithdrawalQuoteData;
   readonly reference: string;
   readonly refundChanged: boolean;
-  readonly unsettled: UnsettledWithdrawal | undefined;
+  readonly unsettled: UnconfirmedChange | undefined;
 }) {
   // The name comes from the account; an input stands in only when the
   // account has none to show (its contact details couldn't be read).
@@ -588,12 +584,7 @@ function WithdrawalStatementForm({
           className="empty:hidden text-sm font-medium text-admin-danger"
           role="alert"
         >
-          {!pending && unsettled?.status === "not_received" && (
-            <WithdrawalContactCopy
-              copy={m.withdrawalNotReceived({}, { locale })}
-            />
-          )}
-          {!pending && unsettled?.status === "unconfirmed" && (
+          {!pending && unsettled && (
             <>
               {unsettled.reason && `${unsettled.reason} `}
               {/* A reason brings its own next step, so the copy after it adds
