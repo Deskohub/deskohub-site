@@ -566,3 +566,62 @@ test("unlinking a library email starts the campaign's own text from it", async (
     content: { "cs-CZ": { subject: "Synthetic subject" } },
   });
 });
+
+const submitComposer = async (view: ComposerView) => {
+  const form = view.container.querySelector("#campaign-composer");
+  if (!form) throw new Error("no composer form");
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+};
+
+const retitle = (view: ComposerView, title: string) =>
+  act(async () => {
+    fireEvent.change(
+      view.getByRole("textbox", {
+        name: m.emailCampaignsComposerTitleLabel({}, { locale: "en-US" }),
+      }),
+      { target: { value: title } }
+    );
+  });
+
+const offeredEmail = {
+  emailId: EmailId.make("01900000-0000-7000-8000-000000000015"),
+  title: "Synthetic library email",
+  purpose: "marketing",
+  locales: ["cs-CZ"],
+} as const;
+
+test.each([undefined, "once", "automated"] as const)(
+  "a campaign with its own text saves while the library offers emails (%s)",
+  async (delivery) => {
+    operations.install();
+    const view = await renderComposer(delivery, "en-US", {
+      publishedEmails: [offeredEmail],
+    });
+    await retitle(view, "Renamed");
+    await submitComposer(view);
+    const requests = operations.requests(
+      delivery ? "updateCampaign" : "createCampaign"
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.input).not.toHaveProperty("emailId");
+  }
+);
+
+test("a refused save says so even when no shown field has the error", async () => {
+  operations.install();
+  const view = await renderComposer("once", "en-US", {
+    // The template field shows no message of its own.
+    // @ts-expect-error A template key the form doesn't accept.
+    fields: { ...initialFields, templateKey: "retired" },
+  });
+  const refusal = m.emailCampaignsComposerSaveCheckFields(
+    {},
+    { locale: "en-US" }
+  );
+  expect(view.queryByText(refusal)).toBeNull();
+  await submitComposer(view);
+  expect(operations.requests("updateCampaign")).toHaveLength(0);
+  expect(view.getByText(refusal).getAttribute("role")).toBe("alert");
+});
