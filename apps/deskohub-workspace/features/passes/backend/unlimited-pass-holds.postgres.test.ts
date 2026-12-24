@@ -1798,7 +1798,14 @@ it("starts a renewal at the source's exclusive end and rejects a replay with a c
   );
 });
 
-it.each(["linked", "matched", "new", "uncertain create"] as const)(
+it.each([
+  "linked",
+  "matched",
+  "expired",
+  "new",
+  "uncertain create",
+  "create without an id",
+] as const)(
   "uses a supplied gift name only to create a missing Dotypos profile (%s)",
   async (standing) => {
     const accountId = newAccountId();
@@ -1815,6 +1822,11 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
       display: true,
       deleted: false,
     });
+    const expiredProfile = {
+      ...profile,
+      id: DotyposCustomerIdSchema.make("455"),
+      expireDate: "2020-01-01T00:00:00.000Z",
+    };
     const provider = makeUnlimitedDraftProvider();
     let present = standing === "matched";
     let lookups = 0;
@@ -1829,8 +1841,14 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
             lookups += 1;
             expect(input).toEqual({ firstName: "", email: holderEmail });
             expect(options?.lookupFields).toEqual(["email"]);
-            return present
-              ? { _tag: "Matched", customer: profile, matches: [profile] }
+            if (present)
+              return { _tag: "Matched", customer: profile, matches: [profile] };
+            return standing === "expired"
+              ? {
+                  _tag: "Matched",
+                  customer: expiredProfile,
+                  matches: [expiredProfile],
+                }
               : { _tag: "NotFound", matches: [] };
           }),
         createCustomer: (input) =>
@@ -1843,6 +1861,10 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
                 operation: "createCustomer",
                 reason: "timeout",
               });
+            if (standing === "create without an id") {
+              const { id: _id, ...withoutId } = profile;
+              return withoutId;
+            }
             return profile;
           }),
       }
@@ -1896,7 +1918,14 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
         ).toBe(true);
         expect(provider.reservations.size).toBe(unlimitedPassDays);
         expect(lookups).toBe(
-          { linked: 0, matched: 1, new: 1, "uncertain create": 2 }[standing]
+          {
+            linked: 0,
+            matched: 1,
+            expired: 1,
+            new: 1,
+            "uncertain create": 2,
+            "create without an id": 2,
+          }[standing]
         );
         const [holder] = yield* db
           .select()
@@ -1930,6 +1959,73 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
     );
   }
 );
+
+it("refuses a nameless recipient alike with no Dotypos record and with only an expired one, before any order", async () => {
+  const outcomes = await Promise.all(
+    (["new", "expired"] as const).map((standing) => {
+      const accountId = newAccountId();
+      const holderEmail = testEmailAddress(`unlimited-nameless-${standing}`);
+      const expired = Schema.decodeUnknownSync(DotyposCustomerSchema)({
+        id: "455",
+        _cloudId: "1",
+        email: holderEmail,
+        firstName: "Expired holder",
+        points: "0",
+        flags: "0",
+        display: true,
+        deleted: false,
+        expireDate: "2020-01-01T00:00:00.000Z",
+      });
+      const provider = makeUnlimitedDraftProvider();
+      const layer = unlimitedNewDraftLayer(
+        accountId,
+        testEmailAddress(`unlimited-nameless-buyer-${standing}`),
+        {
+          ...provider.service,
+          findCustomer: () =>
+            Effect.succeed(
+              standing === "expired"
+                ? { _tag: "Matched", customer: expired, matches: [expired] }
+                : { _tag: "NotFound", matches: [] }
+            ),
+          createCustomer: () => Effect.die("no name to create a customer with"),
+        }
+      );
+      const orderId = orderIdSchema.make(crypto.randomUUID());
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* WorkspaceDatabase;
+          yield* db.insert(customerAccounts).values({ id: accountId });
+          const outcome = yield* Effect.result(
+            beginUnlimitedPassPurchase({
+              orderId,
+              locale: "en-US" as const,
+              selection: {
+                tier: "reserved-desk" as const,
+                startDate: date(getCurrentWorkspaceDate().add({ days: 2 })),
+              },
+              holderEmail,
+            })
+          );
+          const recorded = yield* db
+            .select({ id: orders.id })
+            .from(orders)
+            .where(eq(orders.id, orderId));
+          return { outcome, recorded, holds: provider.reservations.size };
+        }).pipe(Effect.provide(layer))
+      );
+    })
+  );
+  for (const outcome of outcomes) {
+    expect(outcome).toEqual({
+      outcome: Result.fail(
+        expect.objectContaining({ reason: "holder-unavailable" })
+      ),
+      recorded: [],
+      holds: 0,
+    });
+  }
+});
 
 async function checkDelayedContinue(
   retirement: "replacement" | "capacity refusal"

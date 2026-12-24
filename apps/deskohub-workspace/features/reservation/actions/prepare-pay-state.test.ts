@@ -4445,12 +4445,26 @@ describe("prepareWorkspacePayState", () => {
     });
 
     test("resolves the Dotypos customer from the submitted contact without an account booking", async () => {
+      const customerEmailLockProbe = { held: false };
+      const findOrCreateCustomer = mock(() =>
+        Effect.sync(() => {
+          expect(customerEmailLockProbe.held).toBe(true);
+          return { id: "customer-id" };
+        })
+      );
       const scenario = await runReusableReservationScenario({
+        accountAuthority: {
+          session: {},
+          activityState: "active",
+          customerEmailLockProbe,
+        },
+        findOrCreateCustomer,
         findByAttemptKeys: mock(() => Effect.succeed(null)),
         createDraft: createFreshDraft(),
       });
 
       expect(scenario.result?.status).toBe("ready");
+      expect(customerEmailLockProbe.held).toBe(false);
       expect(scenario.peekStanding).not.toHaveBeenCalled();
       expect(scenario.findOrCreateCustomer).toHaveBeenCalledTimes(1);
       expect(scenario.findOrCreateCustomer.mock.calls[0]?.[0]).toMatchObject({
