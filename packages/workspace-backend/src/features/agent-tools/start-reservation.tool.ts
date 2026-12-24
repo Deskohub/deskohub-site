@@ -25,6 +25,7 @@ import {
   passFundingField,
   passFundingScope,
   requireAgentPassesOpen,
+  toPassFundingError,
   withoutPassFunding,
 } from "./pass-funding";
 import {
@@ -111,7 +112,7 @@ export const startReservationTool = defineSignedInAgentTool({
               reservation: selection.reservation,
               locale,
               passId: input.pass_id,
-            }).pipe(Effect.mapError(AgentToolError.passesUnavailable));
+            }).pipe(Effect.mapError(toPassFundingError));
           }
           return yield* buildAdvertisedPrice(selection.request).pipe(
             Effect.mapError(
@@ -170,7 +171,7 @@ const toStartReservationError = (
       AgentToolError.refused("selection_unavailable")(cause)
     ),
     Match.tag("EntryPackUnavailableError", (cause) =>
-      AgentToolError.refused("selection_unavailable")(cause)
+      AgentToolError.refused("entry_pack_unavailable")(cause)
     ),
     Match.tag("AgentBookingProfileRequiredError", (cause) =>
       AgentToolError.refused("profile_incomplete")(cause)

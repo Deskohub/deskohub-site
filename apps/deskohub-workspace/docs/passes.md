@@ -144,8 +144,9 @@ renew, its holder gets an email and the account says why:
   didn't answer all night or the agreed price or terms have changed. The
   customer isn't charged, and staff get an email with the reason.
 
-If a payment turns out to have gone through after Workspace has already told
-the customer that it didn't, it is refunded in full and staff are told.
+If Nexi confirms the payment only after the first day of the new period has
+ended, the membership doesn't renew. The customer is told that the payment will
+be refunded in full, and staff are told to refund it.
 
 ## Buying a pass
 

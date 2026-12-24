@@ -295,6 +295,7 @@ describe("createCheckout", () => {
     expect(await response.json()).toEqual({
       _tag: "CustomerSelectionUnavailable",
       reason: "availability_changed",
+      entryPackUnavailable: true,
     });
     expect(preparation.inputs).toEqual([]);
   });

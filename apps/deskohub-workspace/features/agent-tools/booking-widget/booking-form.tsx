@@ -115,6 +115,8 @@ const getToolErrorMessage = (
       rate_limited: () => m.bookingWidgetErrorRateLimited({}, { locale }),
       selection_unavailable: () =>
         m.bookingWidgetErrorSelectionUnavailable({}, { locale }),
+      entry_pack_unavailable: () =>
+        m.coworkEntryPackUnavailableDescription({}, { locale }),
       profile_incomplete: () =>
         m.bookingWidgetErrorProfileIncomplete({}, { locale }),
       account_unavailable: () =>

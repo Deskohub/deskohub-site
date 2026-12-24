@@ -12,6 +12,7 @@ import {
   type IDotyposService,
   makeDotyposRuntimeConfigLayer,
 } from "@deskohub/dotypos";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import {
   type IWorkspaceReservationRepository,
   type WorkspaceReservation,
@@ -375,6 +376,7 @@ const recover = async (scenario: Scenario) => {
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(LatePaymentRecoveryRepository, recoveries),
+            latePaymentMoneyAnswering(),
             Layer.mock(WorkspaceReservationRepository, reservations),
             Layer.mock(AccountingDocumentSnapshots, {
               find: trace.recordCalls("snapshots", {

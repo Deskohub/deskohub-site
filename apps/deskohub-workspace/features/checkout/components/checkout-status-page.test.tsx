@@ -2030,6 +2030,86 @@ describe("CheckoutStatusPage payment retry", () => {
     }
   );
 
+  test.each(retryStatuses.slice(1))(
+    "offers only booking again after a $status payment released at an unfinished bank step",
+    ({ paymentStatus, status }) => {
+      const [{ href, kind, retrySelection }] = retries;
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          status={{
+            ...baseStatus,
+            kind,
+            status,
+            paymentStatus,
+            fulfillmentStatus: "not_started",
+            paymentRetryUnavailable: true,
+            paymentUnfinishedAtBankStep: true,
+            retrySelection,
+          }}
+        />
+      );
+
+      expect(
+        view.container.querySelector("#checkout-status-try-payment-again")
+      ).toBeNull();
+      const bookAgain = view.container.querySelector(
+        "#checkout-status-reserve-again"
+      );
+      expect(bookAgain?.getAttribute("href")).toBe(href);
+      expect(bookAgain?.textContent).toBe(
+        m.checkoutStatusBookAgain({}, { locale: "en-US" })
+      );
+      expect(
+        view.getByText(
+          m.checkoutStatusUnfinishedBankStepLead({}, { locale: "en-US" })
+        )
+      ).toBeTruthy();
+    }
+  );
+
+  test.each(retryStatuses)(
+    "offers only booking again after a $status payment that a bank transfer could still pay",
+    ({ paymentStatus, status }) => {
+      const [{ href, kind, retrySelection }] = retries;
+      const shown = (paymentRetryUnavailable?: true) =>
+        render(
+          <CheckoutStatusPage
+            locale="en-US"
+            status={{
+              ...baseStatus,
+              kind,
+              status,
+              paymentStatus,
+              fulfillmentStatus: "not_started",
+              ...(paymentRetryUnavailable && { paymentRetryUnavailable }),
+              retrySelection,
+            }}
+          />
+        );
+      const retryable = shown();
+      expect(
+        retryable.container.querySelector("#checkout-status-try-payment-again")
+      ).not.toBeNull();
+      retryable.unmount();
+
+      const { container, getByText } = shown(true);
+      expect(
+        container.querySelector("#checkout-status-try-payment-again")
+      ).toBeNull();
+      expect(
+        container
+          .querySelector("#checkout-status-reserve-again")
+          ?.getAttribute("href")
+      ).toBe(href);
+      expect(
+        getByText(
+          m.checkoutStatusPaymentRetryUnavailableLead({}, { locale: "en-US" })
+        )
+      ).toBeTruthy();
+    }
+  );
+
   test("ignores a retry selection on a status that offers no retry", () => {
     const view = render(
       <CheckoutStatusPage
