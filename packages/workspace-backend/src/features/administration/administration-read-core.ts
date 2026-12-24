@@ -9,10 +9,7 @@ import {
 } from "@deskohub/dotypos";
 import { type NexiOrderId, NexiOrderIdSchema } from "@deskohub/nexi";
 import type { AdministrationReservationFamily } from "@deskohub/workspace-admin-api";
-import {
-  getRefundAmountDue,
-  needsNexiRefund,
-} from "@deskohub/workspace-domain/features/administration/payment-presentation";
+import { getRefundAmountDue } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import {
   degradeProviderRead,
   type ProviderReadPolicy,
@@ -33,19 +30,17 @@ import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/featur
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { equalsAny } from "../../db/equals-any";
 import {
   contractWithdrawals,
-  type LatePaymentRecoveryState,
   latePaymentRecoveries,
   type PaymentAttemptState,
   type PaymentRefundState,
   paymentAttempts,
   type WorkspaceReservationRow,
-  webhookEvents,
   workspaceReservations,
 } from "../../db/schema";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
@@ -79,6 +74,10 @@ import {
   getAdministrationReservationStatus,
   getAdministrationReservationStatusNoteFields,
 } from "./reservation-status";
+import {
+  type ReservationRecordFacts,
+  reservationRecordFactsSelection,
+} from "./reservation-status-facts";
 
 const paymentAttemptStateLabels = {
   created: "Started",
@@ -224,7 +223,8 @@ export type SafeReservationRow = WithStoredReservationDetails<
     | "failureCode"
     | "createdAt"
     | "updatedAt"
-  >
+  > &
+    ReservationRecordFacts
 >;
 
 export const safeReservationSelection = {
@@ -248,6 +248,7 @@ export const safeReservationSelection = {
   failureCode: workspaceReservations.failureCode,
   createdAt: workspaceReservations.createdAt,
   updatedAt: workspaceReservations.updatedAt,
+  ...reservationRecordFactsSelection,
 } as const;
 
 export const toIsoString = (instant: Temporal.Instant) => instant.toString();
@@ -361,30 +362,8 @@ export type LiveReservationDetails = {
   readonly customer: DotyposCustomer | null;
 };
 
-/**
- * A reservation is refunded once Nexi reports a refund for every payment that
- * required one. Any successful refund counts, including a partial one.
- */
-/**
- * The withdrawal owes a refund its cancellation hasn't put on the payment
- * yet; once cancelled, the payment's own refund state carries it.
- */
-const withdrawalOwesRefund = (withdrawal: ContractWithdrawal) =>
-  withdrawal.refundAmount.value > 0 && withdrawal.contractCancelledAt === null;
-
-export const isReservationRefunded = (
-  attempts: readonly Pick<SafePaymentAttemptRow, "provider" | "refundState">[]
-) =>
-  attempts.some(
-    ({ provider, refundState }) =>
-      provider === "nexi" && refundState === "refunded"
-  ) && !attempts.some(needsNexiRefund);
-
 export const toReservationSummary = ({
   attemptRows,
-  latePayment = false,
-  refunded = false,
-  recoveryState,
   latestPayment = null,
   live,
   now,
@@ -392,10 +371,6 @@ export const toReservationSummary = ({
   withdrawal,
 }: {
   readonly attemptRows: readonly SafePaymentAttemptRow[];
-  readonly latePayment?: boolean;
-  /** Nexi reported a refund for every payment attempt that required one. */
-  readonly refunded?: boolean;
-  readonly recoveryState?: LatePaymentRecoveryState;
   readonly latestPayment?: AdministrationPaymentAttempt | null;
   readonly live: LiveReservationDetails;
   /** When the live details were read, for the customer's lifecycle. */
@@ -413,7 +388,6 @@ export const toReservationSummary = ({
     ),
     Option.flatMap(({ setupStart, start }) => Option.all({ setupStart, start }))
   );
-  const dotyposStatus = live.reservation?.status;
   return {
     id: row.id,
     ...(withdrawal && {
@@ -449,28 +423,13 @@ export const toReservationSummary = ({
     product: getAdministrationReservationProduct(row.reservationDetails),
     typeLabel: getReservationTypeLabel(row),
     purpose: row.reservationPurpose,
-    status: getAdministrationReservationStatus({
-      dotyposStatus,
-      failureCode: row.failureCode,
-      fulfillmentState: row.fulfillmentState,
-      latePayment,
-      latePaymentRecovery: recoveryState,
-      paymentState: row.paymentState,
-      refunded,
-      reservationState: row.reservationState,
-      withdrawn: Boolean(withdrawal),
-    }),
+    status: getAdministrationReservationStatus(row),
     ...getAdministrationReservationStatusNoteFields(
-      getReservationStatusNote({
-        dotyposStatus,
-        failureCode: row.failureCode,
-        latePayment,
-        needsRefund:
-          attemptRows.some(needsNexiRefund) ||
-          (withdrawal !== undefined && withdrawalOwesRefund(withdrawal)),
-        recoveryState,
-        refunded,
-        reservationState: row.reservationState,
+      getReservationStatusNote(row, {
+        dotyposStatus: live.reservation?.status,
+        refunded: attemptRows.some(
+          ({ refundState }) => refundState === "refunded"
+        ),
       })
     ),
     createdAt: toIsoString(row.createdAt),
@@ -571,20 +530,6 @@ export const latePaymentRecoverySelection = {
   completedAt: latePaymentRecoveries.completedAt,
 } as const;
 
-export const latePaymentSelection = {
-  eventId: webhookEvents.eventId,
-  receivedAt: webhookEvents.receivedAt,
-  reservationId: workspaceReservations.id,
-} as const;
-
-export const latePaymentCondition = (
-  reservationIds: readonly WorkspaceReservationId[]
-) =>
-  and(
-    equalsAny(workspaceReservations.id, reservationIds),
-    eq(webhookEvents.errorCode, "nexi_webhook_late_payment")
-  );
-
 /**
  * Read helpers that the reservation, booking and customer read models share.
  */
@@ -677,13 +622,7 @@ export const makeAdministrationReadCore = Effect.gen(function* () {
     policy: ProviderReadPolicy<E> = degradeProviderRead
   ) {
     if (rows.length === 0) return [];
-    const {
-      attemptRows,
-      latePaymentRows,
-      liveRows,
-      recoveryRows,
-      withdrawalRows,
-    } = yield* Effect.all(
+    const { attemptRows, liveRows, withdrawalRows } = yield* Effect.all(
       {
         withdrawalRows: db
           .select()
@@ -707,42 +646,13 @@ export const makeAdministrationReadCore = Effect.gen(function* () {
             )
           )
           .orderBy(desc(paymentAttempts.createdAt)),
-        latePaymentRows: db
-          .select(latePaymentSelection)
-          .from(webhookEvents)
-          .innerJoin(
-            paymentAttempts,
-            eq(webhookEvents.paymentAttemptId, paymentAttempts.id)
-          )
-          .innerJoin(
-            workspaceReservations,
-            eq(workspaceReservations.id, paymentAttempts.workspaceReservationId)
-          )
-          .where(latePaymentCondition(rows.map(({ id }) => id))),
-        recoveryRows: db
-          .select(latePaymentRecoverySelection)
-          .from(latePaymentRecoveries)
-          .innerJoin(paymentAttempts, nexiLatePaymentAttempt)
-          .where(
-            equalsAny(
-              latePaymentRecoveries.workspaceReservationId,
-              rows.map(({ id }) => id)
-            )
-          )
-          .orderBy(asc(latePaymentRecoveries.createdAt)),
         liveRows: loadLiveReservations(rows, knownReservations, policy),
       },
       { concurrency: 3 }
     );
-    const latePaymentReservationIds = new Set(
-      latePaymentRows.map(({ reservationId }) => reservationId)
-    );
     const attemptsByReservation = Map.groupBy(
       attemptRows,
       ({ workspaceReservationId }) => workspaceReservationId
-    );
-    const recoveryByReservation = new Map(
-      recoveryRows.map((recovery) => [recovery.reservationId, recovery])
     );
     const withdrawalByReservation = new Map(
       withdrawalRows.map((withdrawal) => [
@@ -765,15 +675,9 @@ export const makeAdministrationReadCore = Effect.gen(function* () {
 
     const now = yield* DateTime.nowAsDate;
     return liveRows.map(({ live, row }) => {
-      const attempts = attemptsByReservation.get(row.id) ?? [];
       return toReservationSummary({
-        attemptRows: attempts,
+        attemptRows: attemptsByReservation.get(row.id) ?? [],
         latestPayment: latestPaymentByReservation.get(row.id) ?? null,
-        latePayment: recoveryByReservation.has(row.id)
-          ? recoveryByReservation.get(row.id)?.state === "refund_required"
-          : latePaymentReservationIds.has(row.id),
-        recoveryState: recoveryByReservation.get(row.id)?.state,
-        refunded: isReservationRefunded(attempts),
         live,
         now,
         row,

@@ -11,6 +11,7 @@
   "reservationStatusAttention": "Vyžaduje pozornost",
   "reservationWithdrawalAction": "Odstoupit od smlouvy",
   "withdrawalConfirmTitle": "Odstoupení od smlouvy",
+  "withdrawalUnavailableTitle": "Od této rezervace nejde odstoupit online",
   "withdrawalReservationReference": "Číslo rezervace",
   "withdrawalReservationLabel": "Rezervace",
   "withdrawalCustomerName": "Jméno",

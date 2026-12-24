@@ -59,7 +59,6 @@ const componentSettingMessages = new Map(
 const valueSettingMessages = new Map(
   Object.entries({
     path: m.emailsEditorProblemValuePath,
-    sort: m.emailsEditorProblemValueSort,
     discountId: m.emailsEditorProblemValueDiscount,
     validDays: m.emailsEditorProblemValueValidDays,
     maxUses: m.emailsEditorProblemValueMaxUses,
@@ -72,8 +71,6 @@ const selectionMessages = {
   "unknown-path": m.emailsEditorProblemSelectionUnknownPath,
   "fields-required": m.emailsEditorProblemSelectionFieldsRequired,
   "invalid-fields": m.emailsEditorProblemSelectionInvalidFields,
-  "list-only": m.emailsEditorProblemSelectionListOnly,
-  "invalid-sort": m.emailsEditorProblemSelectionInvalidSort,
   unsupported: m.emailsEditorProblemSelectionUnsupported,
 } as const;
 
@@ -82,8 +79,6 @@ const selectionSettings = {
   "unknown-path": "path",
   "fields-required": "fields",
   "invalid-fields": "fields",
-  "list-only": "path",
-  "invalid-sort": "sort",
   unsupported: "path",
 } as const satisfies Record<keyof typeof selectionMessages, string>;
 
@@ -372,10 +367,6 @@ export const emailEditorProblems = ({
       ListSortInvalid: ({ componentId, name }) => ({
         ...block(componentId, "sort"),
         message: m.emailsEditorProblemListSortInvalid({ name }, { locale }),
-      }),
-      ListLimitExceeded: ({ componentId, name }) => ({
-        ...block(componentId, "limit"),
-        message: m.emailsEditorProblemListLimitExceeded({ name }, { locale }),
       }),
       DocumentInvalid: () => ({
         fieldId: undefined,

@@ -330,6 +330,44 @@ describe.skipIf(!testDatabase)(
       ).toHaveLength(1);
     });
 
+    test("asks for attention on a booking whose new access details are overdue, and still shows its door code", async () => {
+      const now = Temporal.Now.instant();
+      const seeded = await seedAccount([
+        {
+          label: "overdue",
+          startsAt: now.subtract({ minutes: 1 }),
+          endsAt: now.add({ hours: 1 }),
+          stage: {
+            reservation: "confirmed",
+            payment: "paid",
+            fulfillment: "fulfilled",
+          },
+        },
+      ]);
+      const orderId = seeded.orders.get("overdue");
+      await testDatabase?.pool.query(
+        "update workspace_reservations set fulfillment_state = 'not_started', access_delivery_refresh_at = now() - interval '11 minutes' where id = $1",
+        [orderId]
+      );
+      const history = makeHistory({
+        reservations: seeded.reservations,
+        resolveCode: issued,
+      });
+
+      const entry = entryOf(
+        entriesOf(
+          await history.load({
+            accountId: seeded.accountId,
+            dotyposCustomerId: seeded.customerId,
+          })
+        ),
+        orderId
+      );
+
+      expect(entry.status).toBe("requires-attention");
+      expect(entry.todayAccess?.code).toBe(accessCode);
+    });
+
     test("leaves a booking whose code can't be shown without one and still lists the rest", async () => {
       const now = Temporal.Now.instant();
       const seeded = await seedAccount([

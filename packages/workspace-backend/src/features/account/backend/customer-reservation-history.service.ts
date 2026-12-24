@@ -6,6 +6,7 @@ import {
 } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { defaultLocale } from "@deskohub/i18n/locale-routing";
+import type { CustomerReservationSettlement } from "@deskohub/workspace-customer-api";
 import type {
   CustomerAccountAccessError,
   CustomerAccountId,
@@ -21,27 +22,17 @@ import type {
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WithdrawalAvailability } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
 import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/utils/temporal";
-import {
-  and,
-  arrayOverlaps,
-  desc,
-  eq,
-  exists,
-  inArray,
-  or,
-  sql,
-} from "drizzle-orm";
+import { arrayOverlaps, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   openSpaceTableMoves,
-  passEntryClaims,
-  paymentAttempts,
   unlimitedPassDayMoves,
   workspaceReservations,
 } from "../../../db/schema";
+import { accessUpdateFailedCondition } from "../../reservation/backend/access-update-failure";
 import {
   type BookedInterval,
   type BookedReservation,
@@ -58,6 +49,7 @@ import {
   ReservationRecords,
   type ReservationRecordsError,
 } from "../../reservation/backend/reservation-records";
+import { reservationSettlement } from "../../reservation/backend/reservation-settlement";
 import {
   type ListedReservation,
   ReservationWithdrawalAvailability,
@@ -104,12 +96,12 @@ type ReservationRow = {
   /** The payment state its order mirrors. */
   readonly paymentState: (typeof workspaceReservations.$inferSelect)["paymentState"];
   readonly fulfillmentState: (typeof workspaceReservations.$inferSelect)["fulfillmentState"];
+  /** New access details are not getting through (`accessUpdateFailedCondition`). */
+  readonly accessUpdateFailed: boolean;
   readonly reservationPurpose: (typeof workspaceReservations.$inferSelect)["reservationPurpose"];
-  readonly paidAt: (typeof workspaceReservations.$inferSelect)["paidAt"];
+  readonly fulfilledAt: (typeof workspaceReservations.$inferSelect)["fulfilledAt"];
   /** How its order was settled; null while it isn't, or can't be told. */
-  readonly settlement: NonNullable<
-    CustomerReservationSummary["settlement"]
-  > | null;
+  readonly settlement: CustomerReservationSettlement | null;
   readonly unlimitedPassDay: boolean;
 };
 
@@ -148,7 +140,8 @@ const statusByReservationState: Partial<
 type LocalReservationStatusFacts = Pick<
   ReservationRow,
   "reservationState" | "fulfillmentState" | "paymentState"
->;
+> &
+  Partial<Pick<ReservationRow, "accessUpdateFailed">>;
 
 /** The status Workspace's own row settles; a cancellation always wins. */
 export const getLocalReservationStatus = (
@@ -157,7 +150,9 @@ export const getLocalReservationStatus = (
   if (row === undefined) return undefined;
   const stateStatus = statusByReservationState[row.reservationState];
   if (stateStatus === "cancelled") return stateStatus;
-  if (row.fulfillmentState === "failed") return "requires-attention";
+  if (row.fulfillmentState === "failed" || row.accessUpdateFailed) {
+    return "requires-attention";
+  }
   return stateStatus;
 };
 
@@ -177,6 +172,22 @@ export const getReservationStatus = (
     ? "cancelled"
     : "pending";
 };
+
+/**
+ * The status that decides what the customer may use on site. A warning about
+ * undelivered new access details must not take away the door code, table or
+ * Wi-Fi of a booking that is still confirmed.
+ */
+const getOnSiteStatus = (
+  reservation: ReservationRecord,
+  row: ReservationRow
+): CustomerReservationStatus =>
+  getReservationStatus(
+    reservation,
+    row.accessUpdateFailed
+      ? { ...row, accessUpdateFailed: false, fulfillmentState: "fulfilled" }
+      : row
+  );
 
 /**
  * The account's own customer's reservations and the ones the account booked
@@ -435,8 +446,7 @@ const toOnSiteReservation = ({
   reservation,
   row,
 }: HistoryEntry): readonly OnSiteReservation[] =>
-  row?.reservationDetails &&
-  getReservationStatus(reservation, row) === "confirmed"
+  row?.reservationDetails && getOnSiteStatus(reservation, row) === "confirmed"
     ? [
         {
           id: row.id,
@@ -462,7 +472,7 @@ const toListedReservation = ({
         reservationState: row.reservationState,
         paymentState: row.paymentState,
         reservationPurpose: row.reservationPurpose,
-        paidAt: row.paidAt,
+        fulfilledAt: row.fulfilledAt,
         reservationDetails,
         reservedFrom,
         reservedUntil,
@@ -529,6 +539,7 @@ export type ReservationHistoryOptions = {
 export type LiveReservationHistoryOrder = {
   readonly orderId: WorkspaceReservationId;
   readonly record: ReservationRecord;
+  /** Whether the booking stands, whatever its latest access email did. */
   readonly status: CustomerReservationStatus;
   /** The span its door code covers, when it can be read. */
   readonly accessInterval: Option.Option<BookedInterval>;
@@ -606,60 +617,11 @@ export const makeCustomerReservationHistory = Effect.fn(function* (
         reservationState: workspaceReservations.reservationState,
         paymentState: workspaceReservations.paymentState,
         fulfillmentState: workspaceReservations.fulfillmentState,
+        accessUpdateFailed: sql<boolean>`${accessUpdateFailedCondition}`,
         reservationPurpose: workspaceReservations.reservationPurpose,
-        paidAt: workspaceReservations.paidAt,
+        fulfilledAt: workspaceReservations.fulfilledAt,
         unlimitedPassDay: sql<boolean>`${workspaceReservations.passId} is not null`,
-        // A consumed Entry pack claim paid the visit even when money paid
-        // for add-ons. Any other claim, such as a released one, and an
-        // Unlimited pass day leave no settlement: their attempt's amount
-        // tells nothing of the visit's price. Otherwise the paid order's
-        // active payment tells: a zero amount, such as a fully discounted
-        // order, is free, and money kept after a refund made or owed (in
-        // full when no target is set) is paid.
-        settlement: sql<ReservationRow["settlement"]>`case
-          when ${exists(
-            db
-              .select({ reservationId: passEntryClaims.reservationId })
-              .from(passEntryClaims)
-              .where(
-                and(
-                  eq(passEntryClaims.reservationId, workspaceReservations.id),
-                  eq(passEntryClaims.status, "consumed")
-                )
-              )
-          )} then 'entry-pack'
-          when ${workspaceReservations.passId} is not null
-            or ${exists(
-              db
-                .select({ reservationId: passEntryClaims.reservationId })
-                .from(passEntryClaims)
-                .where(
-                  eq(passEntryClaims.reservationId, workspaceReservations.id)
-                )
-            )} then null
-          when ${workspaceReservations.paymentState} = 'paid' then (${db
-            .select({
-              settlement: sql`case
-                when ${paymentAttempts.amountValue} = 0 then 'free'
-                when ${paymentAttempts.amountValue} > greatest(
-                  coalesce(${paymentAttempts.refundedAmountValue}, 0),
-                  case when ${paymentAttempts.refundState} = 'required'
-                    then coalesce(${paymentAttempts.refundTargetValue}, ${paymentAttempts.amountValue})
-                    else 0 end
-                ) then 'paid'
-                end`,
-            })
-            .from(paymentAttempts)
-            .where(
-              and(
-                eq(
-                  paymentAttempts.id,
-                  workspaceReservations.activePaymentAttemptId
-                ),
-                eq(paymentAttempts.state, "paid")
-              )
-            )})
-        end`,
+        settlement: reservationSettlement,
       })
       .from(workspaceReservations)
       .where(
@@ -964,7 +926,7 @@ const toLiveOrder = ({
         {
           orderId: row.id,
           record: reservation,
-          status: getReservationStatus(reservation, row),
+          status: getOnSiteStatus(reservation, row),
           accessInterval: booked.occupiedInterval,
         },
       ]

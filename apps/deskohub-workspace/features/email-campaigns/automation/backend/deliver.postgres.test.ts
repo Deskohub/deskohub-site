@@ -934,6 +934,62 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     expect(requireValue(runs.get(startedLater)).events).toEqual(["deferred"]);
   });
 
+  test("runs whose stored trigger can't be read end failed unmailed and hold back no other run", async () => {
+    const unknown = customerId("unreadable-unknown");
+    const incomplete = customerId("unreadable-incomplete");
+    const healthy = customerId("unreadable-healthy");
+    const { campaignId, versionId } = await seedAutomation({});
+    const [unknownRun, incompleteRun] = await seedRuns(
+      { campaignId, versionId },
+      [{ customer: unknown }, { customer: incomplete }, { customer: healthy }]
+    );
+    const engine = await setUp({
+      customers: [unknown, incomplete, healthy].map((id) => deliverProfile(id)),
+    });
+    // Rows a newer release could store. This release's checks refuse them.
+    const { rows: original } = await pool.query<{ name: string; def: string }>(
+      `select conname as name, pg_get_constraintdef(oid) as def
+         from pg_constraint where conname = any($1)`,
+      [
+        [
+          "email_campaign_automation_runs_trigger_kind_check",
+          "email_campaign_automation_runs_trigger_check",
+        ],
+      ]
+    );
+    expect(original).toHaveLength(2);
+    for (const { name } of original)
+      await pool.query(
+        `alter table email_campaign_automation_runs drop constraint ${name}`
+      );
+    try {
+      await pool.query(
+        `update email_campaign_automation_runs
+            set trigger_kind = case id when $1 then 'reservation-extended' else 'reservation-booked' end
+          where id = any($2)`,
+        [unknownRun, [unknownRun, incompleteRun]]
+      );
+      await engine.tick(startedAt);
+      await engine.tick(startedAt.add({ minutes: 15 }));
+    } finally {
+      for (const { name, def } of original)
+        await pool.query(
+          `alter table email_campaign_automation_runs add constraint ${name} ${def} not valid`
+        );
+    }
+
+    expect(engine.resend.requests().map(({ to }) => to)).toEqual([
+      [testEmailAddress(healthy)],
+    ]);
+    const runs = await runsOf(campaignId);
+    expect(outcomesOf(runs)).toEqual({
+      [healthy]: ["ended", "sent", null],
+      [incomplete]: ["ended", "failed", "evaluation-unavailable"],
+      [unknown]: ["ended", "failed", "evaluation-unavailable"],
+    });
+    expect(runs.get(unknown)?.events).toEqual(["failed"]);
+  });
+
   test("a refused first request ends the runs failed / delivery-refused", async () => {
     const id = customerId("refused");
     const engine = await setUp({ customers: [deliverProfile(id)] });

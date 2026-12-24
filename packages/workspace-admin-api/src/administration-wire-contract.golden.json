@@ -1055,6 +1055,34 @@
                         ],
                         "additionalProperties": false
                       },
+                      "attention": {
+                        "type": "object",
+                        "properties": {
+                          "unavailable": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "unavailable",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
                       "refundAttention": {
                         "type": "object",
                         "properties": {
@@ -29154,6 +29182,9 @@
                               ]
                             },
                             "subject": {
+                              "type": "string"
+                            },
+                            "preheader": {
                               "type": "string"
                             },
                             "html": {

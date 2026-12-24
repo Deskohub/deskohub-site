@@ -188,6 +188,8 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
             getAdministrationReservationOverview
           )
         ),
+      "AdminReservations.countReservationsNeedingAttention": () =>
+        withReads((reads) => reads.countReservationsNeedingAttention()),
       "AdminReservations.countReservationsNeedingRefund": () =>
         withReads((reads) => reads.countReservationsNeedingRefund()),
       "AdminReservations.getReservationActivity": () =>

@@ -142,6 +142,7 @@ const e2eEnvironmentSchema = Schema.Struct({
     Schema.optional(Schema.Literals(["en-US", "cs-CZ"]))
   ),
   WORKSPACE_E2E_PR_NUMBER: optionalPositiveInteger,
+  WORKSPACE_E2E_PROGRESS_DIR: optionalNonEmptyString,
   WORKSPACE_E2E_REVIEW_SCREENSHOTS: optionalOptIn,
   WORKSPACE_E2E_CAMPAIGN_REVIEW_SCREENSHOTS: optionalOptIn,
   WORKSPACE_E2E_RUN_CONTEXT: optionalNonEmptyString,
@@ -224,6 +225,7 @@ export const makeE2EEnvironment = (
       WORKSPACE_E2E_UNLIMITED_REVIEW_LOCALE:
         runtimeEnvironment.WORKSPACE_E2E_UNLIMITED_REVIEW_LOCALE,
       WORKSPACE_E2E_PR_NUMBER: runtimeEnvironment.WORKSPACE_E2E_PR_NUMBER,
+      WORKSPACE_E2E_PROGRESS_DIR: runtimeEnvironment.WORKSPACE_E2E_PROGRESS_DIR,
       WORKSPACE_E2E_REVIEW_SCREENSHOTS:
         runtimeEnvironment.WORKSPACE_E2E_REVIEW_SCREENSHOTS,
       WORKSPACE_E2E_CAMPAIGN_REVIEW_SCREENSHOTS:

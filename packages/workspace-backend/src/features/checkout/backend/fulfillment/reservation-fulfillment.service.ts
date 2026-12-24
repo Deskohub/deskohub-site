@@ -21,6 +21,7 @@ import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "../../../reservation/backend/workspace-reservation.service";
+import { isFulfilledReservation } from "../../../reservation/fulfilled-reservation";
 import { WorkspaceCheckoutAccessCodeService } from "../access-code.service";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import {
@@ -843,6 +844,15 @@ export class ReservationFulfillment extends Context.Service<
         );
       });
 
+      // A finished booking can be cancelled while its new access details are
+      // on their way, so the send checks once more that it is still booked.
+      const stillWantsAccessDetails = (id: WorkspaceReservationId) =>
+        ledger
+          .findPaidFulfillmentProgress(id)
+          .pipe(
+            Effect.map((progress) => progress?.reservationState === "confirmed")
+          );
+
       // Issues access, sends the customer confirmation, then completes the
       // fulfillment or awaits its delivery report.
       const deliverPaidReservation = Effect.fnUntraced(function* (input: {
@@ -871,6 +881,15 @@ export class ReservationFulfillment extends Context.Service<
             reservationForDelivery,
           }
         );
+        if (
+          isFulfilledReservation(input.claimed) &&
+          !(yield* stillWantsAccessDetails(input.claimed.id))
+        ) {
+          yield* Effect.logInfo(
+            "New access details not sent: the reservation is being cancelled"
+          );
+          return;
+        }
         const customerEmailDeliveryId = yield* sendCustomerConfirmation({
           ...input,
           reservationForDelivery: retainedReservationForDelivery,

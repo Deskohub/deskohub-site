@@ -130,15 +130,13 @@ export type AutomationDryRunCustomerWithLifecycle = AutomationDryRunCustomer & {
 };
 
 /** A dry run whose page's customers carry their lifecycle. */
-export type AutomationDryRunWithLifecycle = Omit<
-  DryRunReport,
-  "customers" | "emails"
-> & {
+export type AutomationDryRunWithLifecycle = Omit<DryRunReport, "customers"> & {
   readonly customers: readonly AutomationDryRunCustomerWithLifecycle[];
-  readonly emails: readonly (DryRunReport["emails"][number] & {
-    readonly preheader?: string;
-  })[];
 };
+
+/** An email's preview line as the dry run reports it: absent when blank. */
+const previewLine = (preheader: string) =>
+  preheader.trim() === "" ? {} : { preheader };
 
 interface IAutomationDryRun {
   /**
@@ -682,7 +680,7 @@ export class AutomationDryRun extends Context.Service<
                       Effect.map((email) => ({
                         locale,
                         ...email,
-                        preheader: content.preheader,
+                        ...previewLine(content.preheader),
                       }))
                     )
                   )
@@ -703,7 +701,7 @@ export class AutomationDryRun extends Context.Service<
                 Effect.map((email) => ({
                   locale,
                   ...email,
-                  preheader: content.preheader,
+                  ...previewLine(content.preheader),
                 }))
               )
             );

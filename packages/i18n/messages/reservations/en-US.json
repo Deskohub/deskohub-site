@@ -11,6 +11,7 @@
   "reservationStatusAttention": "Needs attention",
   "reservationWithdrawalAction": "Withdraw from contract",
   "withdrawalConfirmTitle": "Withdrawal from contract",
+  "withdrawalUnavailableTitle": "You can't withdraw from this reservation online",
   "withdrawalReservationReference": "Reservation number",
   "withdrawalReservationLabel": "Reservation",
   "withdrawalCustomerName": "Name",

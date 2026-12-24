@@ -335,6 +335,7 @@ const standingOver = <E, R>(
                 customerAccountLinkSteps(
                   links,
                   adapter,
+                  sections,
                   reviewAccounts.isReviewAccount
                 )
               ),
