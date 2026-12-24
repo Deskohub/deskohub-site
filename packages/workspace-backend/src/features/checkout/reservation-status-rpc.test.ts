@@ -212,7 +212,7 @@ const succeeded = <A, E>(exit: Exit.Exit<A, E>) => {
 };
 
 const completedPayment = {
-  kind: "completed",
+  kind: "completed" as const,
   paymentAttemptId,
   timestamp: reservedFrom.toString(),
 };

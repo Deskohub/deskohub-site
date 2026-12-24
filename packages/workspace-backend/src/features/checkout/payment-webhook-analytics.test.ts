@@ -2,8 +2,8 @@ import { beforeEach, expect, mock, test } from "bun:test";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { ConfigProvider, Effect, Exit, Layer } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import {
   CheckoutAnalytics,
@@ -36,7 +36,12 @@ mock.module("./checkout-payment-runtime", () => ({
   }) =>
     Layer.merge(
       Layer.succeed(CheckoutAnalytics, analytics),
-      Layer.mock(PaymentProviders)({})
+      Layer.succeed(PaymentProviders, {
+        activeProviders: [],
+        forAttempt: () => {
+          throw new Error("The webhook reached a payment provider");
+        },
+      })
     ),
 }));
 
@@ -53,7 +58,7 @@ const settling = <E>(refusal: () => E) =>
 
 const nexi = await import("./backend/payment/nexi-webhook.service");
 class NexiWebhookService extends nexi.NexiWebhookService {
-  static Default = Layer.effect(
+  static override Default = Layer.effect(
     nexi.NexiWebhookService,
     settling(
       () =>
@@ -72,7 +77,7 @@ const mockPayment = await import(
   "./backend/payment/mock-payment-webhook.service"
 );
 class MockPaymentWebhookService extends mockPayment.MockPaymentWebhookService {
-  static layer = () =>
+  static override layer = () =>
     Layer.effect(
       mockPayment.MockPaymentWebhookService,
       settling(
@@ -93,8 +98,9 @@ mock.module("./backend/payment/mock-payment-webhook.service", () => ({
 const { processNexiWebhookRpc } = await import("./nexi-webhook-rpc");
 const { processMockPaymentWebhookRpc } = await import("./mock-payment-rpc");
 
+const database = await makeRecordingWorkspaceDatabase();
 const dependencies = Layer.mergeAll(
-  Layer.mock(WorkspaceDatabase)({}),
+  database.layer,
   Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
   collectQueuePublications([]),
   ConfigProvider.layer(
@@ -113,24 +119,33 @@ beforeEach(() => {
   refuses = false;
 });
 
-test.each([
-  ["Nexi", processNexiWebhookRpc],
-  ["mock", processMockPaymentWebhookRpc],
-] as const)(
+const settle = {
+  Nexi: () =>
+    Effect.runPromiseExit(
+      processNexiWebhookRpc({ notification: {} }).pipe(
+        Effect.provide(dependencies)
+      )
+    ),
+  mock: () =>
+    Effect.runPromiseExit(
+      processMockPaymentWebhookRpc({ notification: {} }).pipe(
+        Effect.provide(dependencies)
+      )
+    ),
+};
+
+test.each(["Nexi", "mock"] as const)(
   "sends the analytics of a %s notification itself and lists none in its answer",
-  async (_provider, process) => {
-    const settled = await Effect.runPromise(
-      process({ notification: {} }).pipe(Effect.provide(dependencies))
+  async (provider) => {
+    const settled = await settle[provider]();
+    expect(Exit.isSuccess(settled) && settled.value.result.analytics).toEqual(
+      []
     );
-    expect(settled.result.analytics).toEqual([]);
     expect(sent).toEqual(sentEvents);
 
     sent.length = 0;
     refuses = true;
-    const refused = await Effect.runPromiseExit(
-      process({ notification: {} }).pipe(Effect.provide(dependencies))
-    );
-    expect(Exit.isFailure(refused)).toBe(true);
+    const refused = await settle[provider]();
     expect(Exit.isFailure(refused) ? refused.cause.reasons : []).toMatchObject([
       { _tag: "Fail", error: { failure: "fulfillment_failed", analytics: [] } },
     ]);
