@@ -5296,6 +5296,101 @@ test("a booking cancelled in Dotypos is reported and finished, which older deplo
   ).toEqual(request);
 });
 
+describe("what a restore left unfinished, which older websites drop", () => {
+  const released = (tag: string) =>
+    tag.startsWith("AdminCustomers.")
+      ? readAdminCustomersBaseline
+      : readAdminReservationsBaseline;
+  const summary = { ...adminReservation, statusNote: "Restoration unfinished" };
+  const page = { items: [summary], page: 1, pageCount: 1, total: 1 };
+  const list = {
+    ...page,
+    dateFilterUnavailable: false,
+    dateSortUnavailable: false,
+  };
+  const detail = {
+    ...adminReservationDetail,
+    reservation: summary,
+    otherCustomerReservations: [summary],
+    sameDateReservations: [summary],
+  };
+  const restorationOwed = { email: true, invoice: true };
+
+  const codecOf = (tag: string, kind: "request-payload" | "success") => {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    return codecFor(kind === "success" ? rpc.successSchema : rpc.payloadSchema);
+  };
+  const exchange = <Sent>(
+    tag: string,
+    kind: "request-payload" | "success",
+    sent: Sent
+  ) => {
+    const codec = codecOf(tag, kind);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    return {
+      current: Schema.decodeUnknownSync(codec)(bytes),
+      older: released(tag)(tag, kind, bytes),
+    };
+  };
+
+  test.each(["confirmed_in_dotypos", "restoration_unfinished"] as const)(
+    "%s leaves lists and details readable",
+    (restorationNoteCode) => {
+      const noted = { ...summary, restorationNoteCode };
+      for (const [tag, sent, older] of [
+        [
+          "AdminReservations.listReservations",
+          { ...list, items: [noted] },
+          list,
+        ],
+        [
+          "AdminReservations.getReservation",
+          {
+            ...detail,
+            restorationOwed,
+            reservation: noted,
+            otherCustomerReservations: [noted],
+            sameDateReservations: [noted],
+          },
+          detail,
+        ],
+        [
+          "AdminCustomers.listCustomerReservations",
+          { ...page, items: [noted] },
+          page,
+        ],
+      ] as const) {
+        expect<unknown>(exchange(tag, "success", sent)).toEqual({
+          current: sent,
+          older,
+        });
+      }
+    }
+  );
+
+  test("a declined restoration email is a field an older backend drops", () => {
+    const request = {
+      acknowledgeRefundedPayment: false,
+      reservationId: "synthetic-reservation",
+      sendRestorationEmail: false,
+    };
+    const declined = { ...request, declineOwedRestorationEmail: true };
+    expect<unknown>(
+      exchange(
+        "AdminReservations.restoreReservation",
+        "request-payload",
+        declined
+      )
+    ).toEqual({ current: declined, older: request });
+  });
+});
+
 test("a published campaign email carries its purpose, which older websites drop", () => {
   const tag = "AdminCampaigns.listPublishedEmails";
   const rpc = WorkspaceRpcs.requests.get(tag);

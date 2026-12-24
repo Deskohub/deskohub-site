@@ -9,6 +9,7 @@ import {
   DotyposUnavailable,
   RestoreCancelledReservationResult,
 } from "@deskohub/dotypos";
+import { EmailDeliveryIdSchema } from "@deskohub/email";
 import {
   EmailConfigTag,
   EmailServiceTag,
@@ -17,7 +18,13 @@ import { makeEmailProviderFake } from "@deskohub/email/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { reservationRecordFactsSelection } from "@deskohub/workspace-backend/features/administration/reservation-status-facts";
+import { restorationEmailDeliveryReports } from "@deskohub/workspace-backend/features/reservation/backend/restoration-email-delivery";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  deliveryReportEmailId,
+  deliveryReportEventId,
+  dispatchDeliveryReport,
+} from "@deskohub/workspace-backend/shared/backend/email/delivery-reports";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
@@ -299,6 +306,51 @@ const setUp = async (
       );
       return found;
     },
+    /** Runs one change that can't record that the restoration email was sent. */
+    losingEmailRecord: async (change: () => Promise<unknown>) => {
+      await kit.query(
+        `create function lose_record() returns trigger language plpgsql as
+         $$ begin raise exception 'Synthetic lost record'; end $$`
+      );
+      await kit.query(
+        `create trigger lose_record before update on workspace_reservations
+         for each row when (old.reservation_state = 'confirmed'
+           and old.cancellation_email_sent_at is not null
+           and new.cancellation_email_sent_at is null)
+         execute function lose_record()`
+      );
+      await change().finally(() =>
+        kit.query("drop function lose_record() cascade")
+      );
+    },
+    /** The provider reports the first restoration email as delivered. */
+    reportFirstRestorationDelivered: () => {
+      const [{ metadata }] = provider
+        .requests()
+        .flatMap(({ payload }) => JSON.parse(payload))
+        .filter(({ tags: [category] }) => category === restoration);
+      return Effect.runPromise(
+        dispatchDeliveryReport(
+          {
+            eventId: deliveryReportEventId(crypto.randomUUID()),
+            event: "email.delivered",
+            emailId: deliveryReportEmailId(
+              EmailDeliveryIdSchema.make(crypto.randomUUID())
+            ),
+            occurredAt: Temporal.Now.instant(),
+            tags: new Map<string, string>([
+              ["category", restoration],
+              // Resend drops a tag with any other character.
+              ...Object.entries<string>(metadata).filter(([, value]) =>
+                /^[A-Za-z0-9_-]{1,256}$/.test(value)
+              ),
+            ]),
+            deploymentEnvironment: metadata.deploymentEnvironment,
+          },
+          [restorationEmailDeliveryReports]
+        ).pipe(Effect.provide(database.layer))
+      );
+    },
     invoiceCount: async () =>
       (
         await kit.query(
@@ -521,6 +573,40 @@ describe.skipIf(!testDatabase)(
         expect(await booking.recordRestore()).toBe("replayed");
         expect(booking.provider.mailed()).toHaveLength(2);
         expect(booking.mailedCategories()).toEqual([cancellation, restoration]);
+      }));
+
+    test("a restoration email whose record was lost stays owed, and its retry reaches the customer once", () =>
+      withBooking({}, async (booking) => {
+        await booking.recordCancel();
+        await booking.losingEmailRecord(booking.restore);
+        expect(await booking.owed()).toMatchObject({ email: true });
+        expect(booking.provider.mailed()).toHaveLength(2);
+
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.owed()).toMatchObject({ email: false });
+        expect(booking.provider.mailed()).toHaveLength(2);
+      }));
+
+    test("a delivered restoration email whose record was lost is owed no more", () =>
+      withBooking({}, async (booking) => {
+        await booking.recordCancel();
+        await booking.losingEmailRecord(booking.restore);
+
+        expect(await booking.reportFirstRestorationDelivered()).toEqual({
+          status: "processed",
+        });
+        expect(await booking.owed()).toMatchObject({ email: false });
+        expect(await booking.recordRestore()).toBe("replayed");
+
+        // A later restore owes its own email, whatever the first one's report.
+        await booking.recordCancel();
+        booking.provider.respondWith(() => "refuse");
+        await booking.recordRestore();
+        expect(await booking.reportFirstRestorationDelivered()).toEqual({
+          status: "ignored",
+          reason: "restoration_email_not_owed",
+        });
+        expect(await booking.owed()).toMatchObject({ email: true });
       }));
 
     test("a failed restoration email and invoice need attention until each is made", () =>

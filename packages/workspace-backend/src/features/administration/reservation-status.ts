@@ -2,9 +2,11 @@ import type { DotyposReservation } from "@deskohub/dotypos";
 import type { WorkspaceReservationRow } from "@deskohub/workspace-backend/db/schema";
 import {
   type AdministrationLifecycleCondition,
+  type AdministrationReservationRestorationNote,
   type AdministrationReservationStatusCode,
   type AdministrationReservationStatusNote,
   lifecycleConditionLabels,
+  reservationRestorationNoteLabels,
   reservationStatusLabels,
   reservationStatusNoteLabels,
 } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
@@ -85,10 +87,14 @@ export type AdministrationReservationStatus = {
 
 /** The list fields for a status note, with the English label the API shows. */
 export const getAdministrationReservationStatusNoteFields = (
-  note: AdministrationReservationStatusNote | null
+  note: AdministrationReservationStatusNote | null,
+  restorationNote: AdministrationReservationRestorationNote | null = null
 ) => ({
-  statusNote: note && reservationStatusNoteLabels[note],
+  statusNote: restorationNote
+    ? reservationRestorationNoteLabels[restorationNote]
+    : note && reservationStatusNoteLabels[note],
   statusNoteCode: note,
+  ...(restorationNote && { restorationNoteCode: restorationNote }),
 });
 
 export type AdministrationLifecycleStage =

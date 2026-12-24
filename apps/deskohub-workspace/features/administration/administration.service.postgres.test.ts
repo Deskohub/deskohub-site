@@ -24,6 +24,7 @@ import {
   getAdministrationReservationProduct,
   getAdministrationReservationProductTitle,
 } from "@deskohub/workspace-domain/features/administration/reservation-product";
+import { getAdministrationReservationNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import {
@@ -2082,10 +2083,11 @@ describe.skipIf(!testDatabase)(
       );
 
       // Such as after a restore that stopped once Dotypos had confirmed it.
-      expect(heldInDotypos?.reservation.statusNoteCode).toBe(
-        "confirmed_in_dotypos"
-      );
-      expect(heldInDotypos?.operatorNotice?.kind).toBe("confirmed_in_dotypos");
+      expect(heldInDotypos?.reservation).toMatchObject({
+        restorationNoteCode: "confirmed_in_dotypos",
+        statusNoteCode: null,
+      });
+      expect(heldInDotypos?.operatorNotice).toBeNull();
       expect(heldInDotypos?.canRestore).toBe(true);
       expect(restorableDetail?.operatorNotice).toBeNull();
       expect(restorableDetail?.canRestore).toBe(true);
@@ -2099,6 +2101,75 @@ describe.skipIf(!testDatabase)(
       });
       expect(replacedDetail?.canRestore).toBe(false);
       expect(replacedDetail?.restoration).toBeNull();
+    });
+
+    test("a cancelled day of an Unlimited pass that Dotypos keeps isn't a half-finished restore", async () => {
+      const customerId = makeCustomerId("pass-day");
+      const id = await insertReservation({
+        customerId,
+        label: "pass-day",
+        reservationState: "cancelled",
+        fulfillmentState: "fulfilled",
+      });
+      const load = async () => {
+        const booking = dotyposBooking("pass-day", "CONFIRMED");
+        const [detail, list] = await Promise.all([
+          run((administration) => administration.loadReservation(id), {
+            getReservation: () => booking,
+          }),
+          run(
+            (administration) =>
+              administration.listReservations({
+                customerId,
+                includePassDays: true,
+              }),
+            {
+              listReservations: () =>
+                booking.pipe(Effect.map(({ value }) => [value.reservation])),
+            }
+          ),
+        ]);
+        return [detail?.reservation, ...list.items].map(
+          (shown) => shown?.restorationNoteCode
+        );
+      };
+      expect(await load()).toEqual([
+        "confirmed_in_dotypos",
+        "confirmed_in_dotypos",
+      ]);
+
+      const account = await Effect.runPromise(
+        workspaceFixtures(testDatabase.db).account("pass-day-holder")
+      );
+      accountIds.push(account.accountId);
+      const passId = crypto.randomUUID();
+      await testDatabase.pool.query(
+        `with pass_order as (
+           insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state, paid_at, fulfilled_at)
+           values ($1, 'pass-purchase', $3, 'paid', 'fulfilled', now(), now()) returning id)
+         insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier, unlimited_coffee, status, valid_from, valid_until, quote, locale, created_at)
+         select id, $2, $2, 'unlimited', 'open-space', false, 'active', '2026-01-01', '2099-01-01', '{}', 'en-US', now() from pass_order`,
+        [passId, account.accountId, customerId]
+      );
+      try {
+        await testDatabase.pool.query(
+          "update workspace_reservations set pass_id = $2, service_date = '2026-06-01', pass_day_table_id = 'pass-day-table' where id = $1",
+          [id, passId]
+        );
+        expect(await load()).toEqual([undefined, undefined]);
+      } finally {
+        await testDatabase.pool.query(
+          "update workspace_reservations set pass_id = null, service_date = null, pass_day_table_id = null where id = $1",
+          [id]
+        );
+        await testDatabase.pool.query(
+          "delete from pass_purchases where id = $1",
+          [passId]
+        );
+        await testDatabase.pool.query("delete from orders where id = $1", [
+          passId,
+        ]);
+      }
     });
 
     describe("what a restore still owes", () => {
@@ -2147,7 +2218,7 @@ describe.skipIf(!testDatabase)(
         return {
           owed: detail.restorationOwed,
           group: detail.reservation.status.group,
-          note: detail.reservation.statusNoteCode,
+          note: getAdministrationReservationNote(detail.reservation),
         };
       };
 
