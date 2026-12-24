@@ -40,6 +40,7 @@ import {
   passValidityRange,
 } from "./pass-presentation";
 import type { AdminPassDetail } from "./pass-reads";
+import { PassWithdrawalSection } from "./pass-withdrawal-section";
 import { UnlimitedDayCalendar } from "./unlimited-day-calendar";
 
 export async function AdminPassDetailScreen({
@@ -114,6 +115,12 @@ export function AdminPassDetailView({
               {passValidityRange(pass, locale)}
             </p>
           </div>
+          {detail.withdrawalProgress && (
+            <PassWithdrawalSection
+              locale={locale}
+              withdrawal={detail.withdrawalProgress}
+            />
+          )}
           {pass.product === "entry-pack" ? (
             <EntryLedger detail={detail} locale={locale} />
           ) : (

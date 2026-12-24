@@ -130,6 +130,7 @@ import {
   planReservationInvoiceConsequences,
   planRestorationInvoiceConsequence,
 } from "./invoice-output";
+import { passesCommand } from "./passes/passes.command";
 import {
   formatLinkedRecord,
   formatProviderListSummary,
@@ -202,6 +203,10 @@ const overviewCommand = Command.make("overview", {}, () =>
           formatOverviewCount(
             "Reservations needing a refund",
             overview.refundAttention
+          ),
+          formatOverviewCount(
+            "Pass withdrawals held up",
+            overview.passWithdrawalAttention
           ),
         ].join("\n")
       );
@@ -2883,6 +2888,7 @@ const staffCommands = defineDhwAdministrationAdapter(
   invoicesCommand,
   operationsCommand,
   ordersCommand,
+  passesCommand,
   reservationsCommand,
   salesCommand,
   sessionsCommand,

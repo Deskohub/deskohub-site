@@ -18,6 +18,7 @@ import {
   readAdministrationPass,
   readAdministrationReservationPassLinks,
 } from "./pass-reads-transport.server";
+import { listAdministrationHeldPassWithdrawals } from "./pass-withdrawals-transport.server";
 
 const requireAdminPassViews = async () => {
   if (!(await isAdminPassViewsOpen())) notFound();
@@ -57,6 +58,15 @@ export const loadAdminPass = cache(async (id: string) => {
     Layer.empty
   );
 });
+
+/** The pass withdrawals held up now, whether or not the pass pages are open. */
+export const loadHeldPassWithdrawals = cache(async () =>
+  runAdministrationPage(
+    "administration.held-pass-withdrawals",
+    listAdministrationHeldPassWithdrawals(await getRequestLocale()),
+    Layer.empty
+  )
+);
 
 export const loadAdminCustomerPasses = async (customerId: DotyposCustomerId) =>
   (await isAdminPassViewsOpen())

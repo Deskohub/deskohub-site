@@ -7,7 +7,7 @@ import {
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 import { getWorkspaceCanonicalUrl } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   ContractWithdrawalNoticeEmail,
@@ -17,6 +17,10 @@ import {
   ContractWithdrawalReceiptEmail,
   contractWithdrawalReceiptEmailSubject,
 } from "../../../emails/contract-withdrawal-receipt";
+import {
+  PassWithdrawalHeldUpEmail,
+  passWithdrawalHeldUpEmailSubject,
+} from "../../../emails/pass-withdrawal-held-up";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
 import {
   internalWorkspaceEmailRecipientFor,
@@ -40,13 +44,22 @@ interface IWithdrawalEmails {
     readonly withdrawal: ContractWithdrawal;
     readonly customerEmail: string;
   }) => Effect.Effect<void, WithdrawalEmailError>;
+  /**
+   * Tells staff a pass withdrawal doesn't finish. `customerEmail` picks the
+   * test inbox in tests; none when the account can't be read.
+   */
+  readonly sendHeldUpNotice: (input: {
+    readonly withdrawal: ContractWithdrawal;
+    readonly customerEmail: Option.Option<string>;
+  }) => Effect.Effect<void, WithdrawalEmailError>;
 }
 
 /**
- * The emails a withdrawal sends: the customer's receipt and the staff notice.
+ * The emails a withdrawal sends: the customer's receipt, the staff notice, and
+ * for a pass whose withdrawal doesn't finish, the held-up notice to staff.
  * Each has one idempotency key per withdrawal, so a retry after a lost answer
  * is not delivered twice. The provider refuses a key whose content changed, so
- * both must render only what stays the same between attempts.
+ * each must render only what stays the same between attempts.
  */
 export class WithdrawalEmails extends Context.Service<
   WithdrawalEmails,
@@ -151,6 +164,36 @@ export class WithdrawalEmails extends Context.Service<
               text: rendered.text,
               idempotencyKey: `contract-withdrawal-notice:${withdrawal.id}`,
               tags: ["workspace-withdrawal-notice"],
+              metadata: metadataOf(withdrawal),
+            };
+            yield* emailService.send(message).pipe(Effect.asVoid);
+          }
+        ),
+        sendHeldUpNotice: Effect.fn("WithdrawalEmails.sendHeldUpNotice")(
+          function* ({ withdrawal, customerEmail }) {
+            const passId = withdrawal.contract.id;
+            const rendered = yield* renderWorkspaceEmail(
+              <PassWithdrawalHeldUpEmail
+                adminUrl={getWorkspaceCanonicalUrl(
+                  `/admin/passes/${encodeURIComponent(passId)}`
+                )}
+                passId={passId}
+                submittedAt={withdrawal.submittedAt}
+              />
+            );
+            const message: EmailMessage = {
+              from: emailConfig.defaultFrom,
+              to: Option.match(customerEmail, {
+                onNone: () => workspaceEmailRecipient,
+                onSome: internalWorkspaceEmailRecipientFor,
+              }),
+              subject: yield* internalWorkspaceEmailSubject(
+                passWithdrawalHeldUpEmailSubject()
+              ),
+              html: rendered.html,
+              text: rendered.text,
+              idempotencyKey: `contract-withdrawal-held-up:${withdrawal.id}`,
+              tags: ["workspace-withdrawal-held-up"],
               metadata: metadataOf(withdrawal),
             };
             yield* emailService.send(message).pipe(Effect.asVoid);

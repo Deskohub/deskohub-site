@@ -515,6 +515,7 @@
   "features/passes/admin/pass-change-transport.server.ts",
   "features/passes/admin/pass-reads-transport.server.ts",
   "features/passes/admin/pass-reads.ts",
+  "features/passes/admin/pass-withdrawals-transport.server.ts",
   "features/passes/backend/cowork-passes-release-gate.ts",
   "features/passes/backend/cowork-unlimited-auto-renewal-release-gate.ts",
   "features/passes/backend/customer-pass-coverage.ts",

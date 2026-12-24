@@ -186,6 +186,7 @@ import {
   AdministratorSelfRevocation,
   AdminPassChangeRefused,
   AdminPassesUnavailable,
+  AdminPassWithdrawalNotFound,
   AdminPaymentsUnavailable,
   AdminReservationAccessRefused,
   AdminReservationExportUnavailable,
@@ -1017,6 +1018,46 @@ const adminPassSummary = {
   buyer: null,
   paid: adminMoney,
 } as const;
+const adminPassWithdrawal = {
+  passId: adminPassId,
+  product: "unlimited",
+  submittedAt: "2026-09-10T08:00:00Z",
+  refundAmount: adminMoney,
+  settlement: "needs_attention",
+  steps: [
+    {
+      step: "receipt",
+      status: "done",
+      doneAt: "2026-09-10T08:01:00Z",
+      attempts: 1,
+      failureCode: null,
+      retryAt: null,
+    },
+    {
+      step: "contract_cancellation",
+      status: "failed",
+      doneAt: null,
+      attempts: 3,
+      failureCode: "unlimited_pass_release_pending",
+      retryAt: "2026-09-10T10:00:00Z",
+    },
+  ],
+  isHeldUp: true,
+  blocker: null,
+  days: [
+    {
+      date: "2026-09-11",
+      reason: "moved-to-kept-day",
+      bookedOn: ["2026-09-09"],
+    },
+    {
+      date: "2026-09-12",
+      reason: "two-bookings",
+      bookedOn: ["2026-09-12", "2026-09-20"],
+    },
+  ],
+  givenAwayDays: [{ date: "2026-09-13", bookedOn: [] }],
+} as const;
 const adminPassDetail = {
   pass: {
     ...adminPassSummary,
@@ -1456,6 +1497,10 @@ const successValues = {
   "AdminPasses.getPass": [
     { kind: "absent" },
     { kind: "found", pass: adminPassDetail },
+    {
+      kind: "found",
+      pass: { ...adminPassDetail, withdrawalProgress: adminPassWithdrawal },
+    },
   ],
   "AdminPasses.listCustomerPasses": [
     { held: [], boughtForOthers: [], spent: [] },
@@ -1478,6 +1523,25 @@ const successValues = {
   "AdminPasses.changePass": [
     { passId: adminPassId, status: "completed" },
     { passId: adminPassId, status: "pending" },
+  ],
+  "AdminPasses.listHeldWithdrawals": [
+    { total: 0, withdrawals: [] },
+    {
+      total: 12,
+      withdrawals: [
+        {
+          passId: adminPassId,
+          product: "unlimited",
+          submittedAt: "2026-09-10T08:00:00Z",
+        },
+      ],
+    },
+  ],
+  "AdminPasses.retryWithdrawal": [
+    {
+      result: { outcome: "failed", withdrawal: adminPassWithdrawal },
+      invalidated: [],
+    },
   ],
   "AdminInvoices.listInvoices": [
     { items: [], total: 0, page: 1, pageSize: 25, pageCount: 1 },
@@ -4052,6 +4116,13 @@ const getCallSample = (tag: string) => {
           },
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
+      };
+    case "AdminPasses.listHeldWithdrawals":
+      return { request: undefined, rejected: new AdminPassesUnavailable() };
+    case "AdminPasses.retryWithdrawal":
+      return {
+        request: { passId: adminPassId },
+        rejected: new AdminPassWithdrawalNotFound(),
       };
     case "AdminEmails.listLibrary":
       return { request: undefined, rejected: new AdminEmailsUnavailable() };

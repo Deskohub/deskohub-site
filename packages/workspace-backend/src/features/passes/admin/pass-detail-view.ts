@@ -3,6 +3,7 @@ import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { AdminPassDetail as AdminPassDetailView } from "@deskohub/workspace-rpc";
 import { Effect, Option } from "effect";
 import { type AdminPassDetail, readAdminPass } from "./pass-reads";
+import { readPassWithdrawal } from "./pass-withdrawals";
 
 type PassDetailView = typeof AdminPassDetailView.Type;
 type DeskLabel = PassDetailView["deskLabels"][number];
@@ -77,6 +78,12 @@ export const readAdminPassView = Effect.fn("administration.readAdminPassView")(
   function* (passId: OrderId) {
     const detail = yield* readAdminPass(passId);
     if (!detail) return Option.none<PassDetailView>();
-    return Option.some(yield* describeAdminPass(detail));
+    const withdrawal = yield* readPassWithdrawal(passId);
+    return Option.some<PassDetailView>({
+      ...(yield* describeAdminPass(detail)),
+      ...(Option.isSome(withdrawal) && {
+        withdrawalProgress: withdrawal.value,
+      }),
+    });
   }
 );

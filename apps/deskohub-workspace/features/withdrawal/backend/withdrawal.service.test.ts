@@ -15,12 +15,14 @@ import {
   CustomerAccountAccessError,
   customerAccountIdSchema,
 } from "@/features/account/customer-account";
+import { orderIdSchema } from "@/features/order";
 import { assessReservationWithdrawal } from "@/features/reservation/reservation-withdrawal";
 import type { Money } from "@/shared/money/money";
 import {
   ContractCancellationError,
   type WithdrawableContract,
   type WithdrawableContractFamily,
+  type WithdrawableContractRef,
 } from "../withdrawable-contract";
 import type { WithdrawalAssessment } from "../withdrawal-assessment";
 import {
@@ -62,9 +64,12 @@ const makeHarness = (options: {
   readonly cancellationFailures?: ContractCancellationError[];
   readonly receiptFailures?: number;
   readonly operatorNoticeFailures?: number;
+  readonly heldUpNoticeFailures?: number;
+  readonly contract?: WithdrawableContractRef;
   /** The profile's name; `null` when the profile has none. */
   readonly profileName?: string | null;
 }) => {
+  const withdrawn = options.contract ?? contract;
   const log: string[] = [];
   /** The customer name each email carried, in sending order. */
   const emailNames: (string | null)[] = [];
@@ -72,6 +77,7 @@ const makeHarness = (options: {
   const cancellationFailures = [...(options.cancellationFailures ?? [])];
   let receiptFailures = options.receiptFailures ?? 0;
   let operatorNoticeFailures = options.operatorNoticeFailures ?? 0;
+  let heldUpNoticeFailures = options.heldUpNoticeFailures ?? 0;
   let accountReadable = true;
   let sequence = 0;
 
@@ -233,16 +239,25 @@ const makeHarness = (options: {
         emailNames.push(message.withdrawal.statementName);
         return Effect.void;
       }),
+    sendHeldUpNotice: ({ customerEmail }) =>
+      Effect.suspend(() => {
+        if (heldUpNoticeFailures > 0) {
+          heldUpNoticeFailures -= 1;
+          return Effect.fail(new EmailServiceError("Resend unavailable"));
+        }
+        log.push(`held-up notice, ${customerEmail._tag}`);
+        return Effect.void;
+      }),
   });
 
   const family: WithdrawableContractFamily = {
-    kind: "reservation",
+    kind: withdrawn.kind,
     find: () =>
       Effect.succeed(
         options.contractFound === false
           ? Option.none()
           : Option.some<WithdrawableContract>({
-              ref: contract,
+              ref: withdrawn,
               label: "Office · 10.–12. 1. 2027",
               paidAmount: options.paidAmount ?? paid,
               assess:
@@ -347,8 +362,10 @@ const makeHarness = (options: {
 
   const quotedInput = async () => ({
     ...input,
-    refundTermsKey: (await run((service) => service.quote(input)))
-      .refundTermsKey,
+    contract: withdrawn,
+    refundTermsKey: (
+      await run((service) => service.quote({ ...input, contract: withdrawn }))
+    ).refundTermsKey,
   });
 
   const submitQuoted = async (customerName?: string) => {
@@ -662,6 +679,91 @@ describe("WithdrawalService.withdraw", () => {
       settlement: "settled",
       failingSteps: [],
     });
+  });
+
+  const pass = {
+    kind: "unlimited-pass",
+    id: orderIdSchema.make("00000000-0000-4000-8000-000000000001"),
+  } as const;
+  const heldUpNotices = (harness: Harness) =>
+    harness.log.filter((entry) => entry.startsWith("held-up notice"));
+  const failAgain = async (harness: Harness, times: number) => {
+    for (let attempt = 0; attempt < times; attempt++) {
+      harness.makeRetriesDue([
+        "receipt",
+        "operator_notice",
+        "contract_cancellation",
+      ]);
+      await harness.run((service) => service.settleDue({ limit: 10 }));
+    }
+  };
+  const failures = (count: number) =>
+    Array.from({ length: count }, () => cancellationFailure(false));
+
+  test("emails staff once about a pass withdrawal that keeps failing", async () => {
+    const harness = makeHarness({
+      contract: pass,
+      cancellationFailures: failures(12),
+    });
+    await harness.submitQuoted();
+    await failAgain(harness, 3);
+    expect(heldUpNotices(harness)).toEqual([]);
+    await failAgain(harness, 1);
+    expect(heldUpNotices(harness)).toEqual(["held-up notice, Some"]);
+
+    await failAgain(harness, 3);
+    for (let press = 0; press < 3; press++)
+      await harness.run((service) => service.settleNow(pass));
+    expect(heldUpNotices(harness)).toHaveLength(1);
+    expect(onlyRow(harness).stepRetries.contract_cancellation.attempts).toBe(
+      11
+    );
+  });
+
+  test("emails staff once when several steps keep failing apart", async () => {
+    const harness = makeHarness({
+      contract: pass,
+      receiptFailures: 100,
+      cancellationFailures: failures(12),
+    });
+    await harness.submitQuoted();
+    for (let attempt = 0; attempt < 7; attempt++) {
+      harness.makeRetriesDue(["contract_cancellation"]);
+      await harness.run((service) => service.settleDue({ limit: 10 }));
+      harness.makeRetriesDue(["receipt"]);
+      await harness.run((service) => service.settleDue({ limit: 10 }));
+    }
+    expect(heldUpNotices(harness)).toHaveLength(1);
+  });
+
+  test("emails staff even when the customer's account can't be read", async () => {
+    const harness = makeHarness({
+      contract: pass,
+      receiptFailures: 100,
+    });
+    await harness.submitQuoted();
+    harness.setAccountReadable(false);
+    await failAgain(harness, 6);
+    expect(heldUpNotices(harness)).toEqual(["held-up notice, None"]);
+  });
+
+  test("keeps settling a pass withdrawal whose held-up email fails", async () => {
+    const harness = makeHarness({
+      contract: pass,
+      cancellationFailures: failures(5),
+      heldUpNoticeFailures: 100,
+    });
+    await harness.submitQuoted();
+    await failAgain(harness, 5);
+    expect(heldUpNotices(harness)).toEqual([]);
+    expect(onlyRow(harness).settledAt).not.toBeNull();
+  });
+
+  test("sends no held-up email for a reservation, which staff see elsewhere", async () => {
+    const harness = makeHarness({ cancellationFailures: failures(12) });
+    await harness.submitQuoted();
+    await failAgain(harness, 8);
+    expect(heldUpNotices(harness)).toEqual([]);
   });
 
   test("keeps each failing email on its own attempts and backoff", async () => {

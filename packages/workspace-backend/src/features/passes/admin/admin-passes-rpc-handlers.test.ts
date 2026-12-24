@@ -4,6 +4,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   AdminPassChangeRequest,
   AdminPassesRpcs,
@@ -25,6 +26,7 @@ import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../../account/auth/rpc-session";
+import { AdministrationActionLog } from "../../admin-cli/administration-action-log.service";
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/backend/google-calendar-workspace-limitations.service";
@@ -33,6 +35,8 @@ import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.re
 import { CoworkPassesReleaseGate } from "../backend/cowork-passes-release-gate";
 import { adminPassesRpcHandlersOver } from "./admin-passes-rpc-handlers";
 import { PassReservationCanceller } from "./pass-reservation-canceller";
+import { PassWithdrawalAdministration } from "./pass-withdrawal-administration.service";
+import { PassWithdrawalNotFoundError } from "./pass-withdrawals";
 
 const passId = orderIdSchema.make("00000000-0000-4000-8000-000000000001");
 const customerId = DotyposCustomerIdSchema.make("customer-synthetic");
@@ -47,8 +51,15 @@ const run = (
   call: (
     client: Effect.Success<ReturnType<typeof makeClient>>
   ) => Effect.Effect<unknown, unknown>,
-  passesReleased = true
+  {
+    passesReleased = true,
+    retryWithdrawal = () => Effect.die(crash()),
+  }: {
+    readonly passesReleased?: boolean;
+    readonly retryWithdrawal?: PassWithdrawalAdministration["Service"]["retry"];
+  } = {}
 ) => {
+  const recorded: string[] = [];
   // Any database read dies, as a broken connection would.
   const database = Layer.succeed(WorkspaceDatabase, {
     get db(): never {
@@ -68,6 +79,17 @@ const run = (
     Layer.mock(WorkspaceReservationRepository)({}),
     Layer.mock(PassReservationCanceller)({})
   );
+  const withdrawals = Layer.merge(
+    Layer.mock(PassWithdrawalAdministration)({ retry: retryWithdrawal }),
+    Layer.mock(AdministrationActionLog)({
+      start: ({ operation }) =>
+        Effect.sync(() => {
+          recorded.push(operation);
+          return "synthetic-action";
+        }),
+      finish: () => Effect.void,
+    })
+  );
   const log = capturedCloudLog();
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
@@ -83,7 +105,9 @@ const run = (
     }),
   });
   const layer = Layer.mergeAll(
-    adminPassesRpcHandlersOver(sources, changes).pipe(Layer.provide(database)),
+    adminPassesRpcHandlersOver(sources, changes, withdrawals).pipe(
+      Layer.provide(database)
+    ),
     RequireAdministratorLive.pipe(
       Layer.provide(
         Layer.mock(AccountRoleGrants)({
@@ -115,7 +139,7 @@ const run = (
       Effect.scoped,
       Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, lines: log.lines }));
+  ).then((result) => ({ result, lines: log.lines, recorded }));
 };
 
 test("reads no reservation links for no reservations", async () => {
@@ -148,6 +172,14 @@ test("reads storage failures as the passes being unavailable", async () => {
         client("AdminPasses.listReservationPassLinks", {
           reservationIds: [reservationId],
         }),
+    ],
+    [
+      "AdminPasses.listHeldWithdrawals",
+      (client: Client) => client("AdminPasses.listHeldWithdrawals", undefined),
+    ],
+    [
+      "AdminPasses.retryWithdrawal",
+      (client: Client) => client("AdminPasses.retryWithdrawal", { passId }),
     ],
   ] as const) {
     const { result, lines } = await run("administrator", call);
@@ -183,7 +215,7 @@ test("refuses a pass change while passes are unreleased, as a missing pass", asy
       Schema.decodeUnknownEffect(AdminPassChangeRequest)(cancellation).pipe(
         Effect.flatMap((payload) => client("AdminPasses.changePass", payload))
       ),
-    false
+    { passesReleased: false }
   );
   expect(result).toMatchObject({
     _tag: "Failure",
@@ -218,6 +250,65 @@ test("refuses a pass change from a caller without an administrator grant", async
   expect(result).not.toMatchObject({
     failure: { _tag: "AdminPassChangeRefused" },
   });
+});
+
+const heldWithdrawal: Effect.Success<
+  ReturnType<PassWithdrawalAdministration["Service"]["retry"]>
+>["withdrawal"] = {
+  passId,
+  product: "unlimited",
+  submittedAt: "2026-12-01T08:00:00Z",
+  refundAmount: { value: 450_000, currency: "CZK", exponent: 2 },
+  settlement: "needs_attention",
+  steps: [],
+  isHeldUp: true,
+  blocker: null,
+  days: [
+    {
+      date: plainDateStringSchema.make("2026-12-10"),
+      reason: "two-bookings",
+      bookedOn: [],
+    },
+  ],
+  givenAwayDays: [],
+};
+
+test("retries a pass withdrawal and records who asked for it", async () => {
+  const { result, recorded } = await run(
+    "administrator",
+    (client) => client("AdminPasses.retryWithdrawal", { passId }),
+    {
+      retryWithdrawal: () =>
+        Effect.succeed({ outcome: "failed", withdrawal: heldWithdrawal }),
+    }
+  );
+  expect(result).toEqual(
+    Result.succeed({
+      result: { outcome: "failed", withdrawal: heldWithdrawal },
+      invalidated: [],
+    })
+  );
+  expect(recorded).toEqual(["administration.retryPassWithdrawal"]);
+});
+
+test("answers a retry of a pass without a withdrawal as not found", async () => {
+  const { result } = await run(
+    "administrator",
+    (client) => client("AdminPasses.retryWithdrawal", { passId }),
+    { retryWithdrawal: () => Effect.fail(new PassWithdrawalNotFoundError()) }
+  );
+  expect(result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "AdminPassWithdrawalNotFound" },
+  });
+});
+
+test("refuses a withdrawal retry from a caller without an administrator grant", async () => {
+  const { result, recorded } = await run("customer", (client) =>
+    client("AdminPasses.retryWithdrawal", { passId })
+  );
+  expect(Result.isFailure(result)).toBe(true);
+  expect(recorded).toEqual([]);
 });
 
 test("refuses a caller without an administrator grant", async () => {

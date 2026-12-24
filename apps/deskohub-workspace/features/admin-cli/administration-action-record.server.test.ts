@@ -12,6 +12,7 @@ import {
   CurrentAdministrationCaller,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { PassWithdrawalAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawal-administration.service";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Exit, Layer, Option, type Schema } from "effect";
@@ -163,6 +164,7 @@ const serve = ({
           GrantedAdministrator,
           UnusedAdministrationCustomerDirectory,
           Layer.mock(WithdrawalService, withdrawals),
+          Layer.mock(PassWithdrawalAdministration, {}),
           Layer.mock(CampaignOperations, {}),
           NodeHttpServer.layerHttpServices
         )

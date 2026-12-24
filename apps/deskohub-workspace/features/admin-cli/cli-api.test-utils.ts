@@ -17,6 +17,7 @@ import { HttpApiMiddleware } from "effect/http-api";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
+import { PassWithdrawalAdministration } from "@/features/passes/admin/pass-withdrawals-transport.server";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { AdministrationActionLog } from "./administration-action-log.service";
@@ -152,4 +153,7 @@ export const DiscardedAdministrationActionLog = Layer.succeed(
   }
 );
 
-export const UnusedWithdrawalService = Layer.mock(WithdrawalService, {});
+export const UnusedWithdrawalService = Layer.merge(
+  Layer.mock(WithdrawalService, {}),
+  Layer.mock(PassWithdrawalAdministration, {})
+);

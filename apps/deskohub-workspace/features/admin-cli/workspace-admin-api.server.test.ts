@@ -20,6 +20,8 @@ import {
   AdministrationDotyposCustomerId,
   AdministrationInstant,
   AdministrationInvoiceId,
+  AdministrationPassId,
+  type AdministrationPassWithdrawalType,
   AdministrationProviderCredentialId,
   AdministrationStandaloneAccessCodeAttemptId,
   type AdministrationStandaloneAccessCodeAttemptIdType,
@@ -52,6 +54,8 @@ import {
   toAdministrationActorName,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { PassWithdrawalAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawal-administration.service";
+import { PassWithdrawalNotFoundError } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
@@ -288,6 +292,7 @@ type AdministrationApiServiceLayers = {
   readonly customers?: Layer.Layer<AdministrationCustomerDirectory>;
   readonly discounts?: Layer.Layer<DiscountAdministration>;
   readonly invoices?: Layer.Layer<InvoiceAdministrationService>;
+  readonly passWithdrawals?: Layer.Layer<PassWithdrawalAdministration>;
   readonly reservations?: Layer.Layer<ReservationAdministrationService>;
   /** The caller's channel; a CLI session unless given. */
   readonly channel?: AdministrationChannel;
@@ -301,6 +306,9 @@ const callAdministrationApi = <A, E>(
     Effect.flatMap(call),
     Effect.provide(AdminCliAdministrationApiHandlers),
     Effect.provide(DiscountMutationSettlement.Live),
+    Effect.provide(
+      services.passWithdrawals ?? Layer.mock(PassWithdrawalAdministration)({})
+    ),
     Effect.provide(UnusedWithdrawalService),
     Effect.provide(GrantedAdministrator),
     Effect.provide(actorAuthorizedCliRequest(services.channel)),
@@ -454,7 +462,12 @@ describe("Workspace Admin API", () => {
 
     const result = await callAdministrationApi(
       (client) => client.getOverview({}),
-      { administration }
+      {
+        administration,
+        passWithdrawals: Layer.mock(PassWithdrawalAdministration)({
+          countHeld: () => Effect.succeed(2),
+        }),
+      }
     );
 
     const { ranges: _ranges, ...expectedOverview } = overview;
@@ -477,7 +490,63 @@ describe("Workspace Admin API", () => {
       },
       attention: { unavailable: false, value: 6 },
       refundAttention: { unavailable: false, value: 4 },
+      passWithdrawalAttention: { unavailable: false, value: 2 },
     });
+  });
+
+  test("lists held-up pass withdrawals and retries only the asked one", async () => {
+    const passId = AdministrationPassId.make(
+      "01980000-0000-7000-8000-0000000000a1"
+    );
+    const withdrawal: AdministrationPassWithdrawalType = {
+      passId,
+      product: "unlimited",
+      submittedAt: "2026-12-01T08:00:00Z",
+      refundAmount: { value: 450_000, exponent: 2, currency: "CZK" },
+      settlement: "needs_attention",
+      steps: [],
+      isHeldUp: true,
+      blocker: null,
+      days: [{ date: "2026-12-10", reason: "two-bookings", bookedOn: [] }],
+      givenAwayDays: [{ date: "2026-12-12", bookedOn: ["2026-12-20"] }],
+    };
+    const retried: string[] = [];
+    const passWithdrawals = Layer.mock(PassWithdrawalAdministration)({
+      listHeld: () => Effect.succeed({ total: 3, withdrawals: [withdrawal] }),
+      retry: (id) =>
+        Effect.suspend(() => {
+          retried.push(id);
+          return id === passId
+            ? Effect.succeed({ outcome: "failed", withdrawal } as const)
+            : Effect.fail(new PassWithdrawalNotFoundError());
+        }),
+    });
+
+    expect(
+      await callAdministrationApi(
+        (client) => client.listHeldPassWithdrawals({}),
+        { passWithdrawals }
+      )
+    ).toEqual({ total: 3, withdrawals: [withdrawal] });
+    expect(
+      await callAdministrationApi(
+        (client) => client.retryPassWithdrawal({ params: { passId } }),
+        { passWithdrawals }
+      )
+    ).toEqual({ outcome: "failed", withdrawal });
+    const missing = AdministrationPassId.make(
+      "01980000-0000-7000-8000-0000000000a2"
+    );
+    expect(
+      await callAdministrationApi(
+        (client) =>
+          Effect.flip(
+            client.retryPassWithdrawal({ params: { passId: missing } })
+          ),
+        { passWithdrawals }
+      )
+    ).toMatchObject({ _tag: "CliResourceNotFound" });
+    expect(retried).toEqual([passId, missing]);
   });
 
   test("passes the customer id and returns reservation activity with dates or unavailable dates", async () => {

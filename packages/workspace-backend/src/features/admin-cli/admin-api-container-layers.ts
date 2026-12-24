@@ -65,6 +65,7 @@ import { DiscountCacheInvalidationSettlement } from "../discounts/admin/discount
 import { CampaignOperations } from "../email-campaigns/backend/campaign-operations.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
+import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
 import { ReservationCancellation } from "../reservation/backend/reservation-cancellation.service";
@@ -316,7 +317,8 @@ const withdrawals = WithdrawalService.Default.pipe(
               Layer.provide(AccountingStorage.Live)
             ),
             UnlimitedPassWithdrawals.Default.pipe(
-              Layer.provide(AccountingStorage.Live)
+              Layer.provide(AccountingStorage.Live),
+              Layer.provide(ContainerDotypos)
             )
           ).pipe(Layer.provide(withdrawalContractReaderFamilies))
         )
@@ -370,7 +372,12 @@ export const provideAdminApiContainerServices =
     return layer.pipe(
       Layer.provide(administration),
       Layer.provide(reservationAdministrationLayer),
-      Layer.provide(withdrawals),
+      Layer.provide(
+        PassWithdrawalAdministration.Default.pipe(
+          Layer.provideMerge(withdrawals),
+          Layer.provide(ContainerDotypos)
+        )
+      ),
       Layer.provide(
         ReservationProductDetailsBackfill.Default.pipe(
           Layer.provide(ContainerDotypos)

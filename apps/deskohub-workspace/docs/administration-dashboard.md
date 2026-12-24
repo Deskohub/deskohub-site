@@ -42,6 +42,24 @@ The Passes list shows each pass with its tier, holder, buyer for a pass bought f
 
 A pass detail shows the Entry pack bookings with their state (Held, Used, or Released) or the Unlimited days, any refund to process or already refunded, the buyer's early-start request, and recent changes with their reasons. A customer detail has a Passes section with the amount the customer has spent on passes, the passes they hold, the passes they bought for others, and a button to grant them a pass.
 
+### Withdrawals that are held up
+
+A customer's withdrawal from a pass normally finishes within minutes. When one hasn't finished an hour after the customer sent it, the Overview and the Passes list show an alert with the number of such withdrawals and a link to each pass. The alert stays until the withdrawal finishes, and it shows on the Overview even while passes aren't released.
+
+Staff also get one email when a pass withdrawal has failed five times, about 75 minutes after it was sent, or sooner if staff retried it. It links to the pass and carries no customer details. A settlement job that has stopped altogether sends no email, so the alert is still the full list.
+
+The pass detail then says what holds the withdrawal up and what to do. When staff moved a booking in Dotypos, it also shows the date the booking has there now:
+
+- **Dotypos hasn't cancelled a booking.** Workspace keeps trying. If the booking stays, staff cancel it in Dotypos.
+- **Staff moved a day to a date the customer keeps.** The withdrawal finishes once that date passes, or sooner if staff cancel the booking in Dotypos.
+- **Dotypos has more than one booking for a day.** Staff cancel the extra ones in Dotypos.
+- **Workspace can't find a booking it asked for.** Staff check that date in Dotypos and cancel a leftover booking; the developers finish the withdrawal.
+- **A booking is still moving to another desk.** That has to finish first.
+- **A pass change is unfinished.** Workspace finishes it by itself. Staff check the bookings "Pass changes" lists for it, and ask the developers if it stays unfinished.
+- **Dotypos can't be read.** The bookings that are left aren't known until it answers.
+
+"Retry now" runs the withdrawal again at once, and Workspace records who asked for it. When staff gave a day to another customer in Dotypos, the withdrawal finishes without cancelling that booking, and the pass detail lists its original and current date so staff can check it. `dhw` and administrators' AI agents show the same list with the same reasons and offer the same retry.
+
 ### Pass changes
 
 Operators can grant a pass, reassign its holder, change its last day, or cancel it. Each change needs a reason of up to 500 characters. Workspace records each accepted change with the administrator who made it. A pass can be changed only while it is active, or used up for an Entry pack, and only when no earlier change is still processing. A change that needs Dotypos bookings to move can stay queued; the page says so, and Workspace retries it.

@@ -2367,6 +2367,8 @@ describe("customer MCP route for administration tools", () => {
     for (const operation of [
       "AdminReservations.getBooking",
       "AdminReservations.settleWithdrawal",
+      "AdminPasses.listHeldWithdrawals",
+      "AdminPasses.retryWithdrawal",
     ]) {
       expect(workflows).not.toContainEqual(
         expect.objectContaining({ operation })
