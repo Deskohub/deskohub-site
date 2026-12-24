@@ -1,6 +1,7 @@
 import { appendFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { $ } from "bun";
+import { releaseFeatureFlagSnapshotMarker } from "./release-feature-flag-snapshot";
 import { skippedSourceMapUploadMarker } from "./source-map-upload-failure";
 
 export const findDeploymentUrl = (output: string) =>
@@ -21,6 +22,22 @@ export const skippedSourceMapUploadWarnings = (output: string) =>
       .replaceAll("\r", "%0D");
     return [`::warning title=Source maps not uploaded to PostHog::${reason}\n`];
   });
+
+/**
+ * The feature flag snapshot the build logged for the backend release, still
+ * encoded; none when the build could not refresh it.
+ */
+export const findReleaseFeatureFlagSnapshot = (output: string) => {
+  const line = output
+    .split("\n")
+    .findLast((line) => line.includes(releaseFeatureFlagSnapshotMarker));
+  return line
+    ?.slice(
+      line.indexOf(releaseFeatureFlagSnapshotMarker) +
+        releaseFeatureFlagSnapshotMarker.length
+    )
+    .trim();
+};
 
 const buildStagedProductionDeployment = async () => {
   const githubOutput = process.env.GITHUB_OUTPUT;
@@ -58,7 +75,14 @@ const buildStagedProductionDeployment = async () => {
     throw new Error("Vercel did not return a deployment URL");
   }
 
-  await appendFile(githubOutput, `url=${deploymentUrl}\n`);
+  const featureFlagSnapshot =
+    findReleaseFeatureFlagSnapshot(
+      `${deploymentOutput}\n${deployment.stderr.toString()}`
+    ) ?? "";
+  await appendFile(
+    githubOutput,
+    `url=${deploymentUrl}\nfeature-flag-snapshot=${featureFlagSnapshot}\n`
+  );
 };
 
 if (import.meta.main) {
