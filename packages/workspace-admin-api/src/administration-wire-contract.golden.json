@@ -36210,7 +36210,8 @@
                     "type": "string",
                     "enum": [
                       "trigger-not-reached",
-                      "one-off-campaign-gap"
+                      "one-off-campaign-gap",
+                      "shared-email-address"
                     ]
                   },
                   "recheckAt": {
