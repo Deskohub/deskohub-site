@@ -99,6 +99,7 @@ import {
   recordOfficeInvitees,
   type SealedOfficePeople,
 } from "../../reservation-invitees/backend/reservation-invitees.service";
+import { releaseWithdrawnPromotions } from "../../withdrawal/backend/withdrawn-promotions";
 import { staleProcessingCutoff } from "../fulfillment-run-staleness";
 import { cancellationBlockingDeliveries } from "../reservation-cancellation-policy";
 import { accessUpdateFailedCondition } from "./access-update-failure";
