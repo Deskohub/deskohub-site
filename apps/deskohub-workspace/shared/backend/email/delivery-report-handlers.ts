@@ -1,4 +1,3 @@
-import { restorationEmailDeliveryReports } from "@deskohub/workspace-backend/features/reservation/backend/restoration-email-delivery";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { customerAccessDeliveryReports } from "@/features/checkout/backend/fulfillment/reservation-delivery-reports";
@@ -19,7 +18,6 @@ export const deliveryReportHandlers: readonly DeliveryReportHandler<
   campaignDeliveryReports,
   entryPackConfirmationDeliveryReports,
   unlimitedConfirmationDeliveryReports,
-  restorationEmailDeliveryReports,
 ];
 
 /** The services the delivery-report handlers need. */
