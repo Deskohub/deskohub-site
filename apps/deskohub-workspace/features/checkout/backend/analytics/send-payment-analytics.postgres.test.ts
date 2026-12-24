@@ -7,40 +7,18 @@ import { Deferred, Effect, Fiber } from "effect";
 import { accountAnalyticsConsentDecisions } from "@/db/schema";
 import type { AnalyticsConsentDecision } from "@/features/legal/analytics-consent-decision";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
-import type { AnalyticsCaptureClient } from "@/shared/backend/analytics/analytics-event-delivery.service";
+import { recordCapturedAnalytics } from "@/shared/testing/captured-analytics.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   connectWorkspacePostgresTestDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
-type CapturedEvent = Parameters<AnalyticsCaptureClient["capture"]>[0];
-
 const testDatabase = await connectWorkspacePostgresTestDatabase();
-const captured: CapturedEvent[] = [];
-/** The events that had left the process at each flush. */
-const flushed: number[] = [];
+const { captured, flushed, clear, restore } = recordCapturedAnalytics();
 
-// The process's PostHog client, which the backend's analytics share.
-const clientKey = Symbol.for("@deskohub-workspace/analytics/capture-client");
-const previousClient: unknown = Reflect.get(globalThis, clientKey);
-Reflect.set(globalThis, clientKey, {
-  capture: (event) => {
-    captured.push(event);
-  },
-  flush: async () => {
-    flushed.push(captured.length);
-  },
-} satisfies AnalyticsCaptureClient);
-
-afterAll(() => {
-  Reflect.set(globalThis, clientKey, previousClient);
-});
-
-beforeEach(() => {
-  captured.length = 0;
-  flushed.length = 0;
-});
+beforeEach(clear);
+afterAll(restore);
 
 const settledPayment = async (
   decisions: readonly AnalyticsConsentDecision[]
