@@ -29,6 +29,7 @@ const fromWire = (
   canRecordRefund:
     settlement.canRecordRefund ?? settlement.disposition === "refund_required",
   orderKind: settlement.orderKind ?? null,
+  recoveryNeededReview: settlement.recoveryNeededReview ?? false,
   orderId:
     settlement.orderId === null ? null : orderIdSchema.make(settlement.orderId),
   paymentAttemptId:

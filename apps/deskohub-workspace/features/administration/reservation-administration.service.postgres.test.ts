@@ -39,7 +39,10 @@ import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfill
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
-import { latePaymentAfterAdministrationCancellationFailureCode } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
+import {
+  LatePaymentRecoveryRepository,
+  latePaymentAfterAdministrationCancellationFailureCode,
+} from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { startReservationAudit } from "@/features/reservation/backend/reservation-audit";
@@ -717,7 +720,14 @@ describe.skipIf(!testDatabase)(
               )
             )
           ).some((row) => row.id === id);
-        return { owed, payment, recordRefund, reservation, transfer };
+        return {
+          owed,
+          payment,
+          paymentAttemptId,
+          recordRefund,
+          reservation,
+          transfer,
+        };
       };
       type Reviewed = Awaited<ReturnType<typeof bookingUnderReview>>;
 
@@ -745,6 +755,7 @@ describe.skipIf(!testDatabase)(
         expect(await reviewed.transfer()).toMatchObject({
           disposition: "refund_required",
           canRecordRefund: true,
+          recoveryNeededReview: true,
         });
         expect(await reviewed.owed()).toBe(true);
         await reviewed.recordRefund();
@@ -811,6 +822,129 @@ describe.skipIf(!testDatabase)(
         // Nothing went back, so nothing can be recorded as returned.
         expect(await reviewed.recordRefund()).toBeNull();
         expect((await reviewed.payment()).refund_state).toBe("not_required");
+      });
+
+      /**
+       * Records a refund while `change` is written but not committed. It
+       * commits once `untilCommit`, which gets the recording, is over.
+       */
+      const recordDuring = <E>(
+        reviewed: Reviewed,
+        change: Effect.Effect<
+          unknown,
+          E,
+          | LatePaymentRecoveryRepository
+          | WorkspaceDatabase
+          | WorkspaceReservationRepository
+        >,
+        untilCommit: (recording: Promise<unknown>) => Promise<unknown>
+      ) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const { transaction } = yield* WorkspaceDatabase;
+            let recording: ReturnType<Reviewed["recordRefund"]> | undefined;
+            yield* transaction(
+              change.pipe(
+                Effect.andThen(
+                  Effect.promise(() => {
+                    recording = reviewed.recordRefund();
+                    return untilCommit(recording);
+                  })
+                )
+              )
+            );
+            return yield* Effect.promise(() =>
+              requireValue(recording, "recording")
+            );
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                LatePaymentRecoveryRepository.Default,
+                WorkspaceReservationRepository.Default
+              ).pipe(
+                Layer.provideMerge(requireTestDatabase(testDatabase).layer)
+              )
+            )
+          )
+        );
+
+      test("is refused when the recording waited for the booking's restoration", async () => {
+        const reviewed = await bookingUnderReview("restoring");
+        const { cancel } = makeCancellation();
+        await cancel(await cancellationInput(reviewed.reservation.id));
+        const actor = await requireKit().makeActor("qr-restoring");
+        const restoration = Effect.gen(function* () {
+          const repository = yield* WorkspaceReservationRepository;
+          const current = yield* repository.findById(reviewed.reservation.id);
+          return yield* repository.markAdministrationRestored({
+            audit: yield* startReservationAudit(actor),
+            id: reviewed.reservation.id,
+            cancelledAt: requireValue(
+              current?.reservationCancelledAt,
+              "cancellation time"
+            ),
+            restoredAt: Temporal.Now.instant(),
+          });
+        });
+
+        const recorded = await recordDuring(reviewed, restoration, () =>
+          waitForPostgresLockWaiter(requireTestDatabase(testDatabase).pool, {
+            condition: "locktype in ('transactionid', 'tuple')",
+            description: "the recording waiting for the restoration",
+          })
+        );
+        expect(recorded).toBeNull();
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "winner",
+          refundedAt: null,
+        });
+        expect((await reviewed.payment()).refund_state).toBe("not_required");
+      });
+
+      test("is refused while its recovery is still being settled, then recorded once", async () => {
+        const reviewed = await bookingUnderReview("recovering");
+        const { query } = requireKit();
+        const { paymentAttemptId } = reviewed;
+        await query(
+          "update workspace_reservations set reservation_state = 'cancelled', reservation_cancelled_at = now(), payment_state = 'expired', paid_at = null where id = $1",
+          [reviewed.reservation.id]
+        );
+        await query(
+          "update payment_attempts set state = 'expired', failure_code = 'payment_expired' where id = $1",
+          [paymentAttemptId]
+        );
+        await query(
+          "update fio_payment_settlements set disposition = 'recovery_pending' where payment_attempt_id = $1",
+          [paymentAttemptId]
+        );
+        await query(
+          "update late_payment_recoveries set state = 'processing', claimed_at = now(), completed_at = null, failure_code = null where payment_attempt_id = $1",
+          [paymentAttemptId]
+        );
+        const settlement = Effect.flatMap(
+          LatePaymentRecoveryRepository,
+          (recoveries) =>
+            recoveries.requireRefund({
+              paymentAttemptId: paymentAttemptIdSchema.make(paymentAttemptId),
+              workspaceReservationId: reviewed.reservation.id,
+              failureCode: "late_payment_reservation_unavailable",
+              completedAt: refundedAt,
+            })
+        );
+
+        const during = await recordDuring(
+          reviewed,
+          settlement,
+          (recording) => recording
+        );
+        expect(during).toBeNull();
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "refund_required",
+          canRecordRefund: true,
+        });
+        expect((await reviewed.payment()).refund_state).toBe("required");
+        await reviewed.recordRefund();
+        await expectRefundedOnce(reviewed);
       });
     });
 

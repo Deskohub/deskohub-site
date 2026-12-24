@@ -48,6 +48,8 @@ export const FioStaffSettlement = Schema.Struct({
   orderKind: Schema.optionalKey(
     Schema.NullOr(Schema.Literals(["reservation", "pass-purchase"]))
   ),
+  /** Its late-payment recovery left the Dotypos bookings to be checked. */
+  recoveryNeededReview: Schema.optionalKey(Schema.Boolean),
 });
 
 export const FioOrderMovementsRequest = Schema.Struct({

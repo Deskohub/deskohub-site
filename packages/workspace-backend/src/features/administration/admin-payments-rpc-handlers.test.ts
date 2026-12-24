@@ -58,6 +58,7 @@ const pendingRefund: FioStaffSettlement = {
   refundTargetValue: 125_000,
   canRecordRefund: true,
   orderKind: "reservation",
+  recoveryNeededReview: false,
 };
 
 const nexiOrderId = NexiOrderIdSchema.make("synthetic-nexi-order");

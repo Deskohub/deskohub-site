@@ -182,6 +182,7 @@ describe("FIO settlements over the Workspace backend", () => {
       const {
         canRecordRefund: _recordable,
         orderKind: _kind,
+        recoveryNeededReview: _reviewed,
         ...earlier
       } = fioPendingRefund;
       remoteResult = Effect.succeed([

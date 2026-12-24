@@ -365,6 +365,7 @@ describe("OrderAdministrationDetail", () => {
         ...fioPendingRefund,
         disposition: "review_required",
         canRecordRefund: false,
+        recoveryNeededReview: true,
       },
     ]);
     const container = await prerenderOrderDetail(reviewedOrderId);
@@ -373,6 +374,11 @@ describe("OrderAdministrationDetail", () => {
     // Staff read what to do instead.
     expect(
       view.getByText(m.administrationFioReviewInstruction({}, { locale }))
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        m.administrationReservationNoticeRecoveryReview({}, { locale })
+      )
     ).toBeTruthy();
     expect(
       view.queryByRole("button", { name: "Record manual refund" })

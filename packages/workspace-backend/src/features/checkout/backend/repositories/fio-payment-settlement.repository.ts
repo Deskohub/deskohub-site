@@ -7,6 +7,7 @@ import {
   and,
   desc,
   eq,
+  exists,
   getColumns,
   gt,
   inArray,
@@ -14,6 +15,7 @@ import {
   isNull,
   lt,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
@@ -52,6 +54,11 @@ export type FioStaffSettlement = FioPaymentSettlement & {
   readonly canRecordRefund: boolean;
   /** What the transfer's order bought, or null for one without an order. */
   readonly orderKind: OrderKind | null;
+  /**
+   * Its late-payment recovery couldn't tell what happened to the booking, so
+   * Dotypos may hold the original booking, a replacement or both.
+   */
+  readonly recoveryNeededReview: boolean;
 };
 
 /**
@@ -65,42 +72,66 @@ const incomingCredit = or(
     and ${fioPaymentSettlements.decimalAmount} ~ '[1-9]'`
 );
 
-/** The transfer paid for a reservation that no longer stands. */
-const reservationEnded = inArray(
-  fioPaymentSettlements.orderId,
-  new QueryBuilder()
-    .select({ id: sql<OrderId>`${workspaceReservations.id}` })
-    .from(workspaceReservations)
-    .where(
-      inArray(workspaceReservations.reservationState, [
-        "cancelled",
-        "hold_expired",
-      ])
-    )
-);
+const reservationEnded = inArray(workspaceReservations.reservationState, [
+  "cancelled",
+  "hold_expired",
+]);
 
 /**
  * A received transfer staff still have to send back. One whose late-payment
  * recovery needs a review is owed once its reservation no longer stands.
- * Until then staff may still keep the reservation, so they cancel it first,
- * as they do for an accepted payment.
+ * Until then staff cancel the reservation first, as they do for an accepted
+ * payment.
  */
-export const pendingFioRefundCondition = and(
-  isNotNull(fioPaymentSettlements.orderId),
-  incomingCredit,
-  or(
-    eq(fioPaymentSettlements.disposition, "refund_required"),
-    and(
-      eq(fioPaymentSettlements.disposition, "review_required"),
-      reservationEnded
-    ),
-    and(
-      eq(fioPaymentSettlements.disposition, "discrepancy"),
-      inArray(fioPaymentSettlements.discrepancyReason, [
-        "amount_mismatch",
-        "currency_mismatch",
-      ])
+const pendingFioRefund = (transferReservationEnded: SQL) =>
+  and(
+    isNotNull(fioPaymentSettlements.orderId),
+    incomingCredit,
+    or(
+      eq(fioPaymentSettlements.disposition, "refund_required"),
+      and(
+        eq(fioPaymentSettlements.disposition, "review_required"),
+        transferReservationEnded
+      ),
+      and(
+        eq(fioPaymentSettlements.disposition, "discrepancy"),
+        inArray(fioPaymentSettlements.discrepancyReason, [
+          "amount_mismatch",
+          "currency_mismatch",
+        ])
+      )
     )
+  );
+
+/**
+ * Transfers staff still have to send back. It reads every ended reservation
+ * once, which suits a query that searches the transfers.
+ */
+export const pendingFioRefundCondition = pendingFioRefund(
+  inArray(
+    fioPaymentSettlements.orderId,
+    new QueryBuilder()
+      .select({ id: sql<OrderId>`${workspaceReservations.id}` })
+      .from(workspaceReservations)
+      .where(reservationEnded)
+  )
+);
+
+/**
+ * The same rule for transfers a query already found by key. It looks each
+ * one's reservation up by key too, so it can run in a subquery per row.
+ */
+export const pendingFioRefundOfFoundTransfer = pendingFioRefund(
+  exists(
+    new QueryBuilder()
+      .select({ found: sql`1` })
+      .from(workspaceReservations)
+      .where(
+        and(
+          eq(workspaceReservations.id, fioPaymentSettlements.orderId),
+          reservationEnded
+        )
+      )
   )
 );
 
@@ -220,6 +251,7 @@ export class FioPaymentSettlementRepository extends Context.Service<
               then ${paymentAttempts.refundTargetValue} end`,
             canRecordRefund: sql<boolean>`coalesce(${recordableFioRefundCondition}, false)`,
             orderKind: orders.kind,
+            recoveryNeededReview: sql<boolean>`${latePaymentRecoveries.paymentAttemptId} is not null`,
           })
           .from(fioPaymentSettlements)
           .leftJoin(
@@ -229,7 +261,21 @@ export class FioPaymentSettlementRepository extends Context.Service<
               eq(paymentAttempts.provider, "fio")
             )
           )
-          .leftJoin(orders, eq(orders.id, fioPaymentSettlements.orderId));
+          .leftJoin(orders, eq(orders.id, fioPaymentSettlements.orderId))
+          .leftJoin(
+            latePaymentRecoveries,
+            and(
+              eq(
+                latePaymentRecoveries.paymentAttemptId,
+                fioPaymentSettlements.paymentAttemptId
+              ),
+              eq(
+                latePaymentRecoveries.providerOperationId,
+                fioPaymentSettlements.movementId
+              ),
+              eq(latePaymentRecoveries.state, "review_required")
+            )
+          );
 
       return FioPaymentSettlementRepository.of({
         claimMovement: Effect.fn("fioPaymentSettlements.claimMovement")(

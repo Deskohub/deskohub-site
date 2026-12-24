@@ -24,6 +24,7 @@ export const fioPendingRefund: FioStaffSettlement = {
   refundTargetValue: null,
   canRecordRefund: true,
   orderKind: "reservation",
+  recoveryNeededReview: false,
 };
 
 export const fioDiscrepancy: FioStaffSettlement = {

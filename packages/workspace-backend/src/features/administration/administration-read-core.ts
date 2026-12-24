@@ -44,7 +44,7 @@ import {
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../db/schema";
-import { pendingFioRefundCondition } from "../checkout/backend/repositories/fio-payment-settlement.repository";
+import { pendingFioRefundOfFoundTransfer } from "../checkout/backend/repositories/fio-payment-settlement.repository";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import {
@@ -303,7 +303,7 @@ export const safePaymentAttemptSelection = {
   refundedAt: paymentAttempts.refundedAt,
   transferRefundState: ofUnpaidFioAttempt<PaymentRefundState>(
     sql`case
-      when bool_or(${pendingFioRefundCondition}) then 'required'
+      when bool_or(${pendingFioRefundOfFoundTransfer}) then 'required'
       when bool_or(${fioPaymentSettlements.disposition} = 'refunded') then 'refunded'
     end`
   ),

@@ -5065,7 +5065,12 @@ test("a FIO transfer says whether its return can be recorded, and which kind of 
   );
   const codec = codecFor(rpc.successSchema);
   const reporting = [
-    { ...fioSettlement, canRecordRefund: true, orderKind: "pass-purchase" },
+    {
+      ...fioSettlement,
+      canRecordRefund: true,
+      orderKind: "pass-purchase",
+      recoveryNeededReview: true,
+    },
   ];
   const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
   expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);

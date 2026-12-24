@@ -186,6 +186,23 @@ describe("OrdersAdministrationPage", () => {
     ).toBeNull();
   });
 
+  test.each([true, false])(
+    "asks staff to check Dotypos before a refund only after a reviewed recovery: %s",
+    async (recoveryNeededReview) => {
+      loadFioQueue.mockResolvedValueOnce({
+        movements: [{ ...fioPendingRefund, recoveryNeededReview }],
+        beforeId: undefined,
+        nextCursor: fioDiscrepancy.id,
+      });
+      const view = await prerenderListPage({ fio: "refund_required" });
+      expect(
+        view.queryAllByText(
+          m.administrationReservationNoticeRecoveryReview({}, { locale })
+        )
+      ).toHaveLength(recoveryNeededReview ? 1 : 0);
+    }
+  );
+
   test("links pending refund work to the relevant order and forwards pagination", async () => {
     const view = await prerenderListPage({
       fio: "refund_required",
