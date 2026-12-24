@@ -2006,7 +2006,7 @@
   "entryPackCheckoutOrderHolder": "Držiteľ: {email}",
   "entryPackCheckoutCodeApplied": "Kód {code} bol uplatnený",
   "entryPackCheckoutQuoteExpired": "Platnosť tejto ponuky vypršala. Vráť sa k údajom a získaj aktuálnu cenu.",
-  "unlimitedPassCheckoutReplaced": "Medzitým vznikol novší nákup Unlimited, takže tento sa skončil. Zaplať ten novší, alebo sa vráť k údajom a začni znova.",
+  "unlimitedPassCheckoutReplaced": "Medzitým vznikol novší nákup Unlimited, takže tento sa skončil. Zaplať ten novší, alebo začni znova.",
   "entryPackCheckoutRefreshQuote": "Späť k údajom",
   "entryPackCheckoutTermsChanged": "Podmienky sa zmenili. Pred platbou si prečítajte aktuálne znenie a znova ho potvrďte.",
   "passMembership": "Členstvo",

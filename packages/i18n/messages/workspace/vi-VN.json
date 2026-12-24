@@ -1946,7 +1946,7 @@
   "entryPackCheckoutOrderHolder": "Người dùng gói: {email}",
   "entryPackCheckoutCodeApplied": "Đã áp dụng mã {code}",
   "entryPackCheckoutQuoteExpired": "Báo giá đã hết hạn. Quay lại phần thông tin để xem giá mới.",
-  "unlimitedPassCheckoutReplaced": "Bạn đã bắt đầu một giao dịch mua Unlimited mới hơn, nên giao dịch này đã kết thúc. Hãy thanh toán giao dịch mới hơn hoặc quay lại phần thông tin để bắt đầu lại.",
+  "unlimitedPassCheckoutReplaced": "Bạn đã bắt đầu một giao dịch mua Unlimited mới hơn, nên giao dịch này đã kết thúc. Hãy thanh toán giao dịch mới hơn hoặc bắt đầu lại.",
   "entryPackCheckoutRefreshQuote": "Quay lại phần thông tin",
   "entryPackCheckoutTermsChanged": "Điều khoản đã thay đổi. Hãy xem và xác nhận lại điều khoản hiện hành trước khi thanh toán.",
   "passMembership": "Gói thành viên",

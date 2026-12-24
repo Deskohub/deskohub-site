@@ -1986,7 +1986,7 @@
   "entryPackCheckoutOrderHolder": "Držitel: {email}",
   "entryPackCheckoutCodeApplied": "Kód {code} byl uplatněn",
   "entryPackCheckoutQuoteExpired": "Platnost této nabídky vypršela. Vrať se k údajům a získej aktuální cenu.",
-  "unlimitedPassCheckoutReplaced": "Mezitím vznikl novější nákup Unlimited, takže tenhle skončil. Zaplať ten novější, nebo se vrať k údajům a začni znovu.",
+  "unlimitedPassCheckoutReplaced": "Mezitím vznikl novější nákup Unlimited, takže tenhle skončil. Zaplať ten novější, nebo začni znovu.",
   "entryPackCheckoutRefreshQuote": "Zpět k údajům",
   "entryPackCheckoutTermsChanged": "Podmínky se změnily. Před platbou si přečtěte aktuální znění a znovu je potvrďte.",
   "passMembership": "Členství",

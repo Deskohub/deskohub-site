@@ -2006,7 +2006,7 @@
   "entryPackCheckoutOrderHolder": "Власник пакета: {email}",
   "entryPackCheckoutCodeApplied": "Код {code} застосовано",
   "entryPackCheckoutQuoteExpired": "Термін дії пропозиції минув. Поверніться до даних, щоб отримати актуальну ціну.",
-  "unlimitedPassCheckoutReplaced": "Ви почали новішу покупку Unlimited, тому цю завершено. Оплатіть новішу або поверніться до даних і почніть знову.",
+  "unlimitedPassCheckoutReplaced": "Ви почали новішу покупку Unlimited, тому цю завершено. Оплатіть новішу або почніть знову.",
   "entryPackCheckoutRefreshQuote": "Повернутися до даних",
   "entryPackCheckoutTermsChanged": "Умови змінилися. Перегляньте чинні умови й підтвердьте їх знову перед оплатою.",
   "passMembership": "Членство",

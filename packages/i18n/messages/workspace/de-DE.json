@@ -1966,7 +1966,7 @@
   "entryPackCheckoutOrderHolder": "Paketinhaber: {email}",
   "entryPackCheckoutCodeApplied": "Code {code} angewendet",
   "entryPackCheckoutQuoteExpired": "Dieses Angebot ist abgelaufen. Geh zurück zu den Angaben, um den aktuellen Preis zu sehen.",
-  "unlimitedPassCheckoutReplaced": "Du hast einen neueren Unlimited-Kauf gestartet, deshalb wurde dieser beendet. Bezahl den neueren oder geh zurück zu den Angaben und starte neu.",
+  "unlimitedPassCheckoutReplaced": "Du hast einen neueren Unlimited-Kauf gestartet, deshalb wurde dieser beendet. Bezahl den neueren oder starte neu.",
   "entryPackCheckoutRefreshQuote": "Zurück zu den Angaben",
   "entryPackCheckoutTermsChanged": "Die Bedingungen haben sich geändert. Lies die aktuellen Bedingungen und bestätige sie erneut, bevor du bezahlst.",
   "passMembership": "Mitgliedschaft",

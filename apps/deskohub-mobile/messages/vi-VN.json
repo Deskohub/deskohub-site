@@ -161,7 +161,7 @@
   "pass_purchase_holder_email": "Email của người dùng gói",
   "pass_purchase_invitation": "Sau khi bạn thanh toán, chúng tôi sẽ gửi email mời người nhận. Chỉ người nhận mới có thể dùng địa chỉ email đó để nhận và sử dụng quà tặng.",
   "pass_purchase_quote_expired": "Báo giá đã hết hạn. Quay lại phần thông tin để xem giá mới.",
-  "pass_purchase_replaced": "Bạn đã bắt đầu một giao dịch mua Unlimited mới hơn, nên giao dịch này đã kết thúc. Hãy thanh toán giao dịch mới hơn hoặc quay lại phần thông tin để bắt đầu lại.",
+  "pass_purchase_replaced": "Bạn đã bắt đầu một giao dịch mua Unlimited mới hơn, nên giao dịch này đã kết thúc. Hãy thanh toán giao dịch mới hơn hoặc bắt đầu lại.",
   "pass_purchase_days": "{count} ngày",
   "pass_purchase_summary": "Gói lượt vào hoặc gói thành viên của bạn",
   "pass_purchase_change": "Thay đổi",

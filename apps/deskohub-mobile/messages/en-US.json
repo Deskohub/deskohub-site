@@ -163,7 +163,7 @@
   "pass_purchase_holder_email": "Holder’s email",
   "pass_purchase_invitation": "After you pay, we email the recipient an invitation. Only they can claim and use the gift with their email address.",
   "pass_purchase_quote_expired": "This quote expired. Return to Details to get a new price.",
-  "pass_purchase_replaced": "You started a newer Unlimited purchase, so this one ended. Pay for the newer one, or go back to details to start again.",
+  "pass_purchase_replaced": "You started a newer Unlimited purchase, so this one ended. Pay for the newer one, or start again.",
   "pass_purchase_days": "{count} days",
   "pass_purchase_summary": "Your pack or membership",
   "pass_purchase_change": "Change",

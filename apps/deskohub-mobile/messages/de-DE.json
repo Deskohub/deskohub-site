@@ -163,7 +163,7 @@
   "pass_purchase_holder_email": "E-Mail-Adresse des Paketinhabers",
   "pass_purchase_invitation": "Nach der Zahlung senden wir die Einladung per E-Mail. Nur die beschenkte Person kann das Geschenk mit dieser Adresse einlösen und nutzen.",
   "pass_purchase_quote_expired": "Dieses Angebot ist abgelaufen. Geh zurück zu den Angaben, um den aktuellen Preis zu sehen.",
-  "pass_purchase_replaced": "Du hast einen neueren Unlimited-Kauf gestartet, deshalb wurde dieser beendet. Bezahl den neueren oder geh zurück zu den Angaben und starte neu.",
+  "pass_purchase_replaced": "Du hast einen neueren Unlimited-Kauf gestartet, deshalb wurde dieser beendet. Bezahl den neueren oder starte neu.",
   "pass_purchase_days": "{count} Tage",
   "pass_purchase_summary": "Dein Paket oder deine Mitgliedschaft",
   "pass_purchase_change": "Ändern",

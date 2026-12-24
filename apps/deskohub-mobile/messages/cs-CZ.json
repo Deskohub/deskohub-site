@@ -165,7 +165,7 @@
   "pass_purchase_holder_email": "E-mail držitele",
   "pass_purchase_invitation": "Po zaplacení pošleme příjemci e-mail s pozvánkou. Dárek může převzít a využít jen příjemce s touto e-mailovou adresou.",
   "pass_purchase_quote_expired": "Platnost této nabídky vypršela. Vrať se k údajům a získej aktuální cenu.",
-  "pass_purchase_replaced": "Mezitím vznikl novější nákup Unlimited, takže tenhle skončil. Zaplať ten novější, nebo se vrať k údajům a začni znovu.",
+  "pass_purchase_replaced": "Mezitím vznikl novější nákup Unlimited, takže tenhle skončil. Zaplať ten novější, nebo začni znovu.",
   "pass_purchase_days": "{count} dní",
   "pass_purchase_summary": "Tvůj balíček nebo členství",
   "pass_purchase_change": "Změnit",

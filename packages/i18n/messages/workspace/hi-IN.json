@@ -1966,7 +1966,7 @@
   "entryPackCheckoutOrderHolder": "पैक धारक: {email}",
   "entryPackCheckoutCodeApplied": "कोड {code} लागू हुआ",
   "entryPackCheckoutQuoteExpired": "यह कीमत अब मान्य नहीं है। नई कीमत देखने के लिए विवरण पर लौटें।",
-  "unlimitedPassCheckoutReplaced": "आपने Unlimited की एक नई खरीद शुरू की है, इसलिए यह खरीद समाप्त हो गई। नई खरीद का भुगतान करें, या विवरण पर लौटकर फिर से शुरू करें।",
+  "unlimitedPassCheckoutReplaced": "आपने Unlimited की एक नई खरीद शुरू की है, इसलिए यह खरीद समाप्त हो गई। नई खरीद का भुगतान करें, या फिर से शुरू करें।",
   "entryPackCheckoutRefreshQuote": "विवरण पर लौटें",
   "entryPackCheckoutTermsChanged": "शर्तें बदल गई हैं। भुगतान से पहले मौजूदा शर्तें पढ़ें और उनकी फिर से पुष्टि करें.",
   "passMembership": "सदस्यता",
