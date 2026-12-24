@@ -235,6 +235,37 @@ describe("AdministrationReservationDetail", () => {
     expect(await offersEmail(null)).toBe(false);
   });
 
+  test("alerts to a booking only Dotypos holds confirmed in place of its refund notice", async () => {
+    locale = "en-US";
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    if (!fixture) throw new Error("Missing reservation fixture");
+    const alert = async (
+      restorationNoteCode?: ReservationDetailData["reservation"]["restorationNoteCode"]
+    ) => {
+      detail = {
+        ...fixture,
+        operatorNotice: {
+          kind: "late_payment_refund_required",
+          status: "error",
+        },
+        reservation: {
+          ...fixture.reservation,
+          ...(restorationNoteCode && { restorationNoteCode }),
+        },
+      };
+      const view = await prerenderReservationDetail();
+      return view.getByRole("alert").textContent;
+    };
+    const confirmed = m.administrationReservationNoticeConfirmedInDotypos(
+      {},
+      { locale }
+    );
+
+    expect(await alert("confirmed_in_dotypos")).toContain(confirmed);
+    expect(await alert("restoration_unfinished")).not.toContain(confirmed);
+    expect(await alert()).not.toContain(confirmed);
+  });
+
   const authorEmail = testEmailAddress("ada.author");
   const authorCases = [
     {

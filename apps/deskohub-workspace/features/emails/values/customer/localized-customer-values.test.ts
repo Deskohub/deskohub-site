@@ -22,7 +22,10 @@ import {
 } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import { getAdministrationReservationStatusLabel } from "@deskohub/workspace-domain/features/administration/reservation-presentation";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
-import { reservationStatusNoteLabels } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
+import {
+  reservationRestorationNoteLabels,
+  reservationStatusNoteLabels,
+} from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import { getClaimReleaseReasonLabel } from "@deskohub/workspace-domain/features/discounts/admin/claim-release-reason";
 import { discountLabelFor } from "@deskohub/workspace-domain/features/discounts/discount-label";
 import { Effect, Layer, Result, Schema, Struct } from "effect";
@@ -428,14 +431,22 @@ const statusesIn = (locale: Locale) =>
     ])
   );
 
-const statusNotesIn = (locale: Locale) =>
-  Object.fromEntries(
+const statusNotesIn = (locale: Locale) => ({
+  ...Object.fromEntries(
     Struct.keys(reservationStatusNoteLabels).map((code) => [
       code,
       reservationIn(locale, { statusNoteCode: code, statusNote: "" })
         ?.statusNote,
     ])
-  );
+  ),
+  ...Object.fromEntries(
+    Struct.keys(reservationRestorationNoteLabels).map((code) => [
+      code,
+      reservationIn(locale, { restorationNoteCode: code, statusNote: "" })
+        ?.statusNote,
+    ])
+  ),
+});
 
 describe("customer values in the recipient's language", () => {
   test.each(supportedLocales)(

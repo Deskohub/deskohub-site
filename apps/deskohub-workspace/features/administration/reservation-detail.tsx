@@ -87,17 +87,18 @@ async function ReservationDetailContent({
     reservation.id
   );
   const fioMovements = loadAdministrationFioMovements(reservation.id);
+  const operatorNotice: OperatorNotice | null =
+    reservation.restorationNoteCode === "confirmed_in_dotypos"
+      ? { kind: "confirmed_in_dotypos", status: "error" }
+      : detail.operatorNotice;
   return (
     <>
       <h1 className="sr-only">
         {getAdministrationReservationProductTitle(reservation.product, locale)}
       </h1>
 
-      {detail.operatorNotice && (
-        <ReservationOperatorNotice
-          locale={locale}
-          notice={detail.operatorNotice}
-        />
+      {operatorNotice && (
+        <ReservationOperatorNotice locale={locale} notice={operatorNotice} />
       )}
 
       <OwedRestoration
@@ -579,12 +580,16 @@ function ReservationAuthorFact({
   );
 }
 
+type OperatorNotice =
+  | NonNullable<ReservationDetailData["operatorNotice"]>
+  | { readonly kind: "confirmed_in_dotypos"; readonly status: "error" };
+
 function ReservationOperatorNotice({
   locale,
   notice,
 }: {
   readonly locale: Locale;
-  readonly notice: NonNullable<ReservationDetailData["operatorNotice"]>;
+  readonly notice: OperatorNotice;
 }) {
   const { title, message } = {
     late_payment_recovery_in_progress: {

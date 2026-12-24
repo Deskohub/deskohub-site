@@ -863,8 +863,10 @@ export class ReservationRestorationService extends Context.Service<
 
       /**
        * Tells the customer about the restore and records it. The email went
-       * out either way, so a failed record only logs: the email stays owed,
-       * and its key keeps a repeat from mailing twice.
+       * out either way, so a failed record only logs and the email stays owed.
+       * The provider recognises a repeat by its key for 24 hours, and its
+       * delivery report settles the lost record
+       * (`restorationEmailDeliveryReports`).
        */
       const sendOwedRestorationEmail = ({
         reservationId,

@@ -6,7 +6,7 @@ import {
 } from "@deskohub/workspace-domain/features/administration/reservation-presentation";
 import type {
   AdministrationReservationStatusCode,
-  AdministrationReservationStatusNote,
+  getAdministrationReservationNote,
 } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 
 type Wording = (locale: Locale) => string;
@@ -30,9 +30,11 @@ const statusWordings: Partial<
   withdrawn: (locale) => m.emailReservationWithdrawn({}, { locale }),
 };
 
-const statusNoteWordings: Partial<
-  Record<AdministrationReservationStatusNote, Wording>
-> = {
+type ReservationNote = NonNullable<
+  ReturnType<typeof getAdministrationReservationNote>
+>;
+
+const statusNoteWordings: Partial<Record<ReservationNote, Wording>> = {
   needs_refund: (locale) => m.emailRefundPending({}, { locale }),
   refund_required: (locale) => m.emailRefundPending({}, { locale }),
   recovery_in_progress: (locale) =>
@@ -57,7 +59,7 @@ export const customerReservationStatusLabel = (
 
 /** A reservation's status note as an email tells it to its customer. */
 export const customerReservationStatusNoteLabel = (
-  note: AdministrationReservationStatusNote,
+  note: ReservationNote,
   locale: Locale
 ) =>
   statusNoteWordings[note]?.(locale) ??

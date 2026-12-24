@@ -35,6 +35,7 @@ import {
 } from "./payment-status";
 import { getAdministrationPaymentTimelineCopy } from "./payment-timeline";
 import {
+  getAdministrationReservationNote,
   getAdministrationReservationStatusLabel,
   getAdministrationReservationStatusNoteLabel,
 } from "./reservation-presentation";
@@ -229,6 +230,7 @@ export function RelatedReservationLink({
   readonly locale: Locale;
   readonly reservation: AdministrationReservationSummary;
 }) {
+  const note = getAdministrationReservationNote(reservation);
   return (
     <Link
       className="group flex items-center justify-between gap-3 rounded-lg px-3 py-3 hover:bg-navy-blue/[0.035]"
@@ -268,23 +270,19 @@ export function RelatedReservationLink({
         <span
           className={cn(
             "mt-2 block text-xs",
-            reservation.statusNoteCode &&
-              reservation.statusNoteCode !== "refunded"
+            note && note !== "refunded"
               ? "font-medium text-burned-orange-ink"
               : "text-navy-blue/65"
           )}
         >
-          {reservation.statusNoteCode
-            ? getAdministrationReservationStatusNoteLabel(
-                reservation.statusNoteCode,
-                locale
-              )
+          {note
+            ? getAdministrationReservationStatusNoteLabel(note, locale)
             : getAdministrationReservationStatusLabel(
                 reservation.status.code,
                 locale
               )}
         </span>
-        {reservation.statusNoteCode && (
+        {note && (
           <span className="mt-1 block text-xs text-navy-blue/65">
             {m.administrationReservationDeskohubStatus(
               {

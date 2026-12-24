@@ -303,7 +303,6 @@ const AdminReservationOperatorNotice = Schema.Struct({
     "late_payment_refunded",
     "late_payment_refund_required",
     "payment_review",
-    "confirmed_in_dotypos",
   ]),
   status: Schema.Literals(["error", "success", "warning"]),
 });

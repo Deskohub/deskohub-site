@@ -1082,7 +1082,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         .select({
           ...safeReservationSelection,
           authorAccountId: workspaceReservations.authorAccountId,
-          passId: workspaceReservations.passId,
           dotyposCancellationSeenAt:
             workspaceReservations.dotyposCancellationSeenAt,
           cancellationEmailSentAt:
@@ -1099,9 +1098,9 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         cancellationEmailSentAt,
         checkoutSessionKey,
         dotyposCancellationSeenAt,
-        passId,
         ...row
       } = reservationRow;
+      const { passId } = row;
 
       const {
         accessRows,
@@ -1257,7 +1256,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           dotyposStatus: live.reservation?.status,
         }),
         operatorNotice: getReservationOperatorNotice(row, {
-          booking: live.reservation,
           nexiRecoveryState: recoveryRows.at(-1)?.state,
         }),
         timeline: mergeReservationHistory({
