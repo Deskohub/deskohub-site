@@ -51,6 +51,7 @@ Only a live definition can populate the server cache with SHA-256 fingerprints o
 `evaluateRequestFlags` answers a request for constants and supported account conditions without contacting `/flags`, even if an unrelated flag needs remote evaluation or the evaluation quota is exhausted. If any requested flag requires PostHog, it batches all remaining unresolved contract flags for this subject. Local values take precedence over the remote answer.
 
 - The subject is a verified and consented account, a consented non-account visitor, or the fixed `deskohub-workspace:global-release` subject (with `sendFeatureFlagEvents: false`) before consent and for work that serves no visitor (`backend/subject.ts`).
+- For a backend RPC call, `decideReleaseForCaller` picks the same subject from the caller context: the verified session's account when the device and the account's consent ledger both allow analytics, a consented signed-out visitor, else the fixed subject. The website reports the device's consent and visitor in the `x-deskohub-visitor-analytics` caller header; a caller without it counts as not consenting. The session and ledger are read only when a flag needs an account.
 - The evaluation is shared per request and subject, keyed by the request's headers object: the headers a Server Action, route, or HttpApi boundary captured (`CurrentWorkspaceRequestHeaders`), else Next's request headers, which are one object per request. Server Components, Server Actions, route handlers, and Effect layers of one request share it without React `cache`. A run outside any request (no captured headers and a visitor its boundary resolved, such as a task) shares it per build of `WorkspaceFeatureFlagService.Default`.
 - An incomplete classification (definitions unavailable) adds flags to that one evaluation for `isEnabled`; it never fans out per gate. `decision` never evaluates such a flag.
 - A consented visitor's evaluation uses the SDK's `evaluateFlags` snapshot, so reading a flag still records its `$feature_flag_called` event, once per flag and visitor per client. The global subject records none.
@@ -90,6 +91,8 @@ Keep these schemas and their tests in the feature-flag module; `env.schema.ts` c
 - applies once to the process-scoped Node client and also overrides constant classification;
 - passes unchanged from the server layout to the consent-aware browser boundary, which replaces the complete override set after analytics initializes and clears persisted overrides when the map is absent;
 - never comes from a request, cookie, header, URL, or visitor identity.
+
+The API and its workers read the map from their own process environment, never from the website. An ordinary preview runs the backend inside the website process, so one Vercel value covers both. A preview website that calls a separate backend needs the same complete map on that backend: set `WORKSPACE_BACKEND_PREVIEW_FEATURE_FLAG_OVERRIDES` for the manual backend preview. That backend has no PostHog management settings, so only its map opens a flag: list every flag the preview needs, including those on for everyone in production. Without a map it refuses every gated action, whatever the website shows.
 
 ### Turn a flag on for one PR
 

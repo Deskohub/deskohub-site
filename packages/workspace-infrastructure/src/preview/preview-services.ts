@@ -212,6 +212,12 @@ export const PreviewGoogleCalendarSettings = Schema.Struct({
   googleCalendarVersions: PreviewGoogleCalendarVersions,
 });
 
+/** Release switches by PostHog flag key; a preview evaluates none remotely. */
+export const PreviewFeatureFlagOverrides = Schema.Record(
+  Schema.NonEmptyString,
+  Schema.Boolean
+);
+
 const previewCandidateFields = {
   pr: PreviewNumber,
   binding: PreviewRuntimeBinding,
@@ -252,6 +258,8 @@ const previewCandidateFields = {
     Schema.Literal(previewHoldCleanupQueue.queueId)
   ),
   capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
+  // The release switches the preview opens or closes, as its website does.
+  featureFlagOverrides: Schema.optionalKey(PreviewFeatureFlagOverrides),
 };
 const consistentTaskInvoker = Schema.makeFilter(
   (target: {
@@ -410,6 +418,9 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
         : []),
       ...(target.holdCleanupQueue
         ? [{ holdCleanupQueue: target.holdCleanupQueue }]
+        : []),
+      ...(target.featureFlagOverrides
+        ? [{ featureFlagOverrides: target.featureFlagOverrides }]
         : []),
       ...previewApiSecretEnvironment(target),
       ...previewAccountingKeyEnvironment(target),
@@ -712,6 +723,14 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
       previewWorkerTag(target)
     ),
   },
+  ...(target.featureFlagOverrides
+    ? [
+        {
+          name: "POSTHOG_FEATURE_FLAG_OVERRIDES",
+          value: JSON.stringify(target.featureFlagOverrides),
+        },
+      ]
+    : []),
   ...(target.workerInvokers || target.cacheInvalidation
     ? [
         { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },

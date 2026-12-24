@@ -622,6 +622,17 @@ const candidateScenarios: readonly (readonly [
     },
   ],
   [
+    "feature flag overrides",
+    {
+      PREVIEW_FEATURE_FLAG_OVERRIDES:
+        '{"cowork_passes":true,"qr_payments":false}',
+    },
+    {
+      ...defaultCandidate,
+      featureFlagOverrides: { cowork_passes: true, qr_payments: false },
+    },
+  ],
+  [
     "worker invokers without providers",
     {
       PREVIEW_TASKS_INVOKER_EMAIL: workerInvokers.tasks,
@@ -860,6 +871,15 @@ test("the preflight command passes complete opt-ins and fails closed with a fixe
   }
 });
 
+test.each(["not json", "[]", '{"cowork_passes":"on"}'])(
+  "rejects %s as feature flag overrides before publication",
+  (overrides) => {
+    expect(() =>
+      checkPreviewOptIns({ PREVIEW_FEATURE_FLAG_OVERRIDES: overrides })
+    ).toThrow("must be a JSON object of booleans");
+  }
+);
+
 const WorkflowStep = Schema.Struct({
   name: Schema.String,
   id: Schema.optional(Schema.String),
@@ -912,6 +932,7 @@ test("the workflow validates every opt-in before the branch lease and image publ
     "AUTOMATION_QUEUE",
     "PAYMENT_QUEUES",
     "HOLD_CLEANUP_QUEUE",
+    "FEATURE_FLAG_OVERRIDES",
     "CHECKOUT_PAY_STATE_KEYS_VERSION",
     "ACCOUNTING_SNAPSHOT_KEY_ID",
     "ACCOUNTING_SNAPSHOT_KEY_VERSION",

@@ -20,6 +20,12 @@ export interface AnonymousCaller {
   readonly clientAddress: Option.Option<string>;
   readonly userAgent: Option.Option<string>;
   readonly cookie?: string;
+  /**
+   * Set only when the visitor's device consented to analytics, with their
+   * analytics identifier once one exists. The backend evaluates its release
+   * switches for this visitor, or for the account of a consenting device.
+   */
+  readonly analyticsConsent?: { readonly visitorId?: string };
 }
 
 type VerifiedCallerSession = {
@@ -126,6 +132,43 @@ const UserAgent = Schema.String.check(
   )
 );
 
+const analyticsConsentHeader = "x-deskohub-visitor-analytics";
+/** The longest analytics identifier a caller may carry. */
+export const maxCallerVisitorIdLength = 256;
+// `granted`, then the identifier: `granted;<base64url of the identifier>`. An
+// identifier can hold commas and characters a header can't.
+const analyticsConsentGranted = "granted";
+const VisitorId = Schema.String.check(
+  Schema.isMaxLength(maxCallerVisitorIdLength * 4),
+  Schema.isBase64Url()
+).pipe(
+  Schema.decodeTo(Schema.StringFromBase64Url),
+  Schema.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(maxCallerVisitorIdLength)
+  )
+);
+const encodeVisitorId = Schema.encodeEffect(VisitorId);
+const decodeVisitorId = Schema.decodeUnknownEffect(VisitorId);
+
+const encodeAnalyticsConsent = ({
+  visitorId,
+}: NonNullable<AnonymousCaller["analyticsConsent"]>) =>
+  visitorId === undefined
+    ? Effect.succeed(analyticsConsentGranted)
+    : Effect.map(
+        encodeVisitorId(visitorId),
+        (encoded) => `${analyticsConsentGranted};${encoded}`
+      );
+
+const decodeAnalyticsConsent = (value: string) =>
+  value === analyticsConsentGranted
+    ? Effect.succeed({})
+    : Effect.map(
+        decodeVisitorId(value.slice(analyticsConsentGranted.length + 1)),
+        (visitorId) => ({ visitorId })
+      );
+
 export const CallerHeaders = Schema.Struct({
   [correlationIdHeader]: CorrelationId,
   [localeHeader]: Schema.Literals(supportedLocales),
@@ -137,6 +180,9 @@ export const CallerHeaders = Schema.Struct({
     )
   ),
   [userAgentHeader]: Schema.optionalKey(UserAgent),
+  [analyticsConsentHeader]: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^granted(?:;[A-Za-z0-9_-]+)?$/))
+  ),
   cookie: Schema.optionalKey(
     Schema.String.check(
       Schema.makeFilter((value) => allowlistCallerCookies(value) === value, {
@@ -151,46 +197,49 @@ const decodeHeaders = Schema.decodeUnknownEffect(CallerHeaders);
 export const decodeCallerHeaders = (
   headers: Headers.Headers
 ): Effect.Effect<AnonymousCaller, InvalidCallerHeaders> =>
-  decodeHeaders(headers).pipe(
-    Effect.map((caller) => {
-      const decoded: AnonymousCaller = {
-        correlationId: caller[correlationIdHeader],
-        locale: caller[localeHeader],
-        clientAddress: Option.fromNullishOr(caller[addressHeader]),
-        userAgent: Option.fromNullishOr(caller[userAgentHeader]),
-      };
-      return caller.cookie === undefined
-        ? decoded
-        : { ...decoded, cookie: caller.cookie };
-    }),
-    Effect.mapError(() => new InvalidCallerHeaders())
-  );
+  Effect.gen(function* () {
+    const caller = yield* decodeHeaders(headers);
+    const consent = caller[analyticsConsentHeader];
+    const decoded: AnonymousCaller = {
+      correlationId: caller[correlationIdHeader],
+      locale: caller[localeHeader],
+      clientAddress: Option.fromNullishOr(caller[addressHeader]),
+      userAgent: Option.fromNullishOr(caller[userAgentHeader]),
+      ...(caller.cookie !== undefined && { cookie: caller.cookie }),
+      ...(consent !== undefined && {
+        analyticsConsent: yield* decodeAnalyticsConsent(consent),
+      }),
+    };
+    return decoded;
+  }).pipe(Effect.mapError(() => new InvalidCallerHeaders()));
 
 const encodeHeaders = Schema.encodeEffect(CallerHeaders);
 
-export const encodeCallerHeaders = Effect.fnUntraced(function* (
-  caller: AnonymousCaller
-) {
-  const cookie = allowlistCallerCookies(caller.cookie);
-  const wireHeaders = {
-    [correlationIdHeader]: caller.correlationId,
-    [localeHeader]: caller.locale,
-    ...Option.match(caller.clientAddress, {
-      onNone: () => ({}),
-      onSome: (address) => ({ [addressHeader]: address }),
-    }),
-    ...Option.match(caller.userAgent, {
-      onNone: () => ({}),
-      onSome: (userAgent) => ({ [userAgentHeader]: userAgent }),
-    }),
-  };
-  return yield* encodeHeaders(
-    cookie === undefined ? wireHeaders : { ...wireHeaders, cookie }
-  ).pipe(
-    Effect.map(Headers.fromInput),
-    Effect.mapError(() => new BackendUnavailable({ reason: "caller" }))
-  );
-});
+export const encodeCallerHeaders = Effect.fnUntraced(
+  function* (caller: AnonymousCaller) {
+    const cookie = allowlistCallerCookies(caller.cookie);
+    return yield* encodeHeaders({
+      [correlationIdHeader]: caller.correlationId,
+      [localeHeader]: caller.locale,
+      ...Option.match(caller.clientAddress, {
+        onNone: () => ({}),
+        onSome: (address) => ({ [addressHeader]: address }),
+      }),
+      ...Option.match(caller.userAgent, {
+        onNone: () => ({}),
+        onSome: (userAgent) => ({ [userAgentHeader]: userAgent }),
+      }),
+      ...(cookie !== undefined && { cookie }),
+      ...(caller.analyticsConsent && {
+        [analyticsConsentHeader]: yield* encodeAnalyticsConsent(
+          caller.analyticsConsent
+        ),
+      }),
+    });
+  },
+  Effect.map(Headers.fromInput),
+  Effect.mapError(() => new BackendUnavailable({ reason: "caller" }))
+);
 
 export const layerCallerContextClient = (caller: AnonymousCaller) =>
   RpcMiddleware.layerClient(CallerContext, ({ next, request }) =>

@@ -9,6 +9,7 @@ import { Config, Effect, Layer } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
@@ -42,6 +43,10 @@ import {
   checkoutDiscountRuntimeFor,
 } from "./checkout-discount-runtime";
 import {
+  type CheckoutRelease,
+  decideCheckoutRelease,
+} from "./checkout-release-decision";
+import {
   collectHoldCleanup,
   enqueueCollectedHoldCleanup,
 } from "./prepare-pay-state-runtime";
@@ -70,7 +75,7 @@ export const paymentRetryServices = <
   authentication,
   cleanup,
 }: {
-  readonly release: (typeof PreparePaymentRetryRequest.Type)["release"];
+  readonly release: CheckoutRelease;
   readonly mockPayments: boolean;
   readonly connectionFallback?: boolean;
   readonly authorize: Effect.Effect<AuthorizePaymentRetry, never, R>;
@@ -95,10 +100,7 @@ export const paymentRetryServices = <
         OpenSpaceTableMoves.Default,
         TeamTableHoldClaims.Default,
         cleanup,
-        Layer.succeed(CoworkPassesReleaseGate, {
-          isOpen: Effect.succeed(release.coworkPasses),
-          decision: Effect.succeed(release.coworkPasses),
-        })
+        CoworkPassesReleaseGate.fromDecision(release.coworkPasses)
       )
     ),
     Layer.provide(checkoutReservationAvailabilityRuntime(release))
@@ -149,6 +151,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
   const orderId = workspaceReservationIdSchema.make(input.orderId);
   const accessCookie = yield* callerAccessCookie(orderId);
   const schedules: ReservationHoldCleanupSchedule[] = [];
+  const release = yield* decideReleaseForCaller(decideCheckoutRelease);
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const retries = yield* CheckoutPaymentRetryService;
@@ -157,7 +160,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
     }).pipe(
       Effect.provide(
         paymentRetryServices({
-          release: input.release,
+          release,
           mockPayments: input.mockPayments === true,
           connectionFallback: input.connectionFallback === true,
           authorize: reservationPaymentAuthorization,

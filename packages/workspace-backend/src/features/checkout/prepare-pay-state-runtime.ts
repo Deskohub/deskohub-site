@@ -47,6 +47,7 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
+import type { CheckoutRelease } from "./checkout-release-decision";
 
 export const collectHoldCleanup = (
   schedules: ReservationHoldCleanupSchedule[]
@@ -158,32 +159,18 @@ const bookingDeviceConsent = (
 
 export const preparePayStateRuntime = (
   input: typeof PreparePayStateRequest.Type,
+  release: CheckoutRelease,
   referralCookie: InMemoryReferralCookie,
   events: BookingAnalyticsEvent[],
   schedules: ReservationHoldCleanupSchedule[]
 ) => {
-  const { release, marketingDocumentHash } = input;
+  const { marketingDocumentHash } = input;
   const gates = Layer.mergeAll(
-    Layer.succeed(CoworkPassesReleaseGate, {
-      isOpen: Effect.succeed(release.coworkPasses),
-      decision: Effect.succeed(release.coworkPasses),
-    }),
-    Layer.succeed(ReferralReleaseGate, {
-      isOpen: Effect.succeed(release.referrals),
-      decision: Effect.succeed(release.referrals),
-    }),
-    Layer.succeed(OfficeReleaseGate, {
-      isOpen: Effect.succeed(release.office),
-      decision: Effect.succeed(release.office),
-    }),
-    Layer.succeed(TeamTableReleaseGate, {
-      isOpen: Effect.succeed(release.teamTable),
-      decision: Effect.succeed(release.teamTable),
-    }),
-    Layer.succeed(OvernightStayReleaseGate, {
-      isOpen: Effect.succeed(release.overnight),
-      decision: Effect.succeed(release.overnight),
-    })
+    CoworkPassesReleaseGate.fromDecision(release.coworkPasses),
+    ReferralReleaseGate.fromDecision(release.referrals),
+    OfficeReleaseGate.fromDecision(release.office),
+    TeamTableReleaseGate.fromDecision(release.teamTable),
+    OvernightStayReleaseGate.fromDecision(release.overnight)
   );
   const holds = ReservationHolds.Default.pipe(
     Layer.provide(

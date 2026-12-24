@@ -8,18 +8,19 @@ import {
 import { Effect, Layer, Schema } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { accountReferralSummary } from "../account/backend/current-referral-summary";
 import { rpcCurrentCustomerAccount } from "../account/backend/rpc-current-customer-account";
 import { acknowledgeCurrentSignupReferral } from "../account/backend/signup-referral";
 import { checkoutReferralService } from "../checkout/checkout-discount-runtime";
 import { ReferralRelease } from "./referral.service";
 import { ReferralReleaseGate } from "./referral-release-gate";
+import { ReferralReleaseGateForRun } from "./referral-release-gate-run";
 import { ReferralSignupIntentRepository } from "./signup-intent.repository";
 
-const referralGate = (released: boolean) => {
-  const decision = Effect.succeed(released);
-  return Layer.succeed(ReferralReleaseGate, { isOpen: decision, decision });
-};
+const referralsReleased = decideReleaseForCaller(
+  ReferralReleaseGate.isOpen.pipe(Effect.provide(ReferralReleaseGateForRun))
+);
 
 const referralMutation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   collectCacheInvalidation(effect).pipe(
@@ -29,12 +30,11 @@ const referralMutation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 export const ReferralRpcHandlers = ReferralsRpcs.toLayer(
   ReferralsRpcs.of({
     "Referrals.accountSummary": Effect.fnUntraced(function* ({
-      released,
       accountId,
       dotyposCustomerId,
     }) {
       const session = yield* CurrentCustomerSession;
-      if (!released || session.accountId !== accountId) {
+      if (session.accountId !== accountId || !(yield* referralsReleased)) {
         return yield* new ReferralsUnavailable();
       }
       const expectedCustomerId = yield* Schema.decodeUnknownEffect(
@@ -50,7 +50,7 @@ export const ReferralRpcHandlers = ReferralsRpcs.toLayer(
           Effect.provide(
             checkoutReferralService.pipe(
               Layer.provide(
-                Layer.succeed(ReferralRelease, Effect.succeed(released))
+                Layer.succeed(ReferralRelease, Effect.succeed(true))
               ),
               Layer.provide(ContainerDotypos)
             )
@@ -58,14 +58,16 @@ export const ReferralRpcHandlers = ReferralsRpcs.toLayer(
         )
       );
     }),
-    "Referrals.acknowledgeSignupNotice": ({ released }) =>
+    "Referrals.acknowledgeSignupNotice": () =>
       collectCacheInvalidation(
         acknowledgeCurrentSignupReferral().pipe(
           Effect.provide(
             Layer.mergeAll(
               rpcCurrentCustomerAccount,
               ReferralSignupIntentRepository.Default,
-              referralGate(released)
+              Layer.unwrap(
+                Effect.map(referralsReleased, ReferralReleaseGate.fromDecision)
+              )
             )
           ),
           Effect.mapError((error) => {

@@ -72,6 +72,17 @@ export const makeTestDatabaseClient = Effect.fn("makeTestDatabaseClient")(
   }
 );
 
+/** A Workspace database for code that must not query it. */
+export const unusedWorkspaceDatabase = Layer.effect(
+  WorkspaceDatabase,
+  Effect.map(
+    makeTestDatabaseClient(
+      Effect.die(new Error("The test must not query the database"))
+    ),
+    WorkspaceDatabase.make
+  )
+);
+
 /**
  * Builds the real workspace drizzle client over a recording SQL connection so
  * tests execute the actual query-builder layer and assert on the compiled SQL

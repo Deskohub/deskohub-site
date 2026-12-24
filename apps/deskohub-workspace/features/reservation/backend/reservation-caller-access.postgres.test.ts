@@ -14,6 +14,7 @@ import {
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { ReservationInvoiceService } from "@deskohub/workspace-backend/features/accounting/backend/reservation-invoice.service";
 import { manageReservationInvoiceOver } from "@deskohub/workspace-backend/features/accounting/reservation-invoice-rpc-handlers";
+import { onlyReleased } from "@deskohub/workspace-backend/features/feature-flags/backend/fixed-release-switches.test-utils";
 import {
   getReservationAccessCookieName,
   issueReservationAccessCookie,
@@ -289,6 +290,7 @@ const callAs = async <A, E, R>(
   const process = Layer.mergeAll(
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
     database.layer,
+    onlyReleased(),
     WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
     Layer.succeed(WorkspaceSessionAuthority, {
       getSession: async () =>
@@ -364,7 +366,6 @@ const calls = {
           orderId,
           returnOutcome: "unknown",
           provider: "nexi",
-          release: { seatingMap: false },
         })
       )
     );
@@ -392,19 +393,7 @@ const calls = {
     const { outcome, logged } = await callAs(
       visitor,
       Effect.flatMap(checkout, (client) =>
-        client("Checkout.preparePaymentRetry", {
-          orderId,
-          release: {
-            calendarSales: false,
-            customerDiscounts: false,
-            discountCodes: false,
-            referrals: false,
-            coworkPasses: false,
-            office: false,
-            teamTable: false,
-            overnight: false,
-          },
-        })
+        client("Checkout.preparePaymentRetry", { orderId })
       )
     );
     if (

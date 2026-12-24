@@ -27,6 +27,7 @@ import {
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../shared/cache-invalidation";
+import { onlyReleased } from "../feature-flags/backend/fixed-release-switches.test-utils";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
 import {
   CheckoutAnalytics,
@@ -189,20 +190,9 @@ const database = Layer.mergeAll(
 );
 
 const document = { path: "/cs-CZ/terms", hash: "a".repeat(64) };
-const release = {
-  calendarSales: false,
-  customerDiscounts: false,
-  discountCodes: false,
-  referrals: true,
-  coworkPasses: false,
-  office: false,
-  teamTable: false,
-  overnight: false,
-};
 const submitInput: typeof SubmitReservationRequest.Type = {
   payStateToken: "synthetic.iv.payload.tag",
   provider: "nexi",
-  release,
   referralCode: "SYNTHETIC-REF",
   documents: { termsAndConditions: document, operatingRules: document },
 };
@@ -216,7 +206,9 @@ const handlerPublisher = Layer.suspend(() =>
 const submit = () =>
   Effect.runPromise(
     submitReservationRpc(submitInput).pipe(
-      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
+      Effect.provide(
+        Layer.mergeAll(caller, database, handlerPublisher, onlyReleased())
+      )
     )
   );
 
@@ -344,6 +336,7 @@ const submitWithQueueDown = async () => {
         Layer.mergeAll(
           caller,
           database,
+          onlyReleased(),
           Layer.succeed(QueuePublisher, {
             publish: (publication) =>
               Effect.suspend(() => {
@@ -400,65 +393,66 @@ test("rejects the submission when a message no job sends again cannot be publish
   );
 });
 
-test("publishes a Fio poll wake from a resumed QR payment", async () => {
-  const input: typeof ContinueReservationPaymentRequest.Type = {
-    orderId,
-    method: "qr",
-    provider: "nexi",
-    release: { ...release, qrPayments: true },
-    documents: submitInput.documents,
-  };
-  const { result } = await Effect.runPromise(
-    continueReservationPaymentRpc(input).pipe(
-      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
+const continueByQr = (
+  released: boolean,
+  release?: (typeof ContinueReservationPaymentRequest.Type)["release"]
+) =>
+  Effect.runPromise(
+    continueReservationPaymentRpc({
+      orderId,
+      method: "qr",
+      provider: "nexi",
+      ...(release && { release }),
+      documents: submitInput.documents,
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          caller,
+          database,
+          handlerPublisher,
+          released ? onlyReleased("qr_payments") : onlyReleased()
+        )
+      )
     )
   );
-  expect(result).toEqual({
-    checkout: { status: "qr_pending" },
-    analytics: [],
-  });
-  expect(published).toEqual([
-    {
-      topic: "workspace-fio-account-poll",
-      message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
-      options: { idempotencyKey: "delivery-1" },
-    },
-  ]);
-});
 
-test("denies resuming a QR payment when release.qrPayments is false", async () => {
-  const input: typeof ContinueReservationPaymentRequest.Type = {
-    orderId,
-    method: "qr",
-    provider: "nexi",
-    release: { ...release, qrPayments: false },
-    documents: submitInput.documents,
-  };
-  const { result } = await Effect.runPromise(
-    continueReservationPaymentRpc(input).pipe(
-      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
-    )
-  );
-  expect(result).toEqual({
-    checkout: { status: "unavailable" },
-    analytics: [],
-  });
-  expect(published).toEqual([]);
-});
+const olderWebsiteAnswer = {
+  calendarSales: false,
+  customerDiscounts: false,
+  discountCodes: false,
+  referrals: false,
+  coworkPasses: false,
+  office: false,
+  teamTable: false,
+  overnight: false,
+};
 
-test("fails closed when release.qrPayments is omitted on an unconfigured runtime", async () => {
-  const input: typeof ContinueReservationPaymentRequest.Type = {
-    orderId,
-    method: "qr",
-    provider: "nexi",
-    release,
-    documents: submitInput.documents,
-  };
-  const { result } = await Effect.runPromise(
-    continueReservationPaymentRpc(input).pipe(
-      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
-    )
-  );
+test.each([
+  ["without a website's answer", undefined],
+  ["against a website's answer", { ...olderWebsiteAnswer, qrPayments: false }],
+])(
+  "resumes a released QR payment %s, publishing its Fio poll wake",
+  async (_name, release) => {
+    const { result } = await continueByQr(true, release);
+    expect(result).toEqual({
+      checkout: { status: "qr_pending" },
+      analytics: [],
+    });
+    expect(published).toEqual([
+      {
+        topic: "workspace-fio-account-poll",
+        message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
+        options: { idempotencyKey: "delivery-1" },
+      },
+    ]);
+  }
+);
+
+test.each([
+  ["without a website's answer", undefined],
+  ["against a website's answer", { ...olderWebsiteAnswer, qrPayments: true }],
+])("denies a withheld QR payment %s", async (_name, release) => {
+  const { result } = await continueByQr(false, release);
   expect(result).toEqual({
     checkout: { status: "unavailable" },
     analytics: [],
