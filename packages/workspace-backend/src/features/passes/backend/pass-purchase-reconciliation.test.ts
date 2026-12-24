@@ -45,7 +45,12 @@ const reconcile = async (failedQueries = 0) => {
           Layer.mock(WorkspaceDatabaseAdvisoryLock, {}),
           Layer.mock(DotyposService, {}),
           Layer.mock(PassReservationCanceller, {}),
-          Layer.mock(PaymentProviders, { activeProviders: [] }),
+          Layer.mock(PaymentProviders, {
+            activeProviders: [],
+            forAttempt: (provider) => {
+              throw new Error(`Unexpected ${provider} payment attempt`);
+            },
+          }),
           Layer.mock(PaymentRefundService, {}),
           Layer.mock(ProviderPaymentFinalizationService, {}),
           Layer.succeed(
