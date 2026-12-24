@@ -121,41 +121,42 @@ beforeEach(() => {
   refuses = false;
 });
 
-type Outcome = Exit.Exit<
-  { readonly result: { readonly analytics: readonly unknown[] } },
-  unknown
->;
+/** Settles once accepted and once refused; both send the events themselves. */
+const expectSentBySettlement = async (
+  settle: () => Promise<
+    Exit.Exit<
+      { readonly result: { readonly analytics: readonly unknown[] } },
+      unknown
+    >
+  >
+) => {
+  const settled = await settle();
+  expect(Exit.isSuccess(settled) && settled.value.result.analytics).toEqual([]);
+  expect(sent).toEqual(sentEvents);
 
-const settle: Record<"Nexi" | "mock", () => Promise<Outcome>> = {
-  Nexi: () =>
+  sent.length = 0;
+  refuses = true;
+  const refused = await settle();
+  expect(Exit.isFailure(refused) ? refused.cause.reasons : []).toMatchObject([
+    { _tag: "Fail", error: { failure: "fulfillment_failed", analytics: [] } },
+  ]);
+  expect(sent).toEqual(sentEvents);
+};
+
+test("a Nexi settlement sends its analytics and lists none in its answer", () =>
+  expectSentBySettlement(() =>
     Effect.runPromiseExit(
       processNexiWebhookRpc({ notification: {} }).pipe(
         Effect.provide(dependencies)
       )
-    ),
-  mock: () =>
+    )
+  ));
+
+test("a mock settlement sends its analytics and lists none in its answer", () =>
+  expectSentBySettlement(() =>
     Effect.runPromiseExit(
       processMockPaymentWebhookRpc({ notification: {} }).pipe(
         Effect.provide(dependencies)
       )
-    ),
-};
-
-test.each(["Nexi", "mock"] as const)(
-  "sends the analytics of a %s notification itself and lists none in its answer",
-  async (provider) => {
-    const settled = await settle[provider]();
-    expect(Exit.isSuccess(settled) && settled.value.result.analytics).toEqual(
-      []
-    );
-    expect(sent).toEqual(sentEvents);
-
-    sent.length = 0;
-    refuses = true;
-    const refused = await settle[provider]();
-    expect(Exit.isFailure(refused) ? refused.cause.reasons : []).toMatchObject([
-      { _tag: "Fail", error: { failure: "fulfillment_failed", analytics: [] } },
-    ]);
-    expect(sent).toEqual(sentEvents);
-  }
-);
+    )
+  ));
