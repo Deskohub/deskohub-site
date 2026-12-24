@@ -101,13 +101,7 @@ export const submitReservation = Effect.fn("submitWorkspaceReservation")(
 
     return toSiteCheckoutResult(checkout, locale, getReservationStatusPath);
   },
-  (effect) =>
-    effect.pipe(
-      Effect.scoped,
-      Effect.tapError(() =>
-        Effect.logError("Workspace checkout submission failed")
-      )
-    )
+  Effect.scoped
 );
 
 type ReservationPaymentCheckout = Effect.Success<

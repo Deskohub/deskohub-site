@@ -71,7 +71,7 @@ class UnlimitedPassCapacityUnavailable extends Data.TaggedError(
   readonly reason: "day-unavailable" | "no-common-desk";
 }> {}
 
-class InvalidUnlimitedStartRange extends Data.TaggedError(
+export class InvalidUnlimitedStartRange extends Data.TaggedError(
   "InvalidUnlimitedStartRange"
 )<{
   readonly message: string;

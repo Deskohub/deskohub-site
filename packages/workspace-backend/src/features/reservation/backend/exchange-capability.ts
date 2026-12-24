@@ -7,7 +7,8 @@ import {
   reservationAccessTokenSchema,
   reservationInvitationTokenSchema,
 } from "@deskohub/workspace-rpc";
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
+import { answerFailure } from "../../../shared/answer-unavailable";
 import { exchangeUnlimitedAccessToken } from "../../passes/backend/unlimited-access-capability";
 import { heldReservationLinkMaxAgeSeconds } from "./held-reservation-link";
 import {
@@ -19,6 +20,23 @@ import {
   issueReservationInvitationCookie,
   openReservationInvitationToken,
 } from "./reservation-invitation-capability";
+
+const keyFaultCodes: ReadonlySet<unknown> = new Set([
+  "missing-secret",
+  "invalid-secret",
+  "store-unavailable",
+]);
+
+/** Whether the signing keys failed, in `error` or in a failure behind it. */
+const isKeyFault = <E>(error: E): boolean =>
+  (Predicate.hasProperty(error, "code") && keyFaultCodes.has(error.code)) ||
+  (Predicate.hasProperty(error, "cause") && isKeyFault(error.cause));
+
+/** A link that doesn't open is no fault; missing signing keys are. */
+const orExchangeRejected = answerFailure(
+  () => new CapabilityExchangeRejected(),
+  (error) => !isKeyFault(error)
+);
 
 export const exchangeCapability = (
   input: typeof CapabilityExchange.Type
@@ -68,4 +86,4 @@ export const exchangeCapability = (
       expiresAt: expires.getTime(),
       keepForSeconds: heldReservationLinkMaxAgeSeconds,
     };
-  }).pipe(Effect.mapError(() => new CapabilityExchangeRejected()));
+  }).pipe(orExchangeRejected);

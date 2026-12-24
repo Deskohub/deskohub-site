@@ -14,7 +14,8 @@ import {
   PassesCheckoutRpcs,
   type PaymentAnalytics,
 } from "@deskohub/workspace-rpc";
-import { Duration, Effect, Layer, Option, Schema } from "effect";
+import { Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import {
   collectQueuePublications,
   publishQueuePublications,
@@ -59,6 +60,10 @@ import {
   orderHandlers,
   queueServices,
 } from "../checkout/checkout-payment-runtime";
+import {
+  isCheckoutRefusal,
+  logCheckoutRefusal,
+} from "../checkout/checkout-refusal";
 import {
   decidePassCheckoutRelease,
   type PassCheckoutRelease,
@@ -221,12 +226,21 @@ const publishStepMessages = (effects: PassPaymentEffects) => {
   return effects.fulfillments.length > 0 ? Effect.ignore(published) : published;
 };
 
+const orPassCheckoutRefused = answerFailure(
+  () => new PassCheckoutRefused(),
+  isCheckoutRefusal
+);
+
 const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
-    Effect.tapError((cause) =>
-      Effect.logError("Pass checkout step unavailable", { cause })
+    // The answer never says why; the helper logs a refusal over a failure.
+    Effect.tapError((error) =>
+      isCheckoutRefusal(error) &&
+      !(Predicate.hasProperty(error, "cause") && error.cause !== undefined)
+        ? logCheckoutRefusal(error)
+        : Effect.void
     ),
-    Effect.mapError(() => new PassCheckoutRefused())
+    orPassCheckoutRefused
   );
 
 const orderId = (value: string) => orderIdSchema.make(value);

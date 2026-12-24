@@ -12,6 +12,9 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import {
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { publishPaymentPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
@@ -21,6 +24,7 @@ import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import { CheckoutService } from "./backend/checkout/checkout.service";
+import type { CheckoutError } from "./backend/checkout/checkout-error";
 import {
   makePublicReservationPaymentAccount,
   readAuthorPaymentWindow,
@@ -33,6 +37,11 @@ import {
   checkoutPaymentRuntime,
   getCheckoutUrls,
 } from "./checkout-payment-runtime";
+import {
+  isCheckoutRefusal,
+  logCheckoutRefusal,
+  orPayStateRejected,
+} from "./checkout-refusal";
 import {
   decidePaymentRelease,
   type PaymentRelease,
@@ -67,6 +76,16 @@ export const paymentAnalytics = (
     availabilityResult: () => Effect.void,
     prePaymentOutcome: () => Effect.void,
   };
+};
+
+/** The Pay page shows a refused checkout's code, never what failed. */
+const logRejectedCheckout = (error: CheckoutError) => {
+  if (!isCheckoutRefusal(error)) {
+    return logUnavailableFailure("rejected", error);
+  }
+  return error.code === "checkout_failed"
+    ? logCheckoutRefusal(error)
+    : Effect.void;
 };
 
 const runtime = (
@@ -110,7 +129,8 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
         reservationStatusPath
       ).pipe(
         Effect.catchTag("CheckoutError", (error) =>
-          Effect.succeed(
+          Effect.as(
+            logRejectedCheckout(error),
             error.cause instanceof WorkspaceTableUnavailableError
               ? {
                   status: "spot_unavailable" as const,
@@ -146,7 +166,7 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
       Effect.tap(() => publishPaymentPublications(publications)),
-      Effect.mapError(() => new PayStateRejected())
+      orPayStateRejected
     )
   );
 });
@@ -190,7 +210,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
     }).pipe(
       Effect.provide(runtime(input, release, analytics, publications)),
       Effect.tap(() => publishPaymentPublications(publications)),
-      Effect.mapError(() => new PayStateRejected())
+      orPayStateRejected
     )
   );
 });

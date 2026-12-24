@@ -107,7 +107,9 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
       .limit(1)
       .pipe(
         Effect.withTracerEnabled(false),
-        Effect.mapError(() => customerAccountUnavailable("account-link.read")),
+        Effect.mapError((cause) =>
+          customerAccountUnavailable("account-link.read", cause)
+        ),
         Effect.map((rows) => rows.length > 0)
       );
 

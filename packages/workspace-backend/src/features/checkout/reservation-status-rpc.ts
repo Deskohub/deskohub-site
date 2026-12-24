@@ -6,6 +6,10 @@ import {
   type RefreshReservationStatusRequest,
 } from "@deskohub/workspace-rpc";
 import { Context, Effect, Layer, Schema } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { publishPaymentPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
@@ -68,7 +72,12 @@ const statusAuthorization = Layer.effect(
     authorize: (input: {
       readonly orderId: typeof workspaceReservationIdSchema.Type;
       readonly accessCookie: string | undefined;
-    }) => authorize(input).pipe(Effect.orElseSucceed(() => false)),
+    }) =>
+      authorize(input).pipe(
+        Effect.catch((error) =>
+          Effect.as(logUnavailableFailure("not_found", error), false)
+        )
+      ),
   }))
 );
 
@@ -216,10 +225,7 @@ export const makeRefreshReservationStatusRpc = <E, R>(
       }).pipe(
         Effect.provide(services(input, analytics, publications)),
         Effect.tap(() => publishPaymentPublications(publications)),
-        Effect.tapError((cause) =>
-          Effect.logError("Checkout status refresh unavailable", { cause })
-        ),
-        Effect.mapError(() => new CheckoutStatusUnavailable())
+        answerFailure(() => new CheckoutStatusUnavailable())
       )
     );
   });

@@ -1,7 +1,12 @@
 import { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import { AvatarRpcs, AvatarUnavailable } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Schema } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { accountAccessRefused } from "./account-rpc-handlers";
@@ -17,6 +22,7 @@ import { CustomerAccountLinkRepository } from "./backend/customer-account-link.r
 import { CustomerAccountSections } from "./backend/customer-account-sections";
 import type { CustomerAuthentication } from "./backend/customer-authentication.service";
 import {
+  type CustomerAvatarProviderError,
   CustomerAvatarSettings,
   CustomerAvatarStagingToken,
   CustomerAvatarUnavailableError,
@@ -96,15 +102,26 @@ const guarded = <A, E, R>(
     })
   );
 
-const avatarRefused = (error: { readonly _tag: string }) => {
-  if (error instanceof AccountFeatureWithheldError) {
-    return new AvatarUnavailable({ reason: "withheld" });
-  }
-  if (error instanceof CustomerAvatarUnavailableError) {
-    return new AvatarUnavailable({ reason: "namespace" });
-  }
-  return accountAccessRefused(error);
-};
+const orAvatarRefused = answerFailure(
+  (error: { readonly _tag: string }) => {
+    if (error instanceof AccountFeatureWithheldError) {
+      return new AvatarUnavailable({ reason: "withheld" });
+    }
+    if (error instanceof CustomerAvatarUnavailableError) {
+      return new AvatarUnavailable({ reason: "namespace" });
+    }
+    return accountAccessRefused(error);
+  },
+  (error) =>
+    error instanceof AccountFeatureWithheldError ||
+    isCustomerAccountRefusal(error)
+);
+
+/** The media provider failed; the customer may try again. */
+const retryable = (error: CustomerAvatarProviderError) =>
+  Effect.as(logUnavailableFailure("retryable", error), {
+    status: "retryable",
+  } as const);
 
 const noInvalidation = <A>(result: A) => ({ result, invalidated: [] });
 
@@ -126,7 +143,7 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
           );
         },
         Effect.provide(dependencies),
-        Effect.mapError(avatarRefused)
+        orAvatarRefused
       ),
       "Avatar.commitUpload": Effect.fnUntraced(
         function* ({ token }) {
@@ -155,14 +172,12 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
                 reason: error.reason,
               } as const)
             ),
-            Effect.catchTag("CustomerAvatarProviderError", () =>
-              Effect.succeed({ status: "retryable" } as const)
-            )
+            Effect.catchTag("CustomerAvatarProviderError", retryable)
           );
           return noInvalidation(outcome);
         },
         Effect.provide(dependencies),
-        Effect.mapError(avatarRefused)
+        orAvatarRefused
       ),
       "Avatar.remove": Effect.fnUntraced(
         function* () {
@@ -181,14 +196,12 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
             )
           ).pipe(
             Effect.as({ status: "removed" } as const),
-            Effect.catchTag("CustomerAvatarProviderError", () =>
-              Effect.succeed({ status: "retryable" } as const)
-            )
+            Effect.catchTag("CustomerAvatarProviderError", retryable)
           );
           return noInvalidation(outcome);
         },
         Effect.provide(dependencies),
-        Effect.mapError(avatarRefused)
+        orAvatarRefused
       ),
     })
   );

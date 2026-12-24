@@ -1500,11 +1500,12 @@ export function makeCheckoutServiceLayer({
             .pipe(
               Effect.catchTag(
                 "CustomerAccountAccessError",
-                () =>
+                (cause) =>
                   new CheckoutError({
                     code: "checkout_failed",
                     message:
                       "Reservation checkout is unavailable for this account.",
+                    cause,
                   })
               )
             );

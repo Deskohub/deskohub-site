@@ -1,4 +1,7 @@
-import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type CustomerAccountId,
+  isCustomerAccountRefusal,
+} from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   type AgentToolError,
   getAgentToolErrorMessage,
@@ -18,6 +21,8 @@ export class BrowserPassAccessDenied extends Data.TaggedError(
   "BrowserPassAccessDenied"
 )<{
   readonly reason: "passes-closed" | "unauthorized" | "unavailable";
+  /** The failed account read; the account's own refusal has none. */
+  readonly cause?: unknown;
 }> {}
 
 /** The active customer account behind the browser session. */
@@ -28,10 +33,12 @@ export const requireBrowserPassCustomer = Effect.gen(function* () {
   const account = yield* CurrentCustomerAccount;
   return yield* account.requireActive.pipe(
     Effect.map((session) => session.accountId),
-    Effect.catchTag("CustomerAccountAccessError", ({ reason }) =>
+    Effect.catchTag("CustomerAccountAccessError", (error) =>
       Effect.fail(
         new BrowserPassAccessDenied({
-          reason: reason === "unavailable" ? "unavailable" : "unauthorized",
+          reason:
+            error.reason === "unavailable" ? "unavailable" : "unauthorized",
+          ...(!isCustomerAccountRefusal(error) && { cause: error }),
         })
       )
     )

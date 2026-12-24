@@ -769,7 +769,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits the logging helper", "export const answer = answerUnavailable((failure) => failure ? new ExampleExportUnavailable() : new ExampleUnavailable());\n", false],
       ["permits a refusal worded from its failure", "export const answer = (effect) => effect.pipe(Effect.mapError((error) => new ExampleRefused({ reason: error.reason })));\n", false],
       ["permits test modules", "export const failure = new ExampleUnavailable();\n", false, "packages/workspace-backend/src/features/example/example-rpc-handlers.test.ts"],
-      ["permits a module that hasn't moved yet", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new GalleryUnavailable()));\n", false, "packages/workspace-backend/src/features/gallery/gallery-rpc-handlers.ts"],
+      ["permits the helper that leaves crashes alone", "export const answer = answerFailure(() => new ExampleUnavailable());\n", false],
+      ["rejects a module of the former exception list", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new GalleryUnavailable()));\n", true, "packages/workspace-backend/src/features/gallery/gallery-rpc-handlers.ts"],
     ],
   },
   {

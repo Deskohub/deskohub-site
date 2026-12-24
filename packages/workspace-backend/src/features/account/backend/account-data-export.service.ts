@@ -191,9 +191,11 @@ const toArchiveFile = Effect.fn("AccountDataExportService.toArchiveFile")(
           })),
           ...documents,
         ]),
-      catch: () => "archive" as const,
+      catch: (cause) => cause,
     }).pipe(
-      Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
+      Effect.catch((cause) =>
+        failAccountDataExportLoad("archive", "unreadable", cause)
+      )
     );
     const generatedOn = temporalInstantToPlainDate({
       instant: generatedAt,

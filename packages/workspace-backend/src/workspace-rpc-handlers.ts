@@ -16,6 +16,18 @@ import {
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
 import { exchangeCapability } from "./features/reservation/backend/exchange-capability";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
+import { logUnavailableFailure } from "./shared/answer-unavailable";
+
+/**
+ * Logs why a call crashed: its client only learns that it did. A crash beside
+ * a failure is on the line that `answerFailure` logs for the failure.
+ */
+const logCrash = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+  Effect.tapCause(call, (cause) =>
+    Cause.hasDies(cause) && !Cause.hasFails(cause)
+      ? Effect.logError("RPC call crashed", { cause })
+      : Effect.void
+  );
 
 export const CallerContextLive = Layer.effect(
   CallerContext,
@@ -32,6 +44,7 @@ export const CallerContextLive = Layer.effect(
               Effect.annotateSpans({ correlationId: caller.correlationId })
             )
         ).pipe(
+          logCrash,
           Effect.annotateLogs({
             correlationId: caller.correlationId,
             rpcMethod: rpc._tag,
@@ -49,8 +62,12 @@ const campaignRpc = <A, E extends { readonly _tag: string }, R>(
       Match.when("CampaignUnsubscribeTokenInvalid", () =>
         Effect.fail(new CampaignUnsubscribeRejected())
       ),
+      // The crash reaches the website, so the failure isn't its cause.
       Match.orElse(() =>
-        Effect.die(new Error("Email preferences are unavailable"))
+        Effect.andThen(
+          logUnavailableFailure("EmailPreferencesUnavailable", error),
+          Effect.die(new Error("Email preferences are unavailable"))
+        )
       )
     )
   );

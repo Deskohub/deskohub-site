@@ -4,6 +4,7 @@ import {
   ContactSubmissionUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { answerUnavailable } from "../../shared/answer-unavailable";
 import { ReportedWorkspaceEmail } from "../../shared/backend/config/reported-email.config";
 import { ContactService } from "./backend/contact.service";
 
@@ -24,13 +25,7 @@ export const contactRpcHandlersOver = <E, R>(
           yield* contact.submit(submission, locale);
         },
         Effect.provide(delivery),
-        Effect.tapCause((cause) =>
-          Effect.logWarning("Contact submission could not be delivered", cause)
-        ),
-        Effect.mapError(() => new ContactSubmissionUnavailable()),
-        Effect.catchDefect(() =>
-          Effect.fail(new ContactSubmissionUnavailable())
-        )
+        answerUnavailable(() => new ContactSubmissionUnavailable())
       ),
     })
   );

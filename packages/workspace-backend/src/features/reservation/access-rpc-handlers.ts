@@ -1,4 +1,5 @@
 import { DotyposService } from "@deskohub/dotypos";
+import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Redacted } from "effect";
 import { Cookies } from "effect/http";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -71,8 +73,10 @@ const reservationAccessDependencies = Layer.mergeAll(
   Layer.provideMerge(CustomerAccountLinkRepository.Default)
 );
 
-const safeAccessFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(Effect.mapError(() => new ReservationAccessUnavailable()));
+const safeAccessFailure = answerFailure(
+  () => new ReservationAccessUnavailable(),
+  isCustomerAccountRefusal
+);
 
 const toReservationAccessState = (
   view: ReservationAccessViewModel
