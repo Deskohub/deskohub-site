@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import { emptyBusinessBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { getAccountSignInPath } from "@/features/account/routes";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -544,6 +545,150 @@ test("switching to one-time purchase on Pay downgrades a 100%-discounted auto-re
     displayedPriceFingerprint: freePrice.fingerprint,
   });
   expect(payRequests[0]).not.toHaveProperty("renewalAuthorization");
+});
+
+const switchWithDiscountCode = async (
+  repriceCheckout: Parameters<
+    typeof UnlimitedPassCheckout
+  >[0]["repriceCheckout"]
+) => {
+  const view = render(
+    <QueryProvider>
+      <UnlimitedPassCheckout
+        {...base}
+        autoRenewAvailable
+        initialAutoRenew
+        discountCodeEntryEnabled
+        initialPayment={{
+          orderId: orderIdSchema.make(crypto.randomUUID()),
+          selection: { ...base.initialOptions, startDate: openSpaceStart },
+          state: {
+            ...readyCheckout,
+            autoRenew: true,
+            price: {
+              ...readyCheckout.price,
+              total: currencyCZK(0),
+              appliedDiscountCode: "FREE100",
+              fingerprint: "c".repeat(64),
+            },
+            disclosure: { documents: [], renewal: renewalDisclosure },
+            billing: { purpose: "personal", invoice: "none" },
+          },
+        }}
+        beginCheckout={async () => ({ data: readyCheckout })}
+        repriceCheckout={repriceCheckout}
+      />
+    </QueryProvider>
+  );
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.unlimitedPassCheckoutSwitchToOneTime({}, { locale }),
+    })
+  );
+  return view;
+};
+
+const updatedPrice = {
+  ...readyCheckout.price,
+  subtotal: currencyCZK(359000),
+  total: currencyCZK(359000),
+  fingerprint: "d".repeat(64),
+};
+const notChecked = m.checkoutDiscountCodeNotChecked({}, { locale });
+
+test.each([
+  ["the request fails", { serverError: "synthetic outage" }, notChecked],
+  [
+    "the price changed first",
+    { data: { status: "pricing_changed", price: updatedPrice } },
+    notChecked,
+  ],
+  [
+    "the terms changed first",
+    { data: { status: "terms_changed", disclosure: { documents: [] } } },
+    notChecked,
+  ],
+  [
+    "the purchase refuses it",
+    { data: { status: "purchase_error", reason: "unavailable" } },
+    notChecked,
+  ],
+  [
+    "the code no longer applies",
+    { data: { status: "code_unavailable" } },
+    m.checkoutDiscountCodeUnavailable({}, { locale }),
+  ],
+] as const)(
+  "switching to one-time purchase keeps the discount code for another try when %s",
+  async (_case, answer, message) => {
+    const requests: {
+      displayedPriceFingerprint: string;
+      submittedCode?: string;
+    }[] = [];
+    const view = await switchWithDiscountCode(async (input) => {
+      requests.push(input);
+      return requests.length === 1
+        ? answer
+        : {
+            data: {
+              status: "ready",
+              price: { ...updatedPrice, appliedDiscountCode: "FREE100" },
+            },
+          };
+    });
+
+    const code = await view.findByRole<HTMLInputElement>("textbox", {
+      name: m.checkoutDiscountCodeLabel({}, { locale }),
+    });
+    expect(view.getByRole("alert").textContent).toBe(message);
+    expect(code.value).toBe("FREE100");
+
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.checkoutDiscountCodeApply({}, { locale }),
+      })
+    );
+    await view.findByText(
+      m.entryPackCheckoutCodeApplied({ code: "FREE100" }, { locale })
+    );
+    expect(requests[1]).toMatchObject({
+      submittedCode: "FREE100",
+      displayedPriceFingerprint:
+        "data" in answer && answer.data.status === "pricing_changed"
+          ? updatedPrice.fingerprint
+          : readyCheckout.price.fingerprint,
+    });
+    expect(view.getByRole("alert").textContent).toBe("");
+  }
+);
+
+test("switching to one-time purchase keeps the discount code when the check never answers", async () => {
+  const view = await switchWithDiscountCode(async () => {
+    throw new Error("synthetic network failure");
+  });
+  const code = await view.findByRole<HTMLInputElement>("textbox", {
+    name: m.checkoutDiscountCodeLabel({}, { locale }),
+  });
+  expect(view.getByRole("alert").textContent).toBe(notChecked);
+  expect(code.value).toBe("FREE100");
+});
+
+test("switching to one-time purchase signs a signed-out buyer in before Pay", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    await switchWithDiscountCode(async () => ({
+      data: { status: "signed_out" },
+    }));
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    expect(String(assign.mock.calls[0]?.[0])).toBe(
+      getAccountSignInPath(
+        locale,
+        checkoutUrl().pathname + checkoutUrl().search
+      )
+    );
+  } finally {
+    assign.mockRestore();
+  }
 });
 
 test("Continue uses the selected tier's full-window starts and discards irrelevant add-ons", async () => {

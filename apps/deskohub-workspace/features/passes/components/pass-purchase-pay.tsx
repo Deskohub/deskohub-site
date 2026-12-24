@@ -53,6 +53,11 @@ export type PassPurchasePayState = {
   readonly billing: ReservationBillingSelection;
   readonly priorPaymentAttemptId?: PaymentAttemptId;
   readonly holderEmail?: string;
+  /** A code from the order this one replaced that its price doesn't include. */
+  readonly unappliedDiscountCode?: {
+    readonly code: string;
+    readonly reason: "not-checked" | "unavailable";
+  };
 };
 
 export type PassPurchasePaymentActions = {
@@ -68,6 +73,11 @@ export type PassPurchasePayProps = {
   readonly onExpire: () => void;
   readonly onRequestPayment: () => void;
 };
+
+const discountCodeFailures = {
+  "not-checked": m.checkoutDiscountCodeNotChecked,
+  unavailable: m.checkoutDiscountCodeUnavailable,
+} as const;
 
 export function PassPurchasePay({
   locale,
@@ -111,8 +121,12 @@ export function PassPurchasePay({
     checked &&
     (!renewal || (renewalChecked && (!earlyStartRequest || earlyStartChecked)));
   const { appliedDiscountCode } = price;
-  const [draft, setDraft] = useState("");
-  const [error, setError] = useState<string>();
+  const { unappliedDiscountCode } = state;
+  const [draft, setDraft] = useState(unappliedDiscountCode?.code ?? "");
+  const [error, setError] = useState(
+    unappliedDiscountCode &&
+      discountCodeFailures[unappliedDiscountCode.reason]({}, { locale })
+  );
   const [expired, setExpired] = useState(false);
   const [switchingToOneTime, setSwitchingToOneTime] = useState(false);
   const quoteUnavailable = expired || (state.autoRenew === true && !renewal);
@@ -152,7 +166,7 @@ export function PassPurchasePay({
     // A failed request reached no verdict on the code it carried.
     onError({ input: { submittedCode } }) {
       if (submittedCode === undefined) showError();
-      else setError(m.checkoutDiscountCodeNotChecked({}, { locale }));
+      else setError(discountCodeFailures["not-checked"]({}, { locale }));
     },
     onSuccess({ data }) {
       if (data.status === "ready") {
@@ -164,7 +178,7 @@ export function PassPurchasePay({
         clearConsent();
         setError(m.checkoutPayPricingChangedLead({}, { locale }));
       } else if (data.status === "code_unavailable") {
-        setError(m.checkoutDiscountCodeUnavailable({}, { locale }));
+        setError(discountCodeFailures.unavailable({}, { locale }));
       } else if (data.status === "signed_out") {
         signIn();
       } else if (data.status === "terms_changed") {

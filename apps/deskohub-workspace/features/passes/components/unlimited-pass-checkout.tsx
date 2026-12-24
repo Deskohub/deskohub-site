@@ -601,6 +601,51 @@ export function UnlimitedPassCheckout({
     }
   };
 
+  /**
+   * Applies the code of a replaced order to its new one. A code it couldn't
+   * apply goes to Pay with the reason, for the buyer to try again.
+   */
+  const carryDiscountCode = async (
+    orderId: OrderId,
+    { price }: Pick<PassPurchasePayState, "price">,
+    code: string
+  ): Promise<
+    | "signed_out"
+    | Partial<
+        Pick<
+          PassPurchasePayState,
+          "price" | "disclosure" | "unappliedDiscountCode"
+        >
+      >
+  > => {
+    const repriced = await repriceCheckout({
+      locale,
+      orderId,
+      displayedPriceFingerprint: price.fingerprint,
+      submittedCode: code,
+    }).catch(() => undefined);
+    const notChecked = {
+      unappliedDiscountCode: { code, reason: "not-checked" },
+    } as const;
+    switch (repriced?.data?.status) {
+      case "ready":
+        return { price: repriced.data.price };
+      case "pricing_changed":
+        return {
+          price: repriced.data.price,
+          ...(!repriced.data.price.appliedDiscountCode && notChecked),
+        };
+      case "terms_changed":
+        return { disclosure: repriced.data.disclosure, ...notChecked };
+      case "code_unavailable":
+        return { unappliedDiscountCode: { code, reason: "unavailable" } };
+      case "signed_out":
+        return "signed_out";
+      default:
+        return notChecked;
+    }
+  };
+
   const switchToOneTime = async (
     appliedDiscountCode?: string
   ): Promise<string | undefined> => {
@@ -684,37 +729,28 @@ export function UnlimitedPassCheckout({
         return;
       }
       if (result.data?.status === "ready") {
-        let nextPrice = result.data.price;
-        let nextDisclosure = result.data.disclosure;
-        if (appliedDiscountCode) {
-          const repriced = await repriceCheckout({
-            locale,
-            orderId: submission.orderId,
-            displayedPriceFingerprint: nextPrice.fingerprint,
-            submittedCode: appliedDiscountCode,
-          }).catch(() => undefined);
-          if (detailRevision.current !== revision) return;
-          if (
-            repriced?.data?.status === "ready" ||
-            repriced?.data?.status === "pricing_changed"
-          ) {
-            nextPrice = repriced.data.price;
-          } else if (repriced?.data?.status === "terms_changed") {
-            nextDisclosure = repriced.data.disclosure;
-          }
-        }
         const savedOrder: UnlimitedPassOrderLink =
           remainingPredecessors.length === 0
             ? { kind: "resume", orderId: submission.orderId }
             : nextSubmitted;
+        const savedPath = detailsPath(selection, savedOrder, undefined, false);
+        const carried = appliedDiscountCode
+          ? await carryDiscountCode(
+              submission.orderId,
+              result.data,
+              appliedDiscountCode
+            )
+          : undefined;
+        if (detailRevision.current !== revision) return;
+        if (carried === "signed_out") {
+          window.history.replaceState(null, "", savedPath);
+          window.location.assign(getAccountSignInPath(locale, savedPath));
+          return;
+        }
         setRenewalSelected(false);
         setDetails((current) => ({ ...current, billing: payState.billing }));
         setOrder(savedOrder);
-        window.history.replaceState(
-          null,
-          "",
-          detailsPath(selection, savedOrder, undefined, false)
-        );
+        window.history.replaceState(null, "", savedPath);
         setPaymentRequested(false);
         focusStep({
           kind: "pay",
@@ -722,8 +758,7 @@ export function UnlimitedPassCheckout({
           selection,
           state: {
             ...result.data,
-            price: nextPrice,
-            disclosure: nextDisclosure,
+            ...carried,
             billing: payState.billing,
             ...(payState.holderEmail !== undefined && {
               holderEmail: payState.holderEmail,
