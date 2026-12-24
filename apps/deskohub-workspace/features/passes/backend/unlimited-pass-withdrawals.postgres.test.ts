@@ -857,20 +857,18 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     );
   });
 
-  test("rolls back the cutoff and refund when the withdrawal statement cannot be recorded", async () => {
+  test("rolls back the cutoff, refund and promotions when the withdrawal statement cannot be recorded", async () => {
     const pass = await seedPass();
-    const statement = await statementFor(pass, secondDay);
+    const { claims } = await redeemPassPromotions(testDatabase, {
+      orderId: pass.id,
+      paymentAttemptId: pass.attempt,
+      promotion: "voucher",
+    });
+    const statement = await statementFor(pass, beforeStart);
     const error = await run(
       Effect.flip(
-        recordWithdrawal({
-          ...statement,
-          refundBasis: {
-            kind: "partial",
-            unit: "day",
-            unstarted: 30,
-            total: 30,
-          },
-        })
+        // Postgres refuses a zero byte, so only the statement's insert fails.
+        recordWithdrawal({ ...statement, contractLabel: "\u0000" })
       )
     );
     expect(error._tag).toBe("EffectDrizzleQueryError");
@@ -880,6 +878,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       refund_state: "not_required",
       refund_target_value: null,
     });
+    const kept = { state: "redeemed", releaseReason: null, releasedAt: null };
+    expect(await claims()).toEqual([kept, kept]);
   });
 
   test("refuses a previously quoted pass once its status changes", async () => {

@@ -118,7 +118,7 @@ export const redeemPassPromotions = async (
       const { rows } = await pool.query<{
         state: string;
         release_reason: string | null;
-        released_at: Date | null;
+        released_at: string | null;
       }>(
         `select state, release_reason, released_at from ${claimTable}
            where payment_attempt_id = $1
@@ -130,7 +130,7 @@ export const redeemPassPromotions = async (
       return rows.map(({ state, release_reason, released_at }) => ({
         state,
         releaseReason: release_reason,
-        releasedAt: released_at?.toISOString() ?? null,
+        releasedAt: released_at && new Date(released_at).toISOString(),
       }));
     },
     /** Whether the buyer's next order may use the first-booking invitation. */
