@@ -657,13 +657,18 @@ it(
     const [agreement] = await readAgreements(renewal);
     if (!agreement) throw new Error("Missing agreement");
     let bookings = 0;
-    // Another server records the stop once every earlier check has passed.
+    // Another server records the stop once every earlier check has passed. Its
+    // clock runs ahead, so the desk hold it ends still looks payable here and
+    // only the agreement itself can refuse the charge.
     world.onBooking = Effect.promise(async () => {
       if (++bookings < unlimitedPassDays) return;
       await run(
         Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
           transaction(
-            endRenewalForCustomer(agreement.id, midnight(source.validUntil))
+            endRenewalForCustomer(
+              agreement.id,
+              midnight(source.validUntil, { minutes: 1 })
+            )
           )
         )
       );

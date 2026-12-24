@@ -46,10 +46,18 @@ The [renewal worker](../../../../packages/workspace-backend/src/workers/pass-pur
 - Read whether a pass renews from the agreement, never from the pass or the order that was first paid.
 - `charge_started_at` commits before the request to Nexi. From then on a run only reads that charge's result and never submits another.
 - Runs try a due renewal between 00:00 and 06:00 Prague time. A refusal records `renewal_problem` and leaves the agreement open. After 06:00 an uncharged agreement ends as `not-renewed`. Settling a started charge and ending missed renewals continue with sales closed.
-- Ending an agreement queues its customer and staff emails in `unlimited_renewal_notices` in the same transaction.
+- What came of a charge queues its customer and staff emails in `unlimited_renewal_notices`, in the transaction that decides it. Queue a refund's emails in `requireFullPassRefund`, never from ending the agreement: the customer, staff, a withdrawal or account deletion may have ended it already.
+- A charge Nexi doesn't know after 30 minutes, or hasn't answered for when the pass's first day ends, is written off as `expired`. Its pass becomes void, so the customer can buy that period. [`isEndedPaymentCheckDue`](../../../../packages/workspace-backend/src/features/passes/backend/pass-payment-check.ts) keeps asking Nexi for seven days. Money found then is always refunded and never activates the pass.
+- `inProgress` on a stopped renewal means its charge had begun and isn't settled.
 
 The website, the app and MCP all show an agreement as active, renewing now, or stopped with the reason. Add a new end reason to all three.
 
 `unlimited_auto_renewal_authorizations` and `unlimited_auto_renewal_reminder_deliveries` stay in the database for servers of the release before the agreement table. No current code reads or writes them.
+
+### Before renewal is switched on in production
+
+- No server or worker of the release before the agreement table may still run. It would sell renewals into the old table, which nothing carries out, and it doesn't know the one-charge rule. Check the Workspace deployment and the Cloud Run revisions that still receive traffic or jobs.
+- These production counts must be 0 before the release with the agreement table. Read counts only: rows in `unlimited_auto_renewal_authorizations`, `pass_purchases` with `auto_renew = true`, and rows in `unlimited_auto_renewal_reminder_deliveries`. The migration copies nothing, so any other number needs a data migration first.
+- Lift the production and sandbox guards, then make one real recurring charge at Nexi, including one whose answer is lost.
 
 Check the same buyer, gift recipient and unrelated account on each surface. Compare the first and recurring price, discount handling, terms version, Prague cutoff, late replacement, cancellation, overlap, capacity loss, payment uncertainty, paid access and refund behavior. Exercise the [agreement suite](../../../../apps/deskohub-workspace/features/passes/backend/unlimited-renewal-agreement.postgres.test.ts), the [payment recovery suite](../../../../apps/deskohub-workspace/features/passes/backend/unlimited-pass-payment-recovery.postgres.test.ts), [account transport](../../../../apps/deskohub-workspace/features/passes/backend/passes-transport.server.test.ts) and each consuming adapter. A passing web test leaves app and agent coverage unverified.

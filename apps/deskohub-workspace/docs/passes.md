@@ -131,22 +131,39 @@ on the renewal day, just after midnight Prague time. If Dotypos or another
 service doesn't answer, it tries again until 06:00 that morning. It charges at
 most once for each period, and a declined charge isn't repeated. The customer
 can still turn renewal off that night. Before the charge starts, nothing is
-charged. After it has started, a successful payment still buys that period, and
-no other follows.
+charged. A charge that has already started can't be called back. If it goes
+through, it buys that period or is refunded in full, and no other follows. The
+account, the app and the cancellation email say so, and the customer gets an
+email with the result.
 
 The renewal confirmation names the reserved desk. When a membership doesn't
 renew, its holder gets an email and the account says why:
 
 - **The customer turned it off**, or replaced it with an extension they paid
   for. No email is sent for these.
-- **The payment failed.** The bank declined it or it never arrived.
+- **The payment failed.** The bank declined it, or Nexi had no trace of it
+  after 30 minutes.
+- **Nobody can tell whether the payment went through.** Nexi gave no clear
+  answer by the end of the new period's first day. Staff get an email too, so
+  they can check the payment in Nexi.
 - **Deskohub couldn't renew it.** For example, the desk isn't free, Dotypos
   didn't answer all night or the agreed price or terms have changed. The
   customer isn't charged, and staff get an email with the reason.
 
-If Nexi confirms the payment only after the first day of the new period has
-ended, the membership doesn't renew. The customer is told that the payment will
-be refunded in full, and staff are told to refund it.
+While the result of a charge is open, the customer can't buy another membership
+for the same days, so they can't pay twice for a period they still may get. That
+ends when the membership doesn't renew, at the latest after the first day of the
+new period. From then on they can buy one, and the renewal's payment can no
+longer turn into a membership.
+
+Workspace keeps asking Nexi for seven days after such a charge. If the money
+turns up, the whole payment is due back. The same goes for a payment confirmed
+only after the first day of the new period has ended. The customer is told once
+that they get a full refund, and staff are told once to make sure of it. This
+doesn't depend on who ended the renewal: the customer, staff, a withdrawal or a
+closed account. Only a customer whose account is closed gets no email. A
+customer who bought a new membership in the meantime may see both payments until
+the refund arrives.
 
 ## Buying a pass
 
