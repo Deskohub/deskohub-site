@@ -1,3 +1,4 @@
+import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type {
   AudienceFilterOf,
   AutomationConditionLeaf,
@@ -263,6 +264,61 @@ const sendStepEnd = (input: {
         ),
     })
   );
+};
+
+/** A dry run's send to an address several of its customers share. */
+export type SharedSend = {
+  readonly dotyposCustomerId: DotyposCustomerId;
+  /** The tick its customer's own facts let it go out on. */
+  readonly sendAt: Temporal.Instant;
+};
+
+/**
+ * Ends the sends to one address as its fire would: the Send step's policies
+ * see the facts of everyone sharing it, a withdrawn consent closes it, and
+ * of the sends left only the first of `sends` goes out. Judging a send again
+ * from its own tick gives what judging it with all the facts from the start
+ * would, since more one-off emails only hold it longer.
+ */
+export const simulateSharedSends = (input: {
+  readonly step: SendStep;
+  /** The address's sends, the preferred customer's first. */
+  readonly sends: readonly SharedSend[];
+  readonly sharers: readonly SendPolicyFacts[];
+  readonly consentWithdrawn: boolean;
+}): ReadonlyMap<DotyposCustomerId, SimulatedRunEnd> => {
+  const facts: SendPolicyFacts = {
+    alreadySentOnce: input.sharers.some((sharer) => sharer.alreadySentOnce),
+    oneOffCampaignEmails: input.sharers
+      .flatMap((sharer) => sharer.oneOffCampaignEmails)
+      .toSorted(Temporal.Instant.compare),
+    // Each send passed its own customer's check already.
+    guardSkip: Option.none(),
+  };
+  const ends = new Map<DotyposCustomerId, SimulatedRunEnd>();
+  let sent = false;
+  for (const { dotyposCustomerId, sendAt } of input.sends) {
+    const skipped = (skipReason: SendPolicySkipReason): SimulatedRunEnd => ({
+      outcome: "skipped",
+      skipReason,
+      stepId: input.step.id,
+      at: sendAt,
+    });
+    const endOf = () => {
+      if (input.consentWithdrawn) return skipped("consent-withdrawn");
+      if (sent) return skipped("already-sent-once");
+      return sendStepEnd({
+        step: input.step,
+        at: sendAt,
+        facts,
+        simulatedSends: [],
+      });
+    };
+    const end = endOf();
+    sent ||= end.outcome === "would-send";
+    ends.set(dotyposCustomerId, end);
+  }
+  return ends;
 };
 
 /** A simulated run's row: the send's tick, or why and where it ended. */

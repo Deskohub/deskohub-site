@@ -22,6 +22,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -48,10 +49,6 @@ import {
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { reservationProductCondition } from "../../backend/reservation-product-condition";
 import type { DryRunOutcome } from "../automation-dry-run-simulation";
-import {
-  type AddressKeys,
-  addressSkipReasonOf,
-} from "./automation-address-claims";
 import { triggeringCustomerEvent } from "./automation-triggering-events";
 
 export type AutomationPreviewRow = typeof previews.$inferSelect;
@@ -338,27 +335,23 @@ export type AutomationPreviewOutcomeRow = DryRunOutcome & {
    * customer (see `AutomationDryRunRow`).
    */
   readonly reservationStatusesApproximate?: boolean;
-  /**
-   * The customer's address keys, for a schedule row that would send or
-   * otherwise decides the address for the fire. Rows go in the order their
-   * customers would claim it.
-   */
-  readonly addressKeys?: AddressKeys;
+  /** The customer's keyed address, for a schedule's audience member. */
+  readonly addressKey?: string;
 };
 
 /**
  * Records one unit's rows on its running dry run: rows a retry or another
  * unit already wrote are skipped by the primary key, the counts grow by
  * the rows actually written, and the last unit completes the dry run.
+ * Returns whether it did.
  */
 export const recordPreviewUnit = (input: {
   readonly previewId: AutomationPreviewId;
   readonly rows: readonly AutomationPreviewOutcomeRow[];
   readonly at: Temporal.Instant;
-}): Effect.Effect<void, DatabaseQueryError, WorkspaceTransaction> =>
+}): Effect.Effect<boolean, DatabaseQueryError, WorkspaceTransaction> =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>
-    onePerAddress(input).pipe(
-      Effect.flatMap((rows) => insertRows({ ...input, rows })),
+    insertRows(input).pipe(
       Effect.flatMap((written) => {
         const done = sql`${previews.unitsDone} + 1 >= ${previews.unitsTotal}`;
         return db
@@ -374,57 +367,98 @@ export const recordPreviewUnit = (input: {
               eq(previews.id, input.previewId),
               eq(previews.status, "running")
             )
-          );
+          )
+          .returning({ status: previews.status });
       }),
-      Effect.asVoid
+      Effect.map(([preview]) => preview?.status === "completed")
     )
   );
 
-/**
- * The rows as a fire would end them: once a row of the dry run decided an
- * address, every later row that would send to it is skipped with the reason
- * the engine gives. Commits of one dry run are serialized by its row lock.
- */
-const onePerAddress = Effect.fnUntraced(function* (input: {
-  readonly previewId: AutomationPreviewId;
-  readonly rows: readonly AutomationPreviewOutcomeRow[];
-}) {
-  const keys = input.rows.flatMap(({ addressKeys }) => addressKeys ?? []);
-  if (keys.length === 0) return input.rows;
-  const { db } = yield* WorkspaceTransaction;
-  const earlier = yield* db
-    .select({
-      addressKey: previewRows.addressKey,
-      skipReason: previewRows.skipReason,
-    })
-    .from(previewRows)
-    .where(
-      and(
-        eq(previewRows.previewId, input.previewId),
-        inArray(previewRows.addressKey, keys)
+/** A dry run's row for a customer who shares their address with another. */
+export type SharedAddressRow = Pick<
+  AutomationPreviewRowRecord,
+  "dotyposCustomerId" | "outcome" | "sendAt"
+> & { readonly addressKey: string };
+
+type AutomationPreviewRowRecord = typeof previewRows.$inferSelect;
+
+/** The dry run's rows of every address more than one of its customers has. */
+export const selectSharedAddressRows = (
+  previewId: AutomationPreviewId
+): Effect.Effect<
+  readonly SharedAddressRow[],
+  DatabaseQueryError,
+  WorkspaceTransaction
+> =>
+  Effect.flatMap(WorkspaceTransaction, ({ db }) =>
+    db
+      .select({
+        dotyposCustomerId: previewRows.dotyposCustomerId,
+        outcome: previewRows.outcome,
+        sendAt: previewRows.sendAt,
+        addressKey: previewRows.addressKey,
+      })
+      .from(previewRows)
+      .where(
+        and(
+          eq(previewRows.previewId, previewId),
+          inArray(
+            previewRows.addressKey,
+            db
+              .select({ addressKey: previewRows.addressKey })
+              .from(previewRows)
+              .where(eq(previewRows.previewId, previewId))
+              .groupBy(previewRows.addressKey)
+              .having(gt(count(), 1))
+          )
+        )
       )
-    );
-  const decided = new Map(
-    earlier.map(({ addressKey, skipReason }) => [addressKey, skipReason])
+      .pipe(
+        Effect.map((rows) =>
+          rows.flatMap(({ addressKey, ...row }) =>
+            addressKey === null ? [] : [{ ...row, addressKey }]
+          )
+        )
+      )
   );
-  return input.rows.map(
-    ({ addressKeys, ...row }): AutomationPreviewOutcomeRow => {
-      if (addressKeys === undefined) return row;
-      const held = addressKeys.find((key) => decided.has(key));
-      if (held === undefined) {
-        decided.set(addressKeys[0], row.skipReason);
-        return { ...row, addressKeys };
-      }
-      return row.outcome === "would-send"
-        ? {
-            ...row,
-            outcome: "skipped",
-            sendAt: null,
-            skipReason: addressSkipReasonOf(decided.get(held) ?? null),
-          }
-        : row;
-    }
+
+/** Corrects the outcomes of a completed dry run's rows, and its counts. */
+export const correctPreviewRows = Effect.fnUntraced(function* (input: {
+  readonly previewId: AutomationPreviewId;
+  readonly corrected: ReadonlyMap<
+    DotyposCustomerId,
+    Omit<DryRunOutcome, "triggerAt">
+  >;
+}) {
+  if (input.corrected.size === 0) return;
+  const { db } = yield* WorkspaceTransaction;
+  yield* Effect.forEach(
+    input.corrected,
+    ([customerId, { outcome, sendAt, skipReason, projected }]) =>
+      db
+        .update(previewRows)
+        .set({ outcome, sendAt, skipReason, projected })
+        .where(
+          and(
+            eq(previewRows.previewId, input.previewId),
+            eq(previewRows.dotyposCustomerId, customerId)
+          )
+        ),
+    { discard: true }
   );
+  const counted = yield* db
+    .select({ outcome: previewRows.outcome, rows: count() })
+    .from(previewRows)
+    .where(eq(previewRows.previewId, input.previewId))
+    .groupBy(previewRows.outcome);
+  yield* db
+    .update(previews)
+    .set({
+      counts: previewCounts(
+        Object.fromEntries(counted.map(({ outcome, rows }) => [outcome, rows]))
+      ),
+    })
+    .where(eq(previews.id, input.previewId));
 });
 
 /** Inserts the rows no earlier commit wrote, returning their outcomes. */
@@ -451,7 +485,7 @@ const insertRows = (input: {
               stepId: row.stepId,
               sendAt: row.sendAt,
               skipReason: row.skipReason,
-              addressKey: row.addressKeys?.[0] ?? null,
+              addressKey: row.addressKey ?? null,
               projected: row.projected,
               reservationStatusesApproximate:
                 row.reservationStatusesApproximate ?? false,

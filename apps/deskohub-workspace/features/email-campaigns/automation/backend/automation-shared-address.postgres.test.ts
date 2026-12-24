@@ -37,7 +37,12 @@ describe.skipIf(!database)(
     const firstFire = Temporal.Instant.from("2026-10-19T08:00:00Z");
     const secondFire = Temporal.Instant.from("2026-10-26T09:00:00Z");
 
-    const weeklyFlow = (policies: { readonly skipPassHolders?: true } = {}) =>
+    type SendPolicies = {
+      readonly skipPassHolders?: true;
+      readonly oncePerCustomer?: true;
+      readonly oneOffCampaignGap?: { readonly days: number };
+    };
+    const weeklyFlow = (policies: SendPolicies = {}) =>
       automationFlowFixture({
         trigger: {
           _tag: "Schedule",
@@ -85,7 +90,7 @@ describe.skipIf(!database)(
     });
     afterAll(() => scenario.cleanup());
 
-    const activate = async (policies?: Parameters<typeof weeklyFlow>[0]) =>
+    const activate = async (policies?: SendPolicies) =>
       (await kit.seedActive(weeklyFlow(policies), { at: start })).campaignId;
 
     const withdrawConsent = (customer: DotyposCustomerId) =>
@@ -110,13 +115,57 @@ describe.skipIf(!database)(
         ])
       );
 
-    const addressClaims = async (campaignId: CampaignId) =>
+    /** The addresses the campaign's fires still remember. */
+    const fireAddresses = async (campaignId: CampaignId) =>
       (
-        await pool.query<{ run_id: string; address_key: string }>(
-          "select c.* from email_campaign_automation_address_claims c join email_campaign_automation_runs r on r.id = c.run_id where r.campaign_id = $1",
+        await pool.query<{ dotypos_customer_id: string; address_key: string }>(
+          "select * from email_campaign_automation_fire_addresses where campaign_id = $1 order by dotypos_customer_id",
           [campaignId]
         )
       ).rows;
+
+    /** Runs a dry run at `at`: its counts and its rows by customer. */
+    const dryRun = async (campaignId: CampaignId, at: Temporal.Instant) => {
+      await pool.query(
+        "update email_campaign_automation_previews set status = 'superseded' where campaign_id = $1",
+        [campaignId]
+      );
+      const { previewId } = await dryRunner.start(campaignId, at);
+      await scenario.runUntil({ from: at, until: at, sameInstant: true });
+      const { rows: previews } = await pool.query(
+        "select status, counts, units_total from email_campaign_automation_previews where id = $1",
+        [previewId]
+      );
+      const { rows } = await pool.query(
+        "select dotypos_customer_id, outcome, skip_reason, send_at from email_campaign_automation_preview_rows where preview_id = $1",
+        [previewId]
+      );
+      return {
+        ...previews[0],
+        rows: new Map(rows.map((row) => [row.dotypos_customer_id, row])),
+      };
+    };
+
+    /** `first` and `last` share an address, `between` others apart in id order. */
+    const addCustomersApart = async (group: string, between: number) => {
+      const first = await fixtures.addCustomer(`${group}-a`, { email: shared });
+      for (let index = 0; index < between; index += 1) {
+        await fixtures.addCustomer(
+          `${group}-m-${String(index).padStart(3, "0")}`
+        );
+      }
+      const last = await fixtures.addCustomer(`${group}-z`, { email: shared });
+      return { first, last };
+    };
+
+    const unitOf = async (campaignId: CampaignId, customer: string) =>
+      requireValue(
+        requireValue(
+          (await read.runs(campaignId)).find(
+            (run) => run.dotypos_customer_id === customer
+          )
+        ).work_unit_id
+      );
 
     test("different chunks send the address one email, as the dry run counts", async () => {
       // The pool is chunked in id order, 100 customers at most.
@@ -165,20 +214,21 @@ describe.skipIf(!database)(
       expect(others.every((id) => ended.get(id)?.[0] === "sent")).toBe(true);
     });
 
-    test("each fire sends the address its own email, and an ended fire keeps no claim", async () => {
+    test("each fire sends the address its own email, and an ended fire forgets it", async () => {
       await fixtures.addCustomer("weekly-a", { email: shared });
       await fixtures.addCustomer("weekly-b", { email: shared });
       const campaignId = await activate();
 
       await scenario.tick(firstFire);
-      // The sibling still waits, so the address stays claimed.
-      const claims = await addressClaims(campaignId);
-      expect(claims).toHaveLength(1);
-      expect(JSON.stringify(claims)).not.toContain(shared);
+      // The other customer still waits, so the fire remembers both.
+      const addresses = await fireAddresses(campaignId);
+      expect(addresses).toHaveLength(2);
+      expect(new Set(addresses.map((row) => row.address_key)).size).toBe(1);
+      expect(JSON.stringify(addresses)).not.toContain(shared);
       await runFire(firstFire.add({ minutes: 15 }));
       expect(mailedTo(shared)).toBe(1);
       await scenario.tick(firstFire.add({ hours: 3 }));
-      expect(await addressClaims(campaignId)).toEqual([]);
+      expect(await fireAddresses(campaignId)).toEqual([]);
 
       await runFire(secondFire);
       expect(mailedTo(shared)).toBe(2);
@@ -289,6 +339,231 @@ describe.skipIf(!database)(
       const ended = await endings(campaignId);
       expect(ended.get(holder)).toEqual(["skipped", "pass-holder"]);
       expect(ended.get(other)).toEqual(["sent", null]);
+    });
+
+    test("consent withdrawn in one of 230 customers' groups stops the group that delivers first", async () => {
+      const { first, last } = await addCustomersApart("withdrawn-apart", 228);
+      const campaignId = await activate();
+      // Entering the chunks in order keeps the two in different units.
+      await scenario.plan(firstFire);
+      const chunks = (await read.units(campaignId))
+        .filter((unit) => unit.kind === "fire-chunk")
+        .toSorted((a, b) => a.key.localeCompare(b.key));
+      for (const chunk of chunks) await scenario.process(chunk.id, firstFire);
+      await scenario.planUntilQueued(firstFire, "deliver");
+      const consentingUnit = await unitOf(campaignId, last);
+      expect(await unitOf(campaignId, first)).not.toBe(consentingUnit);
+      await withdrawConsent(first);
+      await scenario.process(consentingUnit, firstFire);
+
+      await runFire(firstFire);
+
+      expect(mailedTo(shared)).toBe(0);
+      expect(scenario.resend.mailed().length - mailedBefore).toBe(228);
+      const ended = await endings(campaignId);
+      expect(ended.get(first)).toEqual(["skipped", "consent-withdrawn"]);
+      expect(ended.get(last)).toEqual(["skipped", "consent-withdrawn"]);
+    });
+
+    test("consent withdrawn before the customer's group entered closes the address", async () => {
+      const withdrawn = await fixtures.addCustomer("early-a", {
+        email: shared,
+      });
+      const consenting = await fixtures.addCustomer("early-b", {
+        email: shared,
+      });
+      const campaignId = await activate();
+      await scenario.planUntilQueued(firstFire, "fire-chunk");
+      await withdrawConsent(withdrawn);
+
+      await runFire(firstFire);
+
+      expect(mailedTo(shared)).toBe(0);
+      expect((await endings(campaignId)).get(consenting)).toEqual([
+        "skipped",
+        "consent-withdrawn",
+      ]);
+    });
+
+    test("consent withdrawn before the request stops an email to the shared address", async () => {
+      const withdrawn = await fixtures.addCustomer("late-a", { email: shared });
+      const consenting = await fixtures.addCustomer("late-b", {
+        email: shared,
+      });
+      const campaignId = await activate({ skipPassHolders: true });
+      await scenario.planUntilQueued(firstFire, "deliver");
+      const fetched = scenario.dotypos.gate("getCustomersByIds");
+      const guarded = scenario.dotypos.gate("getCustomersByIds");
+      const delivery = scenario.start(
+        await unitOf(campaignId, consenting),
+        firstFire
+      );
+      await fetched.reached;
+      fetched.release();
+      // The guard's profile read: the send is persisted, not yet requested.
+      await guarded.reached;
+      await withdrawConsent(withdrawn);
+      guarded.release();
+      await delivery.done;
+
+      await runFire(firstFire);
+
+      expect(mailedTo(shared)).toBe(0);
+      expect((await endings(campaignId)).get(consenting)).toEqual([
+        "skipped",
+        "consent-withdrawn",
+      ]);
+    });
+
+    test("a once-per-customer email reaches a shared address once over two fires", async () => {
+      await fixtures.addCustomer("once-a", { email: shared });
+      await fixtures.addCustomer("once-b", { email: shared });
+      const campaignId = await activate({ oncePerCustomer: true });
+
+      await runFire(firstFire);
+      expect(mailedTo(shared)).toBe(1);
+      const preview = await dryRun(campaignId, firstFire.add({ hours: 3 }));
+      expect(preview).toMatchObject({
+        status: "completed",
+        counts: { "would-send": 0, skipped: 2 },
+      });
+      await runFire(secondFire);
+
+      expect(mailedTo(shared)).toBe(1);
+    });
+
+    test("a one-off campaign email holds the gap for everyone sharing the address", async () => {
+      const { first, last } = await addCustomersApart("gap", 128);
+      await fixtures.deliverOneOffCampaign({
+        customer: first,
+        at: firstFire.subtract({ hours: 24 }),
+      });
+      const campaignId = await activate({ oneOffCampaignGap: { days: 14 } });
+      const preview = await dryRun(
+        campaignId,
+        firstFire.subtract({ hours: 1 })
+      );
+      expect(preview).toMatchObject({
+        status: "completed",
+        counts: { "would-send": 129, skipped: 1 },
+      });
+      const sendAt = [first, last].flatMap(
+        (id) => requireValue(preview.rows.get(id)).send_at ?? []
+      );
+      expect(sendAt).toHaveLength(1);
+      expect(
+        new Date(sendAt[0]).getTime() - firstFire.epochMilliseconds
+      ).toBeGreaterThan(12 * 24 * 3_600_000);
+
+      await runFire(firstFire);
+
+      expect(mailedTo(shared)).toBe(0);
+      expect(scenario.resend.mailed().length - mailedBefore).toBe(128);
+      const deferrals = (await read.runs(campaignId)).filter(
+        (run) => run.status === "active"
+      );
+      expect(
+        deferrals.map((run) => run.dotypos_customer_id).toSorted()
+      ).toEqual([first, last].toSorted());
+    });
+
+    test("no group is mailed before the whole fire has entered", async () => {
+      await addCustomersApart("entering", 128);
+      const campaignId = await activate();
+      await scenario.plan(firstFire);
+      const [chunk, ...others] = (await read.units(campaignId)).filter(
+        (unit) => unit.kind === "fire-chunk"
+      );
+      expect(others.length).toBeGreaterThan(0);
+      await scenario.process(requireValue(chunk).id, firstFire);
+      await scenario.plan(firstFire);
+
+      const delivering = async () =>
+        (await read.units(campaignId)).filter((unit) => unit.kind === "deliver")
+          .length;
+      expect(await read.runs(campaignId)).not.toHaveLength(0);
+      expect(await delivering()).toBe(0);
+
+      for (const unit of others) await scenario.process(unit.id, firstFire);
+      expect(await delivering()).toBeGreaterThan(0);
+      await runFire(firstFire);
+      expect(mailedTo(shared)).toBe(1);
+    });
+
+    test("a secret rotated during the fire still recognises the address", async () => {
+      await fixtures.addCustomer("rotated-a", { email: shared });
+      await fixtures.addCustomer("rotated-b", { email: shared });
+      await activate();
+      const secrets = requireValue(process.env.BETTER_AUTH_SECRETS);
+      try {
+        await scenario.tick(firstFire);
+        expect(mailedTo(shared)).toBe(1);
+        process.env.BETTER_AUTH_SECRETS = `2:${"n3w-Rotated-secret_".repeat(3)},${secrets}`;
+        await runFire(firstFire.add({ minutes: 15 }));
+      } finally {
+        process.env.BETTER_AUTH_SECRETS = secrets;
+      }
+
+      expect(mailedTo(shared)).toBe(1);
+    });
+
+    test("a send that never settles doesn't keep the other customer waiting", async () => {
+      await fixtures.addCustomer("stuck-a", { email: shared });
+      await fixtures.addCustomer("stuck-b", { email: shared });
+      const campaignId = await activate();
+      await scenario.tick(firstFire);
+      expect(mailedTo(shared)).toBe(1);
+      await pool.query(
+        "update email_campaign_automation_runs set status = 'sending', outcome = null, ended_at = null, updated_at = $2 where campaign_id = $1 and outcome = 'sent'",
+        [campaignId, firstFire.toString()]
+      );
+
+      await scenario.runUntil({
+        from: firstFire.add({ minutes: 15 }),
+        until: firstFire.add({ hours: 25 }),
+        sameInstant: true,
+      });
+
+      expect(mailedTo(shared)).toBe(1);
+      const waited = (await read.runs(campaignId)).find(
+        (run) => run.status !== "sending"
+      );
+      expect(waited?.outcome_reason).toBe("already-sent-once");
+      const { rows: deferrals } = await pool.query(
+        "select 1 from email_campaign_automation_run_events where run_id = $1 and kind = 'deferred'",
+        [waited?.id]
+      );
+      expect(deferrals.length).toBeLessThan(10);
+      await scenario.tick(firstFire.add({ hours: 26 }));
+      expect(await fireAddresses(campaignId)).toEqual([]);
+    });
+
+    test("runs entered before addresses were kept still share one email", async () => {
+      await fixtures.addCustomer("older-a", { email: shared });
+      await fixtures.addCustomer("older-b", { email: shared });
+      const campaignId = await activate();
+      await scenario.planUntilQueued(firstFire, "deliver");
+      await pool.query(
+        "delete from email_campaign_automation_fire_addresses where campaign_id = $1",
+        [campaignId]
+      );
+
+      await runFire(firstFire);
+
+      expect(mailedTo(shared)).toBe(1);
+    });
+
+    test("an address changed to a shared one during the fire gets one email", async () => {
+      const mover = await fixtures.addCustomer("moved-a");
+      await fixtures.addCustomer("moved-b", { email: shared });
+      await activate();
+      await scenario.planUntilQueued(firstFire, "deliver");
+      const profile = requireValue(scenario.dotypos.customers.get(mover));
+      scenario.dotypos.customers.set(mover, { ...profile, email: shared });
+
+      await runFire(firstFire);
+
+      expect(mailedTo(shared)).toBe(1);
     });
 
     test("addresses that differ by a plus tag each get their email", async () => {

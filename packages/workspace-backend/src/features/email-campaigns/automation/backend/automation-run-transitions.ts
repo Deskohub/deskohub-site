@@ -18,11 +18,9 @@ import {
   WorkspaceTransaction,
 } from "../../../../db/database.service";
 import {
-  emailCampaignAutomationAddressClaims,
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationRuns,
 } from "../../../../db/schema";
-import { releasesAddressClaim } from "./automation-address-claims";
 import { releasesCustomerClaim } from "./automation-customer-claims";
 import {
   type AutomationRunEndingEntry,
@@ -83,8 +81,7 @@ export const AutomationRunTransitions = {
    * timeline entry per run it ended, and returns those runs. Runs CAS in
    * the lock order of §5.4: after the lifecycle lock and any triggering
    * reservations, before claims, sends, recipients, batches and units. A
-   * run ending `skipped` or `failed` releases its once-per-customer claim,
-   * and its address claim unless consent was withdrawn.
+   * run ending `skipped` or `failed` releases its once-per-customer claim.
    */
   end: Effect.fn("AutomationRunTransitions.end")(function* (
     input: AutomationRunEnd
@@ -126,11 +123,6 @@ export const AutomationRunTransitions = {
       yield* db
         .delete(emailCampaignAutomationCustomerClaims)
         .where(inArray(emailCampaignAutomationCustomerClaims.runId, endedIds));
-    }
-    if (releasesAddressClaim(input) && endedIds.length > 0) {
-      yield* db
-        .delete(emailCampaignAutomationAddressClaims)
-        .where(inArray(emailCampaignAutomationAddressClaims.runId, endedIds));
     }
     return endedIds;
   }),

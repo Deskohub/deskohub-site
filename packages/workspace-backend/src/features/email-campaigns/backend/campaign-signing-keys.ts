@@ -11,7 +11,7 @@ import { Array as Arr, Config, Effect, Match } from "effect";
  */
 export const loadCampaignSigningKeys = (
   purpose:
-    | "address-claim"
+    | "fire-address"
     | "confirmation-code"
     | "unsubscribe-token"
     | "recipient-payload"

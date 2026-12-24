@@ -458,29 +458,6 @@ export const emailCampaignAutomationCustomerClaims = pgTable(
 );
 
 /**
- * A schedule fire's claim on one email address: at most one of the fire's
- * runs holds it, so customers sharing the address get one email between
- * them. Delivery inserts it with the send, as it does the customer claim. A
- * run that ends proving nothing was mailed releases it, unless the customer
- * withdrew consent. The planner deletes the rest once the fire is over.
- */
-export const emailCampaignAutomationAddressClaims = pgTable(
-  "email_campaign_automation_address_claims",
-  {
-    /** A keyed hash of the fire and the address; never the address itself. */
-    addressKey: text("address_key").primaryKey(),
-    runId: text("run_id")
-      .notNull()
-      .references(() => emailCampaignAutomationRuns.id, { onDelete: "cascade" })
-      .$type<AutomationRunId>(),
-    claimedAt: instant("claimed_at").notNull().default(sql`now()`),
-  },
-  (t) => [
-    uniqueIndex("email_campaign_automation_address_claims_run_idx").on(t.runId),
-  ]
-);
-
-/**
  * A run's timeline. Entries record decisions (clause indices, definition
  * hashes, reason codes and instants), never the facts behind them.
  */
@@ -606,6 +583,37 @@ export const emailCampaignAutomationScheduleFires = pgTable(
   ]
 );
 
+/**
+ * The email address each customer of a schedule fire has, as a keyed hash,
+ * so delivery can judge the customers sharing one together. Rows live until
+ * the fire is over (`pruneFireAddresses`). A customer who withdrew consent
+ * before their chunk was read has a row but no run.
+ */
+export const emailCampaignAutomationFireAddresses = pgTable(
+  "email_campaign_automation_fire_addresses",
+  {
+    campaignId: text("campaign_id").notNull().$type<CampaignId>(),
+    fireAt: instant("fire_at").notNull(),
+    dotyposCustomerId: text("dotypos_customer_id")
+      .notNull()
+      .$type<DotyposCustomerId>(),
+    /** A keyed hash of the fire and the address; never the address itself. */
+    addressKey: text("address_key").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.campaignId, t.fireAt, t.dotyposCustomerId] }),
+    foreignKey({
+      name: "email_campaign_automation_fire_addresses_fire_fk",
+      columns: [t.campaignId, t.fireAt],
+      foreignColumns: [
+        emailCampaignAutomationScheduleFires.campaignId,
+        emailCampaignAutomationScheduleFires.fireAt,
+      ],
+    }).onDelete("cascade"),
+    index("email_campaign_automation_fire_addresses_key_idx").on(t.addressKey),
+  ]
+);
+
 /** The engine heartbeat: a single row the migration seeds. */
 export const emailCampaignAutomationEngine = pgTable(
   "email_campaign_automation_engine",
@@ -687,8 +695,8 @@ export const emailCampaignAutomationPreviewRows = pgTable(
     /** Set for `skipped`. */
     skipReason: text("skip_reason").$type<AutomationRunSkipReason>(),
     /**
-     * Schedules only, on the row that decides an email address: a keyed hash
-     * of the dry run and the address (see the address claims).
+     * Schedules only, for a customer the audience admits: a keyed hash of
+     * the dry run and the address, as `fire_addresses` has for a fire.
      */
     addressKey: text("address_key"),
     projected: boolean("projected").notNull(),

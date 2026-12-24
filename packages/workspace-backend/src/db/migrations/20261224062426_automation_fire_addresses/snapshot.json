@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "a817540d-d50d-4c62-a7ae-849195a2b1e8",
+  "id": "653b0bdd-cd1a-4661-af3d-c9de56198367",
   "prevIds": [
     "c6a7580d-b3ea-491c-9fa0-043540b0a413"
   ],
@@ -168,12 +168,6 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "email_campaign_automation_address_claims",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
       "name": "email_campaign_automation_customer_claims",
       "entityType": "tables",
       "schema": "public"
@@ -181,6 +175,12 @@
     {
       "isRlsEnabled": false,
       "name": "email_campaign_automation_engine",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "email_campaign_automation_fire_addresses",
       "entityType": "tables",
       "schema": "public"
     },
@@ -3811,45 +3811,6 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "address_key",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "email_campaign_automation_address_claims"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "run_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "email_campaign_automation_address_claims"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "claimed_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "email_campaign_automation_address_claims"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
       "name": "campaign_id",
       "entityType": "columns",
       "schema": "public",
@@ -3932,6 +3893,58 @@
       "entityType": "columns",
       "schema": "public",
       "table": "email_campaign_automation_engine"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "campaign_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "email_campaign_automation_fire_addresses"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "fire_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "email_campaign_automation_fire_addresses"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "dotypos_customer_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "email_campaign_automation_fire_addresses"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "address_key",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "email_campaign_automation_fire_addresses"
     },
     {
       "type": "text",
@@ -16331,31 +16344,31 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "email_campaign_automation_address_claims_run_idx",
+      "name": "email_campaign_automation_customer_claims_run_idx",
       "entityType": "indexes",
       "schema": "public",
-      "table": "email_campaign_automation_address_claims"
+      "table": "email_campaign_automation_customer_claims"
     },
     {
       "nameExplicit": true,
       "columns": [
         {
-          "value": "run_id",
+          "value": "address_key",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
           "opclass": null
         }
       ],
-      "isUnique": true,
+      "isUnique": false,
       "where": null,
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "email_campaign_automation_customer_claims_run_idx",
+      "name": "email_campaign_automation_fire_addresses_key_idx",
       "entityType": "indexes",
       "schema": "public",
-      "table": "email_campaign_automation_customer_claims"
+      "table": "email_campaign_automation_fire_addresses"
     },
     {
       "nameExplicit": true,
@@ -20614,23 +20627,6 @@
     {
       "nameExplicit": false,
       "columns": [
-        "run_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "email_campaign_automation_runs",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "email_campaign_automation_address_claims_1xCx1txKlW2n_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "email_campaign_automation_address_claims"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
         "campaign_id"
       ],
       "schemaTo": "public",
@@ -20661,6 +20657,25 @@
       "entityType": "fks",
       "schema": "public",
       "table": "email_campaign_automation_customer_claims"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        "campaign_id",
+        "fire_at"
+      ],
+      "schemaTo": "public",
+      "tableTo": "email_campaign_automation_schedule_fires",
+      "columnsTo": [
+        "campaign_id",
+        "fire_at"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "email_campaign_automation_fire_addresses_fire_fk",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "email_campaign_automation_fire_addresses"
     },
     {
       "nameExplicit": false,
@@ -22793,6 +22808,18 @@
     },
     {
       "columns": [
+        "campaign_id",
+        "fire_at",
+        "dotypos_customer_id"
+      ],
+      "nameExplicit": false,
+      "name": "email_campaign_automation_fire_addresses_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "email_campaign_automation_fire_addresses"
+    },
+    {
+      "columns": [
         "preview_id",
         "dotypos_customer_id",
         "trigger_at"
@@ -23153,16 +23180,6 @@
       "name": "email_campaign_audiences_pkey",
       "schema": "public",
       "table": "email_campaign_audiences",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "address_key"
-      ],
-      "nameExplicit": false,
-      "name": "email_campaign_automation_address_claims_pkey",
-      "schema": "public",
-      "table": "email_campaign_automation_address_claims",
       "entityType": "pks"
     },
     {

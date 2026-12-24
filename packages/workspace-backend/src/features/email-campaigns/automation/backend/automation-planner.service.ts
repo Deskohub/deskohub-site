@@ -16,18 +16,17 @@ import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import {
-  emailCampaignAutomationAddressClaims as addressClaims,
   customerEvents,
   emailCampaignAutomationEngine,
   emailCampaignAutomationPreviews,
   emailCampaignAutomationWorkUnits as units,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
-import { settledAddressClaims } from "./automation-address-claims";
 import {
   type AutomationConditionPlan,
   AutomationConditionPlanning,
 } from "./automation-condition-planning.service";
+import { pruneFireAddresses } from "./automation-fire-addresses";
 import {
   type AutomationIntakePlan,
   AutomationIntakePlanning,
@@ -74,7 +73,7 @@ type AutomationPlanSummary = {
     readonly units: number;
     readonly previews: number;
     readonly events: number;
-    readonly addressClaims: number;
+    readonly fireAddresses: number;
   };
   readonly promoted: number;
   readonly inFlightByKind: Readonly<Record<string, number>>;
@@ -291,22 +290,17 @@ export class AutomationPlanner extends Context.Service<
                 )
               )
               .returning({ id: customerEvents.id }),
-            addressClaims: db
-              .delete(addressClaims)
-              .where(
-                inArray(
-                  addressClaims.runId,
-                  settledAddressClaims(db, housekeepingBatchSize)
-                )
-              )
-              .returning({ runId: addressClaims.runId }),
+            fireAddresses: pruneFireAddresses(db, {
+              at,
+              fireLimit: housekeepingBatchSize,
+            }),
           })
         ).pipe(
           Effect.map((pruned) => ({
             units: pruned.units.length,
             previews: pruned.previews.length,
             events: pruned.events.length,
-            addressClaims: pruned.addressClaims.length,
+            fireAddresses: pruned.fireAddresses.length,
           })),
           Effect.withSpan("automationPlanner.housekeeping")
         );

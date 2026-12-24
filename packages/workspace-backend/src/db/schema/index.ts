@@ -64,9 +64,9 @@ export {
   invoiceNumberCounters,
 } from "./document-number-counters";
 export {
-  emailCampaignAutomationAddressClaims,
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationEngine,
+  emailCampaignAutomationFireAddresses,
   emailCampaignAutomationPreviewRows,
   emailCampaignAutomationPreviews,
   emailCampaignAutomationRunEvents,

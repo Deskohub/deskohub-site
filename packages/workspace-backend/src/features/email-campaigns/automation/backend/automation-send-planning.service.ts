@@ -3,15 +3,30 @@ import type {
   AutomationVersionId,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
-import { Array as Arr, Context, Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  notExists,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { Array as Arr, Context, Effect, Layer } from "effect";
+import {
+  WorkspaceDatabase,
+  type WorkspaceDatabaseClient,
+  WorkspaceTransaction,
+} from "../../../../db/database.service";
+import {
+  emailCampaignAutomationScheduleFires as fires,
   emailCampaignAutomationRuns as runs,
   emailCampaignAutomationVersions as versions,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { readsTriggeringVisit } from "../automation-trigger-verification";
+import { fireEntering } from "./automation-fire-addresses";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import {
   type AutomationRunTrigger,
@@ -65,6 +80,52 @@ export type DeliverStepRun = {
 };
 
 /**
+ * Leaves out runs whose schedule fire is still entering its customers: an
+ * address is judged for everyone sharing it, so its fire delivers once all
+ * of them are in. `planEnteredFireSends` plans them then.
+ */
+const ofEnteredFires = Effect.fnUntraced(function* (
+  ready: readonly DeliverStepRun[]
+) {
+  const scheduled = ready.filter(({ trigger }) => trigger.kind === "schedule");
+  if (scheduled.length === 0) return ready;
+  const { db } = yield* WorkspaceTransaction;
+  const entering = new Map(
+    (yield* db
+      .select({ campaignId: fires.campaignId, fireAt: fires.fireAt })
+      .from(fires)
+      .where(
+        and(
+          inArray(fires.campaignId, [
+            ...new Set(scheduled.map(({ campaignId }) => campaignId)),
+          ]),
+          eq(fires.status, "entering")
+        )
+      )).map(({ campaignId, fireAt }) => [campaignId, fireAt])
+  );
+  return ready.filter(({ campaignId, trigger }) => {
+    const fireAt = entering.get(campaignId);
+    return (
+      trigger.kind !== "schedule" ||
+      fireAt === undefined ||
+      !trigger.at.equals(fireAt)
+    );
+  });
+});
+
+/**
+ * Plans the send-ready runs of a step reached within a commit. Those of a
+ * fire still entering stay `ready` until it has entered.
+ */
+export const planReachedSends = (
+  ready: readonly DeliverStepRun[],
+  at: Temporal.Instant
+) =>
+  ofEnteredFires(ready).pipe(
+    Effect.flatMap((deliverable) => planDeliverRuns(deliverable, at))
+  );
+
+/**
  * Packs send-ready runs into deliver units of at most 100 runs per version,
  * in the given order, and each unit takes its runs by compare-and-set.
  * Pass reminders and runs whose Send skips pass holders each get a unit of
@@ -74,7 +135,7 @@ export type DeliverStepRun = {
  * (§5.4): the planner after its locking read, a condition unit's commit for
  * the runs it just passed (D36).
  */
-export const planDeliverRuns = (
+const planDeliverRuns = (
   ready: readonly DeliverStepRun[],
   at: Temporal.Instant
 ) => {
@@ -122,14 +183,68 @@ const atSendStep = (extra?: SQL) => sql`exists (
     where step ->> '_tag' = 'Send' and step ->> 'id' = ${runs.stepId}${extra ? sql` and ${extra}` : sql``}
   )`;
 
-/** An unplanned `ready` run at its version's Send step. */
-const readyToSend: SQL =
+/** An unplanned `ready` run at its version's Send step, its fire entered. */
+const readyToSend = (db: Pick<WorkspaceDatabaseClient, "select">) =>
   and(
     eq(runs.status, "active"),
     eq(runs.phase, "ready"),
     isNull(runs.workUnitId),
-    atSendStep()
-  ) ?? sql`false`;
+    atSendStep(),
+    notExists(fireEntering(db))
+  );
+
+/**
+ * Send-ready runs in version and id order. Runs another planner holds are
+ * skipped, and the ownership CAS rechecks the rest.
+ */
+const selectReadyRuns = (
+  db: Pick<WorkspaceDatabaseClient, "select">,
+  of: SQL | undefined
+) =>
+  db
+    .select({
+      id: runs.id,
+      campaignId: runs.campaignId,
+      versionId: runs.versionId,
+      dotyposCustomerId: runs.dotyposCustomerId,
+      ...automationRunTriggerColumns,
+      skipsPassHolders: atSendStep(
+        sql`step -> 'skipPassHolders' = 'true'::jsonb`
+      ).mapWith(Boolean),
+    })
+    .from(runs)
+    .innerJoin(versions, eq(versions.id, runs.versionId))
+    .where(and(readyToSend(db), of))
+    .orderBy(asc(runs.versionId), asc(runs.id))
+    .limit(sendPlanningRunLimit)
+    .for("update", { of: runs, skipLocked: true })
+    .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)));
+
+/**
+ * Plans the sends that waited for their schedule fire, in the commit that
+ * entered its last customers, so they go out within the same tick. The
+ * caller holds the automation's lifecycle lock.
+ */
+export const planEnteredFireSends = Effect.fn(
+  "automationSendPlanning.planEnteredFire"
+)(function* (input: {
+  readonly campaignId: CampaignId;
+  readonly fireAt: Temporal.Instant;
+  readonly at: Temporal.Instant;
+}) {
+  const { db } = yield* WorkspaceTransaction;
+  const ofFire = and(
+    eq(runs.campaignId, input.campaignId),
+    eq(runs.triggerKind, "schedule"),
+    eq(runs.triggerAt, input.fireAt)
+  );
+  for (;;) {
+    const ready = yield* selectReadyRuns(db, ofFire);
+    const { runsPlanned } = yield* planDeliverRuns(ready, input.at);
+    // Planned runs leave the selection, so the rest come next.
+    if (ready.length < sendPlanningRunLimit || runsPlanned === 0) return;
+  }
+});
 
 export class AutomationSendPlanning extends Context.Service<
   AutomationSendPlanning,
@@ -149,7 +264,7 @@ export class AutomationSendPlanning extends Context.Service<
           .selectDistinct({ campaignId: runs.campaignId })
           .from(runs)
           .innerJoin(versions, eq(versions.id, runs.versionId))
-          .where(readyToSend)
+          .where(readyToSend(db))
           .orderBy(asc(runs.campaignId))
           .pipe(
             Effect.flatMap((pending) =>
@@ -162,36 +277,12 @@ export class AutomationSendPlanning extends Context.Service<
             Effect.map((active) => active.map(({ campaignId }) => campaignId))
           );
 
-      /**
-       * Their send-ready runs in version and id order. Runs another planner
-       * holds are skipped, and the ownership CAS rechecks the rest.
-       */
-      const selectReadyRuns = (campaignIds: readonly CampaignId[]) =>
-        db
-          .select({
-            id: runs.id,
-            campaignId: runs.campaignId,
-            versionId: runs.versionId,
-            dotyposCustomerId: runs.dotyposCustomerId,
-            ...automationRunTriggerColumns,
-            skipsPassHolders: atSendStep(
-              sql`step -> 'skipPassHolders' = 'true'::jsonb`
-            ).mapWith(Boolean),
-          })
-          .from(runs)
-          .innerJoin(versions, eq(versions.id, runs.versionId))
-          .where(and(readyToSend, inArray(runs.campaignId, [...campaignIds])))
-          .orderBy(asc(runs.versionId), asc(runs.id))
-          .limit(sendPlanningRunLimit)
-          .for("update", { of: runs, skipLocked: true })
-          .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)));
-
       const plan = (at: Temporal.Instant) =>
         lockActiveAutomations().pipe(
           Effect.flatMap((campaignIds) =>
             campaignIds.length === 0
               ? Effect.succeed([])
-              : selectReadyRuns(campaignIds)
+              : selectReadyRuns(db, inArray(runs.campaignId, [...campaignIds]))
           ),
           Effect.flatMap((ready) => planDeliverRuns(ready, at))
         );

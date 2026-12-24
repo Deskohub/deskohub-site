@@ -56,6 +56,7 @@ import {
   AudienceScope,
 } from "../../backend/audience-evaluation-context";
 import { CampaignCandidateRepository } from "../../backend/campaign-candidate.repository";
+import { byRecipientPreference } from "../../backend/campaign-mailbox";
 import { consentingCampaignCustomers } from "../../backend/campaign-reachability";
 import { CampaignRecipientService } from "../../backend/campaign-recipient.service";
 import {
@@ -66,10 +67,10 @@ import {
   type SendGuardSkipReason,
   type SendPolicyFacts,
   type SendStep,
-  type SimulatedRunEnd,
   sendStepOf,
   simulatedRunOutcome,
   simulateRun,
+  simulateSharedSends,
 } from "../automation-dry-run-simulation";
 import {
   readsTriggeringVisit,
@@ -78,25 +79,24 @@ import {
   withdrawnByCancellation,
   withdrawnByWorkspaceCancellation,
 } from "../automation-trigger-verification";
-import {
-  loadAddressKeysOf,
-  releasesAddressClaim,
-} from "./automation-address-claims";
 import { AutomationConditionEvaluation } from "./automation-condition-evaluation.service";
 import { customersAlreadySentOnce } from "./automation-customer-claims";
 import {
   AutomationEvaluationFacts,
   type AutomationEvaluationPlan,
 } from "./automation-evaluation-facts.service";
+import { loadAddressKeysOf } from "./automation-fire-addresses";
 import {
   type AutomationPreviewOutcomeRow,
   type AutomationPreviewRow,
   closePreview,
+  correctPreviewRows,
   previewUnitKey,
   type ReplayEvent,
   recordPreviewUnit,
   replayEventScope,
   selectReplayEvents,
+  selectSharedAddressRows,
 } from "./automation-previews";
 import {
   isOfTriggerStay,
@@ -363,8 +363,8 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
    * A schedule's entrants at its next fire `F` (design §8.1): the pool
    * chunk evaluated like a fire chunk, with the same reachability
    * exclusions, then simulated from `F` with conditions on facts as they are
-   * now. A row that decides its customer's address carries the address's
-   * keys, so the commit counts one send per address across the dry run.
+   * now. Every member's row carries their keyed address, so the last unit
+   * judges the customers sharing one together (`judgeSharedAddresses`).
    */
   const evaluateUpcomingFire = (
     job: PreviewJob,
@@ -450,11 +450,11 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
           customers: entrants,
           now,
           since: oneOffCampaignEmailsSince(now),
-        })
+        }).pipe(Effect.mapError(databaseFailure))
       ),
       // Pass reminders go to each pass, whatever address its holder has.
-      Effect.bind("addressKeysOf", ({ entrants }) =>
-        passReminder || entrants.length === 0
+      Effect.bind("addressKeysOf", ({ members }) =>
+        passReminder || members.size === 0
           ? Effect.succeedNone
           : Effect.asSome(loadAddressKeysOf)
       ),
@@ -478,9 +478,15 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
                 row(customerId, entryRow("not-in-audience"))
               );
             }
+            const address = Option.match(addressKeysOf, {
+              onNone: () => ({}),
+              onSome: (keysOf) => ({
+                addressKey: keysOf([job.preview.id], email)[0],
+              }),
+            });
             if (active.has(customerId)) {
               return Effect.succeed(
-                row(customerId, entryRow("already-active"))
+                row(customerId, { ...entryRow("already-active"), ...address })
               );
             }
             return simulateRun({
@@ -497,13 +503,7 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
                   triggerAt: fireAt,
                   customerEventId: null,
                   ...simulatedRunOutcome(end, now),
-                  ...(decidesAddress(end) &&
-                    Option.match(addressKeysOf, {
-                      onNone: () => ({}),
-                      onSome: (keysOf) => ({
-                        addressKeys: keysOf([job.preview.id], email),
-                      }),
-                    })),
+                  ...address,
                 })
               )
             );
@@ -711,7 +711,7 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
                 now
               )
           ),
-        })
+        }).pipe(Effect.mapError(databaseFailure))
       ),
       Effect.flatMap(
         ({
@@ -918,14 +918,14 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
    * consent first, then pass coverage for the customers who still consent.
    */
   const sendPolicyFactsOf = (input: {
-    readonly job: PreviewJob;
+    readonly job: Pick<PreviewJob, "preview" | "flow">;
     readonly customers: readonly DotyposCustomerId[];
     readonly now: Temporal.Instant;
     /** The earliest one-off email any simulated send could still be held by. */
     readonly since: Temporal.Instant;
   }): Effect.Effect<
     ReadonlyMap<DotyposCustomerId, SendPolicyFacts>,
-    AutomationUnitFetchFailure
+    DatabaseQueryError
   > => {
     const send = sendStepOf(input.job.flow.steps);
     const carries = (policy: (step: SendStep) => boolean) =>
@@ -969,14 +969,83 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
               }
             )
           )
-      ),
-      Effect.mapError(databaseFailure)
+      )
     );
   };
 
+  /**
+   * Judges the sends to addresses several customers share, once the whole
+   * audience is in, as delivery does for a fire that has entered: by what
+   * is on record for all of them, one email each.
+   */
+  const judgeSharedAddresses = Effect.fnUntraced(function* (
+    job: Omit<PreviewJob, "audienceFilter" | "events">,
+    now: Temporal.Instant
+  ) {
+    const send = sendStepOf(job.flow.steps);
+    const rows = yield* selectSharedAddressRows(job.preview.id);
+    if (rows.length === 0 || Option.isNone(send)) return;
+    const customers = rows.map(({ dotyposCustomerId }) => dotyposCustomerId);
+    const facts = yield* sendPolicyFactsOf({
+      job,
+      customers,
+      now,
+      since: oneOffCampaignEmailsSince(now),
+    });
+    const consenting = yield* consentingCampaignCustomers({
+      db,
+      purpose: send.value.skipPassHolders === true ? "marketing" : job.purpose,
+      customerIds: customers,
+    });
+    const reservedAt = new Map(
+      (yield* candidates.listCandidates({
+        purpose: job.purpose,
+        ids: customers,
+      })).map(({ dotyposCustomerId, latestReservationAt }) => [
+        dotyposCustomerId,
+        latestReservationAt,
+      ])
+    );
+    const corrected = [
+      ...Map.groupBy(rows, ({ addressKey }) => addressKey).values(),
+    ].flatMap((sharers) => [
+      ...simulateSharedSends({
+        step: send.value,
+        sends: sharers
+          .flatMap(({ dotyposCustomerId, outcome, sendAt }) =>
+            outcome === "would-send" && sendAt !== null
+              ? [
+                  {
+                    dotyposCustomerId,
+                    sendAt,
+                    latestReservationAt:
+                      reservedAt.get(dotyposCustomerId) ?? null,
+                  },
+                ]
+              : []
+          )
+          .toSorted(byRecipientPreference),
+        sharers: sharers.flatMap(
+          ({ dotyposCustomerId }) => facts.get(dotyposCustomerId) ?? []
+        ),
+        consentWithdrawn: sharers.some(
+          ({ dotyposCustomerId }) => !consenting.has(dotyposCustomerId)
+        ),
+      }),
+    ]);
+    yield* correctPreviewRows({
+      previewId: job.preview.id,
+      corrected: new Map(
+        corrected.map(([customerId, end]) => [
+          customerId,
+          simulatedRunOutcome(end, now),
+        ])
+      ),
+    });
+  });
+
   /** Why the pre-submit check of `skipPassHolders` would skip each customer now. */
   const guardSkipsOf = (input: {
-    readonly job: PreviewJob;
     readonly customers: readonly DotyposCustomerId[];
     readonly now: Temporal.Instant;
   }) =>
@@ -1101,12 +1170,19 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
                       Option.match({
                         onNone: () =>
                           supersede({ preview, unitId: unit.id, at }),
-                        onSome: () =>
+                        onSome: (copy) =>
                           recordPreviewUnit({
                             previewId: preview.id,
                             rows,
                             at,
-                          }),
+                          }).pipe(
+                            Effect.flatMap((completed) =>
+                              judgeSharedAddresses(
+                                { ...copy, preview },
+                                at
+                              ).pipe(Effect.when(Effect.succeed(completed)))
+                            )
+                          ),
                       })
                     )
                   ),
@@ -1119,12 +1195,6 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
 
   return registerAutomationUnitHandler(handler);
 });
-
-/** Whether a live run ending so would keep its address for the fire. */
-const decidesAddress = (end: SimulatedRunEnd) =>
-  end.outcome === "would-send" ||
-  (end.outcome === "skipped" &&
-    !releasesAddressClaim({ outcome: "skipped", reason: end.skipReason }));
 
 const selectPreview = (previewId: AutomationPreviewId) =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>
