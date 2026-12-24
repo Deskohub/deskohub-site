@@ -2201,6 +2201,16 @@
                               "enum": [
                                 1
                               ]
+                            },
+                            "cancelledInTime": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -5717,7 +5727,8 @@
                           ]
                         },
                         "cancelledInTime": {
-                          "type": "boolean"
+                          "type": "boolean",
+                          "description": "Whether Dotypos cancelled the booking before the booked day ended in Prague. true returns its Entry pack entry to the customer; false keeps it used. Required when the reservation's dotyposCancellation.asksCancelledInTime is true. Ask the operator and pass their answer. Never assume, infer or default it; if they don't know, don't finish the cancellation."
                         }
                       },
                       "required": [

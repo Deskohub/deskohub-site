@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 import { expect, mock, test } from "bun:test";
 import {
   DotyposReservationIdSchema,
+  DotyposReservationSchema,
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
@@ -168,6 +169,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
     bookedDay: getWorkspaceDate(details.reservedFrom),
     cancelledInDotyposInTime: false,
+    cancelledInTimeAnswer: null,
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,
@@ -411,6 +413,7 @@ test("forced operator cancellation terminalizes a pending payment before cancell
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
     bookedDay: getWorkspaceDate(details.reservedFrom),
     cancelledInDotyposInTime: false,
+    cancelledInTimeAnswer: null,
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,
@@ -621,6 +624,20 @@ test("resumes a stale cancellation after an interrupted request", async () => {
             Layer.mock(ReservationRestorationService, {}),
             Layer.mock(DotyposService, {
               cancelReservation: () => Effect.die("already cancelled"),
+              getReservationWithoutCustomer: () =>
+                Effect.succeed(
+                  Schema.decodeSync(DotyposReservationSchema)({
+                    id: "dotypos-interrupted",
+                    _branchId: "branch",
+                    _cloudId: "cloud",
+                    _customerId: details.dotyposCustomerId,
+                    _tableId: "table",
+                    startDate: details.reservedFrom.toString(),
+                    endDate: details.reservedUntil.toString(),
+                    seats: "1",
+                    status: "CANCELLED",
+                  })
+                ),
             }),
             Layer.mock(WorkspaceReservationEmailService, {}),
             Layer.mock(WorkspaceReservationRepository, {
@@ -657,6 +674,7 @@ test("resumes a stale cancellation after an interrupted request", async () => {
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
     bookedDay: getWorkspaceDate(details.reservedFrom),
     cancelledInDotyposInTime: false,
+    cancelledInTimeAnswer: null,
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,

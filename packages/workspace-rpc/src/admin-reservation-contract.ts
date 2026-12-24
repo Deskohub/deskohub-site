@@ -320,12 +320,12 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
   dotyposCancellation: Schema.optionalKey(
     Schema.Struct({
       bookingUpdatedAt: Schema.NullOr(Schema.String),
-      /**
-       * Whether Dotypos cancelled the booking before the booked day ended in
-       * Prague, which returns its Entry pack entry. Needed when the detail
-       * says `asksCancelledInTime`; ask the operator, never assume it.
-       */
-      cancelledInTime: Schema.optionalKey(Schema.Boolean),
+      cancelledInTime: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Whether Dotypos cancelled the booking before the booked day ended in Prague. true returns its Entry pack entry to the customer; false keeps it used. Required when the reservation's dotyposCancellation.asksCancelledInTime is true. Ask the operator and pass their answer. Never assume, infer or default it; if they don't know, don't finish the cancellation.",
+        })
+      ),
     })
   ),
 });

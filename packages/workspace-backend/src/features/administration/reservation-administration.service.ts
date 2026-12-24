@@ -289,16 +289,40 @@ export class ReservationAdministrationService extends Context.Service<
 
       /**
        * Checks a cancellation already made in Dotypos before Workspace
-       * finishes it. Refuses a booking that changed there since staff saw it,
-       * and one whose Entry pack entry needs staff's answer. Returns whether
-       * Dotypos cancelled it before the booked day ended.
+       * finishes it. Reads the booking again, because Workspace won't write to
+       * Dotypos: a restore since `details` were read would go unnoticed. That
+       * leaves only the moment between this read and the claim. Refuses a
+       * booking that changed there since staff saw it, and one whose Entry pack
+       * entry needs staff's answer. Returns whether Dotypos cancelled it before
+       * the booked day ended, and staff's answer when it decided that.
        */
       const checkDotyposCancellation = Effect.fnUntraced(function* (
         input: ReservationCancellationInput,
         current: WorkspaceReservation,
         details: WorkspaceReservationDetails
       ) {
-        const cancelled = details.providerStatus === "CANCELLED";
+        const booking =
+          details.providerStatus === "CANCELLED"
+            ? yield* dotypos
+                .getReservationWithoutCustomer(details.dotyposReservationId)
+                .pipe(
+                  Effect.map(({ status, versionDate }) => ({
+                    status,
+                    updatedAt: versionDate ?? null,
+                  })),
+                  Effect.mapError((cause) =>
+                    cancellationFailed(
+                      "details_unavailable",
+                      "The current reservation details could not be loaded.",
+                      cause
+                    )
+                  )
+                )
+            : {
+                status: details.providerStatus,
+                updatedAt: details.providerUpdatedAt ?? null,
+              };
+        const cancelled = booking.status === "CANCELLED";
         const seen = input.dotyposCancellation;
         const seenAt =
           cancelled || current.dotyposCancellationSeenAt
@@ -308,11 +332,11 @@ export class ReservationAdministrationService extends Context.Service<
                 seenAt: Temporal.Now.instant(),
               })
             : null;
-        if (
-          seen &&
-          (!cancelled ||
-            seen.bookingUpdatedAt !== (details.providerUpdatedAt ?? null))
-        ) {
+        const changed =
+          booking.status !== details.providerStatus ||
+          booking.updatedAt !== (details.providerUpdatedAt ?? null) ||
+          (seen && (!cancelled || seen.bookingUpdatedAt !== booking.updatedAt));
+        if (changed) {
           return yield* new ReservationAdministrationError({
             code: "not_cancellable",
             reason: "changed",
@@ -320,23 +344,25 @@ export class ReservationAdministrationService extends Context.Service<
               "The booking changed in Dotypos since you opened it. Refresh and review it again.",
           });
         }
-        if (!cancelled || !seenAt) return false;
+        if (!cancelled || !seenAt) return { inTime: false, answer: null };
         const bookedDay = getWorkspaceDate(details.reservedFrom);
         const asks = yield* asksCancelledInTime(db, {
           bookedDay,
           reservation: current,
           seenAt,
         });
-        if (!asks) return isByEndOfDay(seenAt, bookedDay);
+        if (!asks) {
+          return { inTime: isByEndOfDay(seenAt, bookedDay), answer: null };
+        }
         if (seen?.cancelledInTime === undefined) {
           return yield* new ReservationAdministrationError({
             code: "not_cancellable",
             reason: "cancelled_in_dotypos",
             message:
-              "Dotypos already cancelled this booking, and Workspace first saw that after the booked day. Confirm whether it was cancelled before the day ended, which decides if its Entry pack entry goes back.",
+              "Dotypos already cancelled this booking, and Workspace first saw that after the booked day. The operator must say whether it was cancelled before the day ended, which decides if its Entry pack entry goes back. Answer on the reservation page, or with `dhw reservations cancel <reservation-id> --cancelled-in-time yes|no` (update dhw if it doesn't know the option). An assistant asks the operator, then calls admin_cancel_reservation with dotyposCancellation: bookingUpdatedAt from the reservation and the operator's answer as cancelledInTime.",
           });
         }
-        return seen.cancelledInTime;
+        return { inTime: seen.cancelledInTime, answer: seen.cancelledInTime };
       });
 
       /**
@@ -348,7 +374,10 @@ export class ReservationAdministrationService extends Context.Service<
       const recordCancellation = Effect.fnUntraced(function* (
         claimed: WorkspaceReservation,
         details: WorkspaceReservationDetails,
-        cancelledInDotyposInTime: boolean,
+        cancelledInDotypos: {
+          readonly inTime: boolean;
+          readonly answer: boolean | null;
+        },
         administrationForceCancellation: boolean,
         actor: AdministrationActor,
         audit: ReservationAuditAttempt
@@ -361,7 +390,8 @@ export class ReservationAdministrationService extends Context.Service<
                 audit,
                 id: claimed.id,
                 bookedDay: getWorkspaceDate(details.reservedFrom),
-                cancelledInDotyposInTime,
+                cancelledInDotyposInTime: cancelledInDotypos.inTime,
+                cancelledInTimeAnswer: cancelledInDotypos.answer,
                 cancelledAt,
                 claimedAt: claimed.updatedAt,
                 failureCode: getCancellationFailureCode(
@@ -730,7 +760,7 @@ export class ReservationAdministrationService extends Context.Service<
               forcedPendingPayment
             );
             if (refusal) return yield* refusal;
-            const cancelledInDotyposInTime = yield* checkDotyposCancellation(
+            const cancelledInDotypos = yield* checkDotyposCancellation(
               input,
               current,
               details
@@ -768,7 +798,7 @@ export class ReservationAdministrationService extends Context.Service<
               yield* recordCancellation(
                 claimed,
                 details,
-                cancelledInDotyposInTime,
+                cancelledInDotypos,
                 administrationForceCancellation,
                 input.actor,
                 audit

@@ -365,6 +365,41 @@ describe("dhw mutation commands", () => {
     expect(JSON.parse(output.join(""))).toEqual(page);
   });
 
+  test("prints the operator's answer beside the cancellation it decided", async () => {
+    const reservationId = "01980000-0000-7000-8000-000000000001";
+    const event = {
+      id: crypto.randomUUID(),
+      actorAccountId: "account",
+      source: "dhw-cli",
+      beforeState: "cancelling",
+      afterState: "cancelled",
+      reason: "cancellation_completed",
+      occurredAt: "2026-08-01T10:00:00Z",
+      correlationId: crypto.randomUUID(),
+      administrationActionId: null,
+      causedByEventId: crypto.randomUUID(),
+      schemaVersion: 1,
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      getReservationAudit: () =>
+        Effect.succeed({
+          reservationId,
+          events: [
+            { ...event, cancelledInTime: false },
+            { ...event, cancelledInTime: null },
+          ],
+          nextBefore: null,
+        }),
+    });
+    await runCommand(["reservations", "audit", reservationId], layer).pipe(
+      Effect.runPromise
+    );
+
+    const [answered, unasked] = output.join("\n").trim().split("\n");
+    expect(answered?.split("\t")).toHaveLength(6);
+    expect(unasked?.split("\t")).toHaveLength(5);
+  });
+
   test("prints global reservation activity as JSON", async () => {
     const activity = Schema.decodeUnknownSync(
       AdministrationReservationActivity

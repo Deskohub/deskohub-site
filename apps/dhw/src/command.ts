@@ -812,6 +812,11 @@ const reservationsAuditCommand = Command.make(
               event.reason,
               `${event.source} ${event.actorAccountId}`,
               event.id,
+              ...(event.cancelledInTime === null
+                ? []
+                : [
+                    `cancelled in time: ${event.cancelledInTime ? "yes" : "no"}`,
+                  ]),
             ].join("\t")
           );
         }

@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "f5d76efe-edfc-4b73-93bd-9c0e9bee0c36",
+  "id": "4ba78b43-217d-4ded-b0b8-8326e605a343",
   "prevIds": [
     "c6a7580d-b3ea-491c-9fa0-043540b0a413"
   ],
@@ -10738,6 +10738,19 @@
       "generated": null,
       "identity": null,
       "name": "caused_by_event_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_audit_events"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cancelled_in_time",
       "entityType": "columns",
       "schema": "public",
       "table": "reservation_audit_events"

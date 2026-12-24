@@ -549,6 +549,8 @@ export interface IWorkspaceReservationRepository {
       readonly bookedDay: Temporal.PlainDate;
       /** Dotypos cancelled the booking by the end of `bookedDay`. */
       readonly cancelledInDotyposInTime: boolean;
+      /** Staff's answer that decided it; null when they were not asked. */
+      readonly cancelledInTimeAnswer: boolean | null;
     }
   ) => Effect.Effect<
     ReturnedPackEntry | null,
@@ -2063,6 +2065,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                 beforeState: "cancelling",
                 afterState: "cancelled",
                 reason: "cancellation_completed",
+                cancelledInTime: input.cancelledInTimeAnswer,
               });
               // Staff ended the payment too, so no charge can use a held entry.
               yield* releaseReservedEntryPackClaim(input.id);

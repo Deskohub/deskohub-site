@@ -1,1 +1,2 @@
+ALTER TABLE "reservation_audit_events" ADD COLUMN "cancelled_in_time" boolean;--> statement-breakpoint
 ALTER TABLE "workspace_reservations" ADD COLUMN "dotypos_cancellation_seen_at" timestamp with time zone;
