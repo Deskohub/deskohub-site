@@ -114,12 +114,15 @@ export const campaignComposerFieldsFromCampaign = (
   ),
 });
 
-/** The locale has any text, so saving keeps it as campaign content. */
-export const hasLocaleContent = (fields: CampaignComposerLocaleFields) =>
+/** The locale has a subject, a preheader or a body. */
+export const hasLocaleText = (fields: CampaignComposerLocaleFields) =>
   fields.subject.trim().length > 0 ||
   fields.preheader.trim().length > 0 ||
-  fields.operationalReason.trim().length > 0 ||
   !isCampaignBodyEmpty(fields.body);
+
+/** The locale has anything written, so saving keeps it as campaign content. */
+export const hasLocaleContent = (fields: CampaignComposerLocaleFields) =>
+  hasLocaleText(fields) || fields.operationalReason.trim().length > 0;
 
 /**
  * Whether one locale's subject, preheader and body read the same. Bodies

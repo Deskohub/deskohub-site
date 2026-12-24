@@ -81,8 +81,14 @@ export const useCampaignComposerSave = ({
   readonly editable: readonly Locale[];
   readonly form: CampaignComposerForm;
   readonly initialFields: CampaignComposerFields;
-  /** The saved campaign holds `fields`; its page hasn't refreshed yet. */
-  readonly onSaved: (fields: CampaignComposerFields) => void;
+  /**
+   * The saved campaign holds `fields` with `purpose`; its page hasn't
+   * refreshed yet.
+   */
+  readonly onSaved: (
+    fields: CampaignComposerFields,
+    purpose: CampaignPurpose
+  ) => void;
   /** The purpose a save of `fields` sends. */
   readonly purposeOf: (fields: CampaignComposerFields) => CampaignPurpose;
   readonly routeLocale: Locale;
@@ -92,9 +98,11 @@ export const useCampaignComposerSave = ({
   const [saveError, setSaveError] = useState<string>();
   /** Set once a new campaign is created, while its page opens. */
   const [created, setCreated] = useState(false);
-  /** The fields of the save in flight, which its success marks saved. */
-  const [submittedFields, setSubmittedFields] =
-    useState<CampaignComposerFields>(initialFields);
+  /** The save in flight, whose success marks its fields saved. */
+  const [submitted, setSubmitted] = useState({
+    fields: initialFields,
+    purpose: initialFields.purpose,
+  });
 
   const create = useCampaignOperation("createCampaign", {
     failureCopy: campaignSaveFailureCopy,
@@ -115,8 +123,11 @@ export const useCampaignComposerSave = ({
     failureCopy: saveFailureCopies[delivery],
     onSuccess: () => {
       // Edits made while the save ran stay unsaved.
-      form.reset(submittedFields, { keepValues: true });
-      onSaved(submittedFields);
+      const { fields, purpose } = submitted;
+      form.reset(fields.emailId ? fields : { ...fields, purpose }, {
+        keepValues: true,
+      });
+      onSaved(fields, purpose);
       startRefresh(() => router.refresh());
     },
     onFailure: setSaveError,
@@ -130,9 +141,9 @@ export const useCampaignComposerSave = ({
     // second one.
     if (created) return;
     setSaveError(undefined);
-    setSubmittedFields(values);
     const emailId = values.emailId || undefined;
     const purpose = purposeOf(values);
+    setSubmitted({ fields: values, purpose });
     const fields = {
       title: values.title.trim(),
       purpose,

@@ -214,6 +214,10 @@ test("keeps edits made while a save is in flight unsaved", async () => {
   });
   const composerForm = view.container.querySelector("#campaign-composer");
   if (!composerForm) throw new Error("no composer form");
+  const service = view.container.querySelector(
+    'input[name="purpose"][value="operational"]'
+  );
+  if (!service) throw new Error("no service choice");
 
   await act(async () => {
     fireEvent.change(title, { target: { value: "Saved title" } });
@@ -225,10 +229,12 @@ test("keeps edits made while a save is in flight unsaved", async () => {
 
   await act(async () => {
     fireEvent.change(title, { target: { value: "Edited during save" } });
+    fireEvent.click(service);
   });
   operations.respond("updateCampaign", { _tag: "Success", output: {} });
 
   expect(title).toHaveProperty("value", "Edited during save");
+  expect(service).toHaveProperty("checked", true);
   expect(
     view.getByRole("button", {
       name: m.emailCampaignsComposerSaveDraft({}, { locale: "en-US" }),
@@ -852,6 +858,7 @@ describe("going back to the campaign's own text", () => {
     | { readonly purpose: CampaignPurpose }
     /** Writes over the subject, in every language that has one by default. */
     | { readonly subject: string; readonly only?: Locale }
+    | { readonly footerReason: string; readonly only: Locale }
     | { readonly audience: "everyone" | "Czech readers" }
     | "edit the body and undo it"
     | "save"
@@ -959,13 +966,17 @@ describe("going back to the campaign's own text", () => {
       operations.respond("updateCampaign", { _tag: "Success", output: {} });
       view.rerender(await element());
     };
-    const write = async (locale: Locale, value: string) => {
-      const subject = view.container.querySelector(
-        `input[name="locales.${locale}.subject"]`
+    const write = async (
+      locale: Locale,
+      value: string,
+      field: "subject" | "operationalReason" = "subject"
+    ) => {
+      const input = view.container.querySelector(
+        `input[name="locales.${locale}.${field}"]`
       );
-      if (!subject) throw new Error("no subject field");
+      if (!input) throw new Error(`no ${field} field`);
       await act(async () => {
-        fireEvent.change(subject, { target: { value } });
+        fireEvent.change(input, { target: { value } });
       });
     };
     const perform = async (step: Step) => {
@@ -1012,7 +1023,9 @@ describe("going back to the campaign's own text", () => {
         await act(async () => {
           fireEvent.click(choice);
         });
-      } else if (step.only) await write(step.only, step.subject);
+      } else if ("footerReason" in step)
+        await write(step.only, step.footerReason, "operationalReason");
+      else if (step.only) await write(step.only, step.subject);
       else {
         await write("cs-CZ", step.subject);
         await write("en-US", `${step.subject} in English`);
@@ -1042,6 +1055,59 @@ describe("going back to the campaign's own text", () => {
   const czechReaders = { audience: "Czech readers" } as const;
   const everyone = { audience: "everyone" } as const;
 
+  const undo = [
+    { subject: "offer", only: "cs-CZ" },
+    { subject: "offer in English", only: "en-US" },
+  ] as const;
+
+  test.each<[string, readonly Step[]]>([
+    ["an email replaces it", [own, write, "save", service, offer, "save", own]],
+    [
+      "another email replaces it",
+      [own, write, "save", service, news, "save", own],
+    ],
+    [
+      "the page was reopened and an email replaces it",
+      [own, write, "save", "reopen", service, offer, "save", own],
+    ],
+    [
+      "a service choice was undone with the text before saving",
+      [own, write, service, ...undo, "save", write],
+    ],
+    [
+      "a service choice was undone in one language before saving",
+      [own, write, service, undo[1], "save", offer, own, write],
+    ],
+  ])(
+    "an email's text rewritten and saved as marketing stays marketing after %s",
+    async (_order, steps) => {
+      expect(await walk(linkedTo("offer"), steps)).toEqual({
+        purpose: "marketing",
+        subject: "Just written",
+        english: "Just written in English",
+      });
+    }
+  );
+
+  test("a footer reason in a language the email doesn't have leaves the purpose free", async () => {
+    const czechOffer = linkedTo("offer");
+    const opened = {
+      ...czechOffer,
+      locales: {
+        ...czechOffer.locales,
+        "en-US": initialFields.locales["en-US"],
+      },
+    };
+    expect(
+      await walk(opened, [
+        own,
+        { ...write, only: "cs-CZ" },
+        service,
+        { footerReason: "You booked a desk", only: "en-US" },
+      ])
+    ).toMatchObject({ purpose: "operational", subject: "Just written" });
+  });
+
   test.each<[string, CampaignComposerFields, readonly Step[]]>([
     ["choosing a purpose", linkedTo("offer"), [own, service]],
     [
@@ -1067,13 +1133,7 @@ describe("going back to the campaign's own text", () => {
     [
       "undoing what was written",
       linkedTo("offer"),
-      [
-        own,
-        write,
-        service,
-        { subject: "offer", only: "cs-CZ" },
-        { subject: "offer in English", only: "en-US" },
-      ],
+      [own, write, service, ...undo],
     ],
     [
       "picking it again and saving",

@@ -6,25 +6,30 @@ import type { CampaignComposerPublishedEmail } from "./campaign-composer";
 import {
   type CampaignComposerFields,
   hasLocaleContent,
+  hasLocaleText,
   isSameLocaleContent,
   isSameLocaleText,
 } from "./campaign-composer-fields";
 import type { CampaignComposerForm } from "./campaign-composer-form";
 
-/** The campaign's own text as it arrived in the form, and where from. */
-type TextOrigin = Pick<CampaignComposerFields, "locales" | "purpose"> & {
-  readonly isEmailText: boolean;
-};
+/** A text in every language, with the purpose it has. */
+type CampaignText = Pick<CampaignComposerFields, "locales" | "purpose">;
 
-const originOf = ({
-  emailId,
+const textOf = ({ locales, purpose }: CampaignText): CampaignText => ({
   locales,
   purpose,
-}: CampaignComposerFields): TextOrigin => ({
-  locales,
-  purpose,
-  isEmailText: Boolean(emailId),
 });
+
+const linkedTextOf = (
+  fields: CampaignComposerFields
+): CampaignText | undefined => (fields.emailId ? textOf(fields) : undefined);
+
+const isSameText = (
+  a: CampaignText["locales"],
+  b: CampaignText["locales"] | undefined
+) =>
+  b !== undefined &&
+  campaignLocales.every((locale) => isSameLocaleContent(a[locale], b[locale]));
 
 /**
  * The campaign's own text, which the form holds also while a library email is
@@ -46,22 +51,25 @@ export const useCampaignOwnText = ({
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
   readonly saved: CampaignComposerFields;
 }) => {
-  const [origin, setOrigin] = useState(() => originOf(saved));
+  /** The text of the email the own text started from. Saving keeps it. */
+  const [emailText, setEmailText] = useState(() => linkedTextOf(saved));
+  /** The own text as it last arrived in the form or was saved. */
+  const [ownText, setOwnText] = useState(() => textOf(saved));
 
   /**
-   * The purpose of the email the text comes from, while any language the
-   * campaign sends still reads as in that email.
+   * The purpose of the email the text comes from, while any language that email
+   * has and the campaign sends still reads as in it.
    */
   const keptPurpose = (
     locales: CampaignComposerFields["locales"]
   ): CampaignPurpose | undefined =>
-    origin.isEmailText &&
+    emailText &&
     editable.some(
       (locale) =>
-        hasLocaleContent(locales[locale]) &&
-        isSameLocaleText(locales[locale], origin.locales[locale])
+        hasLocaleText(emailText.locales[locale]) &&
+        isSameLocaleText(locales[locale], emailText.locales[locale])
     )
-      ? origin.purpose
+      ? emailText.purpose
       : undefined;
 
   /** The purpose a save of `fields` sends. */
@@ -91,25 +99,32 @@ export const useCampaignOwnText = ({
     const hasText = campaignLocales.some((locale) =>
       hasLocaleContent(locales[locale])
     );
-    const isUnchanged = campaignLocales.every((locale) =>
-      isSameLocaleContent(locales[locale], origin.locales[locale])
-    );
-    if (saved.emailId && (!hasText || (isUnchanged && origin.isEmailText))) {
+    if (
+      saved.emailId &&
+      (!hasText || isSameText(locales, emailText?.locales))
+    ) {
       form.reset(saved, { keepValues: true });
       form.setValue("locales", saved.locales, { shouldDirty: true });
       form.setValue("purpose", saved.purpose, { shouldDirty: true });
-      setOrigin(originOf(saved));
-    } else if (isUnchanged)
-      form.setValue("purpose", origin.purpose, { shouldDirty: true });
+      setEmailText(linkedTextOf(saved));
+      setOwnText(textOf(saved));
+    } else if (isSameText(locales, ownText.locales))
+      form.setValue("purpose", ownText.purpose, { shouldDirty: true });
   };
 
   /**
-   * A text that never was an email's arrives anew each time it's saved, with
-   * the languages the audience hides, which the server drops. An email's text
-   * stays that email's.
+   * A save sent `fields` with `purpose`. The own text comes back as it was
+   * saved, with the languages the audience hides, which the server drops. The
+   * form takes the purpose sent, unless another was chosen meanwhile.
    */
-  const onSaved = (fields: CampaignComposerFields) => {
-    if (!(fields.emailId || origin.isEmailText)) setOrigin(originOf(fields));
+  const onSaved = (
+    fields: CampaignComposerFields,
+    purpose: CampaignPurpose
+  ) => {
+    if (fields.emailId) return;
+    setOwnText({ locales: fields.locales, purpose });
+    if (form.getValues("purpose") === fields.purpose)
+      form.setValue("purpose", purpose, { shouldDirty: true });
   };
 
   return { keptPurpose, onSaved, purposeOf, restore };
