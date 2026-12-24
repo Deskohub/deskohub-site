@@ -430,7 +430,11 @@ const formatDryRun = (dryRun: AutomationDryRunType) => {
       ].join("\t");
     }),
     `${passForecast ? "Example emails" : "Emails"}: ${dryRun.emails.length}`,
-    ...dryRun.emails.map((email) => `${email.locale}\t${email.subject}`),
+    ...dryRun.emails.map(({ locale, subject, preheader }) =>
+      [locale, subject, ...(preheader === undefined ? [] : [preheader])].join(
+        "\t"
+      )
+    ),
   ].join("\n");
 };
 

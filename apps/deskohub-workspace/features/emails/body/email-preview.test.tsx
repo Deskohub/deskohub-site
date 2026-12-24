@@ -394,6 +394,53 @@ describe("previewEmailDocument", () => {
     }
   );
 
+  test("drops an offer whose code can't be prefilled and renders the rest", () => {
+    const offer = (id: string, href: string) => ({
+      _tag: "Offer" as const,
+      id,
+      value: "code",
+      labelKey: "offer",
+      href,
+      prefillDiscountCode: true,
+    });
+    const document = previewEmailDocument(
+      {
+        ...draft,
+        structure: [
+          { _tag: "Heading", id: "title", textKey: "title", level: 1 },
+          offer("elsewhere", "https://deskohub.cz/akce"),
+          offer("booking", "https://workspace.deskohub.cz/reservation/cowork"),
+        ],
+        values: [
+          ...draft.values,
+          {
+            name: "code",
+            source: {
+              kind: "discount",
+              discountId: "01900000-0000-7000-8000-000000000001",
+              validDays: 7,
+            },
+          },
+        ],
+      },
+      "en-US"
+    );
+
+    expect(document.structure.map(({ id }) => id)).toEqual([
+      "title",
+      "booking",
+    ]);
+    expect(
+      Result.isSuccess(
+        renderEmailContent({
+          document,
+          locale: "en-US",
+          values: sampleEmailValues(document, "en-US", now),
+        })
+      )
+    ).toBe(true);
+  });
+
   test("keeps a discount reference only to its code or expiry", () => {
     const offer = (field?: readonly string[]) => ({
       _tag: "Value" as const,
