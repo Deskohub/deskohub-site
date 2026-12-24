@@ -33,6 +33,7 @@ import { makeCheckoutServiceLayer } from "./backend/checkout/checkout.service";
 import { CheckoutError } from "./backend/checkout/checkout-error";
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
+import type { PaymentSubmitDocuments } from "./backend/checkout/payment-submit-documents";
 import { FioAccountPollRepository } from "./backend/fio/fio-account-poll.repository";
 import { FioAccounts } from "./backend/fio/fio-accounts.service";
 import { FioPollWake } from "./backend/fio/fio-poll-wake.service";
