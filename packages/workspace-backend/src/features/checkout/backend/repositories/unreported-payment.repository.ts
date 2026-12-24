@@ -33,8 +33,8 @@ import { toPaymentAttempt } from "./payment-attempt.repository";
 import { hasUnsettledNotification } from "./unsettled-payment-notification";
 import {
   holdsUnsettledProviderMoney,
+  recordUnsettledProviderMoney,
   type UnsettledPaymentProblem,
-  unsettledProviderMoneyStatuses,
 } from "./unsettled-provider-money";
 
 /** A card payment to ask its provider about. */
@@ -270,21 +270,7 @@ export class UnreportedPaymentRepository extends Context.Service<
         recordUnsettledMoney: Effect.fn(
           "UnreportedPaymentRepository.recordUnsettledMoney"
         )(function* (input) {
-          yield* db
-            .update(paymentAttempts)
-            .set({
-              lastProviderStatus: input.problem
-                ? unsettledProviderMoneyStatuses[input.problem]
-                : (input.providerStatus ?? null),
-            })
-            .where(
-              and(
-                eq(paymentAttempts.id, input.paymentAttemptId),
-                eq(paymentAttempts.refundCheckedAt, input.checkedAt),
-                ne(paymentAttempts.state, "paid"),
-                input.problem ? undefined : holdsUnsettledProviderMoney
-              )
-            );
+          yield* recordUnsettledProviderMoney(db, input);
         }),
       } satisfies IUnreportedPaymentRepository;
     })

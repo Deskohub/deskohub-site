@@ -11,12 +11,12 @@ import {
   type UnreportedPaymentCheck,
   UnreportedPaymentRepository,
 } from "../repositories/unreported-payment.repository";
-import type { UnsettledPaymentProblem } from "../repositories/unsettled-provider-money";
 import { recoveryClaimTimeout } from "./late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
-import { PaymentProviders, type PaymentVerification } from "./payment-provider";
+import { PaymentProviders } from "./payment-provider";
 import { ProviderPaymentFinalizationService } from "./provider-payment-finalization.service";
+import { findUnsettledProblem } from "./unsettled-payment-problem";
 
 /** Leaves a new recovery to the message its payment just queued. */
 const recoveryStalledAfter = { minutes: 2 } as const;
@@ -65,20 +65,6 @@ const requeueStalledRecoveries = Effect.fn(
   );
   return { count: requeued.length, failed: failures.length };
 });
-
-/** What only staff can settle about a payment the provider reports not paid. */
-const findUnsettledProblem = (
-  verification: PaymentVerification
-): UnsettledPaymentProblem | undefined => {
-  if (!verification.mayHoldMoney || verification.moneyReturned === "fully") {
-    return undefined;
-  }
-  if (verification.mismatches.length > 0) return "mismatch";
-  if (verification.status !== "pending") return undefined;
-  return verification.moneyReturned === "partly"
-    ? "partly_refunded"
-    : "not_captured";
-};
 
 /** The provider couldn't be asked about a payment. */
 class ProviderDidNotAnswer extends Data.TaggedError("ProviderDidNotAnswer")<{

@@ -99,6 +99,7 @@ import { LatePaymentVerificationService } from "@/features/checkout/backend/paym
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
 import { PaymentProvidersFromNexi } from "@/features/checkout/backend/payment/payment-providers";
+import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -290,6 +291,9 @@ const servicesFor = (dotypos: typeof DotyposService.Service) => {
     Layer.mock(InvoiceEmailDeliveryService, {}),
     Layer.mock(InvoiceEmailDeliveryRepository, {}),
     Layer.mock(PaymentProviders, { activeProviders: ["nexi"] }),
+    Layer.mock(PaymentRefundService, {
+      reconcileAttempt: () => Effect.succeed("no_refund"),
+    }),
     Layer.mock(ProviderPaymentFinalizationService, {})
   );
 };

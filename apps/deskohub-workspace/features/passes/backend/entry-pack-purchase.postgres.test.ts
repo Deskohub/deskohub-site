@@ -1706,6 +1706,41 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(payment.mail).toHaveLength(1);
     });
 
+    test("reconciliation settles a second card try after a declined first one when Nexi didn't answer the notification's lookup", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000);
+      const now = Temporal.Now.instant();
+      await payment.pay(now);
+      const [providerOrder] = payment.providerOrders;
+      assert(providerOrder);
+      await payment.notify("failure");
+      payment.makeOrderInconclusive(providerOrder);
+      await expect(payment.notify("success")).rejects.toThrow();
+      const read = () =>
+        db.pool
+          .query(
+            `select o.payment_state, p.status, v.state as claim
+             from orders o join pass_purchases p on p.id = o.id
+             join payment_attempts a on a.order_id = o.id
+             join voucher_redemptions v on v.payment_attempt_id = a.id
+             where o.id = $1`,
+            [payment.orderId]
+          )
+          .then(({ rows }) => rows);
+      await payment.reconcile(now.add({ minutes: 6 }));
+      expect(await read()).toEqual([
+        { payment_state: "failed", status: "void", claim: "released" },
+      ]);
+
+      payment.makeOrderConclusive(providerOrder);
+      await payment.reconcile(now.add({ minutes: 12 }));
+      expect(await read()).toEqual([
+        { payment_state: "paid", status: "active", claim: "redeemed" },
+      ]);
+      await payment.reconcile(now.add({ minutes: 18 }));
+      expect(payment.mail).toHaveLength(1);
+    });
+
     test("reconciliation rotates past an inconclusive Nexi order at batch size one", async () => {
       const db = requireTestDatabase(database);
       const first = await integration(db, 2_000);

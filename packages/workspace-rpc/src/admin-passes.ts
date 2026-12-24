@@ -106,6 +106,8 @@ export const AdminPassSummary = Schema.Struct({
   accessEndsOn: Schema.NullOr(PassDate),
   day: Schema.NullOr(Schema.Int),
   complimentary: Schema.Boolean,
+  /** Staff have to settle money of its payment. Absent when they don't. */
+  paymentNeedsReview: Schema.optionalKey(Schema.Boolean),
   claimed: Schema.NullOr(Schema.Boolean),
   holder: AdminPassParty,
   buyer: Schema.NullOr(AdminPassParty),
@@ -235,6 +237,15 @@ export const AdminPassDetail = Schema.Struct({
       exponent: Schema.Int,
       currency: Schema.String,
       createdAt: Instant,
+      /**
+       * Why money Nexi reports of an unpaid payment needs staff, or null when
+       * it doesn't. Absent from a backend that predates it.
+       */
+      unsettledProblem: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Literals(["not_captured", "mismatch", "partly_refunded"])
+        )
+      ),
     })
   ),
   consent: Schema.Array(
