@@ -105,7 +105,7 @@ After an attempt that only the Nexi sandbox stopped, "Re-run failed jobs" on the
 - Ordered tests run again together. The tests of one file and project form a group, and unless all of them passed the whole group repeats. Exempt a project through `independentProjects` in its Playwright config only when none of its specs uses serial mode.
 - The launcher reports every suite it started. A suite without a report counts as `missing`, and one whose process exits with an error counts as `failed`.
 - Any other failure of a test or suite, a test that didn't run, a cancelled test step, or a missing report discards all passes, so the next attempt runs everything. So does an attempt that failed before the restore step or after its tests passed.
-- Passes survive a failure outside the tests in two cases: the tests never started after the restore step, as when the shard lease fails, or a later step failed after only Nexi had stopped the tests. "Re-run all jobs", nightly runs, and Unlimited recovery also start from zero.
+- Passes survive a failure outside the tests in two cases: the tests never started after the restore step, as when the shard lease fails, or a later step failed after only Nexi had stopped the tests. "Re-run all jobs" and nightly runs also start from zero.
 - Setup, seeding, and cleanup projects run in every attempt. Keep each case independent of the others in the pool; a later attempt may run it alone. Test titles must be unique within a file and project.
 - Nexi gets no automatic retries from this. Start another attempt only when there is a reason to expect Nexi to answer.
 

@@ -23,9 +23,10 @@
         "features/reservation/actions/add-reservation-invitees.ts",
         // Command-line scripts run by path from package.json, CI, or the skills.
         "scripts/*.ts",
-        // Loaded by path: child-process and render fixtures.
+        // Loaded by path: child processes and render fixtures.
         "scripts/shared/command.*-fixture.{ts,mjs}",
         "e2e/coordination/hosted-payment-permit.holder-fixture.ts",
+        "e2e/playwright-checkout/unlimited-pass-cleanup.ts",
         "shared/backend/workspace-location-map.render-fixture.ts",
         "e2e/agent-evals/harness.stub-fixture.ts",
         // Bundled by path from the booking view's index.html.
