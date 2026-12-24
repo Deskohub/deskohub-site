@@ -40,10 +40,7 @@ export class FioPollWake extends Context.Service<FioPollWake, IFioPollWake>()(
         const polls = yield* FioAccountPollRepository;
 
         return {
-          wake: Effect.fn("FioPollWake.wake")(function* (
-            accountKey,
-            options
-          ) {
+          wake: Effect.fn("FioPollWake.wake")(function* (accountKey, options) {
             yield* polls.initialize(accountKey);
             const poll = yield* polls.lock(accountKey);
             if (!poll)

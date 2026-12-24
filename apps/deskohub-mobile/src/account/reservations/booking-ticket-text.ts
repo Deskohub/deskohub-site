@@ -15,6 +15,7 @@ import type {
 } from "./booking-ticket";
 import type {
   TicketBadgeKind,
+  TicketMoneyNote,
   TicketPriceNote,
   TicketReason,
   TicketStep,
@@ -135,6 +136,13 @@ export const ticketLead = (
         )
       ),
   });
+
+/** What happens to the money of an order that is booked again. */
+export const moneyNoteText = (note: TicketMoneyNote, locale: AppLocale) =>
+  ({
+    refund: m.reservations_refund_note,
+    "unfinished-bank-step": m.reservations_unfinished_bank_step_note,
+  })[note]({}, { locale });
 
 const stepTitle = ({ name, state }: TicketStep, locale: AppLocale): string =>
   ({

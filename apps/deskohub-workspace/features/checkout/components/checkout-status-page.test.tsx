@@ -2030,6 +2030,43 @@ describe("CheckoutStatusPage payment retry", () => {
     }
   );
 
+  test.each(retryStatuses.slice(1))(
+    "offers only booking again after a $status payment released at an unfinished bank step",
+    ({ paymentStatus, status }) => {
+      const [{ href, kind, retrySelection }] = retries;
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          status={{
+            ...baseStatus,
+            kind,
+            status,
+            paymentStatus,
+            fulfillmentStatus: "not_started",
+            paymentUnfinishedAtBankStep: true,
+            retrySelection,
+          }}
+        />
+      );
+
+      expect(
+        view.container.querySelector("#checkout-status-try-payment-again")
+      ).toBeNull();
+      const bookAgain = view.container.querySelector(
+        "#checkout-status-reserve-again"
+      );
+      expect(bookAgain?.getAttribute("href")).toBe(href);
+      expect(bookAgain?.textContent).toBe(
+        m.checkoutStatusBookAgain({}, { locale: "en-US" })
+      );
+      expect(
+        view.getByText(
+          m.checkoutStatusUnfinishedBankStepLead({}, { locale: "en-US" })
+        )
+      ).toBeTruthy();
+    }
+  );
+
   test("ignores a retry selection on a status that offers no retry", () => {
     const view = render(
       <CheckoutStatusPage

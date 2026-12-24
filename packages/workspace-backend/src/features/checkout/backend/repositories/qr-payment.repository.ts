@@ -2,7 +2,17 @@ import {
   findReservationOrderId,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, eq, gt, inArray, isNull, lte, ne, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
@@ -193,10 +203,7 @@ export class QrPaymentRepository extends Context.Service<QrPaymentRepository>()(
 const mayStillReceiveTransfer = () => {
   const now = Temporal.Now.instant();
   return and(
-    gt(
-      reservationPaymentWindows.expiresAt,
-      now.subtract(lateTransferLookback)
-    ),
+    gt(reservationPaymentWindows.expiresAt, now.subtract(lateTransferLookback)),
     lte(reservationPaymentWindows.expiresAt, now),
     ne(paymentAttempts.state, "paid")
   );

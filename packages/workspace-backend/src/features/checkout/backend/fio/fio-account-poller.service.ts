@@ -235,8 +235,7 @@ export class FioAccountPoller extends Context.Service<
                 accountKey,
                 deliveryId,
                 ...nextWindow,
-                ...(!caughtUp &&
-                  job.lateTransfers && { lateTransfers: true }),
+                ...(!caughtUp && job.lateTransfers && { lateTransfers: true }),
               },
               Duration.seconds(pollSpacingSeconds)
             ).pipe(Effect.provideService(QueuePublisher, publisher));

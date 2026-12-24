@@ -23,7 +23,9 @@ const run =
   ({ now }) =>
     Effect.suspend(() => {
       runs.push(now);
-      return fail ? Effect.die("database unavailable") : Effect.succeed(summary);
+      return fail
+        ? Effect.die("database unavailable")
+        : Effect.succeed(summary);
     });
 
 afterEach(async () => {

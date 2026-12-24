@@ -23,6 +23,10 @@ import {
   unlimitedAutoRenewalAuthorizations,
 } from "@/db/schema";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
+import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
+import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
+import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
+import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import {
@@ -33,6 +37,10 @@ import {
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { unlimitedPassDays } from "../pass-offer";
 import { beginPurchase, purchaseStartDates } from "./customer-pass-purchase";
+import {
+  payForEntryPack,
+  repriceEntryPackPurchase,
+} from "./entry-pack-purchase";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { readUnlimitedPassStartDates } from "./unlimited-pass-start-dates";
 
@@ -161,6 +169,69 @@ it.each([
     );
   }
 );
+
+const paymentTouched = () => Effect.die("The refusal must come first");
+
+/** Fails a test that gets as far as taking a payment. */
+const untouchedPaymentHandler = {
+  load: paymentTouched,
+  markPaid: paymentTouched,
+  markTerminal: paymentTouched,
+  fulfill: paymentTouched,
+  scheduleFulfillment: paymentTouched,
+  resumeRecovery: paymentTouched,
+  startRecovery: paymentTouched,
+  admitProvider: paymentTouched,
+  admitInternal: paymentTouched,
+  attachProviderSession: paymentTouched,
+  recordSessionFailure: paymentTouched,
+};
+
+it("says a newer purchase replaced the one the buyer tries to pay or reprice", async () => {
+  const provider = makeUnlimitedDraftProvider(["42", "43"]);
+  const buyer = buyerOn(provider.service);
+  const startDate = startIn(2);
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* buyer.signUp;
+      const abandoned = yield* begin(startDate);
+      yield* begin(startDate);
+      const input = {
+        orderId: abandoned.orderId,
+        productKind: "unlimited",
+        displayedPriceFingerprint: abandoned.price.fingerprint,
+      } as const;
+      const paying = payForEntryPack({
+        ...input,
+        accepted: true,
+        acceptedDocuments: [],
+      }).pipe(Effect.asVoid);
+      const repricing = repriceEntryPackPurchase(input).pipe(Effect.asVoid);
+      for (const checkout of [paying, repricing]) {
+        expect(yield* Effect.flip(checkout)).toMatchObject({
+          _tag: "EntryPackPurchaseError",
+          reason: "holds-unavailable",
+          replacedByNewerPurchase: true,
+        });
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(
+            OrderPaymentHandlers,
+            OrderPaymentHandlers.make(
+              { "pass-purchase": untouchedPaymentHandler },
+              () => Effect.succeed("pass-purchase")
+            )
+          ),
+          Layer.mock(CheckoutAnalytics, {}),
+          Layer.mock(LatePaymentVerificationService, {}),
+          Layer.mock(LegalEvidenceEventRepository, {})
+        ).pipe(Layer.provideMerge(buyer.services))
+      )
+    )
+  );
+});
 
 it("frees the abandoned dates for other customers when the buyer picks different ones", async () => {
   const provider = makeUnlimitedDraftProvider();

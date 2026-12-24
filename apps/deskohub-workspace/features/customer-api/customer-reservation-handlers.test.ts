@@ -825,6 +825,29 @@ describe("getReservationStatus", () => {
     );
   });
 
+  test("marks an order released at an unfinished bank step", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: statusServices(() =>
+        Effect.succeed({
+          orderId,
+          returnOutcome: "unknown",
+          kind: "cowork",
+          status: "expired",
+          paymentStatus: "expired",
+          fulfillmentStatus: "not_started",
+          paymentUnfinishedAtBankStep: true,
+        })
+      ),
+    });
+    const response = await api.handle(customerApiRequest(getReservationStatus));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "expired",
+      paymentUnfinishedAtBankStep: true,
+    });
+  });
+
   test("answers a withdrawn order with when the customer withdrew and the refund", async () => {
     const findWithdrawal = mock(() => Effect.succeed(Option.some(withdrawal)));
     const api = makeCustomerApiTestServer({

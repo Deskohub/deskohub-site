@@ -696,9 +696,7 @@ describe.skipIf(!database)("Fio polling against disposable Postgres", () => {
     h.setRead(({ from, to }) =>
       from === to
         ? Effect.succeed([])
-        : Effect.fail(
-            new FioRejected({ reason: "period-too-large" })
-          )
+        : Effect.fail(new FioRejected({ reason: "period-too-large" }))
     );
     await h.consume(h.take());
     await h.due();

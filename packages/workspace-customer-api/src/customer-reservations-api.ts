@@ -468,6 +468,12 @@ export const CustomerOrderState = Schema.Struct({
    * again.
    */
   paymentPageReopenable: Schema.optional(Schema.Literal(true)),
+  /**
+   * Marks an unpaid order released while its payment was unfinished at the
+   * bank step. It can't be paid again (`retryPayment` refuses it), and money
+   * that still arrives on it is refunded.
+   */
+  paymentUnfinishedAtBankStep: Schema.optional(Schema.Literal(true)),
   startsAt: Schema.optional(isoInstant),
   endsAt: Schema.optional(isoInstant),
   /**

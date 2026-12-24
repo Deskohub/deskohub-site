@@ -762,6 +762,7 @@ const customerOrderStateFields = (
     fulfillmentStatus,
     reviewSandbox,
     paymentPageReopenable,
+    paymentUnfinishedAtBankStep,
     summary,
     ...reservation
   }: Exclude<CheckoutStatusViewModel, { status: "not_found" }>,
@@ -776,6 +777,7 @@ const customerOrderStateFields = (
   }),
   ...(reviewSandbox && { reviewSandbox }),
   ...(paymentPageReopenable && { paymentPageReopenable }),
+  ...(paymentUnfinishedAtBankStep && { paymentUnfinishedAtBankStep }),
   ...(summary && {
     startsAt: summary.reservedFrom.toString(),
     endsAt: summary.reservedUntil.toString(),

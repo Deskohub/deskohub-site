@@ -35,11 +35,11 @@ QR bank transfer, which Fio settles. It applies only to public reservations.
 - `checkout/backend/payment/fio-payment-settlement.service.ts`: `recordMovement`, `claimSettlement`, `dispatchSettlement`, `retryPendingDispatch` and `compareAmount`.
 - `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `resolveFioRecoverySettlement`, `listPendingDispatch`, `pendingFioRefundCondition`, `listForOrder`, `listForStaff` and `markManualRefunded`.
 - `reservation/backend/workspace-reservation.repository.ts`: `updateWinningFioRefundDisposition`, which cancellation and restoration call.
-- `checkout/backend/repositories/qr-payment.repository.ts`: `findByReference` and `hasPayableAttempts`, which gates polling.
+- `checkout/backend/repositories/qr-payment.repository.ts`: `findByReference`, with `hasPayableAttempts` and `mayReceiveLateTransfer`, which gate polling.
 - `checkout/backend/repositories/payment-lifecycle.repository.ts`: `recordVerifiedQrPayment`, `admitLatePublicSettlement`, `canRecoverPublicReservation`, the window branch of `markPaid` with `requireCardSettlementRefund`, and `expirePublicPaymentWindow`.
-- `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasPayableAttempts` gate in claim and finish. Coverage moves only after every movement succeeds.
+- `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasDemand` gate in claim and finish. A late-transfer job from the five-minute `checkout/backend/payment/late-payment-reconciliation.ts` also polls after the payment window. Coverage moves only after every movement succeeds.
 - `checkout/backend/payment/late-payment-recovery.service.ts` decides the outcome of a late payment. `checkout/backend/repositories/late-payment-recovery.repository.ts` settles it and moves the Fio row to `winner`, `refund_required` or `review_required` through `resolveFioRecoverySettlement`.
-- `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the daily fulfillment backstop. It selects orders through `selectStalledPaidFulfillments` in `checkout/backend/fulfillment/fulfillment-ledger.repository.ts`.
+- `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the five-minute fulfillment backstop. It selects orders through `selectStalledPaidFulfillments` in `checkout/backend/fulfillment/fulfillment-ledger.repository.ts`.
 
 Entry pack paid by Nexi card.
 

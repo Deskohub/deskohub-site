@@ -62,6 +62,12 @@ export type TicketStepsAction =
   /** Reopen the payment page the customer left. */
   | "payment-page";
 
+/** What happens to the money of an order that is booked again. */
+export type TicketMoneyNote =
+  | "refund"
+  /** Released at an unfinished bank step: money still arriving is refunded. */
+  | "unfinished-bank-step";
+
 /** What stands under the perforation. */
 export type TicketStub =
   | {
@@ -70,7 +76,7 @@ export type TicketStub =
       readonly action: Option.Option<TicketStepsAction>;
     }
   | { readonly _tag: "AccessPin" }
-  | { readonly _tag: "BookAgain"; readonly refundNote: boolean }
+  | { readonly _tag: "BookAgain"; readonly note: TicketMoneyNote | undefined }
   /** Pay the same order again, its details kept. */
   | { readonly _tag: "RetryPayment" }
   /** Cancelled by the customer's withdrawal, its refund under way. */
@@ -160,7 +166,7 @@ const notBooked = (
   price,
   stub: retry
     ? { _tag: "RetryPayment" }
-    : { _tag: "BookAgain", refundNote: reason === "refund" },
+    : { _tag: "BookAgain", note: reason === "refund" ? "refund" : undefined },
   followUp: "contact",
   dim: true,
 });
@@ -224,13 +230,18 @@ const awaitingPayment: ReadonlyArray<TicketStep> = [
   step("pin", "todo"),
 ];
 
+const unfinishedBankStepTicket: BookingTicketModel = {
+  ...notBooked("time-ran-out", "none"),
+  stub: { _tag: "BookAgain", note: "unfinished-bank-step" },
+};
+
 const cancelledBookingTicket = (
   payment: CustomerOrderPaymentStatus
 ): BookingTicketModel => ({
   badge: "cancelled",
   reason: Option.none(),
   price: "none",
-  stub: { _tag: "BookAgain", refundNote: false },
+  stub: { _tag: "BookAgain", note: undefined },
   followUp: payment === "paid" ? "more-actions" : "contact",
   dim: true,
 });
@@ -338,6 +349,7 @@ export const orderTicketModel = (
     | "fulfillmentStatus"
     | "reservationCancelled"
     | "withdrawal"
+    | "paymentUnfinishedAtBankStep"
   >,
   checking: OrderChecking,
   recovery?: PaymentRecovery
@@ -346,6 +358,7 @@ export const orderTicketModel = (
   if (order.reservationCancelled) {
     return cancelledBookingTicket(order.paymentStatus);
   }
+  if (order.paymentUnfinishedAtBankStep) return unfinishedBankStepTicket;
   const accessUpdate = orderAccessUpdate(order);
   if (accessUpdate) return confirmed(`access-${accessUpdate}`);
   return bookingTicketOf(order.status, checking, recovery);
