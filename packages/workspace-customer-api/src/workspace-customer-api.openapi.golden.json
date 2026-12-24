@@ -5197,7 +5197,7 @@
             }
           }
         },
-        "description": "Stops future automatic charges for the signed-in customer's Unlimited pass while preserving the paid period."
+        "description": "Stops future automatic charges for the signed-in customer's Unlimited pass while preserving the paid period. A charge that had already begun may still buy one more period, or is refunded in full."
       }
     },
     "/api/customer/passes/unlimited/start-dates": {
