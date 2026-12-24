@@ -68,3 +68,15 @@ export const isMoneylessNexiPaymentOperation = (
 ) =>
   isDeclinedNexiPaymentOperation(operation) ||
   isPaymentOperationWithResult(operation, unfinishedOperationResults);
+
+/**
+ * Whether the operation is an authorization or capture that may hold money: it
+ * neither failed nor is known to be unfinished. A missing or unrecognized
+ * result counts.
+ */
+export const mayHoldNexiPayment = (
+  operation: Pick<NexiOperation, "operationType" | "operationResult">
+) =>
+  paymentOperationTypes.has(operation.operationType?.toUpperCase() ?? "") &&
+  !isNexiFailureResult(operation.operationResult) &&
+  !isMoneylessNexiPaymentOperation(operation);

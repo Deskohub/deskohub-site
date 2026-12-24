@@ -1486,6 +1486,38 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
     expect(result.provider.operationCount).toBe(2);
   });
 
+  test.each(["AUTHORIZED", "SOMETHING_NEW", undefined])(
+    "keeps a payment open when a declined try sits next to one reported as %p",
+    async (operationResult) => {
+      const declined = {
+        operationId: "declined-id",
+        operationType: "AUTHORIZATION",
+        operationResult: "DECLINED",
+      };
+      const second = {
+        operationId: "second-id",
+        operationType: "AUTHORIZATION",
+        ...(operationResult && { operationResult }),
+      };
+
+      for (const operations of [
+        [declined, second],
+        [second, declined],
+      ]) {
+        const result = await verify({
+          orderStatus: {
+            lastOperationType: "AUTHORIZATION",
+            order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+          },
+          operations,
+        });
+
+        expect(result.status).toBe("pending");
+        expect(result.provider.operationsHoldNoMoney).toBe(false);
+      }
+    }
+  );
+
   test("keeps the operation ID absent when the successful capture omits it", async () => {
     const result = await verify({
       orderStatus: {

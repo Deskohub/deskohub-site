@@ -21,6 +21,7 @@ import {
   isFailedNexiPaymentOperation,
   isMoneylessNexiPaymentOperation,
   isNexiFailureResult,
+  mayHoldNexiPayment,
 } from "../payment-operations";
 import type {
   CreateHostedPaymentPageInput,
@@ -688,9 +689,13 @@ const isExecutedPaymentOperation = (operation: Operation) =>
   isPaymentOperationType(operation.operationType) &&
   operation.operationResult === EXECUTED_OPERATION_RESULT;
 
-/** The first executed payment operation and the first failed one. */
+/**
+ * The first executed payment operation, the first failed one, and whether any
+ * may hold money: a customer can try again on the same order after a decline.
+ */
 const selectPaymentOperations = (operations: readonly Operation[]) => ({
   executedPaymentOperation: operations.find(isExecutedPaymentOperation),
+  mayHoldPayment: operations.some(mayHoldNexiPayment),
   failedOperation: operations.find(isFailedNexiPaymentOperation),
 });
 
@@ -763,12 +768,17 @@ const getPaymentMismatches = (
 };
 
 /**
- * Any mismatch fails the payment; otherwise an executed payment succeeds, a
- * failed operation or failure status fails it, and anything else is pending.
+ * Any mismatch fails the payment; otherwise an executed payment succeeds. A
+ * failed operation or failure status fails it, unless another operation may
+ * hold money. Anything else is pending.
  */
 const resolvePaymentOutcomeStatus = ({
   mismatches,
-  paymentOperations: { executedPaymentOperation, failedOperation },
+  paymentOperations: {
+    executedPaymentOperation,
+    failedOperation,
+    mayHoldPayment,
+  },
   providerStatus,
 }: {
   readonly mismatches: PaymentVerificationResult["mismatches"];
@@ -777,6 +787,7 @@ const resolvePaymentOutcomeStatus = ({
 }): PaymentOutcomeStatus => {
   if (mismatches.length > 0) return "failure";
   if (executedPaymentOperation) return "success";
+  if (mayHoldPayment) return "pending";
   if (failedOperation || isNexiFailureResult(providerStatus)) return "failure";
   return "pending";
 };

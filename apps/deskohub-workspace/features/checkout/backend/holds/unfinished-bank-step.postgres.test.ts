@@ -386,6 +386,15 @@ describe.skipIf(!testDatabase)(
           "an authorized order total",
           { ...bankStepOpen, totals: { authorizedAmount: "35000" } },
         ],
+        [
+          "a declined try next to an authorized one",
+          {
+            operations: [
+              { operationType: "AUTHORIZATION", operationResult: "DECLINED" },
+              { operationType: "AUTHORIZATION", operationResult: "AUTHORIZED" },
+            ],
+          },
+        ],
         ["an unknown result", authorization("SOMETHING_NEW")],
         ["no result", authorization()],
         [
