@@ -11,8 +11,8 @@ import {
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import { listAdministrationHeldPassChanges } from "./held-pass-changes-transport.server";
 import { isAdminPassViewsOpen } from "./pass-admin-access.server";
+import { listAdministrationHeldPassChanges } from "./pass-change-transport.server";
 import {
   listAdministrationPasses,
   readAdministrationCustomerPasses,

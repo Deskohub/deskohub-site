@@ -11,13 +11,13 @@ import {
   CurrentAdministrationCaller,
   dhwVersionHeader,
 } from "@deskohub/workspace-admin-api";
-import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import { Effect, Layer } from "effect";
 import { HttpClientRequest } from "effect/http";
 import { HttpApiMiddleware } from "effect/http-api";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
+import { PassChangeAdministration } from "@/features/passes/admin/pass-change-transport.server";
 import { PassWithdrawalAdministration } from "@/features/passes/admin/pass-withdrawals-transport.server";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
