@@ -72,7 +72,8 @@ export async function OrderAdministrationDetail({
 }) {
   const { orderId } = await params;
   const movements = await loadAdministrationFioMovements(orderId);
-  if (movements.length) {
+  const [movement] = movements;
+  if (movement) {
     return (
       <>
         <AdministrationPageHeader title={orderId} />
@@ -82,7 +83,15 @@ export async function OrderAdministrationDetail({
           source="order"
         />
         <div className="mt-6">
-          <OrderRelatedRecord locale={locale} reservationId={orderId} />
+          <OrderRelatedRecord
+            locale={locale}
+            {...(movement.orderKind === "pass-purchase"
+              ? {
+                  passId: movement.orderId ?? undefined,
+                  reservationId: undefined,
+                }
+              : { reservationId: orderId })}
+          />
         </div>
       </>
     );

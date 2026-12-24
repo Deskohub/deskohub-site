@@ -18,6 +18,7 @@ import { emailAutomationTickMinutes } from "@deskohub/workspace-admin-api";
 import { eq, sql } from "drizzle-orm";
 import {
   Array as Arr,
+  ConfigProvider,
   Deferred,
   Effect,
   Fiber,
@@ -485,6 +486,16 @@ type AutomationScenarioLayer = Awaited<
 /** The services a scenario's effects may use. */
 export type AutomationScenarioServices = Layer.Success<AutomationScenarioLayer>;
 
+/**
+ * Reads the environment at each use. Effect's default provider copies it
+ * once, which would hide a secret a test rotates.
+ */
+const liveEnvironment = ConfigProvider.layer(
+  ConfigProvider.make((path) =>
+    Effect.suspend(() => ConfigProvider.fromEnv().load(path))
+  )
+);
+
 /** Runs `effect` on the engine with the clock at `at`. */
 export const runEngineAt = <A, E>(
   effect: Effect.Effect<A, E, AutomationScenarioServices>,
@@ -494,7 +505,7 @@ export const runEngineAt = <A, E>(
   Effect.runPromise(
     TestClock.setTime(at.epochMilliseconds).pipe(
       Effect.andThen(effect),
-      Effect.provide(Layer.merge(layer, TestClock.layer()))
+      Effect.provide(Layer.mergeAll(layer, TestClock.layer(), liveEnvironment))
     )
   );
 
@@ -1209,7 +1220,9 @@ export const makeAutomationEngineScenario = async (input: {
               processor.process(unitId)
             )
           ),
-          Effect.provide(Layer.merge(layer, TestClock.layer()))
+          Effect.provide(
+            Layer.mergeAll(layer, TestClock.layer(), liveEnvironment)
+          )
         )
       );
       const done = Effect.runPromise(Effect.result(Fiber.join(fiber)));

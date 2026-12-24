@@ -130,6 +130,7 @@ const makeNexiGeneratedClient = Effect.fnUntraced(function* (
     () =>
       new NetworkError({
         message: "Failed to connect to Nexi",
+        timedOut: true,
       })
   );
 

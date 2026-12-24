@@ -9,6 +9,11 @@ import type {
   ValidationErrors,
 } from "next-safe-action";
 import type { SingleInputActionFn } from "next-safe-action/hooks";
+import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
+import {
+  type AdministrationRpcChange,
+  recordAdministrationAction,
+} from "@/features/admin-cli/administration-action-record.server";
 import type { AdministrationPath } from "@/features/administration/administration-href";
 import type { Locale } from "@/features/i18n";
 import { revalidateLocalizedPath } from "@/features/i18n/server/revalidate-localized-path";
@@ -24,6 +29,7 @@ import {
   runWorkspaceEffect,
   runWorkspaceEffectOrElse,
 } from "@/shared/backend/workspace-effect";
+import { administrationBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   PublicSafeActionError,
   type SafeActionFailure,
@@ -46,6 +52,17 @@ export class AdministrationRecordNotFound extends Data.TaggedError(
 const isAdministrationRecordNotFound = Predicate.isTagged(
   "AdministrationRecordNotFound"
 );
+
+/**
+ * The administration action couldn't be recorded, so it didn't run. It is
+ * the runtime's failure, not the handler's, so it reads as the action's
+ * fallback copy.
+ */
+class AdministrationActionUnrecorded extends Data.TaggedError(
+  "AdministrationActionUnrecorded"
+)<{
+  readonly cause: unknown;
+}> {}
 
 /** Next.js refused to revalidate a page a successful action changed. */
 class AdministrationRevalidationError extends Data.TaggedError(
@@ -134,6 +151,16 @@ export interface AdministrationActionOptions<
 > extends WorkspaceActionOptions<S> {
   /** Copy for the runtime's own failures, from the area's catalog. */
   readonly failureCopy: WorkspaceActionFailureCopy;
+  /**
+   * What the action's record says it changes, which `administrationRpcChange`
+   * answers for the RPC the handler calls when the Workspace backend runs the
+   * operation. The RPC's classification decides whether it is a read, so no
+   * action can call its own change one.
+   */
+  readonly change: (
+    input: StandardSchemaV1.InferOutput<S>,
+    context: WorkspaceActionContext<S>
+  ) => AdministrationRpcChange;
   /** What the handler needs besides the acting administrator and caller. */
   readonly capabilities: Layer.Layer<
     R,
@@ -216,13 +243,45 @@ const applySettledChanges = <A>({
   }),
 });
 
+const unrecorded = (cause: unknown) =>
+  new AdministrationActionUnrecorded({ cause });
+
+/**
+ * Records the change around `effect` when this process runs the operation.
+ * When the Workspace backend does, its administrator gate records it, so a
+ * change has one row wherever it runs. The row comes first: if it can't be
+ * written, nothing runs.
+ */
+const recorded = Effect.fnUntraced(function* <A, E, R>(
+  { change }: AdministrationRpcChange,
+  effect: Effect.Effect<A, E, R>
+) {
+  if (Option.isNone(change)) return yield* effect;
+  const { transport } = yield* administrationBackend.pipe(
+    Effect.mapError(unrecorded)
+  );
+  if (transport !== "local") return yield* effect;
+  return yield* recordAdministrationAction(
+    change.value,
+    effect,
+    Effect.mapError(unrecorded)
+  ).pipe(
+    Effect.provide(
+      Layer.catch(AdministrationActionLog.Live, (cause) =>
+        Layer.effect(AdministrationActionLog, Effect.fail(unrecorded(cause)))
+      )
+    )
+  );
+});
+
 /**
  * Defines an operator action of the Admin UI. The handler runs only for an
  * administrator: anyone else fails closed, without a redirect, before the
  * handler or its capabilities start. The handler acts as that
  * `CurrentAdministrator`, called through the Admin UI channel as
  * `CurrentAdministrationCaller`, its failures are worded through `publicFailure`,
- * and the pages and caches it changed are refreshed after it settles.
+ * and the pages and caches it changed are refreshed after it settles. A
+ * change is recorded before it runs, and how it ended after.
  */
 export const defineAdministrationAction = <
   S extends StandardSchemaV1,
@@ -243,6 +302,7 @@ export const defineAdministrationAction = <
 ) => {
   const {
     capabilities,
+    change,
     publicFailure,
     refreshes,
     revalidates,
@@ -253,9 +313,19 @@ export const defineAdministrationAction = <
   const toPublicFailure =
     (locale: Locale) =>
     (
-      failure: E | LE | AdministratorUnauthorizedError | PublicSafeActionError
+      failure:
+        | E
+        | LE
+        | AdministratorUnauthorizedError
+        | AdministrationActionUnrecorded
+        | PublicSafeActionError
     ) => {
-      if (failure instanceof PublicSafeActionError) return failure;
+      if (
+        failure instanceof PublicSafeActionError ||
+        failure instanceof AdministrationActionUnrecorded
+      ) {
+        return failure;
+      }
       const message = publicFailure?.(failure, locale);
       return message === undefined
         ? failure
@@ -265,7 +335,7 @@ export const defineAdministrationAction = <
   const action = defineWorkspaceAction(workspaceOptions, (input, context) =>
     requireAdministratorAuthorization.pipe(
       Effect.flatMap((administrator) =>
-        handler(input, context).pipe(
+        recorded(change(input, context), handler(input, context)).pipe(
           Effect.map(
             (result): SettledAdministrationAction<A> => ({
               result,

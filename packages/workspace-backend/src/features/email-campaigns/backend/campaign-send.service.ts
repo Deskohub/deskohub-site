@@ -1,5 +1,6 @@
 import { type EmailMessage, EmailServiceTag } from "@deskohub/email";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import type {
   CampaignAudienceId,
@@ -95,6 +96,9 @@ type CampaignRetryStarted = {
   readonly sendId: CampaignSendId;
   readonly retriedCount: number;
 };
+
+/** A send stays `sending` until its queued delivery is through. */
+const reportDelivering = () => reportVerdict("pending");
 
 /**
  * Campaign email or signing configuration a sending operation can't run
@@ -555,6 +559,7 @@ export class CampaignSendService extends Context.Service<
             Effect.tap(({ campaignId, sendId }) =>
               enqueueOrFail({ campaignId, sendId, deliveryAttempt: 1 })
             ),
+            Effect.tap(reportDelivering),
             Effect.map(
               ({ sendId, recipients }): CampaignSendStarted => ({
                 sendId,
@@ -579,6 +584,7 @@ export class CampaignSendService extends Context.Service<
               Effect.tap(({ sendId, deliveryAttempt }) =>
                 enqueueOrFail({ campaignId, sendId, deliveryAttempt })
               ),
+              Effect.tap(reportDelivering),
               Effect.map(
                 ({ sendId, retriedCount }): CampaignRetryStarted => ({
                   sendId,

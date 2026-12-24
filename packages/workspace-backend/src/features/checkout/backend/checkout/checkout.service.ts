@@ -91,10 +91,9 @@ import {
 } from "./pay-state";
 import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
+import { findReopenablePaymentPage } from "./payment-page-reopening";
 import {
-  decidePaymentPageReopening,
   getPaymentPageToReopen,
-  getReusableProviderRedirectUrl,
   isReusableAttemptState,
 } from "./reusable-payment-attempt";
 
@@ -399,8 +398,9 @@ export function makeCheckoutServiceLayer({
         yield* Effect.serviceOption(FioPollWake)
       );
 
-      const providerPageStatus = Option.getOrUndefined(
-        yield* Effect.serviceOption(PaymentPageProviderStatus)
+      const provideProviderPageStatus = Effect.provideService(
+        PaymentPageProviderStatus,
+        yield* PaymentPageProviderStatus
       );
       const provideSealedStateKeys = Effect.provideService(
         SealedStateKeys,
@@ -432,27 +432,15 @@ export function makeCheckoutServiceLayer({
           readonly locale: Locale;
         }) {
           const { attempt, reservation, expiresAt, locale } = input;
-          if (
-            !providerPageStatus ||
-            !qrPayments ||
-            attempt.provider !== "nexi"
-          ) {
+          if (!qrPayments || attempt.provider !== "nexi") {
             return paymentInProgress;
           }
-          const page = getPaymentPageToReopen(
-            attempt,
-            yield* currentPreciseInstant,
-            expiresAt
-          );
-          if ("closed" in page) return paymentInProgress;
-
-          const observation = yield* providerPageStatus.observe({
+          const page = yield* findReopenablePaymentPage({
             attempt,
             reservation,
-          });
-          if (observation === "activity" || observation === "inactive") {
-            return paymentInProgress;
-          }
+            cutoff: expiresAt,
+          }).pipe(provideProviderPageStatus);
+          if ("closed" in page) return paymentInProgress;
 
           // A settlement or termination can commit while the provider is
           // answering. Confirm the hold and the same card attempt again.
@@ -468,23 +456,12 @@ export function makeCheckoutServiceLayer({
           if (!currentCard || currentCard.id !== attempt.id)
             return paymentInProgress;
 
-          const now = yield* currentPreciseInstant;
           const currentPage = getPaymentPageToReopen(
             currentCard,
-            now,
+            yield* currentPreciseInstant,
             expiresAt
           );
-          if (
-            "closed" in currentPage ||
-            decidePaymentPageReopening(
-              currentCard,
-              now,
-              observation,
-              expiresAt
-            ) !== "open"
-          ) {
-            return paymentInProgress;
-          }
+          if ("closed" in currentPage) return paymentInProgress;
           return getHostedPaymentCheckoutResult(getReservationStatusPath, {
             locale,
             providerRedirectUrl: currentPage.providerRedirectUrl,
@@ -790,7 +767,8 @@ export function makeCheckoutServiceLayer({
       });
 
       // An existing provider session can settle independently. Returning its
-      // matching URL is idempotent recovery, not new payment initiation.
+      // matching URL is idempotent recovery, not new payment initiation. A
+      // page the provider closed leaves the customer to wait for its outcome.
       const findActiveAttemptResult = Effect.fnUntraced(function* ({
         reservation,
         state,
@@ -820,11 +798,12 @@ export function makeCheckoutServiceLayer({
         ) {
           return { status: "in_progress" as const };
         }
-        const providerRedirectUrl = getReusableProviderRedirectUrl(attempt);
-        if (
-          providerRedirectUrl &&
-          moneyEquals(attempt.amount, state.acceptedTotal)
-        ) {
+        const page = moneyEquals(attempt.amount, state.acceptedTotal)
+          ? yield* findReopenablePaymentPage({ attempt, reservation }).pipe(
+              provideProviderPageStatus
+            )
+          : undefined;
+        if (page && !("closed" in page)) {
           yield* Effect.logInfo(
             "Hosted payment checkout reused active provider session"
           );
@@ -835,13 +814,13 @@ export function makeCheckoutServiceLayer({
           });
           return getHostedPaymentCheckoutResult(getReservationStatusPath, {
             locale,
-            providerRedirectUrl,
+            providerRedirectUrl: page.providerRedirectUrl,
             workspaceReservationId: reservation.id,
           });
         }
 
         yield* Effect.logInfo(
-          "Hosted payment checkout returned in_progress: active attempt is not reusable for signed summary"
+          "Hosted payment checkout returned in_progress: active attempt has no page to reuse for signed summary"
         );
 
         return { status: "in_progress" as const };

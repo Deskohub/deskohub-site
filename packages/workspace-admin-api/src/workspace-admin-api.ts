@@ -22,6 +22,7 @@ import {
   readPreviewWithArguments,
   writeOperation,
 } from "./administration-operation";
+import { administrationSources } from "./administration-source";
 import { administrationCalendarDate } from "./calendar-date";
 import {
   DhwVersion,
@@ -966,7 +967,7 @@ export type AdministrationInvoiceNotices =
 export const AdministrationInvoiceCancellation = Schema.Struct({
   cancelledAt: Schema.String,
   cause: Schema.Literals(["invoice_cancellation", "reservation_cancellation"]),
-  source: Schema.Literals(["admin-ui", "dhw-cli", "assistant"]),
+  source: Schema.Literals(administrationSources),
   /** The administrator's login email when they cancelled. */
   actor: Schema.String,
   correctiveDocumentNumber: Schema.String,
@@ -1025,9 +1026,7 @@ export const AdministrationInvoiceListItem = Schema.Struct({
   source: Schema.Literals([
     "reservation-request",
     "post-order-link",
-    "admin-ui",
-    "dhw-cli",
-    "assistant",
+    ...administrationSources,
     "legacy",
   ]),
   /**
@@ -1292,6 +1291,11 @@ export const AdministrationOverview = Schema.Struct({
   ),
   /** Reservations the `needs_refund` filter finds. */
   refundAttention: fieldWithDefault(
+    AdministrationOverviewCount,
+    unreportedOverviewCount
+  ),
+  /** Customers' pass withdrawals that didn't finish in time and need staff. */
+  passWithdrawalAttention: fieldWithDefault(
     AdministrationOverviewCount,
     unreportedOverviewCount
   ),
@@ -1898,17 +1902,92 @@ export type AdministrationReservationWithdrawal =
   typeof AdministrationReservationWithdrawal.Type;
 
 /** `in_progress` means this attempt could not acquire or keep the claim. */
+const withdrawalRetryOutcome = Schema.Literals([
+  "settled",
+  "failed",
+  "already_settled",
+  "in_progress",
+]);
+
 export const AdministrationWithdrawalRetryResult = Schema.Struct({
-  outcome: Schema.Literals([
-    "settled",
-    "failed",
-    "already_settled",
-    "in_progress",
-  ]),
+  outcome: withdrawalRetryOutcome,
   withdrawal: AdministrationReservationWithdrawal,
 });
 export type AdministrationWithdrawalRetryResult =
   typeof AdministrationWithdrawalRetryResult.Type;
+
+/**
+ * A day whose booking a pass withdrawal hasn't ended yet, and why:
+ * `not-cancelled`, Dotypos hasn't cancelled it; `moved-to-kept-day`, staff
+ * moved it to `bookedOn`, a date the customer keeps; `two-bookings`, Dotypos
+ * has more than one booking for it; `booking-not-found`, Workspace asked for
+ * a booking and can't find it; `desk-move`, its move to another table hasn't
+ * finished.
+ */
+export const AdministrationPassWithdrawalDay = Schema.Struct({
+  date: Schema.String,
+  reason: Schema.Literals([
+    "not-cancelled",
+    "moved-to-kept-day",
+    "two-bookings",
+    "booking-not-found",
+    "desk-move",
+  ]),
+  /**
+   * Where to find the day's booking in Dotypos: the date it has there now, which
+   * staff may have changed. Two for two bookings; none when not known.
+   */
+  bookedOn: Schema.Array(Schema.String),
+});
+export type AdministrationPassWithdrawalDay =
+  typeof AdministrationPassWithdrawalDay.Type;
+
+/** A customer's withdrawal from a pass, and what holds it up. */
+export const AdministrationPassWithdrawal = Schema.Struct({
+  passId: AdministrationPassId,
+  product: Schema.Literals(["entry-pack", "unlimited"]),
+  submittedAt: Schema.String,
+  refundAmount: AdministrationMoney,
+  settlement: withdrawalSettlement,
+  steps: Schema.Array(administrationWithdrawalStep),
+  /** It should have finished by now, so staff need to look at it. */
+  isHeldUp: Schema.Boolean,
+  /**
+   * `pass-change`, an unfinished administrator change to the pass goes first;
+   * `dotypos-unavailable`, Dotypos can't be read, so `days` is unknown.
+   */
+  blocker: Schema.NullOr(
+    Schema.Literals(["pass-change", "dotypos-unavailable"])
+  ),
+  days: Schema.Array(AdministrationPassWithdrawalDay),
+  /**
+   * Days staff gave to another customer in Dotypos; their bookings stay, on the
+   * `bookedOn` date. It is empty when not known.
+   */
+  givenAwayDays: Schema.Array(
+    Schema.Struct({
+      date: Schema.String,
+      bookedOn: Schema.Array(Schema.String),
+    })
+  ),
+});
+export type AdministrationPassWithdrawal =
+  typeof AdministrationPassWithdrawal.Type;
+
+/** The oldest held-up pass withdrawals; `total` counts all of them. */
+export const AdministrationHeldPassWithdrawals = Schema.Struct({
+  total: Schema.Number,
+  withdrawals: Schema.Array(AdministrationPassWithdrawal),
+});
+export type AdministrationHeldPassWithdrawals =
+  typeof AdministrationHeldPassWithdrawals.Type;
+
+export const AdministrationPassWithdrawalRetryResult = Schema.Struct({
+  outcome: withdrawalRetryOutcome,
+  withdrawal: AdministrationPassWithdrawal,
+});
+export type AdministrationPassWithdrawalRetryResult =
+  typeof AdministrationPassWithdrawalRetryResult.Type;
 
 /** What restoring a cancelled reservation would do. */
 export const AdministrationReservationRestoration = Schema.Struct({
@@ -1960,6 +2039,22 @@ export const AdministrationReservationDetail = Schema.Struct({
     customerId: AdministrationDotyposCustomerId,
   }),
   canCancel: Schema.Boolean,
+  /**
+   * The booking is cancelled in Dotypos and Workspace still holds it, so
+   * cancelling the reservation finishes that cancellation without writing to
+   * Dotypos. Null otherwise, and from servers that predate finishing one.
+   */
+  dotyposCancellation: nullableField(
+    Schema.Struct({
+      /** The booking's Dotypos version, to send back when finishing. */
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      /**
+       * Workspace first saw the cancellation after the booked day, so staff
+       * must say whether it was made before the day ended.
+       */
+      asksCancelledInTime: Schema.Boolean,
+    })
+  ),
   withdrawal: Schema.NullOr(AdministrationReservationWithdrawal).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
   ),
@@ -2003,6 +2098,22 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
     Schema.Struct({
       invoice: Schema.Boolean,
       customerNotice: Schema.Boolean,
+    })
+  ),
+  /**
+   * Finishes a cancellation staff made in Dotypos: the detail's
+   * `dotyposCancellation` as the operator saw it. The server refuses it when
+   * the booking changed in Dotypos since. Released `dhw` binaries omit it.
+   */
+  dotyposCancellation: Schema.optionalKey(
+    Schema.Struct({
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      cancelledInTime: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Whether Dotypos cancelled the booking before the booked day ended in Prague. true returns its Entry pack entry to the customer; false keeps it used. Required when the reservation's dotyposCancellation.asksCancelledInTime is true. Ask the operator and pass their answer. Never assume, infer or default it; if they don't know, don't finish the cancellation.",
+        })
+      ),
     })
   ),
 });
@@ -2839,6 +2950,7 @@ export const AdministrationCalendarSale = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   start: Schema.String,
+  /** An all-day event's last day, or a timed one's end date-time. */
   end: Schema.String,
   status: Schema.String,
   eventUrl: Schema.String,
@@ -2847,6 +2959,8 @@ export const AdministrationCalendarSale = Schema.Struct({
       kind: Schema.Literal("associated"),
       discountId: AdministrationStoredDiscountId,
       discountLabel: Schema.String,
+      /** Customers never get the sale, because the event can't be read as one. */
+      withheldFromCustomers: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({ kind: Schema.Literal("missing-description") }),
     Schema.Struct({ kind: Schema.Literal("invalid-description") }),
@@ -3084,6 +3198,28 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
       destructiveOperation({
         idempotent: false,
         preview: readPreview("administration.getReservation"),
+      })
+    )
+  )
+  .add(
+    HttpApiEndpoint.get("listHeldPassWithdrawals", "/passes/held-withdrawals", {
+      success: AdministrationHeldPassWithdrawals,
+    }).annotate(AdministrationOperationBehavior, readOperation)
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "retryPassWithdrawal",
+      "/passes/:passId/withdrawal/retry",
+      {
+        params: { passId: AdministrationPassId },
+        success: AdministrationPassWithdrawalRetryResult,
+        error: [CliResourceNotFound.schema, CliServiceUnavailable.schema],
+      }
+    ).annotate(
+      AdministrationOperationBehavior,
+      destructiveOperation({
+        idempotent: false,
+        preview: readPreview("administration.listHeldPassWithdrawals"),
       })
     )
   )

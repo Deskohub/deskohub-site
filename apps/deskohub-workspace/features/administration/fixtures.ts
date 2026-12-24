@@ -362,6 +362,7 @@ export const loadFixtureReservation = (
     reservation,
     operatorNotice: null,
     canCancel: true,
+    dotyposCancellation: null,
     withdrawal: null,
     canRestore: false,
     restoration: null,

@@ -241,6 +241,16 @@ export const retryDotyposRequest =
     );
   };
 
+/**
+ * Gives a read whose profile sends it once the same retries as the others.
+ * For a caller that loses more by giving up than by asking again, and that
+ * accepts up to `maxRetries` more requests against the rate limit.
+ */
+export const retryDotyposRead =
+  dotyposRetryPolicy.retryWhile<DotyposReadFailure>((failure) =>
+    retryCeilings.transient(failure)
+  );
+
 const recordFirstUncertain = (
   firstUncertain: Ref.Ref<Option.Option<DotyposUncertain>>,
   outcome: DotyposAttemptFailure

@@ -458,6 +458,7 @@ describe.skipIf(!testDatabase)(
               Layer.mergeAll(
                 testDatabaseLayer(),
                 Layer.mock(AdvisoryAvailabilityInventory, {}),
+                Layer.mock(DotyposService, {}),
                 Layer.mock(CurrentCustomerAccount, {
                   peek: Effect.succeed({
                     kind: "unlinked",

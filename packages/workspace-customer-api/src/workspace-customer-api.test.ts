@@ -4,6 +4,7 @@ import { HttpApi, type HttpApiGroup, OpenApi } from "effect/http-api";
 import { CustomerAuthApi } from "./customer-auth-api";
 import { CustomerBookingSelection } from "./customer-booking-selection";
 import {
+  CustomerAccessCodeUnavailable,
   CustomerBookedSelection,
   CustomerInvitedReservation,
   CustomerReservationAccess,
@@ -281,6 +282,20 @@ describe("WorkspaceCustomerApi", () => {
     expect(Schema.decodeUnknownSync(legacyContract)(activePeople)).toEqual(
       legacyPeople
     );
+  });
+
+  test("a build from before the code's opening time still reads the refusal", () => {
+    const shippedRefusal = Schema.Struct({
+      _tag: Schema.Literal("CustomerAccessCodeUnavailable"),
+    });
+    const current = Schema.encodeUnknownSync(CustomerAccessCodeUnavailable)(
+      new CustomerAccessCodeUnavailable({ shownFrom: "2026-08-12T22:00:00Z" })
+    );
+
+    expect(current).toMatchObject({ shownFrom: "2026-08-12T22:00:00Z" });
+    expect(Schema.decodeUnknownSync(shippedRefusal)(current)).toEqual({
+      _tag: "CustomerAccessCodeUnavailable",
+    });
   });
 
   test("describes every operation with a unique operationId", () => {

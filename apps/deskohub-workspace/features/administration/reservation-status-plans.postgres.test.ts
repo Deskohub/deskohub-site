@@ -1,14 +1,22 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { safeReservationSelection } from "@deskohub/workspace-backend/features/administration/administration-read-core";
+import { equalsAny } from "@deskohub/workspace-backend/db/equals-any";
+import {
+  safePaymentAttemptSelection,
+  safeReservationSelection,
+} from "@deskohub/workspace-backend/features/administration/administration-read-core";
 import {
   reservationStatusCondition,
   reservationStatusLabel,
 } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { count, desc } from "drizzle-orm";
-import { workspaceReservations } from "@/db/schema";
-import { fixtureReservationAuthorId } from "@/shared/testing/workspace-fixtures.test-utils";
+import { Effect } from "effect";
+import { paymentAttempts, workspaceReservations } from "@/db/schema";
+import {
+  fixtureReservationAuthorId,
+  workspaceFixtures,
+} from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
 const testDatabase = await createWorkspacePostgresSuiteDatabase("status_plans");
@@ -24,6 +32,9 @@ const bookingCount = 5000;
  */
 const costLimit = 20_000;
 
+/** Reading the ended bookings once per payment on this page costs about 7,000. */
+const paymentsCostLimit = 1_000;
+
 describe.skipIf(!testDatabase)(
   "cost of the reservation status queries on disposable Postgres",
   () => {
@@ -35,12 +46,14 @@ describe.skipIf(!testDatabase)(
         `insert into workspace_reservations
           (id, checkout_attempt_key, dotypos_customer_id, author_account_id,
            dotypos_reservation_id, reservation_state, payment_state,
-           fulfillment_state, reservation_details, locale, paid_at, fulfilled_at)
-        select id, id, 'synthetic-customer', $1, id, 'confirmed',
-          'paid', 'fulfilled',
+           fulfillment_state, reservation_details, locale, paid_at, fulfilled_at,
+           reservation_cancelled_at)
+        select 'booking-' || n, 'booking-' || n, 'synthetic-customer', $1,
+          'booking-' || n,
+          case when n % 2 = 0 then 'cancelled' else 'confirmed' end, 'paid', 'fulfilled',
           '{"kind":"cowork","entryTier":"open-space","coffee":false}', 'en-US',
-          now(), now()
-        from (select 'booking-' || generate_series(1, $2::int) as id) as ids`,
+          now(), now(), case when n % 2 = 0 then now() end
+        from generate_series(1, $2::int) as n`,
         [fixtureReservationAuthorId, bookingCount]
       );
       await pool.query(
@@ -48,6 +61,27 @@ describe.skipIf(!testDatabase)(
           (id, workspace_reservation_id, provider, provider_order_id, state,
            amount_value, amount_exponent, currency)
         select 'attempt-' || id, id, 'nexi', id, 'paid', 12000, 2, 'CZK'
+        from workspace_reservations`
+      );
+      const accountId = await Effect.runPromise(
+        workspaceFixtures(db).customerAccount()
+      );
+      await pool.query(
+        `insert into contract_withdrawals
+          (contract_kind, contract_id, customer_account_id, locale,
+           contract_label, submitted_at, period_ends_at, paid_amount_value,
+           refund_amount_value, amount_exponent, currency)
+        select 'reservation', id, $1, 'en-US', 'Synthetic booking', now(),
+          now() + interval '1 day', 12000, 12000, 2, 'CZK'
+        from workspace_reservations`,
+        [accountId]
+      );
+      await pool.query(
+        `insert into reservation_access_grants
+          (workspace_reservation_id, device_id, state, reservation_starts_at,
+           access_starts_at, access_ends_at, failed_at, failure_code)
+        select id, 'synthetic-door', 'failed', now(), now(),
+          now() + interval '1 day', now(), 'synthetic_failure'
         from workspace_reservations`
       );
       await pool.query("analyze");
@@ -90,5 +124,24 @@ describe.skipIf(!testDatabase)(
         expect(await estimatedCost(total)).toBeLessThan(costLimit);
       }
     );
+
+    test("reads a page's payments without reading every booking per payment", async () => {
+      const page = await Effect.runPromise(
+        db
+          .select({ id: workspaceReservations.id })
+          .from(workspaceReservations)
+          .limit(25)
+      );
+      const payments = db
+        .select(safePaymentAttemptSelection)
+        .from(paymentAttempts)
+        .where(
+          equalsAny(
+            paymentAttempts.workspaceReservationId,
+            page.map(({ id }) => id)
+          )
+        );
+      expect(await estimatedCost(payments)).toBeLessThan(paymentsCostLimit);
+    });
   }
 );

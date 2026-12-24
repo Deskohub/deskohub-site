@@ -313,6 +313,22 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
       customerNotice: Schema.Boolean,
     })
   ),
+  /**
+   * Finishes a cancellation staff made in Dotypos: the detail's
+   * `dotyposCancellation` as the operator saw it. The server refuses it when
+   * the booking changed in Dotypos since. Released `dhw` binaries omit it.
+   */
+  dotyposCancellation: Schema.optionalKey(
+    Schema.Struct({
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      cancelledInTime: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Whether Dotypos cancelled the booking before the booked day ended in Prague. true returns its Entry pack entry to the customer; false keeps it used. Required when the reservation's dotyposCancellation.asksCancelledInTime is true. Ask the operator and pass their answer. Never assume, infer or default it; if they don't know, don't finish the cancellation.",
+        })
+      ),
+    })
+  ),
 });
 export type AdministrationReservationCancellationInput =
   typeof AdministrationReservationCancellationInput.Type;

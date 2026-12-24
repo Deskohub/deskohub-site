@@ -1,3 +1,4 @@
+import { reportChanged } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import {
   audienceFilterUsage,
@@ -75,14 +76,14 @@ export interface ICampaignAudienceService {
     audienceId: CampaignAudienceId
   ) => Effect.Effect<
     CampaignAudience,
-    CampaignAudienceNotFound | EffectDrizzleQueryError
+    CampaignAudienceNotFound | EffectDrizzleQueryError | SqlError.SqlError
   >;
   /** Makes an archived audience selectable again. */
   readonly unarchive: (
     audienceId: CampaignAudienceId
   ) => Effect.Effect<
     CampaignAudience,
-    CampaignAudienceNotFound | EffectDrizzleQueryError
+    CampaignAudienceNotFound | EffectDrizzleQueryError | SqlError.SqlError
   >;
   /**
    * Deletes an audience no draft campaign uses and no condition of a
@@ -218,6 +219,31 @@ export class CampaignAudienceService extends Context.Service<
         }
       );
 
+      /** Repeating it keeps when the audience was first archived. */
+      const setArchived = (audienceId: CampaignAudienceId, archived: boolean) =>
+        transaction(
+          Effect.gen(function* () {
+            const updatedAt = yield* currentInstant;
+            const before = yield* db
+              .select()
+              .from(emailCampaignAudiences)
+              .where(eq(emailCampaignAudiences.id, audienceId))
+              .for("update")
+              .pipe(Effect.flatMap(requireUpdated(audienceId)));
+            const audience = yield* db
+              .update(emailCampaignAudiences)
+              .set({
+                archivedAt: archived ? (before.archivedAt ?? updatedAt) : null,
+                updatedAt,
+              })
+              .where(eq(emailCampaignAudiences.id, audienceId))
+              .returning()
+              .pipe(Effect.flatMap(requireUpdated(audienceId)));
+            yield* reportChanged((before.archivedAt !== null) !== archived);
+            return audience;
+          })
+        );
+
       return {
         list: Effect.fn("CampaignAudienceService.list")(function* ({
           includeArchived,
@@ -269,30 +295,11 @@ export class CampaignAudienceService extends Context.Service<
             .returning()
             .pipe(Effect.flatMap(requireUpdated(audienceId)));
         }),
-        archive: Effect.fn("CampaignAudienceService.archive")(
-          function* (audienceId) {
-            const archivedAt = yield* currentInstant;
-            return yield* db
-              .update(emailCampaignAudiences)
-              .set({
-                archivedAt: sql`coalesce(${emailCampaignAudiences.archivedAt}, ${sql.param(archivedAt, emailCampaignAudiences.archivedAt)})`,
-                updatedAt: archivedAt,
-              })
-              .where(eq(emailCampaignAudiences.id, audienceId))
-              .returning()
-              .pipe(Effect.flatMap(requireUpdated(audienceId)));
-          }
+        archive: Effect.fn("CampaignAudienceService.archive")((audienceId) =>
+          setArchived(audienceId, true)
         ),
         unarchive: Effect.fn("CampaignAudienceService.unarchive")(
-          function* (audienceId) {
-            const updatedAt = yield* currentInstant;
-            return yield* db
-              .update(emailCampaignAudiences)
-              .set({ archivedAt: null, updatedAt })
-              .where(eq(emailCampaignAudiences.id, audienceId))
-              .returning()
-              .pipe(Effect.flatMap(requireUpdated(audienceId)));
-          }
+          (audienceId) => setArchived(audienceId, false)
         ),
         delete: Effect.fn("CampaignAudienceService.delete")((audienceId) =>
           transaction(deleteUnused(audienceId))

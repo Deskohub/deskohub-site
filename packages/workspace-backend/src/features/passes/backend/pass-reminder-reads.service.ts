@@ -1,4 +1,4 @@
-import type { DotyposCustomerId, DotyposTableId } from "@deskohub/dotypos";
+import type { DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type {
@@ -38,13 +38,13 @@ import {
   orders,
   passEntryClaims,
   passPurchases,
-  workspaceReservations,
 } from "../../../db/schema";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
 import { hasVerifiedActiveLogin } from "../../account/backend/customer-account-by-email";
-import { AdvisoryAvailabilityInventory } from "../../reservation/backend/availability-inventory";
+import type { AdvisoryAvailabilityInventory } from "../../reservation/backend/availability-inventory";
 import { hasClaimablePassOrder } from "./entry-pack-payment-eligibility";
 import { hasPendingPassChange } from "./pass-administration-pending";
+import { readLastPassDeskLabel } from "./pass-desks";
 import { hasUnlimitedRenewalOverlap } from "./unlimited-pass-window";
 
 type PassReminderHolder = {
@@ -111,14 +111,9 @@ export class PassReminderReads extends Context.Service<
     PassReminderReads,
     Effect.gen(function* () {
       const { db } = yield* WorkspaceDatabase;
-      const inventory = yield* AdvisoryAvailabilityInventory;
-      const loadDeskLabels = inventory.tables.pipe(
-        Effect.timeout("3 seconds"),
-        Effect.map(
-          (tables) => new Map(tables.map(({ id, name }) => [id, name?.trim()]))
-        ),
-        Effect.orElseSucceed(() => undefined)
-      );
+      const deskReads = yield* Effect.context<
+        WorkspaceDatabase | DotyposService | AdvisoryAvailabilityInventory
+      >();
 
       const listDue = Effect.fn("PassReminderReads.listDue")(function* (
         input: ListDuePassReminders
@@ -131,14 +126,16 @@ export class PassReminderReads extends Context.Service<
         "PassReminderReads.readWithDeskLabel"
       )((input: ReadDuePassReminder) =>
         Effect.Do.pipe(
-          Effect.bind("labels", () => loadDeskLabels),
+          Effect.bind("deskLabel", () =>
+            readLastPassDeskLabel(input.passId).pipe(Effect.provide(deskReads))
+          ),
           // Both time and eligibility can change during the provider read.
           Effect.bind("now", () => currentInstant),
           Effect.bind("rows", ({ now }) =>
             queryDuePasses(db, { ...input, now })
           ),
-          Effect.map(({ rows: [row], labels }) =>
-            Option.fromNullishOr(row && toCandidate(row, labels))
+          Effect.map(({ rows: [row], deskLabel }) =>
+            Option.fromNullishOr(row && toCandidate(row, deskLabel))
           )
         )
       );
@@ -147,7 +144,12 @@ export class PassReminderReads extends Context.Service<
         (input: ReadDuePassReminder) =>
           queryDuePasses(db, input).pipe(
             Effect.flatMap(([row]) => {
-              if (row?.deskId) return readWithDeskLabel(input);
+              if (
+                input.includeDeskLabel &&
+                row?.kind === "unlimited" &&
+                row.tier !== "open-space"
+              )
+                return readWithDeskLabel(input);
               return Effect.succeed(
                 Option.fromNullishOr(row && toCandidate(row))
               );
@@ -181,14 +183,6 @@ const queryDuePasses = Effect.fn("PassReminderReads.queryDuePasses")(function* (
       where ${passEntryClaims.passId} = ${passPurchases.id}
         and ${ne(passEntryClaims.status, "released")}
     ))`;
-  const assignedDesk = sql<DotyposTableId | null>`(
-      select ${workspaceReservations.passDayTableId}
-      from ${workspaceReservations}
-      where ${workspaceReservations.passId} = ${passPurchases.id}
-        and ${ne(passPurchases.tier, "open-space")}
-      order by ${workspaceReservations.serviceDate}
-      limit 1
-    )`;
   const rows = yield* db
     .select({
       kind: passPurchases.product,
@@ -200,10 +194,6 @@ const queryDuePasses = Effect.fn("PassReminderReads.queryDuePasses")(function* (
       validFrom: passPurchases.validFrom,
       packSize: passPurchases.entryCount,
       entriesLeft: kind === "entry-pack" ? entriesLeft : sql<null>`null`,
-      deskId:
-        kind === "unlimited" && "passId" in input && input.includeDeskLabel
-          ? assignedDesk
-          : sql<null>`null`,
     })
     .from(passPurchases)
     .innerJoin(orders, eq(orders.id, passPurchases.id))
@@ -271,18 +261,16 @@ const toCandidate = (
     kind,
     entriesLeft,
     packSize,
-    deskId,
     dotyposCustomerId,
     ...pass
   }: Effect.Success<ReturnType<typeof queryDuePasses>>[number],
-  labels?: ReadonlyMap<DotyposTableId, string | undefined>
+  deskLabel?: string
 ): PassReminderCandidate | undefined => {
   if (!dotyposCustomerId) return;
   if (kind === "entry-pack") {
     if (entriesLeft === null || packSize === null) return;
     return { ...pass, dotyposCustomerId, kind, entriesLeft, packSize };
   }
-  const deskLabel = deskId ? labels?.get(deskId) : undefined;
   return {
     ...pass,
     dotyposCustomerId,

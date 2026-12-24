@@ -17,6 +17,7 @@ import {
 } from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
 import { Context, Effect, Layer, Option } from "effect";
 import type { RenderedWorkspaceEmail } from "../../../../shared/backend/email/render-react-email";
@@ -31,6 +32,7 @@ import {
   isCustomerOwnAuthor,
   type ReservationAuthor,
 } from "../../../account/backend/reservation-author-directory.service";
+import type { ReturnedPackEntry } from "../../../passes/backend/entry-pack-redemption";
 import { createReservationAccessToken } from "../../../reservation/backend/reservation-access-token";
 import {
   getReservationAccessPath,
@@ -73,6 +75,8 @@ export interface IWorkspaceReservationEmailService {
     readonly reservation: WorkspaceReservationDetails;
     /** The cancellation's recorded `reservation_cancelled_at`. */
     readonly cancelledAt: Temporal.Instant;
+    /** The entry the cancellation gave back to the customer's Entry pack. */
+    readonly returnedEntry: ReturnedPackEntry | null;
   }) => Effect.Effect<void, EmailSendError>;
   /**
    * Tells the customer that an administrator restored their cancelled
@@ -89,8 +93,26 @@ export interface IWorkspaceReservationEmailService {
      * earlier code no longer works.
      */
     readonly accessReissued: boolean;
+    /** Whether the reservation took back the entry its cancellation returned. */
+    readonly entryRetaken: boolean;
   }) => Effect.Effect<void, EmailSendError>;
 }
+
+/** The last day a returned entry can be used, unless its pack has expired. */
+const getEntryLastDay = (
+  { validUntil }: ReturnedPackEntry,
+  returnedAt: Temporal.Instant
+) => {
+  const entryLastDay = Temporal.PlainDate.from(validUntil).subtract({
+    days: 1,
+  });
+  return Temporal.PlainDate.compare(
+    getWorkspaceDate(returnedAt),
+    entryLastDay
+  ) <= 0
+    ? { entryLastDay }
+    : undefined;
+};
 
 const authorConfirmationCategory = "workspace-reservation-author-confirmation";
 const workspaceNetworkQrContentId = "workspace-wifi-qr";
@@ -482,18 +504,23 @@ export class WorkspaceReservationEmailService extends Context.Service<
       return {
         sendCancellationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendCancellationEmail"
-        )(({ reservation, cancelledAt }) =>
+        )(({ reservation, cancelledAt, returnedEntry }) =>
           sendCustomerNotice({
             reservation,
             cancelledAt,
             category: "workspace-reservation-cancellation",
             render: (locale) =>
-              renderReservationCancellationEmail({ locale, reservation }),
+              renderReservationCancellationEmail({
+                locale,
+                reservation,
+                ...(returnedEntry &&
+                  getEntryLastDay(returnedEntry, cancelledAt)),
+              }),
           })
         ),
         sendRestorationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendRestorationEmail"
-        )(({ reservation, cancelledAt, accessReissued }) =>
+        )(({ reservation, cancelledAt, accessReissued, entryRetaken }) =>
           sendCustomerNotice({
             reservation,
             cancelledAt,
@@ -511,6 +538,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
               return yield* renderReservationRestorationEmail({
                 locale,
                 reservation,
+                entryRetaken,
                 ...(accessUrl && { accessUrl }),
               });
             }),

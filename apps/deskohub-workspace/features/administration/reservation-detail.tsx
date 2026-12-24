@@ -225,6 +225,7 @@ function ReservationSummarySection({
           )}
           <ReservationCancellation
             canCancel={detail.canCancel}
+            dotyposCancellation={detail.dotyposCancellation}
             invoice={detail.invoice}
             reservationId={reservation.id}
           />

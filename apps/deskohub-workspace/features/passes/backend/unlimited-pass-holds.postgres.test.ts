@@ -23,6 +23,10 @@ import {
   CustomerPassLayers,
 } from "@deskohub/workspace-backend/features/customer-api/customer-pass-layers";
 import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
+import {
+  makeUnlimitedDraftProvider,
+  unlimitedPurchaseTestLayer,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -53,10 +57,7 @@ import {
   workspaceReservations,
 } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
-import {
-  holdCustomerAccountAndPassPurchase,
-  WorkspaceLockSections,
-} from "@/db/workspace-locks";
+import { WorkspaceLockSections } from "@/db/workspace-locks";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import {
@@ -1183,22 +1184,6 @@ it("Continue acknowledges retired predecessors when a stale date prevents a draf
   );
 });
 
-function makeUnlimitedDraftProvider() {
-  return makeInMemoryDotypos({
-    tables: [
-      Schema.decodeUnknownSync(DotyposTableSchema)({
-        id: tableId,
-        _cloudId: "1",
-        display: true,
-        enabled: true,
-        name: "Synthetic reserved desk",
-        seats: "1",
-        tags: ["cowork:reserved-desk"],
-      }),
-    ],
-  });
-}
-
 it("uses the website's dates, holds and fresh Pay continuation for an Unlimited purchase", async () => {
   const accountId = newAccountId();
   const holderAccountId = newAccountId();
@@ -1671,67 +1656,20 @@ it("recovers payment after the buyer edits an agent's Unlimited Details handoff"
   );
 });
 
-function unlimitedNewDraftLayer(
+const unlimitedNewDraftLayer = (
   accountId: ReturnType<typeof newAccountId>,
   email: string,
   dotypos: typeof DotyposService.Service
-) {
-  const session = {
-    ...testSessionProfile,
-    accountId,
-    email,
-    deletionRequested: false,
-  };
-  const testDatabase = requireTestDatabase(database);
-  return Layer.mergeAll(
-    testDatabase.layer,
-    Layer.succeed(DotyposService, dotypos),
-    WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
-    WorkspaceReservationRepository.Default.pipe(
-      Layer.provide(testDatabase.layer)
-    ),
-    Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
-      listLimitations: () => Effect.succeed([]),
+) =>
+  Layer.mergeAll(
+    unlimitedPurchaseTestLayer({
+      testDatabase: requireTestDatabase(database),
+      accountId,
+      email,
+      dotypos,
     }),
-    Layer.mock(CurrentCustomerAccount, {
-      requireActive: Effect.succeed(session),
-      peek: Effect.succeed({
-        kind: "linked",
-        session,
-        account: { accountId, dotyposCustomerId: customerId },
-        autoLinked: false,
-      }),
-    }),
-    Layer.mock(CustomerAccountSections, {
-      withActiveAccount: (buyer, operation, options) => {
-        const hold = options?.passPurchaseOrderId
-          ? holdCustomerAccountAndPassPurchase(
-              buyer,
-              options.passPurchaseOrderId
-            )
-          : WorkspaceLockSections.customerAccount(buyer);
-        return hold(
-          Effect.provideService(operation, HeldCustomerAccount, {
-            accountId: buyer,
-            email,
-          })
-        );
-      },
-    }),
-    Layer.mock(CustomerAccountContactService, {}),
-    passCheckoutTestServices(Effect.succeed(true)),
-    Layer.mock(DiscountService, {
-      quote: ({ product, discountableSubtotal }) =>
-        Effect.succeed({
-          product,
-          discountableSubtotal,
-          discountedSubtotal: discountableSubtotal,
-          totalDiscount: currencyCZK(0),
-          discounts: [],
-        }),
-    })
+    passCheckoutTestServices(Effect.succeed(true))
   );
-}
 
 it("starts a renewal at the source's exclusive end and rejects a replay with a changed source", async () => {
   const provider = makeUnlimitedDraftProvider();

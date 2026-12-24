@@ -451,7 +451,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         {
           id: dayReservationId,
           date: reservedDate,
-          tableId: "synthetic-desk-2",
+          passDayTableId: "synthetic-desk-2",
           accessIssued: true,
         },
       ]);
@@ -472,6 +472,22 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(links.get(dayReservationId)).toEqual({
         passId: unlimitedId,
         product: "unlimited",
+      });
+    });
+
+    test("keeps the pack link on a booking whose entry went back", async () => {
+      await database.pool.query(
+        "update pass_entry_claims set status = 'released' where reservation_id = $1",
+        [packReservationId]
+      );
+      await database.pool.query(
+        "update workspace_reservations set reservation_confirmed_at = now() where id = $1",
+        [packReservationId]
+      );
+      const links = await run(readReservationPassLinks([packReservationId]));
+      expect(links.get(packReservationId)).toEqual({
+        passId,
+        product: "entry-pack",
       });
     });
   }

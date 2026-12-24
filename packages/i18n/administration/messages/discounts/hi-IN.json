@@ -152,6 +152,8 @@
   "discountsCalendarOpenEvent": "Google Calendar में खोलें: {title}",
   "discountsCalendarEditDiscount": "छूट संपादित करें: {title}",
   "discountsCalendarAssociated": "जुड़ा हुआ",
+  "discountsCalendarWithheld": "लागू नहीं",
+  "discountsCalendarWithheldHint": "ग्राहकों को यह ऑफ़र नहीं मिलता। इवेंट का नाम होना चाहिए और वह पूरे दिन का होना चाहिए। अगर वह किसी दोहराई जाने वाली शृंखला का हिस्सा है, तो वह शृंखला भी पूरे दिन की होनी चाहिए।",
   "discountsCalendarDiscountNotFound": "छूट नहीं मिली",
   "discountsCalendarInvalidDescription": "अमान्य विवरण",
   "discountsCalendarMissingDiscountId": "छूट ID नहीं है",

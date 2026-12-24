@@ -82,7 +82,7 @@ export const getReservationStatusTool = defineSignedInAgentTool({
   name: "get_reservation_status",
   title: "Check a Deskohub Workspace reservation",
   description:
-    "Reports the status of one of the signed-in customer's own orders, such as confirmed, cancelled, or expired, with its time and price. It never returns door codes or contact details; the customer finds those on the status page.",
+    "Reports the status of one of the signed-in customer's own orders, such as confirmed, cancelled, or expired, with its time and price. It never returns door codes or contact details; the customer finds those on the status page. The door code shows there from 00:00 Prague time on the day the reservation's access starts.",
   scope: "reservations:read",
   readOnly: true,
   unavailableCode: "reservations_unavailable",

@@ -12,6 +12,10 @@ import type {
   AutomationPreviewStatusType as AutomationPreviewStatus,
   AutomationDryRunType as DryRunReport,
 } from "@deskohub/workspace-admin-api";
+import {
+  type AdministrationVerdict,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import { automationPageCursor } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-page-cursor";
 import { automationTickAtOrAfter } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
@@ -610,7 +614,8 @@ export class AutomationDryRun extends Context.Service<
             ),
             Effect.flatMap(({ draft, now, reusable, occurrence }) =>
               Option.match(reusable, {
-                onSome: Effect.succeed,
+                onSome: (preview) =>
+                  Effect.as(reportDryRun(preview, "unchanged"), preview),
                 onNone: () =>
                   createPreview(
                     {
@@ -622,6 +627,8 @@ export class AutomationDryRun extends Context.Service<
                       now,
                     },
                     occurrence
+                  ).pipe(
+                    Effect.tap((preview) => reportDryRun(preview, "changed"))
                   ),
               })
             ),
@@ -858,7 +865,11 @@ export class AutomationDryRun extends Context.Service<
         AutomationEvaluationFacts.Live,
         CampaignCandidateRepository.Live,
         WorkspaceDotyposLayer,
-        PassReminderReads.Default.pipe(Layer.provide(WorkspaceDatabase.Default))
+        PassReminderReads.Default.pipe(
+          Layer.provide(
+            Layer.merge(WorkspaceDatabase.Default, WorkspaceDotyposLayer)
+          )
+        )
       )
     )
   );
@@ -932,6 +943,12 @@ const nextFires = (
   }
   return fires;
 };
+
+/** Reports a dry run that is still running as `pending`, else as `finished`. */
+const reportDryRun = (
+  { status }: AutomationPreviewRow,
+  finished: AdministrationVerdict
+) => reportVerdict(status === "running" ? "pending" : finished);
 
 const previewStatus = (
   preview: AutomationPreviewRow

@@ -11,6 +11,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -36,6 +37,8 @@ import {
   PaymentAdministrationService,
 } from "./payment-administration.service";
 
+const actionLog = inMemoryAdministrationActionLog();
+
 const settlementId = "0199a6f0-0000-7000-8000-000000000001";
 const orderId = orderIdSchema.make("0199a6f0-0000-7000-8000-0000000000aa");
 const refundedAt = Temporal.Instant.from("2026-11-02T10:00:00Z");
@@ -56,6 +59,9 @@ const pendingRefund: FioStaffSettlement = {
   discrepancyReason: null,
   refundedAt: null,
   refundTargetValue: 125_000,
+  canRecordRefund: true,
+  orderKind: "reservation",
+  recoveryNeededReview: false,
 };
 
 const nexiOrderId = NexiOrderIdSchema.make("synthetic-nexi-order");
@@ -100,6 +106,7 @@ type Scenario =
   | "movements"
   | "queue"
   | "refund"
+  | "refundUnmatched"
   | "refundMissing"
   | "refundFailing"
   | "queueDefect"
@@ -137,7 +144,12 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
       return Effect.succeed(
         scenario === "refundMissing"
           ? null
-          : { ...pendingRefund, disposition: "refunded", refundedAt }
+          : {
+              ...pendingRefund,
+              ...(scenario === "refundUnmatched" && { orderId: null }),
+              disposition: "refunded",
+              refundedAt,
+            }
       );
     },
   });
@@ -215,7 +227,9 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
     AdminPaymentsRpcHandlersOver.pipe(
       Layer.provide(Layer.merge(settlements, payments))
     ),
-    RequireAdministratorLive.pipe(Layer.provide(grants)),
+    RequireAdministratorLive.pipe(
+      Layer.provide(Layer.merge(grants, actionLog.layer))
+    ),
     CallerContextLive.pipe(Layer.provide(Layer.merge(session, reviewers))),
     callerContext
   );
@@ -303,6 +317,15 @@ test("records a manual refund as a mutation", async () => {
     },
   });
   expect(calls.refunded).toBe(settlementId);
+});
+
+test("records the return of a transfer that belongs to no order", async () => {
+  expect((await runPayments("refundUnmatched")).result).toEqual(
+    Result.succeed({
+      result: { refundedAt: "2026-11-02T10:00:00Z" },
+      invalidated: [],
+    })
+  );
 });
 
 test("refuses a settlement that isn't waiting for a refund", async () => {

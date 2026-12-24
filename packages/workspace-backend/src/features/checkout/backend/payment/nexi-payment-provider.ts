@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   classifyNexiFailureStatus,
+  type ExternalAPIError,
   getNexiPaymentMetadata,
   isDeclinedNexiPaymentOperation,
   isNexiRequestRejection,
+  type NetworkError,
   NexiCorrelationIdSchema,
   NexiCurrencySchema,
   NexiCustomerReferenceSchema,
@@ -25,6 +27,22 @@ import {
 } from "./payment-provider";
 
 const encodeAmount = Schema.encodeEffect(NexiAmountFromWorkspaceMoney);
+
+/**
+ * Why Nexi created no payment page, from its response status, its validated
+ * error code, or the kind of transport failure.
+ */
+const getCreationFailureStatus = (cause: ExternalAPIError | NetworkError) => {
+  if (cause._tag === "NetworkError") {
+    if (cause.requestNotSent) return NEXI_HPP_REQUEST_NOT_SENT_STATUS;
+    return cause.timedOut ? "hpp_create_timeout" : "hpp_create_network_error";
+  }
+  if (cause.statusCode === undefined) return "hpp_create_invalid_response";
+  return ["hpp_create_http", cause.statusCode, cause.errorCode]
+    .filter((part) => part !== undefined)
+    .join("_");
+};
+
 const decodeCurrency = Schema.decodeUnknownEffect(NexiCurrencySchema);
 
 export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
@@ -99,17 +117,15 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
                 return new PaymentProviderError({
                   message: "Nexi hosted payment page creation failed.",
                   cause,
-                  transportErrorTag: cause._tag,
+                  creationFailureStatus: getCreationFailureStatus(cause),
                   ...(requestNotSent && {
                     creationRejection: {
                       failureCode: NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-                      providerStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
                     },
                   }),
                   ...(rejected && {
                     creationRejection: {
                       failureCode: "nexi_hpp_create_failed",
-                      providerStatus: "hpp_create_failed",
                     },
                   }),
                 });

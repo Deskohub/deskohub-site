@@ -13,6 +13,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -31,6 +32,8 @@ import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repos
 import { adminCustomersRpcHandlersOver } from "./admin-customers-rpc-handlers";
 import { AdministrationCustomerReads } from "./administration-customer-reads.service";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const customerId = DotyposCustomerIdSchema.make("customer-synthetic");
 const customer = Schema.decodeSync(DotyposCustomerSchema)({
@@ -119,9 +122,12 @@ const run = (
     adminCustomersRpcHandlersOver(Layer.merge(directory, reads)),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(scenario.caller !== "customer"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(scenario.caller !== "customer"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(

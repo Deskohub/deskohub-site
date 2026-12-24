@@ -10,6 +10,10 @@ import {
   requiredEmailLocale,
 } from "@deskohub/workspace-admin-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  reportChanged,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import { ensureSavedAudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-usage";
 import {
@@ -254,6 +258,7 @@ export class AutomationLifecycle extends Context.Service<
 
       const transition = <E>(
         name: string,
+        target: "active" | "paused" | "archived",
         apply: (
           input: TransitionInput
         ) => Effect.Effect<void, DatabaseQueryError | E, WorkspaceTransaction>
@@ -267,6 +272,9 @@ export class AutomationLifecycle extends Context.Service<
               Effect.bind("now", () => lifecycleInstant),
               Effect.bind("copy", () => loadAutomationWorkingCopy(campaignId)),
               Effect.tap(({ copy, now }) => apply({ copy, now })),
+              Effect.tap(({ copy }) =>
+                reportChanged(copy.campaign.status !== target)
+              ),
               Effect.flatMap(() => readDetail(campaignId))
             )
           );
@@ -312,9 +320,13 @@ export class AutomationLifecycle extends Context.Service<
         get,
         updateFlow,
         activate,
-        pause: transition("AutomationLifecycle.pause", pauseIn),
-        resume: transition("AutomationLifecycle.resume", resumeIn),
-        archive: transition("AutomationLifecycle.archive", archiveIn),
+        pause: transition("AutomationLifecycle.pause", "paused", pauseIn),
+        resume: transition("AutomationLifecycle.resume", "active", resumeIn),
+        archive: transition(
+          "AutomationLifecycle.archive",
+          "archived",
+          archiveIn
+        ),
         listVersions,
         getVersion,
       } satisfies IAutomationLifecycle;
@@ -383,7 +395,7 @@ const activateIn = (input: {
           Option.isSome(latest) &&
           latest.value.draftHash === publishable.draftHash
         ) {
-          return Effect.succeed(latest.value.id);
+          return Effect.as(reportVerdict("unchanged"), latest.value.id);
         }
         if (!previewIsCurrent(flow, preview.asOf, now)) {
           return Effect.fail(new AutomationPreviewRequired(input));
@@ -411,7 +423,8 @@ const activateIn = (input: {
               activatedBy: input.activatedBy,
               activatedAt,
             })
-          )
+          ),
+          Effect.tap(() => reportVerdict("changed"))
         );
       }
     ),

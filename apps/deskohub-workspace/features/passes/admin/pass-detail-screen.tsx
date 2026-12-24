@@ -40,6 +40,7 @@ import {
   passValidityRange,
 } from "./pass-presentation";
 import type { AdminPassDetail } from "./pass-reads";
+import { PassWithdrawalSection } from "./pass-withdrawal-section";
 import { UnlimitedDayCalendar } from "./unlimited-day-calendar";
 
 export async function AdminPassDetailScreen({
@@ -68,6 +69,20 @@ type PassDetailProps = {
   readonly locale: Locale;
 };
 
+/** The table of the member's next day, else of the pass's last booked day. */
+const nextPassTableId = ({
+  days,
+  today,
+}: Pick<AdminPassDetail, "days" | "today">) => {
+  const booked = days.filter(
+    ({ status, tableId }) =>
+      tableId && status !== "cancelled" && status !== "hold_expired"
+  );
+  const next =
+    booked.find(({ date }) => date && date >= today) ?? booked.at(-1);
+  return next?.tableId;
+};
+
 export function AdminPassDetailView({
   detail,
   locale,
@@ -79,7 +94,7 @@ export function AdminPassDetailView({
 }) {
   const { pass } = detail;
   const purchaseDateLabel = detail.paidAt ? m.passesOrderedAt : m.passesCreated;
-  const tableId = pass.tier === "open-space" ? null : detail.days[0]?.tableId;
+  const tableId = pass.tier === "open-space" ? null : nextPassTableId(detail);
   const desk = tableId ? (detail.deskLabels.get(tableId) ?? tableId) : null;
   return (
     <AdministrationPage>
@@ -114,6 +129,12 @@ export function AdminPassDetailView({
               {passValidityRange(pass, locale)}
             </p>
           </div>
+          {detail.withdrawalProgress && (
+            <PassWithdrawalSection
+              locale={locale}
+              withdrawal={detail.withdrawalProgress}
+            />
+          )}
           {pass.product === "entry-pack" ? (
             <EntryLedger detail={detail} locale={locale} />
           ) : (

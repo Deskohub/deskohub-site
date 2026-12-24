@@ -277,6 +277,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             "update workspace_reservations set reservation_state='cancelled', reservation_cancelled_at=now() where id=$1",
             [reservationId]
           );
+          await database.pool.query(
+            "update pass_entry_claims set status='released' where reservation_id=$1",
+            [reservationId]
+          );
           return {
             outcome: "cancelled" as const,
             email: "not_requested" as const,

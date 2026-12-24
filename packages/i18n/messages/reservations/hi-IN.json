@@ -51,5 +51,14 @@
       }
     }
   ],
+  "reservationPaymentRetrySettling": "पिछला भुगतान अब भी पूरा हो सकता है। दोबारा भुगतान करने से पहले कुछ मिनट बाद स्थिति फिर से देखें।",
+  "reservationPaymentRetrySpotUnavailable": "आपकी जगह अब उपलब्ध नहीं है। फिर से बुक करने के लिए नया समय चुनें।",
+  "reservationPaymentRetryPaid": "इस बुकिंग का भुगतान हो चुका है। आपको दोबारा भुगतान करने की ज़रूरत नहीं है।",
+  "reservationPaymentRetryInProgress": "इस बुकिंग का भुगतान पहले से चल रहा है। दोबारा भुगतान करने से पहले उसकी स्थिति देखें।",
+  "reservationPaymentRetryLatePayment": "इस बुकिंग का पिछला भुगतान देर से पहुँचा। कृपया दोबारा भुगतान न करें: आगे क्या होगा, यह बुकिंग की स्थिति में दिखेगा।",
+  "reservationPaymentRetrySuperseded": "इस बुकिंग की जगह दूसरी बुकिंग ने ले ली है, इसलिए अब इसका भुगतान नहीं हो सकता।",
+  "reservationPaymentRetryCancelled": "यह बुकिंग रद्द हो चुकी है, इसलिए अब इसका भुगतान नहीं हो सकता।",
+  "reservationPaymentRetryEnded": "इस बुकिंग का समय बीत चुका है। फिर से बुक करने के लिए नया समय चुनें।",
+  "reservationPaymentRetryUnavailable": "इस बुकिंग का दोबारा भुगतान नहीं हो सकता। नई बुकिंग करें या मदद चाहिए तो हमसे संपर्क करें।",
   "reservationErrorMessage": "भुगतान शुरू नहीं हो सका। कृपया अपना विवरण जाँचें और फिर से कोशिश करें।"
 }

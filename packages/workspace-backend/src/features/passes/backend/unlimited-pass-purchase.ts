@@ -24,6 +24,7 @@ import {
 import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
 import type { UnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import {
+  getUnlimitedPassEndDate,
   type UnlimitedPassSelection,
   unlimitedPassRequiresEarlyStart,
   unlimitedPassSelectionSchema,
@@ -69,6 +70,7 @@ import {
   requirePassPurchasesEnabled,
 } from "./entry-pack-purchase";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
+import { readPassDesksToKeep } from "./pass-desks";
 import { readUnlimitedPassDays } from "./settle-unlimited-pass-days";
 import {
   offersUnlimitedAutoRenewal,
@@ -76,12 +78,15 @@ import {
 } from "./unlimited-auto-renewal";
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
 import {
+  findUnfinishedUnlimitedDrafts,
+  findUnlimitedPurchaseBeingPaid,
+} from "./unlimited-pass-drafts";
+import {
   attemptUnlimitedPassHolds,
   releaseUnlimitedPassDays,
 } from "./unlimited-pass-holds";
 import {
   findPendingUnlimitedRenewal,
-  readUnlimitedPassDesk,
   readUnlimitedPassRenewal,
   readUnlimitedPassSelection,
   recordUnlimitedPassOrder,
@@ -115,6 +120,11 @@ export const readUnlimitedCheckoutRenewal = Effect.fn(
 class UnlimitedPassDraftVoided extends Data.TaggedError(
   "UnlimitedPassDraftVoided"
 )<{ readonly blockingDates: readonly PlainDate[] }> {}
+
+/** The buyer's abandoned purchases, to retire before this one takes places. */
+class UnfinishedUnlimitedDrafts extends Data.TaggedError(
+  "UnfinishedUnlimitedDrafts"
+)<{ readonly orderIds: readonly OrderId[] }> {}
 
 const rejectedHoldDates = (
   days: Effect.Success<ReturnType<typeof readUnlimitedPassDays>>
@@ -232,6 +242,66 @@ const retireUnrecordedUnlimitedDraft = Effect.fn(
     .onConflictDoNothing();
 });
 
+type OwnedUnlimitedOrder = NonNullable<
+  Effect.Success<ReturnType<typeof findOwnedPassPurchaseOrder>>
+>;
+
+/** Ends a draft nobody paid for. Undefined when it is no longer one. */
+const voidUnpaidUnlimitedDraft = Effect.fnUntraced(function* (
+  draft: OwnedUnlimitedOrder
+) {
+  if (isVoidedUnlimitedDraft(draft)) return draft.purchase;
+  if (hasPassPurchasePaymentStarted(draft.order)) return undefined;
+  const { db } = yield* WorkspaceDatabase;
+  const [voided] = yield* db
+    .update(passPurchases)
+    .set({ status: "void" })
+    .where(
+      and(
+        eq(passPurchases.id, draft.purchase.id),
+        eq(passPurchases.status, "pending_payment")
+      )
+    )
+    .returning();
+  return voided;
+});
+
+/**
+ * Payment admission takes the same order section and refuses a void purchase,
+ * so a draft is either retired or being paid, never both.
+ */
+const retireAbandonedUnlimitedDraft = Effect.fn(
+  "retireAbandonedUnlimitedDraft"
+)(function* (buyerAccountId: CustomerAccountId, orderId: OrderId) {
+  const accounts = yield* CustomerAccountSections;
+  yield* accounts.withActiveAccount(
+    buyerAccountId,
+    Effect.gen(function* () {
+      const draft = yield* findOwnedPassPurchaseOrder(
+        orderId,
+        buyerAccountId,
+        "unlimited"
+      );
+      if (!draft) return;
+      const voided =
+        draft.purchase.status === "void"
+          ? draft.purchase
+          : yield* voidUnpaidUnlimitedDraft(draft);
+      if (!voided) return;
+      // Days that stay booked still count as taken for the new purchase.
+      yield* releaseUnlimitedPassDays(voided).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "Abandoned Unlimited pass days need reconciliation",
+            { error }
+          )
+        )
+      );
+    }),
+    { passPurchaseOrderId: orderId }
+  );
+});
+
 export type UnlimitedPassPurchaseInput = {
   readonly orderId: OrderId;
   readonly locale: Locale;
@@ -250,7 +320,7 @@ export type UnlimitedPassPurchaseInput = {
 };
 
 const requireUnpaidUnlimitedOrder = Effect.fnUntraced(function* (
-  entry: Effect.Success<ReturnType<typeof findOwnedPassPurchaseOrder>>
+  entry: OwnedUnlimitedOrder | undefined
 ) {
   if (
     entry &&
@@ -271,7 +341,6 @@ export const beginUnlimitedPassPurchase = Effect.fn(
   const current = yield* CurrentCustomerAccount;
   const session = yield* current.requireActive;
   const accounts = yield* CustomerAccountSections;
-  const { db } = yield* WorkspaceDatabase;
   const holderEmail = input.holderEmail?.trim().toLowerCase();
   const giftEmail =
     holderEmail && holderEmail !== session.email.toLowerCase()
@@ -349,21 +418,7 @@ export const beginUnlimitedPassPurchase = Effect.fn(
               retiredPredecessorOrderIds.push(priorOrderId);
               return;
             }
-            let voided: Purchase | undefined;
-            if (isVoidedUnlimitedDraft(prior)) {
-              voided = prior.purchase;
-            } else if (prior.order.paymentState === "not_started") {
-              [voided] = yield* db
-                .update(passPurchases)
-                .set({ status: "void" })
-                .where(
-                  and(
-                    eq(passPurchases.id, priorOrderId),
-                    eq(passPurchases.status, "pending_payment")
-                  )
-                )
-                .returning();
-            }
+            const voided = yield* voidUnpaidUnlimitedDraft(prior);
             if (!voided) return;
             retiredPredecessorOrderIds.push(priorOrderId);
             yield* releaseUnlimitedPassDays(voided);
@@ -372,7 +427,34 @@ export const beginUnlimitedPassPurchase = Effect.fn(
         );
       }
       yield* requireGiftDetails;
-      return yield* continueUnlimitedPassPurchase(input, session, giftEmail);
+      const retiredDraftIds = new Set<OrderId>();
+      return yield* continueUnlimitedPassPurchase(
+        input,
+        session,
+        giftEmail,
+        retiredDraftIds
+      ).pipe(
+        Effect.tapErrorTag("UnfinishedUnlimitedDrafts", ({ orderIds }) =>
+          Effect.forEach(
+            orderIds,
+            (id) => {
+              retiredDraftIds.add(id);
+              return retireAbandonedUnlimitedDraft(session.accountId, id);
+            },
+            { discard: true }
+          )
+        ),
+        // Another tab can start a draft between the retirement and the retry.
+        Effect.retry({
+          times: 3,
+          while: ({ _tag }) => _tag === "UnfinishedUnlimitedDrafts",
+        }),
+        Effect.catchTag("UnfinishedUnlimitedDrafts", () =>
+          Effect.fail(
+            new EntryPackPurchaseError({ reason: "purchase-conflict" })
+          )
+        )
+      );
     })
   );
   return { outcome, retiredPredecessorOrderIds };
@@ -383,7 +465,8 @@ const continueUnlimitedPassPurchase = Effect.fn(
 )(function* (
   input: UnlimitedPassPurchaseInput,
   session: CustomerAccountSession,
-  giftEmail: string | undefined
+  giftEmail: string | undefined,
+  retiredDraftIds: ReadonlySet<OrderId>
 ) {
   const current = yield* CurrentCustomerAccount;
   const accounts = yield* CustomerAccountSections;
@@ -476,10 +559,9 @@ const continueUnlimitedPassPurchase = Effect.fn(
             reason: "renewal-unavailable",
           });
         }
-        const preferredDeskId =
-          renewsPassId && input.selection.tier !== "open-space"
-            ? yield* readUnlimitedPassDesk(renewsPassId)
-            : undefined;
+        const preferredDeskIds = renewsPassId
+          ? yield* readPassDesksToKeep(renewsPassId)
+          : [];
         const contacts = yield* CustomerAccountContactService;
         const standing = yield* current.peek;
         let buyerCustomerId: DotyposCustomerId | undefined;
@@ -522,6 +604,24 @@ const continueUnlimitedPassPurchase = Effect.fn(
           : buyer;
 
         const { selection, locale, orderId, referralCode } = input;
+        const beingPaid = yield* findUnlimitedPurchaseBeingPaid({
+          buyerAccountId: buyer.accountId,
+          holderAccountId: holder.accountId,
+          validFrom: selection.startDate,
+          validUntil: getUnlimitedPassEndDate(selection.startDate),
+        });
+        if (beingPaid) {
+          return yield* new EntryPackPurchaseError({
+            reason: "payment-in-progress",
+            orderId: beingPaid,
+          });
+        }
+        const drafts = yield* findUnfinishedUnlimitedDrafts(buyer.accountId);
+        const orderIds = drafts.flatMap(({ id }) =>
+          retiredDraftIds.has(id) ? [] : [id]
+        );
+        if (orderIds.length > 0)
+          return yield* new UnfinishedUnlimitedDrafts({ orderIds });
         const product = { kind: "unlimited", tier: selection.tier } as const;
         const discounts = yield* DiscountService;
         const quote = yield* discounts.quote({
@@ -535,7 +635,7 @@ const continueUnlimitedPassPurchase = Effect.fn(
           ...(referralCode !== undefined && { referralCode }),
         });
         purchase = yield* withUnlimitedPassCapacity(
-          { selection, startDate, ...(preferredDeskId && { preferredDeskId }) },
+          { selection, startDate, preferredDeskIds },
           ({ days }) =>
             transaction(
               recordUnlimitedPassOrder({

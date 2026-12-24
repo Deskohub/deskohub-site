@@ -122,6 +122,17 @@ describe("AutomationRunTimeline", () => {
           ),
         ],
         [
+          {
+            kind: "deferred",
+            stepId: "send",
+            detail: { cause: "shared-email-address", recheckAt },
+          },
+          m.emailAutomationRunsEventDeferredSharedAddress(
+            { date: date(recheckAt) },
+            options
+          ),
+        ],
+        [
           { kind: "send-queued", stepId: "send", detail: { sendId: "send-1" } },
           m.emailAutomationRunsEventSendQueued({}, options),
         ],

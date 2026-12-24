@@ -16,7 +16,7 @@ const { DATABASE_URL, DATABASE_URL_UNPOOLED } = Schema.decodeUnknownSync(
 
 export default defineConfig({
   schema: [
-    "../../packages/workspace-backend/src/db/schema/index.ts",
+    "../../packages/workspace-backend/src/db/schema/migration-schema.ts",
     "../../packages/workspace-backend/src/db/schema/auth.ts",
   ],
   out: "../../packages/workspace-backend/src/db/migrations",

@@ -152,6 +152,8 @@
   "discountsCalendarOpenEvent": "Open {title} in Google Calendar",
   "discountsCalendarEditDiscount": "Edit discount for {title}",
   "discountsCalendarAssociated": "Associated",
+  "discountsCalendarWithheld": "Not applied",
+  "discountsCalendarWithheldHint": "Customers don't get this sale. The event needs a title and must be all-day, as must any series it belongs to.",
   "discountsCalendarDiscountNotFound": "Discount not found",
   "discountsCalendarInvalidDescription": "Invalid description",
   "discountsCalendarMissingDiscountId": "No discount ID",

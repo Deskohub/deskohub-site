@@ -133,7 +133,9 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
       )
       .handle("listPasses", ({ query: { locale = defaultLocale } }) =>
         Effect.flatMap(CustomerPasses, (passes) => passes.list(locale)).pipe(
-          Effect.provide(Layer.mergeAll(passReads, layers.inventory)),
+          Effect.provide(
+            Layer.mergeAll(passReads, layers.inventory, layers.dotypos)
+          ),
           runToCompletion,
           answerPassFailure("customerApi.listPasses")
         )

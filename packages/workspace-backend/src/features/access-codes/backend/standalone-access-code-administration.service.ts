@@ -16,10 +16,11 @@ import type {
   StandaloneAccessCodeCreationOutcome,
   StandaloneAccessCodeFailureCode,
   StandaloneAccessCodeProviderVariance,
-  StandaloneAccessCodeSource,
 } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import { standaloneAccessCodeAttemptStaleAfterMilliseconds } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
+import { reportAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
+import type { AdministrationSource } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   localDateTimeToInstant,
@@ -72,7 +73,7 @@ interface IStandaloneAccessCodeAdministration {
   readonly create: (input: {
     readonly attemptId: AdministrationStandaloneAccessCodeAttemptId;
     readonly actor: AdministratorAccountActor;
-    readonly source: StandaloneAccessCodeSource;
+    readonly source: AdministrationSource;
     readonly request: AdministrationStandaloneAccessCodeCreateInput;
     readonly providerCredentialRemovedAttemptId?: AdministrationStandaloneAccessCodeAttemptId;
   }) => Effect.Effect<
@@ -475,7 +476,13 @@ export class StandaloneAccessCodeAdministration extends Context.Service<
                       "Both standalone access codes are in use for this device and window."
                     )
                   ),
-              })
+              }),
+              Effect.tap(({ outcome }) =>
+                reportAnswer(outcome, {
+                  created: "changed",
+                  "already-created": "unchanged",
+                })
+              )
             );
           }
         ),

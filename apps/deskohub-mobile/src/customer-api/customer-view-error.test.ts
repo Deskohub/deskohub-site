@@ -56,7 +56,12 @@ const cases: ReadonlyArray<readonly [CustomerRequestFailure, CustomerViewError["
   [new CustomerAvatarRejected({ reason: "file-too-large" }), "AvatarRejected", false],
   [new CustomerMarketingPreferencesRejected({ reason: "stale-context" }), "MarketingPreferencesStale", false],
   [new CustomerReservationNotFound(), "NotFound", false],
-  [new CustomerAccessCodeUnavailable(), "AccessCodeUnavailable", false],
+  [new CustomerAccessCodeUnavailable({}), "AccessCodeUnavailable", false],
+  [
+    new CustomerAccessCodeUnavailable({ shownFrom: "2026-08-12T22:00:00Z" }),
+    "AccessCodeUnavailable",
+    false,
+  ],
   [new CustomerInvoiceNotIssued(), "InvoiceNotIssued", false],
   [new CustomerAuthRejected({ reason: "forbidden", code: "SESSION_NOT_FRESH" }), "AuthRejected", false],
   [new CustomerRequestTimedOut(), "TimedOut", true],

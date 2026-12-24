@@ -1,7 +1,7 @@
 import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { withCoworkProductFields } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, not, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   WorkspaceDatabase,
@@ -9,6 +9,7 @@ import {
 } from "../../../db/database.service";
 import { retryDatabaseRead } from "../../../db/retry-database-read";
 import {
+  reservationAccessGrants,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../../db/schema";
@@ -56,6 +57,41 @@ export const findWorkspaceReservationByIdWithDatabase = Effect.fn(
   },
   (effect, reservationId) => effect.pipe(Effect.annotateLogs({ reservationId }))
 );
+
+/**
+ * Whether a reservation is paid, confirmed, not withdrawn and not over yet.
+ * Its access grant holds the end, which follows a booking moved in Dotypos.
+ */
+export const isWorkspaceBookingRunningWithDatabase = Effect.fn(
+  "workspaceReservations.isBookingRunning"
+)(function* (id: WorkspaceReservationId, db: WorkspaceDatabaseClient) {
+  const running = yield* db
+    .select({ id: workspaceReservations.id })
+    .from(reservationAccessGrants)
+    .innerJoin(
+      workspaceReservations,
+      eq(
+        workspaceReservations.id,
+        reservationAccessGrants.workspaceReservationId
+      )
+    )
+    .where(
+      and(
+        eq(workspaceReservations.id, id),
+        eq(workspaceReservations.paymentState, "paid"),
+        eq(workspaceReservations.reservationState, "confirmed"),
+        gt(reservationAccessGrants.accessEndsAt, Temporal.Now.instant()),
+        not(isWithdrawnReservation)
+      )
+    )
+    .limit(1);
+  return running.length > 0;
+});
+
+export const isWorkspaceBookingRunning = (id: WorkspaceReservationId) =>
+  Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+    isWorkspaceBookingRunningWithDatabase(id, db)
+  );
 
 /** Which of them their customer withdrew from (`isWithdrawnReservation`). */
 export const findWithdrawnReservationsWithDatabase = Effect.fn(

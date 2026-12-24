@@ -3571,6 +3571,9 @@ describe("AdministrationService reservation restoration", () => {
         null, // refundTargetValue
         attempt.refundedAmountValue,
         attempt.refundedAt?.toString() ?? null,
+        // An unpaid QR payment's transfers record a refund, not a paid one's.
+        null,
+        null,
         attempt.amountValue,
         attempt.amountExponent,
         attempt.currency,

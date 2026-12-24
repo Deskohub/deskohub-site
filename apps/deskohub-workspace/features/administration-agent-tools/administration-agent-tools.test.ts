@@ -197,6 +197,18 @@ describe("administration agent tool for restoring a reservation", () => {
   });
 });
 
+test("tells the assistant how to answer whether a booking was cancelled in time", () => {
+  const cancel = agentTools.find(
+    ({ name }) => name === "admin_cancel_reservation"
+  );
+  const published = cancel?.input["~standard"].jsonSchema.input({
+    target: "draft-2020-12",
+  });
+  expect(JSON.stringify(published)).toMatch(
+    /"cancelledInTime":\{[^}]*"description":"[^"]+"/
+  );
+});
+
 describe("administration agent tool derivation", () => {
   const Secret = Schema.String.annotate({ credential: true });
   const apiWith = <Group extends HttpApiGroup.Constraint>(group: Group) =>

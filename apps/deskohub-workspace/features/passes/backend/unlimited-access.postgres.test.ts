@@ -448,6 +448,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               Layer.mergeAll(
                 database.layer,
                 Layer.mock(AdvisoryAvailabilityInventory, {}),
+                Layer.mock(DotyposService, {}),
                 Layer.mock(CurrentCustomerAccount, {
                   peek: Effect.succeed({
                     kind: "unlinked",
@@ -1083,6 +1084,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             Layer.mergeAll(
               database.layer,
               Layer.mock(AdvisoryAvailabilityInventory, {}),
+              Layer.mock(DotyposService, {}),
               Layer.mock(CurrentCustomerAccount, {
                 peek: Effect.succeed({
                   kind: "unlinked",
