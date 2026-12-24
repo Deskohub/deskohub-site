@@ -65,7 +65,7 @@ const readConsumedEntries = (
       dotyposReservationId: workspaceReservations.dotyposReservationId,
       date: passEntryClaims.date,
       cancelledAt: workspaceReservations.reservationCancelledAt,
-      startsAt: reservationAccessGrants.scheduledAccessStartsAt,
+      startsAt: reservationAccessGrants.accessStartsAt,
       endsAt: reservationAccessGrants.accessEndsAt,
     })
     .from(passEntryClaims)

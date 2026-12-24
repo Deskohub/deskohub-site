@@ -39,7 +39,6 @@ export const reconcileReservationAccess = Effect.fn(
       fulfillmentState: workspaceReservations.fulfillmentState,
       grantId: reservationAccessGrants.id,
       grantState: reservationAccessGrants.state,
-      scheduledAccessStartsAt: reservationAccessGrants.scheduledAccessStartsAt,
       accessStartsAt: reservationAccessGrants.accessStartsAt,
       accessEndsAt: reservationAccessGrants.accessEndsAt,
       providerCredentialId: reservationAccessGrants.providerCredentialId,
@@ -127,8 +126,7 @@ export const reconcileReservationAccess = Effect.fn(
   if (Option.isNone(interval)) return;
   const { startsAt, endsAt } = interval.value;
   const timingChanged =
-    !row.scheduledAccessStartsAt.equals(startsAt) ||
-    !row.accessEndsAt.equals(endsAt);
+    !row.accessStartsAt.equals(startsAt) || !row.accessEndsAt.equals(endsAt);
   if (Temporal.Instant.compare(endsAt, now) <= 0) {
     if (timingChanged && pinMayStillWork) {
       yield* grants.markUncertain({

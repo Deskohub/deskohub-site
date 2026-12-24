@@ -386,7 +386,6 @@ const seedAccessGrant = (reservationId: WorkspaceReservationId) =>
         providerCredentialId: IgloohomePinIdSchema.make(sensitive("pin")),
         accessCode: AlgoPinSchema.make(sensitiveDigits()),
         accessName: sensitive("access-name"),
-        scheduledAccessStartsAt: at("2026-09-01T07:00:00Z"),
         accessStartsAt: at("2026-09-01T06:45:00Z"),
         accessEndsAt: at("2026-09-01T15:15:00Z"),
         issuedAt: at("2026-09-01T06:30:00Z"),

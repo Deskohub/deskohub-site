@@ -155,9 +155,6 @@ describe.skipIf(!testDatabase)(
           expect(requestedHours).toHaveLength(1);
           const [requested] = requestedHours;
           if (!requested) return;
-          expect(
-            grant.scheduledAccessStartsAt.equals(reservation.reservedFrom)
-          ).toBe(true);
           expect(grant.accessStartsAt.equals(reservation.reservedFrom)).toBe(
             true
           );
@@ -229,7 +226,6 @@ describe.skipIf(!testDatabase)(
               deviceId: IgloohomeDeviceIdSchema.make("fixture-ek1"),
               state,
               accessName: "Deskohub synthetic-cancelled-grant",
-              scheduledAccessStartsAt: upcoming.reservedFrom,
               accessStartsAt: upcoming.reservedFrom,
               accessEndsAt: upcoming.reservedUntil,
               providerCredentialId: IgloohomePinIdSchema.make(

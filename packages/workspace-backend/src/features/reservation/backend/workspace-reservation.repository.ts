@@ -95,6 +95,7 @@ import {
 import type { UnboundPassDayHold } from "../../passes/backend/pass-day-hold-ownership";
 import type { PendingPassDayCapacity } from "../../passes/backend/pending-pass-day-capacity";
 import { ReferralInvitationLedger } from "../../referrals/referral-invitation-ledger";
+import { retireCurrentAccessPin } from "../../reservation-access/backend/reservation-access-pins";
 import { recordReservationInviteeNotices } from "../../reservation-invitees/backend/record-reservation-invitee-notices";
 import {
   deleteOfficeInvitees,
@@ -1251,12 +1252,20 @@ const isActiveSessionTaken = (error: EffectDrizzleQueryError) =>
     Option.exists((constraint) => constraint === activeCheckoutSessionIndex)
   );
 
-/** Expires the grant and forgets its access code. */
+/**
+ * Expires the grant and forgets its access code. The PIN's own record keeps
+ * the hours the lock still accepts it.
+ */
 const expireAccessGrant = Effect.fnUntraced(function* (
   grantId: LockedAccessGrant["id"],
   now: Temporal.Instant
 ) {
   const { db } = yield* WorkspaceTransaction;
+  yield* retireCurrentAccessPin({
+    grantId,
+    reason: "booking_cancelled",
+    retiredAt: now,
+  });
   yield* db
     .update(reservationAccessGrants)
     .set({
