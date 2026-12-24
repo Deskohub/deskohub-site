@@ -15,7 +15,6 @@ import {
 } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
-  currentInstant,
   type PlainDate,
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -48,12 +47,7 @@ import {
 } from "../backend/settle-unlimited-pass-days";
 import { findMarkedPassDayBookings } from "../backend/unlimited-pass-holds";
 import { releaseWithdrawnPassDays } from "../backend/unlimited-pass-withdrawals";
-
-/**
- * A withdrawal normally settles within minutes. After this long staff are
- * told, whatever holds it up, including a settlement job that stopped running.
- */
-const heldUpAfter = { hours: 1 } as const;
+import { heldUpBefore } from "./held-up";
 
 const passKinds = ["entry-pack", "unlimited-pass"] as const;
 
@@ -78,10 +72,6 @@ const passWithdrawals = Effect.map(WorkspaceDatabase, ({ db }) =>
       eq(passPurchases.id, contractWithdrawals.contractId)
     )
     .$dynamic()
-);
-
-const heldUpBefore = Effect.map(currentInstant, (now) =>
-  now.subtract(heldUpAfter)
 );
 
 const isHeldUp = (before: Temporal.Instant) =>

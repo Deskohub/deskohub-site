@@ -78,6 +78,24 @@
   "passesAudit": "Auditná história",
   "passesWithdrawalSubmitted": "Podané odstúpenie od zmluvy",
   "passesWithdrawalCompleted": "Zrušenie po odstúpení dokončené",
+  "passesHeldChangesTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} zmena permanentky viazne.",
+        "countPlural=few": "{formattedCount} zmeny permanentiek viaznu.",
+        "countPlural=many": "{formattedCount} zmeny permanentiek viazne.",
+        "countPlural=other": "{formattedCount} zmien permanentiek viazne."
+      }
+    }
+  ],
+  "passesHeldChangesDescription": "Systém to skúša ďalej a každú zmenu sám dokončí alebo vráti, zvyčajne do dňa po tom, čo Dotypos znova funguje. Otvorte permanentku a zistite, ktoré rezervácie v Dotypose skontrolovať. Ak zmena viazne dlhšie, napíšte vývojárom.",
+  "passesHeldChangesItem": "{product}, {change}, zadané {time}",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
@@ -105,7 +123,7 @@
   "passesWithdrawalDayNotCancelled": "Dotypos túto rezerváciu ešte nezrušil. Systém to skúša ďalej. Ak zostane, zrušte ju v Dotypose a skúste to znova.",
   "passesWithdrawalDayMovedToKept": "Obsluha presunula túto rezerváciu na {date} a ten deň zákazníkovi zostáva. Odstúpenie sa dokončí, keď deň uplynie. Ak to má byť skôr, zrušte rezerváciu v Dotypose a skúste to znova.",
   "passesWithdrawalDayTwoBookings": "Dotypos má na tento deň viac rezervácií. Zrušte v Dotypose tie navyše a skúste to znova.",
-  "passesWithdrawalDayNotFound": "Systém túto rezerváciu v Dotypose nenašiel. Pozrite sa v Dotypose na ten deň, zrušte prípadnú zvyšnú rezerváciu a požiadajte vývojárov o dokončenie odstúpenia.",
+  "passesWithdrawalDayNotFound": "Systém túto rezerváciu v Dotypose nenašiel. Pozrite sa v Dotypose na ten deň a zrušte prípadnú zvyšnú rezerváciu. Ak sa do dňa žiadna neobjaví, systém odstúpenie dokončí bez nej.",
   "passesWithdrawalDayDeskMove": "Najprv sa musí dokončiť presadenie k inému stolu. Pozrite si históriu presadení. Ak presadenie treba skontrolovať, obráťte sa na vývojárov.",
   "passesWithdrawalKeptTitle": "Rezervácie ponechané v Dotypose",
   "passesWithdrawalKeptBody": "Tieto rezervácie majú v Dotypose iného zákazníka, preto ich odstúpenie nechalo tak. Ak je to chyba, zrušte ich v Dotypose.",

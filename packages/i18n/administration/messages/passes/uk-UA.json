@@ -78,6 +78,24 @@
   "passesAudit": "Журнал аудиту",
   "passesWithdrawalSubmitted": "Подано відмову від договору",
   "passesWithdrawalCompleted": "Скасування після відмови завершено",
+  "passesHeldChangesTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} зміна абонемента затрималася.",
+        "countPlural=few": "{formattedCount} зміни абонементів затрималися.",
+        "countPlural=many": "{formattedCount} змін абонементів затрималися.",
+        "countPlural=other": "{formattedCount} зміни абонементів затрималися."
+      }
+    }
+  ],
+  "passesHeldChangesDescription": "Система продовжує спроби й сам завершить або скасує кожну зміну, зазвичай протягом доби після того, як Dotypos знову запрацює. Відкрийте абонемент, щоб побачити, які бронювання перевірити в Dotypos. Якщо зміна затримується довше, зверніться до розробників.",
+  "passesHeldChangesItem": "{product}, {change}, запит від {time}",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
@@ -105,7 +123,7 @@
   "passesWithdrawalDayNotCancelled": "Dotypos ще не скасував це бронювання. Система повторює спроби. Якщо воно залишиться, скасуйте його в Dotypos і спробуйте ще раз.",
   "passesWithdrawalDayMovedToKept": "Персонал переніс це бронювання на {date}, а цей день залишається за клієнтом. Відмову буде завершено, коли день мине. Щоб завершити раніше, скасуйте бронювання в Dotypos і спробуйте ще раз.",
   "passesWithdrawalDayTwoBookings": "У Dotypos на цей день є кілька бронювань. Скасуйте зайві в Dotypos і спробуйте ще раз.",
-  "passesWithdrawalDayNotFound": "Система не знайшла цього бронювання в Dotypos. Перевірте цей день у Dotypos, скасуйте бронювання, якщо воно залишилося, і попросіть розробників завершити відмову.",
+  "passesWithdrawalDayNotFound": "Система не знайшла цього бронювання в Dotypos. Перевірте цей день у Dotypos і скасуйте бронювання, якщо воно залишилося. Якщо протягом доби воно не з’явиться, система завершить відмову без нього.",
   "passesWithdrawalDayDeskMove": "Спершу має завершитися перенесення за інший стіл. Перегляньте історію змін місця. Якщо зміну місця слід перевірити, зверніться до розробників.",
   "passesWithdrawalKeptTitle": "Бронювання, залишені в Dotypos",
   "passesWithdrawalKeptBody": "У Dotypos ці бронювання належать іншому клієнту, тому відмова їх не скасувала. Якщо це помилка, скасуйте їх у Dotypos.",

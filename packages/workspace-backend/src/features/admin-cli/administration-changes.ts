@@ -452,6 +452,7 @@ export const administrationRpcs = {
 
   "AdminPasses.getPass": "read",
   "AdminPasses.listCustomerPasses": "read",
+  "AdminPasses.listHeldChanges": "read",
   "AdminPasses.listHeldWithdrawals": "read",
   "AdminPasses.listPasses": "read",
   "AdminPasses.listReservationPassLinks": "read",

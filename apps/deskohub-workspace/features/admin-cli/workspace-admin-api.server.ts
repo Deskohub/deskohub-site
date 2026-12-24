@@ -6,6 +6,7 @@ import {
   makeWorkspaceAdminApiLayer,
 } from "@deskohub/workspace-backend/features/admin-cli/workspace-admin-api";
 import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
+import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import { Layer } from "effect";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
 import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
@@ -49,7 +50,11 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
     Layer.provide(AdministrationService.Live),
     Layer.provide(ReservationAdministrationService.Live),
     Layer.provide(
-      Layer.merge(PassWithdrawalAdministration.Live, WithdrawalService.Live)
+      Layer.mergeAll(
+        PassChangeAdministration.Live,
+        PassWithdrawalAdministration.Live,
+        WithdrawalService.Live
+      )
     ),
     Layer.provide(ReservationProductDetailsBackfill.Live),
     Layer.provide(AdministratorRoster.Live),

@@ -1299,6 +1299,11 @@ export const AdministrationOverview = Schema.Struct({
     AdministrationOverviewCount,
     unreportedOverviewCount
   ),
+  /** Administrators' pass changes that didn't finish in time. */
+  passChangeAttention: fieldWithDefault(
+    AdministrationOverviewCount,
+    unreportedOverviewCount
+  ),
 });
 export type AdministrationOverview = typeof AdministrationOverview.Type;
 
@@ -1981,6 +1986,33 @@ export const AdministrationHeldPassWithdrawals = Schema.Struct({
 });
 export type AdministrationHeldPassWithdrawals =
   typeof AdministrationHeldPassWithdrawals.Type;
+
+/**
+ * An administrator's change to a pass that should have finished by now.
+ * Workspace keeps trying it, and finishes or undoes it by itself.
+ */
+export const AdministrationHeldPassChange = Schema.Struct({
+  passId: AdministrationPassId,
+  product: Schema.Literals(["entry-pack", "unlimited"]),
+  change: Schema.Literals(["grant", "reassign", "validity", "cancel"]),
+  requestedAt: Schema.String,
+  /** When Workspace last tried; null when it never did. */
+  lastAttemptAt: Schema.NullOr(Schema.String),
+  /** The change can't be made any more, so what it did is being taken back. */
+  isBeingUndone: Schema.Boolean,
+  /** The dates whose Dotypos bookings hold it up; none when not known. */
+  days: Schema.Array(Schema.String),
+});
+export type AdministrationHeldPassChange =
+  typeof AdministrationHeldPassChange.Type;
+
+/** The oldest held-up pass changes; `total` counts all of them. */
+export const AdministrationHeldPassChanges = Schema.Struct({
+  total: Schema.Number,
+  changes: Schema.Array(AdministrationHeldPassChange),
+});
+export type AdministrationHeldPassChanges =
+  typeof AdministrationHeldPassChanges.Type;
 
 export const AdministrationPassWithdrawalRetryResult = Schema.Struct({
   outcome: withdrawalRetryOutcome,
@@ -3204,6 +3236,11 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
   .add(
     HttpApiEndpoint.get("listHeldPassWithdrawals", "/passes/held-withdrawals", {
       success: AdministrationHeldPassWithdrawals,
+    }).annotate(AdministrationOperationBehavior, readOperation)
+  )
+  .add(
+    HttpApiEndpoint.get("listHeldPassChanges", "/passes/held-changes", {
+      success: AdministrationHeldPassChanges,
     }).annotate(AdministrationOperationBehavior, readOperation)
   )
   .add(

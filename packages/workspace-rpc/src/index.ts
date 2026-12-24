@@ -161,6 +161,7 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminHeldPassChanges,
   AdminHeldPassWithdrawals,
   AdminPassChangeRefused,
   AdminPassChangeRequest,

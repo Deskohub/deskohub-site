@@ -25,6 +25,7 @@ import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/bac
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { CoworkPassesReleaseGateForRun } from "../backend/cowork-passes-release-gate";
 import { changePass } from "./change-pass";
+import { listHeldPassChanges } from "./held-pass-changes";
 import { passActionInputSchema } from "./pass-action-input";
 import { PassChangeRefused } from "./pass-change-records";
 import { readAdminPassView } from "./pass-detail-view";
@@ -110,6 +111,8 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
               : undefined
         )
       ),
+      "AdminPasses.listHeldChanges": () =>
+        listHeldPassChanges().pipe(unavailableUnlessAnswered),
       "AdminPasses.listHeldWithdrawals": () =>
         listHeldPassWithdrawalSummaries().pipe(unavailableUnlessAnswered),
       "AdminPasses.retryWithdrawal": ({ passId }) =>

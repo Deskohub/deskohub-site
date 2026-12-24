@@ -1524,6 +1524,32 @@ const successValues = {
     { passId: adminPassId, status: "completed" },
     { passId: adminPassId, status: "pending" },
   ],
+  "AdminPasses.listHeldChanges": [
+    { total: 0, changes: [] },
+    {
+      total: 12,
+      changes: [
+        {
+          passId: adminPassId,
+          product: "unlimited",
+          change: "validity",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: "2026-09-10T09:00:00Z",
+          isBeingUndone: true,
+          days: ["2026-09-12"],
+        },
+        {
+          passId: adminPassId,
+          product: "entry-pack",
+          change: "cancel",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: null,
+          isBeingUndone: false,
+          days: [],
+        },
+      ],
+    },
+  ],
   "AdminPasses.listHeldWithdrawals": [
     { total: 0, withdrawals: [] },
     {
@@ -4117,6 +4143,7 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
+    case "AdminPasses.listHeldChanges":
     case "AdminPasses.listHeldWithdrawals":
       return { request: undefined, rejected: new AdminPassesUnavailable() };
     case "AdminPasses.retryWithdrawal":

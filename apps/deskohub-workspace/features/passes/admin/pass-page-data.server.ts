@@ -11,6 +11,7 @@ import {
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { listAdministrationHeldPassChanges } from "./held-pass-changes-transport.server";
 import { isAdminPassViewsOpen } from "./pass-admin-access.server";
 import {
   listAdministrationPasses,
@@ -58,6 +59,15 @@ export const loadAdminPass = cache(async (id: string) => {
     Layer.empty
   );
 });
+
+/** The pass changes held up now, whether or not the pass pages are open. */
+export const loadHeldPassChanges = cache(async () =>
+  runAdministrationPage(
+    "administration.held-pass-changes",
+    listAdministrationHeldPassChanges(await getRequestLocale()),
+    Layer.empty
+  )
+);
 
 /** The pass withdrawals held up now, whether or not the pass pages are open. */
 export const loadHeldPassWithdrawals = cache(async () =>

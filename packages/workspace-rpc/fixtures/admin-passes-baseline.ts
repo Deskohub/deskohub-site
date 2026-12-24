@@ -338,6 +338,30 @@ const schemasFor = (tag: string) => {
           passesUnavailable,
         ]),
       };
+    case "AdminPasses.listHeldChanges":
+      return {
+        request: Schema.Undefined,
+        success: Schema.Struct({
+          total: Schema.Number,
+          changes: Schema.Array(
+            Schema.Struct({
+              passId: Schema.String,
+              product: Product,
+              change: Schema.Literals([
+                "grant",
+                "reassign",
+                "validity",
+                "cancel",
+              ]),
+              requestedAt: Schema.String,
+              lastAttemptAt: Schema.NullOr(Schema.String),
+              isBeingUndone: Schema.Boolean,
+              days: Schema.Array(Schema.String),
+            })
+          ),
+        }),
+        error: passesUnavailable,
+      };
     case "AdminPasses.listHeldWithdrawals":
       return {
         request: Schema.Undefined,

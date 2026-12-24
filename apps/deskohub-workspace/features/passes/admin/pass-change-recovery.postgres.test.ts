@@ -28,6 +28,7 @@ import { AdministrationActionLog } from "@deskohub/workspace-backend/features/ad
 import { recordAdministrationAction } from "@deskohub/workspace-backend/features/admin-cli/administration-action-record";
 import { changePass } from "@deskohub/workspace-backend/features/passes/admin/change-pass";
 import { reconcilePassChanges } from "@deskohub/workspace-backend/features/passes/admin/complete-pass-change";
+import { listHeldPassChanges } from "@deskohub/workspace-backend/features/passes/admin/held-pass-changes";
 import type { passActionInputSchema } from "@deskohub/workspace-backend/features/passes/admin/pass-action-input";
 import {
   PassReservationCancellationFailed,
@@ -220,6 +221,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     const sweep = (after: Temporal.DurationLike) =>
       run(reconcilePassChanges(2), later(after));
 
+    /** What staff are shown, `after` the request. */
+    const heldUp = (after: Temporal.DurationLike) =>
+      run(listHeldPassChanges(), later(after));
+
     /** Makes the change as staff do, recorded like every administrator change. */
     const change = async (input: PassChange) => {
       const requestId = crypto.randomUUID();
@@ -358,10 +363,27 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         );
 
         await sweep({ minutes: 11 });
+        expect(await heldUp({ minutes: 55 })).toEqual({
+          total: 0,
+          changes: [],
+        });
         await sweep({ hours: 23 });
         expect(await outcomeOf(passId)).toEqual(pending);
+        expect(await heldUp({ hours: 23 })).toMatchObject({
+          total: 1,
+          changes: [
+            {
+              passId,
+              product: "unlimited",
+              change: "validity",
+              isBeingUndone: true,
+              days: [day(35)],
+            },
+          ],
+        });
         await sweep({ hours: 25 });
         expect(await outcomeOf(passId)).toEqual(failed);
+        expect(await heldUp({ hours: 25 })).toEqual({ total: 0, changes: [] });
         expect(await passOf(passId)).toMatchObject({
           status: "active",
           until: day(35),

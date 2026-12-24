@@ -78,6 +78,22 @@
   "passesAudit": "Audit trail",
   "passesWithdrawalSubmitted": "Withdrawal submitted",
   "passesWithdrawalCompleted": "Withdrawal cancellation completed",
+  "passesHeldChangesTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} pass change is held up.",
+        "countPlural=other": "{formattedCount} pass changes are held up."
+      }
+    }
+  ],
+  "passesHeldChangesDescription": "Workspace keeps trying and finishes or undoes each change by itself, usually within a day after Dotypos works again. Open the pass to see which bookings to check in Dotypos. If a change stays longer, ask the developers.",
+  "passesHeldChangesItem": "{product}, {change}, requested {time}",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
@@ -103,7 +119,7 @@
   "passesWithdrawalDayNotCancelled": "Dotypos hasn't cancelled this booking yet. Workspace keeps trying. If it stays, cancel it in Dotypos and retry.",
   "passesWithdrawalDayMovedToKept": "Staff moved this booking to {date}, which the customer keeps. The withdrawal finishes once that date passes. To finish sooner, cancel the booking in Dotypos and retry.",
   "passesWithdrawalDayTwoBookings": "Dotypos has more than one booking for this day. Cancel the extra ones in Dotypos and retry.",
-  "passesWithdrawalDayNotFound": "Workspace can't find this booking in Dotypos. Check that date in Dotypos, cancel a leftover booking, and ask the developers to finish the withdrawal.",
+  "passesWithdrawalDayNotFound": "Workspace can't find this booking in Dotypos. Check that date in Dotypos and cancel a leftover booking. If none turns up within a day, Workspace finishes the withdrawal without it.",
   "passesWithdrawalDayDeskMove": "The booking's move to another desk must finish first. See the reseating history. If the move needs review, ask the developers.",
   "passesWithdrawalKeptTitle": "Bookings left in Dotypos",
   "passesWithdrawalKeptBody": "These bookings have another customer in Dotypos, so the withdrawal left them in place. If that's a mistake, cancel them in Dotypos.",

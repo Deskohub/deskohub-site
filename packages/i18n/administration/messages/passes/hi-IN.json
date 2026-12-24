@@ -78,6 +78,22 @@
   "passesAudit": "ऑडिट लॉग",
   "passesWithdrawalSubmitted": "अनुबंध से हटने की सूचना दी गई",
   "passesWithdrawalCompleted": "अनुबंध से हटने के बाद रद्दीकरण पूरा",
+  "passesHeldChangesTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "पास का {formattedCount} बदलाव अटका हुआ है।",
+        "countPlural=other": "पास के {formattedCount} बदलाव अटके हुए हैं।"
+      }
+    }
+  ],
+  "passesHeldChangesDescription": "सिस्टम कोशिश जारी रखता है और हर बदलाव को ख़ुद पूरा करता है या वापस लेता है, आम तौर पर Dotypos के फिर से चलने के एक दिन के भीतर। Dotypos में कौन-सी बुकिंग जाँचनी हैं, यह देखने के लिए पास खोलें। अगर बदलाव इससे ज़्यादा देर अटका रहे, तो डेवलपर से संपर्क करें।",
+  "passesHeldChangesItem": "{product}, {change}, अनुरोध {time}",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
@@ -103,7 +119,7 @@
   "passesWithdrawalDayNotCancelled": "Dotypos ने यह बुकिंग अभी रद्द नहीं की है। सिस्टम कोशिश करता रहेगा। अगर यह बनी रहे, तो इसे Dotypos में रद्द करें और दोबारा कोशिश करें।",
   "passesWithdrawalDayMovedToKept": "स्टाफ़ ने यह बुकिंग {date} पर कर दी, और वह दिन ग्राहक के पास रहता है। वह दिन बीतने पर अनुबंध वापसी पूरी होगी। जल्दी पूरा करने के लिए Dotypos में बुकिंग रद्द करें और दोबारा कोशिश करें।",
   "passesWithdrawalDayTwoBookings": "Dotypos में इस दिन की एक से ज़्यादा बुकिंग हैं। अतिरिक्त बुकिंग Dotypos में रद्द करें और दोबारा कोशिश करें।",
-  "passesWithdrawalDayNotFound": "सिस्टम को यह बुकिंग Dotypos में नहीं मिली। Dotypos में वह दिन देखें, बची हुई बुकिंग रद्द करें और डेवलपरों से अनुबंध वापसी पूरी करने को कहें।",
+  "passesWithdrawalDayNotFound": "सिस्टम को यह बुकिंग Dotypos में नहीं मिली। Dotypos में वह दिन देखें और बची हुई बुकिंग रद्द करें। अगर एक दिन में कोई बुकिंग नहीं मिलती, तो सिस्टम उसके बिना अनुबंध वापसी पूरी कर देगा।",
   "passesWithdrawalDayDeskMove": "पहले दूसरी डेस्क पर बदलाव पूरा होना चाहिए। डेस्क बदलाव का इतिहास देखें। अगर बदलाव की समीक्षा ज़रूरी हो, तो डेवलपरों से संपर्क करें।",
   "passesWithdrawalKeptTitle": "Dotypos में छोड़ी गई बुकिंग",
   "passesWithdrawalKeptBody": "Dotypos में ये बुकिंग किसी दूसरे ग्राहक के नाम हैं, इसलिए अनुबंध वापसी ने इन्हें नहीं छेड़ा। अगर यह गलती है, तो इन्हें Dotypos में रद्द करें।",

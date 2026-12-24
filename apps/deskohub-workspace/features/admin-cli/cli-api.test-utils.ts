@@ -11,6 +11,7 @@ import {
   CurrentAdministrationCaller,
   dhwVersionHeader,
 } from "@deskohub/workspace-admin-api";
+import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import { Effect, Layer } from "effect";
 import { HttpClientRequest } from "effect/http";
 import { HttpApiMiddleware } from "effect/http-api";
@@ -153,7 +154,8 @@ export const DiscardedAdministrationActionLog = Layer.succeed(
   }
 );
 
-export const UnusedWithdrawalService = Layer.merge(
+export const UnusedWithdrawalService = Layer.mergeAll(
   Layer.mock(WithdrawalService, {}),
-  Layer.mock(PassWithdrawalAdministration, {})
+  Layer.mock(PassWithdrawalAdministration, {}),
+  Layer.mock(PassChangeAdministration, {})
 );

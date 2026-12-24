@@ -12,10 +12,11 @@ Sessions may be listed, renamed, and revoked. A session label helps an operator 
 
 Operators may read:
 
-- the administration overview, including recent and new customers and reservations awaiting refund work, and pass withdrawals that are held up;
+- the administration overview, including recent and new customers and reservations awaiting refund work, and pass withdrawals and pass changes that are held up;
 - reservations and their current lifecycle;
 - committed operator cancellation and restoration events for a reservation with `dhw reservations audit <reservation-id>`. Use `--before <event-id>` with the cursor returned for the next page. A completed cancellation shows the operator's answer when they had to say whether it was in time. Each page read is recorded;
 - customers' pass withdrawals that are held up, with the reason and what to do, using `dhw passes held-withdrawals`;
+- pass changes that are held up, with the days to check in Dotypos, using `dhw passes held-changes`;
 - bookings, payment orders, and payment operations, with the reservation or pass each paid for;
 - all linked reservations per day over the last year;
 - customers, their Workspace reservation history, and their reservations per day over the last year;

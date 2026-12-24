@@ -65,6 +65,7 @@ import { DiscountCacheInvalidationSettlement } from "../discounts/admin/discount
 import { CampaignOperations } from "../email-campaigns/backend/campaign-operations.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
+import { PassChangeAdministration } from "../passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
@@ -378,6 +379,7 @@ export const provideAdminApiContainerServices =
           Layer.provide(ContainerDotypos)
         )
       ),
+      Layer.provide(PassChangeAdministration.Default),
       Layer.provide(
         ReservationProductDetailsBackfill.Default.pipe(
           Layer.provide(ContainerDotypos)
