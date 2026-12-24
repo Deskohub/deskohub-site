@@ -134,8 +134,10 @@ interface ApplyReleaseFeatureFlagSnapshotOptions {
 
 /**
  * Gives the backend release the snapshot its website build read from PostHog.
- * Without a usable one it keeps the committed snapshot and warns: an old
- * snapshot only closes released features, so it never stops a release.
+ * Without a usable one it keeps the committed snapshot and warns, and the
+ * release goes on: the runtime ignores a snapshot past its age limit. Until
+ * then, a feature switched off after the read can still open for a process
+ * that starts during an outage, as with every snapshot.
  */
 export const applyReleaseFeatureFlagSnapshot = Effect.fn(function* ({
   committed,

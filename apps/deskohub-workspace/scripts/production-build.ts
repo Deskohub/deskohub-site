@@ -2,6 +2,7 @@ import { appendFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { $ } from "bun";
 import { releaseFeatureFlagSnapshotMarker } from "./release-feature-flag-snapshot";
+import { runCommand } from "./shared/command";
 import { skippedSourceMapUploadMarker } from "./source-map-upload-failure";
 
 export const findDeploymentUrl = (output: string) =>
@@ -37,6 +38,43 @@ export const findReleaseFeatureFlagSnapshot = (output: string) => {
         releaseFeatureFlagSnapshotMarker.length
     )
     .trim();
+};
+
+/**
+ * Reads the snapshot from the deployment's stored build log, because the live
+ * stream of `vercel deploy` can lose lines. Any failure leaves the snapshot
+ * out, which the backend release warns about; it never stops the release.
+ */
+export const readReleaseFeatureFlagSnapshot = async ({
+  deploymentUrl,
+  run = runCommand,
+  timeoutMs = 60_000,
+  vercelToken,
+}: {
+  readonly deploymentUrl: string;
+  readonly run?: typeof runCommand;
+  readonly timeoutMs?: number;
+  readonly vercelToken: string;
+}) => {
+  const log = await run(
+    [
+      "bunx",
+      "vercel@54.9.1",
+      "inspect",
+      deploymentUrl,
+      "--logs",
+      "--scope",
+      "filip-kalny-projects",
+      "--token",
+      vercelToken,
+    ],
+    { timeoutMs }
+  ).catch(() => undefined);
+  if (log === undefined || log.timedOut || log.exitCode !== 0) {
+    process.stderr.write("Could not read the stored Vercel build log.\n");
+    return undefined;
+  }
+  return findReleaseFeatureFlagSnapshot(`${log.stdout}\n${log.stderr}`);
 };
 
 const buildStagedProductionDeployment = async () => {
@@ -76,9 +114,8 @@ const buildStagedProductionDeployment = async () => {
   }
 
   const featureFlagSnapshot =
-    findReleaseFeatureFlagSnapshot(
-      `${deploymentOutput}\n${deployment.stderr.toString()}`
-    ) ?? "";
+    (await readReleaseFeatureFlagSnapshot({ deploymentUrl, vercelToken })) ??
+    "";
   await appendFile(
     githubOutput,
     `url=${deploymentUrl}\nfeature-flag-snapshot=${featureFlagSnapshot}\n`
