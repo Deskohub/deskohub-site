@@ -432,16 +432,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await run(
       Effect.gen(function* () {
         const reservations = yield* WorkspaceReservationRepository;
-        const audit = makeTestReservationAuditAttempt();
-        const claimed = yield* reservations.claimAdministrationCancellation({
-          audit,
+        const claimed = yield* reservations.claimRequestedCancellation({
+          cause: "operator",
           id,
           staleCancellingBefore: cancelledAt.subtract({ hours: 1 }),
         });
         if (!claimed) throw new Error("expected a cancellation claim");
-        yield* reservations.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from("2099-01-01"),
+        yield* reservations.completeRequestedCancellation({
           id,
           cancelledAt,
           claimedAt: claimed.updatedAt,
@@ -743,16 +740,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     const cancelByStaff = (cancelledAt: Temporal.Instant) =>
       repository((reservations) =>
         Effect.gen(function* () {
-          const audit = makeTestReservationAuditAttempt();
-          const claimed = yield* reservations.claimAdministrationCancellation({
-            audit,
+          const claimed = yield* reservations.claimRequestedCancellation({
+            cause: "operator",
             id,
             staleCancellingBefore: cancelledAt.subtract({ hours: 2 }),
           });
           if (!claimed) throw new Error("expected a cancellation claim");
-          yield* reservations.markAdministrationCancelled({
-            audit,
-            bookedDay: Temporal.PlainDate.from("2099-01-01"),
+          yield* reservations.completeRequestedCancellation({
             id,
             cancelledAt,
             claimedAt: claimed.updatedAt,
@@ -1228,16 +1222,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
           .update(workspaceReservations)
           .set({ fulfillmentState: "fulfilled", fulfilledAt: tick(2) })
           .where(eq(workspaceReservations.id, id));
-        const audit = makeTestReservationAuditAttempt();
-        const claimed = yield* reservations.claimAdministrationCancellation({
-          audit,
+        const claimed = yield* reservations.claimRequestedCancellation({
+          cause: "operator",
           id,
           staleCancellingBefore: tick(-120),
         });
         if (!claimed) throw new Error("expected a cancellation claim");
-        yield* reservations.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from("2099-01-01"),
+        yield* reservations.completeRequestedCancellation({
           id,
           cancelledAt: tick(4),
           claimedAt: claimed.updatedAt,
@@ -1386,10 +1377,9 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       "Synthetic process loss before dispatch"
     );
     delivery.loseProcessBeforeDispatch = false;
-    const audit = makeTestReservationAuditAttempt();
     const claim = await repository((orders) =>
-      orders.claimAdministrationCancellation({
-        audit,
+      orders.claimRequestedCancellation({
+        cause: "operator",
         id,
         staleCancellingBefore: tick(-60),
       })
@@ -1400,9 +1390,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(await drain(tick(1))).toMatchObject({ deferred: 1, delivered: 0 });
     expect(sent).toEqual([]);
     await repository((orders) =>
-      orders.markAdministrationCancelled({
-        audit,
-        bookedDay: Temporal.PlainDate.from("2099-01-01"),
+      orders.completeRequestedCancellation({
         id,
         cancelledAt: tick(2),
         claimedAt: claim.updatedAt,
