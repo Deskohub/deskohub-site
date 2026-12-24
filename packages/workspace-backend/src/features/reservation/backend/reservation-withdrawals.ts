@@ -112,7 +112,6 @@ const transientCancellationReasons: ReadonlySet<ReservationCancellationFailureRe
     "dotypos_failed",
     "record_failed",
     "changed",
-    "delivery_in_progress",
     "confirmation_in_progress",
   ]);
 

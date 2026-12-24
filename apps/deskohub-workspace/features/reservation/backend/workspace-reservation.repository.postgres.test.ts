@@ -984,6 +984,16 @@ describe.skipIf(!testDatabase)(
             .returning({ id: reservationInvitees.id })
         );
         if (!invitee) throw new Error("Expected an office invitee");
+        await Effect.runPromise(
+          testDatabase.db.insert(reservationInviteeNotices).values({
+            inviteeId: invitee.id,
+            kind: "invitation",
+            occurredAt: at(0),
+            requestStartedAt: at(1),
+            requestFingerprint: "synthetic-fingerprint",
+            settledAt: at(1),
+          })
+        );
         const attempt = await insertActivePaymentAttempt(id, {
           refundState: "refunded",
           refundedAmountValue: 1_000,
@@ -1011,8 +1021,12 @@ describe.skipIf(!testDatabase)(
             .select({ kind: reservationInviteeNotices.kind })
             .from(reservationInviteeNotices)
             .where(eq(reservationInviteeNotices.inviteeId, invitee.id))
+            .orderBy(reservationInviteeNotices.occurredAt)
         );
-        expect(notices).toEqual([{ kind: "cancellation" }]);
+        expect(notices).toEqual([
+          { kind: "invitation" },
+          { kind: "cancellation" },
+        ]);
       });
 
       test("records a cancellation failure on the claimed revision only", async () => {

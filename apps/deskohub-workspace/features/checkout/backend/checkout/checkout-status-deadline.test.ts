@@ -157,6 +157,7 @@ const loadStatusPageOnTestClock = (options: {
             Layer.mock(ReservationFulfillment, {}),
             Layer.mock(CheckoutAnalytics, {}),
             Layer.mock(WorkspaceReservationRepository, {
+              isWithdrawn: () => Effect.succeed(false),
               findById: () =>
                 Effect.succeed({
                   ...pendingReservation,

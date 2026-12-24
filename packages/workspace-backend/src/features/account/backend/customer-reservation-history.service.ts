@@ -55,6 +55,7 @@ import {
   ReservationWithdrawalAvailability,
 } from "../../reservation/backend/reservation-withdrawals";
 import { StoredReservationDetails } from "../../reservation/backend/stored-reservation-details";
+import { isWithdrawnReservation } from "../../reservation/backend/withdrawn-reservation";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../../review-accounts/backend/review-sandbox.service";
 import type { ReviewSandboxError } from "../../review-accounts/backend/review-sandbox-holds";
@@ -98,6 +99,8 @@ type ReservationRow = {
   readonly fulfillmentState: (typeof workspaceReservations.$inferSelect)["fulfillmentState"];
   /** New access details are not getting through (`accessUpdateFailedCondition`). */
   readonly accessUpdateFailed: boolean;
+  /** Its customer withdrew from it (`isWithdrawnReservation`). */
+  readonly withdrawn: boolean;
   readonly reservationPurpose: (typeof workspaceReservations.$inferSelect)["reservationPurpose"];
   readonly fulfilledAt: (typeof workspaceReservations.$inferSelect)["fulfilledAt"];
   /** How its order was settled; null while it isn't, or can't be told. */
@@ -141,13 +144,17 @@ type LocalReservationStatusFacts = Pick<
   ReservationRow,
   "reservationState" | "fulfillmentState" | "paymentState"
 > &
-  Partial<Pick<ReservationRow, "accessUpdateFailed">>;
+  Partial<Pick<ReservationRow, "accessUpdateFailed" | "withdrawn">>;
 
-/** The status Workspace's own row settles; a cancellation always wins. */
+/**
+ * The status Workspace's own row settles; a cancellation always wins, and a
+ * withdrawal is one from the moment it is recorded.
+ */
 export const getLocalReservationStatus = (
   row: LocalReservationStatusFacts | undefined
 ): CustomerReservationStatus | undefined => {
   if (row === undefined) return undefined;
+  if (row.withdrawn) return "cancelled";
   const stateStatus = statusByReservationState[row.reservationState];
   if (stateStatus === "cancelled") return stateStatus;
   if (row.fulfillmentState === "failed" || row.accessUpdateFailed) {
@@ -618,6 +625,7 @@ export const makeCustomerReservationHistory = Effect.fn(function* (
         paymentState: workspaceReservations.paymentState,
         fulfillmentState: workspaceReservations.fulfillmentState,
         accessUpdateFailed: sql<boolean>`${accessUpdateFailedCondition}`,
+        withdrawn: sql<boolean>`${isWithdrawnReservation}`,
         reservationPurpose: workspaceReservations.reservationPurpose,
         fulfilledAt: workspaceReservations.fulfilledAt,
         unlimitedPassDay: sql<boolean>`${workspaceReservations.passId} is not null`,
