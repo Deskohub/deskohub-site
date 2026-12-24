@@ -178,22 +178,20 @@ const toArchiveFile = Effect.fn("AccountDataExportService.toArchiveFile")(
       nonAtomicityNote: accountDataExportNonAtomicityNote,
       completenessNote: accountDataExportCompletenessNote,
     };
-    const bytes = yield* Effect.try({
-      try: () =>
-        buildZipArchive([
-          {
-            path: accountDataExportManifestPath,
-            content: toJsonFile(manifest),
-          },
-          ...accountDataExportSections.map(({ path }) => ({
-            path,
-            content: toJsonFile(sections[path]),
-          })),
-          ...documents,
-        ]),
-      catch: (cause) => cause,
-    }).pipe(
-      Effect.catch((cause) =>
+    const bytes = yield* Effect.try(() =>
+      buildZipArchive([
+        {
+          path: accountDataExportManifestPath,
+          content: toJsonFile(manifest),
+        },
+        ...accountDataExportSections.map(({ path }) => ({
+          path,
+          content: toJsonFile(sections[path]),
+        })),
+        ...documents,
+      ])
+    ).pipe(
+      Effect.catch(({ cause }) =>
         failAccountDataExportLoad("archive", "unreadable", cause)
       )
     );

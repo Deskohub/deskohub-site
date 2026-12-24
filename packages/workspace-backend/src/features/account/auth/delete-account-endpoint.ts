@@ -53,17 +53,14 @@ export const makeCustomerAccountDeletionEndpoint = (
 ) =>
   Layer.succeed(CustomerAccountDeletionEndpoint, {
     deleteCurrentAccount: (requestHeaders) =>
-      Effect.tryPromise({
-        try: async () => {
-          const headers = await deleteUser(requestHeaders);
-          return {
-            status: "deleted",
-            setCookies: headers.getSetCookie(),
-          } as const;
-        },
-        catch: (cause) => cause,
+      Effect.tryPromise(async () => {
+        const headers = await deleteUser(requestHeaders);
+        return {
+          status: "deleted",
+          setCookies: headers.getSetCookie(),
+        } as const;
       }).pipe(
-        Effect.catch((cause) => {
+        Effect.catch(({ cause }) => {
           const rejection = toDeletionRejection(cause);
           // `beforeDelete` logs its own failure, which Better Auth words as an
           // `APIError`; nothing else logs any other.

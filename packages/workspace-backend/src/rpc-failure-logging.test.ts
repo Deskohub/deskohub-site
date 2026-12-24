@@ -260,11 +260,9 @@ const run = async (use: Call) => {
             releasedWhile(() => true)
           )
         ),
-        Layer.provide(configuration)
+        Layer.provideMerge(Layer.merge(log, configuration))
       )
     ),
-    Effect.provide(log),
-    Effect.provide(configuration),
     Effect.result,
     Effect.runPromise
   );
