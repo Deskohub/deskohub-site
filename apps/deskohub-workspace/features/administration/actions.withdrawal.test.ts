@@ -136,11 +136,14 @@ describe("settleAdministrationReservationWithdrawal", () => {
     });
     expect(provenance).toHaveBeenCalledWith({
       operation: "administration.retryReservationWithdrawal",
+      changedRecordId: reservationId,
       caller: { actor: access.administrator, channel: { _tag: "AdminUi" } },
     });
-    expect(finish).toHaveBeenCalledWith("admin-action", {
-      outcome: "succeeded",
-    });
+    expect(finish).toHaveBeenCalledWith(
+      "admin-action",
+      { outcome: "pending" },
+      undefined
+    );
     expect(settled).toEqual([{ kind: "reservation", id: reservationId }]);
   });
 

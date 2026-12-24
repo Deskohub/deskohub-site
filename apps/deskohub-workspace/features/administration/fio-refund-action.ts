@@ -1,6 +1,7 @@
 "use server";
 
 import { Layer, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import type { OrderId } from "@/features/order/order";
 import { administrationHref } from "./administration-href";
@@ -13,6 +14,8 @@ import { m } from "./i18n";
 const recordRefund = defineAdministrationAction(
   {
     operation: "administration.record-fio-manual-refund",
+    change: (input) =>
+      administrationRpcChange("AdminPayments.recordFioManualRefund", input),
     schema: Schema.toStandardSchemaV1(
       Schema.Struct({ settlementId: Schema.String.check(Schema.isUUID()) }),
       { parseOptions: { errors: "all", onExcessProperty: "error" } }

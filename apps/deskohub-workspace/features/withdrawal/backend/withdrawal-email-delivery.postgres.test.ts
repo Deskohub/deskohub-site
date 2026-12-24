@@ -9,8 +9,11 @@ import {
 } from "@deskohub/email/backend/service";
 import { makeEmailProviderFake } from "@deskohub/email/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import { AdministrationWorkspaceReservationId } from "@deskohub/workspace-admin-api";
+import { retryReservationWithdrawal } from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
+import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Deferred, Effect, Fiber, Layer, ManagedRuntime, Option } from "effect";
 import {
   CustomerAccountSections,
@@ -22,6 +25,7 @@ import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { ContractCancellationError } from "../withdrawable-contract";
 import { WithdrawalRepository } from "./withdrawal.repository";
 import { WithdrawalService } from "./withdrawal.service";
 import { WithdrawalRecording } from "./withdrawal-recording";
@@ -72,6 +76,7 @@ const setUp = async () => {
   const delivered = new Map<string, string | undefined>();
   let outcomeOf: (category: string | undefined) => SendOutcome = () =>
     "answers";
+  let contractCancels = true;
   let suspended = Deferred.makeUnsafe<void>();
   const slowAnswer = Deferred.makeUnsafe<void>();
 
@@ -125,7 +130,19 @@ const setUp = async () => {
           get: () => ({
             kind: "reservation",
             find: () => Effect.succeed(Option.none()),
-            cancel: () => Effect.void,
+            cancel: () =>
+              Effect.suspend(() =>
+                contractCancels
+                  ? Effect.void
+                  : Effect.fail(
+                      new ContractCancellationError({
+                        kind: "reservation",
+                        code: "synthetic_refusal",
+                        transient: false,
+                        message: "Synthetic cancellation refusal.",
+                      })
+                    )
+              ),
           }),
         })
       ),
@@ -141,12 +158,15 @@ const setUp = async () => {
         })
       ),
       Layer.provideMerge(WithdrawalRepository.Default),
-      Layer.provide(layer)
+      Layer.provideMerge(layer)
     )
   );
 
   const fixtures = workspaceFixtures(db);
   const accountId = await Effect.runPromise(fixtures.customerAccount());
+  const administrator = await Effect.runPromise(
+    fixtures.account("withdrawal-administrator")
+  );
   const { id } = await Effect.runPromise(
     fixtures.reservation({
       author: accountId,
@@ -187,6 +207,22 @@ const setUp = async () => {
     ),
     /** A scheduled retry, by whichever worker claims the withdrawal. */
     retry: onService((service) => service.settleDue({ limit: 5 })),
+    /** An administrator's retry, and what its record says. */
+    recordRetry: async () =>
+      (
+        await runtime.runPromise(
+          storedActionOf(
+            "administration.retryReservationWithdrawal",
+            administrator,
+            retryReservationWithdrawal(
+              AdministrationWorkspaceReservationId.make(id)
+            )
+          )
+        )
+      ).record,
+    contractCancels: (next: boolean) => {
+      contractCancels = next;
+    },
     run: runtime.runPromise,
     fork: runtime.runFork,
     onSend: (next: typeof outcomeOf) => {
@@ -362,5 +398,40 @@ describe.skipIf(!database)("Withdrawal email delivery on Postgres", () => {
       receiptSent: true,
       settled: true,
     });
+  });
+
+  test("an administrator's retry is recorded as pending until every step is done", async () => {
+    const withdrawal = await setUp();
+    withdrawal.onSend(() => "refuses");
+    withdrawal.contractCancels(false);
+    await withdrawal.run(withdrawal.firstRun);
+
+    // Each step that fails is tried again on a schedule.
+    expect(await withdrawal.recordRetry()).toBe("pending");
+    // The receipt goes out, and the steps after it fail.
+    withdrawal.onSend((category) =>
+      category === receipt ? "answers" : "refuses"
+    );
+    expect(await withdrawal.recordRetry()).toBe("pending");
+    expect(withdrawal.delivered()).toEqual({ receipts: 1, notices: 0 });
+    withdrawal.onSend(() => "answers");
+    expect(await withdrawal.recordRetry()).toBe("pending");
+    withdrawal.contractCancels(true);
+    expect(await withdrawal.recordRetry()).toBe("succeeded");
+    expect(await withdrawal.recordRetry()).toBe("replayed");
+    expect(withdrawal.delivered()).toEqual(once);
+  });
+
+  test("a retry while another run holds the withdrawal is recorded as pending", async () => {
+    const withdrawal = await setUp();
+    withdrawal.onSend(() => "slow");
+    const running = withdrawal.fork(withdrawal.firstRun);
+    await withdrawal.untilSuspended();
+
+    expect(await withdrawal.recordRetry()).toBe("pending");
+
+    withdrawal.answerSlow();
+    await Effect.runPromise(Fiber.join(running));
+    expect(await withdrawal.recordRetry()).toBe("replayed");
   });
 });

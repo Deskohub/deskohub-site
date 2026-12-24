@@ -39,6 +39,11 @@ import {
 import { InvoiceCancellationNotices } from "./invoice-cancellation-notices";
 import { isEntryPackInvoiceDocument } from "./invoice-document-schema";
 import { InvoiceEmailDeliveryRepository } from "./invoice-email-delivery.repository";
+import {
+  type OwedInvoiceEmails,
+  owedEmailsAfterDelivery,
+  owedEmailsAfterFailure,
+} from "./owed-invoice-emails";
 
 /**
  * What cancelling the invoice would do, read before any write. The
@@ -88,6 +93,8 @@ export interface InvoiceCancellationOutcome {
 
 type NoticeDelivery = {
   readonly changed: boolean;
+  /** What was sent, also when `changed` is false because one notice failed. */
+  readonly owed: OwedInvoiceEmails;
   readonly notices: InvoiceNoticeSummary;
 };
 
@@ -265,24 +272,42 @@ export class InvoiceCancellationService extends Context.Service<
         record,
       }: Pick<InvoiceCancellationRecording, "claims" | "record">) {
         if (claims.length === 0) {
-          return { changed: false, notices: record.notices };
+          return {
+            changed: false,
+            notices: record.notices,
+            owed: owedEmailsAfterDelivery({
+              changed: false,
+              needsAttention: record.notices.needsAttention,
+            }),
+          };
         }
         return yield* notices
           .deliver({ invoiceId: record.invoiceId, claims })
           .pipe(
+            Effect.map(
+              (delivery): NoticeDelivery => ({
+                ...delivery,
+                owed: owedEmailsAfterDelivery({
+                  changed: delivery.changed,
+                  needsAttention: delivery.notices.needsAttention,
+                }),
+              })
+            ),
             Effect.catch((cause) =>
               Effect.logWarning(
                 "Invoice cancellation notice delivery needs attention",
                 { cause, invoiceId: record.invoiceId }
               ).pipe(
                 Effect.andThen(cancellations.find(record.invoiceId)),
+                Effect.map((latest) => (latest ?? record).notices),
+                Effect.orElseSucceed(() => ({
+                  ...record.notices,
+                  needsAttention: true,
+                })),
                 Effect.map((latest) => ({
                   changed: false,
-                  notices: (latest ?? record).notices,
-                })),
-                Effect.orElseSucceed(() => ({
-                  changed: false,
-                  notices: { ...record.notices, needsAttention: true },
+                  notices: latest,
+                  owed: owedEmailsAfterFailure(cause),
                 }))
               )
             )

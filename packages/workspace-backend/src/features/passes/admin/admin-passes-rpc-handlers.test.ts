@@ -15,6 +15,7 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -26,7 +27,6 @@ import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../../account/auth/rpc-session";
-import { AdministrationActionLog } from "../../admin-cli/administration-action-log.service";
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/backend/google-calendar-workspace-limitations.service";
@@ -37,6 +37,8 @@ import { adminPassesRpcHandlersOver } from "./admin-passes-rpc-handlers";
 import { PassReservationCanceller } from "./pass-reservation-canceller";
 import { PassWithdrawalAdministration } from "./pass-withdrawal-administration.service";
 import { PassWithdrawalNotFoundError } from "./pass-withdrawals";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const passId = orderIdSchema.make("00000000-0000-4000-8000-000000000001");
 const customerId = DotyposCustomerIdSchema.make("customer-synthetic");
@@ -59,7 +61,7 @@ const run = (
     readonly retryWithdrawal?: PassWithdrawalAdministration["Service"]["retry"];
   } = {}
 ) => {
-  const recorded: string[] = [];
+  actionLog.reset();
   // Any database read dies, as a broken connection would.
   const database = Layer.succeed(WorkspaceDatabase, {
     get db(): never {
@@ -79,17 +81,9 @@ const run = (
     Layer.mock(WorkspaceReservationRepository)({}),
     Layer.mock(PassReservationCanceller)({})
   );
-  const withdrawals = Layer.merge(
-    Layer.mock(PassWithdrawalAdministration)({ retry: retryWithdrawal }),
-    Layer.mock(AdministrationActionLog)({
-      start: ({ operation }) =>
-        Effect.sync(() => {
-          recorded.push(operation);
-          return "synthetic-action";
-        }),
-      finish: () => Effect.void,
-    })
-  );
+  const withdrawals = Layer.mock(PassWithdrawalAdministration)({
+    retry: retryWithdrawal,
+  });
   const log = capturedCloudLog();
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
@@ -110,9 +104,12 @@ const run = (
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(caller === "administrator"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(caller === "administrator"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(
@@ -139,7 +136,16 @@ const run = (
       Effect.scoped,
       Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, lines: log.lines, recorded }));
+  ).then((result) => ({
+    result,
+    lines: log.lines,
+    recorded: actionLog
+      .actions()
+      .map(({ operation, changedRecordId }) => ({
+        operation,
+        changedRecordId,
+      })),
+  }));
 };
 
 test("reads no reservation links for no reservations", async () => {
@@ -288,7 +294,12 @@ test("retries a pass withdrawal and records who asked for it", async () => {
       invalidated: [],
     })
   );
-  expect(recorded).toEqual(["administration.retryPassWithdrawal"]);
+  expect(recorded).toEqual([
+    {
+      operation: "administration.retryPassWithdrawal",
+      changedRecordId: passId,
+    },
+  ]);
 });
 
 test("answers a retry of a pass without a withdrawal as not found", async () => {

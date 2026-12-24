@@ -10,6 +10,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   databaseFailure,
@@ -29,6 +30,8 @@ import {
   CliApprovalUnavailableError,
   CliAuthentication,
 } from "./cli-authentication.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const administratorEmail = testEmailAddress("admin-cli-rpc");
 const code = CliAuthenticationCode.make("a".repeat(43));
@@ -116,7 +119,9 @@ const run = (
     ),
     caller,
     CallerContextLive.pipe(Layer.provide(Layer.merge(session, reviewers))),
-    RequireAdministratorLive.pipe(Layer.provide(grants))
+    RequireAdministratorLive.pipe(
+      Layer.provide(Layer.merge(grants, actionLog.layer))
+    )
   );
   return Effect.runPromise(
     makeClient.pipe(

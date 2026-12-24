@@ -1,6 +1,7 @@
 "use server";
 
 import { Layer, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
@@ -12,6 +13,8 @@ import { changeAdministrationPass } from "./pass-change-transport.server";
 const action = defineAdministrationAction(
   {
     operation: "administration.change-pass",
+    change: (input, { locale }) =>
+      administrationRpcChange("AdminPasses.changePass", { ...input, locale }),
     schema: Schema.toStandardSchemaV1(passActionInputSchema),
     logInput: false,
     failureCopy: {

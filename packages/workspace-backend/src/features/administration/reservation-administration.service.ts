@@ -2,6 +2,10 @@ import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import type { AdministrationReservationAuditPage } from "@deskohub/workspace-admin-api";
 import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  type AdministrationVerdict,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -129,6 +133,21 @@ export type ReservationCancellationInput = {
   readonly force?: boolean;
   readonly reservationId: WorkspaceReservationId;
   readonly sendCancellationEmail: boolean;
+};
+
+/**
+ * What a repeated restore did: the reservation was already restored, so only
+ * the invoice it may still owe counts. An invoice that exists now
+ * was issued, whatever happened to its email.
+ */
+const restoredInvoiceVerdict = (
+  invoice: ReservationRestorationInvoice | null
+): AdministrationVerdict => {
+  if (!invoice) return "unchanged";
+  if (invoice.invoiceId) return "changed";
+  return invoice.outcome === "retrying"
+    ? "pending"
+    : { failed: "RestoredInvoiceNotIssued" };
 };
 
 interface IReservationAdministrationService {
@@ -671,6 +690,7 @@ export class ReservationAdministrationService extends Context.Service<
               });
             }
             if (current.reservationState === "cancelled") {
+              yield* reportVerdict("unchanged");
               return {
                 outcome: "already_cancelled",
                 email: "not_requested",
@@ -748,20 +768,22 @@ export class ReservationAdministrationService extends Context.Service<
             if (email === "sent") {
               yield* recordCancellationEmail({ id: claimed.id, cancelledAt });
             }
-            return {
-              outcome: "cancelled",
-              email,
-              invoice: yield* deliverInvoiceNotices(invoiceRecording),
-            };
+            const invoice = yield* deliverInvoiceNotices(invoiceRecording);
+            yield* reportVerdict("changed");
+            return { outcome: "cancelled", email, invoice };
           }
         ),
         restore: Effect.fn("ReservationAdministrationService.restore")(
           function* (input) {
             const restored = yield* restoration.restore(input);
-            return {
-              ...restored,
-              invoice: yield* issueReplacementInvoice(input.reservationId),
-            };
+            const invoice = yield* issueReplacementInvoice(input.reservationId);
+            // A repeated restore can still issue the invoice it owes.
+            yield* reportVerdict(
+              restored.outcome === "restored"
+                ? "changed"
+                : restoredInvoiceVerdict(invoice)
+            );
+            return { ...restored, invoice };
           }
         ),
       } satisfies IReservationAdministrationService;

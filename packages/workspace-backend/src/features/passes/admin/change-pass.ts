@@ -1,9 +1,10 @@
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { reportAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
-import { passPurchases } from "../../../db/schema";
+import { passAdministrationChanges, passPurchases } from "../../../db/schema";
 import {
   ensurePassHolderAccount,
   findPassHolderAccount,
@@ -28,6 +29,15 @@ const admissionRefusals = {
   UnlimitedPassAdmissionError["reason"],
   PassChangeRefused["reason"]
 >;
+
+const passChangeStatus = (change: {
+  readonly completedAt: Temporal.Instant | null;
+  readonly failedAt: Temporal.Instant | null;
+}) => {
+  if (change.completedAt) return "completed" as const;
+  if (change.failedAt) return "failed" as const;
+  return "pending" as const;
+};
 
 /**
  * Grants, reassigns, shortens or cancels a pass as the current administrator
@@ -112,15 +122,27 @@ export const changePass = Effect.fn("changePass")(function* (
         ),
     })
   );
-  const result =
-    record.completedAt || record.failedAt
-      ? record
-      : yield* completePassChange(record).pipe(
+  // Another run can settle a change this one gives up on.
+  const latestChange = db
+    .select()
+    .from(passAdministrationChanges)
+    .where(eq(passAdministrationChanges.requestId, record.requestId))
+    .pipe(
+      Effect.map(([latest]) => latest ?? record),
+      Effect.orElseSucceed(() => record)
+    );
+  const status = passChangeStatus(
+    passChangeStatus(record) === "pending"
+      ? yield* completePassChange(record).pipe(
           Effect.timeout("16 seconds"),
-          Effect.orElseSucceed(() => record)
-        );
-  const passId = result.passId;
-  if (result.completedAt) return { passId, status: "completed" as const };
-  if (result.failedAt) return { passId, status: "failed" as const };
-  return { passId, status: "pending" as const };
+          Effect.catch(() => latestChange)
+        )
+      : record
+  );
+  yield* reportAnswer(status, {
+    completed: "changed",
+    failed: { failed: "PassChangeFailed" },
+    pending: "pending",
+  });
+  return { passId: record.passId, status };
 });

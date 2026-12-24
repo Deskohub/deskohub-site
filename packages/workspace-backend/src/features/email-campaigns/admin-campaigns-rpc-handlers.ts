@@ -1,5 +1,6 @@
 import type { DotyposService } from "@deskohub/dotypos";
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
+import { reportAnsweredFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import {
   AdminCampaignsRpcs,
   AdminCampaignsUnavailable,
@@ -16,8 +17,7 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../account/auth/rpc-session";
-import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
+import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import { CurrentAdministrator } from "../administrators/backend/current-administrator";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
@@ -100,7 +100,8 @@ const runOperation = Effect.fn("AdminCampaigns.runOperation")(function* (
 });
 
 const failureOf = (error: Parameters<typeof campaignOperationErrorToJson>[0]) =>
-  campaignOperationErrorToJson(error).pipe(
+  reportAnsweredFailure(error._tag).pipe(
+    Effect.andThen(campaignOperationErrorToJson(error)),
     Effect.map((encoded) => ({ _tag: "Failure" as const, error: encoded }))
   );
 
@@ -159,5 +160,5 @@ export const AdminCampaignsRpcHandlers = Layer.merge(
     Layer.Services<typeof operationsLive>,
     Layer.Error<typeof operationsLive>
   >((effect) => Effect.provide(effect, operationsLive)),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

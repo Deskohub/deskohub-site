@@ -2,11 +2,16 @@ import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
+  nameChangedRecord,
+  reportChanged,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import {
   AdministratorRosterRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, type Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -28,6 +33,8 @@ import {
   AdministratorRoster,
   AdministratorSelfRevocationError,
 } from "./backend/administrator-roster.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const actorEmail = testEmailAddress("roster-rpc-actor");
 const grantedEmail = testEmailAddress("roster-rpc-granted");
@@ -72,13 +79,17 @@ const runRoster = (
         ? Effect.fail(
             new AdministratorAccountNotFoundError({ message: "missing" })
           )
-        : Effect.succeed({ changed: true, email });
+        : // The roster finds the account by its email and names it.
+          nameChangedRecord(otherId).pipe(
+            Effect.andThen(reportChanged(true)),
+            Effect.as({ changed: true, email })
+          );
     },
     revoke: ({ accountId, actor }) => {
       calls.revokeActor = actor.accountId;
       return accountId === actor.accountId
         ? Effect.fail(new AdministratorSelfRevocationError({ message: "self" }))
-        : Effect.succeed({ changed: true });
+        : Effect.as(reportChanged(true), { changed: true });
     },
   });
   const session = Layer.succeed(WorkspaceSessionAuthority, {
@@ -109,7 +120,9 @@ const runRoster = (
   });
   const layer = Layer.mergeAll(
     AdministratorRosterRpcHandlersOver.pipe(Layer.provide(roster)),
-    RequireAdministratorLive.pipe(Layer.provide(grants)),
+    RequireAdministratorLive.pipe(
+      Layer.provide(Layer.merge(grants, actionLog.layer))
+    ),
     CallerContextLive.pipe(Layer.provide(Layer.merge(session, reviewers))),
     caller
   );
@@ -183,6 +196,26 @@ test("grants and revokes as the administrator the gate admitted", async () => {
     success: { result: { changed: true }, invalidated: [] },
   });
   expect(revoked.calls.revokeActor).toBe(actorId);
+});
+
+test("records whose administrator role a grant or a revocation changed", async () => {
+  actionLog.reset();
+  await runRoster("grant");
+  await runRoster("revoke");
+
+  expect(actionLog.actions()).toMatchObject([
+    {
+      operation: "administrators.grantAdministrator",
+      changedRecordId: otherId,
+      end: { outcome: "succeeded" },
+    },
+    {
+      operation: "administrators.revokeAdministrator",
+      changedRecordId: otherId,
+      end: { outcome: "succeeded" },
+    },
+  ]);
+  expect(JSON.stringify(actionLog.actions())).not.toContain(grantedEmail);
 });
 
 test("answers refusals with their typed errors", async () => {

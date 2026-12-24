@@ -36,6 +36,10 @@ import { WithdrawalService } from "@deskohub/workspace-backend/features/withdraw
 import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
 import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
+import {
   defaultReservationBillingSelection,
   type ReservationBillingSelection,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
@@ -327,6 +331,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     expect(error._tag).toBe("WithdrawalContractChangedError");
   };
   const heldUp = () => run(listHeldPassWithdrawals());
+  const recordedRetries: RecordedEnd[] = [];
   /** Settles over the real ledger, with emails that always arrive. */
   const retry = (id: OrderId) =>
     run(
@@ -354,7 +359,11 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
             )
           )
         );
-        return yield* retryPassWithdrawal(id).pipe(Effect.provide(settlement));
+        return yield* recordingEnd(
+          "administration.retryPassWithdrawal",
+          retryPassWithdrawal(id),
+          recordedRetries
+        ).pipe(Effect.provide(settlement));
       })
     );
   /** Records a withdrawal that ends access on 29 March, some hours ago. */
@@ -607,7 +616,10 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     });
 
     expect((await retry(pass.id)).outcome).toBe("settled");
+    expect(recordedRetries.at(-1)).toEqual({ outcome: "succeeded" });
     expect(await run(countHeldPassWithdrawals())).toBe(0);
+    expect((await retry(pass.id)).outcome).toBe("already_settled");
+    expect(recordedRetries.at(-1)).toEqual({ outcome: "replayed" });
   });
 
   test("tells staff why each day of a held-up withdrawal still has a booking", async () => {
@@ -722,6 +734,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       { passId: pass.id, blocker: "pass-change", days: [] },
     ]);
     expect((await retry(pass.id)).outcome).toBe("failed");
+    // The server tries the failed step again on its schedule.
+    expect(recordedRetries.at(-1)).toEqual({ outcome: "pending" });
   });
 
   test("lets staff finish a withdrawal at once and names the days given to another customer", async () => {

@@ -12,16 +12,13 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-loc
 import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../../account/auth/rpc-session";
-import type { AdministrationActionLog } from "../../admin-cli/administration-action-log.service";
-import { recordAdministrationAction } from "../../admin-cli/administration-action-record";
+import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import {
   reservationAdministration,
   reservationWithdrawalSettlement,
 } from "../../administration/admin-reservation-writes";
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import { passReservationCancellerOver } from "../../administration/pass-reservation-cancellation";
-import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/backend/google-calendar-workspace-limitations.service";
@@ -62,11 +59,7 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
     CE,
     CR
   >,
-  withdrawals: Layer.Layer<
-    PassWithdrawalAdministration | AdministrationActionLog,
-    WE,
-    WR
-  >
+  withdrawals: Layer.Layer<PassWithdrawalAdministration, WE, WR>
 ) => {
   const withSources = <A, E2, R2>(effect: Effect.Effect<A, E2, R2>) =>
     unavailableUnlessAnswered(Effect.provide(effect, sources));
@@ -120,11 +113,8 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
       "AdminPasses.listHeldWithdrawals": () =>
         listHeldPassWithdrawalSummaries().pipe(unavailableUnlessAnswered),
       "AdminPasses.retryWithdrawal": ({ passId }) =>
-        recordAdministrationAction(
-          "administration.retryPassWithdrawal",
-          Effect.flatMap(PassWithdrawalAdministration, ({ retry }) =>
-            retry(passId)
-          )
+        Effect.flatMap(PassWithdrawalAdministration, ({ retry }) =>
+          retry(passId)
         ).pipe(
           Effect.provide(withdrawals),
           collectCacheInvalidation,
@@ -168,9 +158,9 @@ export const AdminPassesRpcHandlers = Layer.mergeAll(
     ),
     passChangeServices,
     PassWithdrawalAdministration.Default.pipe(
-      Layer.provideMerge(reservationWithdrawalSettlement),
+      Layer.provide(reservationWithdrawalSettlement),
       Layer.provide(ContainerDotypos)
     )
   ),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

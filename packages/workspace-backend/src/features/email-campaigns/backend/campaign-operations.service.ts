@@ -8,6 +8,7 @@ import {
   OperationInputInvalid,
 } from "@deskohub/workspace-admin-api";
 import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import {
   type AudienceFilter,
   audienceFilterSchema,
@@ -328,6 +329,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         Effect.flatMap((filter) =>
           audiences.create({ title: audience.title, filter })
         ),
+        Effect.tap(({ id }) => nameChangedRecord(id)),
         Effect.map(toAdministrationAudience)
       ),
     updateCampaignAudience: ({ filter, ...update }) =>
@@ -394,12 +396,16 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
             content,
           })
         ),
+        Effect.tap(({ id }) => nameChangedRecord(id)),
         Effect.flatMap(campaignDetail)
       ),
     updateCampaign: (input) =>
       campaigns.patch(input).pipe(Effect.flatMap(campaignDetail)),
     duplicateCampaign: ({ campaignId }) =>
-      campaigns.duplicate(campaignId).pipe(Effect.flatMap(campaignDetail)),
+      campaigns.duplicate(campaignId).pipe(
+        Effect.tap(({ id }) => nameChangedRecord(id)),
+        Effect.flatMap(campaignDetail)
+      ),
     deleteCampaign: ({ campaignId }) =>
       campaigns.delete(campaignId).pipe(Effect.as({ id: campaignId })),
     previewCampaignRecipients: ({ campaignId }) =>

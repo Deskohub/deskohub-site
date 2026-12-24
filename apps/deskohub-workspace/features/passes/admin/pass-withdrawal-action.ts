@@ -3,6 +3,7 @@
 import { CliServiceUnavailable } from "@deskohub/workspace-admin-api";
 import { AdminPassesUnavailable } from "@deskohub/workspace-rpc";
 import { Layer, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
@@ -15,6 +16,8 @@ import {
 const action = defineAdministrationAction(
   {
     operation: "administration.retry-pass-withdrawal",
+    change: (input) =>
+      administrationRpcChange("AdminPasses.retryWithdrawal", input),
     schema: Schema.toStandardSchemaV1(Schema.Struct({ passId: orderIdSchema })),
     failureCopy: {
       timeout: m.administrationActionTimedOut,

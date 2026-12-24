@@ -111,7 +111,15 @@ test("records a pending refund and returns the original timestamp on replay", as
     },
   });
   expect(settlement.refundedAt).toBeInstanceOf(Temporal.Instant);
-  expect(await recordFioManualRefund(input)).toEqual(first);
+  const refundedAt = Temporal.Instant.from("2026-11-18T12:00:00Z");
+  settlement = { ...settlement, refundedAt };
+  expect(await recordFioManualRefund(input)).toEqual({
+    data: { orderId: settlement.orderId, refundedAt: refundedAt.toString() },
+  });
+  expect(request.access.recordedActions().map(({ end }) => end)).toEqual([
+    { outcome: "succeeded" },
+    { outcome: "replayed" },
+  ]);
   expect(revalidate).toHaveBeenCalledWith("/admin/orders");
   expect(revalidate).toHaveBeenCalledWith(
     `/admin/orders/${settlement.orderId}`

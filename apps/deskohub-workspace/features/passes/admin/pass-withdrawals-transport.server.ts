@@ -11,8 +11,6 @@ import { Effect, Layer } from "effect";
 import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
-import { recordAdministrationAction } from "@/features/admin-cli/administration-action-record.server";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
@@ -46,9 +44,8 @@ export const listAdministrationHeldPassWithdrawals = (
   );
 
 /**
- * Settles a pass's customer withdrawal now where the transport places it.
- * Both sides record the administration action. The page then reads the pass
- * again, so only the outcome comes back.
+ * Settles a pass's customer withdrawal now where the transport places it. The
+ * page then reads the pass again, so only the outcome comes back.
  */
 export const retryAdministrationPassWithdrawal = (
   locale: SupportedLocale,
@@ -56,17 +53,11 @@ export const retryAdministrationPassWithdrawal = (
 ) =>
   withAdministrationTransport(
     locale,
-    recordAdministrationAction(
-      "administration.retryPassWithdrawal",
-      Effect.flatMap(PassWithdrawalAdministration, ({ retry }) => retry(passId))
+    Effect.flatMap(PassWithdrawalAdministration, ({ retry }) =>
+      retry(passId)
     ).pipe(
       Effect.map(({ outcome }) => ({ outcome })),
-      Effect.provide(
-        Layer.merge(
-          PassWithdrawalAdministration.Live,
-          AdministrationActionLog.Live
-        )
-      )
+      Effect.provide(PassWithdrawalAdministration.Live)
     ),
     (client) =>
       client.retryAdministrationPassWithdrawal({ passId }).pipe(

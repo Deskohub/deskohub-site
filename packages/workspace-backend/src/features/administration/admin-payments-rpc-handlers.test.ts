@@ -11,6 +11,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -35,6 +36,8 @@ import {
   type AdministrationOrder,
   PaymentAdministrationService,
 } from "./payment-administration.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const settlementId = "0199a6f0-0000-7000-8000-000000000001";
 const orderId = orderIdSchema.make("0199a6f0-0000-7000-8000-0000000000aa");
@@ -215,7 +218,9 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
     AdminPaymentsRpcHandlersOver.pipe(
       Layer.provide(Layer.merge(settlements, payments))
     ),
-    RequireAdministratorLive.pipe(Layer.provide(grants)),
+    RequireAdministratorLive.pipe(
+      Layer.provide(Layer.merge(grants, actionLog.layer))
+    ),
     CallerContextLive.pipe(Layer.provide(Layer.merge(session, reviewers))),
     callerContext
   );

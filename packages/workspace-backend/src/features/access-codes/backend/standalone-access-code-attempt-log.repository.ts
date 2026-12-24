@@ -9,7 +9,6 @@ import type {
 import type {
   StandaloneAccessCodeFailureCode,
   StandaloneAccessCodeProviderVariance,
-  StandaloneAccessCodeSource,
   StandaloneAccessCodeTerminalEventKind,
 } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import {
@@ -18,6 +17,7 @@ import {
 } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
+import type { AdministrationSource } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Array as Arr,
@@ -37,7 +37,7 @@ import { WorkspaceLocks } from "../../../db/workspace-locks";
 export interface StandaloneAccessCodeAttempt {
   readonly attemptId: AdministrationStandaloneAccessCodeAttemptId;
   readonly actor: AdministratorAccountActor;
-  readonly source: StandaloneAccessCodeSource;
+  readonly source: AdministrationSource;
   readonly name: AdministrationStandaloneAccessCodeName;
   readonly deviceId: IgloohomeDeviceId;
   readonly startsAtLocal: AdministrationWorkspaceSiteLocalWholeHourDateTime;
@@ -194,7 +194,7 @@ export class StandaloneAccessCodeAttemptLogRepository extends Context.Service<
       const matchesAttempt = (
         event: {
           readonly actorAccountId: CustomerAccountId | null;
-          readonly source: StandaloneAccessCodeSource;
+          readonly source: AdministrationSource;
           readonly name: AdministrationStandaloneAccessCodeName;
           readonly deviceId: IgloohomeDeviceId;
           readonly startsAt: Temporal.Instant;

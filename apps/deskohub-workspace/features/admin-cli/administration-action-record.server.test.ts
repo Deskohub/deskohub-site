@@ -8,15 +8,21 @@ import {
   AdministrationAuthentication,
   type AdministrationChannel,
   CliMutationRejected,
+  CliServiceUnavailable,
   CliSessionId,
   CurrentAdministrationCaller,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
 import { PassWithdrawalAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawal-administration.service";
+import {
+  nameChangedRecord,
+  reportAnsweredFailure,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Exit, Layer, Option, type Schema } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
 import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
@@ -69,10 +75,15 @@ type ActionLogEvent =
   | {
       readonly event: "start";
       readonly operation: string;
+      readonly changedRecordId: string | null;
       readonly channel: AdministrationChannel;
     }
   | { readonly event: "operation" }
-  | { readonly event: "finish"; readonly end: AdministrationActionEnd };
+  | {
+      readonly event: "finish";
+      readonly end: AdministrationActionEnd;
+      readonly namedRecordId?: string;
+    };
 
 const makeActionLog = (
   options: {
@@ -83,7 +94,7 @@ const makeActionLog = (
 ) => {
   const events: ActionLogEvent[] = [];
   const layer = Layer.succeed(AdministrationActionLog, {
-    start: ({ operation, caller }) =>
+    start: ({ operation, changedRecordId, caller }) =>
       options.startFails
         ? Effect.fail(
             new EffectDrizzleQueryError({
@@ -93,10 +104,15 @@ const makeActionLog = (
             })
           )
         : Effect.sync(() => {
-            events.push({ event: "start", operation, channel: caller.channel });
+            events.push({
+              event: "start",
+              operation,
+              changedRecordId,
+              channel: caller.channel,
+            });
             return "01980000-0000-7000-8000-0000000000e1";
           }),
-    finish: (_id, end) => {
+    finish: (_id, end, namedRecordId) => {
       if (options.finishDies) {
         return Effect.die(new Error("The action log is unreachable."));
       }
@@ -104,7 +120,11 @@ const makeActionLog = (
         return Effect.never;
       }
       return Effect.sync(() => {
-        events.push({ event: "finish", end });
+        events.push({
+          event: "finish",
+          end,
+          ...(namedRecordId !== undefined && { namedRecordId }),
+        });
       });
     },
   });
@@ -187,6 +207,9 @@ const call = (
     })
   );
 
+/** A service's answer that it renamed the session, as the live one gives it. */
+const renamed = Effect.as(reportVerdict("changed"), true);
+
 const renameSession = {
   path: sessionPath,
   method: "PATCH",
@@ -194,90 +217,99 @@ const renameSession = {
 };
 
 describe("administration action record", () => {
-  test("records a withdrawal retry and returns the current settlement over HTTP", async () => {
-    const { events, layer } = makeActionLog();
-    const reservationId = "reservation-withdrawal-retry";
-    const at = Temporal.Instant.from("2026-11-18T12:01:00Z");
-    const retryAt = at.add({ hours: 1 });
-    const noRetry = { attempts: 0, failureCode: null, retryAt: null };
-    const payment = { value: 120_000, exponent: 2, currency: "CZK" };
-    const handler = serve({
-      actionLog: layer,
-      withdrawals: {
-        settleNow: (contract) =>
-          Effect.sync(() => {
-            expect(contract).toEqual({
-              kind: "reservation",
-              id: reservationId,
-            });
-            events.push({ event: "operation" });
-            return Option.some({
-              outcome: "failed",
-              withdrawal: {
-                id: withdrawalIdSchema.make("withdrawal-api"),
-                contract,
-                accountId: cliSessionAdministrator.accountId,
-                locale: "en-US",
-                contractLabel: "Synthetic reservation",
-                submittedAt: at,
-                periodEndsAt: at.add({ hours: 14 * 24 }),
-                paidAmount: payment,
-                refundAmount: payment,
-                refundBasis: { kind: "full" },
-                receiptSentAt: at,
-                operatorNotifiedAt: at,
-                contractCancelledAt: null,
-                settledAt: null,
-                settlementClaimedAt: null,
-                stepRetries: {
-                  receipt: noRetry,
-                  operator_notice: noRetry,
-                  contract_cancellation: {
-                    attempts: 2,
-                    failureCode: "reservation_dotypos_unavailable",
-                    retryAt,
+  test.each([
+    ["settled", { outcome: "succeeded" }],
+    ["already_settled", { outcome: "replayed" }],
+    ["in_progress", { outcome: "pending" }],
+    ["failed", { outcome: "pending" }],
+  ] as const)(
+    "records a withdrawal retry that answers %s and returns the current settlement over HTTP",
+    async (outcome, end) => {
+      const { events, layer } = makeActionLog();
+      const reservationId = "reservation-withdrawal-retry";
+      const at = Temporal.Instant.from("2026-11-18T12:01:00Z");
+      const retryAt = at.add({ hours: 1 });
+      const noRetry = { attempts: 0, failureCode: null, retryAt: null };
+      const payment = { value: 120_000, exponent: 2, currency: "CZK" };
+      const handler = serve({
+        actionLog: layer,
+        withdrawals: {
+          settleNow: (contract) =>
+            Effect.sync(() => {
+              expect(contract).toEqual({
+                kind: "reservation",
+                id: reservationId,
+              });
+              events.push({ event: "operation" });
+              return Option.some({
+                outcome,
+                withdrawal: {
+                  id: withdrawalIdSchema.make("withdrawal-api"),
+                  contract,
+                  accountId: cliSessionAdministrator.accountId,
+                  locale: "en-US",
+                  contractLabel: "Synthetic reservation",
+                  submittedAt: at,
+                  periodEndsAt: at.add({ hours: 14 * 24 }),
+                  paidAmount: payment,
+                  refundAmount: payment,
+                  refundBasis: { kind: "full" },
+                  receiptSentAt: at,
+                  operatorNotifiedAt: at,
+                  contractCancelledAt: null,
+                  settledAt: null,
+                  settlementClaimedAt: null,
+                  stepRetries: {
+                    receipt: noRetry,
+                    operator_notice: noRetry,
+                    contract_cancellation: {
+                      attempts: 2,
+                      failureCode: "reservation_dotypos_unavailable",
+                      retryAt,
+                    },
                   },
                 },
-              },
-            });
-          }),
-      },
-    });
+              });
+            }),
+        },
+      });
 
-    const response = await call(handler, {
-      path: `/reservations/${reservationId}/withdrawal/retry`,
-      method: "POST",
-    });
+      const response = await call(handler, {
+        path: `/reservations/${reservationId}/withdrawal/retry`,
+        method: "POST",
+      });
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      outcome: "failed",
-      withdrawal: {
-        refundAmount: payment,
-        settlement: "needs_attention",
-        steps: [
-          { step: "receipt", status: "done" },
-          { step: "operator_notice", status: "done" },
-          {
-            step: "contract_cancellation",
-            status: "failed",
-            attempts: 2,
-            failureCode: "reservation_dotypos_unavailable",
-            retryAt: retryAt.toString(),
-          },
-        ],
-      },
-    });
-    expect(events).toEqual([
-      {
-        event: "start",
-        operation: "administration.retryReservationWithdrawal",
-        channel: sessionChannel,
-      },
-      { event: "operation" },
-      { event: "finish", end: { outcome: "succeeded" } },
-    ]);
-  });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        outcome,
+        withdrawal: {
+          refundAmount: payment,
+          settlement: "needs_attention",
+          steps: [
+            { step: "receipt", status: "done" },
+            { step: "operator_notice", status: "done" },
+            {
+              step: "contract_cancellation",
+              status: "failed",
+              attempts: 2,
+              failureCode: "reservation_dotypos_unavailable",
+              retryAt: retryAt.toString(),
+            },
+          ],
+        },
+      });
+      expect(events).toEqual([
+        {
+          event: "start",
+          operation: "administration.retryReservationWithdrawal",
+          changedRecordId: reservationId,
+          channel: sessionChannel,
+        },
+        { event: "operation" },
+        { event: "finish", end },
+      ]);
+    }
+  );
 
   test("records a state-changing operation's caller before it runs and its outcome after", async () => {
     const { events, layer } = makeActionLog();
@@ -285,10 +317,10 @@ describe("administration action record", () => {
       actionLog: layer,
       authentication: {
         renameSession: () =>
-          Effect.sync(() => {
-            events.push({ event: "operation" });
-            return true;
-          }),
+          Effect.andThen(
+            Effect.sync(() => events.push({ event: "operation" })),
+            renamed
+          ),
       },
     });
 
@@ -299,6 +331,7 @@ describe("administration action record", () => {
       {
         event: "start",
         operation: "administration.renameSession",
+        changedRecordId: sessionChannel.sessionId,
         channel: sessionChannel,
       },
       { event: "operation" },
@@ -329,12 +362,12 @@ describe("administration action record", () => {
             Effect.sync(() => {
               events.push({ event: "operation" });
               return {
-                updated: 0,
+                updated: 1,
                 alreadyComplete: 0,
                 unresolved: [],
                 nextCursor: null,
               };
-            }),
+            }).pipe(Effect.tap(() => reportVerdict("changed"))),
         },
       });
       const runBatch = (payload: Schema.Json) =>
@@ -348,6 +381,7 @@ describe("administration action record", () => {
     const startOf = {
       event: "start",
       operation: "administration.backfillReservationProductDetails",
+      changedRecordId: null,
       channel: sessionChannel,
     } as const;
 
@@ -400,6 +434,7 @@ describe("administration action record", () => {
     expect(events[0]).toEqual({
       event: "start",
       operation: "administration.renameSession",
+      changedRecordId: sessionChannel.sessionId,
       channel: sessionChannel,
     });
   });
@@ -445,6 +480,63 @@ describe("administration action record", () => {
       event: "finish",
       end: { outcome: "replayed" },
     });
+  });
+
+  test("records the record the operation named and a failure it answered", async () => {
+    const { events, layer } = makeActionLog();
+    const handler = serve({
+      actionLog: layer,
+      authentication: {
+        renameSession: () =>
+          nameChangedRecord("named-record").pipe(
+            Effect.andThen(reportAnsweredFailure("SyntheticRefusal")),
+            Effect.as(true)
+          ),
+      },
+    });
+
+    await call(handler, renameSession);
+
+    expect(events.at(-1)).toEqual({
+      event: "finish",
+      end: { outcome: "failed", failure: "SyntheticRefusal" },
+      namedRecordId: "named-record",
+    });
+  });
+
+  test("records a change the server still makes as pending when its request fails", async () => {
+    const { events, layer } = makeActionLog();
+    const handler = serve({
+      actionLog: layer,
+      authentication: {
+        renameSession: () =>
+          Effect.andThen(
+            reportVerdict("pending"),
+            Effect.fail(new CliServiceUnavailable({ message: "Synthetic." }))
+          ),
+      },
+    });
+
+    const response = await call(handler, renameSession);
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(events.at(-1)).toEqual({
+      event: "finish",
+      end: { outcome: "pending" },
+    });
+  });
+
+  test("leaves a change that reports no verdict without an end", async () => {
+    const { events, layer } = makeActionLog();
+    const handler = serve({
+      actionLog: layer,
+      authentication: { renameSession: () => Effect.succeed(true) },
+    });
+
+    const response = await call(handler, renameSession);
+
+    expect(response.status).toBe(200);
+    expect(events.map(({ event }) => event)).toEqual(["start"]);
   });
 
   test("records a defect", async () => {
@@ -499,11 +591,13 @@ describe("administration action record", () => {
     expect(undecodable.status).toBeGreaterThanOrEqual(400);
     expect(
       events.flatMap((event) =>
-        event.event === "start" ? [event.operation] : []
+        event.event === "start"
+          ? [[event.operation, event.changedRecordId]]
+          : []
       )
     ).toEqual([
-      "administration.mutateDiscounts.delete-code",
-      "administration.mutateDiscounts",
+      ["administration.mutateDiscounts.delete-code", body.mutation.id],
+      ["administration.mutateDiscounts", null],
     ]);
     expect(events[1]).toEqual({
       event: "finish",
@@ -538,7 +632,7 @@ describe("administration action record", () => {
     const { layer } = makeActionLog({ finishDies: true });
     const handler = serve({
       actionLog: layer,
-      authentication: { renameSession: () => Effect.succeed(true) },
+      authentication: { renameSession: () => renamed },
     });
 
     const response = await call(handler, renameSession);
@@ -621,11 +715,13 @@ describe("administration action record", () => {
       {
         event: "start",
         operation: "administration.createInvoice",
+        changedRecordId: "01980000-0000-7000-8000-000000000009",
         channel: assistantChannel,
       },
       {
         event: "start",
         operation: "administration.createStandaloneAccessCode",
+        changedRecordId: "01980000-0000-7000-8000-000000000042",
         channel: assistantChannel,
       },
     ]);
@@ -651,6 +747,12 @@ describe("administration action record", () => {
           actor: cliSessionAdministrator,
           channel: sessionChannel,
         }),
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request("https://workspace.deskohub.test/", { method: "PATCH" })
+          )
+        ),
         Effect.provide(
           AdministrationActionRecordLive.pipe(Layer.provide(actionLog))
         ),
@@ -676,7 +778,10 @@ describe("administration action record", () => {
 
       const exit = await Effect.runPromise(
         withInstantSleeps(
-          runRecorded(layer, Effect.succeed(HttpServerResponse.empty()))
+          runRecorded(
+            layer,
+            Effect.as(reportVerdict("changed"), HttpServerResponse.empty())
+          )
         )
       );
 

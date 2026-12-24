@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { administrationSources } from "./administration-source";
 
 export const reservationAuditStates = [
   "held",
@@ -24,7 +25,7 @@ const auditUuid = Schema.String.check(Schema.isUUID());
 const ReservationAuditEvent = Schema.Struct({
   id: auditUuid,
   actorAccountId: Schema.NonEmptyString,
-  source: Schema.Literals(["admin-ui", "dhw-cli", "assistant"]),
+  source: Schema.Literals(administrationSources),
   beforeState: Schema.Literals(reservationAuditStates),
   afterState: Schema.Literals(reservationAuditStates),
   reason: Schema.Literals(reservationAuditReasons),

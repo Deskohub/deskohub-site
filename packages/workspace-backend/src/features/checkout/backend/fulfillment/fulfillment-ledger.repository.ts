@@ -1,5 +1,6 @@
 import type { EmailDeliveryId } from "@deskohub/email";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
@@ -9,6 +10,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -22,6 +24,9 @@ import { Context, Data, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { retryDatabaseRead } from "../../../../db/retry-database-read";
 import {
+  type FulfillmentState,
+  invoiceEmailDeliveries,
+  invoices,
   type LatePaymentRecoveryState,
   latePaymentRecoveries,
   type WorkspaceReservationRow,
@@ -81,6 +86,15 @@ export interface PaidFulfillmentProgress
   readonly latePaymentRecoveryState: LatePaymentRecoveryState | null;
 }
 
+/** What fulfillment has done for an order so far. */
+export interface FulfillmentAchievements {
+  readonly fulfillmentState: FulfillmentState | null;
+  /** The reservation's invoices, cancelled ones included. */
+  readonly invoices: number;
+  readonly customerInvoiceEmails: number;
+  readonly internalInvoiceEmails: number;
+}
+
 export const fulfillmentEmailFailureCode = "fulfillment_email_failed";
 
 const decodeWorkspaceReservationIds = Schema.decodeUnknownEffect(
@@ -116,6 +130,10 @@ export interface IFulfillmentLedger {
   readonly findPaidFulfillmentProgress: (
     id: WorkspaceReservationId
   ) => Effect.Effect<PaidFulfillmentProgress | null, EffectDrizzleQueryError>;
+  /** Read before and after a run, it shows what the run achieved. */
+  readonly readAchievements: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<FulfillmentAchievements, EffectDrizzleQueryError>;
   readonly findByActiveCustomerEmailDeliveryId: (
     customerEmailDeliveryId: EmailDeliveryId
   ) => Effect.Effect<
@@ -305,6 +323,40 @@ export class FulfillmentLedger extends Context.Service<
           },
           (effect, reservationId) =>
             effect.pipe(Effect.annotateLogs({ reservationId }))
+        ),
+        readAchievements: Effect.fn("workspaceReservations.readAchievements")(
+          function* (id) {
+            const acceptedFor = (audience: InvoiceEmailDeliveryAudience) =>
+              db.$count(
+                invoiceEmailDeliveries,
+                and(
+                  eq(invoiceEmailDeliveries.audience, audience),
+                  isNotNull(invoiceEmailDeliveries.acceptedAt),
+                  inArray(
+                    invoiceEmailDeliveries.invoiceId,
+                    db
+                      .select({ id: invoices.id })
+                      .from(invoices)
+                      .where(eq(invoices.workspaceReservationId, id))
+                  )
+                )
+              );
+            const [reservation] = yield* db
+              .select({
+                fulfillmentState: workspaceReservations.fulfillmentState,
+              })
+              .from(workspaceReservations)
+              .where(eq(workspaceReservations.id, id));
+            return {
+              fulfillmentState: reservation?.fulfillmentState ?? null,
+              invoices: yield* db.$count(
+                invoices,
+                eq(invoices.workspaceReservationId, id)
+              ),
+              customerInvoiceEmails: yield* acceptedFor("customer"),
+              internalInvoiceEmails: yield* acceptedFor("internal"),
+            };
+          }
         ),
         findByActiveCustomerEmailDeliveryId: Effect.fn(
           "workspaceReservations.findByActiveCustomerEmailDeliveryId"

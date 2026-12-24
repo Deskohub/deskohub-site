@@ -12,6 +12,7 @@ import {
   emailVersions,
 } from "@deskohub/workspace-backend/db/schema/emails";
 import { renderEmailPreview } from "@deskohub/workspace-backend/features/emails/body/email-preview";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { previewEmailDocument } from "@deskohub/workspace-domain/features/emails/body/email-preview-document";
 import { sampleEmailValues } from "@deskohub/workspace-domain/features/emails/body/email-sample-values";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -93,6 +94,7 @@ export const createReusableEmail = Effect.fn("createReusableEmail")(function* (
     title,
     draft: { purpose: "marketing", templateKey: "workspace" },
   });
+  yield* nameChangedRecord(id);
   return { emailId: id };
 });
 

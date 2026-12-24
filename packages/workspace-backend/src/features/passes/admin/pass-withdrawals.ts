@@ -4,6 +4,10 @@ import type {
   AdministrationPassWithdrawalRetryResultType,
   AdministrationPassWithdrawalType,
 } from "@deskohub/workspace-admin-api";
+import {
+  reportAnswer,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import {
   ambiguousPassDayHoldCode,
@@ -386,11 +390,23 @@ export const retryPassWithdrawal = Effect.fn(
     kind: product === "unlimited" ? "unlimited-pass" : product,
     id: passId,
   });
-  const latest = yield* readPassWithdrawal(passId);
-  if (Option.isNone(answer) || Option.isNone(latest))
-    return yield* new PassWithdrawalNotFoundError();
+  if (Option.isNone(answer)) return yield* new PassWithdrawalNotFoundError();
+  const { outcome } = answer.value;
+  yield* reportAnswer(outcome, {
+    settled: "changed",
+    already_settled: "unchanged",
+    in_progress: "pending",
+    // A step that failed is tried again on a schedule until it's done.
+    failed: "pending",
+  });
+  const latest = yield* readPassWithdrawal(passId).pipe(
+    Effect.tapError(() =>
+      outcome === "settled" ? reportVerdict("changed-then-failed") : Effect.void
+    )
+  );
+  if (Option.isNone(latest)) return yield* new PassWithdrawalNotFoundError();
   return {
-    outcome: answer.value.outcome,
+    outcome,
     withdrawal: latest.value,
   } satisfies AdministrationPassWithdrawalRetryResultType;
 });

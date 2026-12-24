@@ -26,6 +26,7 @@ import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
 import { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../../shared/cache-invalidation";
+import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -55,6 +56,8 @@ import {
 } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const invoiceId = AdministrationInvoiceId.make(
   "8f1d5a4e-2b7c-4c1e-9a3f-1d2e3f4a5b6c"
@@ -241,9 +244,12 @@ const run = (
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(scenario.caller !== "customer"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(scenario.caller !== "customer"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(

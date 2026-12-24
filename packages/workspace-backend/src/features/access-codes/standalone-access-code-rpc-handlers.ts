@@ -1,4 +1,5 @@
 import { toStandaloneAccessCodeCreationFailure } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code-creation-failure";
+import { reportAnsweredFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import {
   StandaloneAccessCodeRpcs,
   StandaloneAccessCodeUnavailable,
@@ -65,6 +66,7 @@ const handlersWith = <Provided = never, ProvisionError = never>(
                     Effect.when(
                       Effect.succeed(failure.outcome === "unavailable")
                     ),
+                    Effect.andThen(reportAnsweredFailure(failure.outcome)),
                     Effect.as({ status: "failed" as const, outcome: failure })
                   );
                 })
