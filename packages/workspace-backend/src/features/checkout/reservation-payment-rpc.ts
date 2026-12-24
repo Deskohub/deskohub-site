@@ -7,7 +7,6 @@ import {
   Caller,
   type ContinueReservationPaymentRequest,
   type PaymentAnalytics,
-  PayStateRejected,
   type SubmitReservationRequest,
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
