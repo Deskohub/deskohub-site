@@ -50,6 +50,7 @@ import { AccountingSnapshotKeyService } from "@/features/accounting/backend/acco
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
 import { makeCoworkInvoiceDocument } from "@/features/accounting/invoice.test-utils";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
+import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import {
   type IPaymentLifecycleRepository,
@@ -1838,10 +1839,13 @@ describe.skipIf(!testDatabase)(
         Layer.mock(CheckoutAnalytics, {
           reservationAbandoned: () => Effect.void,
         }),
-        Layer.mock(DotyposService, {
-          getReservationStatus: () => Effect.succeed("NEW" as const),
-          cancelReservation,
-        })
+        Layer.mock(
+          DotyposService,
+          holdReleaseDotypos({
+            getReservationStatus: () => Effect.succeed("NEW"),
+            cancelReservation,
+          })
+        )
       );
       const runCleanup = (checkedAt: Temporal.Instant) =>
         Effect.runPromise(

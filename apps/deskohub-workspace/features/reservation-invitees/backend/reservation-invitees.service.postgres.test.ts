@@ -59,6 +59,7 @@ import { ReservationAccessRepository } from "@/features/reservation-access/backe
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import { captureDatabaseQueryLogsWithExit } from "@/shared/testing/workspace-database-query-log.test-utils";
 import {
@@ -313,8 +314,10 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await run(
       WorkspaceReservationRepository.use((repository) =>
         Effect.gen(function* () {
-          expect(yield* repository.claimHoldCreation(rejected)).toBe(true);
-          yield* repository.releaseHoldCreation(rejected);
+          const claimedAt = requireValue(
+            yield* repository.claimHoldCreation(rejected)
+          );
+          yield* repository.releaseHoldCreation({ id: rejected, claimedAt });
           expect((yield* repository.findById(rejected))?.reservationState).toBe(
             "draft"
           );
