@@ -249,8 +249,7 @@ const ownDetails = [
 
 const en = { locale: "en-US" } as const;
 const confirm = m.withdrawalConfirmSubmit({}, en);
-const notSubmitted = m.withdrawal_signed_out_not_submitted({}, en);
-const unknown = m.withdrawal_signed_out_unknown({}, en);
+const mayHaveArrived = m.withdrawal_signed_out_body({}, en);
 
 /** Opens the withdrawal in the whole app, signed in. */
 const openApp = async (
@@ -290,55 +289,107 @@ test("opening a withdrawal after the session ended leaves the way to email it on
 
   await sessionIs({ status: "signed-out" });
   await settledOn("/withdrawal-by-email");
-  await until(() => shownText().includes(notSubmitted));
+  await until(() => shownText().includes(mayHaveArrived));
   expect(shownText()).toContain(withdrawalEmailAddress);
   for (const detail of ownDetails) expect(shownText()).not.toContain(detail);
 });
 
-test("a confirmation the ended session refused reads as not submitted", async () => {
-  const workspace = await openApp();
-  await until(() => shownText().includes(confirm));
-  workspace.fail("withdrawFromReservation", "session-required");
-  await press(confirm);
-  await until(() => shownText().includes(withdrawalEmailAddress));
-
-  await sessionIs({ status: "signed-out" });
-  await until(() => shownText().includes(notSubmitted));
-  for (const detail of ownDetails) expect(shownText()).not.toContain(detail);
-});
-
-test("a confirmation still unanswered when the session ends reads as unknown", async () => {
-  const workspace = await openApp();
-  await until(() => shownText().includes(confirm));
-  workspace.fail("withdrawFromReservation", "hang");
-  await press(confirm);
-
-  await sessionIs({ status: "signed-out" });
-  await until(() => shownText().includes(unknown));
-  expect(shownText()).toContain(withdrawalEmailAddress);
-});
-
-test("a refused repeat doesn't make an unclear confirmation certain", async () => {
-  const workspace = await openApp();
-  await until(() => shownText().includes(confirm));
+/** Confirms, and answers as `arrange` sets it up. */
+const confirmWith =
+  (arrange: (workspace: FakeWorkspace) => void) =>
+  async (workspace: FakeWorkspace) => {
+    await until(() => shownText().includes(confirm));
+    arrange(workspace);
+    await press(confirm);
+  };
+const unclear = confirmWith((workspace) => {
   workspace.fail("withdrawFromReservation", "service-unavailable");
   workspace.fail("getWithdrawalQuote", "session-required");
-  await press(confirm);
-  await until(() => shownText().includes(withdrawalEmailAddress));
-  workspace.fail("withdrawFromReservation", "session-required");
-  await press(confirm);
-  await until(() => shownText().includes(m.withdrawal_email_instead({}, en)));
-
-  await sessionIs({ status: "signed-out" });
-  await until(() => shownText().includes(unknown));
 });
+const unanswered = confirmWith((workspace) =>
+  workspace.fail("withdrawFromReservation", "hang")
+);
+
+/**
+ * The notice can't know that nothing was submitted, so in every state it says
+ * the same: that a confirmation may have arrived.
+ */
+test.each([
+  [
+    "a confirmation the session refused",
+    async (workspace: FakeWorkspace) => {
+      await confirmWith(() =>
+        workspace.fail("withdrawFromReservation", "session-required")
+      )(workspace);
+      await until(() => shownText().includes(withdrawalEmailAddress));
+    },
+  ],
+  ["a confirmation still unanswered", unanswered],
+  [
+    "an unclear confirmation",
+    async (workspace: FakeWorkspace) => {
+      await unclear(workspace);
+      await until(() => shownText().includes(withdrawalEmailAddress));
+    },
+  ],
+  [
+    "a refused repeat of an unclear confirmation",
+    async (workspace: FakeWorkspace) => {
+      await unclear(workspace);
+      await until(() => shownText().includes(withdrawalEmailAddress));
+      workspace.fail("withdrawFromReservation", "session-required");
+      await press(confirm);
+      await until(() =>
+        shownText().includes(m.withdrawal_email_instead({}, en))
+      );
+    },
+  ],
+  [
+    "a statement not confirmed yet",
+    () => until(() => shownText().includes(confirm)),
+  ],
+] as const)("the notice after %s", async (_, arrive) => {
+  await arrive(await openApp());
+  await sessionIs({ status: "signed-out" });
+  await settledOn("/withdrawal-by-email");
+  await until(() => shownText().includes(mayHaveArrived));
+  expect(shownText()).toContain(withdrawalEmailAddress);
+  for (const detail of ownDetails) expect(shownText()).not.toContain(detail);
+});
+
+test.each([
+  ["left unclear", unclear, "session-required"],
+  ["left on its way", unanswered, "session-required"],
+  // The quote is read before the confirmation on its way lands.
+  ["left on its way, the statement open again", unanswered, undefined],
+] as const)(
+  "reopening a withdrawal whose confirmation was %s doesn't deny it",
+  async (_, leave, quoteFailure) => {
+    const workspace = await openApp();
+    await leave(workspace);
+    if (leave === unclear)
+      await until(() => shownText().includes(withdrawalEmailAddress));
+    await act(async () => router.back());
+    await until(() => shownText().includes("an account screen"));
+
+    if (quoteFailure) workspace.fail("getWithdrawalQuote", quoteFailure);
+    await act(async () => go([...history, withdrawalPath]));
+    await until(() =>
+      shownText().includes(quoteFailure ? withdrawalEmailAddress : confirm)
+    );
+    await sessionIs({ status: "signed-out" });
+    await settledOn("/withdrawal-by-email");
+    await until(() => shownText().includes(mayHaveArrived));
+    expect(shownText()).toContain(withdrawalEmailAddress);
+  }
+);
 
 test("signing in again returns to the reservation, once", async () => {
   await openApp((workspace) =>
     workspace.fail("getWithdrawalQuote", "session-required")
   );
   await sessionIs({ status: "signed-out" });
-  await until(() => shownText().includes(notSubmitted));
+  await until(() => shownText().includes(mayHaveArrived));
   await press(m.signin_sign_in({}, en));
   await settledOn("/sign-in");
   expect(shownText()).toBe("sign-in page");
@@ -389,9 +440,7 @@ test("the notice keeps the language the customer was reading", async () => {
   await until(() => shownText() !== "");
   await sessionIs({ status: "signed-out" });
   await until(() =>
-    shownText().includes(
-      m.withdrawal_signed_out_not_submitted({}, { locale: "de-DE" })
-    )
+    shownText().includes(m.withdrawal_signed_out_body({}, { locale: "de-DE" }))
   );
 });
 
@@ -421,7 +470,7 @@ test.each([
 test("the notice's address opens an email", async () => {
   await openApp();
   await sessionIs({ status: "signed-out" });
-  await until(() => shownText().includes(notSubmitted));
+  await until(() => shownText().includes(mayHaveArrived));
   await press(withdrawalEmailAddress);
   await until(() => openURL.mock.calls.length === 1);
   expect(openURL).toHaveBeenCalledWith(`mailto:${withdrawalEmailAddress}`);

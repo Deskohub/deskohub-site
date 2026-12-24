@@ -10,19 +10,17 @@ import { Button } from "../../ui/controls";
 import { EmptyState } from "../../ui/empty-state";
 import { FocusedStatusBar } from "../../ui/focused-status-bar";
 import { color, space } from "../../ui/tokens";
-import {
-  type WithdrawalCutOff,
-  WithdrawalCutOffContext,
-} from "./withdrawal-cut-off";
+import { WithdrawalCutOffContext } from "./withdrawal-cut-off";
 import { useWithdrawalEmail } from "./withdrawal-email";
 
 const signInHref = "/sign-in";
 
 /**
- * Shown when the session ended under a withdrawal: that it wasn't submitted,
- * or that nobody knows, and where to email it. It stays until the customer
- * goes on to sign in, in the language they were reading, and shows nothing of
- * the account.
+ * Shown when the session ended under a withdrawal: that it couldn't be
+ * checked, and where to email it. It never says that nothing was submitted:
+ * an earlier confirmation, left while unclear or still on its way, may have
+ * arrived, even after a quote was read. It stays until the customer goes on to
+ * sign in, in the language they were reading, and shows nothing of the account.
  */
 export function WithdrawalCutOffScreen() {
   const { cutOff } = useContext(WithdrawalCutOffContext);
@@ -30,12 +28,12 @@ export function WithdrawalCutOffScreen() {
   if (cutOff === undefined) return <Redirect href="/" />;
   return (
     <AppLocaleProvider locale={cutOff.locale}>
-      <CutOffNotice cutOff={cutOff} />
+      <CutOffNotice />
     </AppLocaleProvider>
   );
 }
 
-function CutOffNotice({ cutOff }: { readonly cutOff: WithdrawalCutOff }) {
+function CutOffNotice() {
   const locale = useAppLocale();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -66,9 +64,7 @@ function CutOffNotice({ cutOff }: { readonly cutOff: WithdrawalCutOff }) {
       <EmptyState
         icon={CircleAlert}
         title={title}
-        body={(cutOff.unknown
-          ? m.withdrawal_signed_out_unknown
-          : m.withdrawal_signed_out_not_submitted)({}, { locale })}
+        body={m.withdrawal_signed_out_body({}, { locale })}
         email={email}
         live="assertive"
       >

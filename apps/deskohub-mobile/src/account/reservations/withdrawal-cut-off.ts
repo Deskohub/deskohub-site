@@ -1,5 +1,4 @@
 import type { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
-import { Option } from "effect";
 import {
   createContext,
   useCallback,
@@ -16,49 +15,21 @@ import type { WithdrawalScreenState } from "./withdrawal-screen-state";
 /** The page outside the signed-in screens that tells of a cut-off. */
 export const withdrawalCutOffHref = "/withdrawal-by-email";
 
-/** The withdrawal on screen, as far as the server has answered. */
+/** The withdrawal on screen, unless the server is known to have it. */
 interface OpenWithdrawal {
   readonly orderId: CustomerReservationOrderId;
   /** The language the customer reads it in. */
   readonly locale: AppLocale;
-  /** Whether the server may hold it by the last settled confirmation. */
-  readonly settledUnknown: boolean;
-  /** The same, counting a confirmation still on its way. */
-  readonly unknown: boolean;
 }
 
 // Outside React, since the screen unmounts as its session ends. In memory
 // only: it names an order, and nothing shows it.
 let openWithdrawal: OpenWithdrawal | undefined;
 
-/** Whether the server may hold the withdrawal; none once it is received. */
-const standing = (
-  state: WithdrawalScreenState,
-  settledUnknown: boolean
-): Option.Option<Pick<OpenWithdrawal, "settledUnknown" | "unknown">> => {
-  const settled = (unknown: boolean) =>
-    Option.some({ settledUnknown: unknown, unknown });
-  switch (state._tag) {
-    case "Received":
-    case "Recorded":
-      return Option.none();
-    case "Refused":
-      return state.reason === "already_withdrawn"
-        ? Option.none()
-        : settled(settledUnknown);
-    case "NotReceived":
-      return settled(false);
-    case "Statement": {
-      if (state.pending) return Option.some({ settledUnknown, unknown: true });
-      const failure = Option.getOrUndefined(state.failure)?._tag;
-      if (failure === "NotReceived") return settled(false);
-      return settled(settledUnknown || failure === "Unconfirmed");
-    }
-    case "Loading":
-    case "QuoteFailed":
-      return settled(settledUnknown);
-  }
-};
+const isReceived = (state: WithdrawalScreenState) =>
+  state._tag === "Received" ||
+  state._tag === "Recorded" ||
+  (state._tag === "Refused" && state.reason === "already_withdrawn");
 
 /** Remembers the withdrawal on screen while the screen is mounted. */
 export const useOpenWithdrawal = (
@@ -66,17 +37,10 @@ export const useOpenWithdrawal = (
   locale: AppLocale,
   state: WithdrawalScreenState
 ) => {
+  const received = isReceived(state);
   useLayoutEffect(() => {
-    const before =
-      openWithdrawal?.orderId === orderId && openWithdrawal.settledUnknown;
-    openWithdrawal = Option.getOrUndefined(
-      Option.map(standing(state, before), (known) => ({
-        orderId,
-        locale,
-        ...known,
-      }))
-    );
-  });
+    openWithdrawal = received ? undefined : { orderId, locale };
+  }, [orderId, locale, received]);
   useEffect(
     () => () => {
       openWithdrawal = undefined;
@@ -90,8 +54,6 @@ export interface WithdrawalCutOff {
   readonly accountId: string;
   readonly orderId: CustomerReservationOrderId;
   readonly locale: AppLocale;
-  /** Nobody knows whether the server received it; otherwise it didn't. */
-  readonly unknown: boolean;
   /** The page has told the customer; from then on sign-in is next. */
   readonly told: boolean;
 }
@@ -120,9 +82,7 @@ export const useWithdrawalCutOffState = (
       setCutOff(
         openWithdrawal && {
           accountId: lastAccountId,
-          orderId: openWithdrawal.orderId,
-          locale: openWithdrawal.locale,
-          unknown: openWithdrawal.unknown,
+          ...openWithdrawal,
           told: false,
         }
       );
