@@ -10,6 +10,11 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import {
+  type NexiMoneyAnswer,
+  nexiAnswering,
+  nexiMoneyAnswers,
+} from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
+import {
   PaymentProviderError,
   PaymentProviders,
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
@@ -38,11 +43,6 @@ import {
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
-import {
-  type NexiMoneyAnswer,
-  nexiAnswering,
-  nexiMoneyAnswers,
-} from "@/features/checkout/backend/payment/nexi-order-answers.test-utils";
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProvidersFromNexi } from "@/features/checkout/backend/payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
