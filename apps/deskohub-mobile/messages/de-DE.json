@@ -901,7 +901,7 @@
   "reservations_step_confirm_delayed": "Das dauert länger als üblich. Deine Zahlung ist durchgegangen, also buche nicht noch einmal.",
   "reservations_step_manual_check_body": "Deine Zahlung kam nach Ablauf der Reservierungsfrist an. Wir bestätigen die Buchung oder erstatten dir das Geld.",
   "reservations_refund_note": "Deine Zahlung kam an, nachdem der Platz freigegeben wurde. Das Geld geht zurück auf deine Karte.",
-  "reservations_transfer_may_arrive_note": "Diese Bestellung kann nicht erneut bezahlt werden. Falls du eine Banküberweisung gesendet hast, reserviere nicht noch einmal: Sobald sie ankommt, bestätigen wir die Reservierung, wenn der Platz noch frei ist, oder erstatten dir den vollen Betrag. Andernfalls kannst du erneut reservieren.",
+  "reservations_transfer_may_arrive_note": "Diese Bestellung kann nicht erneut bezahlt werden. Falls du eine Banküberweisung gesendet hast, reserviere nicht noch einmal: Sobald sie ankommt, bestätigen wir die Reservierung, wenn der Platz noch frei ist, oder erstatten dir den vollen Betrag. Andernfalls kannst du erneut reservieren und mit einer anderen Karte oder einer anderen angebotenen Zahlungsart bezahlen.",
   "reservations_unfinished_bank_step_note": "Deine Bank hat die Zahlung nicht rechtzeitig bestätigt. Falls das Geld doch noch ankommt, erstatten wir es dir vollständig.",
   "reservations_check_again": "Erneut prüfen",
   "reservations_book_again": "Erneut reservieren",

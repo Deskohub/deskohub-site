@@ -3,6 +3,7 @@ import {
   isSuccessfulNexiReturnResult,
   type NexiRefundSummary,
   readNexiMinorUnits,
+  readNexiOperationTime,
   summarizeNexiRefunds,
 } from "./refunds";
 import type { NexiOperation, NexiPaymentMoney } from "./types";
@@ -57,6 +58,30 @@ const isPaymentOperationWithResult = (
   results.has(operation.operationResult?.toUpperCase() ?? "");
 
 /**
+ * The failed payment operation that says how the payment ended. A customer can
+ * be declined and then leave the page on the same order, so it is the latest
+ * one, or the first one while Nexi leaves out any of their times.
+ */
+export const findEndingNexiPaymentOperation = <
+  Operation extends Pick<
+    NexiOperation,
+    "operationType" | "operationResult" | "operationTime"
+  >,
+>(
+  operations: readonly Operation[]
+) =>
+  operations
+    .filter(isFailedNexiPaymentOperation)
+    .reduce<Operation | undefined>((ending, operation) => {
+      if (!ending) return operation;
+      const endedAt = readNexiOperationTime(ending);
+      const time = readNexiOperationTime(operation);
+      return endedAt !== undefined && time !== undefined && time >= endedAt
+        ? operation
+        : ending;
+    }, undefined);
+
+/**
  * Whether the operation is an authorization or capture that was refused or
  * abandoned, so it moved no money. A void, a refund, any other operation
  * type, and a missing or unrecognized result are not: they say money moved
@@ -96,10 +121,23 @@ type NexiMoneyOperation = Pick<
 
 const returningOperationTypes = new Set(["REFUND", "VOID", "CANCEL"]);
 
-const returnedOperationResults = new Set(["VOIDED", "REFUNDED"]);
+const voidedOperationResults = new Set(["VOIDED"]);
 
-const isReturnedPaymentOperation = (operation: NexiMoneyOperation) =>
-  isPaymentOperationWithResult(operation, returnedOperationResults);
+const refundedOperationResults = new Set(["REFUNDED"]);
+
+const isVoidedPayment = (operation: NexiMoneyOperation) =>
+  isPaymentOperationWithResult(operation, voidedOperationResults);
+
+/**
+ * Nexi documents a payment's `REFUNDED` as "Full or partial amount refunded",
+ * so it says that money went back, never how much: only the refunds' own
+ * amounts do. Until they cover the payment, it may still hold money.
+ */
+const isRefundedPayment = (operation: NexiMoneyOperation) =>
+  isPaymentOperationWithResult(operation, refundedOperationResults);
+
+const mayStillHoldMoney = (operation: NexiMoneyOperation) =>
+  mayHoldNexiPayment(operation) || isRefundedPayment(operation);
 
 const isSuccessfulReturn = (operation: NexiMoneyOperation) =>
   returningOperationTypes.has(operation.operationType?.toUpperCase() ?? "") &&
@@ -114,6 +152,9 @@ const sumAmounts = (operations: readonly NexiMoneyOperation[]) =>
 
 const isExecutedPayment = (operation: NexiMoneyOperation) =>
   isPaymentOperationWithResult(operation, executedOperationResults);
+
+const wasExecutedPayment = (operation: NexiMoneyOperation) =>
+  isExecutedPayment(operation) || isRefundedPayment(operation);
 
 /**
  * What the order's payments still hold and what went back, by operation type.
@@ -132,26 +173,32 @@ const readNexiMoney = (operations: readonly NexiMoneyOperation[]) => {
           operation.operationType?.toUpperCase() === type && counts(operation)
       )
     );
-  const undoneCapture = totalOf("CAPTURE", isReturnedPaymentOperation);
+  const undoneCapture = totalOf("CAPTURE", isVoidedPayment);
   return {
     anyPayment: operations.some(({ operationType }) =>
       paymentOperationTypes.has(operationType?.toUpperCase() ?? "")
     ),
-    holdsNone: !operations.some(mayHoldNexiPayment),
+    holdsNone: !operations.some(mayStillHoldMoney),
     anyReturn: operations.some(
       (operation) =>
-        isSuccessfulReturn(operation) || isReturnedPaymentOperation(operation)
+        isSuccessfulReturn(operation) ||
+        isVoidedPayment(operation) ||
+        isRefundedPayment(operation)
     ),
-    heldAuthorization: totalOf("AUTHORIZATION", mayHoldNexiPayment),
-    heldCapture: totalOf("CAPTURE", mayHoldNexiPayment),
+    heldAuthorization: totalOf("AUTHORIZATION", mayStillHoldMoney),
+    heldCapture: totalOf("CAPTURE", mayStillHoldMoney),
     captured: Math.max(
-      totalOf("AUTHORIZATION", isExecutedPayment),
-      totalOf("CAPTURE", isExecutedPayment) + undoneCapture
+      totalOf("AUTHORIZATION", wasExecutedPayment),
+      totalOf("CAPTURE", wasExecutedPayment) + undoneCapture
     ),
     returned: sumAmounts(operations.filter(isSuccessfulReturn)),
     refunded: totalOf("REFUND", isSuccessfulReturn),
-    undoneAuthorization: totalOf("AUTHORIZATION", isReturnedPaymentOperation),
+    undoneAuthorization: totalOf("AUTHORIZATION", isVoidedPayment),
     undoneCapture,
+    refundedPayments: Math.max(
+      totalOf("AUTHORIZATION", isRefundedPayment),
+      totalOf("CAPTURE", isRefundedPayment)
+    ),
   };
 };
 
@@ -185,6 +232,7 @@ export const isNexiPaymentReturned = (
 const mostReturnedOfCaptured = (money: NexiMoney) =>
   money.returned +
   money.undoneCapture +
+  money.refundedPayments +
   // An undone authorization took this money along unless another one held it.
   (money.heldAuthorization >= money.captured ? 0 : money.undoneAuthorization);
 

@@ -18,7 +18,7 @@ import type {
   OrderStatus,
 } from "../generated/effect.gen";
 import {
-  isFailedNexiPaymentOperation,
+  findEndingNexiPaymentOperation,
   isMoneylessNexiPaymentOperation,
   isNexiFailureResult,
   mayHoldNexiPayment,
@@ -702,8 +702,9 @@ const isExecutedPaymentOperation = (operation: Operation) =>
   operation.operationResult === EXECUTED_OPERATION_RESULT;
 
 /**
- * The first executed payment operation, the first failed one, and whether any
- * may hold money: a customer can try again on the same order after a decline.
+ * The first executed payment operation, the failed one that ended the payment,
+ * and whether any may hold money: a customer can try again on the same order
+ * after a decline.
  */
 const selectPaymentOperations = (operations: readonly Operation[]) => ({
   executedPaymentOperation: operations.find(isExecutedPaymentOperation),
@@ -713,7 +714,7 @@ const selectPaymentOperations = (operations: readonly Operation[]) => ({
       isExecutedPaymentOperation(operation)
   ),
   mayHoldPayment: operations.some(mayHoldNexiPayment),
-  failedOperation: operations.find(isFailedNexiPaymentOperation),
+  failedOperation: findEndingNexiPaymentOperation(operations),
 });
 
 type PaymentOperations = ReturnType<typeof selectPaymentOperations>;
@@ -806,7 +807,7 @@ const resolvePaymentOutcomeStatus = ({
   if (mismatches.length > 0) return "failure";
   if (money === "kept") return "success";
   if (money === "returned") return "failure";
-  if (mayHoldPayment) return "pending";
+  if (money === "partly_returned" || mayHoldPayment) return "pending";
   if (failedOperation || isNexiFailureResult(providerStatus)) return "failure";
   return "pending";
 };

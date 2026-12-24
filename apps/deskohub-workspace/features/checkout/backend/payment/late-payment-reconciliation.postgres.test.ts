@@ -693,6 +693,8 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     test.each(
       casesOf(
         ["declined", null],
+        ["cancelled by the customer", null],
+        ["without operations", null],
         ["voided", null],
         ["refunded", null],
         ["refunded before settlement", null],
@@ -700,6 +702,9 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         ["authorized", "not_captured"],
         ["partly captured", "mismatch"],
         ["wrong amount", "mismatch"],
+        ["of an unknown result", "not_captured"],
+        ["of an unknown type", "not_captured"],
+        ["refunded by an unknown amount", "partly_refunded"],
         ["partly refunded", "partly_refunded"]
       )
     )(
@@ -804,11 +809,17 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       }
     );
 
-    test.each(bookings)(
-      "gives up a booking %s refunded in part and has staff return the rest",
-      async (_name, booking) => {
+    test.each(
+      bookings.flatMap(([name, booking]) =>
+        (["partly refunded", "refunded by an unknown amount"] as const).map(
+          (money) => [name, money, booking] as const
+        )
+      )
+    )(
+      "gives up a booking %s that was %s and has staff return the rest",
+      async (_name, money, booking) => {
         const payment = await waitingRecovery(booking);
-        answers.set(`order-${payment.attemptId}`, "partly refunded");
+        answers.set(`order-${payment.attemptId}`, money);
 
         expect(await deliverRecoveries()).toEqual(["refund_required"]);
 
@@ -833,7 +844,9 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
               });
             }).pipe(Effect.provide(services()))
           );
-        expect(await checkRefund()).toBe("below_target");
+        expect(await checkRefund()).toBe(
+          money === "partly refunded" ? "below_target" : "no_refund"
+        );
         expect(await readStaffItem(payment.reservationId)).toEqual(staffItem);
 
         answers.set(`order-${payment.attemptId}`, "refunded");

@@ -51,21 +51,42 @@ const testDatabase = await connectWorkspacePostgresTestDatabase();
 type Order = "card only" | "card or QR" | "QR started";
 
 /** What one way of learning about a card payment made of its order. */
-type Outcome = "paid" | "ended" | "card ended" | "waits for staff";
+type Outcome =
+  | "paid"
+  | "ended"
+  | "card ended"
+  | "left by the customer"
+  | "waits for staff"
+  | "still open";
 
 const cells: readonly (readonly [NexiMoneyAnswer, Outcome])[] = [
   ["declined", "ended"],
+  ["cancelled by the customer", "left by the customer"],
+  ["declined, then cancelled by the customer", "left by the customer"],
+  ["without operations", "still open"],
+  ["of an unknown result", "waits for staff"],
+  ["of an unknown type", "waits for staff"],
   ["authorized", "waits for staff"],
   ["captured", "paid"],
+  ["with a refund pending", "paid"],
   ["partly captured", "waits for staff"],
   ["voided", "ended"],
   ["voided after capture", "ended"],
   ["refunded", "ended"],
   ["refunded before settlement", "ended"],
   ["partly refunded", "waits for staff"],
+  ["refunded by an unknown amount", "waits for staff"],
   ["wrong amount", "waits for staff"],
   ["wrong amount, refunded", "waits for staff"],
 ];
+
+/** What a card payment that ended leaves of an order it could pay. */
+const outcomeOn = (order: Order, outcome: Outcome): Outcome => {
+  if (outcome === "left by the customer") {
+    return order === "card only" ? "ended" : "card ended";
+  }
+  return outcome === "ended" && order === "QR started" ? "card ended" : outcome;
+};
 
 const orders: readonly Order[] = ["card only", "card or QR", "QR started"];
 
@@ -281,8 +302,12 @@ describe.skipIf(!testDatabase)(
       };
     };
 
-    // Nexi says whether the customer or the bank ended it.
-    const endedState = expect.stringMatching(/^(failed|cancelled)$/);
+    const endedState = expect.stringMatching(/^(failed|cancelled|expired)$/);
+    const stillOpen = {
+      reservation: "held",
+      payment: "pending",
+      attempt: "pending",
+    } as const;
     const learnedOutcome = {
       paid: { reservation: "held", payment: "paid", attempt: "paid" },
       ended: {
@@ -295,11 +320,8 @@ describe.skipIf(!testDatabase)(
         payment: "pending",
         attempt: endedState,
       },
-      "waits for staff": {
-        reservation: "held",
-        payment: "pending",
-        attempt: "pending",
-      },
+      "waits for staff": stillOpen,
+      "still open": stillOpen,
     } as const;
 
     describe.each(orders)("%s", (order) => {
@@ -309,11 +331,7 @@ describe.skipIf(!testDatabase)(
           const booking = await insertBooking(order);
           await notify(booking, money);
           expect(await read(booking)).toMatchObject(
-            learnedOutcome[
-              expected === "ended" && order === "QR started"
-                ? "card ended"
-                : expected
-            ]
+            learnedOutcome[outcomeOn(order, expected)]
           );
         }
       );
@@ -324,7 +342,11 @@ describe.skipIf(!testDatabase)(
           const booking = await insertBooking(order);
           const cleaned = await cleanUp(booking, money);
           const after = await read(booking);
-          if (expected === "ended") {
+          if (
+            expected === "ended" ||
+            expected === "left by the customer" ||
+            expected === "still open"
+          ) {
             expect(cleaned).toBe("cancelled");
             expect(after).toMatchObject({
               reservation: "cancelled",
@@ -349,9 +371,38 @@ describe.skipIf(!testDatabase)(
       async (money, expected) => {
         const booking = await insertBooking("card only");
         await openStatusPage(booking, money);
-        expect(await read(booking)).toMatchObject(learnedOutcome[expected]);
+        expect(await read(booking)).toMatchObject(
+          learnedOutcome[outcomeOn("card only", expected)]
+        );
       }
     );
+
+    test("frees the desk when the window ends after the customer left the card page", async () => {
+      const booking = await insertBooking("card or QR");
+      await notify(booking, "cancelled by the customer");
+      expect(await read(booking)).toMatchObject({
+        payment: "pending",
+        attempt: "cancelled",
+      });
+      expect(await cleanUp(booking, "cancelled by the customer")).toBe(
+        "cancelled"
+      );
+      expect(await read(booking)).toMatchObject({
+        reservation: "cancelled",
+        payment: "expired",
+        attempt: "cancelled",
+      });
+    });
+
+    test("tells a payment the customer left from one that was voided", async () => {
+      const states = [];
+      for (const money of ["cancelled by the customer", "voided"] as const) {
+        const booking = await insertBooking("card only");
+        await notify(booking, money);
+        states.push((await read(booking)).attempt);
+      }
+      expect(states).toEqual(["cancelled", "failed"]);
+    });
 
     const confirmBooking = async (order: Order) => {
       const booking = await insertBooking(order);
@@ -388,6 +439,11 @@ describe.skipIf(!testDatabase)(
         "partly refunded",
         { type: "REFUND", result: "EXECUTED" },
         { refund: "refunded", refundedAmount: 5_000 },
+      ],
+      [
+        "refunded by an unknown amount",
+        { type: "CAPTURE", result: "REFUNDED" },
+        { refund: "not_required", refundedAmount: null },
       ],
       [
         "voided after capture",

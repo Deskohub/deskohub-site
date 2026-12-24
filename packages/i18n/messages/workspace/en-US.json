@@ -936,7 +936,7 @@
   "checkoutStatusReservationCancelledLead": "Access for this reservation is no longer available.",
   "checkoutStatusExpiredTitle": "Payment link expired.",
   "checkoutStatusExpiredLead": "The payment wasn't completed in time, so we released the reserved slot. Your reservation details are saved, so you can try the payment again.",
-  "checkoutStatusPaymentRetryUnavailableLead": "This order can't be paid again. If you sent a bank transfer, don't book again: when it arrives, we'll confirm this reservation if the place is still free, or refund you in full. Otherwise, you can book again.",
+  "checkoutStatusPaymentRetryUnavailableLead": "This order can't be paid again. If you sent a bank transfer, don't book again: when it arrives, we'll confirm this reservation if the place is still free, or refund you in full. Otherwise, you can book again and pay with another card or any other method we offer.",
   "checkoutStatusUnfinishedBankStepTitle": "Your bank didn't confirm the payment in time.",
   "checkoutStatusUnfinishedBankStepLead": "The payment stayed unfinished at your bank, so we released the reservation. If the money still arrives, we'll refund it in full. You can book again.",
   "checkoutStatusLatePaymentCheckingTitle": "We are checking your reservation.",
