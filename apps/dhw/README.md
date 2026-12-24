@@ -38,7 +38,7 @@ Operators may:
 - assign product families and customer audiences to a code;
 - set or clear a customer's discount group;
 - create, update, duplicate, or delete draft email campaigns, sent once or by an automation, with each locale's body written in Markdown;
-- replace an automated campaign's flow, dry-run it, activate it after a completed dry run of the current draft, and pause, resume, or archive it;
+- replace an automated campaign's flow, dry-run it, with each email's subject and preview line, activate it after a completed dry run of the current draft, and pause, resume, or archive it;
 - create, update, archive, unarchive, or delete saved campaign audiences;
 - send a campaign's test emails, then send the campaign with the confirmation code from the latest test email, and retry the recipients it didn't reach, optionally including those whose delivery is unconfirmed and who may already have the email. The customer's dates, products and statuses an Email Library email shows read in the language each email is sent in;
 - fill the booked product of older meeting-room and office reservations from their Dotypos booking, first as a dry run;
