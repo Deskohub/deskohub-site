@@ -10,6 +10,8 @@ import {
 } from "@deskohub/dotypos";
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
+import { rowValues } from "@deskohub/workspace-backend/db/recording-database.test-utils";
+import { passEntryClaims } from "@deskohub/workspace-backend/db/schema/pass-entry-claims";
 import type {
   ClaimedReservation,
   WorkspaceReservation,
@@ -18,6 +20,7 @@ import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { orderIdSchema } from "@/features/order";
 import {
   type WorkspaceReservationDetails,
   WorkspaceReservationDetailsError,
@@ -28,6 +31,7 @@ import {
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 
 const testActor = {
   source: "admin-ui",
@@ -69,7 +73,9 @@ const claimedFrom = (
 });
 
 /** The invoice side of a cancellation for reservations without an invoice. */
-const invoiceCancellationFakes = async () => {
+const invoiceCancellationFakes = async (
+  answer?: Parameters<typeof makeRecordingWorkspaceDatabase>[0]
+) => {
   const { InvoiceCancellationService } = await import(
     "@/features/accounting/backend/invoice-cancellation.service"
   );
@@ -80,7 +86,7 @@ const invoiceCancellationFakes = async () => {
     "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service"
   );
   return Layer.mergeAll(
-    (await makeRecordingWorkspaceDatabase()).layer,
+    (await makeRecordingWorkspaceDatabase(answer)).layer,
     Layer.mock(InvoiceCancellationService, {
       planForReservation: () => Effect.succeed(null),
       recordForReservation: () => Effect.succeed(null),
@@ -129,6 +135,27 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
   const completeRequestedCancellation = mock(
     (_input: { readonly cancelledAt: Temporal.Instant }) => Effect.void
   );
+  // The booking was paid with the last entry of a pack.
+  const passId = orderIdSchema.make(crypto.randomUUID());
+  const answerWithReturnedEntry = (sql: string) => {
+    if (sql.startsWith("select") && sql.includes('from "pass_entry_claims"')) {
+      return [
+        rowValues(passEntryClaims, {
+          reservationId: id,
+          passId,
+          status: "consumed",
+          date: plainDateStringSchema.make("2099-06-01"),
+        }),
+      ];
+    }
+    if (sql.startsWith("select") && sql.includes('from "pass_purchases"')) {
+      return [["depleted", "2099-02-01"]];
+    }
+    return sql.startsWith('update "pass_entry_claims"') &&
+      sql.includes("returning")
+      ? [[id]]
+      : [];
+  };
   const sendCancellationEmail = mock(() => Effect.void);
   const recordCancellationEmailSent = mock(() => Effect.succeed(true));
 
@@ -144,7 +171,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
       ReservationAdministrationService.Default.pipe(
         Layer.provide(
           Layer.mergeAll(
-            await invoiceCancellationFakes(),
+            await invoiceCancellationFakes(answerWithReturnedEntry),
             Layer.mock(ReservationRestorationService, {}),
             Layer.mock(DotyposService, { cancelReservation }),
             Layer.mock(WorkspaceReservationEmailService, {
@@ -188,7 +215,7 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
   expect(sendCancellationEmail).toHaveBeenCalledWith({
     reservation: details,
     cancelledAt: completeRequestedCancellation.mock.calls[0]?.[0].cancelledAt,
-    returnedEntry: null,
+    returnedEntry: { validUntil: plainDateStringSchema.make("2099-02-01") },
   });
   expect(recordCancellationEmailSent).toHaveBeenCalledWith({
     id,

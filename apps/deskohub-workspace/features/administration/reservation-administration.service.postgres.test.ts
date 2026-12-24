@@ -1066,6 +1066,55 @@ describe.skipIf(!testDatabase)(
       ]);
     });
 
+    test("records a cancellation whose own write failed after Dotypos cancelled, then its retry", async () => {
+      const { reservation, invoice } =
+        await requireKit().issueReservationInvoice();
+      const input = await cancellationInput(reservation.id);
+      const failing = makeCancellation();
+      const readTransitions = async () => {
+        const page = await failing.readAudit({
+          actor: input.actor,
+          reservationId: reservation.id,
+        });
+        return page?.events.map(({ beforeState, afterState, reason }) => [
+          beforeState,
+          afterState,
+          reason,
+        ]);
+      };
+      const claimedThenFailed = [
+        ["cancelling", "cancellation_failed", "local_cancellation_failed"],
+        ["confirmed", "cancelling", "operator_cancellation"],
+      ];
+      await requireKit().query(
+        "alter table workspace_reservations add constraint reject_test_cancelled check (reservation_state <> 'cancelled') not valid"
+      );
+      try {
+        expect((await failing.cancelFailure(input)).reason).toBe(
+          "record_failed"
+        );
+      } finally {
+        await requireKit().query(
+          "alter table workspace_reservations drop constraint reject_test_cancelled"
+        );
+      }
+      expect(failing.cancelReservation).toHaveBeenCalledTimes(1);
+      expect(await readState(reservation.id, invoice.id)).toEqual({
+        reservation: "cancellation_failed",
+        cancellations: [],
+      });
+      expect(await readTransitions()).toEqual(claimedThenFailed);
+
+      expect((await makeCancellation().cancel(input)).outcome).toBe(
+        "cancelled"
+      );
+      expect(await readTransitions()).toEqual([
+        ["cancelling", "cancelled", "cancellation_completed"],
+        ["cancellation_failed", "cancelling", "cancellation_reclaimed"],
+        ...claimedThenFailed,
+      ]);
+    });
+
     test("records a cancellation Dotypos refused as failed, keeping the invoice, until its retry", async () => {
       const { reservation, invoice } =
         await requireKit().issueReservationInvoice();
