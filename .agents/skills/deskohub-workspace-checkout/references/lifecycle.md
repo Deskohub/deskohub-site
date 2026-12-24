@@ -195,6 +195,7 @@ Resubmitting the reservation form from checkout never reuses or mutates a Dotypo
 Starting an Unlimited purchase retires every other Unlimited purchase the same buyer left unpaid (`findUnfinishedUnlimitedDrafts` in `features/passes/backend/unlimited-pass-drafts.ts`), whichever surface or device started it. The start-date list treats the same purchases' places as free, so the two never disagree.
 
 - The server finds them. `supersedeOrderId` is only needed for an order the client never got an answer for: it leaves a marker that voids that order's first request if it arrives late. The predecessor list of `Passes.unlimitedStartDates` is accepted and ignored.
+- A pass order that replaces another takes over its discount code (`carried-discount-code.ts`). Clients name the replaced order in `discountCodeOrderId`; Unlimited falls back to the orders it supersedes, so older clients and agents carry it too. A code that can't be applied is stored in the quote as `unappliedDiscountCode` with the reason, and Pay shows it.
 - Retirement and payment admission take the same order section, so a draft is either retired or being paid. A purchase with a started payment is never retired. A new one for the same holder and overlapping days is refused with `payment-in-progress` and that purchase's ID.
 - Never retire an order that a scheduled renewal made.
 - A retired purchase's day that can't be released in Dotypos still counts as taken.
