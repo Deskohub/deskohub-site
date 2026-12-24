@@ -576,9 +576,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       const expected = Object.fromEntries(
         movedDates.map((date) => [
           date,
-          kept.some((day) => day === date)
-            ? "CONFIRMED"
-            : "CANCELLED",
+          kept.some((day) => day === date) ? "CONFIRMED" : "CANCELLED",
         ])
       );
 
