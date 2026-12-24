@@ -46,6 +46,7 @@ import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import { ReservationRestoration } from "./reservation-restoration";
 import { ReservationWithdrawalSection } from "./reservation-withdrawal-section";
+import { UnsettledPaymentNotice } from "./unsettled-payment-notice";
 
 /**
  * The reservation detail screen. It awaits only the route locale, which
