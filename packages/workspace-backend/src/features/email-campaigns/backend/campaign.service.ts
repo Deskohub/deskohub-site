@@ -70,6 +70,7 @@ import {
   changeCampaignContent,
 } from "../body/campaign-content-codec";
 import {
+  type CampaignEmailPublication,
   getCampaignEmailPublication,
   getLinkedCampaignContent,
   getLinkedCampaignEmail,
