@@ -36,7 +36,7 @@ What the contact step asks depends on the visitor:
 
 For a private office, each person coming takes one seat. The booking contact can attend and can add other people by email up to the office's capacity. The contact keeps the reservation and payment responsibilities even if they choose not to attend. At least one person must attend. A paid booking keeps its people list. The booker can resend an invitation or contact staff to request a change.
 
-Invited people receive a personal link to the office's access page. They share the reservation's door code and never receive it in the email. The invitation grants access to the office's information and door code. Staff cancellation or restoration sends each invited person an update.
+Invited people receive a personal link to the office's access page. They share the reservation's door code and never receive it in the email. The invitation grants access to the office's information and door code. Staff cancellation or restoration sends each invited person an update. After the customer withdraws, invited people hear only that the reservation was cancelled, once its cancellation finishes.
 
 For a Team Table, the booking contact says whether they attend and lists everyone else who is coming. Each person takes one paid seat, and a party is at least two people. A guest is listed either with an email address, which sends them an invitation, or without one. Each invitee receives a personal link to the access page, which names the assigned table and shows the shared door code and exact access span. Staff cancellation or restoration sends each invitee an update. [Team Table reservation product](reservation-products.md#team-table)
 
