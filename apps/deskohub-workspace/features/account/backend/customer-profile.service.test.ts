@@ -58,7 +58,11 @@ const makeLayers = (fakes: {
 }) => {
   // The section records its lock and recheck events into the same list, so
   // each step's order relative to the lock is observable.
+  const customerEmailLock = { held: false };
+  /** Whether each Dotypos step ran under the email's customer lock. */
+  const customerEmailLockSamples: Record<string, boolean> = {};
   const sections = makeCustomerAccountSections({
+    customerEmailLockProbe: customerEmailLock,
     activityState: fakes.accountState ?? "active",
     lockUnavailable: fakes.lockUnavailable,
   });
@@ -126,6 +130,7 @@ const makeLayers = (fakes: {
 
   const dotypos = Layer.mock(CustomerDotyposAdapter, {
     classifyExactEmailCustomers: () => {
+      customerEmailLockSamples.classify = customerEmailLock.held;
       calls.push("classify-email");
       if (fakes.emailMatch) return Effect.succeed(fakes.emailMatch);
       return Effect.succeed(
@@ -144,6 +149,7 @@ const makeLayers = (fakes: {
       return Effect.void;
     },
     readCustomerProfile: (customerId) => {
+      customerEmailLockSamples.read = customerEmailLock.held;
       calls.push("read-profile");
       readCustomerIds.push(customerId);
       return Effect.succeed(fakes.profile ?? linkedProfile);
@@ -156,6 +162,7 @@ const makeLayers = (fakes: {
     createCustomerProfile: (input, id) => {
       expect(pending).toEqual({ id, customerId: null });
       providerMarker = id;
+      customerEmailLockSamples.create = customerEmailLock.held;
       calls.push("create-profile");
       createInputs.push(input);
       if (fakes.loseCreateResponse) {
@@ -184,6 +191,7 @@ const makeLayers = (fakes: {
     readCustomerIds,
     updatePayloads,
     createInputs,
+    customerEmailLockSamples,
   };
 };
 
@@ -324,6 +332,23 @@ describe("CustomerProfileService", () => {
       "claim",
       "account-lock-released",
     ]);
+  });
+
+  test("looks up and creates under the email's customer lock, which a linked account never takes", async () => {
+    const unlinked = makeLayers({ createdCustomerId: "60999" });
+    await runProfile(unlinked, (service) =>
+      service.create(account.accountId, { firstName: "Nova" })
+    );
+    expect(unlinked.customerEmailLockSamples).toEqual({
+      classify: true,
+      create: true,
+    });
+
+    const linked = makeLayers({ link: "60111" });
+    await runProfile(linked, (service) =>
+      service.create(account.accountId, { firstName: "Nova" })
+    );
+    expect(linked.customerEmailLockSamples).toEqual({ read: false });
   });
 
   test("creates the profile under an enclosing section's hold without a second lock or recheck", async () => {

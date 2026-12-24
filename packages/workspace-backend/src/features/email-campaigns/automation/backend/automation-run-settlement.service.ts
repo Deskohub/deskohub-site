@@ -18,6 +18,11 @@ import {
   type AutomationRunEnding,
   AutomationRunTransitions,
 } from "./automation-run-transitions";
+import {
+  type AutomationRunTrigger,
+  automationRunTriggerColumns,
+  withAutomationRunTrigger,
+} from "./automation-run-trigger";
 import { passReminderWithdrawnCode } from "./pass-reminder-delivery";
 
 export interface IAutomationRunSettlement {
@@ -75,7 +80,7 @@ type SendingRun = {
   readonly recipientStatus: CampaignRecipientStatus;
   readonly skipReason: CampaignRecipientSkipReason | null;
   readonly failureCode: string | null;
-  readonly triggerPassId: string | null;
+  readonly trigger: AutomationRunTrigger;
 };
 
 /** The send's `sending` runs with their recipients, in id order. */
@@ -87,7 +92,7 @@ const sendingRuns = (sendId: CampaignSendId) =>
         recipientStatus: emailCampaignRecipients.status,
         skipReason: emailCampaignRecipients.skipReason,
         failureCode: emailCampaignRecipients.failureCode,
-        triggerPassId: emailCampaignAutomationRuns.triggerPassId,
+        ...automationRunTriggerColumns,
       })
       .from(emailCampaignAutomationRuns)
       .innerJoin(
@@ -110,6 +115,7 @@ const sendingRuns = (sendId: CampaignSendId) =>
         )
       )
       .orderBy(asc(emailCampaignAutomationRuns.id))
+      .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)))
   );
 
 /**
@@ -171,7 +177,7 @@ const recipientEnding = (run: SendingRun): Option.Option<AutomationRunEnding> =>
  */
 const failedRecipientEnding = (run: SendingRun): AutomationRunEnding => {
   if (
-    run.triggerPassId !== null &&
+    run.trigger._tag === "PassReminder" &&
     run.failureCode === passReminderWithdrawnCode
   )
     return { outcome: "withdrawn" };

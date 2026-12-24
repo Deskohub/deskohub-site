@@ -79,7 +79,10 @@ export const templateRevisionOf = (deployment: MaterializedDeployment) =>
 
 export const VerifiedDeployment = Schema.Struct({
   ...ReleaseDeployment.fields,
-  /** When traffic readback confirmed the release served. */
+  /**
+   * When the release was confirmed to serve: for a promotion, once its
+   * checks had passed too.
+   */
   verifiedAt: Instant,
 }).annotate({ identifier: "VerifiedDeployment" });
 export type VerifiedDeployment = typeof VerifiedDeployment.Type;
@@ -94,6 +97,12 @@ export type CompatibleDeployment = typeof CompatibleDeployment.Type;
 /**
  * A traffic change persisted before it is applied. If the run dies, the
  * next reconciler finds it and settles it from readback.
+ *
+ * A promotion stays pending while its release serves unverified: only
+ * `confirm`, once the release's checks have passed, makes it `active`. So
+ * `active` and `previous` always name releases that are good to return to,
+ * and a run that never finishes its checks leaves a record every later
+ * release refuses, one run by older code included.
  */
 export const PendingApply = Schema.Struct({
   operation: Schema.Literals(["promote", "restore"]),
@@ -101,8 +110,22 @@ export const PendingApply = Schema.Struct({
   /** The traffic generation the apply writes to the service. */
   trafficGeneration: Schema.Int.check(Schema.isGreaterThan(0)),
   startedAt: Instant,
+  /**
+   * Set on a promotion once readback showed its target serving everywhere.
+   * The release is live from then on, but unverified.
+   */
+  unverifiedSince: Schema.optionalKey(Instant),
+  /**
+   * The unverified release a restore moves traffic away from. If the restore
+   * can never finish, an operator can still return to this one.
+   */
+  undoes: Schema.optionalKey(ReleaseDeployment),
 }).annotate({ identifier: "PendingApply" });
 export type PendingApply = typeof PendingApply.Type;
+
+/** A promotion whose release serves while its checks have not passed. */
+export const isUnverifiedPromotion = (pending: PendingApply | null) =>
+  pending?.operation === "promote" && pending.unverifiedSince !== undefined;
 
 /** What a writer holds the release lock for. */
 export const ReleaseOperation = Schema.Literals([
@@ -164,6 +187,7 @@ export const ReleaseRecord = Schema.Struct({
    * it, so they change traffic only and never re-create a revision.
    */
   materialized: Schema.NullOr(MaterializedDeployment),
+  /** The last release confirmed good, which a rollback returns to. */
   active: Schema.NullOr(VerifiedDeployment),
   previous: Schema.NullOr(VerifiedDeployment),
   /**

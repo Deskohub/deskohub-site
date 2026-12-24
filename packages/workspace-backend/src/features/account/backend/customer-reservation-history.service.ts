@@ -108,7 +108,7 @@ type ReservationRow = {
   /** New access details are not getting through (`accessUpdateFailedCondition`). */
   readonly accessUpdateFailed: boolean;
   readonly reservationPurpose: (typeof workspaceReservations.$inferSelect)["reservationPurpose"];
-  readonly paidAt: (typeof workspaceReservations.$inferSelect)["paidAt"];
+  readonly fulfilledAt: (typeof workspaceReservations.$inferSelect)["fulfilledAt"];
   /** How its order was settled; null while it isn't, or can't be told. */
   readonly settlement: NonNullable<
     CustomerReservationSummary["settlement"]
@@ -483,7 +483,7 @@ const toListedReservation = ({
         reservationState: row.reservationState,
         paymentState: row.paymentState,
         reservationPurpose: row.reservationPurpose,
-        paidAt: row.paidAt,
+        fulfilledAt: row.fulfilledAt,
         reservationDetails,
         reservedFrom,
         reservedUntil,
@@ -630,7 +630,7 @@ export const makeCustomerReservationHistory = Effect.fn(function* (
         fulfillmentState: workspaceReservations.fulfillmentState,
         accessUpdateFailed: sql<boolean>`${accessUpdateFailedCondition}`,
         reservationPurpose: workspaceReservations.reservationPurpose,
-        paidAt: workspaceReservations.paidAt,
+        fulfilledAt: workspaceReservations.fulfilledAt,
         unlimitedPassDay: sql<boolean>`${workspaceReservations.passId} is not null`,
         // A consumed Entry pack claim paid the visit even when money paid
         // for add-ons. Any other claim, such as a released one, and an

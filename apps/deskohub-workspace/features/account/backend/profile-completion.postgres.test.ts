@@ -286,6 +286,7 @@ const completionLayer = (options: {
         authentication,
         sectionsOver(referralLinks),
         Layer.mock(DotyposService, {
+          getCustomer: () => Effect.succeedNone,
           listReservations: () =>
             options.dotyposUnavailable
               ? Effect.fail(
