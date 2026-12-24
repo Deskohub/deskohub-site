@@ -153,9 +153,8 @@ export type ReservationCancellationInput = {
 };
 
 /**
- * What a repeated restore did: the reservation was already restored, so only
- * the invoice it may still owe counts. An invoice that exists now
- * was issued, whatever happened to its email.
+ * What reissuing the restored reservation's invoice did. An invoice that
+ * exists now was issued, whatever happened to its email.
  */
 const restoredInvoiceVerdict = (
   invoice: ReservationRestorationInvoice | null
@@ -165,6 +164,24 @@ const restoredInvoiceVerdict = (
   return invoice.outcome === "retrying"
     ? "pending"
     : { failed: "RestoredInvoiceNotIssued" };
+};
+
+/**
+ * What a restore did. On a reservation already restored, only the email and
+ * the invoice it still owed count: one of them done is a change, though the
+ * other stays owed.
+ */
+const restoreVerdict = (
+  email: AdministrationVerdict,
+  invoice: AdministrationVerdict
+): AdministrationVerdict => {
+  const verdicts = [email, invoice];
+  return (
+    verdicts.find((verdict) => verdict === "changed") ??
+    verdicts.find((verdict) => verdict === "pending") ??
+    verdicts.find((verdict) => verdict !== "unchanged") ??
+    "unchanged"
+  );
 };
 
 interface IReservationAdministrationService {
@@ -891,15 +908,12 @@ export class ReservationAdministrationService extends Context.Service<
         ),
         restore: Effect.fn("ReservationAdministrationService.restore")(
           function* (input) {
-            const restored = yield* restoration.restore(input);
+            const { result, verdict } = yield* restoration.restore(input);
             const invoice = yield* issueReplacementInvoice(input.reservationId);
-            // A repeated restore can still issue the invoice it owes.
             yield* reportVerdict(
-              restored.outcome === "restored"
-                ? "changed"
-                : restoredInvoiceVerdict(invoice)
+              restoreVerdict(verdict, restoredInvoiceVerdict(invoice))
             );
-            return { ...restored, invoice };
+            return { ...result, invoice };
           }
         ),
       } satisfies IReservationAdministrationService;

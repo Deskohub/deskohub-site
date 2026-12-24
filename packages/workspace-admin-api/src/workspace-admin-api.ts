@@ -2015,6 +2015,20 @@ export const AdministrationReservationRestoration = Schema.Struct({
 export type AdministrationReservationRestoration =
   typeof AdministrationReservationRestoration.Type;
 
+/**
+ * What a restore of a reservation confirmed again still owes its customer.
+ * Restoring the reservation again settles it.
+ */
+export const AdministrationReservationRestorationOwed = Schema.Struct({
+  /** The customer was told about the cancellation, not yet about the restore. */
+  email: Schema.Boolean,
+  /** The invoice replacing the one the cancellation ended or withheld. */
+  invoice: Schema.Boolean,
+}).annotate({
+  description:
+    "What an earlier restore still owes the customer. Restoring the reservation again issues an owed invoice, and sends an owed email when sendRestorationEmail is true. Ask the operator whether to send an owed email or to end it with declineOwedRestorationEmail.",
+});
+
 export const AdministrationReservationDetail = Schema.Struct({
   /**
    * Null when the reservation is authorless or its customer booked it, and
@@ -2082,6 +2096,8 @@ export const AdministrationReservationDetail = Schema.Struct({
   restoration: Schema.NullOr(AdministrationReservationRestoration).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
   ),
+  /** Null when nothing is owed, and from servers that predate it. */
+  restorationOwed: nullableField(AdministrationReservationRestorationOwed),
 });
 export type AdministrationReservationDetail =
   typeof AdministrationReservationDetail.Type;
@@ -2143,8 +2159,25 @@ export type AdministrationReservationCancellationResult =
 export const AdministrationReservationRestorationInput = Schema.Struct({
   /** Restore although Nexi already refunded some or all of the payment. */
   acknowledgeRefundedPayment: Schema.Boolean,
-  /** Send the restoration email; honoured only when the cancellation email was recorded. */
-  sendRestorationEmail: Schema.Boolean,
+  /**
+   * Send the restoration email; honoured only when the cancellation email was
+   * recorded. On a reservation already restored it sends the email still owed.
+   */
+  sendRestorationEmail: Schema.Boolean.annotate({
+    description:
+      "Whether to email the customer that the reservation is restored. Only a customer who was emailed about the cancellation gets it. On a reservation already restored whose restorationOwed.email is true, true sends the owed email; false leaves it owed.",
+  }),
+  /**
+   * On a reservation already restored: end the email still owed without
+   * sending it. Released `dhw` binaries omit it, so rerunning their restore
+   * never ends one.
+   */
+  declineOwedRestorationEmail: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer.",
+    })
+  ),
 });
 export type AdministrationReservationRestorationInput =
   typeof AdministrationReservationRestorationInput.Type;

@@ -467,7 +467,7 @@ export const toReservationSummary = ({
     status: getAdministrationReservationStatus(row),
     ...getAdministrationReservationStatusNoteFields(
       getReservationStatusNote(row, {
-        dotyposStatus: live.reservation?.status,
+        booking: live.reservation,
         refunded: attemptRows.some(
           (attempt) => getAttemptRefund(attempt).refundState === "refunded"
         ),

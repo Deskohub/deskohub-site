@@ -246,9 +246,10 @@ export interface IReservationAccessRepository {
     WorkspaceTransaction
   >;
   /**
-   * In the caller's transaction: resets an `expired`, `pending` or
-   * `failed` grant to a fresh `pending` one without a credential, so normal issuance claims it again. Keeps its
-   * access name and bounds; issuance records the reservation's current ones.
+   * In the caller's transaction: resets an `expired`, `pending` or `failed`
+   * grant to a fresh `pending` one without a credential, so normal issuance
+   * claims it again. Keeps its access name and bounds; issuance records the
+   * reservation's current ones.
    * Returns null, writing nothing, when the grant is in another state.
    */
   readonly reopenForRestoration: (input: {

@@ -234,6 +234,8 @@ const ReservationStatusNoteCode = Schema.Literals([
   "refund_required",
   "payment_review",
   "cancelled_in_dotypos",
+  "confirmed_in_dotypos",
+  "restoration_unfinished",
 ]);
 
 /** A Workspace reservation as Admin UI lists show it. */

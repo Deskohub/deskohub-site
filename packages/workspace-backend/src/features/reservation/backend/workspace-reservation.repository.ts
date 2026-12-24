@@ -719,8 +719,10 @@ export interface IWorkspaceReservationRepository {
    * transaction, once Dotypos confirmed it. Applies only while the row is
    * still the cancellation the restore read (`cancelledAt`) and still meets
    * the restore predicate; returns null otherwise. Clears the cancellation
-   * and its email record, keeps confirmation and fulfillment, and moves its
-   * attempts still awaiting a refund to `not_required`; refund facts stay.
+   * and, unless the customer is still owed the restoration email
+   * (`isRestorationEmailOwed`), its email record. Keeps confirmation and
+   * fulfillment, and moves its attempts still awaiting a refund to
+   * `not_required`; refund facts stay.
    * Returns the restored row and its payment attempts as they now stand.
    * Fails with `WorkspaceReservationSessionTakenError` when another
    * reservation of its checkout session is active; the failed statement
@@ -731,6 +733,8 @@ export interface IWorkspaceReservationRepository {
     readonly id: WorkspaceReservationId;
     readonly cancelledAt: Temporal.Instant;
     readonly restoredAt: Temporal.Instant;
+    /** False when staff chose not to tell the customer about the restore. */
+    readonly restorationEmailOwed: boolean;
   }) => Effect.Effect<
     {
       readonly reservation: WorkspaceReservation;
@@ -752,14 +756,23 @@ export interface IWorkspaceReservationRepository {
     readonly sentAt: Temporal.Instant;
   }) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   /**
-   * Whether the reservation was ever cancelled as a booked reservation: a
-   * `reservation-cancelled` customer event records it. A confirmed row with
-   * one was restored, since nothing else confirms a row after such a
-   * cancellation (see the implementation).
+   * Ends a restored reservation's owed restoration email, sent or declined.
+   * `cancellationEmailSentAt` names the cancellation email it answers, so a
+   * later cancellation's stays. False when that one was already settled.
    */
-  readonly hasRecordedCancellation: (
+  readonly settleOwedRestorationEmail: (input: {
+    readonly id: WorkspaceReservationId;
+    readonly cancellationEmailSentAt: Temporal.Instant;
+  }) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  /**
+   * When the reservation was last cancelled as a booked reservation: its
+   * `reservation-cancelled` customer event records it. Null when it never
+   * was. A confirmed row with one was restored, since nothing else confirms a
+   * row after such a cancellation (see the implementation).
+   */
+  readonly findLastCancelledAt: (
     id: WorkspaceReservationId
-  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  ) => Effect.Effect<Temporal.Instant | null, EffectDrizzleQueryError>;
   readonly completeSupersessionAndCreateDraft: (input: {
     readonly cancelledReservationId: WorkspaceReservationId;
     readonly cancelledAt: Temporal.Instant;
@@ -1564,6 +1577,8 @@ export class WorkspaceReservationRepository extends Context.Service<
               .set({
                 reservationState: "cancelled",
                 reservationCancelledAt: input.cancelledAt,
+                // An earlier cancellation's, kept by its restore.
+                cancellationEmailSentAt: null,
                 failureCode: input.failureCode,
                 updatedAt,
               })
@@ -2509,7 +2524,9 @@ export class WorkspaceReservationRepository extends Context.Service<
                 reservationState: "confirmed",
                 reservationCancelledAt: null,
                 cancellationCause: null,
-                cancellationEmailSentAt: null,
+                ...(!input.restorationEmailOwed && {
+                  cancellationEmailSentAt: null,
+                }),
                 dotyposCancellationSeenAt: null,
                 updatedAt: input.restoredAt,
               })
@@ -2633,6 +2650,30 @@ export class WorkspaceReservationRepository extends Context.Service<
           (effect, input) =>
             effect.pipe(Effect.annotateLogs({ reservationId: input.id }))
         ),
+        settleOwedRestorationEmail: Effect.fn(
+          "workspaceReservations.settleOwedRestorationEmail"
+        )(
+          function* (input) {
+            // Bookkeeping: the row's revision stays as it is.
+            const settled = yield* db
+              .update(workspaceReservations)
+              .set({ cancellationEmailSentAt: null })
+              .where(
+                and(
+                  eq(workspaceReservations.id, input.id),
+                  eq(workspaceReservations.reservationState, "confirmed"),
+                  eq(
+                    workspaceReservations.cancellationEmailSentAt,
+                    input.cancellationEmailSentAt
+                  )
+                )
+              )
+              .returning({ id: workspaceReservations.id });
+            return settled.length > 0;
+          },
+          (effect, input) =>
+            effect.pipe(Effect.annotateLogs({ reservationId: input.id }))
+        ),
         // Only a booked reservation's cancellation records the event
         // (markAdministrationCancelled, and the capture reconciler, both
         // require reservation_confirmed_at). Once confirmed, a row never
@@ -2641,12 +2682,12 @@ export class WorkspaceReservationRepository extends Context.Service<
         // or expired. Late-payment recovery starts only for such a terminal
         // attempt and settles a non-active one only as a refund, so it never
         // confirms a row with this event; only a restore does.
-        hasRecordedCancellation: Effect.fn(
-          "workspaceReservations.hasRecordedCancellation"
+        findLastCancelledAt: Effect.fn(
+          "workspaceReservations.findLastCancelledAt"
         )(
           function* (id) {
             const [event] = yield* db
-              .select({ id: customerEvents.id })
+              .select({ occurredAt: customerEvents.occurredAt })
               .from(customerEvents)
               .where(
                 and(
@@ -2654,9 +2695,10 @@ export class WorkspaceReservationRepository extends Context.Service<
                   eq(customerEvents.workspaceReservationId, id)
                 )
               )
+              .orderBy(desc(customerEvents.occurredAt))
               .limit(1)
               .pipe(retryDatabaseRead);
-            return event !== undefined;
+            return event?.occurredAt ?? null;
           },
           (effect, reservationId) =>
             effect.pipe(Effect.annotateLogs({ reservationId }))

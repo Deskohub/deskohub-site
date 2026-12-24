@@ -138,8 +138,12 @@ An operator can restore a cancelled reservation, returning it to the state it ha
 
 - If the payment was already refunded, fully or partially, the dialog warns with the refunded amount, and the operator must acknowledge the refund before restoring. Restoration never charges the customer again and never changes the recorded refund.
 - If the payment is still marked as needing a refund and no refund has happened, restoration clears that mark, so the reservation leaves the "Needs refund" banner and filter. Workspace first asks Nexi whether a refund happened in the meantime; if it did, the refund warning applies, and if Nexi cannot answer, restoration stops and can be retried.
-- If the reservation has not ended, the customer gets a new door access code. If the new code cannot be issued, the reservation stays restored and the operator retries access as for any other reservation. An ended reservation gets no new access.
+- If the reservation has not ended, the customer gets a new door access code, also when the cancelled reservation never got one. If the new code cannot be issued, the reservation stays restored and the operator retries access as for any other reservation. An ended reservation gets no new access.
 - If a cancellation email was sent, the operator may send the customer a localized email saying the reservation is valid again, offered checked by default. Reservations cancelled without that email, including ones cancelled before Workspace recorded it, get no restoration email. The email is sent only after restoration succeeds, and an email failure is reported separately.
+
+When that email, or the new invoice, fails, the reservation stays restored and Workspace keeps what it still owes the customer. The reservation needs attention, its detail says what is owed, and the operator can send the email, end it without sending, or issue the invoice. Workspace doesn't send an owed email by itself, because staff may have told the customer another way.
+
+If the reservation system holds a reservation confirmed that Workspace holds cancelled, such as after an interrupted restoration, administration says so, and the operator restores it or cancels it there.
 
 Restoration preserves payment, fulfillment, discount, legal, and accounting history, does not resend the paid confirmation email, and no customer message triggered by the cancellation is sent after it. A restored reservation can be cancelled again later like any other. The administration API, `dhw`, and administrators' AI agents offer the same restoration with the same rules.
 

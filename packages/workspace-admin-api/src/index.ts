@@ -783,6 +783,7 @@ export {
   type AdministrationReservationRestoration as AdministrationReservationRestorationType,
   AdministrationReservationRestorationInput,
   type AdministrationReservationRestorationInput as AdministrationReservationRestorationInputType,
+  AdministrationReservationRestorationOwed,
   AdministrationReservationRestorationResult,
   type AdministrationReservationRestorationResult as AdministrationReservationRestorationResultType,
   AdministrationReservationSort,

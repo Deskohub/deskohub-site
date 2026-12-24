@@ -27,6 +27,7 @@ import {
   type ReservationFact,
   type ReservationStatusInput,
   reservationIs,
+  restorationUnfinished,
   withdrawalFailing,
   withdrawn,
 } from "./reservation-status-facts";
@@ -170,7 +171,12 @@ export const statusRules: readonly ReservationStatusRule[] = [
   },
   { when: allOf(cancelled, paymentAbandoned), code: "abandoned" },
   { when: cancelled, code: "cancelled" },
-  { when: deliveryFailed, code: "confirmation_issue", attention: true },
+  // The customer still counts on the cancellation, or misses the invoice.
+  {
+    when: anyOf(deliveryFailed, restorationUnfinished),
+    code: "confirmation_issue",
+    attention: true,
+  },
   { when: reservationIs("cancelling"), code: "cancelling" },
   { when: allOf(finished, fulfillmentIs("fulfilled")), code: "complete" },
   { when: finished, code: "delivering_confirmation" },

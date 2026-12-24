@@ -23,6 +23,7 @@ import {
   AdministrationReservationListStatusFilter,
   AdministrationReservationRestoration,
   AdministrationReservationRestorationInput,
+  AdministrationReservationRestorationOwed,
   AdministrationReservationRestorationResult,
   AdministrationReservationSort,
   AdministrationReservationSortDirection,
@@ -302,6 +303,7 @@ const AdminReservationOperatorNotice = Schema.Struct({
     "late_payment_refunded",
     "late_payment_refund_required",
     "payment_review",
+    "confirmed_in_dotypos",
   ]),
   status: Schema.Literals(["error", "success", "warning"]),
 });
@@ -344,6 +346,14 @@ export const AdminReservationDetail = Schema.Struct({
   withdrawal: Schema.NullOr(AdministrationReservationWithdrawal),
   canRestore: Schema.Boolean,
   restoration: Schema.NullOr(AdministrationReservationRestoration),
+  /**
+   * What a restore of this reservation still owes its customer; restoring it
+   * again settles it. Null when nothing is; absent from a backend that
+   * predates it.
+   */
+  restorationOwed: Schema.optionalKey(
+    Schema.NullOr(AdministrationReservationRestorationOwed)
+  ),
   invoice: Schema.NullOr(AdminReservationInvoice),
   reservation: AdminReservationSummary,
   booking: Schema.NullOr(AdminBookingSummary),

@@ -41,6 +41,10 @@ const statusNoteWordings: Partial<
   payment_review: (locale) => m.emailPaymentBeingChecked({}, { locale }),
   cancelled_in_dotypos: (locale) =>
     getAdministrationReservationStatusLabel("cancelled", locale),
+  confirmed_in_dotypos: (locale) =>
+    m.emailReservationBeingChecked({}, { locale }),
+  restoration_unfinished: (locale) =>
+    m.emailReservationBeingChecked({}, { locale }),
 };
 
 /** A reservation's status as an email tells it to its customer. */

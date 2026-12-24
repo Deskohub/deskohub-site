@@ -106,6 +106,7 @@ import { loadEarlySetupDetails } from "../reservation/backend/early-setup-detail
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "../reservation/backend/workspace-reservation.service";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { canCancelReservation } from "../reservation/reservation-cancellation-policy";
 import { toContractWithdrawal } from "../withdrawal/backend/withdrawal.repository";
 import { toAdministrationWithdrawal } from "./administration-withdrawal";
@@ -259,6 +260,15 @@ export type AdministrationReservationDetail = {
   readonly canRestore: boolean;
   /** Null unless `canRestore`. */
   readonly restoration: AdministrationReservationRestoration | null;
+  /**
+   * What a restore of this reservation still owes its customer; running the
+   * restore again settles it. Null when nothing is.
+   */
+  readonly restorationOwed: {
+    /** The customer was told about the cancellation, not about the restore. */
+    readonly email: boolean;
+    readonly invoice: boolean;
+  } | null;
   /** The reservation's latest invoice; `null` without one. */
   readonly invoice: ReservationInvoiceStanding | null;
   readonly reservation: AdministrationReservationSummary;
@@ -581,6 +591,45 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         ).pipe(Effect.as(false))
       )
     );
+
+  /**
+   * Whether the restored reservation still misses the invoice it asked for at
+   * payment, because paid fulfillment issues none for a cancelled booking. No
+   * column says so: the request is sealed with the payment.
+   */
+  const isWithheldInvoiceOwed = Effect.fnUntraced(
+    function* (row: SafeReservationRow) {
+      const { activePaymentAttemptId, id, reservationState } = row;
+      if (
+        !activePaymentAttemptId ||
+        reservationState !== "confirmed" ||
+        !isFulfilledReservation(row) ||
+        !(yield* reservations.findLastCancelledAt(id))
+      ) {
+        return false;
+      }
+      return yield* restoredInvoices.isRequestedAtPayment(
+        activePaymentAttemptId
+      );
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning(
+        "The restored reservation's requested invoice could not be read.",
+        cause
+      ).pipe(Effect.as(false))
+    )
+  );
+
+  const loadRestorationOwed = Effect.fnUntraced(function* (
+    row: SafeReservationRow,
+    latestInvoice: ReservationInvoiceStanding | null
+  ) {
+    const email = row.restorationEmailOwed;
+    const invoice =
+      row.restorationInvoiceOwed ||
+      (latestInvoice === null && (yield* isWithheldInvoiceOwed(row)));
+    return email || invoice ? { email, invoice } : null;
+  });
 
   const loadLiveReservation = Effect.fn(
     "AdministrationService.loadLiveReservation"
@@ -1207,10 +1256,10 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           ...row,
           dotyposStatus: live.reservation?.status,
         }),
-        operatorNotice: getReservationOperatorNotice(
-          row,
-          recoveryRows.at(-1)?.state
-        ),
+        operatorNotice: getReservationOperatorNotice(row, {
+          booking: live.reservation,
+          nexiRecoveryState: recoveryRows.at(-1)?.state,
+        }),
         timeline: mergeReservationHistory({
           durable: [
             ...buildTimeline(row),
@@ -1257,6 +1306,9 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
             isInvoiceReplacedOnRestoration(invoice) &&
             (yield* isInvoiceReissuedOnRestore(row.id)),
         },
+        restorationOwed: passId
+          ? null
+          : yield* loadRestorationOwed(row, invoice),
         invoice,
       } satisfies AdministrationReservationDetail;
     }

@@ -212,6 +212,29 @@ describe("AdministrationReservationDetail", () => {
     ).toEqual({ cancel: false, restore: false });
   });
 
+  test("offers to finish a restore exactly while it owes the customer something", async () => {
+    locale = "en-US";
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    if (!fixture) throw new Error("Missing reservation fixture");
+    const offersEmail = async (
+      restorationOwed: ReservationDetailData["restorationOwed"]
+    ) => {
+      detail = { ...fixture, restorationOwed };
+      const view = await prerenderReservationDetail();
+      return (
+        view.queryByRole("button", {
+          name: m.administrationReservationRestorationOwedEmailSend(
+            {},
+            { locale }
+          ),
+        }) !== null
+      );
+    };
+
+    expect(await offersEmail({ email: true, invoice: false })).toBe(true);
+    expect(await offersEmail(null)).toBe(false);
+  });
+
   const authorEmail = testEmailAddress("ada.author");
   const authorCases = [
     {

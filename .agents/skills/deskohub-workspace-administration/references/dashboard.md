@@ -119,12 +119,14 @@ Derive every payment summary's status from `getAdministrationPaymentStatus` and 
 
 ## Restore fields on the reservation detail
 
-The detail (`AdministrationService.loadReservation`, contract `AdministrationReservationDetail`) carries `canRestore` and `restoration`, which the restore dialog, the API and `dhw` read. The restore service re-checks the same facts under lock; the detail only predicts them.
+The detail (`AdministrationService.loadReservation`, contract `AdministrationReservationDetail`) carries `canRestore`, `restoration` and `restorationOwed`, which the restore dialog, the API and `dhw` read. The restore service re-checks the same facts under lock; the detail only predicts them.
 
 - `canRestore` is `canRestoreReservation(row, { hasActiveSuccessor })` (`reservation-status.ts`), and the Dotypos booking must be readable with a valid span. Look the successor up with `WorkspaceReservationRepository.findCurrentByCheckoutSessionKey` only for a row that already passes the predicate. Never write a second successor query. A booking Dotypos can't read now reports `false`, because the restore would fail with `details_unavailable`.
 - `restoration` is null unless `canRestore`. `cancellationEmailRecorded` is `cancellation_email_sent_at` being set, which the cancel flow stamps only after the cancellation email sends. `clearsRefundRequirement` and `refundedPayment` (the total Nexi refunded, `full` or `partial`) come from `getRestorationRefund` over every payment attempt. The restore's `refund_acknowledgement_required` refusal uses the same helper.
 - `issuesNewAccess` means the access span hasn't ended: `getRestoredReservationAccess(grant, { reservedUntil }, now) !== "not_needed"`. `reservedUntil` comes from `getDotyposReservationAccessTiming` over `decodeBookedReservation(Dotypos record, stored details)`, the held span the restore uses, so both sides decide "ended" the same way. The grant state never changes this value. An uncertain grant makes the restore refuse rather than skip access.
-- Both contract fields carry decoding defaults (`false`, `null`), so a newer `dhw` reads an older server's detail.
+- `restorationOwed` says what an earlier restore still owes the customer: `{ email, invoice }`, or null when nothing is. `OwedRestoration` shows it on the detail and settles it by restoring again; `dhw reservations get` prints the command that does. `email` and `invoice` come from the record facts `restorationEmailOwed` and `restorationInvoiceOwed`, which also give the booking the `confirmation_issue` status, the `restoration_unfinished` note and a place in `needs_attention`. An invoice the booking asked for at payment and never got is sealed with the payment (`RestoredInvoicePlans.isRequestedAtPayment`), so only the detail reports it.
+- A booking Workspace holds cancelled while Dotypos holds it confirmed gets the `confirmed_in_dotypos` note and notice. It is read from the live booking, so no database queue finds it.
+- The contract fields carry decoding defaults (`false`, `null`), so a newer `dhw` reads an older server's detail.
 
 ## Reservation access recovery
 

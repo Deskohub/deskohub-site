@@ -37,6 +37,7 @@ import { m } from "./i18n";
 import { AdministrationDetailLoading } from "./loading";
 import { NexiOrderLink } from "./nexi-order-link";
 import { AdministrationAlert } from "./notice";
+import { OwedRestoration } from "./owed-restoration";
 import { loadAdministrationReservation } from "./page-data.server";
 import { AdministrationPage } from "./page-frame";
 import { ReservationOrderList } from "./payment-components";
@@ -98,6 +99,12 @@ async function ReservationDetailContent({
           notice={detail.operatorNotice}
         />
       )}
+
+      <OwedRestoration
+        owed={detail.restorationOwed}
+        reservationId={reservation.id}
+        restoreReservation={restoreAdministrationReservation}
+      />
 
       {detail.withdrawal && (
         <div className="mb-6">
@@ -603,6 +610,10 @@ function ReservationOperatorNotice({
     payment_review: {
       title: m.administrationReservationLifecyclePaymentNeedsReview,
       message: m.administrationReservationNoticePaymentReview,
+    },
+    confirmed_in_dotypos: {
+      title: m.administrationReservationStatusNoteConfirmedInDotypos,
+      message: m.administrationReservationNoticeConfirmedInDotypos,
     },
   }[notice.kind];
   return (

@@ -8,6 +8,7 @@ import {
   reservationAuditEvents,
 } from "../../../db/schema";
 import { hasReturnableEntry } from "../../passes/backend/entry-pack-redemption";
+import { findReservationEntryClaim } from "../../passes/backend/reservation-entry-claim";
 
 /** Whether `at` falls before the booked Prague day ended. */
 export const isByEndOfDay = (
@@ -36,6 +37,43 @@ export const findCancellationRequestedAt = Effect.fnUntraced(function* (
     .orderBy(desc(reservationAuditEvents.occurredAt))
     .limit(1);
   return request?.occurredAt;
+});
+
+/**
+ * Whether the cancellation a restore undid had given the booking's Entry pack
+ * entry back, which the restore then spent again. No record keeps it, so it
+ * follows the rule the cancellation used: asked for by the end of the booked
+ * day, or staff said Dotypos cancelled it by then.
+ */
+export const retookReturnedEntry = Effect.fn("retookReturnedEntry")(function* (
+  db: WorkspaceDatabaseClient,
+  {
+    cancelledAt,
+    reservationId,
+  }: {
+    readonly cancelledAt: Temporal.Instant;
+    readonly reservationId: WorkspaceReservationId;
+  }
+) {
+  const claim = yield* findReservationEntryClaim(db, reservationId);
+  if (claim?.status !== "consumed") return false;
+  const [completion] = yield* db
+    .select({ cancelledInTime: reservationAuditEvents.cancelledInTime })
+    .from(reservationAuditEvents)
+    .where(
+      and(
+        eq(reservationAuditEvents.reservationId, reservationId),
+        eq(reservationAuditEvents.reason, "cancellation_completed")
+      )
+    )
+    .orderBy(desc(reservationAuditEvents.occurredAt))
+    .limit(1);
+  if (completion?.cancelledInTime) return true;
+  const requestedAt = yield* findCancellationRequestedAt(db, reservationId);
+  return isByEndOfDay(
+    requestedAt ?? cancelledAt,
+    Temporal.PlainDate.from(claim.date)
+  );
 });
 
 /** The states in which Workspace holds a booking Dotypos may cancel. */

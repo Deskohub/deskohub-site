@@ -34,6 +34,8 @@ export const reservationStatusNoteLabels = {
   refund_required: "Refund required",
   payment_review: "Payment needs review",
   cancelled_in_dotypos: "Cancelled in Dotypos",
+  confirmed_in_dotypos: "Confirmed in Dotypos",
+  restoration_unfinished: "Restoration unfinished",
 } as const;
 
 /** Operator work that overrides the reservation's Deskohub status in lists. */

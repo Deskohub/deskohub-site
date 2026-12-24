@@ -15,12 +15,16 @@ import {
 } from "@deskohub/email/backend/service";
 import { makeEmailProviderFake } from "@deskohub/email/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
+import { reservationRecordFactsSelection } from "@deskohub/workspace-backend/features/administration/reservation-status-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
+import { workspaceReservations } from "@/db/schema";
 import { CustomerEmailLocaleService } from "@/features/account/backend/customer-email-locale.service";
 import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
 import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/invoice-cancellation.test-utils";
@@ -45,6 +49,7 @@ import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import type { ReservationRestorationInput } from "./contracts";
 import { ReservationAdministrationService } from "./reservation-administration.service";
 import { ReservationRestorationService } from "./reservation-restoration.service";
 
@@ -250,12 +255,17 @@ const setUp = async (
           },
         })
       ),
-    recordRestore: () =>
+    recordRestore: (
+      email: Pick<
+        ReservationRestorationInput,
+        "declineOwedRestorationEmail" | "sendRestorationEmail"
+      > = { sendRestorationEmail: true }
+    ) =>
       record("administration.restoreReservation", (service) =>
         service.restore({
           ...change,
           acknowledgeRefundedPayment: false,
-          sendRestorationEmail: true,
+          ...email,
         })
       ),
     /** Another run claims the cancellation, `seconds` ago. */
@@ -275,6 +285,20 @@ const setUp = async (
           [reservation.id]
         )
       )[0],
+    /** What staff see owed on the booking, and whether it asks for them. */
+    owed: async () => {
+      const [found] = await Effect.runPromise(
+        database.db
+          .select({
+            email: reservationRecordFactsSelection.restorationEmailOwed,
+            invoice: reservationRecordFactsSelection.restorationInvoiceOwed,
+            needsAttention: sql<boolean>`${reservationStatusCondition("needs_attention")}`,
+          })
+          .from(workspaceReservations)
+          .where(eq(workspaceReservations.id, reservation.id))
+      );
+      return found;
+    },
     invoiceCount: async () =>
       (
         await kit.query(
@@ -340,6 +364,7 @@ const setUp = async (
   };
 };
 
+const withoutEmail = { sendRestorationEmail: false };
 const cancellation = "workspace-reservation-cancellation";
 const restoration = "workspace-reservation-restoration";
 
@@ -476,6 +501,108 @@ describe.skipIf(!testDatabase)(
         expect(await booking.recordRestore()).toBe("succeeded");
         expect(await booking.recordRestore()).toBe("replayed");
         expect(booking.provider.mailed()).toEqual([]);
+      }));
+
+    test("a restoration email that failed stays owed until a repeated restore sends it", () =>
+      withBooking({}, async (booking) => {
+        await booking.recordCancel();
+        booking.provider.respondWith(() => "refuse");
+        expect(await booking.restore()).toMatchObject({
+          outcome: "restored",
+          email: "failed",
+        });
+        expect(await booking.recordRestore()).toBe(
+          "failed: RestorationEmailNotSent"
+        );
+        // Staff may move the booking before they get to its email.
+        booking.moveDay();
+        booking.provider.respondWith(() => "accept");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe("replayed");
+        expect(booking.provider.mailed()).toHaveLength(2);
+        expect(booking.mailedCategories()).toEqual([cancellation, restoration]);
+      }));
+
+    test("a failed restoration email and invoice need attention until each is made", () =>
+      withBooking({ invoice: {} }, async (booking) => {
+        const nothingOwed = {
+          email: false,
+          invoice: false,
+          needsAttention: false,
+        };
+        expect(await booking.owed()).toEqual(nothingOwed);
+        await booking.recordCancel();
+        expect(await booking.owed()).toMatchObject({
+          email: false,
+          invoice: false,
+        });
+        booking.refuseInDotypos("updateCustomerBillingDetails");
+        booking.provider.respondWith(() => "refuse");
+        await booking.recordRestore();
+        expect(await booking.owed()).toEqual({
+          email: true,
+          invoice: true,
+          needsAttention: true,
+        });
+        booking.provider.respondWith(() => "accept");
+        await booking.recordRestore();
+        expect(await booking.owed()).toEqual({
+          email: false,
+          invoice: true,
+          needsAttention: true,
+        });
+        booking.refuseInDotypos();
+        await booking.recordRestore();
+        expect(await booking.owed()).toEqual(nothingOwed);
+      }));
+
+    test("a restoration email staff decline is owed no more", () =>
+      withBooking({}, async (booking) => {
+        await booking.recordCancel();
+        booking.provider.respondWith(() => "refuse");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        booking.provider.respondWith(() => "accept");
+        // Leaving it out decides nothing, as released `dhw` binaries do.
+        expect(await booking.recordRestore(withoutEmail)).toBe("replayed");
+        expect(
+          await booking.recordRestore({
+            ...withoutEmail,
+            declineOwedRestorationEmail: true,
+          })
+        ).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe("replayed");
+        expect(booking.provider.mailed()).toHaveLength(1);
+      }));
+
+    test("a restore without its email owes none, and a new cancellation ends an owed one", () =>
+      withBooking({}, async (booking) => {
+        await booking.recordCancel();
+        expect(await booking.recordRestore(withoutEmail)).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe("replayed");
+        await booking.recordCancel();
+        booking.provider.respondWith(() => "refuse");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        // Its own email is refused too, so the customer heard of neither.
+        expect(await booking.recordCancel()).toBe("succeeded");
+        booking.provider.respondWith(() => "accept");
+        expect(await booking.restore()).toMatchObject({
+          outcome: "restored",
+          email: "not_available",
+        });
+        expect(await booking.recordRestore()).toBe("replayed");
+      }));
+
+    test("a repeated restore that sends the owed email was made, though the invoice failed again", () =>
+      withBooking({ invoice: {} }, async (booking) => {
+        await booking.recordCancel();
+        booking.refuseInDotypos("updateCustomerBillingDetails");
+        booking.provider.respondWith(() => "refuse");
+        await booking.recordRestore();
+        booking.provider.respondWith(() => "accept");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe(
+          "failed: RestoredInvoiceNotIssued"
+        );
       }));
 
     test("a change Dotypos refused failed, and its retry made it", () =>

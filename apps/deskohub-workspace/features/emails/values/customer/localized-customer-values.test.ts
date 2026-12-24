@@ -517,6 +517,8 @@ describe("customer values in the recipient's language", () => {
           "cancelled",
           locale
         ),
+        confirmed_in_dotypos: beingChecked,
+        restoration_unfinished: beingChecked,
       });
     }
   );
