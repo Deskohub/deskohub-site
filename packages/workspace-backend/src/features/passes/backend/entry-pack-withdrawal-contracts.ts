@@ -233,8 +233,7 @@ export const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
       return;
     const earlyPerformanceConsent = yield* readPassEarlyPerformanceConsent(
       db,
-      input.orderId,
-      kind
+      input.orderId
     );
     if (earlyPerformanceConsent === undefined) return;
     const consumedEntries = yield* readConsumedEntries(
@@ -305,7 +304,7 @@ export class EntryPackWithdrawalContracts extends Context.Service<
               return Option.none();
             }
             const earlyPerformanceConsent =
-              yield* readPassEarlyPerformanceConsent(db, id.value, kind);
+              yield* readPassEarlyPerformanceConsent(db, id.value);
             if (earlyPerformanceConsent === undefined) return Option.none();
             // Capture the claims once. The quote and submission assess the
             // date at their own instant, and recording rechecks under lock.

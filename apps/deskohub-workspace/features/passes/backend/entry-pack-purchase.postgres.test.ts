@@ -31,6 +31,7 @@ import { findOrderKind } from "@deskohub/workspace-backend/features/order/backen
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
+import { readPassEarlyPerformanceConsent } from "@deskohub/workspace-backend/features/passes/backend/pass-withdrawal-payment";
 import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -40,6 +41,7 @@ import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/admin
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { LegalEvidenceAcknowledgements } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -2145,6 +2147,95 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           expect(
             evidence.rows.map(({ document_hash }) => document_hash).sort()
           ).toEqual(disclosure.documents.map(({ hash }) => hash).sort());
+        } finally {
+          await db.close();
+        }
+      }
+    );
+
+    // Remove with the second flag that `prepareEntryPackPaymentConsent` stores.
+    test.each([
+      { kind: "entry-pack", startsIn: 0, requested: true },
+      { kind: "unlimited", startsIn: 2, requested: true },
+      { kind: "unlimited", startsIn: 15, requested: false },
+    ] as const)(
+      "the previous release reads the early start answer of a new $kind purchase starting in $startsIn days",
+      async ({ kind, startsIn, requested }) => {
+        // The synthetic Dotypos numbers its bookings from the start again.
+        const db = requireTestDatabase(await createBuyerDatabase());
+        try {
+          const checkout = await integration(db, 2_000);
+          const api = checkout.customerApi(
+            session,
+            undefined,
+            makeUnlimitedDraftProvider().service
+          );
+          const orderId = orderIdSchema.make(crypto.randomUUID());
+          const startDate = getCurrentWorkspaceDate()
+            .add({ days: startsIn })
+            .toString();
+          const begun = await api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: "/passes/purchases",
+              body: {
+                orderId,
+                locale: "en-US",
+                product:
+                  kind === "entry-pack"
+                    ? { kind, tier: "open-space", size: 5 }
+                    : { kind, selection: { tier: "reserved-desk", startDate } },
+              },
+            })
+          );
+          const { disclosure, price } = Schema.decodeUnknownSync(
+            CustomerPassPurchase
+          )(await begun.json());
+          expect(Boolean(disclosure.earlyStartRequest)).toBe(requested);
+          const paid = await api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: `/passes/purchases/${orderId}/payment`,
+              body: {
+                productKind: kind,
+                accepted: true,
+                acceptedDocuments: disclosure.documents.map(
+                  ({ key, hash }) => ({ key, hash })
+                ),
+                ...(kind === "unlimited" && {
+                  unlimitedEarlyStartAccepted: requested,
+                }),
+                displayedPriceFingerprint: price.fingerprint,
+                returnTarget: "native-app",
+              },
+            })
+          );
+          expect(await paid.json()).toMatchObject({ status: "hosted" });
+
+          const { rows } = await db.pool.query<{
+            acknowledgements: LegalEvidenceAcknowledgements;
+          }>(
+            "select acknowledgements from legal_evidence_events where order_id = $1 and document_key = 'termsAndConditions'",
+            [orderId]
+          );
+          expect(rows).toHaveLength(1);
+          // Copied from the release that needed both flags.
+          const readByPreviousRelease = (
+            product: "entry-pack" | "unlimited",
+            acknowledgements: LegalEvidenceAcknowledgements | undefined
+          ) =>
+            acknowledgements?.earlyPerformanceConsent === true &&
+            (product === "entry-pack"
+              ? acknowledgements.entryPackEarlyStartRequested === true
+              : acknowledgements.unlimitedPassEarlyStartRequested === true);
+          expect(readByPreviousRelease(kind, rows[0]?.acknowledgements)).toBe(
+            requested
+          );
+          expect(
+            await Effect.runPromise(
+              readPassEarlyPerformanceConsent(db.db, orderId)
+            )
+          ).toBe(requested);
         } finally {
           await db.close();
         }

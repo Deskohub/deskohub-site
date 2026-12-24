@@ -1,7 +1,9 @@
 import { expect, mock, test } from "bun:test";
 import { DotyposTableIdSchema } from "@deskohub/dotypos";
 import { renderToStaticMarkup } from "react-dom/server";
+import { m } from "@/features/administration/i18n";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { legalEvidenceEventIdSchema } from "@/features/checkout/legal-evidence";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
@@ -81,6 +83,35 @@ test("shows the creation time without a claim badge on a pending order", () => {
   expect(html).not.toContain("Claimed");
   expect(html).not.toContain("Not claimed yet");
   expect(html).not.toContain("Purchased");
+});
+
+test("shows the early start request of a buyer who made one", () => {
+  const consent = (
+    acknowledgements: AdminPassDetail["consent"][number]["acknowledgements"]
+  ) =>
+    renderToStaticMarkup(
+      <RouteLocaleProvider locale="en-US">
+        <AdminPassDetailView
+          detail={{
+            ...detail,
+            consent: [
+              {
+                id: legalEvidenceEventIdSchema.make("synthetic-evidence"),
+                documentKey: "termsAndConditions",
+                documentPath: "/terms",
+                accepted: true,
+                acceptedAt: detail.createdAt,
+                acknowledgements,
+              },
+            ],
+          }}
+          locale="en-US"
+        />
+      </RouteLocaleProvider>
+    );
+  const requested = m.passesEarlyStart({}, { locale: "en-US" });
+  expect(consent({ earlyPerformanceConsent: true })).toContain(requested);
+  expect(consent({})).not.toContain(requested);
 });
 
 test("shows the claim badge on an issued self-purchase", () => {

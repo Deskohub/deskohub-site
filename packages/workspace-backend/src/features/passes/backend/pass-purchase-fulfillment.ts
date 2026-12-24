@@ -177,11 +177,7 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
               ? getUnlimitedPassEndDate(validFrom)
               : getEntryPackEndDate(validFrom, snapshot.product.size);
           const earlyStartRequested =
-            (yield* readPassEarlyPerformanceConsent(
-              db,
-              orderId,
-              purchase.product
-            )) === true;
+            (yield* readPassEarlyPerformanceConsent(db, orderId)) === true;
           const [renewal] = purchase.autoRenew
             ? yield* db
                 .select({

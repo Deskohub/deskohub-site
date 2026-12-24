@@ -737,6 +737,10 @@ const prepareEntryPackPaymentConsent = Effect.fn(
           acceptedAt: acceptedAt.toString(),
           locale,
           earlyPerformanceConsent: earlyStartRequired,
+          // TODO: Remove this second flag once the release that reads only
+          // `earlyPerformanceConsent` is live and rolling back past it is ruled
+          // out. Earlier releases need both flags: without this one they refund
+          // a withdrawal in full and leave the request out of the email.
           ...(earlyStartRequired &&
             (productKind === "entry-pack"
               ? { entryPackEarlyStartRequested: true }
