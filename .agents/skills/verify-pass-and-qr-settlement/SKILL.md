@@ -26,7 +26,7 @@ Use /statechart to read each shortest counterexample in plain words, and to rege
 
 ## Coverage
 
-Code sync commit `e5ea4c5a54469337e4dbb5db00ef932fba7f6cc9`.
+Code sync commit `81fa71f3835ceb71345b02d0b3a81da5878daf02`.
 
 Paths are under `packages/workspace-backend/src/features/` unless they start with `apps/`.
 
