@@ -1,5 +1,15 @@
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceTransaction } from "../../../db/database.service";
 import {
@@ -13,6 +23,9 @@ import { WorkspaceLocks } from "../../../db/workspace-locks";
  * A booking transition records one notice per current recipient in its own
  * transaction. A new transition retires every still-pending older notice so
  * retrying a stale cancellation can never follow a restoration.
+ *
+ * A cancellation is recorded only for guests an earlier notice reached or may
+ * have reached. Anyone else never heard of the booking.
  */
 export const recordReservationInviteeNotices = Effect.fn(
   "reservationInviteeNotices.record"
@@ -53,7 +66,28 @@ export const recordReservationInviteeNotices = Effect.fn(
   const recipients = yield* db
     .select({ id: reservationInvitees.id })
     .from(reservationInvitees)
-    .where(and(belongsToReservation, isNotNull(reservationInvitees.keyId)));
+    .where(
+      and(
+        belongsToReservation,
+        isNotNull(reservationInvitees.keyId),
+        input.kind === "cancellation"
+          ? exists(
+              db
+                .select({ id: reservationInviteeNotices.id })
+                .from(reservationInviteeNotices)
+                .where(
+                  and(
+                    eq(
+                      reservationInviteeNotices.inviteeId,
+                      reservationInvitees.id
+                    ),
+                    isNotNull(reservationInviteeNotices.requestStartedAt)
+                  )
+                )
+            )
+          : undefined
+      )
+    );
   if (recipients.length === 0) return;
 
   yield* db

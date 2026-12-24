@@ -385,7 +385,9 @@ Private-office guest emails are separate from fulfillment and the booker's notic
 
 Before sending, the worker stores the first request timestamp and a keyed fingerprint of the exact provider request. Definite refusals of a fresh request clear these fields for later retry. An unresolved Resend request keeps the same key, provider binding and payload and can replay for up to 23 hours and 59 minutes. Console cannot replay an unresolved request. A changed request, an expired window or a newer booking transition closes the notice with a reason in `reservation_invitee_notices.uncertainty`. The cron reports attempts it closes as uncertain separately from accepted sends. A closed notice is ineligible for dispatch. The ledger holds no email content, addresses or access tokens, and invitee address retention also removes its notices.
 
-Once the booking is withdrawn (`isWithdrawnReservation`), the worker closes every notice except `cancellation` without sending it: unsent ones settle, and one that may already be out closes as `not-replayable`. The finished cancellation then records its own notice for every invitee.
+Once the booking is withdrawn (`isWithdrawnReservation`), the worker closes every notice except `cancellation` without sending it: unsent ones settle, and one that may already be out closes as `not-replayable`. The finished cancellation then records its own notice.
+
+Every cancellation, by staff or by withdrawal, records a notice only for invitees with an earlier notice whose `request_started_at` is set, because that email was sent or may be out. An invitee whose invitation was never sent, or was definitely refused, gets no email about a booking they never heard of.
 
 The restoration email links to the invitee's access page while the booking has time left. It says a new PIN was issued only if a fresh grant had been issued before the first delivery attempt.
 
