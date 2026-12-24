@@ -209,6 +209,14 @@ const overviewCommand = Command.make("overview", {}, () =>
             "Pass withdrawals held up",
             overview.passWithdrawalAttention
           ),
+          formatOverviewCount(
+            "Pass changes held up",
+            overview.passChangeAttention
+          ),
+          formatOverviewCount(
+            "Ended passes that still have bookings",
+            overview.passBookingAttention
+          ),
         ].join("\n")
       );
     })

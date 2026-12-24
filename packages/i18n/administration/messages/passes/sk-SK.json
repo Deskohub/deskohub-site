@@ -78,6 +78,46 @@
   "passesAudit": "Auditná história",
   "passesWithdrawalSubmitted": "Podané odstúpenie od zmluvy",
   "passesWithdrawalCompleted": "Zrušenie po odstúpení dokončené",
+  "passesHeldChangesTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} zmena permanentky viazne.",
+        "countPlural=few": "{formattedCount} zmeny permanentiek viaznu.",
+        "countPlural=many": "{formattedCount} zmeny permanentiek viazne.",
+        "countPlural=other": "{formattedCount} zmien permanentiek viazne."
+      }
+    }
+  ],
+  "passesHeldChangesDescription": "Systém to skúša ďalej a každú zmenu sám dokončí alebo vráti, zvyčajne do dňa po tom, čo Dotypos znova funguje. Otvorte permanentku a zistite, ktoré rezervácie v Dotypose skontrolovať. Ak má Dotypos na jeden deň dve rezervácie, zmena čaká, kým tam jednu nezrušíte. Ak zmena viazne dlhšie, napíšte vývojárom.",
+  "passesHeldChangesItem": "{product}, {change}, zadané {time}",
+  "passesUndecidedBookings": "Tieto rezervácie niekto zrušil v Dotypose, ale systém nerozozná, či to bolo do konca dňa rezervácie. Ak áno, vstup sa zákazníkovi vráti. Otvorte rezerváciu, dajte ju zrušiť a odpovedzte na otázku. Zmena sa potom dokončí sama.",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} ukončená permanentka Unlimited má stále rezervácie.",
+        "countPlural=few": "{formattedCount} ukončené permanentky Unlimited majú stále rezervácie.",
+        "countPlural=many": "{formattedCount} ukončenej permanentky Unlimited má stále rezervácie.",
+        "countPlural=other": "{formattedCount} ukončených permanentiek Unlimited má stále rezervácie."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Tieto permanentky nikto nezaplatil alebo boli zrušené, ale niektoré ich rezervácie v Dotypose ešte zrušené nie sú.",
+  "passesUnreleasedItem": "{product}, od {date}",
+  "passesUnreleasedTwoBookings": "Dotypos má na tento deň viac rezervácií. Zrušte v Dotypose tie navyše. Poslednú potom systém zruší sám.",
+  "passesUnreleasedNotFound": "Systém rezerváciu v Dotypose nenašiel. Pozrite sa v Dotypose na ten deň a zrušte prípadnú zvyšnú rezerváciu. Ak sa do dňa žiadna neobjaví, systém ju prestane hľadať.",
+  "passesUnreleasedNotCancelled": "Dotypos rezerváciu ešte nezrušil. Systém to skúša ďalej. Ak zostane, zrušte ju v Dotypose.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
@@ -105,7 +145,7 @@
   "passesWithdrawalDayNotCancelled": "Dotypos túto rezerváciu ešte nezrušil. Systém to skúša ďalej. Ak zostane, zrušte ju v Dotypose a skúste to znova.",
   "passesWithdrawalDayMovedToKept": "Obsluha presunula túto rezerváciu na {date} a ten deň zákazníkovi zostáva. Odstúpenie sa dokončí, keď deň uplynie. Ak to má byť skôr, zrušte rezerváciu v Dotypose a skúste to znova.",
   "passesWithdrawalDayTwoBookings": "Dotypos má na tento deň viac rezervácií. Zrušte v Dotypose tie navyše a skúste to znova.",
-  "passesWithdrawalDayNotFound": "Systém túto rezerváciu v Dotypose nenašiel. Pozrite sa v Dotypose na ten deň, zrušte prípadnú zvyšnú rezerváciu a požiadajte vývojárov o dokončenie odstúpenia.",
+  "passesWithdrawalDayNotFound": "Systém túto rezerváciu v Dotypose nenašiel. Pozrite sa v Dotypose na ten deň a zrušte prípadnú zvyšnú rezerváciu. Ak sa do dňa žiadna neobjaví, systém odstúpenie dokončí bez nej.",
   "passesWithdrawalDayDeskMove": "Najprv sa musí dokončiť presadenie k inému stolu. Pozrite si históriu presadení. Ak presadenie treba skontrolovať, obráťte sa na vývojárov.",
   "passesWithdrawalKeptTitle": "Rezervácie ponechané v Dotypose",
   "passesWithdrawalKeptBody": "Tieto rezervácie majú v Dotypose iného zákazníka, preto ich odstúpenie nechalo tak. Ak je to chyba, zrušte ich v Dotypose.",

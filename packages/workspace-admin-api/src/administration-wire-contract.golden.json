@@ -1138,6 +1138,62 @@
                           "value"
                         ],
                         "additionalProperties": false
+                      },
+                      "passChangeAttention": {
+                        "type": "object",
+                        "properties": {
+                          "unavailable": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "unavailable",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "passBookingAttention": {
+                        "type": "object",
+                        "properties": {
+                          "unavailable": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "unavailable",
+                          "value"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6760,6 +6816,261 @@
                     "required": [
                       "total",
                       "withdrawals"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "CliSessionUnauthorized",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliSessionUnauthorizedEncoded"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "CliServiceUnavailable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliServiceUnavailableEncoded"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "listHeldPassChanges": {
+        "method": "GET",
+        "path": "/api/v1/cli/passes/held-changes",
+        "parseOptions": {
+          "headers": null,
+          "params": null,
+          "query": null,
+          "payload": {}
+        },
+        "decodedParameters": {
+          "headers": null,
+          "params": null,
+          "query": null
+        },
+        "middleware": [
+          "@deskohub/workspace-admin-api/AdministrationActionRecord",
+          "@deskohub/workspace-admin-api/AdministrationAuthentication"
+        ],
+        "annotations": {
+          "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
+            "kind": "read",
+            "idempotent": true
+          }
+        },
+        "effectiveAnnotations": {
+          "minimumDhwVersion": {
+            "_tag": "None"
+          },
+          "outdatedDhwRefusal": "CliInputInvalid"
+        },
+        "operation": {
+          "tags": [
+            "administration"
+          ],
+          "operationId": "administration.listHeldPassChanges",
+          "parameters": [],
+          "security": [
+            {
+              "bearer": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Success",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "total": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "changes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "passId": {
+                              "$ref": "#/components/schemas/AdministrationPassId"
+                            },
+                            "product": {
+                              "type": "string",
+                              "enum": [
+                                "entry-pack",
+                                "unlimited"
+                              ]
+                            },
+                            "change": {
+                              "type": "string",
+                              "enum": [
+                                "grant",
+                                "reassign",
+                                "validity",
+                                "cancel"
+                              ]
+                            },
+                            "requestedAt": {
+                              "type": "string"
+                            },
+                            "lastAttemptAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "isBeingUndone": {
+                              "type": "boolean"
+                            },
+                            "days": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "undecidedBookings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "reservationId": {
+                                    "type": "string"
+                                  },
+                                  "day": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "reservationId",
+                                  "day"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "passId",
+                            "product",
+                            "change",
+                            "requestedAt",
+                            "lastAttemptAt",
+                            "isBeingUndone",
+                            "days",
+                            "undecidedBookings"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "unreleased": {
+                        "type": "object",
+                        "properties": {
+                          "total": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          },
+                          "passes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "passId": {
+                                  "$ref": "#/components/schemas/AdministrationPassId"
+                                },
+                                "validFrom": {
+                                  "type": "string"
+                                },
+                                "days": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "date": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not-cancelled",
+                                          "moved-to-kept-day",
+                                          "two-bookings",
+                                          "booking-not-found",
+                                          "desk-move"
+                                        ]
+                                      },
+                                      "bookedOn": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "date",
+                                      "reason",
+                                      "bookedOn"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "passId",
+                                "validFrom",
+                                "days"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "passes"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "total",
+                      "changes",
+                      "unreleased"
                     ],
                     "additionalProperties": false
                   }

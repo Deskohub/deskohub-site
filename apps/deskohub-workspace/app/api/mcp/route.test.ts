@@ -2367,6 +2367,7 @@ describe("customer MCP route for administration tools", () => {
     for (const operation of [
       "AdminReservations.getBooking",
       "AdminReservations.settleWithdrawal",
+      "AdminPasses.listHeldChanges",
       "AdminPasses.listHeldWithdrawals",
       "AdminPasses.retryWithdrawal",
     ]) {

@@ -557,6 +557,67 @@ describe("dhw mutation commands", () => {
     givenAwayDays: [{ date: "2026-12-12", bookedOn: ["2027-01-06"] }],
   } as const;
 
+  test("lists each held-up pass change with the days that hold it up", async () => {
+    const change = {
+      passId,
+      product: "unlimited",
+      change: "validity",
+      requestedAt: "2026-12-01T08:00:00Z",
+      lastAttemptAt: "2026-12-01T10:00:00Z",
+      isBeingUndone: true,
+      days: ["2026-12-10", "2026-12-11"],
+      undecidedBookings: [
+        { reservationId: "undecided-reservation", day: "2026-12-12" },
+      ],
+    } as const;
+    const unreleased = {
+      passId: AdministrationPassId.make("01980000-0000-7000-8000-0000000000c9"),
+      validFrom: "2026-12-05",
+      days: [
+        {
+          date: "2026-12-20",
+          reason: "two-bookings",
+          bookedOn: ["2026-12-20", "2026-12-22"],
+        },
+        {
+          date: "2026-12-24",
+          reason: "not-cancelled",
+          bookedOn: ["2026-12-28"],
+        },
+      ],
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      listHeldPassChanges: () =>
+        Effect.succeed({
+          total: 7,
+          changes: [change],
+          unreleased: { total: 13, passes: [unreleased] },
+        }),
+    });
+
+    await runCommand(["passes", "held-changes"], layer).pipe(Effect.runPromise);
+
+    const lines = output.join("\n");
+    for (const shown of [
+      "7",
+      passId,
+      change.change,
+      change.requestedAt,
+      change.lastAttemptAt,
+      ...change.days,
+      "2026-12-12",
+      "dhw reservations cancel undecided-reservation --cancelled-in-time",
+      "13",
+      unreleased.passId,
+      "two-bookings",
+      "2026-12-20",
+      "2026-12-22",
+      "2026-12-24",
+      "2026-12-28",
+    ])
+      expect(lines).toContain(shown);
+  });
+
   test("lists each held-up pass withdrawal with the days that hold it up", async () => {
     const { layer, output } = makeCommandLayer({
       listHeldPassWithdrawals: () =>
@@ -2542,6 +2603,7 @@ const makeCommandLayer = ({
   authenticatedSession = session,
   revokeSession = () => Effect.succeed({ changed: false }),
   retryReservationWithdrawal = () => Effect.die("not used"),
+  listHeldPassChanges = () => Effect.die("not used"),
   listHeldPassWithdrawals = () => Effect.die("not used"),
   retryPassWithdrawal = () => Effect.die("not used"),
   stateDirectory = `/tmp/dhw-command-test-${crypto.randomUUID()}`,
@@ -2570,6 +2632,7 @@ const makeCommandLayer = ({
   readonly authenticatedSession?: CliSessionType;
   readonly revokeSession?: WorkspaceAdminApiClient["Service"]["revokeSession"];
   readonly retryReservationWithdrawal?: WorkspaceAdminApiClient["Service"]["retryReservationWithdrawal"];
+  readonly listHeldPassChanges?: WorkspaceAdminApiClient["Service"]["listHeldPassChanges"];
   readonly listHeldPassWithdrawals?: WorkspaceAdminApiClient["Service"]["listHeldPassWithdrawals"];
   readonly retryPassWithdrawal?: WorkspaceAdminApiClient["Service"]["retryPassWithdrawal"];
   readonly stateDirectory?: string;
@@ -2589,6 +2652,7 @@ const makeCommandLayer = ({
     backfillReservationProductDetails,
     cancelReservation,
     retryReservationWithdrawal,
+    listHeldPassChanges,
     listHeldPassWithdrawals,
     retryPassWithdrawal,
     restoreReservation,

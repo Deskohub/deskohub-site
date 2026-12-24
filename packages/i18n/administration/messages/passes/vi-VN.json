@@ -78,6 +78,40 @@
   "passesAudit": "Nhật ký kiểm tra",
   "passesWithdrawalSubmitted": "Đã gửi yêu cầu rút khỏi hợp đồng",
   "passesWithdrawalCompleted": "Đã hủy sau khi rút khỏi hợp đồng",
+  "passesHeldChangesTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{formattedCount} thay đổi với thẻ đang bị kẹt."
+      }
+    }
+  ],
+  "passesHeldChangesDescription": "Hệ thống vẫn tiếp tục thử và sẽ tự hoàn tất hoặc hoàn tác từng thay đổi, thường trong vòng một ngày sau khi Dotypos hoạt động lại. Vui lòng mở thẻ để xem cần kiểm tra lượt đặt chỗ nào trên Dotypos. Nếu Dotypos có hai lượt đặt chỗ cho cùng một ngày, thay đổi sẽ chờ đến khi bạn hủy một lượt tại đó. Nếu thay đổi bị kẹt lâu hơn, vui lòng liên hệ nhóm phát triển.",
+  "passesHeldChangesItem": "{product}, {change}, yêu cầu lúc {time}",
+  "passesUndecidedBookings": "Các lượt đặt chỗ này đã bị hủy trong Dotypos, nhưng hệ thống không xác định được việc hủy có diễn ra trước khi hết ngày đặt chỗ hay không. Nếu có, khách hàng được trả lại lượt vào. Vui lòng mở lượt đặt chỗ, chọn hủy và trả lời câu hỏi. Sau đó thay đổi sẽ tự hoàn tất.",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{formattedCount} thẻ Unlimited đã kết thúc vẫn còn lượt đặt chỗ."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Các thẻ này chưa được thanh toán hoặc đã bị hủy, nhưng một số lượt đặt chỗ của thẻ trong Dotypos vẫn chưa được hủy.",
+  "passesUnreleasedItem": "{product}, từ {date}",
+  "passesUnreleasedTwoBookings": "Dotypos có nhiều lượt đặt chỗ cho ngày này. Vui lòng hủy các lượt thừa trong Dotypos. Sau đó hệ thống sẽ tự hủy lượt cuối cùng.",
+  "passesUnreleasedNotFound": "Hệ thống không tìm thấy lượt đặt chỗ trong Dotypos. Vui lòng kiểm tra ngày đó trong Dotypos và hủy lượt đặt chỗ còn sót lại. Nếu trong vòng một ngày không thấy lượt nào, hệ thống sẽ ngừng tìm.",
+  "passesUnreleasedNotCancelled": "Dotypos chưa hủy lượt đặt chỗ. Hệ thống vẫn tiếp tục thử. Nếu vẫn còn, vui lòng hủy trong Dotypos.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
@@ -102,7 +136,7 @@
   "passesWithdrawalDayNotCancelled": "Dotypos chưa hủy lượt đặt chỗ này. Hệ thống vẫn tiếp tục thử. Nếu vẫn còn, vui lòng hủy trong Dotypos rồi thử lại.",
   "passesWithdrawalDayMovedToKept": "Nhân viên đã chuyển lượt đặt chỗ này sang ngày {date}, là ngày khách hàng vẫn được giữ. Yêu cầu rút lại sẽ hoàn tất khi ngày đó trôi qua. Để hoàn tất sớm hơn, vui lòng hủy lượt đặt chỗ trong Dotypos rồi thử lại.",
   "passesWithdrawalDayTwoBookings": "Dotypos có nhiều lượt đặt chỗ cho ngày này. Vui lòng hủy các lượt thừa trong Dotypos rồi thử lại.",
-  "passesWithdrawalDayNotFound": "Hệ thống không tìm thấy lượt đặt chỗ này trong Dotypos. Vui lòng kiểm tra ngày đó trong Dotypos, hủy lượt đặt chỗ còn sót lại và nhờ nhóm phát triển hoàn tất yêu cầu rút lại.",
+  "passesWithdrawalDayNotFound": "Hệ thống không tìm thấy lượt đặt chỗ này trong Dotypos. Vui lòng kiểm tra ngày đó trong Dotypos và hủy lượt đặt chỗ còn sót lại. Nếu trong vòng một ngày không thấy lượt nào, hệ thống sẽ tự hoàn tất yêu cầu rút lại.",
   "passesWithdrawalDayDeskMove": "Cần hoàn tất việc chuyển sang bàn khác trước. Vui lòng xem lịch sử đổi chỗ. Nếu cần kiểm tra việc đổi chỗ, vui lòng liên hệ nhóm phát triển.",
   "passesWithdrawalKeptTitle": "Các lượt đặt chỗ được giữ lại trong Dotypos",
   "passesWithdrawalKeptBody": "Trong Dotypos, các lượt đặt chỗ này thuộc về khách hàng khác nên yêu cầu rút lại không hủy chúng. Nếu đây là nhầm lẫn, vui lòng hủy trong Dotypos.",

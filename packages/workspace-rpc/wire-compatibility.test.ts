@@ -1524,6 +1524,56 @@ const successValues = {
     { passId: adminPassId, status: "completed" },
     { passId: adminPassId, status: "pending" },
   ],
+  "AdminPasses.listHeldChanges": [
+    { total: 0, changes: [] },
+    {
+      total: 12,
+      changes: [
+        {
+          passId: adminPassId,
+          product: "unlimited",
+          change: "validity",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: "2026-09-10T09:00:00Z",
+          isBeingUndone: true,
+          days: ["2026-09-12"],
+          undecidedBookings: [],
+        },
+        {
+          passId: adminPassId,
+          product: "entry-pack",
+          change: "cancel",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: null,
+          isBeingUndone: false,
+          days: [],
+          undecidedBookings: [
+            { reservationId: "reservation-1", day: "2026-09-13" },
+          ],
+        },
+      ],
+    },
+  ],
+  "AdminPasses.listUnreleased": [
+    { total: 0, passes: [] },
+    {
+      total: 11,
+      passes: [
+        {
+          passId: adminPassId,
+          validFrom: "2026-09-08",
+          days: [
+            {
+              date: "2026-09-14",
+              reason: "two-bookings",
+              bookedOn: ["2026-09-14", "2026-09-17"],
+            },
+            { date: "2026-09-15", reason: "not-cancelled", bookedOn: [] },
+          ],
+        },
+      ],
+    },
+  ],
   "AdminPasses.listHeldWithdrawals": [
     { total: 0, withdrawals: [] },
     {
@@ -4117,6 +4167,8 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
+    case "AdminPasses.listHeldChanges":
+    case "AdminPasses.listUnreleased":
     case "AdminPasses.listHeldWithdrawals":
       return { request: undefined, rejected: new AdminPassesUnavailable() };
     case "AdminPasses.retryWithdrawal":

@@ -13,6 +13,7 @@ import {
   CurrentAdministrationCaller,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawal-administration.service";
 import {
   nameChangedRecord,
@@ -185,6 +186,7 @@ const serve = ({
           UnusedAdministrationCustomerDirectory,
           Layer.mock(WithdrawalService, withdrawals),
           Layer.mock(PassWithdrawalAdministration, {}),
+          Layer.mock(PassChangeAdministration, {}),
           Layer.mock(CampaignOperations, {}),
           NodeHttpServer.layerHttpServices
         )

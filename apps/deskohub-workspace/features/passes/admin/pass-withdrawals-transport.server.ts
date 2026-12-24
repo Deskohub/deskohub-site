@@ -13,7 +13,10 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import {
+  orWhenUnsupported,
+  withAdministrationTransport,
+} from "@/shared/rpc/administration-transport.server";
 
 export { PassWithdrawalNotFoundError };
 
@@ -41,7 +44,7 @@ export const listAdministrationHeldPassWithdrawals = (
       Effect.provide(WorkspaceDatabase.Default)
     ),
     (client) => client.listAdministrationHeldPassWithdrawals()
-  );
+  ).pipe(orWhenUnsupported({ total: 0, withdrawals: [] }));
 
 /**
  * Settles a pass's customer withdrawal now where the transport places it. The

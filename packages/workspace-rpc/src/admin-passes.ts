@@ -124,6 +124,19 @@ export const AdminPassRequest = Schema.Struct({ passId: PassId });
 
 const PassWithdrawalProduct = { passId: PassId, product: PassProduct };
 
+/** A day whose booking is still in Dotypos, why, and where to find it there. */
+const UnreleasedPassDay = Schema.Struct({
+  date: PassDate,
+  reason: Schema.Literals([
+    "not-cancelled",
+    "moved-to-kept-day",
+    "two-bookings",
+    "booking-not-found",
+    "desk-move",
+  ]),
+  bookedOn: Schema.Array(PassDate),
+});
+
 /** A customer's withdrawal from a pass, how far it got and what holds it up. */
 export const AdminPassWithdrawal = Schema.Struct({
   ...PassWithdrawalProduct,
@@ -148,19 +161,7 @@ export const AdminPassWithdrawal = Schema.Struct({
   blocker: Schema.NullOr(
     Schema.Literals(["pass-change", "dotypos-unavailable"])
   ),
-  days: Schema.Array(
-    Schema.Struct({
-      date: PassDate,
-      reason: Schema.Literals([
-        "not-cancelled",
-        "moved-to-kept-day",
-        "two-bookings",
-        "booking-not-found",
-        "desk-move",
-      ]),
-      bookedOn: Schema.Array(PassDate),
-    })
-  ),
+  days: Schema.Array(UnreleasedPassDay),
   givenAwayDays: Schema.Array(
     Schema.Struct({ date: PassDate, bookedOn: Schema.Array(PassDate) })
   ),
@@ -171,6 +172,37 @@ export const AdminHeldPassWithdrawals = Schema.Struct({
   total: Schema.Int,
   withdrawals: Schema.Array(
     Schema.Struct({ ...PassWithdrawalProduct, submittedAt: Instant })
+  ),
+});
+
+/** The oldest held-up pass changes; `total` counts all of them. */
+export const AdminHeldPassChanges = Schema.Struct({
+  total: Schema.Int,
+  changes: Schema.Array(
+    Schema.Struct({
+      passId: PassId,
+      product: PassProduct,
+      change: Schema.Literals(["grant", "reassign", "validity", "cancel"]),
+      requestedAt: Instant,
+      lastAttemptAt: Schema.NullOr(Instant),
+      isBeingUndone: Schema.Boolean,
+      days: Schema.Array(PassDate),
+      undecidedBookings: Schema.Array(
+        Schema.Struct({ reservationId: PassReservationId, day: PassDate })
+      ),
+    })
+  ),
+});
+
+/** Ended passes that still have bookings; `total` counts all of them. */
+export const AdminUnreleasedPasses = Schema.Struct({
+  total: Schema.Int,
+  passes: Schema.Array(
+    Schema.Struct({
+      passId: PassId,
+      validFrom: PassDate,
+      days: Schema.Array(UnreleasedPassDay),
+    })
   ),
 });
 
@@ -452,7 +484,7 @@ export class AdminPassesUnavailable extends Schema.TaggedError<AdminPassesUnavai
 
 /**
  * Pass administration: the pass list and search, one pass, a customer's
- * passes, the passes behind reservations, pass changes, and held-up pass
+ * passes, the passes behind reservations, pass changes, and held-up pass changes and
  * withdrawals with their retry. Every call needs a current administrator
  * grant.
  */
@@ -481,6 +513,14 @@ export class AdminPassesRpcs extends RpcGroup.make(
     payload: AdminPassChangeRequest,
     success: AdminPassChangeResult,
     error: Schema.Union([AdminPassChangeRefused, AdminPassesUnavailable]),
+  }),
+  Rpc.make("AdminPasses.listHeldChanges", {
+    success: AdminHeldPassChanges,
+    error: AdminPassesUnavailable,
+  }),
+  Rpc.make("AdminPasses.listUnreleased", {
+    success: AdminUnreleasedPasses,
+    error: AdminPassesUnavailable,
   }),
   Rpc.make("AdminPasses.listHeldWithdrawals", {
     success: AdminHeldPassWithdrawals,

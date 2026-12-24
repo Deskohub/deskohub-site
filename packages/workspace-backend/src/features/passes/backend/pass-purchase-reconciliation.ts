@@ -4,15 +4,12 @@ import {
   and,
   asc,
   eq,
-  exists,
   inArray,
-  isNotNull,
   isNull,
   lt,
   lte,
   ne,
   notExists,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -24,7 +21,6 @@ import {
   passPurchases,
   paymentAttempts,
   unlimitedAutoRenewalAuthorizations,
-  workspaceReservations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
@@ -35,10 +31,10 @@ import { reconcileTeamTableHolds } from "../../team-table/backend/reconcile-team
 import { reconcilePassChanges } from "../admin/complete-pass-change";
 import { entryPackGiftInvitationDue } from "./entry-pack-gift";
 import { settlePassPurchase } from "./entry-pack-settlement";
-import { hasPendingPassChange } from "./pass-administration-pending";
 import { unfinishedPassFulfillmentStates } from "./unfinished-pass-purchase";
 import { PassDayMoves } from "./unlimited-pass-day-moves";
 import { releaseUnlimitedPassDays } from "./unlimited-pass-holds";
+import { isUnlimitedPassReleaseDue } from "./unlimited-pass-release-due";
 
 /** Retries paid fulfillment and resolves abandoned attempts from provider facts. */
 export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
@@ -337,33 +333,7 @@ export const reconcileUnlimitedPassReleases = Effect.fn(
       )
     )
   );
-  const releaseDue = and(
-    sql`not ${hasPendingPassChange(db, passPurchases.id)}`,
-    or(
-      eq(passPurchases.status, "void"),
-      and(
-        inArray(passPurchases.status, ["withdrawn", "cancelled"]),
-        isNotNull(passPurchases.accessEndsOn)
-      )
-    ),
-    exists(
-      db
-        .select({ id: workspaceReservations.id })
-        .from(workspaceReservations)
-        .where(
-          and(
-            eq(workspaceReservations.passId, passPurchases.id),
-            notInArray(workspaceReservations.reservationState, [
-              "cancelled",
-              "hold_expired",
-            ]),
-            sql`(${passPurchases.accessEndsOn} is null or ${workspaceReservations.serviceDate} >= ${passPurchases.accessEndsOn}
-              or ${workspaceReservations.reservationState} = 'cancelling')`
-          )
-        )
-    )
-  );
-  const due = or(expiryDue, releaseDue);
+  const due = or(expiryDue, isUnlimitedPassReleaseDue(db));
   const batch = yield* db
     .select({ id: passPurchases.id })
     .from(passPurchases)
