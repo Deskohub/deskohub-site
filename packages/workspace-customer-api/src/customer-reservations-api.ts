@@ -585,7 +585,8 @@ const withdrawalUnitCount = Schema.Int.check(Schema.isGreaterThan(0));
 
 /**
  * How the refund relates to the amount paid: all of it before the service
- * starts, otherwise the share of `total` days or hours not yet started.
+ * starts, or whenever the customer never asked for it within the withdrawal
+ * period; otherwise the share of `total` days or hours not yet started.
  */
 export const CustomerWithdrawalRefundBasis = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("full") }),

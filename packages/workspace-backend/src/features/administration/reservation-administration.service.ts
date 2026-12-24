@@ -1041,7 +1041,10 @@ const cancellationFailed = (
 
 /** Why a reservation that can't be cancelled in its current state is refused. */
 const getUncancellableReservationError = (
-  current: Pick<WorkspaceReservation, "fulfillmentState" | "fulfilledAt">
+  current: Pick<
+    WorkspaceReservation,
+    "fulfillmentState" | "fulfilledAt" | "updatedAt"
+  >
 ) => {
   const delivery = getCancellationBlockingDelivery(current);
   if (delivery === "awaiting_delivery") {

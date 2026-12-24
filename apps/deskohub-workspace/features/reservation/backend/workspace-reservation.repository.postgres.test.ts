@@ -48,6 +48,7 @@ import { recordCustomerEvent } from "@/shared/backend/customer-events/customer-e
 import { rejectCustomerEventInserts } from "@/shared/backend/customer-events/customer-event-outbox.test-utils";
 import { retractCancellationEvent } from "@/shared/backend/customer-events/customer-event-retraction";
 import { ReadLimitExceededError } from "@/shared/backend/read-limit";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import {
   fixtureReservationAuthorId,
   type ReservationFixtureInput,
@@ -932,6 +933,13 @@ describe.skipIf(!testDatabase)(
             )
           )
         ).toBe(false);
+
+        // A withdrawn booking still reads confirmed until its cancellation.
+        const withdrawn = await insertBooking(confirmedPaid, hours(1));
+        await Effect.runPromise(
+          insertContractWithdrawal(testDatabase.db, { contractId: withdrawn })
+        );
+        expect(await isRunning(withdrawn)).toBe(false);
       });
 
       test.each(["nexi", "mock"] as const)(
@@ -1037,6 +1045,16 @@ describe.skipIf(!testDatabase)(
             .returning({ id: reservationInvitees.id })
         );
         if (!invitee) throw new Error("Expected an office invitee");
+        await Effect.runPromise(
+          testDatabase.db.insert(reservationInviteeNotices).values({
+            inviteeId: invitee.id,
+            kind: "invitation",
+            occurredAt: at(0),
+            requestStartedAt: at(1),
+            requestFingerprint: "synthetic-fingerprint",
+            settledAt: at(1),
+          })
+        );
         const attempt = await insertActivePaymentAttempt(id, {
           refundState: "refunded",
           refundedAmountValue: 1_000,
@@ -1064,8 +1082,12 @@ describe.skipIf(!testDatabase)(
             .select({ kind: reservationInviteeNotices.kind })
             .from(reservationInviteeNotices)
             .where(eq(reservationInviteeNotices.inviteeId, invitee.id))
+            .orderBy(reservationInviteeNotices.occurredAt)
         );
-        expect(notices).toEqual([{ kind: "cancellation" }]);
+        expect(notices).toEqual([
+          { kind: "invitation" },
+          { kind: "cancellation" },
+        ]);
       });
 
       test("records a cancellation failure on the claimed revision only", async () => {

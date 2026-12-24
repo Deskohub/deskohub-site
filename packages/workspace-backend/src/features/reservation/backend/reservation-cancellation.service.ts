@@ -266,10 +266,14 @@ export class ReservationCancellation extends Context.Service<
               !canCancelReservation(
                 current,
                 Temporal.Now.instant(),
-                forcedPendingPayment
+                forcedPendingPayment,
+                input.cause
               )
             ) {
-              return yield* getUncancellableReservationError(current);
+              return yield* getUncancellableReservationError(
+                current,
+                input.cause
+              );
             }
 
             const details = yield* reservationDetails
@@ -360,9 +364,13 @@ const cancellationFailed = (
 
 /** Why a reservation that can't be cancelled in its current state is refused. */
 const getUncancellableReservationError = (
-  current: Pick<WorkspaceReservation, "fulfillmentState" | "fulfilledAt">
+  current: Pick<
+    WorkspaceReservation,
+    "fulfillmentState" | "fulfilledAt" | "updatedAt"
+  >,
+  cause: RequestedCancellationCause
 ) => {
-  const delivery = getCancellationBlockingDelivery(current);
+  const delivery = getCancellationBlockingDelivery(current, cause);
   if (delivery === "awaiting_delivery") {
     return new ReservationCancellationError({
       code: "not_cancellable",

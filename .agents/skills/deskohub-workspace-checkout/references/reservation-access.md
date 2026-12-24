@@ -20,7 +20,7 @@ An office invitation carries a signed, purpose-bound `invitationToken` for one i
 
 - The access and invitation cookies carry the claims they always had, signed for 24 hours, so either side of a rollout reads the other's. The browser keeps them for 400 days (`keepForSeconds` on the RPC's `CapabilityCookie`; a website from before the field uses `maxAge`). The proxy drops all but the newest ten.
 - For 24 hours a cookie stands on its own. After that it counts only while the booking runs. Open every link cookie through `openHeldReservationLink`, never directly, so all surfaces apply the same rule.
-- The access page judges "runs" by the live Dotypos record. The status page, payment and invoice use `isBookingRunning`: paid, confirmed, and the access grant's end, which follows a moved booking, still ahead. An unpaid booking has no grant, so its cookie counts for 24 hours.
+- The access page judges "runs" by the live Dotypos record. The status page, payment and invoice use `isBookingRunning`: paid, confirmed, not withdrawn, and the access grant's end, which follows a moved booking, still ahead. An unpaid booking has no grant, so its cookie counts for 24 hours.
 - The invitee row is read on every request, so removing a guest ends their access whatever their cookie says.
 - A visitor whose access ran out gets `invalid_link` with `reopenLink`, and the page asks them to open the emailed link again. A removed guest gets a plain `invalid_link`.
 - A failed read of who is asking answers `lookup-failed`, never `invalid_link`. The website and the app keep an `upcoming` screen through such a failure and go on asking.

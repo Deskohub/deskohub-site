@@ -12,6 +12,7 @@ import {
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS } from "@deskohub/workspace-backend/features/reservation/fulfillment-run-staleness";
 import {
   Cause,
   ConfigProvider,
@@ -41,6 +42,7 @@ import {
   fulfillmentOrderFixture,
   fulfillmentQueryFailure,
   fulfillmentReservationId as orderId,
+  standingBookingProgress,
 } from "./reservation-fulfillment.test-utils";
 
 mock.module("server-only", () => ({}));
@@ -61,8 +63,9 @@ mock.module("@/env", () => ({
 const { WorkspaceCheckoutAccessCodeService } = await import(
   "@/features/checkout/backend/reservation/access-code.service"
 );
-const { PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS, ReservationFulfillment } =
-  await import("./reservation-fulfillment.service");
+const { ReservationFulfillment } = await import(
+  "./reservation-fulfillment.service"
+);
 const { createCustomerEmailRecoveryIdempotencyKey } = await import(
   "./customer-email-idempotency-key"
 );
@@ -138,13 +141,6 @@ const fail =
   () =>
     Effect.fail(error);
 
-const confirmedProgress = {
-  paymentState: "paid",
-  reservationState: "confirmed",
-  fulfillmentState: "processing",
-  latePaymentRecoveryState: null,
-} as const;
-
 /** Collaborators of a run that claims a confirmed order and sends its email. */
 const deliveringCollaborators = (
   overrides: Collaborators = {}
@@ -157,7 +153,7 @@ const deliveringCollaborators = (
   ledger: {
     claimPaidFulfillment: succeed(claimedOrder),
     retainActiveCustomerEmailDeliveryLocale: succeed("cs-CZ"),
-    findPaidFulfillmentProgress: succeed(confirmedProgress),
+    findPaidFulfillmentProgress: succeed(standingBookingProgress),
     markFulfilled: succeed(undefined),
     markFulfillmentFailed: succeed(undefined),
     ...overrides.ledger,
@@ -969,6 +965,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
+        "call ledger.findPaidFulfillmentProgress(reservation-id)",
         "call emails.sendPaidReservationEmails(reservation=<Object>, customerEmailLocale=en-US, author=null, customerEmailIdempotencyKey=workspace-paid-reservation-access-recovery-cde0dff88b3036e45f0faa1990fda8caa6b1dcf7b54f900a0dcb6d28f7bad31b)",
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
@@ -999,6 +996,7 @@ describe("ReservationFulfillment.run trace", () => {
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
+        "call ledger.findPaidFulfillmentProgress(reservation-id)",
         "span workspacePaidFulfillment.describeReservationAuthor",
         "call authors.describe(<Array>)",
         "call emails.sendPaidReservationEmails(reservation=<Object>, customerEmailLocale=cs-CZ, author=null, customerEmailIdempotencyKey=workspace-paid-reservation-access-reservation-id)",
@@ -1051,7 +1049,7 @@ describe("ReservationFulfillment.run trace", () => {
               ),
             }),
             findPaidFulfillmentProgress: succeed({
-              ...confirmedProgress,
+              ...standingBookingProgress,
               reservationState,
             }),
           },
@@ -1093,6 +1091,7 @@ describe("ReservationFulfillment.run trace", () => {
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
+        "call ledger.findPaidFulfillmentProgress(reservation-id)",
         "span workspacePaidFulfillment.describeReservationAuthor",
         "call authors.describe(<Array>)",
         "call emails.sendPaidReservationEmails(reservation=<Object>, customerEmailLocale=cs-CZ, author=null, customerEmailIdempotencyKey=workspace-paid-reservation-access-reservation-id)",
@@ -1135,6 +1134,7 @@ describe("ReservationFulfillment.run trace", () => {
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
+        "call ledger.findPaidFulfillmentProgress(reservation-id)",
         "span workspacePaidFulfillment.describeReservationAuthor",
         "call authors.describe(<Array>)",
         "call emails.sendPaidReservationEmails(reservation=<Object>, customerEmailLocale=cs-CZ, author=null, customerEmailIdempotencyKey=workspace-paid-reservation-access-reservation-id)",
@@ -1174,6 +1174,7 @@ describe("ReservationFulfillment.run trace", () => {
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
+        "call ledger.findPaidFulfillmentProgress(reservation-id)",
         "span workspacePaidFulfillment.describeReservationAuthor",
         "call authors.describe(<Array>)",
         "call emails.sendPaidReservationEmails(reservation=<Object>, customerEmailLocale=cs-CZ, author=null, customerEmailIdempotencyKey=workspace-paid-reservation-access-reservation-id)",
@@ -1207,6 +1208,7 @@ describe("ReservationFulfillment.run trace", () => {
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
+        "call ledger.findPaidFulfillmentProgress(reservation-id)",
         "span workspacePaidFulfillment.describeReservationAuthor",
         "call authors.describe(<Array>)",
         "call emails.sendPaidReservationEmails(reservation=<Object>, customerEmailLocale=cs-CZ, author=null, customerEmailIdempotencyKey=workspace-paid-reservation-access-reservation-id)",

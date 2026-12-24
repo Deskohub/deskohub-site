@@ -21,7 +21,7 @@ import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "../../../reservation/backend/workspace-reservation.service";
-import { isFulfilledReservation } from "../../../reservation/fulfilled-reservation";
+import { staleProcessingCutoff } from "../../../reservation/fulfillment-run-staleness";
 import { WorkspaceCheckoutAccessCodeService } from "../access-code.service";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import {
@@ -61,8 +61,6 @@ export class WorkspacePaidFulfillmentError extends Data.TaggedError(
 class CustomerEmailDeliveryGenerationClosed extends Data.TaggedError(
   "CustomerEmailDeliveryGenerationClosed"
 ) {}
-
-export const PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS = 60 * 1000;
 
 /**
  * One decoded provider report about this deployment's customer
@@ -457,12 +455,10 @@ export class ReservationFulfillment extends Context.Service<
 
       // The instant before which a `processing` claim counts as stale, or
       // null while another run still holds the order.
-      const staleProcessingCutoff = Effect.fnUntraced(function* (
+      const readStaleProcessingCutoff = Effect.fnUntraced(function* (
         reservation: WorkspaceReservation
       ) {
-        const staleProcessingBefore = Temporal.Now.instant().subtract({
-          milliseconds: PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS,
-        });
+        const staleProcessingBefore = staleProcessingCutoff();
 
         if (reservation.fulfillmentState === "processing") {
           if (
@@ -878,12 +874,17 @@ export class ReservationFulfillment extends Context.Service<
       });
 
       // A finished booking can be cancelled while its new access details are
-      // on their way, so the send checks once more that it is still booked.
-      const stillWantsAccessDetails = (id: WorkspaceReservationId) =>
+      // on their way, and the customer can withdraw from any booking, so every
+      // send checks once more that it is still booked.
+      const stillBooked = (id: WorkspaceReservationId) =>
         ledger
           .findPaidFulfillmentProgress(id)
           .pipe(
-            Effect.map((progress) => progress?.reservationState === "confirmed")
+            Effect.map(
+              (progress) =>
+                progress?.reservationState === "confirmed" &&
+                !progress.withdrawn
+            )
           );
 
       // Issues access, sends the customer confirmation, then completes the
@@ -914,12 +915,9 @@ export class ReservationFulfillment extends Context.Service<
             reservationForDelivery,
           }
         );
-        if (
-          isFulfilledReservation(input.claimed) &&
-          !(yield* stillWantsAccessDetails(input.claimed.id))
-        ) {
+        if (!(yield* stillBooked(input.claimed.id))) {
           yield* Effect.logInfo(
-            "New access details not sent: the reservation is being cancelled"
+            "Access details not sent: the reservation is being cancelled"
           );
           return;
         }
@@ -1110,7 +1108,8 @@ export class ReservationFulfillment extends Context.Service<
           if (!admitted) {
             return;
           }
-          const staleProcessingBefore = yield* staleProcessingCutoff(admitted);
+          const staleProcessingBefore =
+            yield* readStaleProcessingCutoff(admitted);
           if (!staleProcessingBefore) {
             return;
           }
