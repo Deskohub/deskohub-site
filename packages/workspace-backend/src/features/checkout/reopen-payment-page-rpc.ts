@@ -2,7 +2,6 @@ import { NexiRuntimeConfig, NexiService } from "@deskohub/nexi";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Caller, PayStateRejected } from "@deskohub/workspace-rpc";
 import { Config, Duration, Effect, Layer, Redacted } from "effect";
-import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
@@ -11,10 +10,8 @@ import { CustomerAccountLinkRepository } from "../account/backend/customer-accou
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
 import { requireLinkedCustomerAccount } from "../account/backend/linked-customer-account";
-import {
-  getReservationAccessCookieName,
-  openReservationAccessCookie,
-} from "../reservation/backend/reservation-access-cookie";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
+import { openReservationAccessCookie } from "../reservation/backend/reservation-access-cookie";
 import { ReservationAuthorizationUnavailableError } from "../reservation/backend/reservation-authorization-error";
 import { authorizeReservationCustomer } from "../reservation/backend/reservation-customer-authorization";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -165,11 +162,9 @@ export const reopenPaymentPageRpc = Effect.fnUntraced(function* ({
   readonly orderId: string;
   readonly mockPayments?: true;
 }) {
-  const { locale, cookie } = yield* Caller;
+  const { locale } = yield* Caller;
   const orderId = workspaceReservationIdSchema.make(rawOrderId);
-  const accessCookie = Cookies.parseHeader(cookie ?? "")[
-    getReservationAccessCookieName(orderId)
-  ];
+  const accessCookie = yield* callerAccessCookie(orderId);
   return yield* collectCacheInvalidation(
     Effect.flatMap(CheckoutPaymentPageService, (pages) =>
       pages.reopen({ locale, orderId, accessCookie })

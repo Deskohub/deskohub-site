@@ -27,8 +27,8 @@ import { ReservationAccessRepository } from "../reservation-access/backend/reser
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
 import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { callerAccessCookie } from "./backend/caller-access-cookie";
 import { makeReservationAccessAuthorization } from "./backend/read-access-authorization";
-import { getReservationAccessCookieName } from "./backend/reservation-access-cookie";
 import { makeReservationAccessReader } from "./backend/reservation-access-reader";
 import { getReservationInvitationCookieName } from "./backend/reservation-invitation-capability";
 import {
@@ -104,7 +104,7 @@ export const ReservationAccessRpcHandlers = ReservationAccessRpcs.toLayer(
             }).getAccess({
               orderId,
               locale: caller.locale,
-              accessCookie: cookies[getReservationAccessCookieName(orderId)],
+              accessCookie: yield* callerAccessCookie(orderId),
               invitationCookie:
                 cookies[getReservationInvitationCookieName(orderId)],
             });

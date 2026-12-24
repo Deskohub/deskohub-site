@@ -7,7 +7,7 @@ import {
   ReservationInvoiceUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
-import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import { findWorkspaceReservationById } from "../reservation/backend/workspace-reservation-lookup";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "./accounting-snapshot-key.service";
@@ -19,15 +19,11 @@ import { getPostOrderContext } from "./post-order-invoice-context";
 const callerReservationAccess = Effect.fnUntraced(function* (
   rawOrderId: string
 ) {
-  const { cookie, locale } = yield* Caller;
+  const { locale } = yield* Caller;
   const orderId = yield* Schema.decodeEffect(workspaceReservationIdSchema)(
     rawOrderId
   );
-  const prefix = `${getReservationAccessCookieName(orderId)}=`;
-  const accessCookie = cookie
-    ?.split("; ")
-    .find((entry) => entry.startsWith(prefix))
-    ?.slice(prefix.length);
+  const accessCookie = yield* callerAccessCookie(orderId);
   return { orderId, locale, accessCookie };
 });
 

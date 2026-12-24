@@ -355,7 +355,7 @@ const unexpected = <Outcome>(outcome: Outcome) =>
 /** Logged once an authorized invitee call reaches the Dotypos read. */
 const dotyposReadFailure = '"errorTag":"WorkspaceReservationDetailsError"';
 
-const calls: Record<string, Call> = {
+const calls = {
   "Checkout.refreshReservationStatus": async ({ orderId }, visitor) => {
     const { outcome } = await callAs(
       visitor,
@@ -493,7 +493,7 @@ const calls: Record<string, Call> = {
       ? "refused"
       : unexpected(outcome);
   },
-};
+} satisfies Record<string, Call>;
 
 const invoiceCalls = new Set([
   "ReservationInvoice.state",
@@ -604,11 +604,7 @@ describe.skipIf(testDatabase === null)(
       for (const encoded of [`"${value}"`, value.replace(".", "%2E")]) {
         expect(
           await decisions(booking, { cookie: `${name}=${encoded}` })
-        ).toEqual(
-          everyCall("customer", (call) =>
-            invoiceCalls.has(call) ? "refused" : undefined
-          )
-        );
+        ).toEqual(everyCall("customer"));
       }
     });
 
