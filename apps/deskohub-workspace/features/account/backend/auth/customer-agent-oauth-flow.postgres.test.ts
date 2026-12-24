@@ -125,11 +125,21 @@ const makeAgentOnHost = () => {
 
 const hostError = () => new Response("unavailable", { status: 503 });
 
-/** Ways a metadata document can't be fetched for a moment. */
-const temporaryMetadataFailures: ReadonlyArray<
+/** Ways a client's published document can't be fetched for a moment. */
+const temporaryDocumentFailures: ReadonlyArray<
   readonly [name: string, reason: string, answer: MetadataAnswer]
 > = [
   ["the host answers 503", "host-error", hostError],
+  [
+    "the host answers 429",
+    "host-error",
+    () => new Response("slow down", { status: 429 }),
+  ],
+  [
+    "the host answers 408",
+    "host-error",
+    () => new Response("timed out", { status: 408 }),
+  ],
   [
     "the connection fails",
     "network-failure",
@@ -1109,7 +1119,7 @@ describe.skipIf(!testDatabase)(
         });
       });
 
-      test.each(temporaryMetadataFailures)(
+      test.each(temporaryDocumentFailures)(
         "accepts the token when %s",
         async (_name, _reason, answer) => {
           const { agent, check } = await connectOnHost();
@@ -1124,7 +1134,7 @@ describe.skipIf(!testDatabase)(
         }
       );
 
-      test.each(temporaryMetadataFailures)(
+      test.each(temporaryDocumentFailures)(
         "refreshes the token when %s",
         async (_name, _reason, answer) => {
           const { agent, check, refresh } = await connectOnHost();
@@ -1192,6 +1202,39 @@ describe.skipIf(!testDatabase)(
           await secondsLater(70, async () => {
             expect(await check()).toBe("Success");
           });
+        }
+      );
+
+      test.each([
+        ["120", 90, 130, "120"],
+        ["999999999", 3500, 3700, "3600"],
+      ] as const)(
+        "leaves a host that asks for %s seconds alone, for an hour at most",
+        async (retryAfter, early, late, answered) => {
+          const { agent, check, refresh } = await connectOnHost();
+          agent.answerWith(
+            () =>
+              new Response("slow down", {
+                status: 429,
+                headers: { "retry-after": retryAfter },
+              })
+          );
+          const before = agent.fetches();
+          await secondsLater(2, async () => {
+            expect(await check()).toBe("Success");
+          });
+          await secondsLater(early, async () => {
+            expect(await check()).toBe("Success");
+          });
+          expect(agent.fetches()).toBe(before + 1);
+
+          await ageStoredClient(agent.clientId, 25);
+          await secondsLater(late, async () => {
+            const refused = await refresh();
+            expect(refused.status).toBe(503);
+            expect(refused.headers.get("retry-after")).toBe(answered);
+          });
+          expect(agent.fetches()).toBe(before + 2);
         }
       );
 
@@ -1337,7 +1380,7 @@ describe.skipIf(!testDatabase)(
         });
       });
 
-      test.each(temporaryMetadataFailures)(
+      test.each(temporaryDocumentFailures)(
         "logs only a reason code when %s",
         async (_name, reason, answer) => {
           const { agent, customer, tokens, check } = await connectOnHost();
@@ -3017,6 +3060,186 @@ describe.skipIf(!testDatabase)(
       expect(wronglySigned.status).toBe(401);
       expect(await errorOf(wronglySigned)).toBe("invalid_client");
       expect(documents.requests).toContain(chatGptClientMetadata.jwks_uri);
+    });
+
+    describe("while the key document of an assistant that signs its requests can't be fetched", () => {
+      /** Such an assistant with a new code, and a key host the test controls. */
+      const authorizeSigned = async () => {
+        const {
+          clients: { "ChatGPT's per-connector client": client },
+          documents,
+        } = await makeDirectoryClients();
+        let answerKeys: MetadataAnswer | undefined;
+        const sentLinks: CapturedMagicLink[] = [];
+        const auth = makeTestAuth({
+          sentLinks,
+          clientMetadataTransport: async (input, init) =>
+            answerKeys && String(input) === chatGptClientMetadata.jwks_uri
+              ? answerKeys(init)
+              : documents.transport(input),
+        });
+        const { cookie } = await signIn(auth, sentLinks);
+        const pkce = await makePkce();
+        const consentPage = redirectOf(
+          await request(
+            auth,
+            authorizePath({
+              clientId: client.clientId,
+              redirectUri: client.redirectUri,
+              challenge: pkce.challenge,
+              state: crypto.randomUUID(),
+              scope: AGENT_SCOPE,
+            }),
+            { cookie }
+          )
+        );
+        const callback = await answerConsent(auth, cookie, consentPage, true);
+        const code = requireValue(
+          callback.searchParams.get("code"),
+          "authorization code"
+        );
+        const exchange = async () =>
+          requestToken(
+            auth,
+            await client.authenticate({
+              grant_type: "authorization_code",
+              client_id: client.clientId,
+              code,
+              code_verifier: pkce.verifier,
+              redirect_uri: client.redirectUri,
+              resource: RESOURCE,
+            })
+          );
+        const refreshForm = (tokens: TokenResponse) =>
+          client.authenticate({
+            grant_type: "refresh_token",
+            client_id: client.clientId,
+            refresh_token: requireValue(tokens.refresh_token, "refresh token"),
+            resource: RESOURCE,
+          });
+        return {
+          auth,
+          client,
+          exchange,
+          refreshForm,
+          answerKeysWith: (answer: MetadataAnswer | undefined) => {
+            answerKeys = answer;
+          },
+        };
+      };
+
+      const expectRetryLater = async (response: Response) => {
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).toBe("5");
+        expect((await readTokenError(response)).error).toBe(
+          "temporarily_unavailable"
+        );
+      };
+
+      test.each(temporaryDocumentFailures)(
+        "asks it to retry a code exchange and a refresh when %s",
+        async (_name, _reason, answer) => {
+          const { auth, exchange, refreshForm, answerKeysWith } =
+            await authorizeSigned();
+          answerKeysWith(answer);
+          await expectRetryLater(await exchange());
+
+          // The code wasn't spent, so the retry connects the assistant.
+          answerKeysWith(undefined);
+          const exchanged = await exchange();
+          expect(exchanged.status).toBe(200);
+          const tokens = await readTokenResponse(exchanged);
+
+          // Past the ten minutes the provider keeps fetched keys.
+          await secondsLater(660, async () => {
+            answerKeysWith(answer);
+            await expectRetryLater(
+              await requestToken(auth, await refreshForm(tokens))
+            );
+            answerKeysWith(undefined);
+            const refreshed = await requestToken(
+              auth,
+              await refreshForm(tokens)
+            );
+            expect(refreshed.status).toBe(200);
+          });
+        }
+      );
+
+      test("tells an unknown key it can't look up from a bad signature", async () => {
+        const { auth, client, exchange, refreshForm, answerKeysWith } =
+          await authorizeSigned();
+        const exchanged = await exchange();
+        expect(exchanged.status).toBe(200);
+        const tokens = await readTokenResponse(exchanged);
+        const otherKey = await makeClientSigningKey();
+        const signedByOtherKey = async () => ({
+          ...(await refreshForm(tokens)),
+          client_assertion: await otherKey.assertion(client.clientId),
+        });
+
+        // The key may have been published since the keys were fetched.
+        answerKeysWith(hostError);
+        await expectRetryLater(
+          await requestToken(auth, await signedByOtherKey())
+        );
+
+        const form = await refreshForm(tokens);
+        const [header, payload] = requireValue(
+          form.client_assertion,
+          "client assertion"
+        ).split(".");
+        const forged = await requestToken(auth, {
+          ...form,
+          client_assertion: `${header}.${payload}.${Buffer.alloc(256).toString("base64url")}`,
+        });
+        expect(forged.status).toBe(401);
+        expect((await readTokenError(forged)).error).toBe("invalid_client");
+
+        answerKeysWith(undefined);
+        const unknown = await requestToken(auth, await signedByOtherKey());
+        expect(unknown.status).toBe(401);
+        expect((await readTokenError(unknown)).error).toBe("invalid_client");
+      });
+
+      test.each([
+        ["is gone", () => new Response("not found", { status: 404 })],
+        ["holds no keys", () => Response.json({ keys: "none" })],
+        [
+          "resolves to a private address",
+          () => {
+            throw new TypeError(
+              "metadata hostname must resolve only to public-routable addresses"
+            );
+          },
+        ],
+      ] as const)(
+        "refuses the assistant when the document %s",
+        async (_name, answer) => {
+          const { exchange, answerKeysWith } = await authorizeSigned();
+          answerKeysWith(answer);
+          const refused = await exchange();
+          expect(refused.status).toBe(400);
+          expect((await readTokenError(refused)).error).toBe("invalid_client");
+        }
+      );
+
+      test("logs that the request was answered as temporarily unavailable", async () => {
+        const { client, exchange, answerKeysWith } = await authorizeSigned();
+        answerKeysWith(hostError);
+        workspaceLogs.reset();
+        await exchange();
+        // The handler answers without waiting for its log.
+        while (workspaceLogs.records().length === 0) await Bun.sleep(5);
+        const logged = JSON.stringify(
+          workspaceLogs
+            .records()
+            .map(({ body, attributes }) => ({ body, attributes }))
+        );
+        expect(logged).toContain("account.auth.unavailable");
+        expect(logged).not.toContain(client.clientId);
+        expect(logged).not.toContain("chatgpt.com");
+      });
     });
 
     // Only the port of a loopback redirect URI may differ from the one

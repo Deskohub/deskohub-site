@@ -1344,12 +1344,16 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
     logger: { disabled: true },
     onAPIError: {
       onError: (error) => {
+        if (isAPIError(error) && error.statusCode < 500) return;
         // A 503 is a deliberate, retryable answer with its own Retry-After.
-        if (
-          isAPIError(error) &&
-          (error.statusCode < 500 || error.statusCode === 503)
-        )
+        if (isAPIError(error) && error.statusCode === 503) {
+          void runEffect("account.auth.handler", { boundary: "route" })(
+            Effect.logWarning("Better Auth asked the client to retry.", {
+              code: "account.auth.unavailable",
+            })
+          ).catch(() => undefined);
           return;
+        }
 
         void runEffect("account.auth.handler", { boundary: "route" })(
           Effect.logError("Better Auth request failed.", {

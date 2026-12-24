@@ -1,8 +1,94 @@
 diff --git a/dist/authorize-BmTe2VYG.mjs b/dist/authorize-BmTe2VYG.mjs
-index 42c943d..c184286 100644
+index 42c943d..e17a034 100644
 --- a/dist/authorize-BmTe2VYG.mjs
 +++ b/dist/authorize-BmTe2VYG.mjs
-@@ -3000,11 +3000,22 @@ async function deleteConsentEndpoint(ctx, opts) {
+@@ -1294,6 +1294,44 @@ async function readBoundedResponseBody(response) {
+ 	}
+ 	return new TextDecoder().decode(bytes);
+ }
++// Workspace patch: a fetch of a client's published document that failed
++// without an answer about the document is temporary, and answers a retryable
++// 503 instead of `invalid_client`. The network codes are upstream's since
++// 1.7.32. An unresolvable name (ENOTFOUND), a TLS failure, and an address the
++// transport refuses stay refusals.
++const TEMPORARY_NETWORK_ERROR_CODES = new Set([
++	"EAI_AGAIN",
++	"ECONNRESET",
++	"ECONNREFUSED",
++	"ETIMEDOUT",
++	"EHOSTUNREACH",
++	"ENETUNREACH",
++	"EPIPE",
++	"UND_ERR_CONNECT_TIMEOUT",
++	"UND_ERR_HEADERS_TIMEOUT",
++	"UND_ERR_BODY_TIMEOUT",
++	"UND_ERR_SOCKET"
++]);
++const DEFAULT_RETRY_AFTER_SECONDS = 5;
++const MAX_RETRY_AFTER_SECONDS = 3600;
++function isTemporaryNetworkError(error) {
++	for (let cause = error, depth = 0; cause instanceof Error && depth < 5; cause = cause.cause, depth += 1) if (TEMPORARY_NETWORK_ERROR_CODES.has(cause.code)) return true;
++	return false;
++}
++function isTemporaryHttpStatus(status) {
++	return status === 408 || status === 429 || status >= 500;
++}
++/** The seconds a host asks to be left alone, an hour at most. */
++function readRetryAfterSeconds(headers) {
++	const value = headers.get("retry-after");
++	return value !== null && /^\d+$/.test(value) ? Math.min(Math.max(Number(value), 1), MAX_RETRY_AFTER_SECONDS) : DEFAULT_RETRY_AFTER_SECONDS;
++}
++function createTemporarilyUnavailableError(description, retryAfterSeconds = DEFAULT_RETRY_AFTER_SECONDS) {
++	return new APIError$1("SERVICE_UNAVAILABLE", {
++		error: "temporarily_unavailable",
++		error_description: description
++	}, { "Retry-After": String(retryAfterSeconds) });
++}
+ async function fetchJwksFromUri(jwksUri, fetchClientMetadataResource = globalThis.fetch) {
+ 	const controller = new AbortController();
+ 	const timeout = setTimeout(() => controller.abort(), JWKS_FETCH_TIMEOUT_MS);
+@@ -1304,6 +1342,7 @@ async function fetchJwksFromUri(jwksUri, fetchClientMetadataResource = globalThi
+ 			redirect: "error"
+ 		});
+ 		if (response.redirected) throw new Error("JWKS fetch redirected");
++		if (isTemporaryHttpStatus(response.status)) throw createTemporarilyUnavailableError("failed to fetch client JWKS", readRetryAfterSeconds(response.headers));
+ 		if (response.status !== 200) throw new Error(`JWKS fetch returned ${response.status}`);
+ 		const contentType = response.headers.get("content-type");
+ 		if (!contentType || !JSON_CONTENT_TYPE.test(contentType)) throw new Error("JWKS response must use a JSON media type");
+@@ -1320,6 +1359,8 @@ async function fetchJwksFromUri(jwksUri, fetchClientMetadataResource = globalThi
+ 			valid: true,
+ 			jwks: result.jwks
+ 		};
++	} catch (error) {
++		throw controller.signal.aborted || isTemporaryNetworkError(error) ? createTemporarilyUnavailableError("failed to fetch client JWKS") : error;
+ 	} finally {
+ 		clearTimeout(timeout);
+ 	}
+@@ -1350,9 +1391,10 @@ async function fetchClientJwks(ctx, opts, client) {
+ 	let result;
+ 	try {
+ 		result = await fetchJwksFromUri(client.jwksUri, discovery?.fetchClientMetadataResource);
+-	} catch {
++	} catch (error) {
+ 		const staleLimitMs = JWKS_CACHE_TTL_MS * 2;
+ 		if (cached && now - cached.fetchedAt < staleLimitMs) return cached.jwks;
++		if (error instanceof APIError$1) throw error;
+ 		throw createClientJwksFetchError();
+ 	}
+ 	if (!result.valid) throw createClientJwksFetchError();
+@@ -1372,7 +1414,10 @@ async function refetchClientJwks(opts, client) {
+ 		if (!result.valid) return null;
+ 		setJwksCache(getJwksCache(opts), getJwksCacheKey(client), result.jwks, Date.now());
+ 		return result.jwks;
+-	} catch {
++	} catch (error) {
++		// Workspace patch: the unknown key may be one published since, so the
++		// assertion can't be judged until the document can be read.
++		if (error instanceof APIError$1) throw error;
+ 		return null;
+ 	}
+ }
+@@ -3000,11 +3045,22 @@ async function deleteConsentEndpoint(ctx, opts) {
  		error: "not_found"
  	});
  	if (consent.userId !== session.user.id) throw new APIError("UNAUTHORIZED");
@@ -28,7 +114,7 @@ index 42c943d..c184286 100644
  		}]
  	});
  }
-@@ -3957,6 +3968,18 @@ const schema = {
+@@ -3957,6 +4013,18 @@ const schema = {
  			type: "string[]",
  			required: false
  		},
@@ -47,7 +133,7 @@ index 42c943d..c184286 100644
  		expiresAt: { type: "date" },
  		createdAt: { type: "date" },
  		revoked: {
-@@ -4061,6 +4084,18 @@ const schema = {
+@@ -4061,6 +4129,18 @@ const schema = {
  				},
  				index: true
  			},
@@ -66,7 +152,7 @@ index 42c943d..c184286 100644
  			expiresAt: { type: "date" },
  			createdAt: { type: "date" },
  			revoked: {
-@@ -4404,7 +4439,11 @@ const oauthProvider = (options) => {
+@@ -4404,7 +4484,11 @@ const oauthProvider = (options) => {
  		onRequest: handleIssuerMetadataRequest,
  		init: async (ctx) => {
  			if (ctx.options.secondaryStorage && ctx.options.session?.storeSessionInDatabase !== true) throw new BetterAuthError("OAuth Provider requires `session.storeSessionInDatabase: true` when using secondaryStorage");
@@ -79,7 +165,7 @@ index 42c943d..c184286 100644
  			logEnforcePerClientResourcesResolution(opts);
  			if (!opts.disableJwtPlugin) {
  				const jwtPluginOptions = getJwtPlugin(ctx)?.options;
-@@ -5395,7 +5434,16 @@ function findRegisteredRedirectUri(registered, requested) {
+@@ -5395,7 +5479,16 @@ function findRegisteredRedirectUri(registered, requested) {
  		if (!req) return false;
  		try {
  			const reg = new URL(url);
@@ -97,7 +183,7 @@ index 42c943d..c184286 100644
  		} catch {
  			return false;
  		}
-@@ -5646,7 +5694,11 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -5646,7 +5739,11 @@ async function authorizeEndpoint(ctx, opts, settings) {
  		sessionId: session.session.id,
  		authTime: new Date(session.session.createdAt).getTime(),
  		referenceId,
@@ -110,7 +196,7 @@ index 42c943d..c184286 100644
  	});
  }
  function serializeAuthorizationQuery(query) {
-@@ -5674,7 +5726,8 @@ async function redirectWithAuthorizationCode(ctx, opts, verificationValue) {
+@@ -5674,7 +5771,8 @@ async function redirectWithAuthorizationCode(ctx, opts, verificationValue) {
  			sessionId: verificationValue?.sessionId,
  			referenceId: verificationValue.referenceId,
  			authTime: verificationValue.authTime,
@@ -120,6 +206,21 @@ index 42c943d..c184286 100644
  		})
  	};
  	await ctx.context.internalAdapter.createVerificationValue({
+@@ -5713,4 +5811,4 @@ async function signParams(ctx, opts, flags) {
+ 	return params.toString();
+ }
+ //#endregion
+-export { registerClientMetadataDocument as a, isForbiddenCimdClientMetadataField as c, metadataResponse as d, oauthAuthorizationServerMetadata as f, oidcServerMetadata as h, oauthProvider as i, validatePublicClientJwks as l, oauthProviderOpenIdConfigMetadata as m, DEFAULT_OAUTH_SCOPES as n, client_assertion_exports as o, oauthProviderAuthServerMetadata as p, getOAuthProviderState as r, consumeClientAssertion as s, getIssuer as t, authServerMetadata as u };
++export { isTemporaryHttpStatus, isTemporaryNetworkError, readRetryAfterSeconds, createTemporarilyUnavailableError, registerClientMetadataDocument as a, isForbiddenCimdClientMetadataField as c, metadataResponse as d, oauthAuthorizationServerMetadata as f, oidcServerMetadata as h, oauthProvider as i, validatePublicClientJwks as l, oauthProviderOpenIdConfigMetadata as m, DEFAULT_OAUTH_SCOPES as n, client_assertion_exports as o, oauthProviderAuthServerMetadata as p, getOAuthProviderState as r, consumeClientAssertion as s, getIssuer as t, authServerMetadata as u };
+diff --git a/dist/internal.mjs b/dist/internal.mjs
+index 4cebfff..fa63b8b 100644
+--- a/dist/internal.mjs
++++ b/dist/internal.mjs
+@@ -1,2 +1,2 @@
+-import { a as registerClientMetadataDocument, c as isForbiddenCimdClientMetadataField, l as validatePublicClientJwks } from "./authorize-BmTe2VYG.mjs";
+-export { isForbiddenCimdClientMetadataField, registerClientMetadataDocument, validatePublicClientJwks };
++import { createTemporarilyUnavailableError, isTemporaryHttpStatus, isTemporaryNetworkError, readRetryAfterSeconds, a as registerClientMetadataDocument, c as isForbiddenCimdClientMetadataField, l as validatePublicClientJwks } from "./authorize-BmTe2VYG.mjs";
++export { createTemporarilyUnavailableError, isTemporaryHttpStatus, isTemporaryNetworkError, readRetryAfterSeconds, isForbiddenCimdClientMetadataField, registerClientMetadataDocument, validatePublicClientJwks };
 diff --git a/dist/introspect-C6P1zrTr.mjs b/dist/introspect-C6P1zrTr.mjs
 index 0b3934d..6ae787b 100644
 --- a/dist/introspect-C6P1zrTr.mjs
