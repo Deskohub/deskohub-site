@@ -60,8 +60,7 @@ const LatePaymentReconciliationLive =
         fioPollWake.pipe(Layer.provide(FioAccountPollRepository.Default)),
         CheckoutAnalyticsLive.pipe(Layer.provide(WorkspaceServerAnalyticsLayer))
       )
-    )
-  ).pipe(
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         PaidFulfillmentQueueService.Default,

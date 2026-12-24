@@ -1,3 +1,4 @@
+import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Duration, Effect } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
@@ -13,10 +14,7 @@ import {
 import { recoveryClaimTimeout } from "./late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
-import {
-  type PaymentProviderError,
-  PaymentProviders,
-} from "./payment-provider";
+import { PaymentProviders } from "./payment-provider";
 import { ProviderPaymentFinalizationService } from "./provider-payment-finalization.service";
 
 /** Leaves a new recovery to the message its payment just queued. */
@@ -69,16 +67,30 @@ const requeueStalledRecoveries = Effect.fn(
 
 /** The provider couldn't be asked about a payment. */
 class ProviderDidNotAnswer extends Data.TaggedError("ProviderDidNotAnswer")<{
-  readonly cause?: PaymentProviderError;
+  readonly cause: unknown;
 }> {}
+
+/** The next run asks again instead of waiting out the usual spacing. */
+const askAgainNextRun = Effect.fnUntraced(function* (
+  paymentAttemptId: PaymentAttemptId,
+  checkedAt: Temporal.Instant
+) {
+  const unreported = yield* UnreportedPaymentRepository;
+  yield* unreported.returnCheck({
+    paymentAttemptId,
+    checkedAt,
+    dueSince: checkedAt.subtract(recentRecheckAfter),
+  });
+});
 
 /**
  * Settles a payment that is still open, as its notification would have. One
  * the provider reports as unfinished stays open.
  */
-const settleOpenPayment = Effect.fnUntraced(function* ({
-  attempt,
-}: UnreportedPaymentCheck) {
+const settleOpenPayment = Effect.fnUntraced(function* (
+  { attempt }: UnreportedPaymentCheck,
+  checkedAt: Temporal.Instant
+) {
   const finalization = yield* ProviderPaymentFinalizationService;
   const result = yield* finalization.finalizePendingProviderPayment({
     orderId: attempt.orderId,
@@ -86,7 +98,8 @@ const settleOpenPayment = Effect.fnUntraced(function* ({
     verificationDeadline,
   });
   if (result === "provider_verification_failed") {
-    return yield* new ProviderDidNotAnswer();
+    yield* askAgainNextRun(attempt.id, checkedAt);
+    return yield* new ProviderDidNotAnswer({ cause: result });
   }
   yield* Effect.logInfo("Open payment checked with its provider", { result });
   return (
@@ -94,11 +107,10 @@ const settleOpenPayment = Effect.fnUntraced(function* ({
   );
 });
 
-const settleEndedPayment = Effect.fnUntraced(function* ({
-  attempt,
-  correlationId,
-  isSharedWindowCard,
-}: UnreportedPaymentCheck) {
+const settleEndedPayment = Effect.fnUntraced(function* (
+  { attempt, correlationId, isSharedWindowCard }: UnreportedPaymentCheck,
+  checkedAt: Temporal.Instant
+) {
   const providers = yield* PaymentProviders;
   const handlers = yield* OrderPaymentHandlers;
   const analytics = yield* CheckoutAnalytics;
@@ -112,8 +124,10 @@ const settleEndedPayment = Effect.fnUntraced(function* ({
       deadline: verificationDeadline,
     })
     .pipe(
-      Effect.mapError((cause) =>
-        cause.invalidInput ? cause : new ProviderDidNotAnswer({ cause })
+      Effect.tapError((error) =>
+        error.invalidInput
+          ? Effect.void
+          : askAgainNextRun(attempt.id, checkedAt)
       )
     );
   if (verification.mismatches.length > 0) {
@@ -175,29 +189,13 @@ const settleEndedPayment = Effect.fnUntraced(function* ({
   return true;
 });
 
-const settlePayment = Effect.fnUntraced(function* (
-  check: UnreportedPaymentCheck
-) {
-  return check.isOpen
-    ? yield* settleOpenPayment(check)
-    : yield* settleEndedPayment(check);
-});
-
 const settleUnreportedPayment = Effect.fn(
   "latePaymentReconciliation.settleUnreportedPayment"
 )(
   function* (check: UnreportedPaymentCheck, checkedAt: Temporal.Instant) {
-    const unreported = yield* UnreportedPaymentRepository;
-    return yield* settlePayment(check).pipe(
-      // The next run asks again instead of waiting out the usual spacing.
-      Effect.tapErrorTag("ProviderDidNotAnswer", () =>
-        unreported.returnCheck({
-          paymentAttemptId: check.attempt.id,
-          checkedAt,
-          dueSince: checkedAt.subtract(recentRecheckAfter),
-        })
-      )
-    );
+    return check.isOpen
+      ? yield* settleOpenPayment(check, checkedAt)
+      : yield* settleEndedPayment(check, checkedAt);
   },
   (effect, { attempt }) =>
     effect.pipe(
