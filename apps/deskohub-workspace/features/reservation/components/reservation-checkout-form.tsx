@@ -573,7 +573,7 @@ export function ReservationCheckoutForm<
             asksMarketingConsent={asksMarketingConsent}
             checkoutCustomer={checkoutCustomer}
             customer={customer}
-            holderOnly={space?.holderOnly}
+            holderOnly={space?.holderOnly ?? false}
             isContactStep={isContactStep}
             locale={locale}
             onChangeSelection={() => checkoutStep.goTo("selection")}
