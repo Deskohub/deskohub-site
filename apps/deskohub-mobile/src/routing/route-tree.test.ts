@@ -71,6 +71,7 @@ describe("app route tree", () => {
         "/reservations/[orderId]/withdraw",
         "/sign-in",
         "/today",
+        "/withdrawal-by-email",
       ].sort()
     );
   });

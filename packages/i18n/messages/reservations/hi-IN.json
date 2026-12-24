@@ -11,6 +11,7 @@
   "reservationStatusAttention": "ध्यान देने की ज़रूरत",
   "reservationWithdrawalAction": "अनुबंध से हटें",
   "withdrawalConfirmTitle": "अनुबंध से हटना",
+  "withdrawalUnavailableTitle": "इस बुकिंग से ऑनलाइन नहीं हटा जा सकता",
   "withdrawalReservationReference": "बुकिंग नंबर",
   "withdrawalReservationLabel": "बुकिंग",
   "withdrawalCustomerName": "नाम",

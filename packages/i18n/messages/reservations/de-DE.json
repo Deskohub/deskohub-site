@@ -11,6 +11,7 @@
   "reservationStatusAttention": "Handlungsbedarf",
   "reservationWithdrawalAction": "Vertrag widerrufen",
   "withdrawalConfirmTitle": "Widerruf des Vertrags",
+  "withdrawalUnavailableTitle": "Diese Reservierung kann nicht online widerrufen werden",
   "withdrawalReservationReference": "Reservierungsnummer",
   "withdrawalReservationLabel": "Reservierung",
   "withdrawalCustomerName": "Name",

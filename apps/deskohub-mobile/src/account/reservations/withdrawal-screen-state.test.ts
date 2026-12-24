@@ -454,7 +454,7 @@ describe("withdrawAtom over the Workspace", () => {
     }
   );
 
-  test("an unclear answer to a withdrawal nobody received says so and lets the customer confirm again", async () => {
+  test("an unclear answer isn't taken for a missing withdrawal, and lets the customer confirm again", async () => {
     const { registry, workspace } = makeFakeCustomerData("linked");
     workspace.withdrawal = quote({ contractId: orderId });
     workspace.fail("withdrawFromReservation", "service-unavailable");
@@ -463,7 +463,7 @@ describe("withdrawAtom over the Workspace", () => {
 
     expect(statement(shownAfter(submission))).toMatchObject({
       pending: false,
-      failure: Option.some({ _tag: "NotReceived" }),
+      failure: Option.some({ _tag: "Unconfirmed", reason: Option.none() }),
     });
     expect(sentWithdrawals(workspace.calls)).toHaveLength(1);
 
