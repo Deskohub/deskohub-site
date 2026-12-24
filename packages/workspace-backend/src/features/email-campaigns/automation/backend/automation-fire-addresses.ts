@@ -4,23 +4,20 @@ import type { AutomationRunId } from "@deskohub/workspace-domain/features/email-
 import { automationTickAtOrAfter } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
 import type { CampaignPurpose } from "@deskohub/workspace-domain/features/email-campaigns/campaign-content";
 import { campaignDeliveryBatchReplayWindow } from "@deskohub/workspace-domain/features/email-campaigns/campaign-delivery-batches";
-import type {
-  CampaignId,
-  CampaignSendId,
-} from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
+import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   and,
   eq,
+  exists,
+  gt,
   inArray,
   isNotNull,
-  ne,
   notExists,
   notInArray,
   or,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { Array as Arr, Duration, Effect, Option } from "effect";
 import {
   type WorkspaceDatabaseClient,
@@ -30,6 +27,7 @@ import {
   emailCampaignAutomationFireAddresses as fireAddresses,
   emailCampaignAutomationScheduleFires as fires,
   emailCampaignAutomationRuns as runs,
+  emailCampaignAutomationWorkUnits as units,
 } from "../../../../db/schema";
 import { WorkspaceLocks } from "../../../../db/workspace-locks";
 import type { OneOffCampaignEmails } from "../../backend/campaign-candidate.repository";
@@ -44,8 +42,8 @@ import { AutomationUnitDefect } from "./automation-unit-handler";
  * Within a schedule fire the unit is the email address, not the customer:
  * the customers sharing one are judged together and get one email between
  * them. The fire remembers a keyed hash of every entrant's address until it
- * is over, so sharers are found whichever chunks they entered in, and no
- * run is delivered before the fire has entered everyone.
+ * is over, so sharers are found whichever chunks they entered in, and its
+ * runs wait up to an hour for everyone to enter before any is delivered.
  */
 
 /**
@@ -104,9 +102,8 @@ export const fireAddressesOf = (input: {
       );
 
 /**
- * Remembers the addresses, each as it is now: a customer whose profile
- * email changed since moves to the new one. One already known under an
- * older signing key stays as it is.
+ * Remembers the addresses, each as it is now and under the current signing
+ * key: a customer whose profile email changed since moves to the new one.
  */
 export const recordFireAddresses = Effect.fn("automationFireAddresses.record")(
   function* (campaignId: CampaignId, addresses: readonly FireAddress[]) {
@@ -130,10 +127,11 @@ export const recordFireAddresses = Effect.fn("automationFireAddresses.record")(
           )
         )).map((row) => [entrantKey(row), row.addressKey])
     );
-    const changed = addresses.filter((address) => {
-      const stored = known.get(entrantKey(address));
-      return stored === undefined || !address.keys.includes(stored);
-    });
+    const changed = [
+      ...new Map(
+        addresses.map((address) => [entrantKey(address), address])
+      ).values(),
+    ].filter((address) => known.get(entrantKey(address)) !== address.keys[0]);
     if (changed.length === 0) return;
     yield* db
       .insert(fireAddresses)
@@ -211,6 +209,14 @@ export const judgeFireAddresses = Effect.fn("automationFireAddresses.judge")(
           member.dotyposCustomerId !== run.dotyposCustomerId
       ),
     }));
+    // Sharers stored under an older key move to the current one, so the
+    // checks before each request find them by the key alone.
+    yield* recordFireAddresses(
+      input.campaignId,
+      sharedRuns.flatMap((run) =>
+        run.sharers.map((sharer) => ({ ...sharer, keys: run.keys }))
+      )
+    );
     const sharers = [
       ...new Set(
         sharedRuns.flatMap((run) =>
@@ -360,40 +366,25 @@ export const sharedOneOffEmails = (
   };
 };
 
-/** The other customers of the fire sharing the address a send goes to. */
-export const customersSharingSend = (
-  db: Pick<WorkspaceDatabaseClient, "select">,
-  sendId: CampaignSendId
-) => {
-  const own = alias(fireAddresses, "own_address");
-  return db
-    .select({ dotyposCustomerId: fireAddresses.dotyposCustomerId })
-    .from(runs)
-    .innerJoin(
-      own,
-      and(
-        eq(own.campaignId, runs.campaignId),
-        eq(own.fireAt, runs.triggerAt),
-        eq(own.dotyposCustomerId, runs.dotyposCustomerId)
-      )
-    )
-    .innerJoin(
-      fireAddresses,
-      and(
-        eq(fireAddresses.addressKey, own.addressKey),
-        ne(fireAddresses.dotyposCustomerId, own.dotyposCustomerId)
-      )
-    )
-    .where(and(eq(runs.sendId, sendId), eq(runs.triggerKind, "schedule")))
-    .pipe(
-      Effect.map((rows) =>
-        rows.map(({ dotyposCustomerId }) => dotyposCustomerId)
-      )
-    );
-};
+/**
+ * How long a fire's sends wait for all its customers to enter. A group that
+ * can't be read must not hold the others' emails; one entering later is
+ * still judged against what was sent.
+ */
+const entryWait = { hours: 1 } as const;
 
-/** Whether the run's schedule fire is still entering its customers. */
-export const fireEntering = (db: Pick<WorkspaceDatabaseClient, "select">) =>
+/** Fires still entering customers whose sends still wait for them. */
+export const fireHoldsSends = (at: Temporal.Instant) =>
+  and(
+    eq(fires.status, "entering"),
+    gt(fires.createdAt, at.subtract(entryWait))
+  );
+
+/** The run's schedule fire, while it holds the run's send. */
+export const holdingFire = (
+  db: Pick<WorkspaceDatabaseClient, "select">,
+  at: Temporal.Instant
+) =>
   db
     .select({ fireAt: fires.fireAt })
     .from(fires)
@@ -401,7 +392,7 @@ export const fireEntering = (db: Pick<WorkspaceDatabaseClient, "select">) =>
       and(
         eq(fires.campaignId, runs.campaignId),
         eq(fires.fireAt, runs.triggerAt),
-        eq(fires.status, "entering"),
+        fireHoldsSends(at),
         eq(runs.triggerKind, "schedule")
       )
     );
@@ -409,7 +400,8 @@ export const fireEntering = (db: Pick<WorkspaceDatabaseClient, "select">) =>
 /**
  * Deletes the addresses of fires that are over: everyone has entered, or
  * the fire was dropped or failed, and no run can still ask for them. A send
- * no replay can settle any more doesn't keep its fire open.
+ * no replay can settle any more doesn't keep its fire open, unless its unit
+ * still works on it.
  */
 export const pruneFireAddresses = (
   db: Pick<WorkspaceDatabaseClient, "select" | "selectDistinct" | "delete">,
@@ -448,7 +440,24 @@ export const pruneFireAddresses = (
                   eq(runs.status, "active"),
                   and(
                     eq(runs.status, "sending"),
-                    sql`${runs.updatedAt} > ${input.at.subtract(sendSettlesWithin).toString({ smallestUnit: "microsecond" })}::timestamptz`
+                    or(
+                      gt(runs.updatedAt, input.at.subtract(sendSettlesWithin)),
+                      exists(
+                        db
+                          .select({ id: units.id })
+                          .from(units)
+                          .where(
+                            and(
+                              eq(units.sendId, runs.sendId),
+                              inArray(units.status, [
+                                "planned",
+                                "enqueued",
+                                "claimed",
+                              ])
+                            )
+                          )
+                      )
+                    )
                   )
                 )
               )

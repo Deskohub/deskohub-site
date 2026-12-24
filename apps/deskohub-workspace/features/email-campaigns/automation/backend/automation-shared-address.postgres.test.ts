@@ -8,8 +8,10 @@ import {
   expect,
   test,
 } from "bun:test";
-import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { randomBytes } from "node:crypto";
+import { type DotyposCustomerId, DotyposRejected } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { Effect } from "effect";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import type { CampaignId } from "../../campaign-identifiers";
@@ -491,21 +493,152 @@ describe.skipIf(!database)(
       expect(mailedTo(shared)).toBe(1);
     });
 
+    /** `secrets` with a new signing secret before them. */
+    const rotated = (secrets: string) =>
+      `2:${randomBytes(32).toString("base64url")},${secrets}`;
+
+    /** Dotypos can't answer a read that asks for `customer` until restored. */
+    const failReadsOf = (customer: DotyposCustomerId) => {
+      scenario.dotypos.onRequest(({ ids }) =>
+        ids?.includes(customer)
+          ? Effect.fail(
+              new DotyposRejected({
+                operation: "getCustomersByIds",
+                request: "customers.page",
+                reason: "invalid-response",
+              })
+            )
+          : Effect.void
+      );
+      return () => scenario.dotypos.onRequest(undefined);
+    };
+
+    const fireOf = async (campaignId: CampaignId) => {
+      const { rows } = await pool.query<{
+        status: string;
+        chunks_done: number;
+        chunks_total: number;
+      }>(
+        "select status, chunks_done, chunks_total from email_campaign_automation_schedule_fires where campaign_id = $1",
+        [campaignId]
+      );
+      return requireValue(rows[0]);
+    };
+
+    test("a group that can't be read holds the others' emails for an hour at most", async () => {
+      const { last } = await addCustomersApart("unreadable", 128);
+      const campaignId = await activate();
+      const restore = failReadsOf(last);
+      try {
+        await scenario.runUntil({
+          from: firstFire,
+          until: firstFire.add({ minutes: 45 }),
+          onTicks: true,
+        });
+        expect(scenario.resend.mailed().length - mailedBefore).toBe(0);
+        await scenario.runUntil({
+          from: firstFire.add({ hours: 1 }),
+          until: firstFire.add({ hours: 2 }),
+          onTicks: true,
+        });
+      } finally {
+        restore();
+      }
+
+      expect(scenario.resend.mailed().length - mailedBefore).toBe(100);
+      expect(await fireOf(campaignId)).toEqual({
+        status: "entering",
+        chunks_done: 1,
+        chunks_total: 2,
+      });
+    });
+
+    test("a group that enters late doesn't mail an address the others already mailed", async () => {
+      const { first, last } = await addCustomersApart("late-group", 128);
+      const campaignId = await activate();
+      const restore = failReadsOf(last);
+      try {
+        await scenario.runUntil({
+          from: firstFire,
+          until: firstFire.add({ hours: 2 }),
+          onTicks: true,
+        });
+      } finally {
+        restore();
+      }
+      expect(mailedTo(shared)).toBe(1);
+
+      await runFire(firstFire.add({ hours: 3 }));
+
+      expect((await fireOf(campaignId)).status).toBe("entered");
+      expect(mailedTo(shared)).toBe(1);
+      expect(scenario.resend.mailed().length - mailedBefore).toBe(129);
+      const ended = await endings(campaignId);
+      expect(ended.get(first)).toEqual(["sent", null]);
+      expect(ended.get(last)).toEqual(["skipped", "already-sent-once"]);
+      await scenario.tick(firstFire.add({ hours: 6 }));
+      expect(await fireAddresses(campaignId)).toEqual([]);
+    });
+
+    test("a consent withdrawn before the request is found when the secret was rotated between the two entering", async () => {
+      const withdrawn = await fixtures.addCustomer("rotated-group-a", {
+        email: shared,
+      });
+      const consenting = await fixtures.addCustomer("rotated-group-b", {
+        email: shared,
+      });
+      const campaignId = await activate({ skipPassHolders: true });
+      await scenario.planUntilQueued(firstFire, "deliver");
+      // Its delivery stores it again, under the new secret.
+      await pool.query(
+        "delete from email_campaign_automation_fire_addresses where dotypos_customer_id = $1",
+        [consenting]
+      );
+      const secrets = requireValue(process.env.BETTER_AUTH_SECRETS);
+      process.env.BETTER_AUTH_SECRETS = rotated(secrets);
+      try {
+        const fetched = scenario.dotypos.gate("getCustomersByIds");
+        const guarded = scenario.dotypos.gate("getCustomersByIds");
+        const delivery = scenario.start(
+          await unitOf(campaignId, consenting),
+          firstFire
+        );
+        await fetched.reached;
+        fetched.release();
+        await guarded.reached;
+        await withdrawConsent(withdrawn);
+        guarded.release();
+        await delivery.done;
+      } finally {
+        process.env.BETTER_AUTH_SECRETS = secrets;
+      }
+
+      expect(mailedTo(shared)).toBe(0);
+      expect((await endings(campaignId)).get(consenting)).toEqual([
+        "skipped",
+        "consent-withdrawn",
+      ]);
+    });
+
     test("a secret rotated during the fire still recognises the address", async () => {
       await fixtures.addCustomer("rotated-a", { email: shared });
       await fixtures.addCustomer("rotated-b", { email: shared });
-      await activate();
+      const campaignId = await activate();
       const secrets = requireValue(process.env.BETTER_AUTH_SECRETS);
       try {
         await scenario.tick(firstFire);
         expect(mailedTo(shared)).toBe(1);
-        process.env.BETTER_AUTH_SECRETS = `2:${"n3w-Rotated-secret_".repeat(3)},${secrets}`;
+        process.env.BETTER_AUTH_SECRETS = rotated(secrets);
         await runFire(firstFire.add({ minutes: 15 }));
       } finally {
         process.env.BETTER_AUTH_SECRETS = secrets;
       }
 
       expect(mailedTo(shared)).toBe(1);
+      expect([...(await endings(campaignId)).values()]).toContainEqual([
+        "skipped",
+        "already-sent-once",
+      ]);
     });
 
     test("a send that never settles doesn't keep the other customer waiting", async () => {
@@ -535,7 +668,21 @@ describe.skipIf(!database)(
         [waited?.id]
       );
       expect(deferrals.length).toBeLessThan(10);
+      // A unit still working on the send may yet request it, so its consent
+      // check still needs the addresses.
+      const ofSend =
+        "where campaign_id = $1 and kind = 'deliver' and send_id is not null";
+      await pool.query(
+        `update email_campaign_automation_work_units set status = 'claimed', claim_id = 'held', claim_expires_at = '2027-01-01', settled_at = null ${ofSend}`,
+        [campaignId]
+      );
       await scenario.tick(firstFire.add({ hours: 26 }));
+      expect(await fireAddresses(campaignId)).toHaveLength(2);
+      await pool.query(
+        `update email_campaign_automation_work_units set status = 'done', claim_id = null, claim_expires_at = null, settled_at = $2 ${ofSend}`,
+        [campaignId, firstFire.toString()]
+      );
+      await scenario.tick(firstFire.add({ hours: 27 }));
       expect(await fireAddresses(campaignId)).toEqual([]);
     });
 

@@ -20,10 +20,9 @@ import { CampaignEmailConfig } from "../../backend/campaign-email.config";
 import {
   CampaignEligibilityStage,
   campaignEligibility,
-  consentingCampaignCustomers,
 } from "../../backend/campaign-reachability";
+import { consentingSendRecipients } from "../../backend/campaign-send-consent";
 import { renderFrozenEmailForBatch } from "./automated-campaign-send";
-import { customersSharingSend } from "./automation-fire-addresses";
 
 /**
  * The refusal code of a pass-holder-skipping send whose recipient's email
@@ -63,20 +62,16 @@ export const makePassHolderGuard = Effect.gen(function* () {
       const profiles = yield* profilesFor(input.batch);
       // `skipPassHolders` rechecks active marketing consent whatever the
       // campaign's purpose: an operational Send using it is still gated.
-      // The consent of everyone in the fire sharing the address counts.
-      const addressees = [
-        id,
-        ...(yield* customersSharingSend(db, input.batch.sendId)),
-      ];
-      const consenting = yield* consentingCampaignCustomers({
+      const consenting = yield* consentingSendRecipients({
         db,
+        sendId: input.batch.sendId,
         purpose: "marketing",
-        customerIds: addressees,
+        customerIds: [id],
       });
       const reachable = campaignEligibility({
         profile: Option.fromNullishOr(profiles.get(id)),
         stage: CampaignEligibilityStage.Delivery({
-          consenting: addressees.every((customer) => consenting.has(customer)),
+          consenting: consenting.has(id),
           deploymentEnvironment: config.deploymentEnvironment,
         }),
       });

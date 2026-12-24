@@ -21,7 +21,6 @@ import { onceEmailContentLocale } from "@deskohub/workspace-backend/features/ema
 import type { CustomerValues } from "@deskohub/workspace-backend/features/emails/values/customer/customer-values.service";
 import { EmailDiscountValues } from "@deskohub/workspace-backend/features/emails/values/discount/email-discount-values.service";
 import { EmailRecipientPreparation } from "@deskohub/workspace-backend/features/emails/values/preparation/email-recipient-preparation.service";
-import { marketingConsentState } from "@deskohub/workspace-backend/features/legal/backend/marketing-consent-ledger";
 import type { CampaignSendId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import type {
   CampaignPurpose,
@@ -29,6 +28,7 @@ import type {
 } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { and, eq, exists, inArray, notExists, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
+import { sendConsentActive } from "./campaign-send-consent";
 
 export type FrozenCampaignEmail = {
   readonly emailId: EmailId;
@@ -99,7 +99,10 @@ export const readCampaignOfferEligibility = (
       customerId: emailPreparations.dotyposCustomerId,
       consenting:
         input.purpose === "marketing"
-          ? sql<boolean>`${marketingConsentState(emailPreparations.dotyposCustomerId)} = 'active'`
+          ? sql<boolean>`${sendConsentActive(db, {
+              sendId: input.sendId,
+              recipient: emailPreparations.dotyposCustomerId,
+            })}`
           : sql<boolean>`true`,
       requestable: sql<boolean>`${requestableOffer(db)}`,
       deliveryOutcome: emailPreparations.deliveryOutcome,

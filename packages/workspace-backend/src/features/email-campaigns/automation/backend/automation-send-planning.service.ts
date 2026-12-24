@@ -26,7 +26,7 @@ import {
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { readsTriggeringVisit } from "../automation-trigger-verification";
-import { fireEntering } from "./automation-fire-addresses";
+import { fireHoldsSends, holdingFire } from "./automation-fire-addresses";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import {
   type AutomationRunTrigger,
@@ -80,17 +80,19 @@ export type DeliverStepRun = {
 };
 
 /**
- * Leaves out runs whose schedule fire is still entering its customers: an
- * address is judged for everyone sharing it, so its fire delivers once all
- * of them are in. `planEnteredFireSends` plans them then.
+ * Leaves out runs whose schedule fire still waits for all its customers to
+ * enter (`fireHoldsSends`): an address is judged for everyone sharing it.
+ * `planEnteredFireSends` plans them once all are in, or the planner when
+ * the wait is over.
  */
-const ofEnteredFires = Effect.fnUntraced(function* (
-  ready: readonly DeliverStepRun[]
+const withoutHeldSends = Effect.fnUntraced(function* (
+  ready: readonly DeliverStepRun[],
+  at: Temporal.Instant
 ) {
   const scheduled = ready.filter(({ trigger }) => trigger.kind === "schedule");
   if (scheduled.length === 0) return ready;
   const { db } = yield* WorkspaceTransaction;
-  const entering = new Map(
+  const holding = new Map(
     (yield* db
       .select({ campaignId: fires.campaignId, fireAt: fires.fireAt })
       .from(fires)
@@ -99,12 +101,12 @@ const ofEnteredFires = Effect.fnUntraced(function* (
           inArray(fires.campaignId, [
             ...new Set(scheduled.map(({ campaignId }) => campaignId)),
           ]),
-          eq(fires.status, "entering")
+          fireHoldsSends(at)
         )
       )).map(({ campaignId, fireAt }) => [campaignId, fireAt])
   );
   return ready.filter(({ campaignId, trigger }) => {
-    const fireAt = entering.get(campaignId);
+    const fireAt = holding.get(campaignId);
     return (
       trigger.kind !== "schedule" ||
       fireAt === undefined ||
@@ -114,14 +116,14 @@ const ofEnteredFires = Effect.fnUntraced(function* (
 });
 
 /**
- * Plans the send-ready runs of a step reached within a commit. Those of a
- * fire still entering stay `ready` until it has entered.
+ * Plans the send-ready runs of a step reached within a commit. Those their
+ * fire still holds stay `ready`.
  */
 export const planReachedSends = (
   ready: readonly DeliverStepRun[],
   at: Temporal.Instant
 ) =>
-  ofEnteredFires(ready).pipe(
+  withoutHeldSends(ready, at).pipe(
     Effect.flatMap((deliverable) => planDeliverRuns(deliverable, at))
   );
 
@@ -183,14 +185,17 @@ const atSendStep = (extra?: SQL) => sql`exists (
     where step ->> '_tag' = 'Send' and step ->> 'id' = ${runs.stepId}${extra ? sql` and ${extra}` : sql``}
   )`;
 
-/** An unplanned `ready` run at its version's Send step, its fire entered. */
-const readyToSend = (db: Pick<WorkspaceDatabaseClient, "select">) =>
+/** An unplanned `ready` run at its version's Send step no fire holds. */
+const readyToSend = (
+  db: Pick<WorkspaceDatabaseClient, "select">,
+  at: Temporal.Instant
+) =>
   and(
     eq(runs.status, "active"),
     eq(runs.phase, "ready"),
     isNull(runs.workUnitId),
     atSendStep(),
-    notExists(fireEntering(db))
+    notExists(holdingFire(db, at))
   );
 
 /**
@@ -199,6 +204,7 @@ const readyToSend = (db: Pick<WorkspaceDatabaseClient, "select">) =>
  */
 const selectReadyRuns = (
   db: Pick<WorkspaceDatabaseClient, "select">,
+  at: Temporal.Instant,
   of: SQL | undefined
 ) =>
   db
@@ -214,7 +220,7 @@ const selectReadyRuns = (
     })
     .from(runs)
     .innerJoin(versions, eq(versions.id, runs.versionId))
-    .where(and(readyToSend(db), of))
+    .where(and(readyToSend(db, at), of))
     .orderBy(asc(runs.versionId), asc(runs.id))
     .limit(sendPlanningRunLimit)
     .for("update", { of: runs, skipLocked: true })
@@ -239,7 +245,7 @@ export const planEnteredFireSends = Effect.fn(
     eq(runs.triggerAt, input.fireAt)
   );
   for (;;) {
-    const ready = yield* selectReadyRuns(db, ofFire);
+    const ready = yield* selectReadyRuns(db, input.at, ofFire);
     const { runsPlanned } = yield* planDeliverRuns(ready, input.at);
     // Planned runs leave the selection, so the rest come next.
     if (ready.length < sendPlanningRunLimit || runsPlanned === 0) return;
@@ -259,12 +265,12 @@ export class AutomationSendPlanning extends Context.Service<
        * The automations with send-ready runs that are still active, under
        * their lifecycle locks taken first (§5.4).
        */
-      const lockActiveAutomations = () =>
+      const lockActiveAutomations = (at: Temporal.Instant) =>
         db
           .selectDistinct({ campaignId: runs.campaignId })
           .from(runs)
           .innerJoin(versions, eq(versions.id, runs.versionId))
-          .where(readyToSend(db))
+          .where(readyToSend(db, at))
           .orderBy(asc(runs.campaignId))
           .pipe(
             Effect.flatMap((pending) =>
@@ -278,11 +284,15 @@ export class AutomationSendPlanning extends Context.Service<
           );
 
       const plan = (at: Temporal.Instant) =>
-        lockActiveAutomations().pipe(
+        lockActiveAutomations(at).pipe(
           Effect.flatMap((campaignIds) =>
             campaignIds.length === 0
               ? Effect.succeed([])
-              : selectReadyRuns(db, inArray(runs.campaignId, [...campaignIds]))
+              : selectReadyRuns(
+                  db,
+                  at,
+                  inArray(runs.campaignId, [...campaignIds])
+                )
           ),
           Effect.flatMap((ready) => planDeliverRuns(ready, at))
         );

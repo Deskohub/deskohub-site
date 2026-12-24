@@ -101,9 +101,9 @@ import {
 import {
   CampaignEligibilityStage,
   campaignEligibility,
-  consentingCampaignCustomers,
 } from "./campaign-reachability";
 import { CampaignRecipientAnalyticsIdentity } from "./campaign-recipient-analytics-identity.service";
+import { consentingSendRecipients } from "./campaign-send-consent";
 import type { CampaignDeliveryAttempt } from "./campaign-send-queue.service";
 import { loadCampaignSigningKeys } from "./campaign-signing-keys";
 import { CampaignUnsubscribeLinksService } from "./campaign-unsubscribe-links.service";
@@ -498,7 +498,7 @@ export class CampaignBatchDelivery extends Context.Service<
           onNone: () => hydrate(input),
           onSome: (profiles) =>
             loadConsenting({
-              campaign: input.send.campaign,
+              send: input.send,
               customerIds: input.recipients.map(
                 ({ dotyposCustomerId }) => dotyposCustomerId
               ),
@@ -545,12 +545,13 @@ export class CampaignBatchDelivery extends Context.Service<
       });
 
       const loadConsenting = (input: {
-        readonly campaign: DeliveredCampaign;
+        readonly send: DeliveredAttempt;
         readonly customerIds: readonly DotyposCustomerId[];
       }) =>
-        consentingCampaignCustomers({
+        consentingSendRecipients({
           db,
-          purpose: input.campaign.purpose,
+          sendId: input.send.sendId,
+          purpose: input.send.campaign.purpose,
           customerIds: input.customerIds,
         });
 
@@ -570,7 +571,7 @@ export class CampaignBatchDelivery extends Context.Service<
             dotypos.getCustomersByIds(customerIds)
           ),
           Effect.bind("consenting", ({ customerIds }) =>
-            loadConsenting({ campaign: input.send.campaign, customerIds })
+            loadConsenting({ send: input.send, customerIds })
           ),
           Effect.map(({ profiles, consenting }) =>
             classifyRecipients({
@@ -1635,7 +1636,7 @@ export class CampaignBatchDelivery extends Context.Service<
               onSome: (profiles) =>
                 (input.recheckConsent
                   ? loadConsenting({
-                      campaign: input.send.campaign,
+                      send: input.send,
                       customerIds: input.batch.dotyposCustomerIds,
                     })
                   : Effect.succeed(new Set(input.batch.dotyposCustomerIds))
