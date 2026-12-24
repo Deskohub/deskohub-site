@@ -7,7 +7,7 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { readReusableEmail } from "@deskohub/workspace-backend/features/emails/backend/email-library";
 import { Effect, Layer } from "effect";
-import { emails } from "@/db/schema/emails";
+import { emails } from "@/db/schema";
 import {
   seedAutomatedCampaign,
   seedAutomatedSend,
@@ -473,10 +473,12 @@ describe.skipIf(!database)(
           },
         ],
       };
-      const [email] = await db
-        .insert(emails)
-        .values({ title: "Older draft", draft: saved })
-        .returning();
+      const [email] = await run(
+        db
+          .insert(emails)
+          .values({ title: "Older draft", draft: saved })
+          .returning()
+      );
       const opened = await run(readReusableEmail(email.id, "en-US"));
       const moved = {
         structure: [{ ...list, sort, limit: 2 }],
