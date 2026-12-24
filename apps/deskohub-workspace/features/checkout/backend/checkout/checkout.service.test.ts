@@ -19,7 +19,9 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
 import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { PaymentLifecycleStateError } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle-state";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type NormalizedCoworkReservationOrder,
@@ -624,6 +626,8 @@ type CheckoutHarnessOptions = {
   readonly locale?: Locale;
   readonly acceptedQuote?: CoworkReservationQuote;
   readonly coworkPassesEnabled?: boolean;
+  /** Whether the submission accepts the terms that cover automatic renewal. */
+  readonly renewalOffered?: boolean;
   readonly checkoutSessionId?: string;
   readonly submittedCode?: CanonicalPromotionCode;
   readonly requestedDiscountCode?: CanonicalPromotionCode;
@@ -921,6 +925,10 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
           changedKeys: options.changedKeys,
         }),
       legalConsent: options.legalConsent ?? true,
+      documents: getPublishedPaymentDocuments(
+        locale,
+        options.renewalOffered ?? false
+      ),
       earlyPerformanceConsent: options.earlyPerformanceConsent ?? true,
       ...(options.returnTarget && { returnTarget: options.returnTarget }),
       ...(options.savedCardId && { savedCardId: options.savedCardId }),
@@ -1673,6 +1681,22 @@ describe("CheckoutService", () => {
       expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
       expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
     });
+  });
+
+  test("records the terms the submission accepted", async () => {
+    const harness = await createCheckoutHarness({
+      orderId: "0198c1a2-1bea-70b9-853e-2f1f2bd003ee",
+      renewalOffered: true,
+    });
+
+    await Effect.runPromise(harness.effect);
+
+    const recorded = harness.recordLegalEvidence.mock.calls[0]?.[0];
+    expect(recorded?.map(({ evidence }) => evidence.documentHash)).toEqual(
+      listPaymentSubmitDocuments(
+        getPublishedPaymentDocuments("en-US", true)
+      ).map(({ hash }) => hash)
+    );
   });
 
   test("records early-performance consent with the accepted terms of a near-term paid checkout", async () => {

@@ -1,14 +1,15 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import {
+  isCurrentPaymentSubmitAcceptance,
+  listPaymentSubmitDocuments,
+  makePaymentSubmitDocumentEvidence,
+} from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { Schema } from "effect";
 import { legalEvidenceMapSchema } from "@/features/checkout/legal-evidence";
 import { getLegalDocumentVersion } from "./document-version";
-import {
-  getPaymentSubmitLegalDocuments,
-  getPaymentSubmitLegalEvidence,
-  isCurrentPaymentSubmitLegalAcceptance,
-} from "./payment-submit-evidence";
 
 const termsHash =
   "f3f7b3b12313833bbbedad6e1db25bc3a786515e8f991efa1587508093632abc";
@@ -52,15 +53,18 @@ const expectedEvidence = (earlyPerformanceConsent: boolean) =>
     },
   });
 
-describe("getPaymentSubmitLegalEvidence", () => {
+describe("payment evidence", () => {
   test.each([true, false])(
     "records the accepted terms and operating rules with early-performance consent %p",
     (earlyPerformanceConsent) => {
-      const evidence = getPaymentSubmitLegalEvidence({
-        locale: "en-US",
-        acceptedAt,
-        earlyPerformanceConsent,
-      });
+      const evidence = makePaymentSubmitDocumentEvidence(
+        getPublishedPaymentDocuments("en-US", false),
+        {
+          locale: "en-US",
+          acceptedAt,
+          earlyPerformanceConsent,
+        }
+      );
 
       const expected = expectedEvidence(earlyPerformanceConsent);
       expect(evidence).toStrictEqual(expected);
@@ -73,11 +77,14 @@ describe("getPaymentSubmitLegalEvidence", () => {
   );
 
   test("carries early-performance consent on the terms record only", () => {
-    const evidence = getPaymentSubmitLegalEvidence({
-      locale: "cs-CZ",
-      acceptedAt,
-      earlyPerformanceConsent: true,
-    });
+    const evidence = makePaymentSubmitDocumentEvidence(
+      getPublishedPaymentDocuments("cs-CZ", false),
+      {
+        locale: "cs-CZ",
+        acceptedAt,
+        earlyPerformanceConsent: true,
+      }
+    );
 
     expect(
       Object.values(evidence).map(({ documentKey, acknowledgements }) => [
@@ -91,14 +98,19 @@ describe("getPaymentSubmitLegalEvidence", () => {
   });
 });
 
-describe("getPaymentSubmitLegalDocuments", () => {
+describe("listed payment documents", () => {
   test("lists the documents a payment submission accepts, as its evidence records them", () => {
-    const documents = getPaymentSubmitLegalDocuments("en-US");
-    const evidence = getPaymentSubmitLegalEvidence({
-      locale: "en-US",
-      acceptedAt,
-      earlyPerformanceConsent: false,
-    });
+    const documents = listPaymentSubmitDocuments(
+      getPublishedPaymentDocuments("en-US", false)
+    );
+    const evidence = makePaymentSubmitDocumentEvidence(
+      getPublishedPaymentDocuments("en-US", false),
+      {
+        locale: "en-US",
+        acceptedAt,
+        earlyPerformanceConsent: false,
+      }
+    );
 
     expect(documents).toEqual([
       {
@@ -120,7 +132,9 @@ describe("getPaymentSubmitLegalDocuments", () => {
   });
 
   test("lists each locale's own published documents", () => {
-    expect(getPaymentSubmitLegalDocuments("cs-CZ")).toEqual([
+    expect(
+      listPaymentSubmitDocuments(getPublishedPaymentDocuments("cs-CZ", false))
+    ).toEqual([
       expect.objectContaining({
         key: "terms-and-conditions",
         path: "/cs-CZ/terms-and-conditions",
@@ -135,7 +149,7 @@ describe("getPaymentSubmitLegalDocuments", () => {
   });
 });
 
-describe("isCurrentPaymentSubmitLegalAcceptance", () => {
+describe("payment document acceptance", () => {
   const current = [
     { key: "terms-and-conditions", hash: termsHash },
     { key: "operating-rules", hash: operatingRulesHash },
@@ -145,7 +159,12 @@ describe("isCurrentPaymentSubmitLegalAcceptance", () => {
     ["the current documents", current],
     ["the current documents in another order", [...current].reverse()],
   ])("accepts %s", (_case, accepted) => {
-    expect(isCurrentPaymentSubmitLegalAcceptance("en-US", accepted)).toBe(true);
+    expect(
+      isCurrentPaymentSubmitAcceptance(
+        getPublishedPaymentDocuments("en-US", false),
+        accepted
+      )
+    ).toBe(true);
   });
 
   test.each([
@@ -204,17 +223,25 @@ describe("isCurrentPaymentSubmitLegalAcceptance", () => {
       ],
     ],
   ])("refuses %s", (_case, accepted) => {
-    expect(isCurrentPaymentSubmitLegalAcceptance("en-US", accepted)).toBe(
-      false
-    );
+    expect(
+      isCurrentPaymentSubmitAcceptance(
+        getPublishedPaymentDocuments("en-US", false),
+        accepted
+      )
+    ).toBe(false);
   });
 
   test("checks the documents of the submitted locale", () => {
-    expect(isCurrentPaymentSubmitLegalAcceptance("cs-CZ", current)).toBe(false);
     expect(
-      isCurrentPaymentSubmitLegalAcceptance(
-        "cs-CZ",
-        getPaymentSubmitLegalDocuments("cs-CZ")
+      isCurrentPaymentSubmitAcceptance(
+        getPublishedPaymentDocuments("cs-CZ", false),
+        current
+      )
+    ).toBe(false);
+    expect(
+      isCurrentPaymentSubmitAcceptance(
+        getPublishedPaymentDocuments("cs-CZ", false),
+        listPaymentSubmitDocuments(getPublishedPaymentDocuments("cs-CZ", false))
       )
     ).toBe(true);
   });

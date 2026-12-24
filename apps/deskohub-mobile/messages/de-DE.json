@@ -145,6 +145,7 @@
   "booking_checkout_code_referral_applied": "Empfehlungsrabatt auf die erste Reservierung angewendet 🎉",
   "booking_checkout_code_awaiting_price": "Der Preis hat sich vor dem Einlösen geändert. Akzeptiere ihn und löse den Code erneut ein.",
   "booking_checkout_code_unavailable": "Dieser Rabattcode, Empfehlungscode oder Gutschein ist nicht verfügbar. Prüf ihn und versuch es noch einmal, oder fahre mit dem aktuellen Preis fort.",
+  "booking_checkout_code_not_checked": "Der Code konnte gerade nicht geprüft werden. Versuch es gleich noch einmal, oder fahre mit dem aktuellen Preis fort.",
   "booking_checkout_code_already_attributed": "Diesem Konto ist schon eine Empfehlung zugeordnet, und das lässt sich nicht ändern. Du kannst mit dem aktuellen Preis fortfahren.",
   "booking_checkout_code_ineligible": "Der Empfehlungscode gilt nur für die erste Reservierung. Du kannst mit dem aktuellen Preis fortfahren.",
   "booking_checkout_code_already_applied": "Dieser Code ist bereits eingelöst.",

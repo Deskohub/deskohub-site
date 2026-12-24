@@ -147,6 +147,7 @@
   "booking_checkout_code_referral_applied": "Doporučovací sleva na první rezervaci uplatněna 🎉",
   "booking_checkout_code_awaiting_price": "Cena se změnila dřív, než šlo kód použít. Přijmi novou cenu a pak kód použij znovu.",
   "booking_checkout_code_unavailable": "Tento slevový, doporučovací kód nebo poukaz není dostupný. Zkontroluj ho a zkus to znovu, nebo pokračuj s aktuální cenou.",
+  "booking_checkout_code_not_checked": "Kód se teď nepodařilo ověřit. Zkus to za chvíli znovu, nebo pokračuj s aktuální cenou.",
   "booking_checkout_code_already_attributed": "Tento účet už doporučení má a nejde ho změnit. Můžeš pokračovat s aktuální cenou.",
   "booking_checkout_code_ineligible": "Doporučovací kód platí jen pro první rezervaci. Můžeš pokračovat s aktuální cenou.",
   "booking_checkout_code_already_applied": "Tento kód už je na objednávce uplatněný.",

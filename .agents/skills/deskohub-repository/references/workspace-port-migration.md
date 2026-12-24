@@ -21,7 +21,7 @@ Keep Effect services in the backend. Domain rules, persistence, provider access 
 
 ## Change and rollback
 
-Add compatible contracts and server support before dependent clients. Old clients must tolerate additional fields. New clients must handle an older server without implying a successful mutation. The RPC client reports a method the backend doesn't have as `BackendUnavailable` with reason `unsupported`; a read the page can do without, such as an alert, uses `orWhenUnsupported` from `administration-transport.server.ts`. On rollback retain pending-payment reconciliation and access to cancellation. Revert the affected adapter and its contract change together. Never change grants or enable sales to make a demonstration work.
+Add compatible contracts and server support before dependent clients. Old clients must tolerate additional fields. New clients must handle an older server without implying a successful mutation. The RPC client reports a method the backend doesn't have as `BackendUnavailable` with reason `unsupported`; a read the page can do without, such as an alert, uses `orWhenUnsupported` from `administration-transport.server.ts`. Merging to main publishes the native app update before the server release finishes, and the customer API refuses request fields it doesn't know. Ship the server support first and let the app send a new field in a later pull request, once that release is live. The app must still complete the request after a rollback. On rollback retain pending-payment reconciliation and access to cancellation. Revert the affected adapter and its contract change together. Never change grants or enable sales to make a demonstration work.
 
 ## Current migration boundary
 

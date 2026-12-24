@@ -300,6 +300,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       rememberedReferralCode,
       buyerProfile,
       orderId: id,
+      discountCodeOrderId,
       ...input
     }) {
       const effects = makeEffects();
@@ -310,6 +311,9 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
             const checkout = yield* beginEntryPackCheckout({
               ...input,
               orderId: orderId(id),
+              ...(discountCodeOrderId && {
+                discountCodeOrderId: orderId(discountCodeOrderId),
+              }),
               ...(yield* decodeBuyerProfile(buyerProfile)),
               ...(referralCode && { rememberedReferralCode: referralCode }),
             });
@@ -336,6 +340,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       renewsPassId,
       supersedeOrderId,
       supersedeOrderIds,
+      discountCodeOrderId,
       legacyPredecessorOrderIds,
       ...input
     }) {
@@ -357,6 +362,9 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
               }),
               ...(supersedeOrderIds && {
                 supersedeOrderIds: supersedeOrderIds.map(orderId),
+              }),
+              ...(discountCodeOrderId && {
+                discountCodeOrderId: orderId(discountCodeOrderId),
               }),
               ...(legacyPredecessorOrderIds && {
                 legacyPredecessorOrderIds:

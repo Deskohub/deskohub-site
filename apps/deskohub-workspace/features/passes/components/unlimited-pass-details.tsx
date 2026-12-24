@@ -24,12 +24,14 @@ import {
 export function UnlimitedPassDetails({
   selection,
   order,
+  discountCodeOrderId,
   renewsPassId,
   autoRenew,
   ...props
 }: PassPurchaseDetailsProps & {
   readonly selection: UnlimitedPassSelection;
   readonly order?: UnlimitedPassOrderLink;
+  readonly discountCodeOrderId?: OrderId;
   readonly renewsPassId?: OrderId;
   readonly autoRenew?: boolean;
 }) {
@@ -60,7 +62,8 @@ export function UnlimitedPassDetails({
           selection,
           order,
           renewsPassId,
-          autoRenew
+          autoRenew,
+          discountCodeOrderId
         )
       )}
       summary={

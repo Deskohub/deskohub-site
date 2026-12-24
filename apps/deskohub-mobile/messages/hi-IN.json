@@ -145,6 +145,7 @@
   "booking_checkout_code_referral_applied": "पहली बुकिंग पर रेफ़रल छूट लागू हो गई 🎉",
   "booking_checkout_code_awaiting_price": "कोड लागू होने से पहले कीमत बदल गई। नई कीमत स्वीकार करें और फिर कोड दोबारा लागू करें।",
   "booking_checkout_code_unavailable": "यह छूट कोड, रेफ़रल कोड या वाउचर उपलब्ध नहीं है। उसे जाँचकर फिर से कोशिश करें, या मौजूदा कीमत पर आगे बढ़ें।",
+  "booking_checkout_code_not_checked": "अभी इस कोड की जाँच नहीं हो सकी। थोड़ी देर में फिर से कोशिश करें, या मौजूदा कीमत पर आगे बढ़ें।",
   "booking_checkout_code_already_attributed": "इस खाते पर पहले से एक रेफ़रल दर्ज है और उसे बदला नहीं जा सकता। आप चाहें तो मौजूदा कीमत पर आगे बढ़ें।",
   "booking_checkout_code_ineligible": "रेफ़रल कोड सिर्फ़ पहली बुकिंग के लिए मान्य है। आप चाहें तो मौजूदा कीमत पर आगे बढ़ें।",
   "booking_checkout_code_already_applied": "यह कोड इस ऑर्डर पर पहले से लागू है।",

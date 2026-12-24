@@ -33,13 +33,17 @@ export function readEntryPackSelection(query: {
 export function getEntryPackDetailsPath(
   locale: Locale,
   product: EntryPackProduct,
-  orderId?: OrderId
+  orderId?: OrderId,
+  /** The order whose discount code the next one takes over. */
+  discountCodeOrderId?: OrderId
 ) {
   const query = new URLSearchParams({
     tier: product.tier,
     size: String(product.size),
     step: "details",
     ...(orderId !== undefined && { order: orderId }),
+    ...(discountCodeOrderId !== undefined &&
+      discountCodeOrderId !== orderId && { codeOrder: discountCodeOrderId }),
   });
   return `/${locale}${entryPackCheckoutPath}?${query}`;
 }
@@ -66,6 +70,7 @@ export const beginEntryPackCheckoutSchema = (locale: Locale) =>
     holderEmail: Schema.optionalKey(reservationCustomerEmailSchema),
     buyerProfile: Schema.optionalKey(updateCustomerProfileSchema(locale)),
     handoffToken: Schema.optionalKey(passCheckoutHandoffTokenSchema),
+    discountCodeOrderId: Schema.optionalKey(orderIdSchema),
   });
 
 export const repriceEntryPackCheckoutSchema = Schema.Struct({
