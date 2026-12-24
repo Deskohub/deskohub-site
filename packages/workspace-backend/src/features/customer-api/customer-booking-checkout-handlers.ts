@@ -182,12 +182,14 @@ export const handleCustomerBookingCheckout = <R>(
       .handle("submitCheckout", ({ payload, headers }) =>
         submitCheckout(payload, savedPaymentMethodsRelease).pipe(
           Effect.provide(
-            forRequest(
-              headers[customerReferralCodeHeader],
-              CheckoutServicesUnavailable.whenUnbuilt(checkout)
+            Layer.merge(
+              forRequest(
+                headers[customerReferralCodeHeader],
+                CheckoutServicesUnavailable.whenUnbuilt(checkout)
+              ),
+              paymentDocuments
             )
           ),
-          Effect.provide(paymentDocuments),
           Effect.catchTag(
             "CheckoutServicesUnavailable",
             retryable("customerApi.submitCheckout")
