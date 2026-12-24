@@ -10,10 +10,11 @@ import {
   type UnreportedPaymentCheck,
   UnreportedPaymentRepository,
 } from "../repositories/unreported-payment.repository";
+import type { UnsettledPaymentProblem } from "../repositories/unsettled-provider-money";
 import { recoveryClaimTimeout } from "./late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
-import { PaymentProviders } from "./payment-provider";
+import { PaymentProviders, type PaymentVerification } from "./payment-provider";
 
 /** Leaves a new recovery to the message its payment just queued. */
 const recoveryStalledAfter = { minutes: 2 } as const;
@@ -63,14 +64,25 @@ const requeueStalledRecoveries = Effect.fn(
   return { count: requeued.length, failed: failures.length };
 });
 
+/** What only staff can settle about a payment the provider reports not paid. */
+const findUnsettledProblem = (
+  verification: PaymentVerification
+): UnsettledPaymentProblem | undefined => {
+  if (!verification.mayHoldMoney || verification.moneyReturned) {
+    return undefined;
+  }
+  if (verification.mismatches.length > 0) return "mismatch";
+  return verification.status === "pending" ? "not_captured" : undefined;
+};
+
 const settleUnreportedPayment = Effect.fn(
   "latePaymentReconciliation.settleUnreportedPayment"
 )(
-  function* ({
-    attempt,
-    correlationId,
-    isSharedWindowCard,
-  }: UnreportedPaymentCheck) {
+  function* (
+    { attempt, correlationId, isSharedWindowCard }: UnreportedPaymentCheck,
+    checkedAt: Temporal.Instant
+  ) {
+    const unreported = yield* UnreportedPaymentRepository;
     const providers = yield* PaymentProviders;
     const handlers = yield* OrderPaymentHandlers;
     const analytics = yield* CheckoutAnalytics;
@@ -81,20 +93,24 @@ const settleUnreportedPayment = Effect.fn(
       securityToken: attempt.securityToken,
       deadline: verificationDeadline,
     });
-    if (verification.mismatches.length > 0) {
-      yield* Effect.logError(
-        "A payment that ended unpaid doesn't match what its provider reports and needs operator review",
-        { mismatches: verification.mismatches }
-      );
-      return false;
-    }
-    if (verification.status !== "success") {
-      if (verification.status === "pending" && verification.mayHoldMoney) {
+    if (
+      verification.mismatches.length > 0 ||
+      verification.status !== "success"
+    ) {
+      const problem = findUnsettledProblem(verification);
+      const { mismatches, providerStatus } = verification;
+      if (problem) {
         yield* Effect.logError(
-          "A payment that ended unpaid may hold money at its provider",
-          { providerStatus: verification.providerStatus }
+          "A payment that ended unpaid holds money staff have to settle at its provider",
+          { problem, mismatches, providerStatus }
         );
       }
+      yield* unreported.recordUnsettledMoney({
+        paymentAttemptId: attempt.id,
+        checkedAt,
+        problem,
+        providerStatus,
+      });
       return false;
     }
 
@@ -170,7 +186,7 @@ const settleUnreportedPayments = Effect.fn(
   });
   const [settled, failures] = yield* Effect.partition(
     checks,
-    settleUnreportedPayment,
+    (check) => settleUnreportedPayment(check, now),
     { concurrency: unreportedConcurrency }
   );
   return { count: settled.filter(Boolean).length, failed: failures.length };

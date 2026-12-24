@@ -94,6 +94,8 @@ interface PaymentVerificationDetails {
    * doesn't rule it out.
    */
   readonly mayHoldMoney: boolean;
+  /** Everything the payment held went back to the customer. */
+  readonly moneyReturned?: true;
   /** The provider confirms that this session ended and can no longer settle. */
   readonly closedWithoutPayment?: true;
 }

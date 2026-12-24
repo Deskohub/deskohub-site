@@ -941,6 +941,7 @@
   "checkoutStatusReservationCancelledLead": "Přístup k této rezervaci už není k dispozici.",
   "checkoutStatusExpiredTitle": "Platební odkaz vypršel.",
   "checkoutStatusExpiredLead": "Platba nebyla dokončena včas, takže jsme rezervovaný termín uvolnili. Údaje o rezervaci zůstaly uložené, takže můžeš platbu zkusit znovu.",
+  "checkoutStatusPaymentRetryUnavailableLead": "Tuhle objednávku už znovu zaplatit nejde. Pokud už je bankovní převod odeslaný, znovu si nerezervuj: až dorazí, rezervaci potvrdíme, pokud bude místo pořád volné, nebo ti peníze vrátíme v plné výši. Jinak si můžeš rezervovat znovu.",
   "checkoutStatusUnfinishedBankStepTitle": "Banka platbu nepotvrdila včas.",
   "checkoutStatusUnfinishedBankStepLead": "Platba zůstala u banky nedokončená, takže jsme rezervaci uvolnili. Pokud peníze přesto dorazí, vrátíme ti je v plné výši. Můžeš si rezervovat znovu.",
   "checkoutStatusLatePaymentCheckingTitle": "Ověřujeme tvou rezervaci.",

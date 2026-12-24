@@ -272,6 +272,7 @@ describe("orderTicketModel", () => {
           status,
           paymentStatus: status,
           fulfillmentStatus: "not_started",
+          paymentRetryUnavailable: true,
           paymentUnfinishedAtBankStep: true,
         },
         "checking",
@@ -284,6 +285,31 @@ describe("orderTicketModel", () => {
       });
       // Money can still arrive on it, so it never says it wasn't charged.
       expect(ticket.price).toBe("none");
+    }
+  });
+
+  test("books again, never retries, an order a bank transfer could still pay", () => {
+    for (const status of ["payment_failed", "cancelled", "expired"] as const) {
+      const order = {
+        status,
+        paymentStatus: "failed",
+        fulfillmentStatus: "not_started",
+      } as const;
+      const retryable = orderTicketModel(order, "checking", noRecovery);
+      expect(retryable.stub).toEqual({ _tag: "RetryPayment" });
+
+      expect(
+        orderTicketModel(
+          { ...order, paymentRetryUnavailable: true },
+          "checking",
+          noRecovery
+        )
+      ).toEqual({
+        ...retryable,
+        // A transfer may be on its way, so it never says nothing was charged.
+        price: "none",
+        stub: { _tag: "BookAgain", note: "transfer-may-arrive" },
+      });
     }
   });
 

@@ -931,6 +931,7 @@
   "checkoutStatusReservationCancelledLead": "Quyền ra vào cho đặt chỗ này không còn hiệu lực.",
   "checkoutStatusExpiredTitle": "Liên kết thanh toán đã hết hạn.",
   "checkoutStatusExpiredLead": "Thanh toán không được hoàn tất kịp thời, nên chúng tôi đã mở lại khung giờ bạn đặt. Thông tin đặt chỗ của bạn vẫn được lưu, nên bạn có thể thử thanh toán lại.",
+  "checkoutStatusPaymentRetryUnavailableLead": "Không thể thanh toán lại đơn hàng này. Nếu bạn đã gửi chuyển khoản ngân hàng, đừng đặt lại: khi tiền đến, chúng tôi sẽ xác nhận đặt chỗ này nếu chỗ vẫn còn trống, hoặc hoàn lại toàn bộ tiền cho bạn. Nếu không, bạn có thể đặt chỗ lại.",
   "checkoutStatusUnfinishedBankStepTitle": "Ngân hàng không xác nhận thanh toán kịp thời.",
   "checkoutStatusUnfinishedBankStepLead": "Thanh toán chưa được hoàn tất tại ngân hàng của bạn, nên chúng tôi đã hủy giữ chỗ. Nếu tiền vẫn đến, chúng tôi sẽ hoàn lại toàn bộ. Bạn có thể đặt chỗ lại.",
   "checkoutStatusLatePaymentCheckingTitle": "Chúng tôi đang kiểm tra đặt chỗ của bạn.",

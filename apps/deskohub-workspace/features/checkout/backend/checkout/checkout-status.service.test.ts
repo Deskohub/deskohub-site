@@ -1980,6 +1980,7 @@ describe("CheckoutStatusService retry selection", () => {
     elapsed,
     latePaymentRecovery = null,
     newestAttempt = makePaymentAttempt({ state: "failed" }),
+    paymentWindowEnd,
     reservation,
   }: {
     readonly dotypos?: ReturnType<typeof makeDotypos>;
@@ -1987,6 +1988,8 @@ describe("CheckoutStatusService retry selection", () => {
     readonly elapsed?: Duration.Input;
     readonly latePaymentRecovery?: object | null;
     readonly newestAttempt?: ReturnType<typeof makePaymentAttempt>;
+    /** The order could be paid by QR as well as by card until then. */
+    readonly paymentWindowEnd?: Temporal.Instant;
     readonly reservation: ReturnType<typeof makeReservation>;
   }) => {
     const { CheckoutStatusService } = await import("./checkout-status.service");
@@ -2019,7 +2022,7 @@ describe("CheckoutStatusService retry selection", () => {
     ).pipe(
       Effect.provide(
         CheckoutStatusService.Configured.pipe(
-          Layer.provide(testReservationPaymentWindow()),
+          Layer.provide(testReservationPaymentWindow(paymentWindowEnd)),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
           Layer.provide(
@@ -2285,12 +2288,42 @@ describe("CheckoutStatusService retry selection", () => {
 
       expect(released).toMatchObject({
         status,
+        paymentRetryUnavailable: true,
         paymentUnfinishedAtBankStep: true,
       });
       expect(released).toHaveProperty("retrySelection");
       expect(await getStatusFor({ reservation })).not.toHaveProperty(
         "paymentUnfinishedAtBankStep"
       );
+    }
+  );
+
+  test.each([
+    { paymentState: "failed", status: "payment_failed" },
+    { paymentState: "cancelled", status: "cancelled" },
+    { paymentState: "expired", status: "expired" },
+  ])(
+    "marks a $paymentState order that a bank transfer could also pay, which can't be retried in place",
+    async ({ paymentState, status }) => {
+      const reservation = makeReservation({ paymentState });
+      const paymentWindowEnd = Temporal.Instant.from("2099-06-12T10:00:00Z");
+
+      const payableByQr = await getStatusFor({ reservation, paymentWindowEnd });
+      expect(payableByQr).toMatchObject({
+        status,
+        paymentRetryUnavailable: true,
+      });
+      expect(payableByQr).not.toHaveProperty("paymentUnfinishedAtBankStep");
+      expect(await getStatusFor({ reservation })).not.toHaveProperty(
+        "paymentRetryUnavailable"
+      );
+      // An order with another outcome offers no retry to refuse.
+      expect(
+        await getStatusFor({
+          reservation: makeReservation({ paymentState: "pending" }),
+          paymentWindowEnd,
+        })
+      ).not.toHaveProperty("paymentRetryUnavailable");
     }
   );
 

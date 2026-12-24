@@ -936,6 +936,7 @@
   "checkoutStatusReservationCancelledLead": "Der Zugang für diese Reservierung ist nicht mehr verfügbar.",
   "checkoutStatusExpiredTitle": "Der Zahlungslink ist abgelaufen.",
   "checkoutStatusExpiredLead": "Die Zahlung wurde nicht rechtzeitig abgeschlossen, deshalb haben wir den reservierten Termin wieder freigegeben. Deine Reservierungsdaten bleiben gespeichert, du kannst die Zahlung also erneut versuchen.",
+  "checkoutStatusPaymentRetryUnavailableLead": "Diese Bestellung kann nicht erneut bezahlt werden. Falls du eine Banküberweisung gesendet hast, reserviere nicht noch einmal: Sobald sie ankommt, bestätigen wir die Reservierung, wenn der Platz noch frei ist, oder erstatten dir den vollen Betrag. Andernfalls kannst du erneut reservieren.",
   "checkoutStatusUnfinishedBankStepTitle": "Deine Bank hat die Zahlung nicht rechtzeitig bestätigt.",
   "checkoutStatusUnfinishedBankStepLead": "Die Zahlung wurde bei deiner Bank nicht abgeschlossen, deshalb haben wir die Reservierung freigegeben. Falls das Geld doch noch ankommt, erstatten wir es dir vollständig. Du kannst erneut reservieren.",
   "checkoutStatusLatePaymentCheckingTitle": "Wir prüfen deine Reservierung.",

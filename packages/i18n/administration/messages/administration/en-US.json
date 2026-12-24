@@ -741,6 +741,8 @@
   "administrationReservationNoEmailAddress": "No email address",
   "administrationReservationNoticeLatePaymentRefundRequired": "Nexi reported payment after Workspace released this reservation. Do not fulfil it; refund the payment in Nexi.",
   "administrationReservationNoticeLatePaymentRefunded": "Nexi reported a refund for the late payment. No further refund work is needed.",
+  "administrationReservationNoticeMoneyNotCaptured": "Nexi holds money for a payment that ended unpaid here, without charging it. It does not pay for this reservation. Cancel the authorisation in Nexi so the customer gets the money back. This notice disappears about an hour later.",
+  "administrationReservationNoticePaymentMismatch": "Nexi reports a payment that ended unpaid here, and its amount or order details do not match this reservation. Do not count it as paid. Compare it in Nexi, then cancel or refund it there. This notice disappears about an hour later.",
   "administrationReservationNoticePaymentReview": "Automatic cleanup kept this reservation held because Nexi reported payment activity or its outcome could not be verified.",
   "administrationReservationNoticeRecovered": "Workspace secured a valid booking and continued normal paid fulfillment.",
   "administrationReservationNoticeRecoveryInProgress": "Workspace is checking the original booking and current availability. Do not fulfil or refund manually while recovery is running.",

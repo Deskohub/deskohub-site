@@ -18,7 +18,17 @@ const REFUND_OPERATION_TYPE = "REFUND";
  */
 const successfulRefundResults = new Set(["EXECUTED", "REFUNDED", "VOIDED"]);
 
+/** Whether a refund's or void's result means the money went back. */
+export const isSuccessfulNexiReturnResult = (result: string | undefined) =>
+  successfulRefundResults.has(result?.toUpperCase() ?? "");
+
 const minorUnitAmountPattern = /^[1-9][0-9]*$/;
+
+/** A positive amount in minor units; undefined for anything else. */
+export const readNexiMinorUnits = (amount: string | undefined) =>
+  amount !== undefined && minorUnitAmountPattern.test(amount)
+    ? Number(amount)
+    : undefined;
 
 export interface NexiRefundSummary {
   /** Sum of successful refunds in the order's Nexi minor units. */
@@ -37,7 +47,7 @@ export const isSuccessfulNexiRefund = (
   operation: Pick<NexiOperation, "operationType" | "operationResult">
 ) =>
   isNexiRefundOperation(operation) &&
-  successfulRefundResults.has(operation.operationResult?.toUpperCase() ?? "");
+  isSuccessfulNexiReturnResult(operation.operationResult);
 
 const toEpochMilliseconds = (value: string | undefined) => {
   if (!value) return undefined;
@@ -55,8 +65,7 @@ export const summarizeNexiRefunds = (
   const refunds = operations.filter(
     (operation) =>
       isSuccessfulNexiRefund(operation) &&
-      operation.amount !== undefined &&
-      minorUnitAmountPattern.test(operation.amount)
+      readNexiMinorUnits(operation.amount) !== undefined
   );
   if (refunds.length === 0) return undefined;
 

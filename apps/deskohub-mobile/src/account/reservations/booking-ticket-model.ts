@@ -66,7 +66,9 @@ export type TicketStepsAction =
 export type TicketMoneyNote =
   | "refund"
   /** Released at an unfinished bank step: money still arriving is refunded. */
-  | "unfinished-bank-step";
+  | "unfinished-bank-step"
+  /** Payable by QR too: a transfer still arriving confirms or is refunded. */
+  | "transfer-may-arrive";
 
 /** What stands under the perforation. */
 export type TicketStub =
@@ -349,6 +351,7 @@ export const orderTicketModel = (
     | "fulfillmentStatus"
     | "reservationCancelled"
     | "withdrawal"
+    | "paymentRetryUnavailable"
     | "paymentUnfinishedAtBankStep"
   >,
   checking: OrderChecking,
@@ -361,5 +364,12 @@ export const orderTicketModel = (
   if (order.paymentUnfinishedAtBankStep) return unfinishedBankStepTicket;
   const accessUpdate = orderAccessUpdate(order);
   if (accessUpdate) return confirmed(`access-${accessUpdate}`);
-  return bookingTicketOf(order.status, checking, recovery);
+  const ticket = bookingTicketOf(order.status, checking, recovery);
+  return order.paymentRetryUnavailable && ticket.badge === "not-booked"
+    ? {
+        ...ticket,
+        price: "none",
+        stub: { _tag: "BookAgain", note: "transfer-may-arrive" },
+      }
+    : ticket;
 };

@@ -819,6 +819,8 @@ export {
   type AdministrationStoredDiscountId as AdministrationStoredDiscountIdType,
   AdministrationTimelineItem,
   type AdministrationTimelineItem as AdministrationTimelineItemType,
+  AdministrationUnsettledPayment,
+  type AdministrationUnsettledPayment as AdministrationUnsettledPaymentType,
   AdministrationVoucher,
   type AdministrationVoucher as AdministrationVoucherType,
   AdministrationVoucherClaim,

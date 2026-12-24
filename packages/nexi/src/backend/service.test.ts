@@ -1518,6 +1518,34 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
     }
   );
 
+  test("reports that a payment with the wrong amount was refunded", async () => {
+    const capture = {
+      operationId: "capture-id",
+      operationType: "CAPTURE",
+      operationResult: "EXECUTED",
+      operationAmount: "4000",
+      operationCurrency: "CZK",
+    };
+    const verifyOperations = (operations: OrderResponse["operations"]) =>
+      verify({
+        orderStatus: {
+          order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+        },
+        operations,
+      });
+
+    const held = await verifyOperations([capture]);
+    expect(held.mismatches).toEqual(["amount"]);
+    expect(held.provider.moneyReturned).toBe(false);
+
+    const refunded = await verifyOperations([
+      capture,
+      { ...capture, operationId: "refund-id", operationType: "REFUND" },
+    ]);
+    expect(refunded.mismatches).toEqual(["amount"]);
+    expect(refunded.provider.moneyReturned).toBe(true);
+  });
+
   test("keeps the operation ID absent when the successful capture omits it", async () => {
     const result = await verify({
       orderStatus: {
@@ -1566,6 +1594,7 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
       operationId: nexiOperationId("authorization-id"),
       operationCount: 1,
       operationsHoldNoMoney: false,
+      moneyReturned: false,
       amount: "5000",
       currency: "EUR",
       authorizedAmount: undefined,

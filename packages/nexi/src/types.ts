@@ -464,6 +464,8 @@ export interface ProviderPaymentFacts {
   readonly operationCount: number;
   /** Every operation was declined or is known to be unfinished. */
   readonly operationsHoldNoMoney: boolean;
+  /** Everything the payment held went back to the cardholder. */
+  readonly moneyReturned: boolean;
   readonly amount?: string;
   readonly currency?: string;
   readonly authorizedAmount?: string;

@@ -2015,6 +2015,26 @@ export const AdministrationReservationRestoration = Schema.Struct({
 export type AdministrationReservationRestoration =
   typeof AdministrationReservationRestoration.Type;
 
+/**
+ * A payment that ended unpaid while Nexi still holds money of it, which only
+ * staff can settle.
+ */
+export const AdministrationUnsettledPayment = Schema.Struct({
+  paymentAttemptId: AdministrationPaymentAttemptId,
+  /**
+   * `not_captured`: Nexi holds the money without charging it. `mismatch`: what
+   * Nexi reports differs from the payment Workspace asked for, such as its
+   * amount. A closed list to released readers, which reject the whole
+   * reservation for a problem they don't know.
+   */
+  problem: Schema.Literals(["not_captured", "mismatch"]),
+}).annotate({
+  description:
+    "A card payment that ended unpaid in Workspace while Nexi still holds money of it. It pays for nothing here, so the operator has to return the money in Nexi: when problem is not_captured, by cancelling the authorization; when it is mismatch, by cancelling or refunding the payment after comparing its order with the reservation. Workspace asks Nexi again about every hour and drops the payment from this list once Nexi reports the money returned.",
+});
+export type AdministrationUnsettledPayment =
+  typeof AdministrationUnsettledPayment.Type;
+
 export const AdministrationReservationDetail = Schema.Struct({
   /**
    * Null when the reservation is authorless or its customer booked it, and
@@ -2081,6 +2101,11 @@ export const AdministrationReservationDetail = Schema.Struct({
   /** Null when `canRestore` is false. */
   restoration: Schema.NullOr(AdministrationReservationRestoration).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
+  ),
+  /** Empty from servers that predate it. */
+  unsettledPayments: fieldWithDefault(
+    Schema.Array(AdministrationUnsettledPayment),
+    []
   ),
 });
 export type AdministrationReservationDetail =

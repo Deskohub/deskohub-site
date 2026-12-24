@@ -1,3 +1,4 @@
+import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import {
   and,
@@ -28,6 +29,11 @@ import {
   type VerifiableProviderPaymentAttempt,
 } from "../payment/verifiable-provider-payment-attempt";
 import { toPaymentAttempt } from "./payment-attempt.repository";
+import {
+  holdsUnsettledProviderMoney,
+  type UnsettledPaymentProblem,
+  unsettledProviderMoneyStatuses,
+} from "./unsettled-provider-money";
 
 /** An unpaid card payment to ask its provider about. */
 export interface UnreportedPaymentCheck {
@@ -47,7 +53,9 @@ export interface IUnreportedPaymentRepository {
    * Attempts created after `createdAfter` qualify once untouched since
    * `endedBefore`. One created after `recentCreatedAfter` is due when last
    * checked at or before `recentCheckedBefore`, an older one at or before
-   * `checkedBefore`. Never-checked attempts come first. Concurrent runs skip
+   * `checkedBefore`. One whose money staff have to settle stays due like a
+   * recent one, however old it is, until the provider reports it settled.
+   * Never-checked attempts come first. Concurrent runs skip
    * each other's claims.
    */
   readonly claimChecks: (input: {
@@ -63,6 +71,17 @@ export interface IUnreportedPaymentRepository {
     readonly UnreportedPaymentCheck[],
     EffectDrizzleQueryError | SqlError.SqlError
   >;
+  /**
+   * Stores what the check at `checkedAt` found: money staff have to settle at
+   * the provider, or none any more. A payment settled or claimed again since
+   * stays as it is.
+   */
+  readonly recordUnsettledMoney: (input: {
+    readonly paymentAttemptId: PaymentAttemptId;
+    readonly checkedAt: Temporal.Instant;
+    readonly problem: UnsettledPaymentProblem | undefined;
+    readonly providerStatus: string | undefined;
+  }) => Effect.Effect<void, EffectDrizzleQueryError>;
 }
 
 export class UnreportedPaymentRepository extends Context.Service<
@@ -116,7 +135,10 @@ export class UnreportedPaymentRepository extends Context.Service<
                       isNotNull(paymentAttempts.providerOrderId),
                       isNotNull(paymentAttempts.securityToken),
                       isNull(latePaymentRecoveries.paymentAttemptId),
-                      gt(paymentAttempts.createdAt, input.createdAfter),
+                      or(
+                        gt(paymentAttempts.createdAt, input.createdAfter),
+                        holdsUnsettledProviderMoney
+                      ),
                       lte(paymentAttempts.updatedAt, input.endedBefore),
                       or(
                         inArray(paymentAttempts.state, [
@@ -140,9 +162,12 @@ export class UnreportedPaymentRepository extends Context.Service<
                           input.checkedBefore
                         ),
                         and(
-                          gt(
-                            paymentAttempts.createdAt,
-                            input.recentCreatedAfter
+                          or(
+                            gt(
+                              paymentAttempts.createdAt,
+                              input.recentCreatedAfter
+                            ),
+                            holdsUnsettledProviderMoney
                           ),
                           lte(
                             paymentAttempts.refundCheckedAt,
@@ -186,6 +211,25 @@ export class UnreportedPaymentRepository extends Context.Service<
             });
           }
         ),
+        recordUnsettledMoney: Effect.fn(
+          "UnreportedPaymentRepository.recordUnsettledMoney"
+        )(function* (input) {
+          yield* db
+            .update(paymentAttempts)
+            .set({
+              lastProviderStatus: input.problem
+                ? unsettledProviderMoneyStatuses[input.problem]
+                : (input.providerStatus ?? null),
+            })
+            .where(
+              and(
+                eq(paymentAttempts.id, input.paymentAttemptId),
+                eq(paymentAttempts.refundCheckedAt, input.checkedAt),
+                ne(paymentAttempts.state, "paid"),
+                input.problem ? undefined : holdsUnsettledProviderMoney
+              )
+            );
+        }),
       } satisfies IUnreportedPaymentRepository;
     })
   );

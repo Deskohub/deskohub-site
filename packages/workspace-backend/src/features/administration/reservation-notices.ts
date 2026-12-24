@@ -9,6 +9,7 @@ import {
   latePaymentRecovering,
   latePaymentRefunded,
   latePaymentRefundOwed,
+  providerMoneyUnsettled,
   type ReservationStatusInput,
   refundOwed,
 } from "./reservation-status-facts";
@@ -61,9 +62,9 @@ export const getReservationOperatorNotice = (
 
 /**
  * The note beside a reservation's status in lists and details. A payment that
- * still needs a refund comes first, then late-payment recovery, a refund that
- * ended the reservation, a payment outcome to review, and last a booking
- * Dotypos cancelled while Workspace still holds the reservation.
+ * still needs a refund comes first, then late-payment recovery, money staff
+ * have to settle at the provider, a refund that ended the reservation, a
+ * payment outcome to review, and last a booking Dotypos cancelled while Workspace still holds the reservation.
  */
 export const getReservationStatusNote = (
   row: ReservationStatusInput,
@@ -79,6 +80,7 @@ export const getReservationStatusNote = (
   if (refundOwed.holds(row)) return "needs_refund";
   if (latePaymentRecovering.holds(row)) return "recovery_in_progress";
   if (latePaymentNeedsReview.holds(row)) return "recovery_review";
+  if (providerMoneyUnsettled.holds(row)) return "payment_review";
   // A booking that stands isn't refunded: an extra payment on it was.
   if (refunded && getReservationProgress(row) === "cancelled") {
     return "refunded";
