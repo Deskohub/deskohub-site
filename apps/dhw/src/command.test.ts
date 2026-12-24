@@ -1077,7 +1077,12 @@ describe("dhw mutation commands", () => {
             accessGrant: null,
             discounts: [],
             orders: [],
-            paymentAttempts: [],
+            paymentAttempts: [
+              {
+                id: "synthetic-attempt",
+                providerOrderId: "synthetic-nexi-order",
+              },
+            ],
             unsettledPayments: [
               { paymentAttemptId: "synthetic-attempt", problem },
             ],
@@ -1103,6 +1108,7 @@ describe("dhw mutation commands", () => {
     expect(held).toHaveLength(1);
     expect(mismatched).toHaveLength(1);
     expect(held).not.toEqual(mismatched);
+    expect(held[0]).toContain("synthetic-nexi-order");
   });
 
   test("dry-runs the product-details backfill across every batch without confirmation", async () => {
