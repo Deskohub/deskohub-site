@@ -19,7 +19,7 @@ export type LegalEvidenceEventId = typeof legalEvidenceEventIdSchema.Type;
  * the fact is only ever recorded as granted.
  *
  * Older pass purchases also stored a flag for their own product. It was always
- * written together with this fact, so nothing reads it.
+ * written together with this fact, so it adds nothing.
  */
 export const legalEvidenceAcknowledgementsSchema = Schema.Struct({
   earlyPerformanceConsent: Schema.optionalKey(Schema.Literal(true)),
