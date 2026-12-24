@@ -644,6 +644,53 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(bookingOf(passId, 20).status).toBe("CANCELLED");
       });
 
+      test.each([
+        // The visits of the days that came may have taken place.
+        ["cancelled", "CONFIRMED"],
+        ["withdrawn", "CONFIRMED"],
+        // Nobody paid, so there were no visits.
+        ["unpaid", "CANCELLED"],
+      ] as const)(
+        "a %s pass released days later leaves its past bookings %s and frees today's and later ones",
+        async (kind, past) => {
+          const { passId } = await holding();
+          move(passId, 12, 7);
+          move(passId, 7, 13);
+          isDown = (operation) => operation === "setReservationStatusIf";
+          if (kind === "cancelled")
+            expect((await cancel(passId)).status).toBe("pending");
+          else if (kind === "unpaid") await abandon(passId);
+          else
+            await database.pool.query(
+              "update pass_purchases set status = 'withdrawn', access_ends_on = valid_from where id = $1",
+              [passId]
+            );
+          await release({ hours: 2 });
+          await sweep({ hours: 2 });
+          isDown = () => false;
+          await sweep({ hours: 240 });
+          for (const hours of [240, 241]) await release({ hours });
+
+          const statusOf = (offset: number) => bookingOf(passId, offset).status;
+          expect([statusOf(5), statusOf(9), statusOf(12)]).toEqual([
+            past,
+            past,
+            past,
+          ]);
+          expect([statusOf(7), statusOf(10), statusOf(11)]).toEqual([
+            "CANCELLED",
+            "CANCELLED",
+            "CANCELLED",
+          ]);
+          expect(await statesOf(passId, day(5))).toEqual(["cancelled"]);
+          expect(await heldUp({ hours: 242 })).toEqual({
+            total: 0,
+            changes: [],
+            unreleased: none,
+          });
+        }
+      );
+
       test("an unpaid pass's bookings Dotypos refuses to cancel show their dates there", async () => {
         const { passId } = await holding();
         await abandon(passId);
