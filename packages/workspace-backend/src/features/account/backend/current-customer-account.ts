@@ -165,15 +165,15 @@ const makeCurrentCustomerAccount = (
 ): ICurrentCustomerAccount => {
   /**
    * The marker read degrades: any failure, including a capability that
-   * couldn't be built, reads as `unreadable` under a fixed code.
+   * couldn't be built, is logged and reads as `unreadable`.
    */
   const readReviewMarker = (accountId: CustomerAccountId) =>
     reads.isReviewAccount(accountId).pipe(
       Effect.map((review): "present" | "absent" =>
         review ? "present" : "absent"
       ),
-      catchRecoverableCause(() =>
-        Effect.logWarning("Account review marker unavailable").pipe(
+      catchRecoverableCause((cause) =>
+        Effect.logWarning("Account review marker unavailable", { cause }).pipe(
           Effect.annotateLogs({ code: "account.review.unavailable" }),
           Effect.as("unreadable" as const)
         )

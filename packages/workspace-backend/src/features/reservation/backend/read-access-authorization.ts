@@ -46,17 +46,15 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
   const linkedCustomer = Effect.fnUntraced(function* (
     accountId: CustomerAccountId
   ) {
-    const marker = yield* reviews
-      .isReviewAccount(accountId)
-      .pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterrupts(cause)
-            ? Effect.failCause(cause)
-            : Effect.logWarning("Account review marker unavailable").pipe(
-                Effect.as("unreadable" as const)
-              )
-        )
-      );
+    const marker = yield* reviews.isReviewAccount(accountId).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterrupts(cause)
+          ? Effect.failCause(cause)
+          : Effect.logWarning("Account review marker unavailable", {
+              cause,
+            }).pipe(Effect.as("unreadable" as const))
+      )
+    );
     if (marker === true) return undefined;
     return yield* sections
       .withActiveAccount(

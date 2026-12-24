@@ -12,9 +12,7 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
-import {
-  logUnavailableFailure,
-} from "../../shared/answer-unavailable";
+import { logUnavailableFailure } from "../../shared/answer-unavailable";
 import { publishPaymentPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";

@@ -1,5 +1,6 @@
 import { APIError } from "better-auth";
 import { Context, Effect, Layer } from "effect";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 
 export type CustomerAccountDeletionEndpointResult =
   | { readonly status: "deleted"; readonly setCookies: readonly string[] }
@@ -60,9 +61,16 @@ export const makeCustomerAccountDeletionEndpoint = (
             setCookies: headers.getSetCookie(),
           } as const;
         },
-        catch: toDeletionRejection,
+        catch: (cause) => cause,
       }).pipe(
-        Effect.catch((rejection) => Effect.succeed(rejection)),
+        Effect.catch((cause) => {
+          const rejection = toDeletionRejection(cause);
+          // `beforeDelete` logs its own failure, which Better Auth words as an
+          // `APIError`; nothing else logs any other.
+          return rejection.status === "failed" && !(cause instanceof APIError)
+            ? Effect.as(logUnavailableFailure("failed", cause), rejection)
+            : Effect.succeed(rejection);
+        }),
         Effect.withSpan("CustomerAccountDeletionEndpoint.deleteCurrentAccount")
       ),
   });

@@ -26,10 +26,10 @@ const findPassAppDestination = Effect.fn(
       })
     );
   },
-  Effect.catch(() =>
-    Effect.logWarning("Pass payment return target lookup failed").pipe(
-      Effect.as(Option.none<string>())
-    )
+  Effect.catch((cause) =>
+    Effect.logWarning("Pass payment return target lookup failed", {
+      cause,
+    }).pipe(Effect.as(Option.none<string>()))
   )
 );
 
@@ -48,7 +48,7 @@ const findReservationAppDestination = Effect.fn(
       Effect.catch((cause) =>
         Effect.logWarning(
           "Payment return target lookup failed; returning to the site status page",
-          { orderId, errorTag: cause._tag }
+          { orderId, cause }
         ).pipe(Effect.as(Option.none<string>()))
       )
     )

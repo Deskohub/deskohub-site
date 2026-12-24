@@ -1,5 +1,4 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type {
   EntryPackProduct,
@@ -18,8 +17,8 @@ import {
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, type Layer } from "effect";
-import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
+import { logStandingOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import type { CustomerProfileService } from "../../account/backend/customer-profile.service";
 import {
@@ -133,6 +132,7 @@ export const readAccountEntryPackHoldings = Effect.fn(
     (standing.kind !== "linked" && standing.kind !== "unlinked") ||
     standing.reviewMarker !== "absent"
   ) {
+    yield* logStandingOutage(standing);
     return "unavailable" satisfies AccountEntryPackHoldings;
   }
 
@@ -185,9 +185,7 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
   const account = yield* CurrentCustomerAccount;
   const standing = yield* account.peek;
   if (standing.kind === "unavailable") {
-    if (!isCustomerAccountRefusal(standing.failure)) {
-      yield* logUnavailableFailure("unavailable", standing.failure);
-    }
+    yield* logStandingOutage(standing);
     return "unavailable" as const;
   }
   if (standing.kind !== "linked" && standing.kind !== "unlinked") return [];
