@@ -384,11 +384,38 @@ describe.skipIf(!testDatabase)(
       });
 
       test.each([
+        "pending",
+        "failed",
+      ] as const)("issues access for a %s grant, whose code was never issued", async (state) => {
+        const reservationId = await insertReservation();
+        const grant = await insertGrant(reservationId, state);
+        const issuing = igloohomeIssuing(
+          Effect.succeed({
+            pin: restoredPin,
+            pinId: IgloohomePinIdSchema.make("synthetic-restored-pin"),
+          })
+        );
+
+        expect(await prepare(reservationId)).toBe("issue");
+        expect(await loadGrant(reservationId)).toMatchObject({
+          id: grant.id,
+          state: "pending",
+          failedAt: null,
+          failureCode: null,
+        });
+        expect(
+          await run(
+            (service) =>
+              service.issueRestoredAccess({ reservationId, ...upcoming }),
+            issuing.layer
+          )
+        ).toBe("issued");
+      });
+
+      test.each([
         "issued",
         "provisioning",
         "uncertain",
-        "pending",
-        "failed",
       ] as const)("refuses a %s grant without changing it", async (state) => {
         const reservationId = await insertReservation();
         const grant = await insertGrant(reservationId, state);
