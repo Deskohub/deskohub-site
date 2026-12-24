@@ -228,6 +228,7 @@ const makeReferralService = async (input?: {
                 )
               ),
               Layer.mock(DotyposService, {
+                getCustomer: () => Effect.succeedNone,
                 listReservations:
                   input?.listReservations ?? (() => Effect.succeed([])),
               })

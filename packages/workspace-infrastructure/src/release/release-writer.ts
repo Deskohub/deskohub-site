@@ -20,7 +20,7 @@ import {
   ReleaseServiceApply,
   type StackApplyRequest,
 } from "./release-platform";
-import { ReleaseApplyPending } from "./release-reconciler";
+import { releaseApplyPending } from "./release-reconciler";
 import {
   type ReleaseOperation,
   type ReleaseRecord,
@@ -62,7 +62,7 @@ export class ReleaseWriterBusy extends Data.TaggedError("ReleaseWriterBusy")<{
   override get message() {
     const reason =
       this.state === "in-doubt"
-        ? "It failed or was interrupted after its deploy started, so some resources may have changed"
+        ? "It failed or was interrupted once its deploy may have started, or before it could record the release it had to undo"
         : "It is still running, or was killed before it could record how it ended";
     return `Releases are locked by the "${this.operation}" run ${this.fingerprint}, started ${this.acquiredAt}. ${reason}. This run changed nothing. ${unlockAdvice(this.fingerprint)}`;
   }
@@ -159,7 +159,7 @@ const requireHeld = (record: ReleaseRecord, holderDigest: WriterDigest) =>
         new ReleaseWriterLost({ heldFingerprint: heldFingerprint(record) })
       );
 
-const refusePreview = (config: WorkspaceStackConfig) =>
+export const refusePreview = (config: WorkspaceStackConfig) =>
   config.stage === "preview"
     ? Effect.fail(new PreviewServicesUnprotected())
     : Effect.void;
@@ -568,9 +568,7 @@ export const requireStackMode = Effect.fn("WorkspaceRelease.requireStackMode")(
       });
     }
     if (plain && record.pendingApply !== null) {
-      return yield* new ReleaseApplyPending({
-        releaseId: record.pendingApply.target.releaseId,
-      });
+      return yield* releaseApplyPending(record.pendingApply);
     }
   }
 );

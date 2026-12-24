@@ -33,7 +33,7 @@ Paths are under `packages/workspace-backend/src/features/` unless they start wit
 QR bank transfer, which Fio settles. It applies only to public reservations.
 
 - `checkout/backend/payment/fio-payment-settlement.service.ts`: `recordMovement`, `claimSettlement`, `dispatchSettlement`, `retryPendingDispatch` and `compareAmount`.
-- `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `resolveFioRecoverySettlement`, `listPendingDispatch`, `pendingManualRefund`, `listForOrder`, `listForStaff` and `markManualRefunded`.
+- `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `resolveFioRecoverySettlement`, `listPendingDispatch`, `pendingFioRefundCondition`, `listForOrder`, `listForStaff` and `markManualRefunded`.
 - `checkout/backend/repositories/qr-payment.repository.ts`: `findByReference` and `hasPayableAttempts`, which gates polling.
 - `checkout/backend/repositories/payment-lifecycle.repository.ts`: `recordVerifiedQrPayment`, `admitLatePublicSettlement`, `canRecoverPublicReservation`, the window branch of `markPaid` with `requireCardSettlementRefund`, and `expirePublicPaymentWindow`.
 - `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasPayableAttempts` gate in claim and finish. Coverage moves only after every movement succeeds.

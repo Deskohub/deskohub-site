@@ -2,6 +2,7 @@ import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Runtime from "effect/Runtime";
 import * as Schedule from "effect/Schedule";
 import type {
   ImageDigest,
@@ -34,10 +35,11 @@ import {
 } from "./release-platform";
 import {
   CandidateNotVerified,
+  confirmPromotion,
   promote,
-  ReleaseApplyPending,
   type ReleaseWorker,
   refreshTemplate,
+  releaseApplyPending,
   restore,
   type StageInput,
   StaleReleaseGeneration,
@@ -54,13 +56,14 @@ import type {
   ReleaseRecord,
   VerifiedDeployment,
 } from "./release-record";
-import { emptyReleaseRecord } from "./release-record";
+import { emptyReleaseRecord, isUnverifiedPromotion } from "./release-record";
 import { ReleaseRecordStore } from "./release-record-store";
 import {
   applyAsWriter,
   clearReleaseRecoveryNeeded,
   markReleaseRecoveryNeeded,
   readHeldReleaseRecord,
+  refusePreview,
   releaseLockedBy,
   runLockedReleaseStep,
   trafficChangeRecorded,
@@ -99,6 +102,20 @@ export const defaultReleaseReadbackPolicy: ReleaseReadbackPolicy = {
   spacing: Duration.seconds(10),
 };
 
+/**
+ * How long to sit out an outage: about five minutes. The workflow's steps
+ * allow for more.
+ */
+export const outageSchedule = (
+  policy: ReleaseReadbackPolicy = defaultReleaseReadbackPolicy
+) =>
+  Schedule.spaced(policy.spacing).pipe(
+    Schedule.upTo({
+      duration: Duration.minutes(5),
+      times: Math.max(0, policy.attempts - 1),
+    })
+  );
+
 const retryWhile = <E extends { readonly _tag: string }>(
   policy: ReleaseReadbackPolicy,
   tag: E["_tag"]
@@ -116,15 +133,19 @@ export interface ServingRelease {
   readonly imageDigest: ImageDigest;
 }
 
-const servingReleaseOf = (record: ReleaseRecord): ServingRelease | null =>
-  record.active === null
+const servingReleaseOf = (record: ReleaseRecord): ServingRelease | null => {
+  const serving = isUnverifiedPromotion(record.pendingApply)
+    ? (record.pendingApply?.target ?? null)
+    : record.active;
+  return serving === null
     ? null
     : {
-        releaseId: record.active.releaseId,
+        releaseId: serving.releaseId,
         generation: record.generation,
-        revision: record.active.revision,
-        imageDigest: record.active.imageDigest,
+        revision: serving.revision,
+        imageDigest: serving.imageDigest,
       };
+};
 
 /**
  * The record the service apply declares from, read under its generation
@@ -187,14 +208,12 @@ const contractDrift = (
 };
 
 /**
- * Read every release-owned service back and settle the pending traffic
- * change from what the API service actually serves. Contract drift fails
- * before the record changes.
+ * The traffic of every release-owned service as Cloud Run reports it now.
+ * Contract drift fails, so nothing is settled over it.
  */
-const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
+const readReleaseTraffic = Effect.fn("WorkspaceRelease.readReleaseTraffic")(
   function* (
     config: WorkspaceStackConfig,
-    expectedGeneration: number,
     { withoutWebhooks }: ReleaseApplyOptions
   ) {
     const observed = yield* observeReleaseServices;
@@ -229,14 +248,26 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
               ? unavailableTraffic
               : readbackOf("webhooks"),
           };
+    return { readback: readbackOf("api"), workers };
+  }
+);
+
+/**
+ * Read every release-owned service back and settle the pending traffic
+ * change from what the API service actually serves.
+ */
+const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
+  function* (
+    config: WorkspaceStackConfig,
+    expectedGeneration: number,
+    options: ReleaseApplyOptions
+  ) {
+    const traffic = yield* readReleaseTraffic(config, options);
     const now = yield* DateTime.now;
     return yield* runLockedReleaseStep((record) =>
-      settleApply(record, {
-        expectedGeneration,
-        readback: readbackOf("api"),
-        workers,
-        now,
-      }).pipe(Effect.map((next) => ({ record: next, result: next })))
+      settleApply(record, { expectedGeneration, ...traffic, now }).pipe(
+        Effect.map((next) => ({ record: next, result: next }))
+      )
     );
   }
 );
@@ -270,6 +301,11 @@ const applyAndSettle = Effect.fn("WorkspaceRelease.applyAndSettle")(function* (
   const serving = servingReleaseOf(settled);
   if (serving === null) {
     return yield* Effect.die("A settled release record has no active release");
+  }
+  if (isUnverifiedPromotion(settled.pendingApply)) {
+    yield* Effect.logInfo(
+      `${serving.releaseId} serves, unverified. Releases stay refused until its checks pass and "bun run release confirm --release-id ${serving.releaseId}" records it, or until it is rolled back.`
+    );
   }
   yield* unpinStaleReleaseImages();
   return serving;
@@ -312,8 +348,8 @@ const runPinnedReleaseStep = <A, E, R>(
 /**
  * Decide a traffic change, apply it and settle it. When a promotion's apply
  * is proven never to have started, the decision is taken back, so it does
- * not block the next release: the release that already served still does, and
- * a promotion never replaces another pending change.
+ * not block the next release: the release that already served still does. If
+ * the promotion replaced another pending change, that one is pending again.
  *
  * A restore always stays pending. It was decided because the release that
  * serves is not wanted, and an apply that never started leaves exactly that
@@ -500,11 +536,52 @@ export interface DeliverReleaseInput {
 }
 
 /**
+ * The release a restore would return to has no Cloud Run revision any more,
+ * so no apply could ever send it traffic.
+ */
+export class ReleaseRevisionGone extends Data.TaggedError(
+  "ReleaseRevisionGone"
+)<{
+  readonly releaseId: ReleaseId;
+  readonly revision: string;
+}> {
+  override get message() {
+    return `Cloud Run no longer has revision ${this.revision}, so traffic cannot return to ${this.releaseId}. Traffic was not moved. Restore another release that "bun run release status" lists, or follow "The last good release cannot serve" in the verify-production-deploy-rollback skill.`;
+  }
+}
+
+/**
+ * Refuse a restore whose target revision Cloud Run says is gone, before it
+ * is recorded: the traffic change could never finish. A read that fails
+ * proves nothing, so it never stops a rollback.
+ */
+const requireRevisionExists = Effect.fn(
+  "WorkspaceRelease.requireRevisionExists"
+)(function* ({
+  releaseId,
+  revision,
+}: Pick<ReleaseDeployment, "releaseId" | "revision">) {
+  const readback = yield* ReleaseServiceReadback;
+  const gone = yield* readback.revision(revision).pipe(
+    Effect.map((observed) => observed === null),
+    Effect.catch((error) =>
+      Effect.logWarning(
+        `Could not check that revision ${revision} still exists, so the restore goes on: ${error.message}`
+      ).pipe(Effect.as(false))
+    )
+  );
+  if (gone) {
+    return yield* new ReleaseRevisionGone({ releaseId, revision });
+  }
+});
+
+/**
  * Ship one digest-pinned build: stage it, materialize it as a zero-traffic
  * revision, verify that revision's digest, promote, apply, and settle from
  * readback. Every step after staging is fenced by the generation the step
  * before it wrote. A first release whose promotion never settled is
- * replaced by this build, staged and promoted in one step.
+ * replaced by this build, staged and promoted in one step. The build ends up
+ * serving unverified: `confirmRelease` makes it the release to return to.
  */
 const deliver = Effect.fn("WorkspaceRelease.deliver")(function* (
   config: WorkspaceStackConfig,
@@ -601,15 +678,115 @@ export const restoreRelease = Effect.fn("WorkspaceRelease.restore")(function* (
         liveTemplate,
         specFingerprintOf: (imageDigest) =>
           apiTemplateSpecFingerprint(config, imageDigest),
-      })
+      }).pipe(
+        Effect.tap(({ pendingApply }) =>
+          requireRevisionExists(pendingApply.target)
+        )
+      )
     );
   }).pipe(withReleaseWriter(config, "restore"));
 });
 
 /**
+ * A release passed its checks, but that could not be recorded, or it is
+ * unknown whether it was: Google Cloud stayed unreachable, or another run
+ * holds the release lock. Nothing was rolled back, and whether the release
+ * still serves is not known.
+ */
+export class ReleaseCheckResultUnrecorded extends Data.TaggedError(
+  "ReleaseCheckResultUnrecorded"
+)<{
+  readonly releaseId: ReleaseId;
+  readonly reason: string;
+}> {
+  override get message() {
+    return `Could not record that ${this.releaseId} passed its checks. ${this.reason} Nothing was rolled back, and whether it still serves was not established. While it serves unrecorded, later releases refuse to start. Once the cause is gone, run "bun run release confirm --release-id ${this.releaseId}" again: repeating it is safe, and it shows whether the release still serves. Then follow "Passed, but not recorded" in the verify-production-deploy-rollback skill.`;
+  }
+}
+
+/**
+ * The exit code of `confirm` when the release it names is live no longer.
+ * The production workflow returns both providers to the baseline on it.
+ */
+export const releaseNoLongerServesExitCode = 3;
+
+/**
+ * Cloud Run answered, and it does not serve the release that passed its
+ * checks, or the record names another one: something else changed production.
+ */
+export class ReleaseNoLongerServes extends Data.TaggedError(
+  "ReleaseNoLongerServes"
+)<{
+  readonly releaseId: ReleaseId;
+  readonly reason: string;
+}> {
+  override readonly [Runtime.errorExitCode] = releaseNoLongerServesExitCode;
+  override get message() {
+    return `${this.releaseId} passed its checks but is no longer the live release, so it was not recorded as good. ${this.reason}`;
+  }
+}
+
+/**
+ * Record that a promoted release passed its checks, which makes it the
+ * release a later rollback returns to. The caller has run the checks; this
+ * proves that the release still serves.
+ *
+ * It applies nothing, so it takes no writer lock: a compare-and-set on the
+ * version it read keeps every writer out, and a run killed here leaves the
+ * record either unverified or confirmed.
+ *
+ * Whatever may pass, such as an outage, lagging readback or another run's
+ * lock, is tried again for a few minutes. After that the last answer decides
+ * between two failures, which differ in what the caller must do: `ReleaseCheckResultUnrecorded` rolls
+ * nothing back, `ReleaseNoLongerServes` says that it is not live any more.
+ */
+export const confirmRelease = Effect.fn("WorkspaceRelease.confirmRelease")(
+  function* (
+    config: WorkspaceStackConfig,
+    releaseId: ReleaseId,
+    policy: ReleaseReadbackPolicy = defaultReleaseReadbackPolicy
+  ) {
+    yield* refusePreview(config);
+    const store = yield* ReleaseRecordStore;
+    const confirmed = yield* Effect.gen(function* () {
+      const { record, version } = yield* store.read;
+      if (record.writer !== null) {
+        return yield* releaseLockedBy(record.writer);
+      }
+      const traffic = yield* readReleaseTraffic(config, {
+        withoutWebhooks: false,
+      });
+      const next = yield* confirmPromotion(record, {
+        releaseId,
+        ...traffic,
+        now: yield* DateTime.now,
+      });
+      if (next !== record) {
+        yield* store.write(next, version);
+      }
+      return next;
+    }).pipe(
+      Effect.retry({
+        while: (error) => error._tag !== "ReleaseNotUnverified",
+        schedule: outageSchedule(policy),
+      }),
+      Effect.mapError((error) => {
+        const failure = { releaseId, reason: error.message };
+        return error._tag === "ReleaseNotUnverified" ||
+          error._tag === "ReleaseApplyNotObserved"
+          ? new ReleaseNoLongerServes(failure)
+          : new ReleaseCheckResultUnrecorded(failure);
+      })
+    );
+    return servingReleaseOf(confirmed);
+  }
+);
+
+/**
  * Finish a traffic change an earlier run persisted but did not settle:
  * re-apply the same generation (apply is idempotent) and settle from
- * readback. Returns null when nothing is pending.
+ * readback. A promotion it finishes serves unverified, because its checks
+ * may never have run. Returns null when nothing is pending.
  */
 export const recoverRelease = Effect.fn("WorkspaceRelease.recover")(function* (
   config: WorkspaceStackConfig,
@@ -675,9 +852,7 @@ export const runStack = Effect.fn("WorkspaceRelease.runStack")(function* (
   return yield* Effect.gen(function* () {
     const { record } = yield* (yield* ReleaseRecordStore).read;
     if (record.pendingApply !== null) {
-      return yield* new ReleaseApplyPending({
-        releaseId: record.pendingApply.target.releaseId,
-      });
+      return yield* releaseApplyPending(record.pendingApply);
     }
     if (action === "deploy") {
       yield* runLockedReleaseStep((current) =>
@@ -735,9 +910,7 @@ export const releaseBaseline = Effect.gen(function* () {
     return yield* releaseLockedBy(record.writer);
   }
   if (record.pendingApply !== null) {
-    return yield* new ReleaseApplyPending({
-      releaseId: record.pendingApply.target.releaseId,
-    });
+    return yield* releaseApplyPending(record.pendingApply);
   }
   if (version !== after.version) {
     return yield* new CoordinatedReleaseState({
@@ -797,9 +970,7 @@ export const stageRelease = Effect.fn("WorkspaceRelease.stageRelease")(
         record: ReleaseRecord
       ) {
         if (record.pendingApply !== null) {
-          return yield* new ReleaseApplyPending({
-            releaseId: record.pendingApply.target.releaseId,
-          });
+          return yield* releaseApplyPending(record.pendingApply);
         }
         const staged = yield* stage(record, {
           ...input,
@@ -889,9 +1060,12 @@ export interface CoordinatedRestoreInput {
  * release decision than the ones the cutover itself makes.
  *
  * - `staged`: the promotion never decided its traffic change.
- * - `promoting`: it decided one that is not settled.
+ * - `promoting`: it decided one, whose release may serve unverified.
  * - `withdrawn`: it took the decision back, because nothing was applied.
- * - `promoted`: it settled.
+ * - `confirmed`: its checks passed and that was recorded, but the workflow
+ *   did not learn of it, or an operator undoes it later.
+ * - `restored`: the baseline is active again, with nothing left of the
+ *   cutover, because an earlier restore finished.
  */
 const cutoverStage = (
   record: ReleaseRecord,
@@ -924,10 +1098,17 @@ const cutoverStage = (
     }
     return steps === 2 ? "withdrawn" : null;
   }
-  return steps === 2 &&
+  if (
+    steps === 2 &&
     record.active?.releaseId === staged.releaseId &&
     matchesBaseline(record.previous)
-    ? "promoted"
+  ) {
+    return "confirmed";
+  }
+  return steps > 0 &&
+    record.candidate === null &&
+    matchesBaseline(record.active)
+    ? "restored"
     : null;
 };
 
@@ -953,8 +1134,9 @@ export const restoreCoordinatedRelease = Effect.fn(
           'The release record shows another decision than this cutover made, so it was not rolled back automatically. Nothing was changed. Compare "bun run release status" with the recorded baseline.',
       });
     }
-    const nothingApplied = reached === "staged" || reached === "withdrawn";
-    if (reached === "promoted") {
+    const nothingApplied =
+      reached === "staged" || reached === "withdrawn" || reached === "restored";
+    if (reached === "confirmed") {
       // The record names the release to undo as active, with nothing pending.
       // Until the restore is recorded or done, only the lock refuses the next
       // release.
@@ -994,7 +1176,7 @@ export const restoreCoordinatedRelease = Effect.fn(
       yield* unpinStaleReleaseImages();
       return null;
     }
-    if (reached === "withdrawn") {
+    if (nothingApplied) {
       const observed = yield* observeReleaseServices;
       const webhooksPresent = observed.some(
         ({ workload, service }) => workload === "webhooks" && service !== null
@@ -1004,6 +1186,12 @@ export const restoreCoordinatedRelease = Effect.fn(
         servesActiveRelease(record, observed)
       ) {
         return servingReleaseOf(record);
+      }
+      if (reached === "restored") {
+        return yield* new CoordinatedReleaseState({
+          reason:
+            'The baseline was restored already, but Cloud Run no longer serves it, so something else changed it since. Nothing was changed. Compare "bun run release status" with the live services.',
+        });
       }
     }
     const now = yield* DateTime.now;
@@ -1020,7 +1208,11 @@ export const restoreCoordinatedRelease = Effect.fn(
           liveTemplate,
           specFingerprintOf: (digest) =>
             apiTemplateSpecFingerprint(config, digest),
-        }),
+        }).pipe(
+          Effect.tap(({ pendingApply }) =>
+            requireRevisionExists(pendingApply.target)
+          )
+        ),
       // A baseline from before the webhooks service had none: the restore
       // removes it with its mapping, whatever the failed cutover left.
       { withoutWebhooks: !baseline.webhooksPresent }
