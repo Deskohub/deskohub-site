@@ -1,9 +1,9 @@
-import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
-import { ReferralInvitationLedger } from "@deskohub/workspace-backend/features/referrals/referral-invitation-ledger";
 import { Effect, Result } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import { type OrderId, orderIdSchema } from "@/features/order";
+import { ReferralInvitationLedger } from "@/features/referrals/referral-invitation-ledger";
+import { syntheticDotyposCustomerId } from "./workspace-fixtures.test-utils";
 import type { WorkspacePostgresTestDatabase } from "./workspace-postgres-test-database.test-utils";
 
 const redeemedAt = "2027-03-24T12:00:00Z";
@@ -26,9 +26,7 @@ export const redeemPassPromotions = async (
     readonly promotion: "discount" | "voucher";
   }
 ) => {
-  const customer = DotyposCustomerIdSchema.make(
-    (Math.floor(Math.random() * 900_000_000) + 100_000_000).toString()
-  );
+  const customer = syntheticDotyposCustomerId();
   const code = `W${crypto.randomUUID().replaceAll("-", "").slice(0, 15).toUpperCase()}`;
   await pool.query("update orders set dotypos_customer_id = $2 where id = $1", [
     orderId,
