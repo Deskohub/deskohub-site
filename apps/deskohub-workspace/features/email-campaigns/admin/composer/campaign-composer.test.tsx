@@ -8,9 +8,12 @@ import {
   test,
 } from "bun:test";
 import {
+  AdministrationCampaignUpdateInput,
   type AutomationTriggerKind,
   EmailId,
 } from "@deskohub/workspace-admin-api";
+import type { Editor } from "@tiptap/core";
+import { Schema } from "effect";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
@@ -19,6 +22,8 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import type { CampaignBodyNode } from "../../body/campaign-body-document";
+import type { CampaignPurpose } from "../../body/campaign-content";
 import {
   campaignAudienceIdSchema,
   campaignIdSchema,
@@ -826,4 +831,260 @@ describe("going back to the campaign's own text", () => {
       content: { "cs-CZ": { subject: "Just written" } },
     });
   });
+
+  /** One thing an administrator does in the composer. */
+  type Step =
+    | { readonly pick: keyof typeof libraryEmails | "own" }
+    | { readonly purpose: CampaignPurpose }
+    | { readonly subject: string }
+    | "edit the body and undo it"
+    | "save"
+    | "fail to save"
+    | "reopen";
+
+  /** A text as `dhw` stores it: without the attributes the editor adds. */
+  const linkedBody: CampaignBodyNode = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Synthetic link",
+            marks: [{ type: "link", attrs: { href: "https://example.com" } }],
+          },
+        ],
+      },
+    ],
+  };
+  const storedFields = (
+    ...input: Parameters<typeof savedFields>
+  ): CampaignComposerFields => {
+    const fields = savedFields(...input);
+    return {
+      ...fields,
+      locales: {
+        ...fields.locales,
+        "cs-CZ": { ...fields.locales["cs-CZ"], body: linkedBody },
+      },
+    };
+  };
+
+  const libraryEmailNames = ["offer", "notice", "reminder"] as const;
+
+  /** What the server holds for a campaign linked to a library email. */
+  const linkedTo = (email: keyof typeof libraryEmails) =>
+    storedFields(`${email} text`, libraryEmails[email]);
+
+  /** Does `steps` in a composer whose saves reach a server of its own. */
+  const walk = async (
+    opened: CampaignComposerFields,
+    steps: readonly Step[]
+  ) => {
+    operations.install();
+    let stored = opened;
+    const element = () =>
+      composerElement("once", "en-US", {
+        fields: stored,
+        publishedEmails: Object.values(libraryEmails),
+      });
+    let view = render(await element());
+    const submit = async () => {
+      const sent = operations.requests("updateCampaign").length;
+      await submitComposer(view);
+      expect(operations.requests("updateCampaign")).toHaveLength(sent + 1);
+    };
+    const save = async () => {
+      await submit();
+      const { content, emailId, purpose } = Schema.decodeUnknownSync(
+        AdministrationCampaignUpdateInput
+      )(lastUpdate());
+      const linked = libraryEmailNames.find(
+        (name) => libraryEmails[name].emailId === emailId
+      );
+      stored = linked
+        ? linkedTo(linked)
+        : storedFields(content?.["cs-CZ"]?.subject ?? "", {
+            purpose: purpose ?? stored.purpose,
+          });
+      operations.respond("updateCampaign", { _tag: "Success", output: {} });
+      view.rerender(await element());
+      return stored;
+    };
+    for (const step of steps) {
+      if (step === "save") await save();
+      else if (step === "fail to save") {
+        await submit();
+        operations.respond("updateCampaign", {
+          _tag: "Failure",
+          code: "service-unavailable",
+          message: "Synthetic failure",
+        });
+      } else if (step === "reopen") {
+        cleanup();
+        view = render(await element());
+      } else if (step === "edit the body and undo it") {
+        const { editor } =
+          view.container.querySelector<HTMLElement & { editor?: Editor }>(
+            ".ProseMirror"
+          ) ?? {};
+        if (!editor) throw new Error("no body editor");
+        act(() => {
+          editor.commands.insertContent("x");
+          editor.commands.undo();
+        });
+      } else if ("pick" in step) {
+        await pickEmail(
+          view,
+          step.pick === "own" ? undefined : libraryEmails[step.pick].title
+        );
+      } else if ("purpose" in step) {
+        const choice = view.container.querySelector(
+          `input[name="purpose"][value="${step.purpose}"]`
+        );
+        if (!choice) throw new Error("no such purpose");
+        await act(async () => {
+          fireEvent.click(choice);
+        });
+      } else {
+        const [subject] = view.getAllByRole("textbox", {
+          name: m.emailCampaignsComposerSubjectLabel({}, { locale: "en-US" }),
+        });
+        if (!subject) throw new Error("no subject field");
+        await act(async () => {
+          fireEvent.change(subject, { target: { value: step.subject } });
+        });
+      }
+    }
+    const { purpose, locales, emailId } = await save();
+    expect(emailId).toBeUndefined();
+    return { purpose, subject: locales["cs-CZ"].subject };
+  };
+
+  const ownText = storedFields("Own text", { purpose: "marketing" });
+  const service = { purpose: "operational" } as const;
+  const write = { subject: "Just written" } as const;
+  const own = { pick: "own" } as const;
+  const offer = { pick: "offer" } as const;
+  const notice = { pick: "notice" } as const;
+
+  test.each<[string, CampaignComposerFields, readonly Step[]]>([
+    [
+      "picking it again and saving",
+      linkedTo("offer"),
+      [own, service, offer, "save", own],
+    ],
+    [
+      "saving a service email in between",
+      linkedTo("offer"),
+      [own, service, notice, "save", offer, "save", own],
+    ],
+    [
+      "switching twice and saving",
+      linkedTo("offer"),
+      [own, service, notice, offer, "save", own],
+    ],
+    [
+      "going back and forth twice",
+      linkedTo("offer"),
+      [own, service, offer, "save", own, service, offer, "save", own],
+    ],
+    [
+      "undoing an edit",
+      linkedTo("offer"),
+      [own, service, "edit the body and undo it", offer, "save", own],
+    ],
+    [
+      "a service text of the campaign's own was saved before",
+      linkedTo("notice"),
+      [own, "save", offer, "save", "reopen", own],
+    ],
+    [
+      "its text was saved as a service text of the campaign's own",
+      linkedTo("offer"),
+      [own, service, "save", offer, "save", own],
+    ],
+    [
+      "a purpose was chosen for no text",
+      initialFields,
+      [service, offer, "save", own],
+    ],
+    [
+      "reopening the campaign",
+      linkedTo("offer"),
+      [own, service, notice, "save", "reopen", offer, "save", own],
+    ],
+  ])(
+    "a marketing email's text stays marketing after %s",
+    async (_order, opened, steps) => {
+      expect(await walk(opened, steps)).toEqual({
+        purpose: "marketing",
+        subject: "offer text",
+      });
+    }
+  );
+
+  test("the campaign's saved text keeps the purpose it was saved with", async () => {
+    expect(await walk(ownText, [service, offer, "save", own])).toEqual({
+      purpose: "marketing",
+      subject: "Own text",
+    });
+  });
+
+  test.each<[string, CampaignComposerFields, readonly Step[], CampaignPurpose]>(
+    [
+      ["saving an email", ownText, [write, notice, "save", own], "marketing"],
+      [
+        "saving two emails",
+        ownText,
+        [write, notice, "save", offer, "save", own],
+        "marketing",
+      ],
+      [
+        "saving it and then an email",
+        ownText,
+        [write, "save", notice, "save", own],
+        "marketing",
+      ],
+      [
+        "going back twice",
+        ownText,
+        [write, notice, "save", own, offer, "save", own],
+        "marketing",
+      ],
+      [
+        "saving each email twice",
+        ownText,
+        [write, notice, "save", "save", offer, "save", "save", own],
+        "marketing",
+      ],
+      [
+        "a save that failed",
+        ownText,
+        [write, notice, "fail to save", own],
+        "marketing",
+      ],
+      [
+        "saving the email it replaced",
+        linkedTo("notice"),
+        [own, write, notice, "save", own],
+        "operational",
+      ],
+      [
+        "a purpose chosen for it",
+        linkedTo("offer"),
+        [own, service, write, offer, "save", own],
+        "operational",
+      ],
+    ]
+  )(
+    "text written in the campaign survives %s, with its purpose",
+    async (_order, opened, steps, purpose) => {
+      expect(await walk(opened, steps)).toEqual({
+        purpose,
+        subject: "Just written",
+      });
+    }
+  );
 });

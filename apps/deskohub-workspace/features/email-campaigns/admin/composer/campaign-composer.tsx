@@ -166,6 +166,7 @@ export function CampaignComposer({
       editable,
       form,
       initialFields,
+      onSaved: ownText.keepWritten,
       routeLocale,
     });
   const unsavedChanges = form.formState.isDirty;

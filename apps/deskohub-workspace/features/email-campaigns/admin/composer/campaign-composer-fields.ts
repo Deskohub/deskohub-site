@@ -14,6 +14,7 @@ import {
   CampaignBodyNode as CampaignBodyNodeSchema,
   campaignBodyFormatVersion,
 } from "../../body/campaign-body-document";
+import { campaignBodySchema } from "../../body/campaign-body-extensions";
 import {
   type CampaignBodyIssue,
   campaignBodyIssues,
@@ -119,6 +120,25 @@ export const hasLocaleContent = (fields: CampaignComposerLocaleFields) =>
   fields.preheader.trim().length > 0 ||
   fields.operationalReason.trim().length > 0 ||
   !isCampaignBodyEmpty(fields.body);
+
+/**
+ * Whether two sets of texts read the same. Bodies compare as the editor reads
+ * them: it spells out attributes a stored body leaves out, so undoing an edit
+ * doesn't bring back the same JSON.
+ */
+export const sameLocaleContents = (
+  a: CampaignComposerFields["locales"],
+  b: CampaignComposerFields["locales"]
+) =>
+  campaignLocales.every(
+    (locale) =>
+      (["subject", "preheader", "operationalReason"] as const).every(
+        (field) => a[locale][field].trim() === b[locale][field].trim()
+      ) &&
+      campaignBodySchema
+        .nodeFromJSON(a[locale].body)
+        .eq(campaignBodySchema.nodeFromJSON(b[locale].body))
+  );
 
 /**
  * The locales the composer edits. An audience restricted to one locale needs

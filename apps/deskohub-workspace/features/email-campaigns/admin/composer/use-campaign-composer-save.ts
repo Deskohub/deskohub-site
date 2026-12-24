@@ -69,6 +69,7 @@ export const useCampaignComposerSave = ({
   editable,
   form,
   initialFields,
+  onSaved,
   routeLocale,
 }: {
   readonly audience: AudienceOption | undefined;
@@ -78,6 +79,8 @@ export const useCampaignComposerSave = ({
   readonly editable: readonly Locale[];
   readonly form: CampaignComposerForm;
   readonly initialFields: CampaignComposerFields;
+  /** The saved campaign was updated; its page hasn't refreshed yet. */
+  readonly onSaved: () => void;
   readonly routeLocale: Locale;
 }) => {
   const router = useRouter();
@@ -109,6 +112,7 @@ export const useCampaignComposerSave = ({
     onSuccess: () => {
       // Edits made while the save ran stay unsaved.
       form.reset(submittedFields, { keepValues: true });
+      onSaved();
       startRefresh(() => router.refresh());
     },
     onFailure: setSaveError,
