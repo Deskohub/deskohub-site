@@ -51,6 +51,32 @@ const matchesAccessDeliveryRefresh = (refreshAt: Temporal.Instant | null) =>
     ? isNull(workspaceReservations.accessDeliveryRefreshAt)
     : eq(workspaceReservations.accessDeliveryRefreshAt, refreshAt);
 
+/**
+ * What a completed send records. The first one finishes the booking and
+ * closes any refresh it delivered. A later one, of new access details, keeps
+ * the finish date and moves its generation's instant to its own completion,
+ * which dates the current delivery outcome. So a delivered booking carries a
+ * refresh instant only when an earlier delivery finished it.
+ */
+const completedDelivery = (completedAt: Temporal.Instant) => {
+  const at = sql`${completedAt.toString()}::timestamptz`;
+  return {
+    fulfillmentState: "fulfilled" as const,
+    fulfilledAt: sql`coalesce(${workspaceReservations.fulfilledAt}, ${at})`,
+    accessDeliveryRefreshAt: sql`case when ${workspaceReservations.fulfilledAt} is not null then ${at} end`,
+  };
+};
+
+/**
+ * A cancellation in progress owns the row by its `updated_at`, so what the
+ * customer's send does meanwhile is recorded without moving it.
+ */
+const recordedSendAt = () =>
+  sql`case when ${workspaceReservations.reservationState} = 'cancelling' then ${workspaceReservations.updatedAt} else ${Temporal.Now.instant().toString()}::timestamptz end`;
+
+/** When the current delivery completed; `greatest` skips an unset refresh. */
+const currentDeliveryCompletedAt = sql`greatest(${workspaceReservations.fulfilledAt}, ${workspaceReservations.accessDeliveryRefreshAt})`;
+
 export interface PaidFulfillmentProgress
   extends Pick<
     WorkspaceReservationRow,
@@ -376,7 +402,7 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               activeCustomerEmailDeliveryLocale: input.locale,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -412,7 +438,7 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               activeCustomerEmailDeliveryOpenSpaceTables: sql`coalesce(${tableNames}, ${input.tableNames})`,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -448,7 +474,7 @@ export class FulfillmentLedger extends Context.Service<
               // so the next generation resolves the current preference again.
               activeCustomerEmailDeliveryLocale: null,
               activeCustomerEmailDeliveryOpenSpaceTables: null,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -523,12 +549,11 @@ export class FulfillmentLedger extends Context.Service<
           const [updated] = yield* db
             .update(workspaceReservations)
             .set({
-              fulfillmentState: "fulfilled",
-              fulfilledAt: input.fulfilledAt,
+              ...completedDelivery(input.fulfilledAt),
               // A recovery keeps the failure's time, so a status replay
               // knows the reservation failed before it recovered.
               fulfillmentFailureCode: null,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -550,8 +575,7 @@ export class FulfillmentLedger extends Context.Service<
             eq(workspaceReservations.fulfillmentState, "awaiting_delivery"),
             and(
               eq(workspaceReservations.fulfillmentState, "fulfilled"),
-              sql`${workspaceReservations.fulfilledAt} is not null`,
-              lt(workspaceReservations.fulfilledAt, input.failedAt)
+              sql`${currentDeliveryCompletedAt} < ${input.failedAt.toString()}::timestamptz`
             ),
             and(
               eq(workspaceReservations.fulfillmentState, "failed"),
@@ -567,12 +591,12 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               fulfillmentState: "failed",
-              // A bounce of a refreshed link cannot erase an earlier
-              // completion of the reservation itself.
-              fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is null then null else ${workspaceReservations.fulfilledAt} end`,
+              // A bounce undoes only a first delivery. Later ones, also those
+              // that once overwrote the finish date, leave a refresh instant.
+              fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is not null then ${workspaceReservations.fulfilledAt} end`,
               fulfillmentFailedAt: input.failedAt,
               fulfillmentFailureCode: input.failureCode,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -593,14 +617,13 @@ export class FulfillmentLedger extends Context.Service<
             const updated = yield* db
               .update(workspaceReservations)
               .set({
-                fulfillmentState: "fulfilled",
-                fulfilledAt: input.fulfilledAt,
+                ...completedDelivery(input.fulfilledAt),
                 activeCustomerEmailDeliveryId: input.customerEmailDeliveryId,
                 // Recording the accepted send closes its idempotency generation,
                 // so a later recovery resolves the current preference again.
                 activeCustomerEmailDeliveryLocale: null,
                 activeCustomerEmailDeliveryOpenSpaceTables: null,
-                updatedAt: Temporal.Now.instant(),
+                updatedAt: recordedSendAt(),
               })
               .where(
                 and(
@@ -629,7 +652,7 @@ export class FulfillmentLedger extends Context.Service<
               fulfillmentState: "failed",
               fulfillmentFailedAt: input.failedAt,
               fulfillmentFailureCode: input.failureCode,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(

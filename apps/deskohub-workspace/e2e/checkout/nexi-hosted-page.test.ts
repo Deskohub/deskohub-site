@@ -66,6 +66,7 @@ const observe = (
   cardDataRejections: 0,
   isReturnUrl: false,
   responses: [],
+  serverErrors: 0,
   snapshot: cardFormSnapshot(),
   url: "https://xpaysandbox.nexigroup.com/hpp/nexi/session/card",
   ...overrides,
@@ -282,12 +283,22 @@ test("classifies payment progress, return, and missing snapshots", () => {
   expect(classifyNexiHostedPage(observe({ snapshot: "" }))).toEqual({
     kind: "snapshot-unavailable",
   });
+});
+
+test("blames a Nexi server error only for an unknown page of Nexi's own", () => {
+  const unknown = { serverErrors: 1, snapshot: '- generic [ref=e2]: "..."' };
+  const providerServerError = (
+    overrides: Partial<NexiHostedPageObservation>
+  ) => {
+    const state = classifyNexiHostedPage(observe({ ...unknown, ...overrides }));
+    return state.kind === "unknown" && state.providerServerError;
+  };
+  expect(providerServerError({})).toBe(true);
+  expect(providerServerError({ serverErrors: 0 })).toBe(false);
+  expect(providerServerError({ url: undefined })).toBe(false);
   expect(
-    classifyNexiHostedPage(
-      observe({
-        responses: [{ endpoint: "state", method: "GET", status: 500 }],
-        snapshot: '- generic [ref=e2]: "..."',
-      })
-    )
-  ).toEqual({ kind: "unknown", providerServerError: true });
+    providerServerError({
+      url: "https://workspace.example.test/en-US/checkout/pay/return/synthetic",
+    })
+  ).toBe(false);
 });

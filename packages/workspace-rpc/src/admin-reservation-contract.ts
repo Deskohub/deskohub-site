@@ -135,8 +135,9 @@ const AdministrationReservationStatusFilter = Schema.Literals([
 
 /**
  * The reservation states an admin list can filter by: every shared state,
- * plus `needs_attention`, the operator queue of reservations owing a refund
- * or with a customer withdrawal whose settlement keeps failing. Campaign
+ * plus `needs_attention`, the operator queue of reservations owing a refund,
+ * with a customer withdrawal whose settlement keeps failing, or whose new
+ * access details are not getting through after a move. Campaign
  * audiences keep the shared states, so stored audiences stay readable by
  * released `dhw` binaries.
  */

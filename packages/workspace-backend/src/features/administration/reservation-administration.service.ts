@@ -52,8 +52,10 @@ import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "../reservation/backend/workspace-reservation.service";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import {
   canCancelReservation,
+  getCancellationBlockingDelivery,
   REQUESTED_CANCELLATION_RETRY_AFTER_MS,
 } from "../reservation/reservation-cancellation-policy";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
@@ -87,8 +89,9 @@ type ReservationCancellationResult = {
 
 /**
  * The new invoice a restore issues for the one cancelled with the
- * reservation. Issuing or sending it can fail after the restore committed;
- * the restore stands. `retrying`: the paid-fulfillment queue retries it.
+ * reservation, or for the one the cancellation kept from being issued.
+ * Issuing or sending it can fail after the restore committed; the restore
+ * stands. `retrying`: the paid-fulfillment queue retries it.
  * `failed`: nothing retries it on its own; the customer's post-order page
  * offers the invoice (or resends an issued one), and a rerun of the restore
  * issues one still owed. `not_issued`: the cancelled invoice could not be
@@ -103,7 +106,7 @@ type ReservationRestorationInvoice = {
 
 export type ReservationAdministrationRestorationResult =
   ReservationRestorationResult & {
-    /** `null` when the reservation's invoice wasn't cancelled with it, or it had none. */
+    /** `null` when no invoice was owed. */
     readonly invoice: ReservationRestorationInvoice | null;
   };
 
@@ -132,17 +135,17 @@ export type ReservationCancellationInput = {
 
 /**
  * What a repeated restore did: the reservation was already restored, so only
- * the replacement invoice it may still owe counts. An invoice that exists now
+ * the invoice it may still owe counts. An invoice that exists now
  * was issued, whatever happened to its email.
  */
-const replacementVerdict = (
+const restoredInvoiceVerdict = (
   invoice: ReservationRestorationInvoice | null
 ): AdministrationVerdict => {
   if (!invoice) return "unchanged";
   if (invoice.invoiceId) return "changed";
   return invoice.outcome === "retrying"
     ? "under-way"
-    : { failed: "ReplacementInvoiceNotIssued" };
+    : { failed: "RestoredInvoiceNotIssued" };
 };
 
 interface IReservationAdministrationService {
@@ -538,6 +541,53 @@ export class ReservationAdministrationService extends Context.Service<
       };
 
       /**
+       * Issues the invoice a finished booking asked for at payment and never
+       * got, because paid fulfillment issues none for a cancelled booking.
+       * Without a requested invoice, or once one exists, it issues nothing. A
+       * failure keeps the restore, and a rerun of the restore issues it.
+       */
+      const issueWithheldInvoice = Effect.fnUntraced(
+        function* (reservationId: WorkspaceReservationId) {
+          const reservation = yield* reservations.findById(reservationId);
+          if (!reservation || !isFulfilledReservation(reservation)) return null;
+          yield* reservationInvoices.issueAfterFulfillment({ reservationId });
+          const issued = yield* readReservationInvoiceStanding(
+            db,
+            reservationId
+          );
+          return issued
+            ? ({
+                outcome: "issued",
+                invoiceId: issued.id,
+                invoiceNumber: issued.invoiceNumber,
+              } satisfies ReservationRestorationInvoice)
+            : null;
+        },
+        (effect, reservationId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logFatal(
+                "The restored reservation's invoice could not be issued; a rerun of the restore issues it.",
+                cause
+              ).pipe(
+                Effect.andThen(
+                  readReservationInvoiceStanding(db, reservationId).pipe(
+                    Effect.orElseSucceed(() => null)
+                  )
+                ),
+                Effect.map(
+                  (issued): ReservationRestorationInvoice => ({
+                    outcome: "failed",
+                    invoiceId: issued?.id ?? null,
+                    invoiceNumber: issued?.invoiceNumber ?? null,
+                  })
+                )
+              )
+            )
+          )
+      );
+
+      /**
        * Issues the replacement of the invoice cancelled with the reservation,
        * once the restore committed, through the issuance the cancelled one
        * came from: a credit note is never undone, so the restored reservation
@@ -556,12 +606,12 @@ export class ReservationAdministrationService extends Context.Service<
             Effect.logFatal(
               "The restored reservation's invoice could not be read, so no replacement was issued; a rerun of the restore issues it.",
               cause
-            ).pipe(Effect.as(null))
+            ).pipe(Effect.as("unread" as const))
           )
         );
-        if (!(standing && isInvoiceReplacedOnRestoration(standing))) {
-          return null;
-        }
+        if (standing === "unread") return null;
+        if (!standing) return yield* issueWithheldInvoice(reservationId);
+        if (!isInvoiceReplacedOnRestoration(standing)) return null;
         const plan = yield* reservationInvoices
           .planRestoredInvoice({ reservationId })
           .pipe(Effect.result);
@@ -721,7 +771,7 @@ export class ReservationAdministrationService extends Context.Service<
             yield* reportVerdict(
               restored.outcome === "restored"
                 ? "changed"
-                : replacementVerdict(invoice)
+                : restoredInvoiceVerdict(invoice)
             );
             return { ...restored, invoice };
           }
@@ -861,9 +911,10 @@ const cancellationFailed = (
 
 /** Why a reservation that can't be cancelled in its current state is refused. */
 const getUncancellableReservationError = (
-  current: Pick<WorkspaceReservation, "fulfillmentState">
+  current: Pick<WorkspaceReservation, "fulfillmentState" | "fulfilledAt">
 ) => {
-  if (current.fulfillmentState === "awaiting_delivery") {
+  const delivery = getCancellationBlockingDelivery(current);
+  if (delivery === "awaiting_delivery") {
     return new ReservationAdministrationError({
       code: "not_cancellable",
       reason: "delivery_in_progress",
@@ -871,7 +922,7 @@ const getUncancellableReservationError = (
         "The confirmation email is still being delivered. Try again after delivery completes.",
     });
   }
-  if (current.fulfillmentState === "processing") {
+  if (delivery === "processing") {
     return new ReservationAdministrationError({
       code: "not_cancellable",
       reason: "confirmation_in_progress",

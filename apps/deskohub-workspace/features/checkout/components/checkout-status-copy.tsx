@@ -1,3 +1,7 @@
+import {
+  type AccessUpdate,
+  getOrderAccessUpdate,
+} from "@deskohub/workspace-domain/features/checkout/access-update";
 import Interpolate from "@doist/react-interpolate";
 import { Predicate } from "effect";
 import {
@@ -163,6 +167,22 @@ const statusCopy: Readonly<Record<CheckoutStatusKind, StatusCopyEntry>> = {
   },
 };
 
+/** A finished booking whose new access details haven't reached the customer. */
+const accessUpdateCopy: Readonly<Record<AccessUpdate, StatusCopyEntry>> = {
+  pending: {
+    title: m.checkoutStatusAccessUpdatePendingTitle,
+    lead: m.checkoutStatusAccessUpdatePendingLead,
+    tone: "pending",
+    Icon: MailCheck,
+  },
+  failed: {
+    title: m.checkoutStatusAccessUpdateFailedTitle,
+    lead: m.checkoutStatusAccessUpdateFailedLead,
+    tone: "warning",
+    Icon: AlertTriangle,
+  },
+};
+
 /** Shows the recipient so the customer can spot a mistyped address. */
 const getConfirmationRecipientLead = (
   template: string,
@@ -204,7 +224,10 @@ export const getCheckoutStatusCopy = (
   status: CheckoutStatusViewModel,
   locale: Locale
 ): CheckoutStatusCopy => {
-  const { title, lead, tone, Icon } = statusCopy[status.status];
+  const accessUpdate = getOrderAccessUpdate(status);
+  const { title, lead, tone, Icon } = accessUpdate
+    ? accessUpdateCopy[accessUpdate]
+    : statusCopy[status.status];
   return {
     title: title({}, { locale }),
     lead: getStatusLead(lead, status, locale),

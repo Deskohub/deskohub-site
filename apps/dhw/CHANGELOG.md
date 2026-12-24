@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.46.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.45.0...dhw-v1.46.0) (2026-12-23)
+
+
+### Features
+
+* **dhw:** warn before cancelling an active pass's invoice ([014601d](https://github.com/Deskohub/deskohub-site/commit/014601db68570100a26b8c88901a4120da45a6c2))
+* **dhw:** warn before cancelling an active pass's invoice ([9631856](https://github.com/Deskohub/deskohub-site/commit/9631856e922f53195e1c63a5f0f9c75d21bf0f42))
+
+
+### Bug Fixes
+
+* **dhw:** describe the customer list as reservations and paid passes ([093e938](https://github.com/Deskohub/deskohub-site/commit/093e9384c05225080fe65d2f395bdd088b24176c))
+* show email dates, products and statuses in the recipient's language ([a601250](https://github.com/Deskohub/deskohub-site/commit/a601250b73da0ae8ec5f47871e5ff076a4bbcf89))
+
 ## [1.45.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.44.0...dhw-v1.45.0) (2026-12-23)
 
 

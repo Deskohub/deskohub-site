@@ -12,6 +12,8 @@ import {
   reservationStatusLabels,
   reservationStatusNoteLabels,
 } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
+import { getAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 
 /**
  * Whether an administrator may restore a cancelled reservation: a paid,
@@ -82,6 +84,9 @@ export type ReservationStatusInput = {
   readonly dotyposStatus?: "NEW" | "CONFIRMED" | "CANCELLED";
   readonly failureCode?: string | null;
   readonly fulfillmentState: FulfillmentState;
+  readonly fulfilledAt: Temporal.Instant | null;
+  /** New access details are not getting through (`accessUpdateFailedCondition`). */
+  readonly accessUpdateFailed?: boolean;
   readonly latePayment?: boolean;
   readonly latePaymentRecovery?:
     | "pending"
@@ -138,6 +143,17 @@ const isReservation =
 const isFulfillment =
   (state: FulfillmentState) => (input: ReservationStatusInput) =>
     input.fulfillmentState === state;
+
+const accessUpdateOf = (input: ReservationStatusInput) =>
+  getAccessUpdate({
+    finished: isFulfilledReservation(input),
+    fulfillment: input.fulfillmentState,
+    failed: input.accessUpdateFailed,
+  });
+
+/** The confirmation, or a finished booking's new access details, failed. */
+const isDeliveryFailed = (input: ReservationStatusInput) =>
+  input.fulfillmentState === "failed" || accessUpdateOf(input) === "failed";
 
 const isCancelled = isReservation("cancelled");
 
@@ -273,12 +289,14 @@ const lifecycleRules: readonly ReservationStatusRule<AdministrationReservationLi
         ),
     },
     {
-      applies: isFulfillment("failed"),
-      result: () =>
+      applies: isDeliveryFailed,
+      result: (input) =>
         getLifecycle(
-          "paid",
+          isFulfilledReservation(input) ? "complete" : "paid",
           "confirmation_issue",
-          ["started", "held", "paid"],
+          isFulfilledReservation(input)
+            ? ["started", "held", "paid", "complete"]
+            : ["started", "held", "paid"],
           "attention"
         ),
     },
@@ -303,7 +321,17 @@ const lifecycleRules: readonly ReservationStatusRule<AdministrationReservationLi
         ),
     },
     {
-      applies: isFulfillment("fulfilled"),
+      applies: (input) => accessUpdateOf(input) === "pending",
+      result: () =>
+        getLifecycle(
+          "complete",
+          "being_confirmed",
+          ["started", "held", "paid", "complete"],
+          "neutral"
+        ),
+    },
+    {
+      applies: isFulfilledReservation,
       result: () =>
         getLifecycle(
           "complete",
@@ -388,9 +416,14 @@ const statusRules: readonly ReservationStatusRule<AdministrationReservationStatu
     ),
     statusRule(isAbandonedAfterProviderCutoff, "cancelled", "abandoned"),
     statusRule(isCancelled, "cancelled", "cancelled"),
-    statusRule(isFulfillment("failed"), "attention", "confirmation_issue"),
+    statusRule(isDeliveryFailed, "attention", "confirmation_issue"),
     statusRule(isReservation("cancelling"), "in_progress", "cancelling"),
-    statusRule(isFulfillment("fulfilled"), "complete", "complete"),
+    statusRule(
+      (input) => accessUpdateOf(input) === "pending",
+      "complete",
+      "delivering_confirmation"
+    ),
+    statusRule(isFulfilledReservation, "complete", "complete"),
     statusRule(isReservation("hold_expired"), "cancelled", "expired"),
     statusRule(
       isFulfillment("awaiting_delivery"),
@@ -427,3 +460,14 @@ export const getAdministrationReservationStatus = (
     () => getStatus("in_progress", "in_progress"),
     input
   );
+
+/**
+ * Whether the reservation counts as completed. One whose new access details
+ * failed needs attention, and is still completed.
+ */
+export const isCompletedReservation = (input: ReservationStatusInput) =>
+  isFulfilledReservation(input) &&
+  getAdministrationReservationStatus({
+    ...input,
+    fulfillmentState: "fulfilled",
+  }).group === "complete";

@@ -65,13 +65,15 @@ const setUp = async (
     readonly invoice?: {
       readonly billing?: ReservationBillingSelection;
     };
+    /** The buyer an uninvoiced booking asked at payment to be invoiced. */
+    readonly requested?: ReservationBillingSelection;
   } = {}
 ) => {
   const database = requireTestDatabase(testDatabase);
   const kit = makeInvoiceCancellationTestKit(database);
   const { reservation } = await (options.invoice
     ? kit.issueReservationInvoice(options.invoice)
-    : kit.createPaidReservation());
+    : kit.createPaidReservation({ billing: options.requested }));
   const actor = await kit.makeActor(`reservation-notices-${reservation.id}`);
   const dotyposReservationId = requireValue(
     reservation.dotyposReservationId,
@@ -454,6 +456,22 @@ describe.skipIf(!testDatabase)(
         expect(await booking.recordRestore()).toBe("succeeded");
       }));
 
+    test("a repeated restore follows the invoice the cancellation withheld", () =>
+      withBooking({ requested: frozenBuyer }, async (booking) => {
+        await booking.recordCancel();
+        booking.refuseInDotypos("updateCustomerBillingDetails");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe(
+          "failed: RestoredInvoiceNotIssued"
+        );
+        expect(await booking.invoiceCount()).toBe(0);
+        booking.refuseInDotypos();
+        booking.provider.respondWith(() => "refuse");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.invoiceCount()).toBe(1);
+        expect(await booking.recordRestore()).toBe("replayed");
+      }));
+
     describe.each([
       ["post-order", {}],
       ["payment", { billing: frozenBuyer }],
@@ -486,11 +504,11 @@ describe.skipIf(!testDatabase)(
             expect(await booking.recordRestore()).toBe(
               origin === "payment"
                 ? "succeeded"
-                : "failed: ReplacementInvoiceNotIssued"
+                : "failed: RestoredInvoiceNotIssued"
             );
             booking.stopQueue();
             expect(await booking.recordRestore()).toBe(
-              "failed: ReplacementInvoiceNotIssued"
+              "failed: RestoredInvoiceNotIssued"
             );
             expect(await booking.invoiceCount()).toBe(1);
           }));

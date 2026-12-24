@@ -3,14 +3,13 @@ import "server-only";
 import {
   type AdministrationOperationError,
   campaignOperations,
-  OperationInputInvalid,
 } from "@deskohub/workspace-admin-api";
 import {
   CampaignOperationCall,
   encodedCampaignOperationInput,
 } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-operation-wire";
 import { reportAnsweredFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
-import { Effect, Match, Schema, Struct } from "effect";
+import { Effect, Match, Schema } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import {
   type AdministrationPath,

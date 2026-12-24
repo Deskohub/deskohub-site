@@ -1,3 +1,4 @@
+import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
 import { Effect, Layer, Option, Schema } from "effect";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -297,7 +298,8 @@ async function renderReservationStatus({
       <RouteAutoRefresh
         enabled={
           Boolean(paymentMethods) ||
-          checkoutStatusTraits[status.status].autoRefresh
+          checkoutStatusTraits[status.status].autoRefresh ||
+          getOrderAccessUpdate(status) === "pending"
         }
         refreshAt={
           paymentMethods?.expiresAt ??
