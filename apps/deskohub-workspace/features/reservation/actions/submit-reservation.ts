@@ -41,7 +41,9 @@ const submitReservationAction = defineWorkspaceAction(
         const { transport, preview } = yield* checkoutBackend;
         return transport === "local"
           ? yield* submitReservationLocally(input, documents).pipe(
-              Effect.provide(VercelQueuePublisher)
+              Effect.provide(
+                Layer.merge(VercelQueuePublisher, QrPaymentsReleaseGateRequest)
+              )
             )
           : yield* submitReservationRemotely(input, documents, preview);
       })
@@ -49,8 +51,7 @@ const submitReservationAction = defineWorkspaceAction(
       Effect.provide(
         Layer.mergeAll(
           ReferralReleaseGateRequest,
-          SavedPaymentMethodsReleaseGateRequest,
-          QrPaymentsReleaseGateRequest
+          SavedPaymentMethodsReleaseGateRequest
         )
       )
     )

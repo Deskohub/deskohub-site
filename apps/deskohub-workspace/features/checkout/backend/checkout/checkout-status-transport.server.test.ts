@@ -112,17 +112,6 @@ mock.module("@/shared/backend/queue/vercel-queue-publisher", () => ({
       ),
   }),
 }));
-const seatingMap = await import(
-  "@/features/reservation/backend/seating-map-release-gate"
-);
-mock.module("@/features/reservation/backend/seating-map-release-gate", () => ({
-  SeatingMapReleaseGate: new Proxy(seatingMap.SeatingMapReleaseGate, {
-    get: (target, key, receiver) =>
-      key === "Live"
-        ? seatingMap.SeatingMapReleaseGate.fromDecision(true)
-        : Reflect.get(target, key, receiver),
-  }),
-}));
 const reviewAccounts = await import("@/features/review-accounts");
 mock.module("@/features/review-accounts", () => ({
   ...reviewAccounts,
@@ -253,7 +242,6 @@ test("expires the refresh's tags and records its payment analytics without publi
       returnOutcome: "success",
       includeSupportContact: false,
       provider: "nexi",
-      release: { seatingMap: true },
     },
   ]);
 });

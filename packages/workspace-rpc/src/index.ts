@@ -222,7 +222,6 @@ export {
 } from "./admin-reservations";
 export {
   AvatarCommitRequest,
-  AvatarReleaseRequest,
   AvatarRpcs,
   AvatarUnavailable,
 } from "./avatar";
@@ -295,9 +294,7 @@ export {
   CustomerInvoicesUnavailable,
 } from "./customer-invoices";
 export {
-  authGatewayPasskeyGateHeader,
   authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
   EdgeGatewayRpcs,
   GatewaySurfaceRejected,
   gatewayRequestBodyLimit,

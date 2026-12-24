@@ -4,7 +4,6 @@ import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/feature
 import { Effect, Schema } from "effect";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
-import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { expireCacheTag } from "@/shared/backend/cache-invalidation";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
@@ -37,9 +36,6 @@ export const loadCheckoutStatusRemotely = Effect.fn(
   }: CheckoutStatusPageInput,
   preview: Preview
 ) {
-  const seatingMap = yield* SeatingMapReleaseGate.isOpen.pipe(
-    Effect.provide(SeatingMapReleaseGate.Live)
-  );
   const provider = yield* checkoutPaymentProviderMode;
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(requestHeaders, locale),
@@ -50,7 +46,6 @@ export const loadCheckoutStatusRemotely = Effect.fn(
         returnOutcome,
         ...(includeSupportContact !== undefined && { includeSupportContact }),
         provider,
-        release: { seatingMap },
       }),
     "protected-reservation"
   );

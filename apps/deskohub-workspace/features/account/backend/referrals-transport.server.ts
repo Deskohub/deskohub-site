@@ -42,11 +42,10 @@ export const referralOverviewWithTransport = Effect.fnUntraced(function* (
   if (transport === "local") return yield* accountReferralOverview(account);
 
   const caller = yield* referralCaller(baseLocale);
-  const released = yield* ReferralReleaseGate.isOpen;
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     caller,
     preview,
-    (client) => client.referralAccountSummary({ released, ...account }),
+    (client) => client.referralAccountSummary(account),
     "protected-reservation"
   );
   if (invalidated.length > 0) {
@@ -82,7 +81,7 @@ export const acknowledgeReferralNoticeWithTransport = Effect.fnUntraced(
     const { result, invalidated } = yield* withWorkspaceRpcClient(
       caller,
       preview,
-      (client) => client.acknowledgeSignupReferralNotice({ released: true }),
+      (client) => client.acknowledgeSignupReferralNotice(),
       "protected-reservation"
     );
     for (const tag of invalidated) updateTag(tag);

@@ -200,10 +200,10 @@ describe("Avatar.prepareUpload", () => {
     expect(calls.locked).toBe(1);
   });
 
-  test("refuses a withheld release before any media work, whatever the website answered", async () => {
+  test("refuses a withheld release before any media work", async () => {
     const calls = newCalls();
     const failure = await run(calls, { released: () => false }, (client) =>
-      Effect.flip(client["Avatar.prepareUpload"]({ released: true }))
+      Effect.flip(client["Avatar.prepareUpload"]({}))
     );
     expect(failure).toMatchObject({
       _tag: "AvatarUnavailable",

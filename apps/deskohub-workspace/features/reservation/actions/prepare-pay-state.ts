@@ -87,7 +87,7 @@ const preparePayStateAction = defineWorkspaceAction(
       );
       if (backend.transport !== "local") {
         return yield* preparePayStateRemotely(booking, backend.preview).pipe(
-          Effect.provide(releaseGates)
+          Effect.provide(ReferralReleaseGateRequest)
         );
       }
       return yield* Effect.gen(function* () {

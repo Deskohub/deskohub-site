@@ -5,7 +5,7 @@ import type { readBaseline } from "./baseline-reader";
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 const mutation = <S extends Schema.Top>(result: S) =>
   Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
-const release = Schema.Struct({ released: Schema.Boolean });
+const release = Schema.Struct({ released: Schema.optionalKey(Schema.Boolean) });
 const error = Schema.Union([
   Schema.TaggedStruct("AccountAccessRefused", {
     reason: Schema.Literals([
@@ -38,7 +38,7 @@ const schemasFor = (tag: string) => {
     case "Avatar.commitUpload":
       return {
         request: Schema.Struct({
-          released: Schema.Boolean,
+          released: Schema.optionalKey(Schema.Boolean),
           token: Schema.String,
         }),
         success: mutation(

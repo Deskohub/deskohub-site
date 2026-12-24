@@ -19,7 +19,12 @@ import {
 const continueReservationPaymentServices = Layer.merge(
   CheckoutService.Live,
   publicReservationPaymentStatusServices
-).pipe(Layer.provide(VercelQueuePublisher));
+).pipe(
+  Layer.provide(VercelQueuePublisher),
+  Layer.provideMerge(
+    Layer.merge(ReferralReleaseGateRequest, QrPaymentsReleaseGateRequest)
+  )
+);
 
 const continueReservationPaymentAction = defineWorkspaceAction(
   {
@@ -28,19 +33,14 @@ const continueReservationPaymentAction = defineWorkspaceAction(
     fallback: m.checkoutPaySubmitError,
     schema: continueReservationPaymentSchema,
   },
-  Effect.fnUntraced(
-    function* (input) {
-      const { transport, preview } = yield* checkoutBackend;
-      return transport === "local"
-        ? yield* continueReservationPaymentForAuthor(input).pipe(
-            Effect.provide(continueReservationPaymentServices)
-          )
-        : yield* continueReservationPaymentRemotely(input, preview);
-    },
-    Effect.provide(
-      Layer.merge(ReferralReleaseGateRequest, QrPaymentsReleaseGateRequest)
-    )
-  )
+  Effect.fnUntraced(function* (input) {
+    const { transport, preview } = yield* checkoutBackend;
+    return transport === "local"
+      ? yield* continueReservationPaymentForAuthor(input).pipe(
+          Effect.provide(continueReservationPaymentServices)
+        )
+      : yield* continueReservationPaymentRemotely(input, preview);
+  })
 );
 
 export const continueReservationPayment: typeof continueReservationPaymentAction =

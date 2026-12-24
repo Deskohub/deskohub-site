@@ -3,7 +3,6 @@
 import { Effect, Layer } from "effect";
 import { updateTag } from "next/cache";
 import { CheckoutPaymentRetryService } from "@/features/checkout/backend/checkout/checkout-payment-retry.service";
-import { paymentRelease } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { m } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
@@ -32,12 +31,12 @@ const preparePaymentRetryAction = defineWorkspaceAction(
       return yield* preparePaymentRetryForVisitor(input).pipe(
         Effect.provide(
           CheckoutPaymentRetryService.Live.pipe(
-            Layer.provide(VercelQueuePublisher)
+            Layer.provide(VercelQueuePublisher),
+            Layer.provideMerge(ReferralReleaseGateRequest)
           )
         )
       );
     }
-    const release = yield* paymentRelease;
     const caller = RequestCaller.protectedReservation(
       yield* currentRequestHeaders,
       input.locale
@@ -49,7 +48,6 @@ const preparePaymentRetryAction = defineWorkspaceAction(
       (client) =>
         client.preparePaymentRetry({
           orderId: input.orderId,
-          release,
           ...(mockEnabled && { mockPayments: true as const }),
           ...(mockEnabled &&
             mode === "fallback" && { connectionFallback: true as const }),
@@ -59,7 +57,7 @@ const preparePaymentRetryAction = defineWorkspaceAction(
     );
     for (const tag of invalidated) updateTag(tag);
     return result.retry;
-  }, Effect.provide(ReferralReleaseGateRequest))
+  })
 );
 
 export const preparePaymentRetry: typeof preparePaymentRetryAction = async (

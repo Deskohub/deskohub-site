@@ -9,7 +9,7 @@ import {
   type WebMcpPrepareQuoteRequest,
   WebMcpUnavailable,
 } from "@deskohub/workspace-rpc/web-mcp";
-import { ConfigProvider, Effect, Layer, type Schema } from "effect";
+import { ConfigProvider, Effect, type Schema } from "effect";
 
 const quote = {
   family: "cowork",
@@ -29,35 +29,6 @@ type FirewallVerdict = {
 let firewall: FirewallVerdict = { rateLimited: false };
 const checkRateLimit = mock(async () => firewall);
 mock.module("@vercel/firewall", () => ({ checkRateLimit }));
-
-let passesOpen = true;
-const passesGate = await import(
-  "@/features/passes/backend/cowork-passes-release-gate"
-);
-mock.module("@/features/passes/backend/cowork-passes-release-gate", () => ({
-  ...passesGate,
-  CoworkPassesReleaseGateForRun: Layer.succeed(
-    passesGate.CoworkPassesReleaseGate,
-    {
-      isOpen: Effect.sync(() => passesOpen),
-      decision: Effect.sync(() => passesOpen),
-    }
-  ),
-}));
-const overnightGate = await import(
-  "@/features/reservation/backend/overnight-stay-release-gate"
-);
-class DecidedOvernightStayReleaseGate extends overnightGate.OvernightStayReleaseGate {
-  static override readonly Live =
-    overnightGate.OvernightStayReleaseGate.fromDecision(false);
-}
-mock.module(
-  "@/features/reservation/backend/overnight-stay-release-gate",
-  () => ({
-    ...overnightGate,
-    OvernightStayReleaseGate: DecidedOvernightStayReleaseGate,
-  })
-);
 
 const preparation = await import(
   "@deskohub/workspace-backend/features/agent-tools/browser-pass-preparation"
@@ -155,7 +126,6 @@ const prepare = (setting: string | undefined, request = formRequest()) =>
 
 beforeEach(() => {
   firewall = { rateLimited: false };
-  passesOpen = true;
   checkRateLimit.mockClear();
   remoteOutcome = Effect.succeed({ _tag: "Quoted", quote });
   prepareLocal.mockClear();
@@ -188,10 +158,7 @@ test.each([
         undefined,
         expect.any(Function)
       );
-      expect(webMcpPrepareQuote).toHaveBeenCalledWith({
-        input,
-        release: { coworkPasses: true, overnight: false },
-      });
+      expect(webMcpPrepareQuote).toHaveBeenCalledWith({ input });
     }
   }
 );
@@ -223,17 +190,6 @@ describe("over RPC", () => {
       expect(await response.text()).toBe("");
     }
   );
-
-  test("closed pass funding answers 404 before the firewall counts the call", async () => {
-    passesOpen = false;
-
-    const response = await prepare("rpc");
-
-    expect(response.status).toBe(404);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(checkRateLimit).not.toHaveBeenCalled();
-    expect(remote).not.toHaveBeenCalled();
-  });
 
   test("refuses a call the firewall limits before calling the backend", async () => {
     firewall = { rateLimited: true };

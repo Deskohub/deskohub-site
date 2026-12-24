@@ -3,7 +3,7 @@ import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 import type { readBaseline } from "./baseline-reader";
 
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
-const request = Schema.Struct({ released: Schema.Boolean });
+const request = Schema.Struct({ released: Schema.optionalKey(Schema.Boolean) });
 const error = Schema.TaggedStruct("ReferralsUnavailable", {});
 const mutation = <S extends Schema.Top>(result: S) =>
   Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
@@ -22,7 +22,7 @@ const summary = Schema.Struct({
 });
 const summarySchemas = {
   request: Schema.Struct({
-    released: Schema.Boolean,
+    released: Schema.optionalKey(Schema.Boolean),
     accountId: Schema.NonEmptyString,
     dotyposCustomerId: Schema.NonEmptyString,
   }),

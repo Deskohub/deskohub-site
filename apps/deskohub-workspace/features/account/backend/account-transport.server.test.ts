@@ -205,7 +205,6 @@ test("updates the profile remotely with the entered phone region", async () => {
   );
   expect(result).toEqual({ status: "updated" });
   expect(updateProfile).toHaveBeenCalledWith({
-    released: true,
     phoneRegion: "CZ",
     profile: { firstName: "Fixture", phone: "" },
   });

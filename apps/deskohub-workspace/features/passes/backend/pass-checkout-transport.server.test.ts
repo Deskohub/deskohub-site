@@ -80,22 +80,6 @@ mock.module("next/cache", () => ({
   updateTag: mock(() => undefined),
 }));
 
-const releaseModule = await import(
-  "@/features/checkout/backend/checkout/reservation-payment-transport.server"
-);
-mock.module(
-  "@/features/checkout/backend/checkout/reservation-payment-transport.server",
-  () => ({
-    ...releaseModule,
-    paymentRelease: Effect.succeed({
-      coworkPasses: true,
-      calendarSales: true,
-      customerDiscounts: true,
-      discountCodes: true,
-      referrals: true,
-    }),
-  })
-);
 const paymentDocumentsModule = await import(
   "@/features/legal/published-payment-documents.server"
 );

@@ -18,16 +18,6 @@ const attempt = {
   amount: { value: 0, exponent: 2, currency: "CZK" },
 };
 const timestamp = "2099-07-01T09:30:00Z";
-const release = {
-  calendarSales: false,
-  customerDiscounts: false,
-  discountCodes: false,
-  referrals: true,
-  coworkPasses: false,
-  office: false,
-  teamTable: false,
-  overnight: false,
-};
 const paidFulfillment = {
   topic: "workspace-paid-fulfillment" as const,
   message: { orderId },
@@ -41,7 +31,6 @@ interface RecordedRpcInput {
     readonly termsAndConditions: { readonly hash: string };
     readonly operatingRules: { readonly hash: string };
   };
-  readonly release?: { readonly qrPayments?: boolean };
 }
 const recordedAnalytics: string[] = [];
 const rpcRequests: Array<{
@@ -74,16 +63,6 @@ mock.module("@/shared/backend/queue/vercel-queue-publisher", () => ({
       ),
   }),
 }));
-const preparation = await import(
-  "@/features/reservation/actions/prepare-pay-state-transport.server"
-);
-mock.module(
-  "@/features/reservation/actions/prepare-pay-state-transport.server",
-  () => ({
-    ...preparation,
-    checkoutRelease: () => Effect.succeed(release),
-  })
-);
 const analytics = await import("@/features/checkout/backend/analytics");
 const recorder = (kind: string) => () =>
   Effect.sync(() => {
@@ -140,18 +119,6 @@ mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   checkoutBackend: Effect.succeed({ transport: "remote", preview: undefined }),
 }));
 
-const renewalGate = await import(
-  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate"
-);
-mock.module(
-  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate",
-  () => ({
-    ...renewalGate,
-    CoworkUnlimitedAutoRenewalReleaseGateForRun:
-      renewalGate.CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(false),
-  })
-);
-
 const { submitReservationRemotely, continueReservationPaymentRemotely } =
   await import("./reservation-payment-transport.server");
 const { checkoutSubmissionError } = await import(
@@ -160,23 +127,14 @@ const { checkoutSubmissionError } = await import(
 const { CurrentWorkspaceRequestHeaders } = await import(
   "@/shared/backend/workspace-request-context"
 );
-const { QrPaymentsReleaseGate } = await import(
-  "@/features/checkout/backend/checkout/public-reservation-payment-account"
-);
 const { ReferralReleaseGate } = await import(
   "@/features/referrals/referral-release-gate"
 );
 
-const withRequest = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-  options?: { readonly qrPayments?: boolean }
-) =>
+const withRequest = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
-    Effect.provide(ReferralReleaseGate.fromDecision(true)),
-    Effect.provide(
-      QrPaymentsReleaseGate.fromDecision(options?.qrPayments ?? true)
-    )
+    Effect.provide(ReferralReleaseGate.fromDecision(true))
   );
 
 const submit = (renewalOffered = false) =>
@@ -325,42 +283,12 @@ test("applies a resumed payment's tags and analytics", async () => {
   expect(result).toEqual({ status: "qr_pending" });
   expect(rpcRequests).toContainEqual({
     method: "continueReservationPayment",
-    input: expect.objectContaining({
-      release: expect.objectContaining({ qrPayments: true }),
-    }),
+    input: expect.objectContaining({ orderId, method: "qr" }),
   });
   expect(updateTag.mock.calls.flat()).toEqual([
     workspaceCacheTags.reservationRecords,
   ]);
   expect(recordedAnalytics).toEqual(["started"]);
-});
-
-test("forwards a closed qr_payments release decision to remote checkout calls", async () => {
-  reply = {
-    result: {
-      checkout: { status: "in_progress" },
-      analytics: [],
-      forgetReferral: false,
-    },
-    invalidated: [],
-  };
-  const exit = await Effect.runPromiseExit(
-    withRequest(
-      submitReservationRemotely(
-        { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
-        getPublishedPaymentDocuments("cs-CZ", false),
-        undefined
-      ),
-      { qrPayments: false }
-    )
-  );
-  expect(Exit.isSuccess(exit)).toBe(true);
-  expect(rpcRequests).toContainEqual({
-    method: "submitReservation",
-    input: expect.objectContaining({
-      release: expect.objectContaining({ qrPayments: false }),
-    }),
-  });
 });
 
 test.each([false, true])(
