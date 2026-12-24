@@ -70,6 +70,8 @@ test("emails the holder capability for a self-purchase and buyer status for a gi
     holderVersion: 0,
     renewsPassId: null,
     autoRenew: false,
+    renewalAgreementId: null,
+    renewedDeskName: null,
   };
 
   const renderConfirmation = async (

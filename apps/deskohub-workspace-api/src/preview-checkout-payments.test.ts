@@ -966,6 +966,8 @@ const unlimitedPurchase: typeof passPurchases.$inferSelect = {
   holderVersion: 0,
   renewsPassId: null,
   autoRenew: false,
+  renewalAgreementId: null,
+  renewedDeskName: null,
 };
 const unlimitedOrder: typeof orders.$inferSelect = {
   id: unlimitedOrderId,

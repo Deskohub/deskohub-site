@@ -24,7 +24,7 @@ import {
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, Predicate, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   unlimitedRenewalAgreements as agreements,
@@ -100,9 +100,10 @@ const inRenewalWindow = (now: Temporal.Instant, today: PlainDate) =>
   now.toZonedDateTimeISO(workspaceSiteConstants.location.timeZone).hour <
     renewalWindowEndHour;
 
-const problemOf = (error: { readonly _tag?: string }) => {
+const problemOf = (error: Error): UnlimitedRenewalProblem => {
   if (error instanceof RenewalUnavailable) return error.problem;
-  switch (error._tag) {
+  const tag = Predicate.hasProperty(error, "_tag") ? String(error._tag) : "";
+  switch (tag) {
     case "UnlimitedPassCapacityUnavailable":
       return "desk-unavailable";
     case "UnlimitedPassAdmissionError":
@@ -111,9 +112,7 @@ const problemOf = (error: { readonly _tag?: string }) => {
     case "TimeoutError":
       return "dotypos-unavailable";
     default:
-      return error._tag?.startsWith("Dotypos")
-        ? "dotypos-unavailable"
-        : "other";
+      return tag.startsWith("Dotypos") ? "dotypos-unavailable" : "other";
   }
 };
 
