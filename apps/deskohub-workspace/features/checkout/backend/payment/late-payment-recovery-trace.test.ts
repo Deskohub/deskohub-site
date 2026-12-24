@@ -12,6 +12,7 @@ import {
   type IDotyposService,
   makeDotyposRuntimeConfigLayer,
 } from "@deskohub/dotypos";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import {
   type IWorkspaceReservationRepository,
   type WorkspaceReservation,
@@ -77,7 +78,6 @@ import {
   TableAssignmentUnavailableError,
   WorkspaceTableAssignmentService,
 } from "../reservation/workspace-table-assignment.service";
-import { latePaymentMoneyAnswering } from "./late-payment-money.test-utils";
 import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
 
 interface Scenario {

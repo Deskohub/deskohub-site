@@ -8,6 +8,11 @@ import {
   getLatePaymentStatusKind,
   toCheckoutStatusKind,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-reservation-status-kind";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
+import {
+  type NexiOrderAnswer,
+  nexiAnswering,
+} from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -29,13 +34,8 @@ import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
-import { latePaymentMoneyAnswering } from "../payment/late-payment-money.test-utils";
 import { LatePaymentRecoveryService } from "../payment/late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "../payment/late-payment-recovery-queue.service";
-import {
-  type NexiOrderAnswer,
-  nexiAnswering,
-} from "../payment/nexi-order-answers.test-utils";
 import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";

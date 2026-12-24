@@ -1,10 +1,10 @@
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { Effect, Layer } from "effect";
 import {
   type LatePaymentMoney,
   LatePaymentMoneyError,
   LatePaymentMoneyService,
-} from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.service";
-import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { Effect, Layer } from "effect";
+} from "./late-payment-money.service";
 
 const unanswered = new LatePaymentMoneyError({
   paymentAttemptId: paymentAttemptIdSchema.make("unanswered-attempt"),

@@ -3,6 +3,11 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
+import {
+  type NexiMoneyAnswer,
+  nexiAnswering,
+  nexiMoneyAnswers,
+} from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
 import { PaymentRefundService } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-refund.service";
 import {
   isProviderPaymentAttempt,
@@ -36,11 +41,6 @@ import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.re
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { WebhookEventRepository } from "../repositories/webhook-event.repository";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
-import {
-  type NexiMoneyAnswer,
-  nexiAnswering,
-  nexiMoneyAnswers,
-} from "./nexi-order-answers.test-utils";
 import { NexiWebhookService } from "./nexi-webhook.service";
 import { withReservationPaymentHandlers } from "./order-payment-handlers.test-utils";
 import { PaymentProvidersFromNexi } from "./payment-providers";
