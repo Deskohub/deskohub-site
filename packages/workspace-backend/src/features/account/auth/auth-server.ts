@@ -1344,7 +1344,12 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
     logger: { disabled: true },
     onAPIError: {
       onError: (error) => {
-        if (isAPIError(error) && error.statusCode < 500) return;
+        // A 503 is a deliberate, retryable answer with its own Retry-After.
+        if (
+          isAPIError(error) &&
+          (error.statusCode < 500 || error.statusCode === 503)
+        )
+          return;
 
         void runEffect("account.auth.handler", { boundary: "route" })(
           Effect.logError("Better Auth request failed.", {
@@ -1442,6 +1447,13 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
       ...makeCustomerAgentAuthorizationPlugins({
         resource: config.customerMcpResource,
         clientMetadataTransport: config.clientMetadataTransport,
+        onClientResolutionFailed: (failure) =>
+          runEffect("account.agent-client.resolve", { boundary: "route" })(
+            Effect.logWarning(
+              "An agent's client metadata couldn't be refreshed",
+              failure
+            )
+          ),
       }),
       googleSignIn({ enabled: config.googleSignIn !== undefined }),
       nativeSignIn({

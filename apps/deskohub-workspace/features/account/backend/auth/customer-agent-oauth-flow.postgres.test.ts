@@ -35,6 +35,7 @@ import {
   uniqueIp,
   userIdForEmail,
   verifyMagicLink,
+  workspaceLogs,
 } from "./auth-handler.test-utils";
 import {
   type CustomerAgentAuthority,
@@ -84,7 +85,87 @@ const makeAgent = (clientName = CLIENT_NAME) => {
         })
       : new Response("not found", { status: 404 });
   };
-  return { clientId, redirectUri, metadataRequests, clientMetadataTransport };
+  return {
+    clientId,
+    redirectUri,
+    document,
+    metadataRequests,
+    clientMetadataTransport,
+  };
+};
+
+type MetadataAnswer = (init?: RequestInit) => Response | Promise<Response>;
+
+/**
+ * An agent whose metadata host answers what the test last set. Its document
+ * is fresh for a second, so a check two seconds later fetches it again.
+ */
+const makeAgentOnHost = () => {
+  const agent = makeAgent();
+  const publish = (headers: Record<string, string>) => () =>
+    Response.json(agent.document, { headers });
+  let answer: MetadataAnswer = publish({ "cache-control": "max-age=1" });
+  let fetches = 0;
+  return {
+    ...agent,
+    publish,
+    answerWith: (next: MetadataAnswer) => {
+      answer = next;
+    },
+    fetches: () => fetches,
+    clientMetadataTransport: async (
+      _input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      fetches += 1;
+      return answer(init);
+    },
+  };
+};
+
+const hostError = () => new Response("unavailable", { status: 503 });
+
+/** Ways a metadata document can't be fetched for a moment. */
+const temporaryMetadataFailures: ReadonlyArray<
+  readonly [name: string, reason: string, answer: MetadataAnswer]
+> = [
+  ["the host answers 503", "host-error", hostError],
+  [
+    "the connection fails",
+    "network-failure",
+    () => {
+      throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    },
+  ],
+  [
+    "the host doesn't answer in time",
+    "timed-out",
+    (init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted"))
+        );
+      }),
+  ],
+];
+
+/** Runs `work` with the clock moved on by `seconds`. */
+const secondsLater = async <A>(seconds: number, work: () => Promise<A>) => {
+  setSystemTime(new Date(Date.now() + seconds * 1000));
+  try {
+    return await work();
+  } finally {
+    setSystemTime();
+  }
+};
+
+/** Dates the last successful validation of a client's metadata. */
+const ageStoredClient = async (clientId: string, hours: number) => {
+  const aged = await requireTestDatabase(testDatabase).pool.query(
+    `update auth.oauth_client set updated_at = $2 where client_id = $1`,
+    [clientId, new Date(Date.now() - hours * 3_600_000)]
+  );
+  expect(aged.rowCount).toBe(1);
 };
 
 /** PKCE S256: a random verifier and its challenge. */
@@ -988,6 +1069,301 @@ describe.skipIf(!testDatabase)(
           .slice(checked)
           .filter((sql) => /oauth_resource"? where .*"identifier" = /.test(sql))
       ).toEqual([]);
+    });
+
+    describe("while an assistant's metadata document can't be refetched", () => {
+      /** A connected assistant and the ways it uses its tokens. */
+      const connectOnHost = async () => {
+        const agent = makeAgentOnHost();
+        const sentLinks: CapturedMagicLink[] = [];
+        const auth = makeTestAuth({
+          sentLinks,
+          clientMetadataTransport: agent.clientMetadataTransport,
+        });
+        const customer = await signIn(auth, sentLinks);
+        const tokens = await connectSignedIn(auth, customer.cookie, agent);
+        const check = (token = tokens.access_token) =>
+          failureReasonOf(authorityOver(auth), token);
+        const refresh = () =>
+          requestToken(auth, {
+            grant_type: "refresh_token",
+            client_id: agent.clientId,
+            refresh_token: requireValue(tokens.refresh_token, "refresh token"),
+            resource: RESOURCE,
+          });
+        return { agent, auth, customer, tokens, check, refresh };
+      };
+
+      test("accepts a token checked twice within a second of a document at the end of its life", async () => {
+        const { agent, check } = await connectOnHost();
+        agent.answerWith(
+          agent.publish({ "cache-control": "public, max-age=60", age: "60" })
+        );
+
+        await secondsLater(2, async () => {
+          expect([await check(), await check(), await check()]).toEqual([
+            "Success",
+            "Success",
+            "Success",
+          ]);
+        });
+      });
+
+      test.each(temporaryMetadataFailures)(
+        "accepts the token when %s",
+        async (_name, _reason, answer) => {
+          const { agent, check } = await connectOnHost();
+          agent.answerWith(answer);
+
+          await secondsLater(2, async () => {
+            expect([await check(), await check()]).toEqual([
+              "Success",
+              "Success",
+            ]);
+          });
+        }
+      );
+
+      test.each(temporaryMetadataFailures)(
+        "refreshes the token when %s",
+        async (_name, _reason, answer) => {
+          const { agent, check, refresh } = await connectOnHost();
+          agent.answerWith(answer);
+
+          await secondsLater(2, async () => {
+            const refreshed = await refresh();
+            expect(refreshed.status).toBe(200);
+            const renewed = await readTokenResponse(refreshed);
+            expect(await check(renewed.access_token)).toBe("Success");
+          });
+        }
+      );
+
+      test("asks a failing host again once a minute, and follows its document once it answers", async () => {
+        const { agent, auth, check } = await connectOnHost();
+        agent.answerWith(hostError);
+        const before = agent.fetches();
+        await secondsLater(2, async () => {
+          await check();
+        });
+        await secondsLater(30, async () => {
+          expect(await check()).toBe("Success");
+        });
+        expect(agent.fetches()).toBe(before + 1);
+
+        agent.answerWith(() =>
+          Response.json({ ...agent.document, client_name: "Renamed Agent" })
+        );
+        await secondsLater(63, async () => {
+          expect(await check()).toBe("Success");
+          expect(await findClientOnServer(auth, agent.clientId)).toMatchObject({
+            value: { name: "Renamed Agent" },
+          });
+        });
+        expect(agent.fetches()).toBe(before + 2);
+      });
+
+      test.each([
+        [23, "Success", 200],
+        [25, "unavailable", 503],
+      ] as const)(
+        "a copy validated %i hours ago answers a token check with %s",
+        async (hours, reason, refreshStatus) => {
+          const { agent, check, refresh } = await connectOnHost();
+          await ageStoredClient(agent.clientId, hours);
+          agent.answerWith(hostError);
+
+          await secondsLater(2, async () => {
+            expect(await check()).toBe(reason);
+          });
+          await secondsLater(4, async () => {
+            const refreshed = await refresh();
+            expect(refreshed.status).toBe(refreshStatus);
+            if (refreshStatus === 503) {
+              expect(refreshed.headers.get("retry-after")).toBe("5");
+              expect((await readTokenError(refreshed)).error).toBe(
+                "temporarily_unavailable"
+              );
+            }
+          });
+
+          // Nothing was revoked: the host's next answer lets the token work.
+          agent.answerWith(agent.publish({ "cache-control": "max-age=1" }));
+          await secondsLater(70, async () => {
+            expect(await check()).toBe("Success");
+          });
+        }
+      );
+
+      test("trusts a copy for an hour only when its own fetch limits refuse the refetch", async () => {
+        const { agent, auth, check } = await connectOnHost();
+        agent.answerWith(() => new Response("not found", { status: 404 }));
+
+        await secondsLater(2, async () => {
+          // Anyone can spend the host's fetch budget by naming clients on it.
+          for (let index = 0; index < 30; index += 1) {
+            await findClientOnServer(
+              auth,
+              `https://client.example/${crypto.randomUUID()}/client.json`
+            ).catch(() => undefined);
+          }
+          const spent = agent.fetches();
+          await ageStoredClient(agent.clientId, 0.5);
+          expect(await check()).toBe("Success");
+          await ageStoredClient(agent.clientId, 2);
+          expect(await check()).toBe("unavailable");
+          expect(agent.fetches()).toBe(spent);
+        });
+      });
+
+      test.each([
+        ["is gone", () => new Response("not found", { status: 404 })],
+        ["is forbidden", () => new Response("forbidden", { status: 403 })],
+        [
+          "names another client",
+          () =>
+            Response.json({
+              client_id: "https://client.example/other.json",
+              client_name: "Other",
+              redirect_uris: ["https://client.example/callback"],
+            }),
+        ],
+        [
+          "isn't JSON",
+          () =>
+            new Response("<html></html>", {
+              headers: { "content-type": "text/html" },
+            }),
+        ],
+        [
+          "resolves to a private address",
+          () => {
+            throw new TypeError(
+              "metadata hostname must resolve only to public-routable addresses"
+            );
+          },
+        ],
+      ] as const)(
+        "refuses the token when the document %s, also through a later outage",
+        async (_name, answer) => {
+          const { agent, check, refresh } = await connectOnHost();
+          agent.answerWith(answer);
+
+          await secondsLater(2, async () => {
+            // The second check is inside the one-second fetch limit.
+            expect([await check(), await check()]).toEqual([
+              "invalid-token",
+              "invalid-token",
+            ]);
+          });
+          await secondsLater(4, async () => {
+            const refused = await refresh();
+            expect(refused.status).toBe(400);
+            expect((await readTokenError(refused)).error).toBe(
+              "invalid_client"
+            );
+          });
+          agent.answerWith(hostError);
+          await secondsLater(6, async () => {
+            expect(await check()).toBe("unavailable");
+          });
+        }
+      );
+
+      test("refuses an assistant it never saw before", async () => {
+        const agent = makeAgentOnHost();
+        const sentLinks: CapturedMagicLink[] = [];
+        const auth = makeTestAuth({
+          sentLinks,
+          clientMetadataTransport: agent.clientMetadataTransport,
+        });
+        const { cookie } = await signIn(auth, sentLinks);
+        agent.answerWith(hostError);
+
+        const response = await request(
+          auth,
+          authorizePath({
+            clientId: agent.clientId,
+            redirectUri: agent.redirectUri,
+            challenge: (await makePkce()).challenge,
+            state: crypto.randomUUID(),
+            scope: AGENT_SCOPE,
+          }),
+          { cookie }
+        );
+
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).toBe("5");
+        expect(response.headers.get("location")).toBeNull();
+        const stored = await requireTestDatabase(testDatabase).pool.query(
+          `select 1 from auth.oauth_client where client_id = $1`,
+          [agent.clientId]
+        );
+        expect(stored.rows).toEqual([]);
+      });
+
+      test("refuses a disconnected assistant and a disabled client", async () => {
+        const disconnected = await connectOnHost();
+        disconnected.agent.answerWith(hostError);
+        const [connection] = await listConnections(
+          disconnected.auth,
+          disconnected.customer.cookie
+        );
+        const removed = await request(
+          disconnected.auth,
+          "/oauth2/delete-consent",
+          {
+            method: "POST",
+            cookie: disconnected.customer.cookie,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              id: requireValue(connection, "connection").id,
+            }),
+          }
+        );
+        expect(removed.status).toBe(200);
+        await secondsLater(2, async () => {
+          expect(await disconnected.check()).toBe("invalid-token");
+        });
+
+        const disabled = await connectOnHost();
+        disabled.agent.answerWith(hostError);
+        await requireTestDatabase(testDatabase).pool.query(
+          `update auth.oauth_client set disabled = true where client_id = $1`,
+          [disabled.agent.clientId]
+        );
+        await secondsLater(2, async () => {
+          expect(await disabled.check()).toBe("invalid-token");
+        });
+      });
+
+      test.each(temporaryMetadataFailures)(
+        "logs only a reason code when %s",
+        async (_name, reason, answer) => {
+          const { agent, customer, tokens, check } = await connectOnHost();
+          agent.answerWith(answer);
+          workspaceLogs.reset();
+
+          await secondsLater(2, async () => {
+            await check();
+          });
+
+          const logged = JSON.stringify(
+            workspaceLogs
+              .records()
+              .map(({ body, attributes }) => ({ body, attributes }))
+          );
+          expect(logged).toContain(reason);
+          expect(logged).toContain("servedStoredClient");
+          for (const secret of [
+            "client.example",
+            tokens.access_token,
+            customer.accountId,
+          ]) {
+            expect(logged).not.toContain(secret);
+          }
+        }
+      );
     });
 
     test("answers a repeated refresh inside the reuse window, and ends the assistant's tokens on reuse after it", async () => {
@@ -3125,6 +3501,37 @@ describe.skipIf(!testDatabase)(
           ({ administration }) => administration
         )
       ).toEqual([true]);
+    });
+
+    test("keeps an administrator's agent working while its metadata host fails, until the grant is revoked", async () => {
+      const agent = makeAgentOnHost();
+      const sentLinks: CapturedMagicLink[] = [];
+      const auth = makeTestAuth({
+        sentLinks,
+        clientMetadataTransport: agent.clientMetadataTransport,
+      });
+      const administrator = await signIn(auth, sentLinks);
+      await grantAdministrator(administrator.accountId);
+      const tokens = await connectAskingEverything(
+        auth,
+        administrator.cookie,
+        agent,
+        ALL_SCOPES
+      );
+      agent.answerWith(hostError);
+
+      await secondsLater(2, async () => {
+        expect(await administrationAccessOf(auth, tokens.access_token)).toBe(
+          "administrator"
+        );
+        expect(
+          Option.isSome(await findClientOnServer(auth, agent.clientId))
+        ).toBe(true);
+        await revokeAdministrator(administrator.accountId);
+        expect(
+          await administrationAccessOf(auth, tokens.access_token)
+        ).not.toBe("administrator");
+      });
     });
 
     test("revoking the grant ends the administration of earlier consents, tokens, and refreshes", async () => {
