@@ -9,6 +9,7 @@ import {
   makeWorkspaceAuth as makeAuth,
   readMagicLinkLocale,
 } from "@deskohub/workspace-backend/features/account/auth/auth-server";
+import { renderMagicLinkEmail } from "@deskohub/workspace-backend/features/account/auth/magic-link-email";
 import { nextCookies } from "better-auth/next-js";
 import { Effect, type Layer, Match } from "effect";
 import { makeAuthDatabase } from "@/db/auth-database-client";
@@ -37,7 +38,6 @@ import {
   lookupMagicLinkDeliveryLocale,
   type MagicLinkLocaleLookup,
 } from "../customer-locale-preference";
-import { renderMagicLinkEmail } from "./magic-link-email";
 import {
   magicLinkDeliveryEnvironment,
   makeMagicLinkEmailDelivery,
