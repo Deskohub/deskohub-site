@@ -136,8 +136,7 @@ export const recordUnlimitedPassWithdrawal = Effect.fn(
   }
   const earlyPerformanceConsent = yield* readPassEarlyPerformanceConsent(
     db,
-    input.orderId,
-    "unlimited"
+    input.orderId
   );
   if (earlyPerformanceConsent === undefined) return;
   const terms = assessUnlimitedPassWithdrawal({
@@ -200,7 +199,7 @@ export class UnlimitedPassWithdrawalContracts extends Context.Service<
             }
             const business = snapshot.billing.purpose === "business";
             const earlyPerformanceConsent =
-              yield* readPassEarlyPerformanceConsent(db, id.value, "unlimited");
+              yield* readPassEarlyPerformanceConsent(db, id.value);
             if (earlyPerformanceConsent === undefined) return Option.none();
             return Option.some<WithdrawableContract>({
               ref: { kind, id: id.value },

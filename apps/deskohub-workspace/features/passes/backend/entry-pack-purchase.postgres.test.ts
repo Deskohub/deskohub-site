@@ -3703,10 +3703,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         {
           document_key: "termsAndConditions",
           workspace_reservation_id: null,
-          acknowledgements: {
-            earlyPerformanceConsent: true,
-            entryPackEarlyStartRequested: true,
-          },
+          acknowledgements: { earlyPerformanceConsent: true },
         },
       ]);
     });

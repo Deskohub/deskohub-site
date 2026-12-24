@@ -25,9 +25,6 @@ export const makePaymentSubmitLegalEvidence = (input: {
    * only carries it.
    */
   readonly earlyPerformanceConsent: boolean;
-  /** The Entry pack checkout also asked the buyer to request immediate use. */
-  readonly entryPackEarlyStartRequested?: true;
-  readonly unlimitedPassEarlyStartRequested?: true;
   readonly termsAndConditions: Document;
   readonly operatingRules: Document;
 }): LegalEvidenceMap => {
@@ -43,15 +40,7 @@ export const makePaymentSubmitLegalEvidence = (input: {
       source: paymentSubmitLegalEvidenceSource,
       document: termsAndConditions,
       acknowledgements: input.earlyPerformanceConsent
-        ? {
-            earlyPerformanceConsent: true,
-            ...(input.entryPackEarlyStartRequested && {
-              entryPackEarlyStartRequested: true,
-            }),
-            ...(input.unlimitedPassEarlyStartRequested && {
-              unlimitedPassEarlyStartRequested: true,
-            }),
-          }
+        ? { earlyPerformanceConsent: true }
         : undefined,
     },
     [operatingRules.hash]: {

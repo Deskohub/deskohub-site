@@ -290,12 +290,6 @@ export const AdminPassDetail = Schema.Struct({
       acknowledgements: Schema.NullOr(
         Schema.Struct({
           earlyPerformanceConsent: Schema.optionalKey(Schema.Literal(true)),
-          entryPackEarlyStartRequested: Schema.optionalKey(
-            Schema.Literal(true)
-          ),
-          unlimitedPassEarlyStartRequested: Schema.optionalKey(
-            Schema.Literal(true)
-          ),
         })
       ),
     })

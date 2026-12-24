@@ -255,6 +255,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         earlyStart
           ? {
               earlyPerformanceConsent: true,
+              // Purchases before one flag covered both products stored this too.
               entryPackEarlyStartRequested: true,
             }
           : {},

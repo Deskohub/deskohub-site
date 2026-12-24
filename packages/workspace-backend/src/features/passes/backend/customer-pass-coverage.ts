@@ -1,7 +1,7 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getCoworkBookingPasses } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
-import { getUnlimitedPassAccessDay } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
+import { getHeldUnlimitedPassStatus } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, inArray, isNull } from "drizzle-orm";
@@ -11,7 +11,6 @@ import {
   workspaceStatementConcurrency,
 } from "../../../db/database.service";
 import { customerAccounts } from "../../../db/schema";
-import { getUnlimitedDisplayStatus } from "./customer-pass-reads";
 import { listHeldEntryPacks } from "./held-entry-packs";
 import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
 
@@ -20,18 +19,10 @@ import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
  * `date`: the account page shows it as active or upcoming.
  */
 export const isCurrentUnlimitedPass = (
-  pass: Parameters<typeof getUnlimitedDisplayStatus>[0],
+  pass: Parameters<typeof getHeldUnlimitedPassStatus>[0],
   date: Temporal.PlainDate
 ) => {
-  const issued =
-    pass.paymentState === "paid" || pass.paymentState === "complimentary";
-  const accessDay = getUnlimitedPassAccessDay({ ...pass, date });
-  const status = getUnlimitedDisplayStatus(
-    pass,
-    plainDateStringSchema.make(date.toString()),
-    issued,
-    accessDay
-  );
+  const { status } = getHeldUnlimitedPassStatus(pass, date);
   return status === "active" || status === "upcoming";
 };
 

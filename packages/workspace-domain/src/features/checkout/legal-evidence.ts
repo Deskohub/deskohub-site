@@ -17,11 +17,12 @@ export type LegalEvidenceEventId = typeof legalEvidenceEventIdSchema.Type;
  * and withdrawal-right acknowledgement behind the single checkout choice.
  * Checkout rejects payment when that consent is required but not given, so
  * the fact is only ever recorded as granted.
+ *
+ * Older pass purchases also stored a flag for their own product. It was always
+ * written together with this fact, so nothing reads it.
  */
 export const legalEvidenceAcknowledgementsSchema = Schema.Struct({
   earlyPerformanceConsent: Schema.optionalKey(Schema.Literal(true)),
-  entryPackEarlyStartRequested: Schema.optionalKey(Schema.Literal(true)),
-  unlimitedPassEarlyStartRequested: Schema.optionalKey(Schema.Literal(true)),
 }).annotate({
   identifier: "LegalEvidenceAcknowledgements",
   description:

@@ -2726,9 +2726,6 @@ for (const earlyStartConsent of [true, false] as const) {
                 acceptedAt: now.toString(),
                 locale,
                 earlyPerformanceConsent: earlyStartConsent,
-                ...(earlyStartConsent && {
-                  unlimitedPassEarlyStartRequested: true,
-                }),
               }
             )
           ).map((record) => ({ orderId: purchase.id, evidence: record }))

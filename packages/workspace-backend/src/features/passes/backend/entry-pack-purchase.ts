@@ -737,10 +737,6 @@ const prepareEntryPackPaymentConsent = Effect.fn(
           acceptedAt: acceptedAt.toString(),
           locale,
           earlyPerformanceConsent: earlyStartRequired,
-          ...(earlyStartRequired &&
-            (productKind === "entry-pack"
-              ? { entryPackEarlyStartRequested: true }
-              : { unlimitedPassEarlyStartRequested: true })),
         })
       ).map((record) => ({ orderId, evidence: record }))
     );
