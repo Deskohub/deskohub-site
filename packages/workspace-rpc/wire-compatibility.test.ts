@@ -5358,12 +5358,13 @@ test("a pass payment whose money staff have to settle is a field older websites 
     )
   );
   const [found] = successValues["AdminPasses.getPass"].filter(
-    (value) => value.kind === "found" && value.pass.attempts.length > 0
+    ({ pass }) => pass !== undefined && pass.attempts.length > 0
   );
   const [listed] = successValues["AdminPasses.listPasses"].filter(
     ({ passes }) => passes.length > 0
   );
-  if (found?.kind !== "found" || !listed) {
+  const foundPass = found?.pass;
+  if (!foundPass || !listed) {
     throw new Error("Missing pass fixtures");
   }
   for (const [tag, older, sent] of [
@@ -5386,8 +5387,8 @@ test("a pass payment whose money staff have to settle is a field older websites 
           {
             ...found,
             pass: {
-              ...found.pass,
-              attempts: found.pass.attempts.map((attempt) => ({
+              ...foundPass,
+              attempts: foundPass.attempts.map((attempt) => ({
                 ...attempt,
                 unsettledProblem,
               })),
