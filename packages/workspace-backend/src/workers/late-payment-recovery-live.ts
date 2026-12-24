@@ -126,7 +126,8 @@ export const LatePaymentRecoveryWorkerLive =
       Layer.mergeAll(
         repositories,
         LatePaymentMoneyService.Default.pipe(
-          Layer.provide(Layer.merge(database, WorkerPaymentProviders))
+          Layer.provide(WorkerPaymentProviders),
+          Layer.provide(database)
         ),
         AccountingStorage.Live,
         availability,
