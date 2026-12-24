@@ -78,6 +78,7 @@ type StuckIn =
   | "door-code"
   | "before-dotypos-confirms"
   | "after-dotypos-confirms"
+  | "email-language"
   | "email";
 
 describe.skipIf(!database)(
@@ -195,7 +196,10 @@ describe.skipIf(!database)(
                 at("reservation-read").pipe(Effect.andThen(details)),
             }),
             Layer.mock(CustomerEmailLocaleService, {
-              byDotyposCustomer: () => Effect.succeed({ kind: "guest" }),
+              byDotyposCustomer: () =>
+                at("email-language").pipe(
+                  Effect.as({ kind: "guest" as const })
+                ),
             }),
             Layer.mock(ReservationAuthorDirectory, {
               describe: () => Effect.succeed(new Map()),
@@ -322,7 +326,8 @@ describe.skipIf(!database)(
       };
     };
 
-    test.each(["reservation-read", "door-code"] as const)(
+    // Only the last check before the send stops a run stuck in "email-language".
+    test.each(["reservation-read", "door-code", "email-language"] as const)(
       "stuck in %s, it sends nothing and keeps no code",
       async (stuckIn) => {
         const booking = await book("confirmed");

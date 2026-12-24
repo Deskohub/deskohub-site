@@ -389,21 +389,41 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(rows.rows).toEqual([{ kind: "invitation" }, { kind: "invitation" }]);
   });
 
-  test("records staff guest notices even without a booker cancellation receipt", async () => {
+  test("a staff cancellation records a notice only for guests who may have heard of the booking", async () => {
     const id = await insertReservation();
     await Effect.runPromise(
       testDatabase.db
         .update(workspaceReservations)
         .set({
           officeContactAttends: false,
-          reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
+          reservationDetails: { kind: "office", seats: 2, dayCount: 1 },
         })
         .where(eq(workspaceReservations.id, id))
     );
     await record(id, {
       contactAttends: false,
-      invitees: [invitee("staff-transition")],
+      invitees: [invitee("staff-told"), invitee("staff-untold")],
     });
+    const [told, untold] = await run(
+      Effect.flatMap(ReservationInvitees, (invites) =>
+        invites.listForReservation(id)
+      )
+    );
+    if (!told || !untold) throw new Error("expected two invitees");
+    const invitedAt = Temporal.Now.instant().subtract({ hours: 1 });
+    await Effect.runPromise(
+      testDatabase.db.insert(reservationInviteeNotices).values([
+        {
+          inviteeId: told.id,
+          kind: "invitation",
+          occurredAt: invitedAt,
+          requestStartedAt: invitedAt,
+          requestFingerprint: "synthetic-fingerprint",
+          settledAt: invitedAt,
+        },
+        { inviteeId: untold.id, kind: "invitation", occurredAt: invitedAt },
+      ])
+    );
     const cancelledAt = Temporal.Now.instant();
     const restoredAt = cancelledAt.add({ seconds: 1 });
     await run(
@@ -437,15 +457,19 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       }).pipe(Effect.provide(WorkspaceReservationRepository.Default))
     );
     const rows = await testDatabase.pool.query<{
+      position: number;
       kind: string;
       pending: boolean;
     }>(
-      "select n.kind, n.settled_at is null as pending from reservation_invitee_notices n join reservation_invitees i on i.id = n.invitee_id where i.workspace_reservation_id = $1 order by n.occurred_at",
+      "select i.position, n.kind, n.settled_at is null as pending from reservation_invitee_notices n join reservation_invitees i on i.id = n.invitee_id where i.workspace_reservation_id = $1 order by i.position, n.occurred_at",
       [id]
     );
     expect(rows.rows).toEqual([
-      { kind: "cancellation", pending: false },
-      { kind: "restoration", pending: true },
+      { position: 0, kind: "invitation", pending: false },
+      { position: 0, kind: "cancellation", pending: false },
+      { position: 0, kind: "restoration", pending: true },
+      { position: 1, kind: "invitation", pending: false },
+      { position: 1, kind: "restoration", pending: true },
     ]);
   });
 
@@ -1022,7 +1046,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     delivery.providerStatus = "CANCELLED";
   };
 
-  test("a recorded withdrawal drops an office's first invitation, and the guest hears of the cancellation", async () => {
+  test("a recorded withdrawal drops an office's first invitation, and the guest never hears of the booking", async () => {
     const booking = await prepareGuestNotices({});
     const { id, drain, notices, sent, tick } = booking;
     await Effect.runPromise(
@@ -1039,14 +1063,42 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     ]);
 
     await finishWithdrawal(booking, tick(3));
-    expect(await drain(tick(4))).toMatchObject({ delivered: 1 });
-    expect(sent).toEqual(["cancellation"]);
-    expect(await drain(tick(5))).toMatchObject({ delivered: 0, deferred: 0 });
+    expect(await drain(tick(4))).toMatchObject({ delivered: 0, deferred: 0 });
+    expect(sent).toEqual([]);
+    expect(await notices()).toHaveLength(1);
   });
 
-  test("a recorded withdrawal ends an invitation that may already be out without sending it again", async () => {
-    const { attempts, delivery, drain, id, notices, sent, tick } =
-      await prepareGuestNotices({});
+  test("a finished withdrawal tells the invited guest, not the one whose invitation was refused", async () => {
+    const booking = await prepareGuestNotices({ teamTable: true });
+    const { add, delivery, drain, id, sent, tick } = booking;
+    await Effect.runPromise(
+      testDatabase.db
+        .update(workspaceReservations)
+        .set({ fulfillmentState: "fulfilled", fulfilledAt: tick(0) })
+        .where(eq(workspaceReservations.id, id))
+    );
+    await drain(tick(1));
+    delivery.outage = true;
+    await add([invitee("refused-invitation")]);
+    delivery.outage = false;
+    expect(sent).toEqual(["invitation"]);
+
+    await recordOfficeWithdrawal(id, tick(20));
+    await drain(tick(90));
+    await finishWithdrawal(booking, tick(100));
+    await drain(tick(101));
+    expect(sent).toEqual(["invitation", "cancellation"]);
+  });
+
+  test("a recorded withdrawal ends an invitation that may already be out without sending it again, and the guest hears of the cancellation", async () => {
+    const booking = await prepareGuestNotices({});
+    const { attempts, delivery, drain, id, notices, sent, tick } = booking;
+    await Effect.runPromise(
+      testDatabase.db
+        .update(workspaceReservations)
+        .set({ fulfillmentState: "fulfilled", fulfilledAt: tick(0) })
+        .where(eq(workspaceReservations.id, id))
+    );
     delivery.loseProcessAfterAcceptance = true;
     await expect(drain(tick(1))).rejects.toThrow(
       "Synthetic process loss after provider acceptance"
@@ -1060,6 +1112,10 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(await notices()).toMatchObject([
       { settledAt: tick(3), uncertainty: "not-replayable" },
     ]);
+
+    await finishWithdrawal(booking, tick(4));
+    await drain(tick(5));
+    expect(sent).toEqual(["invitation", "cancellation"]);
   });
 
   test("a recorded withdrawal drops a pending restoration notice, and the guest hears of the cancellation", async () => {
@@ -1203,7 +1259,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(await acceptedCount()).toBe(1);
   });
 
-  test("staff cancellation supersedes a pending resend of an ended office", async () => {
+  test("staff cancellation supersedes a resend no guest heard of, and sends nothing", async () => {
     const {
       acceptedCount,
       delivery,
@@ -1252,8 +1308,8 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     );
     delivery.providerStatus = "CANCELLED";
 
-    expect(await drain(tick(3))).toMatchObject({ delivered: 1 });
-    expect(sent).toEqual(["cancellation"]);
+    expect(await drain(tick(3))).toMatchObject({ delivered: 0, deferred: 0 });
+    expect(sent).toEqual([]);
     expect(await acceptedCount()).toBe(0);
     expect(
       (await notices()).find(({ id }) => id === initial?.id)
