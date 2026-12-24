@@ -459,6 +459,11 @@ export interface VerifyPaymentOutcomeInput {
    * are retried until the retry policy gives up.
    */
   readonly deadline?: Duration.Input;
+  /**
+   * Keeps trying long enough to outlast a short Nexi outage. Only for work no
+   * customer waits on.
+   */
+  readonly patient?: boolean;
 }
 
 export type PaymentOutcomeStatus = "success" | "failure" | "pending";

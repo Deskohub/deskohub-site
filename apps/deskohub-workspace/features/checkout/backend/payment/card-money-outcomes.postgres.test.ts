@@ -2,7 +2,7 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
-import { DotyposService } from "@deskohub/dotypos";
+import { DotyposCustomerIdSchema, DotyposService } from "@deskohub/dotypos";
 import {
   type NexiMoneyAnswer,
   nexiAnswering,
@@ -27,10 +27,19 @@ import {
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
+import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
+import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
+import { dotyposHoldFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { NoReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.test-utils";
+import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
+import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { CheckoutStatusService } from "../checkout/checkout-status.service";
+import { observePaymentPagesAs } from "../checkout/payment-page-provider-status.test-utils";
 import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-queue.service";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { holdReleaseDotypos } from "../holds/hold-release-dotypos.test-utils";
@@ -41,6 +50,7 @@ import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.re
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { WebhookEventRepository } from "../repositories/webhook-event.repository";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
+import { LatePaymentVerificationService } from "./late-payment-verification.service";
 import { NexiWebhookService } from "./nexi-webhook.service";
 import { withReservationPaymentHandlers } from "./order-payment-handlers.test-utils";
 import { PaymentProvidersFromNexi } from "./payment-providers";
@@ -230,17 +240,62 @@ describe.skipIf(!testDatabase)(
         )
       );
 
-    const openStatusPage = (booking: Booking, money: NexiMoneyAnswer) =>
-      run(
-        ProviderPaymentFinalizationService.pipe(
-          Effect.flatMap((finalization) =>
-            finalization.finalizePendingProviderPayment({
-              orderId: booking.orderId,
-            })
-          ),
-          Effect.provide(servicesFor(money))
+    /** The customer comes back from Nexi's card page to the order's status. */
+    const returnFromCardPage = (booking: Booking, money: NexiMoneyAnswer) => {
+      const customerId = DotyposCustomerIdSchema.make("synthetic-customer");
+      const repositories = Layer.mergeAll(
+        WorkspaceReservationRepository.Default,
+        LatePaymentRecoveryRepository.Default,
+        PaymentAttemptRepository.Default,
+        QrPaymentRepository.Default
+      ).pipe(Layer.provideMerge(testDatabase.layer));
+      const records = ReservationRecords.Provider.pipe(
+        Layer.provideMerge(
+          Layer.mock(DotyposService, {
+            listActiveReservationsOverlapping: () => Effect.succeed([]),
+            getReservationWithoutCustomer: (id) =>
+              Effect.succeed({
+                ...dotyposHoldFixture(id),
+                _customerId: customerId,
+              }),
+            getCustomer: () =>
+              Effect.succeedSome(dotyposCustomerFixture(customerId)),
+          })
         )
       );
+      return run(
+        CheckoutStatusService.pipe(
+          Effect.flatMap((statuses) =>
+            statuses.refreshStatus({
+              orderId: booking.reservationId,
+              returnOutcome: "cancel",
+            })
+          ),
+          Effect.provide(
+            CheckoutStatusService.Configured.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  servicesFor(money),
+                  repositories,
+                  records,
+                  NoReservationInvitees,
+                  observePaymentPagesAs("unknown").layer,
+                  Layer.mock(LatePaymentVerificationService, {
+                    startRecoveryIfSettled: () =>
+                      Effect.succeed("not_applicable" as const),
+                  }),
+                  Layer.mock(AdvisoryAvailabilityInventory, {
+                    tables: Effect.succeed([]),
+                  }),
+                  SeatingMapReleaseGate.fromDecision(false),
+                  ReviewSandboxMock({})
+                )
+              )
+            )
+          )
+        )
+      );
+    };
 
     const notify = (
       booking: Booking,
@@ -337,6 +392,20 @@ describe.skipIf(!testDatabase)(
       );
 
       test.each(cells)(
+        "the customer's return after a payment %s: %s",
+        async (money, expected) => {
+          const booking = await insertBooking(order);
+          const outcome = outcomeOn(order, expected);
+          const { status } = await returnFromCardPage(booking, money);
+          expect(await read(booking)).toMatchObject(learnedOutcome[outcome]);
+          if (outcome === "ended") {
+            expect(status).toMatch(/^(payment_failed|cancelled)$/);
+          }
+          if (outcome === "card ended") expect(status).toBe("pending");
+        }
+      );
+
+      test.each(cells)(
         "cleanup of a payment %s: %s",
         async (money, expected) => {
           const booking = await insertBooking(order);
@@ -365,17 +434,6 @@ describe.skipIf(!testDatabase)(
         }
       );
     });
-
-    test.each(cells)(
-      "the status page of a payment %s: %s",
-      async (money, expected) => {
-        const booking = await insertBooking("card only");
-        await openStatusPage(booking, money);
-        expect(await read(booking)).toMatchObject(
-          learnedOutcome[outcomeOn("card only", expected)]
-        );
-      }
-    );
 
     test("frees the desk when the window ends after the customer left the card page", async () => {
       const booking = await insertBooking("card or QR");

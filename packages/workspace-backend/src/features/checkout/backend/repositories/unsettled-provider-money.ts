@@ -1,4 +1,6 @@
-import { and, inArray, ne, sql } from "drizzle-orm";
+import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
 import { paymentAttempts } from "../../../../db/schema";
 
 /**
@@ -36,3 +38,33 @@ export const unsettledPaymentProblem = sql<UnsettledPaymentProblem | null>`case
   when ${paymentAttempts.lastProviderStatus} = ${unsettledProviderMoneyStatuses.mismatch} then 'mismatch'
   when ${paymentAttempts.lastProviderStatus} = ${unsettledProviderMoneyStatuses.partly_refunded} then 'partly_refunded'
 end`;
+
+/**
+ * Stores what the check at `checkedAt` found: money staff have to settle at
+ * the provider, or none any more. A payment settled or claimed again since
+ * stays as it is.
+ */
+export const recordUnsettledProviderMoney = (
+  db: WorkspaceDatabaseClient,
+  input: {
+    readonly paymentAttemptId: PaymentAttemptId;
+    readonly checkedAt: Temporal.Instant;
+    readonly problem: UnsettledPaymentProblem | undefined;
+    readonly providerStatus: string | undefined;
+  }
+) =>
+  db
+    .update(paymentAttempts)
+    .set({
+      lastProviderStatus: input.problem
+        ? unsettledProviderMoneyStatuses[input.problem]
+        : (input.providerStatus ?? null),
+    })
+    .where(
+      and(
+        eq(paymentAttempts.id, input.paymentAttemptId),
+        eq(paymentAttempts.refundCheckedAt, input.checkedAt),
+        ne(paymentAttempts.state, "paid"),
+        input.problem ? undefined : holdsUnsettledProviderMoney
+      )
+    );

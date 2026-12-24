@@ -304,6 +304,27 @@ describe.skipIf(!testDatabase)(
         });
       });
 
+      test("fails the cleanup while Nexi doesn't answer, so its queue asks again", async () => {
+        const booking = await insertBooking(payment);
+        cancelReservation.mockClear();
+
+        await expect(
+          cleanUp(booking, 24, { operations: [], unavailable: true })
+        ).rejects.toThrow();
+        expect(cancelReservation).not.toHaveBeenCalled();
+        expect(await read(booking)).toMatchObject({
+          reservation: {
+            reservationState: "held",
+            paymentState: "pending",
+            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+          },
+          attempt: { state: "pending" },
+        });
+
+        expect(await cleanUp(booking, 24.1)).toBe("cancelled");
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
+      });
+
       test("releases the booking after 24 hours", async () => {
         const booking = await insertBooking(payment);
         cancelReservation.mockClear();

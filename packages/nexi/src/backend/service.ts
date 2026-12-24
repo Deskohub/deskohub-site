@@ -9,6 +9,7 @@ import {
   Schema,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { NexiRuntimeConfig } from "../config";
 import { ExternalAPIError, NetworkError } from "../errors";
 import type {
   CreateHostedPaymentPageRequest,
@@ -51,7 +52,12 @@ import {
 } from "../types";
 import { NexiGeneratedClient } from "./api";
 import { toHostedPageLanguage } from "./hosted-page-language";
-import { nexiRetryPolicy } from "./request-policy";
+import {
+  getNexiPatientLookupDeadline,
+  nexiPatientLookupMaxRequestedDelay,
+  nexiPatientRetryPolicy,
+  nexiRetryPolicy,
+} from "./request-policy";
 
 const DEFAULT_PAYMENT_SERVICE = "CARDS";
 const DEFAULT_CAPTURE_TYPE = "IMPLICIT";
@@ -100,6 +106,20 @@ const isRetryableNexiError = (error: ExternalAPIError | NetworkError) =>
 
 const retryTransientNexiFailure =
   nexiRetryPolicy.retryWhile(isRetryableNexiError);
+
+/** Throttling passes too, once Nexi's requested wait is over. */
+const retryPatiently = nexiPatientRetryPolicy.retryWhileHonoringDelay<
+  ExternalAPIError | NetworkError
+>(
+  (error) =>
+    isRetryableNexiError(error) ||
+    (error._tag === "ExternalAPIError" && error.statusCode === 429),
+  {
+    requestedDelay: (error) =>
+      error._tag === "ExternalAPIError" ? error.retryAfter : undefined,
+    maxRequestedDelay: nexiPatientLookupMaxRequestedDelay,
+  }
+);
 
 const getPaymentOutcomeLogAnnotations = (input: VerifyPaymentOutcomeInput) => ({
   orderId: input.orderId,
@@ -167,6 +187,8 @@ const getHostedPaymentPageLogAnnotations = (
 
 const makeNexiService = Effect.gen(function* () {
   const nexiClient = yield* NexiGeneratedClient;
+  const { apiTimeout } = yield* NexiRuntimeConfig;
+  const patientLookupDeadline = getNexiPatientLookupDeadline(apiTimeout);
 
   const createHostedPaymentPage = Effect.fn("createHostedPaymentPage")(
     function* (input: CreateHostedPaymentPageInput) {
@@ -383,12 +405,14 @@ const makeNexiService = Effect.gen(function* () {
         correlationId: input.correlationId,
         orderId: input.orderId,
       })
-      .pipe(retryTransientNexiFailure);
-    if (input.deadline === undefined) return lookup;
+      .pipe(input.patient ? retryPatiently : retryTransientNexiFailure);
+    const deadline =
+      input.deadline ?? (input.patient ? patientLookupDeadline : undefined);
+    if (deadline === undefined) return lookup;
 
     return lookup.pipe(
       Effect.timeoutOrElse({
-        duration: input.deadline,
+        duration: deadline,
         orElse: () =>
           Effect.fail(
             new NetworkError({
