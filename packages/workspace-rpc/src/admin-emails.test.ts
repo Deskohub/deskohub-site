@@ -15,8 +15,8 @@ test.each(EmailValueFormat.literals)(
         value: { _tag: "Resolved", value: 1000, formats: { "": format } },
       },
     } as const;
-    expect(
-      Schema.decodeUnknownSync(EmailDraftPreviewRequest)(request)
-    ).toEqual(request);
+    expect(Schema.decodeUnknownSync(EmailDraftPreviewRequest)(request)).toEqual(
+      request
+    );
   }
 );
