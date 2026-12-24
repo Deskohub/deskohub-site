@@ -320,10 +320,15 @@ function RenewalCard({
     renewal.nextRenewalOn !== undefined && renewal.amount !== undefined;
   const renewalStatus = () => {
     if (!pending) {
+      if (renewal.failure === "payment-failed")
+        return m.passes_renewal_payment_failed({}, { locale });
+      if (renewal.failure === "not-renewed")
+        return m.passes_renewal_not_renewed({}, { locale });
       return renewal.reason === "replaced"
         ? m.passes_renewal_replaced({}, { locale })
         : m.passes_renewal_stopped({}, { locale });
     }
+    if (renewal.inProgress) return m.passes_renewal_in_progress({}, { locale });
     if (!scheduleAvailable)
       return m.passes_renewal_schedule_unavailable({}, { locale });
     return m.passes_renewal_plan(

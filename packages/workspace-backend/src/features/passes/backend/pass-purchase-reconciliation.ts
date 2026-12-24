@@ -5,6 +5,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -20,7 +21,6 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
@@ -79,17 +79,16 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             and(
               eq(orders.kind, "pass-purchase"),
               eq(orders.paymentState, "pending"),
-              // Hosted-session abandonment cannot decide an ambiguous MIT.
+              // A renewal's charge has no hosted page to abandon. The renewal
+              // run settles it.
               notExists(
                 db
-                  .select({
-                    id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-                  })
-                  .from(unlimitedAutoRenewalAuthorizations)
+                  .select({ id: passPurchases.id })
+                  .from(passPurchases)
                   .where(
-                    eq(
-                      unlimitedAutoRenewalAuthorizations.scheduledOrderId,
-                      orders.id
+                    and(
+                      eq(passPurchases.id, orders.id),
+                      isNotNull(passPurchases.renewalAgreementId)
                     )
                   )
               ),

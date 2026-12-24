@@ -202,6 +202,67 @@ test("the app confirms cancellation, refreshes after browser handoff, and leaves
   }
 });
 
+test.each([
+  [
+    "in-progress",
+    { status: "pending", inProgress: true },
+    m.passes_renewal_in_progress({}, { locale: "en-US" }),
+  ],
+  [
+    "payment-failed",
+    { status: "cancelled", failure: "payment-failed" },
+    m.passes_renewal_payment_failed({}, { locale: "en-US" }),
+  ],
+  [
+    "not-renewed",
+    { status: "cancelled", failure: "not-renewed" },
+    m.passes_renewal_not_renewed({}, { locale: "en-US" }),
+  ],
+] as const)(
+  "the app says when a renewal is %s",
+  async (_label, state, copy) => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    workspace.autoRenewals = {
+      enrollmentAvailable: false,
+      renewalEveryDays: 30,
+      renewals: [
+        {
+          orderId: passId,
+          ...state,
+          nextRenewalOn: "2026-12-01",
+          amount: { value: 5200, exponent: 2, currency: "CZK" },
+          canChangeCard: false,
+          termsPath: "/en-US/terms#auto-renewal",
+        },
+      ],
+    };
+    try {
+      await render(
+        <AppLocaleProvider locale="en-US">
+          <RegistryContext.Provider value={registry}>
+            <ToastProvider>
+              <UnlimitedAutoRenewalControls passes={[pass]} />
+            </ToastProvider>
+          </RegistryContext.Provider>
+        </AppLocaleProvider>
+      );
+      await act(async () => {
+        await Effect.runPromise(
+          eventually(() => container().textContent?.includes(copy))
+        );
+      });
+      // A renewal under way can still be stopped for the periods after it.
+      expect(
+        container().textContent?.includes(
+          m.passes_renewal_cancel({}, { locale: "en-US" })
+        )
+      ).toBe(state.status === "pending");
+    } finally {
+      registry.dispose();
+    }
+  }
+);
+
 const unclearCancellations = (
   ["unreadable-answer", "unavailable-once-applied"] as const
 ).flatMap((answer) =>

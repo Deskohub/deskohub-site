@@ -184,6 +184,35 @@ test("offers card replacement only while renewal is pending", () => {
   ).toBeNull();
 });
 
+test.each([
+  ["in-progress", m.accountUnlimitedAutoRenewalInProgress({}, { locale })],
+  [
+    "payment-failed",
+    m.accountUnlimitedAutoRenewalPaymentFailed({}, { locale }),
+  ],
+  ["not-renewed", m.accountUnlimitedAutoRenewalNotRenewed({}, { locale })],
+] as const)("says when the renewal is %s", (state, copy) => {
+  const view = renderCard({
+    ...pass,
+    autoRenewal:
+      state === "in-progress"
+        ? {
+            status: "pending",
+            nextRenewalOn,
+            amount,
+            canChangeCard: false,
+            inProgress: true,
+          }
+        : { status: "cancelled", failure: state },
+  });
+  expect(view.getByRole("status").textContent).toBe(copy);
+  const stop = view.queryByRole("button", {
+    name: m.accountUnlimitedAutoRenewalCancel({}, { locale }),
+  });
+  // A renewal under way can still be stopped for the periods after it.
+  expect(stop !== null).toBe(state === "in-progress");
+});
+
 test("ignores another membership's card verification on return", async () => {
   window.happyDOM.setURL(
     `https://deskohub.test${getAccountSectionPath(locale, "passes")}?${unlimitedRenewalCardReplacementOrderParam}=dhswap-other`

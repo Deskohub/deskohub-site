@@ -73,6 +73,8 @@ const unlimitedSummary = {
       Schema.Struct({
         status: Schema.Literal("pending"),
         canChangeCard: Schema.optionalKey(Schema.Literal(true)),
+        /** The renewal date has come and the next pass isn't active yet. */
+        inProgress: Schema.optionalKey(Schema.Literal(true)),
         latestCardOrderId: Schema.optionalKey(Schema.String),
         nextRenewalOn: plainDate,
         amount: Schema.Struct({
@@ -84,6 +86,10 @@ const unlimitedSummary = {
       Schema.Struct({
         status: Schema.Literals(["cancelled", "unavailable"]),
         reason: Schema.optionalKey(Schema.Literals(["customer", "replaced"])),
+        /** Why renewal stopped without the customer's doing. */
+        failure: Schema.optionalKey(
+          Schema.Literals(["payment-failed", "not-renewed"])
+        ),
       }),
     ])
   ),

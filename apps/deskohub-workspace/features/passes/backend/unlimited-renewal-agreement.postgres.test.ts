@@ -1,0 +1,428 @@
+import "@/shared/testing/workspace-test-env";
+
+import { expect, test } from "bun:test";
+
+import { listPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
+import { endPassRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
+import { Effect } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
+import { paymentAttempts, unlimitedRenewalAgreements } from "@/db/schema";
+import {
+  openRenewalScenario,
+  type RenewalScenario,
+} from "./unlimited-renewal.test-utils";
+
+const it = test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL);
+
+const scenario =
+  (check: (renewal: RenewalScenario) => Promise<void>) => async () => {
+    const renewal = await openRenewalScenario();
+    try {
+      await check(renewal);
+    } finally {
+      await renewal.close();
+    }
+  };
+
+const activePasses = async (renewal: RenewalScenario) =>
+  (await renewal.passes()).filter(({ status }) => status === "active");
+
+it(
+  "turning renewal off on the first pass stops it for every following pass",
+  scenario(async (renewal) => {
+    const { source, midnight } = renewal;
+    const renewalOn = source.validUntil;
+    await renewal.remind(renewalOn);
+    await renewal.tick(midnight(renewalOn));
+    const [, second] = await activePasses(renewal);
+    expect(second?.validFrom).toBe(renewalOn);
+    expect(renewal.charges).toHaveLength(1);
+
+    expect(await renewal.stop(source.id)).toBe("cancelled");
+    if (!second) throw new Error("Missing renewed pass");
+    expect((await renewal.renewals()).get(second.id)).toMatchObject({
+      status: "cancelled",
+      reason: "customer",
+    });
+    await renewal.remind(second.validUntil);
+    await renewal.tick(midnight(second.validUntil));
+    await renewal.tick(midnight(second.validUntil, { hours: 7 }));
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(2);
+  })
+);
+
+it(
+  "renews after Dotypos comes back during the night",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    const renewalOn = source.validUntil;
+    await renewal.remind(renewalOn);
+    world.dotyposDown = true;
+    await renewal.tick(midnight(renewalOn));
+    await renewal.tick(midnight(renewalOn, { minutes: 10 }));
+    expect((await renewal.renewals()).get(source.id)?.status).toBe("pending");
+
+    world.dotyposDown = false;
+    await renewal.tick(midnight(renewalOn, { minutes: 20 }));
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(2);
+  })
+);
+
+it(
+  "charges once for an order whose bookings were interrupted",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    const renewalOn = source.validUntil;
+    await renewal.remind(renewalOn);
+    world.bookingsBeforeFailure = 12;
+    await renewal.tick(midnight(renewalOn));
+    expect(renewal.charges).toHaveLength(0);
+
+    world.bookingsBeforeFailure = undefined;
+    for (const minutes of [10, 20, 30, 40, 50])
+      await renewal.tick(midnight(renewalOn, { minutes }));
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(2);
+  })
+);
+
+/** The emails about missed renewals, by who they go to. */
+const failureEmails = ({ sent }: RenewalScenario) => {
+  const tagged = (tag: string) =>
+    sent.filter(({ tags }) => tags?.includes(tag)).length;
+  return {
+    customer: tagged("unlimited_renewal_payment_failure"),
+    staff: tagged("workspace-unlimited-pass-not-renewed"),
+  };
+};
+
+/** Every scheduler run from midnight until after the renewal window. */
+const passNight = async (
+  { tick, reconcile, midnight, source }: RenewalScenario,
+  fromMinute = 0
+) => {
+  for (let minutes = fromMinute; minutes <= 380; minutes += 10) {
+    const instant = midnight(source.validUntil, { minutes });
+    await tick(instant);
+    await reconcile(instant);
+  }
+};
+
+it(
+  "keeps renewing under one agreement, one charge a period",
+  scenario(async (renewal) => {
+    for (const period of [1, 2, 3]) {
+      const current = (await activePasses(renewal)).at(-1);
+      if (!current) throw new Error("Missing current pass");
+      expect((await renewal.renewals()).get(current.id)).toMatchObject({
+        status: "pending",
+        canChangeCard: true,
+        nextRenewalOn: current.validUntil,
+      });
+      await renewal.remind(current.validUntil);
+      await renewal.tick(renewal.midnight(current.validUntil));
+      expect(renewal.charges).toHaveLength(period);
+      expect((await renewal.renewals()).size).toBe(1);
+    }
+    expect(await activePasses(renewal)).toHaveLength(4);
+  })
+);
+
+it(
+  "shows the renewal under way until the charge is settled",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.nexi = "unreachable";
+    await renewal.tick(midnight(source.validUntil));
+    await renewal.tick(midnight(source.validUntil, { hours: 9 }));
+    const shown = (await renewal.renewals()).get(source.id);
+    expect(shown).toMatchObject({ status: "pending", inProgress: true });
+    expect(shown?.canChangeCard).toBeUndefined();
+    expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
+
+    world.nexi = "paid";
+    await renewal.tick(midnight(source.validUntil, { hours: 10 }));
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(2);
+  })
+);
+
+it(
+  "stops on the renewal day before the charge, and gives the desk back",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.bookingsBeforeFailure = 5;
+    await renewal.tick(midnight(source.validUntil));
+    expect(await renewal.stop(source.id)).toBe("cancelled");
+    world.bookingsBeforeFailure = undefined;
+    await passNight(renewal, 10);
+    expect(renewal.charges).toHaveLength(0);
+    expect((await renewal.renewals()).get(source.id)).toMatchObject({
+      status: "cancelled",
+      reason: "customer",
+    });
+    expect((await renewal.passes()).at(-1)).toMatchObject({
+      status: "void",
+      paymentState: "expired",
+    });
+    expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
+  })
+);
+
+it(
+  "a stop during the charge keeps that pass and renews nothing after it",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.nexi = "unreachable";
+    await renewal.tick(midnight(source.validUntil));
+    expect(await renewal.stop(source.id)).toBe("cancelled");
+    world.nexi = "paid";
+    await renewal.tick(midnight(source.validUntil, { minutes: 10 }));
+    const [, second] = await activePasses(renewal);
+    if (!second) throw new Error("The paid pass did not activate");
+    expect((await renewal.renewals()).get(second.id)).toMatchObject({
+      status: "cancelled",
+      reason: "customer",
+    });
+    await renewal.remind(second.validUntil);
+    await renewal.tick(midnight(second.validUntil));
+    expect(renewal.charges).toHaveLength(1);
+  })
+);
+
+it(
+  "a declined payment ends the agreement and tells the customer once",
+  scenario(async (renewal) => {
+    const { source, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.nexi = "declined";
+    await passNight(renewal);
+    expect(renewal.charges).toHaveLength(1);
+    expect((await renewal.renewals()).get(source.id)).toEqual(
+      expect.objectContaining({
+        status: "cancelled",
+        failure: "payment-failed",
+      })
+    );
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 0 });
+  })
+);
+
+it.each(["unknown-order", "empty"] as const)(
+  "a charge that never reached Nexi (%s) ends the agreement without another",
+  (nexi) =>
+    scenario(async (renewal) => {
+      const { source, midnight, world } = renewal;
+      await renewal.remind(source.validUntil);
+      world.chargeLost = true;
+      world.nexi = nexi;
+      await renewal.tick(midnight(source.validUntil));
+      await renewal.tick(midnight(source.validUntil, { minutes: 20 }));
+      expect((await renewal.renewals()).get(source.id)?.status).toBe("pending");
+      await renewal.tick(midnight(source.validUntil, { minutes: 40 }));
+      expect((await renewal.renewals()).get(source.id)?.failure).toBe(
+        "payment-failed"
+      );
+      await passNight(renewal, 50);
+      expect(renewal.charges).toHaveLength(1);
+      expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 0 });
+    })()
+);
+
+it(
+  "a night without Dotypos ends as not renewed and tells the customer and staff once",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.dotyposDown = true;
+    await passNight(renewal);
+    expect(renewal.charges).toHaveLength(0);
+    const ended = (await renewal.renewals()).get(source.id);
+    expect(ended).toMatchObject({
+      status: "cancelled",
+      failure: "not-renewed",
+    });
+    expect(ended?.reason).toBeUndefined();
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 1 });
+
+    world.dotyposDown = false;
+    await renewal.tick(midnight(source.validUntil, { hours: 12 }));
+    await renewal.tick(midnight(source.validUntil, { hours: 24 }));
+    expect(renewal.charges).toHaveLength(0);
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 1 });
+  })
+);
+
+it(
+  "sends the notices once mail works again",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.dotyposDown = true;
+    world.mailDown = true;
+    await passNight(renewal);
+    expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
+    world.mailDown = false;
+    await renewal.tick(midnight(source.validUntil, { hours: 8 }));
+    await renewal.tick(midnight(source.validUntil, { hours: 9 }));
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 1 });
+  })
+);
+
+it(
+  "charges nobody who got no reminder",
+  scenario(async (renewal) => {
+    await passNight(renewal);
+    expect(renewal.charges).toHaveLength(0);
+    expect((await renewal.renewals()).get(renewal.source.id)?.failure).toBe(
+      "not-renewed"
+    );
+  })
+);
+
+it(
+  "charges nobody while the renewal switch is off",
+  scenario(async (renewal) => {
+    await renewal.remind(renewal.source.validUntil);
+    renewal.world.salesOpen = false;
+    await passNight(renewal);
+    expect(renewal.charges).toHaveLength(0);
+    expect((await renewal.renewals()).get(renewal.source.id)?.failure).toBe(
+      "not-renewed"
+    );
+  })
+);
+
+it(
+  "two runs at once charge once and make one pass",
+  scenario(async (renewal) => {
+    const { source, midnight } = renewal;
+    await renewal.remind(source.validUntil);
+    const instant = midnight(source.validUntil);
+    await Promise.allSettled([
+      renewal.tick(instant),
+      renewal.tick(instant),
+      renewal.tick(instant),
+    ]);
+    await renewal.tick(midnight(source.validUntil, { minutes: 10 }));
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(2);
+  })
+);
+
+/** Ends a run where it stands, as a stopped server does. */
+const crash = Effect.die(new Error("synthetic crash"));
+
+it.each(["booking", "charge"] as const)(
+  "a crash at the %s still ends in one charge and one pass",
+  (step) =>
+    scenario(async (renewal) => {
+      const { source, midnight, world } = renewal;
+      await renewal.remind(source.validUntil);
+      let calls = 0;
+      const crashing = Effect.suspend(() =>
+        step === "charge" || ++calls === 7 ? crash : Effect.void
+      );
+      if (step === "booking") world.onBooking = crashing;
+      else world.onCharge = crashing;
+      await expect(
+        renewal.tick(midnight(source.validUntil))
+      ).rejects.toBeDefined();
+      world.onBooking = undefined;
+      world.onCharge = undefined;
+      await passNight(renewal, 10);
+      expect(renewal.charges).toHaveLength(1);
+      expect(await activePasses(renewal)).toHaveLength(2);
+      expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
+    })()
+);
+
+it(
+  "names the renewed desk in the receipt",
+  scenario(async (renewal) => {
+    const { source, midnight } = renewal;
+    await renewal.remind(source.validUntil);
+    await renewal.tick(midnight(source.validUntil));
+    expect(
+      renewal.sent.some(({ html }) => html?.includes("Synthetic desk 7"))
+    ).toBe(true);
+  })
+);
+
+const readAgreements = ({ run }: RenewalScenario) =>
+  run(
+    Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+      db.select().from(unlimitedRenewalAgreements)
+    )
+  );
+
+it(
+  "keeps the terms the customer accepted with the switch on through every period",
+  scenario(async (renewal) => {
+    const { source, midnight } = renewal;
+    await renewal.remind(source.validUntil);
+    await renewal.tick(midnight(source.validUntil));
+    const shown = listPublishedPaymentDocuments(true).find(
+      ({ locale }) => locale === "en-US"
+    );
+    const agreements = await readAgreements(renewal);
+    expect(agreements).toHaveLength(1);
+    expect(agreements[0]?.termsHash).toBe(
+      shown?.termsAndConditions.hash ?? "missing"
+    );
+  })
+);
+
+it(
+  "refunds a payment found too late for its first day, and tells the customer and staff",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.nexi = "unreachable";
+    await renewal.tick(midnight(source.validUntil));
+    world.nexi = "paid";
+    await renewal.tick(midnight(source.validUntil, { hours: 25 }));
+    await renewal.tick(midnight(source.validUntil, { hours: 26 }));
+
+    const attempts = await renewal.run(
+      Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+        db.select().from(paymentAttempts)
+      )
+    );
+    expect(
+      attempts.filter(({ refundState }) => refundState === "required")
+    ).toHaveLength(1);
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(1);
+    expect((await renewal.renewals()).get(source.id)?.failure).toBe(
+      "not-renewed"
+    );
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 1 });
+  })
+);
+
+it(
+  "an end by staff shows as stopped, without the customer's name on it, and renews nothing",
+  scenario(async (renewal) => {
+    const { source, midnight } = renewal;
+    await renewal.remind(source.validUntil);
+    await renewal.run(
+      Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+        transaction(
+          endPassRenewal(source.id, "staff", midnight(source.validFrom))
+        )
+      )
+    );
+    const shown = (await renewal.renewals()).get(source.id);
+    expect(shown?.status).toBe("cancelled");
+    expect(shown?.reason ?? shown?.failure).toBeUndefined();
+    await passNight(renewal);
+    expect(renewal.charges).toHaveLength(0);
+    expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
+  })
+);

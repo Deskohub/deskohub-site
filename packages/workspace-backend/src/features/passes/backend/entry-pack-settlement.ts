@@ -20,7 +20,11 @@ import {
   workspaceReservations,
 } from "../../../db/schema";
 import { queueInitialEntryPackGift } from "./entry-pack-gift";
-import { recordPrepaidRenewalCoverage } from "./unlimited-auto-renewal-ledger";
+import {
+  continueRenewalsWithPass,
+  endRenewalOfOrder,
+  releaseRenewalOrder,
+} from "./unlimited-auto-renewal-ledger";
 import { keepsUnlimitedRenewalSource } from "./unlimited-pass-window";
 
 type UnlimitedServiceDate = Pick<
@@ -162,6 +166,11 @@ const checkUnlimitedActivation = Effect.fn("checkUnlimitedActivation")(
       .returning({ id: passPurchases.id });
     if (!ended) return false;
 
+    yield* endRenewalOfOrder(order.id, {
+      reason: "not-renewed",
+      at: now,
+      problem: "refunded",
+    });
     if (unavailable) yield* requireFullPassRefund(attempt, now);
     const unavailableCode = holder
       ? "unlimited_pass_day_unavailable"
@@ -270,13 +279,25 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
           )
           .returning();
         if (purchase) {
-          yield* recordPrepaidRenewalCoverage(purchase);
+          yield* continueRenewalsWithPass(
+            purchase,
+            order.activePaymentAttemptId,
+            activatedAt
+          );
           yield* queueInitialEntryPackGift(purchase, activatedAt);
         }
         return purchase;
       }
 
       if (isEndedUnpaidPaymentState(order.paymentState)) {
+        // An order that never got a payment attempt charged nothing, so its
+        // renewal may still try another.
+        yield* order.activePaymentAttemptId
+          ? endRenewalOfOrder(id, {
+              reason: "payment-failed",
+              at: yield* currentInstant,
+            })
+          : releaseRenewalOrder(id);
         if (pass.product === "unlimited") {
           yield* db
             .update(workspaceReservations)

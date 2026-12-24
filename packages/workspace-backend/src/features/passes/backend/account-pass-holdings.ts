@@ -32,6 +32,7 @@ import { canHolderViewPassOrderStatus } from "./pass-order-status-access";
 import {
   listUnlimitedAutoRenewals,
   type UnlimitedAutoRenewal,
+  type UnlimitedAutoRenewalFailure,
   type UnlimitedAutoRenewalStopReason,
 } from "./unlimited-auto-renewals";
 
@@ -69,6 +70,7 @@ export type AccountUnlimitedAutoRenewalHolding =
   | {
       readonly status: "pending";
       readonly canChangeCard?: true;
+      readonly inProgress?: true;
       readonly latestCardOrderId?: string;
       readonly nextRenewalOn: PlainDate;
       readonly amount: Money;
@@ -76,6 +78,7 @@ export type AccountUnlimitedAutoRenewalHolding =
   | {
       readonly status: "cancelled";
       readonly reason?: UnlimitedAutoRenewalStopReason;
+      readonly failure?: UnlimitedAutoRenewalFailure;
     }
   | { readonly status: "unavailable" };
 
@@ -222,7 +225,6 @@ function autoRenewalOf(
   pass: Effect.Success<ReturnType<typeof listHeldUnlimitedPasses>>[number],
   accountId: CustomerAccountId,
   autoRenewals: ReadonlyMap<OrderId, UnlimitedAutoRenewal> | "unavailable",
-  today: Temporal.PlainDate,
   isPast: boolean
 ): { readonly autoRenewal?: AccountUnlimitedAutoRenewalHolding } {
   if (autoRenewals === "unavailable") {
@@ -237,17 +239,12 @@ function autoRenewalOf(
   const autoRenewal = autoRenewals.get(pass.orderId);
   if (!autoRenewal) return {};
   if (autoRenewal.status === "pending") {
-    if (
-      isPast ||
-      Temporal.PlainDate.compare(autoRenewal.nextRenewalOn, today) <= 0
-    ) {
-      return {};
-    }
     return {
       autoRenewal: {
         status: "pending",
         nextRenewalOn: autoRenewal.nextRenewalOn,
         ...(autoRenewal.canChangeCard && { canChangeCard: true as const }),
+        ...(autoRenewal.inProgress && { inProgress: true as const }),
         ...(autoRenewal.latestCardOrderId && {
           latestCardOrderId: autoRenewal.latestCardOrderId,
         }),
@@ -259,6 +256,7 @@ function autoRenewalOf(
     autoRenewal: {
       status: "cancelled",
       ...(autoRenewal.reason && { reason: autoRenewal.reason }),
+      ...(autoRenewal.failure && { failure: autoRenewal.failure }),
     },
   };
 }
@@ -318,7 +316,7 @@ function toUnlimitedPassHolding(
       pass.paymentState === "paid" &&
       !pass.renewalOverlaps &&
       isUnlimitedPassRenewalEligible(pass, now),
-    ...autoRenewalOf(pass, accountId, autoRenewals, today, isPast),
+    ...autoRenewalOf(pass, accountId, autoRenewals, isPast),
   };
 
   if (accessDay && isActive) {

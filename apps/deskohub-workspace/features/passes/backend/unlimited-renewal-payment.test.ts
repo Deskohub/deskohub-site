@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { expect, mock, test } from "bun:test";
 import type { NexiOrder } from "@deskohub/nexi";
 import {
+  ExternalAPIError,
   NexiOperationIdSchema,
   NexiOrderIdSchema,
   NexiService,
@@ -81,7 +82,10 @@ const order = (overrides: Partial<NexiOrder> = {}): NexiOrder => ({
   ...overrides,
 });
 
-const runSettlement = async (providerOrder: NexiOrder) => {
+const runSettlement = async (
+  providerOrder: NexiOrder | ExternalAPIError,
+  minutesSinceStart = 1
+) => {
   const scheduleFulfillment = mock(() => Effect.void);
   const paymentOrder = {
     id: orderId,
@@ -128,11 +132,17 @@ const runSettlement = async (providerOrder: NexiOrder) => {
       attemptId,
       providerOrderId,
       amount,
+      startedAt: Temporal.Now.instant().subtract({
+        minutes: minutesSinceStart,
+      }),
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.mock(NexiService, {
-            getOrder: () => Effect.succeed(providerOrder),
+            getOrder: () =>
+              providerOrder instanceof ExternalAPIError
+                ? Effect.fail(providerOrder)
+                : Effect.succeed(providerOrder),
           }),
           Layer.succeed(OrderPaymentHandlers, handlers)
         )
@@ -254,5 +264,46 @@ test("keeps an order with an operation from another provider order pending", asy
 
   expect(settlement.result).toBe("pending");
   expect(settlement.markPaid).not.toHaveBeenCalled();
+  expect(settlement.markTerminal).not.toHaveBeenCalled();
+});
+
+const withoutActivity = order({
+  authorizedAmount: "0",
+  capturedAmount: "0",
+  operations: [],
+});
+const lookupFailure = (statusCode: number) =>
+  new ExternalAPIError({
+    service: "nexi",
+    operation: "getOrder",
+    message: "synthetic lookup failure",
+    statusCode,
+  });
+
+test.each([
+  ["Nexi doesn't know the order", lookupFailure(404)],
+  ["the order has no payment activity", withoutActivity],
+] as const)(
+  "waits for a charge that may still arrive when %s, then ends it without a payment",
+  async (_label, answer) => {
+    const early = await runSettlement(answer, 29);
+    expect(early.result).toBe("pending");
+    expect(early.markTerminal).not.toHaveBeenCalled();
+
+    const late = await runSettlement(answer, 31);
+    expect(late.result).toBe("failed");
+    expect(late.markTerminal).toHaveBeenCalledWith({
+      orderId,
+      id: attemptId,
+      state: "expired",
+      failureCode: "nexi_payment_never_arrived",
+    });
+    expect(late.markPaid).not.toHaveBeenCalled();
+  }
+);
+
+test("never ends a charge because Nexi can't answer", async () => {
+  const settlement = await runSettlement(lookupFailure(503), 600);
+  expect(settlement.result).toBe("pending");
   expect(settlement.markTerminal).not.toHaveBeenCalled();
 });

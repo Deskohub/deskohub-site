@@ -53,7 +53,7 @@ import {
   type ReservationBillingSelection,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -65,7 +65,7 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
+  unlimitedRenewalAgreements,
   workspaceReservations,
 } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
@@ -134,7 +134,7 @@ import {
   settlePassPurchase,
 } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
-import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
+import { recordUnlimitedRenewalAgreement } from "./unlimited-auto-renewal-ledger";
 import {
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,
@@ -748,13 +748,14 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           expiredAt
         );
         yield* transaction(
-          recordUnlimitedAutoRenewalAuthorization(
-            expiredId,
-            purchase.holderVersion,
-            renewal,
-            fingerprint,
-            expiredAt
-          )
+          recordUnlimitedRenewalAgreement({
+            accountId,
+            paymentAttemptId: expiredId,
+            disclosure: renewal,
+            quoteFingerprint: fingerprint,
+            acceptedAt: expiredAt,
+            providerContractId: NexiContractIdSchema.make("urexpired"),
+          })
         );
         expect(
           yield* pay(authorization, fingerprint, {
@@ -781,17 +782,15 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         if (!attempt) throw new Error("Missing payment attempt");
         const evidence = db
           .select()
-          .from(unlimitedAutoRenewalAuthorizations)
-          .where(
-            eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attempt.id)
-          );
+          .from(unlimitedRenewalAgreements)
+          .where(eq(unlimitedRenewalAgreements.acceptedAttemptId, attempt.id));
         expect((yield* evidence)[0]).toMatchObject({
           amountValue: price.value,
           nextRenewalOn: purchase.validUntil,
           termsHash: authorization.termsHash,
           termsPath,
           quoteFingerprint: fingerprint,
-          cancelledAt: null,
+          endedAt: null,
         });
         expect((yield* listUnlimitedAutoRenewals(accountId)).size).toBe(0);
 
@@ -874,7 +873,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           providerContractId: latest.providerContractId,
           amountValue: price.value,
           nextRenewalOn: purchase.validUntil,
-          cancelledAt: null,
+          endedAt: null,
         });
         const cutoff = Temporal.PlainDate.from(
           purchase.validUntil
@@ -885,7 +884,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         expect(yield* cards.activateReplacement(late)).toBeUndefined();
         expect((yield* evidence)[0]).toMatchObject({
           providerContractId: latest.providerContractId,
-          cancelledAt: null,
+          endedAt: null,
         });
         yield* TestClock.setTime(now.epochMilliseconds);
         const inFlight = yield* replace("afterstop", latest.providerContractId);
@@ -896,20 +895,18 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         expect(yield* cards.activateReplacement(inFlight)).toBeUndefined();
         const [cancelled] = yield* evidence;
         expect(cancelled?.providerContractId).toBe(latest.providerContractId);
-        expect(cancelled?.cancelledAt).not.toBeNull();
+        expect(cancelled).toMatchObject({ endReason: "customer" });
+        expect(cancelled?.endedAt).not.toBeNull();
         expect(yield* stop).toBe("cancelled");
-        expect((yield* evidence)[0]?.cancelledAt).toEqual(
-          cancelled?.cancelledAt
-        );
+        expect((yield* evidence)[0]?.endedAt).toEqual(cancelled?.endedAt);
         const [expiredEvidence] = yield* db
           .select({
-            cancelledAt: unlimitedAutoRenewalAuthorizations.cancelledAt,
+            endedAt: unlimitedRenewalAgreements.endedAt,
+            currentPassId: unlimitedRenewalAgreements.currentPassId,
           })
-          .from(unlimitedAutoRenewalAuthorizations)
-          .where(
-            eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, expiredId)
-          );
-        expect(expiredEvidence?.cancelledAt).toBeNull();
+          .from(unlimitedRenewalAgreements)
+          .where(eq(unlimitedRenewalAgreements.acceptedAttemptId, expiredId));
+        expect(expiredEvidence).toEqual({ endedAt: null, currentPassId: null });
         expect(
           (yield* listUnlimitedAutoRenewals(accountId)).get(purchase.id)?.status
         ).toBe("cancelled");
@@ -969,13 +966,16 @@ it.each([
                 purchase.quote
               );
               yield* transaction(
-                recordUnlimitedAutoRenewalAuthorization(
-                  attemptId,
-                  purchase.holderVersion,
+                recordUnlimitedRenewalAgreement({
+                  accountId: purchase.buyerAccountId,
+                  paymentAttemptId: attemptId,
                   disclosure,
-                  getPassPurchasePriceFingerprint(quote),
-                  now
-                )
+                  quoteFingerprint: getPassPurchasePriceFingerprint(quote),
+                  acceptedAt: now,
+                  providerContractId: NexiContractIdSchema.make(
+                    `ur${attemptId.slice(0, 8)}`
+                  ),
+                })
               );
               yield* db
                 .update(orders)
@@ -1068,7 +1068,7 @@ it.each([
                       {
                         condition: `locktype = 'transactionid' and pid in (
                     select pid from pg_stat_activity where datname = current_database()
-                    and query ilike '%update%unlimited_auto_renewal_authorizations%cancelled_at%'
+                    and query ilike 'select%unlimited_renewal_agreements%'
                   )`,
                         description:
                           "cancellation waiting for successor settlement",
@@ -1099,22 +1099,17 @@ it.each([
           expect(plans.get(successor.id)).toEqual({
             termsPath: "/en-US/terms-and-conditions#section-16",
             status: "pending",
+            canChangeCard: true,
             nextRenewalOn: successor.validUntil,
             amount: price,
           });
           const [stopped] = yield* db
             .select()
-            .from(unlimitedAutoRenewalAuthorizations)
+            .from(unlimitedRenewalAgreements)
             .where(
-              eq(
-                unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-                firstAttempt
-              )
+              eq(unlimitedRenewalAgreements.acceptedAttemptId, firstAttempt)
             );
-          expect(stopped).toMatchObject({
-            prepaidSuccessorOrderId: refunded ? null : successor.id,
-            cancelledAt: null,
-          });
+          expect(stopped).toMatchObject({ endReason: "replaced" });
         }).pipe(
           Effect.provide(
             Layer.merge(servicesFor(provider.service), TestClock.layer())
@@ -1155,13 +1150,16 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
               purchase.quote
             );
             yield* transaction(
-              recordUnlimitedAutoRenewalAuthorization(
-                attemptId,
-                purchase.holderVersion,
+              recordUnlimitedRenewalAgreement({
+                accountId: purchase.buyerAccountId,
+                paymentAttemptId: attemptId,
                 disclosure,
-                getPassPurchasePriceFingerprint(quote),
-                now
-              )
+                quoteFingerprint: getPassPurchasePriceFingerprint(quote),
+                acceptedAt: now,
+                providerContractId: NexiContractIdSchema.make(
+                  `ur${attemptId.slice(0, 8)}`
+                ),
+              })
             );
             yield* db
               .update(orders)
@@ -1242,16 +1240,12 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
         ).toBe("cancelled");
         const [recipientAuth] = yield* db
           .select()
-          .from(unlimitedAutoRenewalAuthorizations)
+          .from(unlimitedRenewalAgreements)
           .where(
-            eq(
-              unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-              recipientAttempt
-            )
+            eq(unlimitedRenewalAgreements.acceptedAttemptId, recipientAttempt)
           );
         expect(recipientAuth).toMatchObject({
-          prepaidSuccessorOrderId: gift.id,
-          cancelledAt: null,
+          endReason: "replaced",
         });
 
         expect(
@@ -1261,16 +1255,12 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
         ).toBe("pending");
         const [buyerAuth] = yield* db
           .select()
-          .from(unlimitedAutoRenewalAuthorizations)
+          .from(unlimitedRenewalAgreements)
           .where(
-            eq(
-              unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-              buyerAttempt
-            )
+            eq(unlimitedRenewalAgreements.acceptedAttemptId, buyerAttempt)
           );
         expect(buyerAuth).toMatchObject({
-          prepaidSuccessorOrderId: null,
-          cancelledAt: null,
+          endedAt: null,
         });
       }).pipe(
         Effect.provide(
@@ -2753,6 +2743,11 @@ for (const [result, year, customer] of [
           Effect.gen(function* () {
             yield* TestClock.setTime(initial.epochMilliseconds);
             const { db, transaction } = yield* WorkspaceDatabase;
+            // The tests share a database and move the clock on by years.
+            yield* db
+              .update(unlimitedRenewalAgreements)
+              .set({ endedAt: initial, endReason: "customer" })
+              .where(isNull(unlimitedRenewalAgreements.endedAt));
             const source = yield* recordPurchase(
               initial,
               1,
@@ -2807,6 +2802,20 @@ for (const [result, year, customer] of [
                 },
               })
             );
+            const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+              source
+            ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
+            if (!disclosure) throw new Error("Missing disclosure");
+            yield* transaction(
+              recordUnlimitedRenewalAgreement({
+                accountId,
+                paymentAttemptId: attempt,
+                disclosure,
+                quoteFingerprint: "a".repeat(64),
+                acceptedAt: initial,
+                providerContractId: originalContractId,
+              })
+            );
             yield* createUnlimitedPassHolds(source);
             yield* db
               .update(orders)
@@ -2819,20 +2828,6 @@ for (const [result, year, customer] of [
             yield* settlePassPurchase(source.id);
             yield* confirmUnlimitedPassDays(source);
             yield* settlePassPurchase(source.id, attempt);
-            const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
-              source
-            ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
-            if (!disclosure) throw new Error("Missing disclosure");
-            yield* transaction(
-              recordUnlimitedAutoRenewalAuthorization(
-                attempt,
-                source.holderVersion,
-                disclosure,
-                "a".repeat(64),
-                initial,
-                originalContractId
-              )
-            );
             const cards = yield* Effect.provide(
               Effect.service(SavedCardContractRepository),
               SavedCardContractRepository.Default

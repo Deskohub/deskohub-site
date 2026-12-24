@@ -121,6 +121,32 @@ renewal card without stopping renewal. The previous card stays in use until
 Nexi verifies the replacement. Changing cards leaves the agreed amount and
 renewal date unchanged.
 
+The authorization is one agreement that continues from membership to
+membership. It keeps the amount and the version of the terms the customer
+accepted. Turning renewal off once stops it for every following membership,
+and the current one stays usable until its last day.
+
+Workspace emails a reminder seven days before each charge. It charges the card
+on the renewal day, just after midnight Prague time. If Dotypos or another
+service doesn't answer, it tries again until 06:00 that morning. It charges at
+most once for each period, and a declined charge isn't repeated. The customer
+can still turn renewal off that night. Before the charge starts, nothing is
+charged. After it has started, a successful payment still buys that period, and
+no other follows.
+
+The renewal confirmation names the reserved desk. When a membership doesn't
+renew, its holder gets an email and the account says why:
+
+- **The customer turned it off**, or replaced it with an extension they paid
+  for. No email is sent for these.
+- **The payment failed.** The bank declined it or it never arrived.
+- **Deskohub couldn't renew it.** For example, the desk isn't free, Dotypos
+  didn't answer all night or the agreed price or terms have changed. The
+  customer isn't charged, and staff get an email with the reason.
+
+If a payment turns out to have gone through after Workspace has already told
+the customer that it didn't, it is refunded in full and staff are told.
+
 ## Buying a pass
 
 Each purchase has its own order. The buyer's eligible discounts apply to the

@@ -13,12 +13,12 @@ import {
 import { instant } from "../instant";
 import { unlimitedAutoRenewalAuthorizations } from "./unlimited-auto-renewal-authorizations";
 
-export const unlimitedAutoRenewalReminderDeliveryStates = [
+const unlimitedAutoRenewalReminderDeliveryStates = [
   "pending",
   "sending",
   "sent",
 ] as const;
-export type UnlimitedAutoRenewalReminderDeliveryState =
+type UnlimitedAutoRenewalReminderDeliveryState =
   (typeof unlimitedAutoRenewalReminderDeliveryStates)[number];
 
 /** Durable, PII-free delivery state for each scheduled renewal reminder. */

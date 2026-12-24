@@ -108,7 +108,8 @@ import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id";
 import type { DiscountCandidate } from "@/features/discounts/provider";
-import { type Locale, m } from "@/features/i18n";
+import { type Locale, locales, m } from "@/features/i18n";
+import { supportsUnlimitedAutoRenewalTerms } from "@/features/legal/unlimited-auto-renewal-terms";
 import { orderIdSchema } from "@/features/order";
 import { makeReferralInvitationCandidate } from "@/features/referrals/referral-benefits";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
@@ -1984,12 +1985,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       });
     });
 
-    test.each([
-      { locale: "cs-CZ", kind: "entry-pack" },
-      { locale: "en-US", kind: "entry-pack" },
-      { locale: "cs-CZ", kind: "unlimited" },
-      { locale: "en-US", kind: "unlimited" },
-    ] as const)(
+    test.each(
+      locales.flatMap((locale) =>
+        (["entry-pack", "unlimited"] as const).map((kind) => ({ locale, kind }))
+      )
+    )(
       "with automatic renewal offered, the customer API's $locale $kind disclosure is the one its payment accepts",
       async ({ locale, kind }) => {
         // The fake Dotypos numbers its reservations from the start again.
@@ -2066,16 +2066,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             return response.json();
           };
 
-          // The terms without renewal replace the ones this buyer read.
-          checkout.offerRenewal(false);
-          const changed = await pay(disclosure);
-          expect(changed).toMatchObject({ status: "terms_changed" });
-          expect(changed.disclosure.documents).not.toEqual(
-            disclosure.documents
-          );
-          expect(checkout.providerOrders).toHaveLength(0);
+          if (supportsUnlimitedAutoRenewalTerms(locale)) {
+            // The terms without renewal replace the ones this buyer read.
+            checkout.offerRenewal(false);
+            const changed = await pay(disclosure);
+            expect(changed).toMatchObject({ status: "terms_changed" });
+            expect(changed.disclosure.documents).not.toEqual(
+              disclosure.documents
+            );
+            expect(checkout.providerOrders).toHaveLength(0);
+            checkout.offerRenewal(true);
+          }
 
-          checkout.offerRenewal(true);
           expect(await pay(disclosure)).toMatchObject({ status: "hosted" });
           expect(checkout.providerOrders).toHaveLength(1);
           const evidence = await db.pool.query(

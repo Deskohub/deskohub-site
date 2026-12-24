@@ -16,6 +16,7 @@ import {
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { holdPassHolderAccount } from "../../account/backend/customer-account-by-email";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import { endPassRenewal } from "../backend/unlimited-auto-renewal-ledger";
 import type { PassChangeRequest } from "./pass-change";
 import {
   insertPassChange,
@@ -86,6 +87,9 @@ export const savePassHolder = Effect.fn("savePassHolder")(function* (
       giftClaimedAt: null,
     })
     .where(eq(passPurchases.id, purchase.id));
+  // Only the customer who agreed to the renewal can be charged for it.
+  if (holderAccountId !== purchase.holderAccountId)
+    yield* endPassRenewal(purchase.id, "staff", now);
   if (toBuyer && !previous) return;
 
   const generation = (previous?.generation ?? 0) + 1;

@@ -5,8 +5,12 @@
  * that read them. The application's `discountCodes` leaves them out, so no
  * query can name them, and this module keeps `db:generate` from dropping them.
  *
+ * It also keeps the two tables that recorded automatic Unlimited renewal per
+ * payment, which releases before `unlimited_renewal_agreements` still query.
+ * Drop them once no such release runs.
+ *
  * Delete this module, and point drizzle-kit back at `./index`, in the release
- * that drops the copies and their triggers.
+ * that drops the last of these.
  */
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type {
@@ -36,6 +40,8 @@ import { discounts, promotionCodes } from "./discounts";
 
 // biome-ignore lint/plugin: every table of the schema, now and later, must reach drizzle-kit, and only a star export lets the names below replace it.
 export * from "./index";
+export { unlimitedAutoRenewalAuthorizations } from "./unlimited-auto-renewal-authorizations";
+export { unlimitedAutoRenewalReminderDeliveries } from "./unlimited-auto-renewal-reminder-deliveries";
 
 /** Replaces the application's `discountCodes` from `./index`. */
 export const discountCodes = pgTable(

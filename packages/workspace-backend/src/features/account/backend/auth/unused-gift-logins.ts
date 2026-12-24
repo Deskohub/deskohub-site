@@ -49,6 +49,7 @@ import {
   reviewAccountHolds,
   standaloneAccessCodeAttemptEvents,
   unlimitedPassSupersessions,
+  unlimitedRenewalAgreements,
   workspaceReservations,
 } from "../../../../db/schema";
 import {
@@ -109,6 +110,7 @@ export const accountRecordColumns = [
   reviewAccountHolds.accountId,
   standaloneAccessCodeAttemptEvents.actorAccountId,
   unlimitedPassSupersessions.buyerAccountId,
+  unlimitedRenewalAgreements.accountId,
   workspaceReservations.authorAccountId,
 ] as const;
 

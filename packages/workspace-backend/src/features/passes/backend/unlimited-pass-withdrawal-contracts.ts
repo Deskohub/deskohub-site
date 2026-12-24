@@ -42,7 +42,7 @@ import {
   readPaidPassForWithdrawal,
   readPassEarlyPerformanceConsent,
 } from "./pass-withdrawal-payment";
-import { cancelUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
+import { endPassRenewal } from "./unlimited-auto-renewal-ledger";
 
 const kind = "unlimited-pass" as const;
 
@@ -159,10 +159,7 @@ export const recordUnlimitedPassWithdrawal = Effect.fn(
     .set({ status: "withdrawn", accessEndsOn })
     .where(eq(passPurchases.id, input.orderId));
   yield* markPassWithdrawalRefund(pass.attemptId, refund, input.submittedAt);
-  yield* cancelUnlimitedAutoRenewalAuthorization(
-    pass.attemptId,
-    input.submittedAt
-  );
+  yield* endPassRenewal(input.orderId, "withdrawn", input.submittedAt);
   return periodEndsAt;
 });
 

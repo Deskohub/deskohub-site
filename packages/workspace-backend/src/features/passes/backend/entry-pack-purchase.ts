@@ -45,7 +45,6 @@ import {
   discountApplications,
   orders,
   passPurchases,
-  unlimitedAutoRenewalAuthorizations,
 } from "../../../db/schema";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {
@@ -787,16 +786,9 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           : order.paymentState !== "not_started")
       )
         return { status: "pending" as const, statusUrl };
-      if (purchase.renewsPassId) {
-        const [scheduled] = yield* db
-          .select({ id: unlimitedAutoRenewalAuthorizations.paymentAttemptId })
-          .from(unlimitedAutoRenewalAuthorizations)
-          .where(
-            eq(unlimitedAutoRenewalAuthorizations.scheduledOrderId, order.id)
-          )
-          .limit(1);
-        if (scheduled) return { status: "pending" as const, statusUrl };
-      }
+      // Only the renewal itself pays for an order it made.
+      if (purchase.renewalAgreementId)
+        return { status: "pending" as const, statusUrl };
       yield* requireOpenUnlimitedPassQuote(purchase);
       const accepted = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
         purchase.quote
@@ -1018,6 +1010,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           ...(renewal &&
             scheduledContract && {
               renewal: {
+                kind: "accepted" as const,
                 providerContractId: scheduledContract.contractId,
                 disclosure: renewal,
                 quoteFingerprint: acceptedFingerprint,

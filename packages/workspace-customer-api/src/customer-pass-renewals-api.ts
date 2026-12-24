@@ -19,9 +19,15 @@ export const CustomerUnlimitedAutoRenewal = Schema.Struct({
   orderId: CustomerPassId,
   status: Schema.Literals(["pending", "cancelled"]),
   reason: Schema.optionalKey(Schema.Literals(["customer", "replaced"])),
+  /** Why renewal stopped without the customer's doing. */
+  failure: Schema.optionalKey(
+    Schema.Literals(["payment-failed", "not-renewed"])
+  ),
   nextRenewalOn: Schema.optionalKey(CustomerPlainDate),
   amount: Schema.optionalKey(Money),
   canChangeCard: Schema.optionalKey(Schema.Boolean),
+  /** The renewal date has come and the next pass isn't active yet. */
+  inProgress: Schema.optionalKey(Schema.Boolean),
   /** The accepted localized terms route, including the renewal section. */
   termsPath: Schema.String,
 }).annotate({ identifier: "CustomerUnlimitedAutoRenewal" });

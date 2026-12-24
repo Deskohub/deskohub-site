@@ -185,14 +185,21 @@ export {
   standaloneAccessCodeAttemptEvents,
 } from "./standalone-access-code-attempt-events";
 export { teamTableHoldClaims } from "./team-table-hold-claims";
-export { unlimitedAutoRenewalAuthorizations } from "./unlimited-auto-renewal-authorizations";
-export {
-  type UnlimitedAutoRenewalReminderDeliveryState,
-  unlimitedAutoRenewalReminderDeliveries,
-  unlimitedAutoRenewalReminderDeliveryStates,
-} from "./unlimited-auto-renewal-reminder-deliveries";
 export { unlimitedPassDayMoves } from "./unlimited-pass-day-moves";
 export { unlimitedPassSupersessions } from "./unlimited-pass-supersessions";
+export {
+  type UnlimitedRenewalEndReason,
+  type UnlimitedRenewalProblem,
+  unlimitedRenewalAgreements,
+  unlimitedRenewalEndReasons,
+  unlimitedRenewalProblems,
+} from "./unlimited-renewal-agreements";
+export {
+  type UnlimitedRenewalNoticeKind,
+  unlimitedRenewalNoticeKinds,
+  unlimitedRenewalNoticeStates,
+  unlimitedRenewalNotices,
+} from "./unlimited-renewal-notices";
 export {
   type WebhookEvent,
   type WebhookEventState,

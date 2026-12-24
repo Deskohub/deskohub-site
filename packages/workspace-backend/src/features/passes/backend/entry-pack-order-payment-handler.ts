@@ -72,7 +72,10 @@ import {
   matchesUnlimitedAutoRenewalAuthorization,
   readUnlimitedAutoRenewalDisclosure,
 } from "./unlimited-auto-renewal";
-import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
+import {
+  recordUnlimitedRenewalAgreement,
+  startRenewalCharge,
+} from "./unlimited-auto-renewal-ledger";
 import { readPayableUnlimitedHolds } from "./unlimited-pass-holds";
 import { requireUnlimitedPassWindow } from "./unlimited-pass-orders";
 import { prepareUnlimitedPassRecovery } from "./unlimited-pass-recovery";
@@ -86,12 +89,18 @@ export type EntryPackPaymentAdmissionDetails = {
   readonly recordConsent: Effect.Effect<void, PaymentLifecycleRepositoryError>;
   readonly commitment: DiscountCommitment;
   readonly snapshot: PassPurchaseAccountingSnapshot;
-  readonly renewal?: {
-    readonly acceptedAt?: Temporal.Instant;
-    readonly providerContractId: NexiContractId;
-    readonly disclosure: UnlimitedAutoRenewalDisclosure;
-    readonly quoteFingerprint: string;
-  };
+  /** The renewal a customer accepts with this payment, or the one this payment is for. */
+  readonly renewal?:
+    | {
+        readonly kind: "accepted";
+        readonly providerContractId: NexiContractId;
+        readonly disclosure: UnlimitedAutoRenewalDisclosure;
+        readonly quoteFingerprint: string;
+      }
+    | {
+        readonly kind: "charged";
+        readonly providerContractId: NexiContractId;
+      };
 };
 
 const approvalOperation =
@@ -299,13 +308,16 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       return yield* staleApproval(order.id);
 
     const renewal = input.details.renewal;
-    if (pack.autoRenew !== Boolean(renewal)) {
+    if (
+      pack.autoRenew !== Boolean(renewal) ||
+      (pack.renewalAgreementId !== null) !== (renewal?.kind === "charged")
+    ) {
       return yield* paymentError(
         order.id,
         "The renewal authorization is missing or unexpected."
       );
     }
-    if (renewal) {
+    if (renewal?.kind === "accepted") {
       const disclosure = yield* readUnlimitedAutoRenewalDisclosure(pack).pipe(
         Effect.provideService(PaymentSubmitDocuments, paymentDocuments)
       );
@@ -388,14 +400,29 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       amount: input.amount,
       ...(providerAdmission ?? { provider: "internal", paidAt: now }),
     });
-    if (renewal) {
-      yield* recordUnlimitedAutoRenewalAuthorization(
-        attempt.id,
-        pack.holderVersion,
-        renewal.disclosure,
-        renewal.quoteFingerprint,
-        renewal.acceptedAt ?? now,
-        renewal.providerContractId
+    if (renewal?.kind === "accepted") {
+      yield* recordUnlimitedRenewalAgreement({
+        accountId: pack.buyerAccountId,
+        paymentAttemptId: attempt.id,
+        disclosure: renewal.disclosure,
+        quoteFingerprint: renewal.quoteFingerprint,
+        acceptedAt: now,
+        providerContractId: renewal.providerContractId,
+      });
+    }
+    if (renewal?.kind === "charged") {
+      yield* startRenewalCharge({
+        orderId: order.id,
+        renewalOn: pack.validFrom,
+        providerContractId: renewal.providerContractId,
+        amount: input.amount,
+        at: now,
+      }).pipe(
+        Effect.catchTag("RenewalChargeRefused", () =>
+          Effect.fail(
+            paymentError(order.id, "The renewal may not be charged now.")
+          )
+        )
       );
     }
     yield* snapshots.recordPassPurchase({

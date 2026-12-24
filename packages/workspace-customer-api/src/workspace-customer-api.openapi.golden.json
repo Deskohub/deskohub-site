@@ -8609,6 +8609,10 @@
             "type": "string",
             "enum": ["customer", "replaced"]
           },
+          "failure": {
+            "type": "string",
+            "enum": ["payment-failed", "not-renewed"]
+          },
           "nextRenewalOn": {
             "$ref": "#/components/schemas/CustomerPlainDate"
           },
@@ -8616,6 +8620,9 @@
             "$ref": "#/components/schemas/Money"
           },
           "canChangeCard": {
+            "type": "boolean"
+          },
+          "inProgress": {
             "type": "boolean"
           },
           "termsPath": {
