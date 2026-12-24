@@ -15,7 +15,7 @@ import {
   type WorkspaceStackConfig,
 } from "../config/stack-config";
 import { standaloneAlchemyAuth, workspaceGoogleApiAccess } from "../gcp-access";
-import { verifyStackTarget } from "../stack-target";
+import { isStateBucketOutage, verifyStackTarget } from "../stack-target";
 import { alchemyServiceApply } from "./alchemy-service-apply";
 import { artifactRegistryImagePinsLayer } from "./artifact-registry-image-pins";
 import { cloudRunServiceReadbackLayer } from "./cloud-run-readback";
@@ -26,7 +26,9 @@ import {
 import {
   applyReleaseFoundation,
   CoordinatedReleaseState,
+  confirmRelease,
   deliverRelease,
+  outageSchedule,
   promoteRelease,
   recoverRelease,
   releaseBaseline,
@@ -95,6 +97,23 @@ const promoteCommand = Command.make(
       })
     );
   })
+);
+
+const confirmCommand = Command.make(
+  "confirm",
+  { releaseId: releaseIdFlag },
+  Effect.fn("WorkspaceReleaseCommand.confirm")(function* ({ releaseId }) {
+    yield* printJson(
+      yield* confirmRelease(
+        yield* ReleaseStack,
+        yield* Schema.decodeEffect(ReleaseId)(releaseId)
+      )
+    );
+  })
+).pipe(
+  Command.withDescription(
+    "Record that a promoted release passed its checks, so later releases may return to it. Run it only after the checks"
+  )
 );
 
 const baselineCommand = Command.make("baseline", {}, () =>
@@ -193,7 +212,7 @@ const deliverCommand = Command.make(
   })
 ).pipe(
   Command.withDescription(
-    "Stage a digest-pinned build, verify its zero-traffic revision, promote and settle it"
+    'Stage a digest-pinned build, verify its zero-traffic revision and promote it. It serves unverified until "confirm" records that its checks passed'
   )
 );
 
@@ -315,6 +334,7 @@ export const releaseCommand = Command.make("workspace-release").pipe(
     foundationCommand,
     stageCommand,
     promoteCommand,
+    confirmCommand,
     verifyCutoverEvidenceCommand,
     restoreCommand,
     recoverCommand,
@@ -340,13 +360,25 @@ export type ReleaseCloudAccess =
  * region are the config's (`verifyStackTarget`), so one stage's
  * credentials never touch another stage's record, and a lock is never
  * taken, cleared or recovered while Cloud Run is read in another region.
+ *
+ * Every command starts with that check, so it sits out a Cloud Storage
+ * outage as long as `confirm` does. Failing at once would leave a release
+ * that passed its checks unrecorded.
  */
 export const releaseRuntime = <E, R>(
   config: WorkspaceStackConfig,
   access: Layer.Layer<ReleaseCloudAccess, E, R>
 ) => {
   const verified = Layer.effectDiscard(
-    verifyStackTarget(config).pipe(Effect.provideService(Stage, config.stage))
+    verifyStackTarget(config).pipe(
+      Effect.provideService(Stage, config.stage),
+      Effect.tapError((error) =>
+        isStateBucketOutage(error)
+          ? Effect.logWarning(error.message)
+          : Effect.void
+      ),
+      Effect.retry({ while: isStateBucketOutage, schedule: outageSchedule() })
+    )
   );
   const platform = Layer.mergeAll(
     gcsReleaseRecordStoreLayer(releaseRecordLocation(config)),

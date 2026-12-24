@@ -51,11 +51,16 @@ export class StateBucketUnreadable extends Data.TaggedError(
   /** The HTTP status, or null when no response arrived. */
   readonly status: number | null;
   readonly reason: string;
+  /** Google gave no answer, or one that says to come back later. */
+  readonly outage?: true;
 }> {
   override get message() {
     return `Could not read the state bucket (${describeStatus(this.status)}): ${this.reason}. Nothing was changed.`;
   }
 }
+
+export const isStateBucketOutage = (error: { readonly _tag: string }) =>
+  error instanceof StateBucketUnreadable && error.outage === true;
 
 type StackTarget = Pick<
   WorkspaceStackConfig,
@@ -167,11 +172,13 @@ const readStateBucketLocation = Effect.fnUntraced(function* (
       new StateBucketUnreadable({
         status,
         reason: `Cloud Storage answered ${status}`,
+        outage: true,
       }),
     noAnswer: (cause) =>
       new StateBucketUnreadable({
         status: null,
         reason: noAnswerReasons[cause],
+        outage: true,
       }),
     credentialsUnavailable: () =>
       new StateBucketUnreadable({

@@ -2,8 +2,6 @@ import type {
   AutomationRunId,
   AutomationVersionId,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
-import type { AutomationTriggerKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
-import { isPassReminderKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-triggers";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { Array as Arr, Context, Effect, Layer } from "effect";
@@ -15,6 +13,11 @@ import {
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { readsTriggeringVisit } from "../automation-trigger-verification";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
+import {
+  type AutomationRunTrigger,
+  automationRunTriggerColumns,
+  withAutomationRunTrigger,
+} from "./automation-run-trigger";
 import { planAutomationRunUnits } from "./automation-run-units";
 
 import { deliverUnitRunLimit, plannedDeliverUnit } from "./deliver";
@@ -53,7 +56,7 @@ export type DeliverStepRun = {
   readonly id: AutomationRunId;
   readonly campaignId: CampaignId;
   readonly versionId: AutomationVersionId;
-  readonly triggerKind: AutomationTriggerKind;
+  readonly trigger: AutomationRunTrigger;
   /**
    * Whether its Send skips pass holders: the guard before the provider
    * request decides each customer alone, so the run delivers alone.
@@ -78,7 +81,7 @@ export const planDeliverRuns = (
   // A send records one recipient row per customer. Each pass needs its own
   // send, even when two pass runs target the same customer.
   const byDelivery = Map.groupBy(ready, (run) =>
-    isPassReminderKind(run.triggerKind) || run.skipsPassHolders
+    run.trigger._tag === "PassReminder" || run.skipsPassHolders
       ? `run:${run.id}`
       : `version:${run.versionId}`
   );
@@ -92,11 +95,13 @@ export const planDeliverRuns = (
           campaignId: chunk[0].campaignId,
           versionId: chunk[0].versionId,
           runIds,
-          reservations: chunk.filter((run) =>
-            readsTriggeringVisit(run.triggerKind)
+          reservations: chunk.filter(
+            ({ trigger }) =>
+              trigger._tag === "Reservation" &&
+              readsTriggeringVisit(trigger.kind)
           ).length,
           customers: chunk.length,
-          readsPassDeskLabel: chunk[0].triggerKind === "unlimited-ending",
+          readsPassDeskLabel: chunk[0].trigger.kind === "unlimited-ending",
           at,
         }),
       };
@@ -168,7 +173,7 @@ export class AutomationSendPlanning extends Context.Service<
             campaignId: runs.campaignId,
             versionId: runs.versionId,
             dotyposCustomerId: runs.dotyposCustomerId,
-            triggerKind: runs.triggerKind,
+            ...automationRunTriggerColumns,
             skipsPassHolders: atSendStep(
               sql`step -> 'skipPassHolders' = 'true'::jsonb`
             ).mapWith(Boolean),
@@ -178,7 +183,8 @@ export class AutomationSendPlanning extends Context.Service<
           .where(and(readyToSend, inArray(runs.campaignId, [...campaignIds])))
           .orderBy(asc(runs.versionId), asc(runs.id))
           .limit(sendPlanningRunLimit)
-          .for("update", { of: runs, skipLocked: true });
+          .for("update", { of: runs, skipLocked: true })
+          .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)));
 
       const plan = (at: Temporal.Instant) =>
         lockActiveAutomations().pipe(

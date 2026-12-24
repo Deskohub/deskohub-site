@@ -2,6 +2,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { testEmailAddress } from "@deskohub/test-email";
+import { budgetKeyDigest } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget-key";
 import { sql } from "drizzle-orm";
 import { Cause, Duration, Effect, Exit } from "effect";
 import { Statement } from "effect/sql";
@@ -183,12 +185,14 @@ describe.skipIf(!suiteDatabase)(
           pairProbe("manual-invoice-creation", `invoice-${id}`),
         ],
         [
-          "manualInvoiceNewCustomer",
-          WorkspaceLocks.manualInvoiceNewCustomer(),
-          [
-            "pg_try_advisory_xact_lock(hashtext('manual-invoice-new-customer'), hashtext('global'))",
-            [],
-          ],
+          "customerEmail",
+          WorkspaceLocks.customerEmail(
+            ` ${testEmailAddress(`lock-${id}`).toUpperCase()} `
+          ),
+          pairProbe(
+            "customer-email",
+            budgetKeyDigest("customer-email", testEmailAddress(`lock-${id}`))
+          ),
         ],
         [
           "manualInvoiceIssue",
@@ -689,14 +693,12 @@ describe.skipIf(!suiteDatabase)(
           WorkspaceLockSections.reservationCapacity([
             Temporal.PlainDate.from("2099-01-01"),
           ]),
-        unlimitedGiftCustomer: () =>
-          WorkspaceLockSections.unlimitedGiftCustomer(
-            customerAccountIdSchema.make(syntheticKey("unlimitedGiftCustomer"))
-          ),
         passPurchaseFulfillment: () =>
           WorkspaceLockSections.passPurchaseFulfillment(
             orderIdSchema.make(crypto.randomUUID())
           ),
+        customerEmail: () =>
+          WorkspaceLockSections.customerEmail(syntheticKey("customerEmail")),
         reservationInviteeNotices: () =>
           WorkspaceLockSections.reservationInviteeNotices(
             workspaceReservationIdSchema.make(

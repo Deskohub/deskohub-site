@@ -46,9 +46,13 @@ export type FioStaffSettlement = FioPaymentSettlement & {
   readonly refundTargetValue: number | null;
 };
 
-// Foreign receipts retain Fio's decimal text. Check the sign and nonzero
-// digits without rounding a fractional credit or accepting negative zero.
-const pendingManualRefund = and(
+/**
+ * A received transfer staff still have to send back.
+ *
+ * Foreign receipts retain Fio's decimal text. Check the sign and nonzero
+ * digits without rounding a fractional credit or accepting negative zero.
+ */
+export const pendingFioRefundCondition = and(
   isNotNull(fioPaymentSettlements.orderId),
   or(
     gt(fioPaymentSettlements.amountValue, 0),
@@ -147,7 +151,7 @@ export class FioPaymentSettlementRepository extends Context.Service<
           .select({
             ...getColumns(fioPaymentSettlements),
             disposition: sql<FioSettlementDisposition>`case
-              when ${pendingManualRefund} then 'refund_required'
+              when ${pendingFioRefundCondition} then 'refund_required'
               else ${fioPaymentSettlements.disposition} end`,
             // Only discrepancies can store a reason. After completion the
             // original QR quote and the receipt still explain the mismatch.
@@ -313,7 +317,7 @@ export class FioPaymentSettlementRepository extends Context.Service<
                       isNull(fioPaymentSettlements.orderId),
                       eq(fioPaymentSettlements.disposition, "discrepancy")
                     )
-                  : pendingManualRefund,
+                  : pendingFioRefundCondition,
                 beforeId === undefined
                   ? undefined
                   : lt(fioPaymentSettlements.id, beforeId)
@@ -376,7 +380,7 @@ export class FioPaymentSettlementRepository extends Context.Service<
                       fioPaymentSettlements.disposition,
                       settlement.disposition
                     ),
-                    pendingManualRefund
+                    pendingFioRefundCondition
                   )
                 )
                 .returning();
