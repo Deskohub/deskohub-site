@@ -133,6 +133,7 @@ const callerFromHeaders = (
   const [trustedHeader] = trustedClientAddressHeaders(env);
   const clientAddress = trustedHeader ? headers.get(trustedHeader) : null;
   const userAgent = headers.get("user-agent");
+  const signatureAgent = headers.get("signature-agent");
 
   return {
     correlationId: crypto.randomUUID(),
@@ -144,6 +145,7 @@ const callerFromHeaders = (
     userAgent: Option.fromNullishOr(userAgent).pipe(
       Option.filter((value) => value.length > 0 && value.length <= 2048)
     ),
+    ...(signatureAgent && signatureAgent.length <= 2048 && { signatureAgent }),
   };
 };
 

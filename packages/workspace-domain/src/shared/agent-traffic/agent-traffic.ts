@@ -185,7 +185,9 @@ const signatureAgentOperator = (host: string | undefined): AgentName =>
  * including automation and generic bots, to `ai_user_agent`; an operator
  * outside the allow-list is named `other`.
  */
-export const classifyAgentTraffic = (headers: Headers): AgentTraffic => {
+export const classifyAgentTraffic = (
+  headers: Pick<Headers, "get">
+): AgentTraffic => {
   const userAgent = headers.get("user-agent")?.toLowerCase() ?? "";
   const knownAgent = knownAgents.find(({ token }) => userAgent.includes(token));
   if (knownAgent) {

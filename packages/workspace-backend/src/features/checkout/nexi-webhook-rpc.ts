@@ -6,6 +6,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
+import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import {
   NexiWebhookProcessingError,
@@ -44,7 +45,8 @@ const failureOf = (errorCode: string) =>
  * payment handlers. Reservation fulfillment and late-payment recovery are
  * queued, not run, on the `QueuePublisher` the handler runs with. The event is
  * marked processed only after its message is queued, so a refused
- * notification that is delivered again queues it again.
+ * notification that is delivered again queues it again. Payment analytics
+ * are sent here, refused or not.
  * A processed notification returns its cache tags; a refused one queues them
  * for the website itself. An order kind without a handler here is refused
  * before anything is written.
@@ -75,7 +77,7 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
       const result = yield* service.processNotification(input.notification);
       return {
         result,
-        analytics,
+        analytics: [],
       };
     }).pipe(
       Effect.provide(webhook),
@@ -100,10 +102,11 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
               : { failure: "transition_failed" as const };
           return yield* new NexiWebhookRefused({
             ...identity,
-            analytics,
+            analytics: [],
           });
         })
-      )
+      ),
+      sendPaymentAnalytics(analytics)
     )
   );
 });
