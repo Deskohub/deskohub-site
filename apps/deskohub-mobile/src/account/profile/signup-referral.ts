@@ -7,10 +7,12 @@ import { CustomerApi } from "../../customer-api/customer-api.service";
 import {
   accountAtom,
   customerDataRuntime,
+  readAccount,
 } from "../../customer-api/customer-data-runtime";
 import {
   customerWrite,
   refreshAfterWrite,
+  settleChange,
 } from "../../customer-api/customer-request";
 
 /**
@@ -50,11 +52,25 @@ export const isDismissible = (outcome: ProfileCompletionReferralOutcome) =>
 
 /**
  * Dismisses the stored outcome (POST /account/referrals/signup-acknowledgement)
- * and reads the account again, which no longer carries it.
+ * and reads the account again, which no longer carries it. An unclear answer is
+ * settled by whether the account still carries it.
  */
 export const acknowledgeSignupReferralAtom = customerDataRuntime.fn(
   (_: undefined, get) =>
     Effect.flatMap(Effect.service(CustomerApi), (api) =>
       api.account.acknowledgeSignupReferral()
-    ).pipe(customerWrite, refreshAfterWrite(get, [accountAtom]))
+    ).pipe(
+      customerWrite,
+      Effect.asVoid,
+      Effect.catchTags(
+        settleChange(
+          Effect.map(readAccount, (account) =>
+            account.kind === "linked"
+              ? Option.some(Option.isNone(signupReferralOf(account)))
+              : Option.none()
+          )
+        )
+      ),
+      refreshAfterWrite(get, [accountAtom])
+    )
 );

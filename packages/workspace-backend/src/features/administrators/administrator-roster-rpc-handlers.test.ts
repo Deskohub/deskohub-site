@@ -5,9 +5,16 @@ import {
   AdministratorRosterRpcs,
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Option, type Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -27,16 +34,9 @@ const grantedEmail = testEmailAddress("roster-rpc-granted");
 const actorId = customerAccountIdSchema.make("synthetic-actor");
 const otherId = customerAccountIdSchema.make("synthetic-other");
 
-const storageFailure = () =>
-  new EffectDrizzleQueryError({
-    query: "",
-    params: [],
-    cause: new Error("Synthetic roster failure"),
-  });
-
 const rosterList = (rpc: string) => {
-  if (rpc === "listFailing") return Effect.fail(storageFailure());
-  if (rpc === "listDefect") return Effect.die(new Error("Synthetic defect"));
+  if (rpc === "listFailing") return Effect.fail(databaseFailure());
+  if (rpc === "listDefect") return Effect.die(crash());
   return Effect.succeed([
     {
       accountId: actorId,
@@ -55,16 +55,19 @@ const runRoster = (
     | "grant"
     | "revoke"
     | "grantMissing"
+    | "grantFailing"
     | "revokeSelf"
     | "listFailing"
     | "listDefect",
   granted = true
 ) => {
   const calls: Calls = {};
+  const log = capturedCloudLog();
   const roster = Layer.mock(AdministratorRoster)({
     list: rosterList(rpc),
     grant: ({ email, actor }) => {
       calls.grantActor = actor.accountId;
+      if (rpc === "grantFailing") return Effect.fail(databaseFailure());
       return rpc === "grantMissing"
         ? Effect.fail(
             new AdministratorAccountNotFoundError({ message: "missing" })
@@ -117,6 +120,7 @@ const runRoster = (
           switch (rpc) {
             case "grant":
             case "grantMissing":
+            case "grantFailing":
               return Effect.result(
                 client("AdminAccess.grantAdministrator", {
                   email: grantedEmail,
@@ -142,9 +146,9 @@ const runRoster = (
         }
       ),
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, calls }));
+  ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
 test("lists the roster with instants on the wire", async () => {
@@ -193,10 +197,20 @@ test("answers refusals with their typed errors", async () => {
 });
 
 test("reads storage failures and defects as an unavailable roster", async () => {
-  for (const rpc of ["listFailing", "listDefect"] as const) {
-    expect((await runRoster(rpc)).result).toMatchObject({
+  for (const [scenario, rpc, causes] of [
+    ["listFailing", "AdminAccess.listAdministrators", databaseFailureCauses],
+    ["listDefect", "AdminAccess.listAdministrators", crashCauses],
+    ["grantFailing", "AdminAccess.grantAdministrator", databaseFailureCauses],
+  ] as const) {
+    const { result, lines } = await runRoster(scenario);
+    expect(result).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "AdministratorRosterUnavailable" },
+    });
+    expectFailureLogged(lines, {
+      rpc,
+      answer: "AdministratorRosterUnavailable",
+      causes,
     });
   }
 });

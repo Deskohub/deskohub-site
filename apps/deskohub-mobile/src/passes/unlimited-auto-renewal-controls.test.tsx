@@ -202,9 +202,17 @@ test("the app confirms cancellation, refreshes after browser handoff, and leaves
   }
 });
 
-test.each(["customer", "replaced", "pending", "unavailable"] as const)(
-  "a lost cancellation response closes the dialog and reflects the reconciliation result (%s)",
-  async (result) => {
+const unclearCancellations = (
+  ["unreadable-answer", "unavailable-once-applied"] as const
+).flatMap((answer) =>
+  (["customer", "replaced", "pending", "unavailable"] as const).map(
+    (result) => [answer, result] as const
+  )
+);
+
+test.each(unclearCancellations)(
+  "a cancellation whose answer was %s closes the dialog and shows what the check found (%s)",
+  async (answer, result) => {
     const { registry, workspace } = makeFakeCustomerData("linked");
     workspace.autoRenewals = {
       enrollmentAvailable: false,
@@ -220,7 +228,7 @@ test.each(["customer", "replaced", "pending", "unavailable"] as const)(
         },
       ],
     };
-    workspace.fail("cancelUnlimitedAutoRenewal", "unreadable-answer");
+    workspace.fail("cancelUnlimitedAutoRenewal", answer);
     try {
       await render(
         <AppLocaleProvider locale="en-US">
@@ -265,23 +273,24 @@ test.each(["customer", "replaced", "pending", "unavailable"] as const)(
       if (result === "pending")
         workspace.autoRenewalCancellationApplied = false;
       if (result === "unavailable")
-        workspace.fail("getUnlimitedAutoRenewals", "service-unavailable");
+        workspace.fail("getUnlimitedAutoRenewals", "service-unavailable", 3);
       await press(m.passes_renewal_confirm({}, { locale: "en-US" }));
 
       const options = { locale: "en-US" } as const;
       const stopped = m.passes_renewal_stopped({}, options);
       const replaced = m.passes_renewal_replaced({}, options);
+      const notStopped = m.passes_renewal_not_stopped({}, options);
       const unknown = m.passes_renewal_cancel_unconfirmed({}, options);
       const expected = {
         customer: stopped,
         replaced,
-        pending: unknown,
+        pending: notStopped,
         unavailable: unknown,
       };
       await act(async () => {
         await Effect.runPromise(
           eventually(() =>
-            [...container().querySelectorAll('span[aria-live="polite"]')].some(
+            [...container().querySelectorAll("span[aria-live]")].some(
               (region) => region.textContent === expected[result]
             )
           )
@@ -300,6 +309,70 @@ test.each(["customer", "replaced", "pending", "unavailable"] as const)(
       }
       if (result === "pending")
         expect(text).toContain("Planned renewal on Dec 1, 2026");
+    } finally {
+      registry.dispose();
+    }
+  }
+);
+
+test.each(["other", "none"] as const)(
+  "a stop with an unclear answer says so when the renewal is no longer listed (%s left)",
+  async (left) => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    const renewal = {
+      orderId: passId,
+      status: "pending",
+      nextRenewalOn: "2026-12-01",
+      amount: { value: 5200, exponent: 2, currency: "CZK" },
+      termsPath: "/en-US/terms#auto-renewal",
+    } as const;
+    const other = {
+      ...renewal,
+      orderId: "642ef6b9-48aa-495f-83a8-9a53f4791693",
+    };
+    workspace.autoRenewals = {
+      enrollmentAvailable: false,
+      renewalEveryDays: 30,
+      renewals: [renewal],
+    };
+    workspace.fail("cancelUnlimitedAutoRenewal", "transport-failure");
+    const options = { locale: "en-US" } as const;
+    try {
+      await render(
+        <AppLocaleProvider locale="en-US">
+          <RegistryContext.Provider value={registry}>
+            <ToastProvider>
+              <UnlimitedAutoRenewalControls passes={[pass]} />
+            </ToastProvider>
+          </RegistryContext.Provider>
+        </AppLocaleProvider>
+      );
+      await act(async () => {
+        await Effect.runPromise(
+          eventually(() =>
+            container().textContent?.includes(
+              m.passes_renewal_cancel({}, options)
+            )
+          )
+        );
+      });
+      await press(m.passes_renewal_cancel({}, options));
+      workspace.autoRenewals = {
+        ...workspace.autoRenewals,
+        renewals: left === "other" ? [other] : [],
+      };
+      await press(m.passes_renewal_confirm({}, options));
+
+      // It asks for an email: there is nothing left to press here.
+      const message = m.passes_renewal_cancel_unconfirmed_after_reason(
+        {},
+        options
+      );
+      await act(async () => {
+        await Effect.runPromise(
+          eventually(() => container().textContent?.includes(message))
+        );
+      });
     } finally {
       registry.dispose();
     }

@@ -7,6 +7,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Option, Schema } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
+import { answerUnavailable } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { RequireAdministratorLive } from "../account/auth/rpc-session";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
@@ -24,11 +25,7 @@ const decodeNexiOrderId = Schema.decodeUnknownEffect(NexiOrderIdSchema);
 const decodeNexiOperationId = Schema.decodeUnknownEffect(NexiOperationIdSchema);
 
 /** Storage failures and defects read as the ledger being unavailable. */
-const orUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(() => new AdminPaymentsUnavailable()),
-    Effect.catchDefect(() => Effect.fail(new AdminPaymentsUnavailable()))
-  );
+const orUnavailable = answerUnavailable(() => new AdminPaymentsUnavailable());
 
 const toWire = (settlement: FioStaffSettlement) => ({
   ...settlement,
@@ -79,15 +76,13 @@ export const AdminPaymentsRpcHandlersOver = AdminPaymentsRpcs.toLayer(
       ),
     "AdminPayments.recordFioManualRefund": ({ settlementId }) =>
       collectCacheInvalidation(recordFioManualRefund(settlementId)).pipe(
-        Effect.catchTag("FioRefundUnavailable", () =>
-          Effect.fail(new FioRefundUnavailable())
-        ),
-        Effect.mapError((error) =>
-          error instanceof FioRefundUnavailable
-            ? error
-            : new AdminPaymentsUnavailable()
-        ),
-        Effect.catchDefect(() => Effect.fail(new AdminPaymentsUnavailable()))
+        answerUnavailable(
+          () => new AdminPaymentsUnavailable(),
+          (failure) =>
+            failure._tag === "FioRefundUnavailable"
+              ? new FioRefundUnavailable()
+              : undefined
+        )
       ),
   })
 );

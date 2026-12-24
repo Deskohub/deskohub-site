@@ -16,6 +16,10 @@ class StubAdministratorAccountNotFoundError extends Data.TaggedError(
   "AdministratorAccountNotFoundError"
 )<{ readonly message: string }> {}
 
+class StubAdministratorReviewAccountError extends Data.TaggedError(
+  "AdministratorReviewAccountError"
+)<{ readonly message: string }> {}
+
 class StubAdministratorSelfRevocationError extends Data.TaggedError(
   "AdministratorSelfRevocationError"
 )<{ readonly message: string }> {}
@@ -124,6 +128,20 @@ describe("grantAdministrator action", () => {
     const result = await grantAdministrator({ email: otherEmail });
 
     expect(result).toEqual({ data: { changed: false, email: otherEmail } });
+  });
+
+  test("tells the operator a review account can't hold the role", async () => {
+    grantResult = Effect.fail(
+      new StubAdministratorReviewAccountError({ message: "review account" })
+    );
+
+    const result = await grantAdministrator({ email: otherEmail });
+
+    expect(result.serverError).toBe(
+      m.administratorsGrantReviewAccount({}, { locale: "en-US" })
+    );
+    expect(result.data).toBeUndefined();
+    expect(revalidatedPaths).toEqual([]);
   });
 
   test("tells the operator the person must sign in first", async () => {

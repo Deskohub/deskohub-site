@@ -93,8 +93,9 @@ State types and check constraints are in `db/schema`. Repositories guard every t
 ### Reservation state
 
 - `draft -> creating_hold -> held`; `creating_hold -> draft` only if Dotypos failed before returning an ID; `creating_hold -> cancellation_failed` if the hold exists but local attach or cancel fails.
-- `held -> confirming -> confirmed` after verified payment.
-- `held -> hold_expired -> cancelling -> cancelled` for expired unpaid holds; `held -> cancelling -> cancelled` for an unsuccessful terminal payment.
+- `held -> confirmed` after verified payment. Only Unlimited pass days pass through `confirming` in between.
+- `held -> cancelling -> cancelled` for an expired unpaid hold or an unsuccessful terminal payment. `hold_expired` is then the `cancellation_cause`, not a state.
+- `creating_hold -> hold_expired` when a hold ends without an attached Dotypos booking: an Unlimited day whose booking Dotypos refused or that was released before it was requested, or a Team Table checkout past its deadline. Reconciling a Team Table claim can still find and cancel its booking, which moves the row on to `cancelled`, and recovering a late payment for an Unlimited purchase can hold the day again.
 - `cancelling -> cancellation_failed -> cancelling`.
 - `confirmed -> cancelling -> cancelled` only through operator cancellation. It keeps paid and fulfillment facts, marks paid Nexi attempts `refund_state = 'required'`, refuses while the first delivery is `processing` or `awaiting_delivery` (a [finished booking](#finished-bookings) can be cancelled during a resend), and requires confirmed provider removal before retiring a live or ambiguous PIN.
 - `cancelled -> confirmed` only through [administrator restore](#administrator-restore) of a paid, confirmed reservation whose operator cancellation finished cleanly. Apart from a payment retry taking the order's own unpaid hold again, nothing else leaves `cancelled`. Cleanup finalizes a cancellation only while the row is still `cancelling`, unpaid, and unconfirmed.

@@ -2,15 +2,28 @@ import {
   type EmailCustomerField,
   type EmailDocument,
   type EmailValueDefinition,
+  type EmailValueFormats,
   EmailValueSnapshot,
+  emailCustomerValueFormats,
   requiredEmailValueNames,
   selectedEmailCustomerShape as selectedEmailCustomerFields,
 } from "@deskohub/workspace-admin-api";
 import { Match, type Schema } from "effect";
+import { getWorkspaceDate } from "../../reservation/reservation-date";
 import { sampleEmailDiscountValue } from "../values/discount/email-discount-value";
 import { sampleEmailTriggerValue } from "./pass-reminder-trigger-values";
 
 const [ResolvedSnapshot, FallbackSnapshot] = EmailValueSnapshot.members;
+
+const sampleText = (
+  path: readonly string[],
+  { name, formats, now }: Parameters<typeof sampleOfField>[3]
+) => {
+  const format = formats?.[path.join(".")];
+  if (format === "instant") return now.toString();
+  if (format === "date") return getWorkspaceDate(now).toString();
+  return `[${path.at(-1) ?? name}]`;
+};
 
 /** How many items a sample list shows when its selection sets no limit. */
 const sampleListLength = 2;
@@ -33,19 +46,25 @@ export const emailCustomerValueField = (
 
 /**
  * A synthetic value of `field`. Strings name their field in brackets, such as
- * `[firstName]`, so a preview never passes for a real customer's data.
+ * `[firstName]`, so a preview never passes for a real customer's data; a
+ * date is `now`, for the renderer to word as it does a customer's.
  */
 const sampleOfField = (
   field: EmailCustomerField,
-  name: string,
-  listLength: number
+  path: readonly string[],
+  listLength: number,
+  samples: {
+    readonly name: string;
+    readonly formats: EmailValueFormats | undefined;
+    readonly now: Temporal.Instant;
+  }
 ): Schema.Json =>
   Match.value(field).pipe(
     Match.discriminatorsExhaustive("kind")({
       scalar: (scalar) =>
         scalar.choices?.[0] ??
         Match.value(scalar.type).pipe(
-          Match.when("string", () => `[${name}]`),
+          Match.when("string", () => sampleText(path, samples)),
           Match.when("number", () => 3),
           Match.when("boolean", () => true),
           Match.exhaustive
@@ -54,17 +73,17 @@ const sampleOfField = (
         Object.fromEntries(
           Object.entries(record.fields).map(([key, child]) => [
             key,
-            sampleOfField(child, key, sampleListLength),
+            sampleOfField(child, [...path, key], sampleListLength, samples),
           ])
         ),
       list: (list) =>
         Array.from({ length: listLength }, () =>
-          sampleOfField(list.element, name, sampleListLength)
+          sampleOfField(list.element, path, sampleListLength, samples)
         ),
       union: (union) =>
         union.alternatives[0] === undefined
           ? null
-          : sampleOfField(union.alternatives[0], name, listLength),
+          : sampleOfField(union.alternatives[0], path, listLength, samples),
       unsupported: () => null,
     })
   );
@@ -105,13 +124,16 @@ const sampleSnapshot = (
       customer: (source) => {
         if (omittedFields?.has(definition.name)) return fallback;
         const field = emailCustomerValueField(definition);
+        const formats = emailCustomerValueFormats(source);
         return field
           ? ResolvedSnapshot.make({
               value: sampleOfField(
                 field,
-                source.path.at(-1) ?? definition.name,
-                Math.min(source.limit ?? sampleListLength, sampleListLength)
+                [],
+                Math.min(source.limit ?? sampleListLength, sampleListLength),
+                { name: source.path.at(-1) ?? definition.name, formats, now }
               ),
+              ...(formats && { formats }),
             })
           : fallback;
       },

@@ -161,7 +161,12 @@ const wireDetail = {
   archivedAt: null,
   replacesInvoiceId: null,
   replacedByInvoiceId: null,
-  cancellationPlan: { customerNotice: "owed", reservation: "none" },
+  passProduct: null,
+  cancellationPlan: {
+    customerNotice: "owed",
+    reservation: "none",
+    passStaysActive: null,
+  },
   locale,
   serviceDate: "2026-11-30",
   dueDate: "2026-12-14",
@@ -340,8 +345,24 @@ describe("invoice administration over the Workspace backend", () => {
         invoiceNumber: "2026000001",
         customerNotice: "owed",
         reservation: { reservationId, label: expect.any(String) },
+        // The backend above predates the field.
+        passStaysActive: null,
       },
     });
+  });
+
+  test("previews the active pass a remote cancellation leaves active", async () => {
+    remoteResult = Effect.succeed({
+      state: "live",
+      invoiceNumber: "2026000001",
+      customerNotice: "not_owed",
+      reservation: null,
+      passStaysActive: "unlimited",
+    });
+
+    expect(
+      await previewAdministrationInvoiceCancellation({ invoiceId })
+    ).toMatchObject({ data: { passStaysActive: "unlimited" } });
   });
 
   test("keeps the generic failure copy when invoices are unavailable", async () => {
@@ -365,6 +386,17 @@ describe("invoice administration over the Workspace backend", () => {
     expect(remoteCalls).toEqual([
       { name: "getInvoice", payload: { invoiceId } },
     ]);
+  });
+
+  test("reads no pass product from a backend that predates it", async () => {
+    const { passProduct: _, cancellationPlan, ...recorded } = wireDetail;
+    const { passStaysActive: __, ...plan } = cancellationPlan;
+    remoteResult = Effect.succeed({ ...recorded, cancellationPlan: plan });
+
+    expect(await loadInvoiceAdministrationDetail(invoiceId)).toMatchObject({
+      passProduct: null,
+      cancellationPlan: { ...plan, passStaysActive: null },
+    });
   });
 
   test("serves an invoice PDF's bytes and name from the backend", async () => {

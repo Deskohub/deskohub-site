@@ -5,6 +5,7 @@ import type {
   Reporter,
   Suite,
 } from "@playwright/test/reporter";
+import { nexiSandboxFailureAnnotation } from "./checkout/nexi-sandbox-failure";
 
 type GitHubSummaryReporterOptions = {
   readonly outputFile?: string;
@@ -17,14 +18,27 @@ export const formatPlaywrightGitHubSummary = (
   result: FullResult
 ) => {
   const counts = { expected: 0, flaky: 0, skipped: 0, unexpected: 0 };
-  for (const test of suite.allTests()) counts[test.outcome()]++;
+  let stoppedByNexi = 0;
+  for (const test of suite.allTests()) {
+    if (
+      test.annotations.some(({ type }) => type === nexiSandboxFailureAnnotation)
+    )
+      stoppedByNexi++;
+    else counts[test.outcome()]++;
+  }
+  // Playwright calls these tests skipped and so passes the suite, but the run
+  // fails for them.
+  const status =
+    stoppedByNexi > 0 && result.status === "passed"
+      ? "stopped by the Nexi sandbox"
+      : result.status;
 
   return [
     `## ${title}`,
     "",
-    `**Status:** ${result.status}`,
+    `**Status:** ${status}`,
     "",
-    `${counts.expected} passed · ${counts.unexpected} failed · ${counts.flaky} flaky · ${counts.skipped} skipped`,
+    `${counts.expected} passed · ${counts.unexpected} failed · ${counts.flaky} flaky · ${counts.skipped} skipped${stoppedByNexi > 0 ? ` · ${stoppedByNexi} stopped by the Nexi sandbox, not passed` : ""}`,
     "",
     `**Duration:** ${(result.duration / 1000).toFixed(1)}s`,
     "",

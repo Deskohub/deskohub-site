@@ -496,3 +496,132 @@ test("choosing an email gives the campaign its purpose", async () => {
     })
   );
 });
+
+/** Saves a campaign linked to a written email, whose text its fields hold. */
+const saveMovedCampaign = async (unlink: boolean) => {
+  operations.install();
+  const emailId = EmailId.make("01900000-0000-7000-8000-000000000014");
+  const view = await renderComposer("once", "en-US", {
+    publishedEmails: [
+      { emailId, title: "News", purpose: "marketing", locales: ["cs-CZ"] },
+    ],
+    fields: {
+      ...initialFields,
+      emailId,
+      locales: {
+        ...initialFields.locales,
+        "cs-CZ": {
+          ...initialFields.locales["cs-CZ"],
+          subject: "Synthetic subject",
+        },
+      },
+    },
+  });
+  await act(async () => {
+    fireEvent.change(
+      view.getByRole("textbox", {
+        name: m.emailCampaignsComposerTitleLabel({}, { locale: "en-US" }),
+      }),
+      { target: { value: "Renamed" } }
+    );
+  });
+  if (unlink) {
+    await act(async () => {
+      fireEvent.keyDown(
+        view.getByRole("combobox", {
+          name: m.emailCampaignsComposerPublishedEmailLabel(
+            {},
+            { locale: "en-US" }
+          ),
+        }),
+        { key: "Enter" }
+      );
+    });
+    const [writeInCampaign] = view.getAllByRole("option");
+    if (!writeInCampaign) throw new Error("no option without an email");
+    await act(async () => {
+      fireEvent.keyDown(writeInCampaign, { key: "Enter" });
+    });
+  }
+  const form = view.container.querySelector("#campaign-composer");
+  if (!form) throw new Error("no composer form");
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+  const requests = operations.requests("updateCampaign");
+  expect(requests).toHaveLength(1);
+  return { emailId, input: requests[0]?.input };
+};
+
+test("saving a campaign linked to a library email never sends that email's text", async () => {
+  const { emailId, input } = await saveMovedCampaign(false);
+  expect(input).toMatchObject({ emailId, title: "Renamed" });
+  expect(input).not.toHaveProperty("content");
+});
+
+test("unlinking a library email starts the campaign's own text from it", async () => {
+  const { input } = await saveMovedCampaign(true);
+  expect(input).toMatchObject({
+    emailId: null,
+    content: { "cs-CZ": { subject: "Synthetic subject" } },
+  });
+});
+
+const submitComposer = async (view: ComposerView) => {
+  const form = view.container.querySelector("#campaign-composer");
+  if (!form) throw new Error("no composer form");
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+};
+
+const retitle = (view: ComposerView, title: string) =>
+  act(async () => {
+    fireEvent.change(
+      view.getByRole("textbox", {
+        name: m.emailCampaignsComposerTitleLabel({}, { locale: "en-US" }),
+      }),
+      { target: { value: title } }
+    );
+  });
+
+const offeredEmail = {
+  emailId: EmailId.make("01900000-0000-7000-8000-000000000015"),
+  title: "Synthetic library email",
+  purpose: "marketing",
+  locales: ["cs-CZ"],
+} as const;
+
+test.each([undefined, "once", "automated"] as const)(
+  "a campaign with its own text saves while the library offers emails (%s)",
+  async (delivery) => {
+    operations.install();
+    const view = await renderComposer(delivery, "en-US", {
+      publishedEmails: [offeredEmail],
+    });
+    await retitle(view, "Renamed");
+    await submitComposer(view);
+    const requests = operations.requests(
+      delivery ? "updateCampaign" : "createCampaign"
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.input).not.toHaveProperty("emailId");
+  }
+);
+
+test("a refused save says so even when no shown field has the error", async () => {
+  operations.install();
+  const view = await renderComposer("once", "en-US", {
+    // The template field shows no message of its own.
+    // @ts-expect-error A template key the form doesn't accept.
+    fields: { ...initialFields, templateKey: "retired" },
+  });
+  const refusal = m.emailCampaignsComposerSaveCheckFields(
+    {},
+    { locale: "en-US" }
+  );
+  expect(view.queryByText(refusal)).toBeNull();
+  await submitComposer(view);
+  expect(operations.requests("updateCampaign")).toHaveLength(0);
+  expect(view.getByText(refusal).getAttribute("role")).toBe("alert");
+});
