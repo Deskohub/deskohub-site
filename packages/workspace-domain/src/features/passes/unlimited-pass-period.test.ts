@@ -11,6 +11,12 @@ const active = {
   accessEndsOn: null,
   paymentState: "paid",
 } as const;
+const granted = { ...active, paymentState: "complimentary" } as const;
+const withdrawn = {
+  ...active,
+  status: "withdrawn",
+  accessEndsOn: active.validFrom,
+} as const;
 const cancelled = {
   ...active,
   status: "cancelled",
@@ -28,13 +34,7 @@ for (const [name, pass, date, held, staff] of [
   ["a pass on its first day", active, "2027-03-10", "active", "active"],
   ["a pass on its last day", active, "2027-04-08", "active", "active"],
   ["a pass after its last day", active, "2027-04-09", "expired", "expired"],
-  [
-    "a granted pass",
-    { ...active, paymentState: "complimentary" },
-    "2027-03-10",
-    "active",
-    "active",
-  ],
+  ["a granted pass", granted, "2027-03-10", "active", "active"],
   [
     "a cancelled pass on its last included day",
     cancelled,
@@ -51,7 +51,7 @@ for (const [name, pass, date, held, staff] of [
   ],
   [
     "a pass withdrawn before its start",
-    { ...active, status: "withdrawn", accessEndsOn: active.validFrom },
+    withdrawn,
     "2027-03-09",
     "ended",
     "withdrawn",
