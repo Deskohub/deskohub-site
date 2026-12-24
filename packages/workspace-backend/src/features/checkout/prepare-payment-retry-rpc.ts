@@ -6,7 +6,6 @@ import {
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer } from "effect";
-import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -16,7 +15,7 @@ import { AccountingDocumentSnapshots } from "../accounting/accounting-document-s
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import { checkoutReservationAvailabilityRuntime } from "../reservation/availability-rpc-handlers";
-import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
@@ -146,11 +145,9 @@ export const paymentRetryServices = <
 export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
   input: typeof PreparePaymentRetryRequest.Type
 ) {
-  const { locale, cookie } = yield* Caller;
+  const { locale } = yield* Caller;
   const orderId = workspaceReservationIdSchema.make(input.orderId);
-  const accessCookie = Cookies.parseHeader(cookie ?? "")[
-    getReservationAccessCookieName(orderId)
-  ];
+  const accessCookie = yield* callerAccessCookie(orderId);
   const schedules: ReservationHoldCleanupSchedule[] = [];
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
