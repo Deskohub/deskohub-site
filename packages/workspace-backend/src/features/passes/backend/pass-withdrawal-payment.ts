@@ -6,6 +6,7 @@ import {
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
 import type { PassProduct } from "@deskohub/workspace-domain/features/passes/pass-offer";
+import type { WithdrawalRefundBasis } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -19,6 +20,7 @@ import {
   passPurchases,
   paymentAttempts,
 } from "../../../db/schema";
+import { ReferralInvitationLedger } from "../../referrals/referral-invitation-ledger";
 import { hasPendingPassChange } from "./pass-administration-pending";
 
 export const decodePassWithdrawalOrderId = Schema.decodeOption(orderIdSchema);
@@ -93,16 +95,34 @@ export const readPassEarlyPerformanceConsent = Effect.fnUntraced(function* (
   return terms.acknowledgements?.earlyPerformanceConsent === true;
 });
 
+/**
+ * Locks the pass order a withdrawal ends. The buyer's first-booking lock comes
+ * before the order row, as in every payment transition, because a full
+ * withdrawal gives their invitation back.
+ */
 export const lockPassOrderForWithdrawal = Effect.fn(
   "lockPassOrderForWithdrawal"
 )(function* (contractId: string) {
   const id = decodePassWithdrawalOrderId(contractId);
   if (Option.isNone(id)) return undefined;
   const { db } = yield* WorkspaceTransaction;
+  const passOrder = and(
+    eq(orders.id, id.value),
+    eq(orders.kind, "pass-purchase")
+  );
+  const [buyer] = yield* db
+    .select({ dotyposCustomerId: orders.dotyposCustomerId })
+    .from(orders)
+    .where(passOrder);
+  if (!buyer) return undefined;
+  yield* ReferralInvitationLedger.lockFirstBooking({
+    dotyposCustomerId: buyer.dotyposCustomerId,
+    records: "nothing",
+  });
   const [order] = yield* db
     .select({ id: orders.id })
     .from(orders)
-    .where(and(eq(orders.id, id.value), eq(orders.kind, "pass-purchase")))
+    .where(passOrder)
     .for("no key update");
   if (!order) return undefined;
   // Read after waiting for the order so a concurrent operator change is visible.
@@ -112,6 +132,17 @@ export const lockPassOrderForWithdrawal = Effect.fn(
     .where(and(eq(orders.id, order.id), hasPendingPassChange(db, order.id)));
   return pending ? undefined : order.id;
 });
+
+export const sameRefundBasis = (
+  left: WithdrawalRefundBasis,
+  right: WithdrawalRefundBasis
+) =>
+  left.kind === "full"
+    ? right.kind === "full"
+    : right.kind === "partial" &&
+      left.unit === right.unit &&
+      left.unstarted === right.unstarted &&
+      left.total === right.total;
 
 /** Keeps a larger outstanding or already reconciled refund on the payment. */
 export const markPassWithdrawalRefund = Effect.fn("markPassWithdrawalRefund")(

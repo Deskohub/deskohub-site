@@ -99,6 +99,7 @@ import {
   recordOfficeInvitees,
   type SealedOfficePeople,
 } from "../../reservation-invitees/backend/reservation-invitees.service";
+import { releaseWithdrawnPromotions } from "../../withdrawal/backend/withdrawn-promotions";
 import { staleProcessingCutoff } from "../fulfillment-run-staleness";
 import { cancellationBlockingDeliveries } from "../reservation-cancellation-policy";
 import { accessUpdateFailedCondition } from "./access-update-failure";
@@ -1124,14 +1125,8 @@ const lockReferralClaimRelease = Effect.fnUntraced(function* (
 });
 
 /**
- * Cancels the reservation's active payment attempt and releases its discount
- * and referral invitation claims, under `lockReferralClaimRelease`; fails when
- * the attempt can no longer be cancelled.
- */
-/**
- * Gives back the code, voucher and referral claims of the reservation's paid
- * attempts after a full withdrawal: the customer paid nothing in the end, so
- * the promotion counts as unused. Runs under the referral release lock.
+ * Gives back the promotions of the reservation's paid attempts after a full
+ * withdrawal, under `lockReferralClaimRelease`.
  */
 const releasePaidPromotions = Effect.fnUntraced(function* (
   reservationId: WorkspaceReservationId,
@@ -1149,20 +1144,15 @@ const releasePaidPromotions = Effect.fnUntraced(function* (
     )
     .orderBy(paymentAttempts.id);
   for (const { id } of paid) {
-    const release = {
-      paymentAttemptId: id,
-      releasedAt,
-      releaseReason: customerWithdrawalReleaseReason,
-      reversesRedemption: true,
-    };
-    yield* PromotionClaims.release(release);
-    yield* ReferralInvitationLedger.release(release);
+    yield* releaseWithdrawnPromotions({ paymentAttemptId: id, releasedAt });
   }
 });
 
-/** Why a full withdrawal gave a paid attempt's promotion claims back. */
-const customerWithdrawalReleaseReason = "customer_withdrawal";
-
+/**
+ * Cancels the reservation's active payment attempt and releases its discount
+ * and referral invitation claims, under `lockReferralClaimRelease`; fails when
+ * the attempt can no longer be cancelled.
+ */
 const cancelPendingPaymentAttempt = Effect.fnUntraced(function* (
   reservationId: WorkspaceReservationId,
   pendingPaymentCancellation: PendingPaymentCancellation,
