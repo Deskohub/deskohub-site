@@ -358,6 +358,60 @@ for (const engine of [chromium, firefox, webkit]) {
   );
 
   test.skipIf(!available)(
+    `a click straight after Tab reaches its button in a scrolled pop-up in ${engine.name()}`,
+    async () => {
+      const engineBrowser = await engine.launch({ headless: true });
+      try {
+        await withPage(async (page) => {
+          await page.setViewportSize({ width: 667, height: 375 });
+          await page
+            .getByRole("button", { name: "Open long list", exact: true })
+            .click();
+          const panel = page.getByRole("dialog", { name: "Long list" });
+          await panel.evaluate((node) =>
+            Promise.all(node.getAnimations().map(({ finished }) => finished))
+          );
+          const button = panel.getByRole("button", { name: "Pick four" });
+          await button.evaluate((node) => {
+            node.addEventListener("click", () => {
+              node.dataset.clicked = "true";
+            });
+          });
+          const scrollTop = () => panel.evaluate((node) => node.scrollTop);
+
+          // Tab alone scrolls the panel. The focus ends on a link, because
+          // WebKit keeps a focused text field in place anyway.
+          const link = panel.getByRole("link", { name: "Row five" });
+          for (let press = 0; press < 12; press += 1) {
+            if (await link.evaluate((node) => node === document.activeElement))
+              break;
+            await page.keyboard.press("Tab");
+          }
+          await expectInBrowser(link).toBeFocused();
+          await page.waitForTimeout(500);
+          const before = await scrollTop();
+          expect(before).toBeGreaterThan(0);
+
+          await expectInBrowser(button).toBeInViewport({ ratio: 1 });
+          const target = await button.boundingBox();
+          if (!target) throw new Error("The button is not visible.");
+          await page.mouse.move(
+            target.x + target.width / 2,
+            target.y + target.height / 2
+          );
+          await page.mouse.down();
+          await page.waitForTimeout(100);
+          expect(await scrollTop()).toBe(before);
+          await page.mouse.up();
+          await expectInBrowser(button).toHaveAttribute("data-clicked", "true");
+        }, engineBrowser);
+      } finally {
+        await engineBrowser.close();
+      }
+    }
+  );
+
+  test.skipIf(!available)(
     `a pop-up stays still when a press or a script moves focus in ${engine.name()}`,
     async () => {
       const engineBrowser = await engine.launch({ headless: true });

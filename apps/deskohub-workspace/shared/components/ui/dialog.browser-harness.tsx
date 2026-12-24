@@ -232,6 +232,23 @@ createRoot(root).render(
       </SheetContent>
     </Sheet>
     <Dialog>
+      <DialogTrigger>Open long list</DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Long list</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+        {["one", "two", "three", "four", "five", "six", "seven", "eight"].map(
+          (row) => (
+            <div key={row}>
+              <a className="block h-10" href="#list">
+                Row {row}
+              </a>
+              <Button>Pick {row}</Button>
+            </div>
+          )
+        )}
+      </DialogContent>
+    </Dialog>
+    <Dialog>
       <DialogTrigger>Open long labels</DialogTrigger>
       <DialogContent>
         <DialogTitle>Long labels</DialogTitle>

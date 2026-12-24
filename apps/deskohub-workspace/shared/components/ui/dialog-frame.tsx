@@ -191,7 +191,9 @@ function OverlayPanel({
   return (
     <DialogPrimitive.Content
       className={cn(
-        "group/overlay flex flex-col overflow-y-auto overscroll-contain outline-none",
+        // No scroll anchoring: WebKit would move the content under a press when
+        // the scroll padding goes.
+        "group/overlay flex flex-col overflow-y-auto overscroll-contain outline-none [overflow-anchor:none]",
         overlayMotion,
         className
       )}
