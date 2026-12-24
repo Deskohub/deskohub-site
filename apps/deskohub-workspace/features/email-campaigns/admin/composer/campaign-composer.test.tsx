@@ -7,6 +7,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import { mapSupportedLocales } from "@deskohub/i18n/locale-registry";
 import {
   AdministrationCampaignUpdateInput,
   type AutomationTriggerKind,
@@ -17,12 +18,12 @@ import { Schema } from "effect";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
-import type { CampaignBodyNode } from "../../body/campaign-body-document";
 import type { CampaignPurpose } from "../../body/campaign-content";
 import {
   campaignAudienceIdSchema,
@@ -32,6 +33,7 @@ import type { CampaignDelivery } from "../../campaign-states";
 import type { AudienceOption } from "../audiences/audience-page-data.server";
 import {
   type CampaignComposerFields,
+  type CampaignComposerLocaleFields,
   newCampaignComposerFields,
 } from "./campaign-composer-fields";
 
@@ -74,6 +76,12 @@ const audiences: readonly AudienceOption[] = [
     title: "Meeting room bookers",
     summary: "Customers with a meeting room reservation",
     singleLocale: undefined,
+  },
+  {
+    id: campaignAudienceIdSchema.make("synthetic-audience-3"),
+    title: "Czech coworkers",
+    summary: "Customers who read Czech",
+    singleLocale: "cs-CZ",
   },
 ];
 
@@ -672,6 +680,12 @@ const libraryEmails = {
     purpose: "marketing",
     locales: ["cs-CZ"],
   },
+  news: {
+    emailId: EmailId.make("01900000-0000-7000-8000-000000000019"),
+    title: "Synthetic news",
+    purpose: "marketing",
+    locales: ["cs-CZ"],
+  },
   notice: {
     emailId: EmailId.make("01900000-0000-7000-8000-000000000017"),
     title: "Synthetic notice",
@@ -836,46 +850,65 @@ describe("going back to the campaign's own text", () => {
   type Step =
     | { readonly pick: keyof typeof libraryEmails | "own" }
     | { readonly purpose: CampaignPurpose }
-    | { readonly subject: string }
+    /** Writes over the subject, in every language that has one by default. */
+    | { readonly subject: string; readonly only?: Locale }
+    | { readonly audience: "everyone" | "Czech readers" }
     | "edit the body and undo it"
     | "save"
     | "fail to save"
     | "reopen";
 
   /** A text as `dhw` stores it: without the attributes the editor adds. */
-  const linkedBody: CampaignBodyNode = {
-    type: "doc",
-    content: [
-      {
-        type: "paragraph",
-        content: [
-          {
-            type: "text",
-            text: "Synthetic link",
-            marks: [{ type: "link", attrs: { href: "https://example.com" } }],
-          },
-        ],
-      },
-    ],
-  };
+  const storedText = (subject: string): CampaignComposerLocaleFields => ({
+    subject,
+    preheader: "",
+    operationalReason: "",
+    body: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: `Body of ${subject}`,
+              marks: [{ type: "link", attrs: { href: "https://example.com" } }],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  /** What the server holds for a campaign with a Czech and an English text. */
   const storedFields = (
-    ...input: Parameters<typeof savedFields>
-  ): CampaignComposerFields => {
-    const fields = savedFields(...input);
-    return {
-      ...fields,
-      locales: {
-        ...fields.locales,
-        "cs-CZ": { ...fields.locales["cs-CZ"], body: linkedBody },
-      },
-    };
-  };
-
-  const libraryEmailNames = ["offer", "notice", "reminder"] as const;
-
-  /** What the server holds for a campaign linked to a library email. */
+    name: string,
+    { emailId, purpose }: Pick<CampaignComposerFields, "emailId" | "purpose">
+  ): CampaignComposerFields => ({
+    ...initialFields,
+    purpose,
+    ...(emailId && { emailId }),
+    locales: {
+      ...initialFields.locales,
+      "cs-CZ": storedText(name),
+      "en-US": storedText(`${name} in English`),
+    },
+  });
   const linkedTo = (email: keyof typeof libraryEmails) =>
-    storedFields(`${email} text`, libraryEmails[email]);
+    storedFields(email, libraryEmails[email]);
+
+  const libraryEmailNames = ["offer", "news", "notice", "reminder"] as const;
+
+  const purposeChoice = (view: ComposerView, purpose: CampaignPurpose) => {
+    const choice = view.container.querySelector<HTMLInputElement>(
+      `input[name="purpose"][value="${purpose}"]`
+    );
+    if (!choice) throw new Error("no such purpose");
+    return choice;
+  };
+  const shownPurpose = (view: ComposerView) =>
+    (["marketing", "operational"] as const).find(
+      (purpose) => purposeChoice(view, purpose).checked
+    );
 
   /** Does `steps` in a composer whose saves reach a server of its own. */
   const walk = async (
@@ -894,25 +927,48 @@ describe("going back to the campaign's own text", () => {
       const sent = operations.requests("updateCampaign").length;
       await submitComposer(view);
       expect(operations.requests("updateCampaign")).toHaveLength(sent + 1);
+      return Schema.decodeUnknownSync(AdministrationCampaignUpdateInput)(
+        lastUpdate()
+      );
     };
     const save = async () => {
-      await submit();
-      const { content, emailId, purpose } = Schema.decodeUnknownSync(
-        AdministrationCampaignUpdateInput
-      )(lastUpdate());
+      const { audienceId, content, emailId, purpose } = await submit();
       const linked = libraryEmailNames.find(
         (name) => libraryEmails[name].emailId === emailId
       );
-      stored = linked
-        ? linkedTo(linked)
-        : storedFields(content?.["cs-CZ"]?.subject ?? "", {
-            purpose: purpose ?? stored.purpose,
-          });
+      stored = {
+        ...initialFields,
+        ...(linked
+          ? linkedTo(linked)
+          : {
+              purpose: purpose ?? stored.purpose,
+              locales: mapSupportedLocales((locale) => {
+                const text = content?.[locale];
+                return text && "bodyDocument" in text && text.bodyDocument
+                  ? {
+                      subject: text.subject ?? "",
+                      preheader: text.preheader ?? "",
+                      operationalReason: text.operationalReason ?? "",
+                      body: text.bodyDocument.doc,
+                    }
+                  : initialFields.locales[locale];
+              }),
+            }),
+        audienceId: audienceId ?? "",
+      };
       operations.respond("updateCampaign", { _tag: "Success", output: {} });
       view.rerender(await element());
-      return stored;
     };
-    for (const step of steps) {
+    const write = async (locale: Locale, value: string) => {
+      const subject = view.container.querySelector(
+        `input[name="locales.${locale}.subject"]`
+      );
+      if (!subject) throw new Error("no subject field");
+      await act(async () => {
+        fireEvent.change(subject, { target: { value } });
+      });
+    };
+    const perform = async (step: Step) => {
       if (step === "save") await save();
       else if (step === "fail to save") {
         await submit();
@@ -939,37 +995,86 @@ describe("going back to the campaign's own text", () => {
           view,
           step.pick === "own" ? undefined : libraryEmails[step.pick].title
         );
-      } else if ("purpose" in step) {
-        const choice = view.container.querySelector(
-          `input[name="purpose"][value="${step.purpose}"]`
+      } else if ("audience" in step) {
+        const title = {
+          everyone: "Regular coworkers",
+          "Czech readers": "Czech coworkers",
+        }[step.audience];
+        const option = (await audienceOptions(view, "once")).find(
+          ({ textContent }) => textContent === title
         );
-        if (!choice) throw new Error("no such purpose");
+        if (!option) throw new Error("no such audience");
+        await act(async () => {
+          fireEvent.keyDown(option, { key: "Enter" });
+        });
+      } else if ("purpose" in step) {
+        const choice = purposeChoice(view, step.purpose);
         await act(async () => {
           fireEvent.click(choice);
         });
-      } else {
-        const [subject] = view.getAllByRole("textbox", {
-          name: m.emailCampaignsComposerSubjectLabel({}, { locale: "en-US" }),
-        });
-        if (!subject) throw new Error("no subject field");
-        await act(async () => {
-          fireEvent.change(subject, { target: { value: step.subject } });
-        });
+      } else if (step.only) await write(step.only, step.subject);
+      else {
+        await write("cs-CZ", step.subject);
+        await write("en-US", `${step.subject} in English`);
       }
-    }
-    const { purpose, locales, emailId } = await save();
-    expect(emailId).toBeUndefined();
-    return { purpose, subject: locales["cs-CZ"].subject };
+    };
+    for (const step of steps) await perform(step);
+    const shown = shownPurpose(view);
+    await save();
+    expect(stored.emailId).toBeUndefined();
+    // What the form showed is what was saved.
+    expect(stored.purpose).toBe(requireValue(shown));
+    return {
+      purpose: stored.purpose,
+      subject: stored.locales["cs-CZ"].subject,
+      english: stored.locales["en-US"].subject,
+    };
   };
 
   const ownText = storedFields("Own text", { purpose: "marketing" });
   const service = { purpose: "operational" } as const;
+  const marketing = { purpose: "marketing" } as const;
   const write = { subject: "Just written" } as const;
   const own = { pick: "own" } as const;
   const offer = { pick: "offer" } as const;
+  const news = { pick: "news" } as const;
   const notice = { pick: "notice" } as const;
+  const czechReaders = { audience: "Czech readers" } as const;
+  const everyone = { audience: "everyone" } as const;
 
   test.each<[string, CampaignComposerFields, readonly Step[]]>([
+    ["choosing a purpose", linkedTo("offer"), [own, service]],
+    [
+      "saving another email after hiding a language",
+      linkedTo("offer"),
+      [own, czechReaders, "save", service, news, "save", own],
+    ],
+    [
+      "saving another email twice",
+      linkedTo("offer"),
+      [own, "save", news, "save", own, service, news, "save", own],
+    ],
+    [
+      "editing only a hidden language",
+      linkedTo("offer"),
+      [own, { ...write, only: "en-US" }, service, czechReaders],
+    ],
+    [
+      "editing only one of its languages",
+      linkedTo("offer"),
+      [own, { ...write, only: "cs-CZ" }, service],
+    ],
+    [
+      "undoing what was written",
+      linkedTo("offer"),
+      [
+        own,
+        write,
+        service,
+        { subject: "offer", only: "cs-CZ" },
+        { subject: "offer in English", only: "en-US" },
+      ],
+    ],
     [
       "picking it again and saving",
       linkedTo("offer"),
@@ -996,16 +1101,6 @@ describe("going back to the campaign's own text", () => {
       [own, service, "edit the body and undo it", offer, "save", own],
     ],
     [
-      "a service text of the campaign's own was saved before",
-      linkedTo("notice"),
-      [own, "save", offer, "save", "reopen", own],
-    ],
-    [
-      "its text was saved as a service text of the campaign's own",
-      linkedTo("offer"),
-      [own, service, "save", offer, "save", own],
-    ],
-    [
       "a purpose was chosen for no text",
       initialFields,
       [service, offer, "save", own],
@@ -1018,18 +1113,44 @@ describe("going back to the campaign's own text", () => {
   ])(
     "a marketing email's text stays marketing after %s",
     async (_order, opened, steps) => {
-      expect(await walk(opened, steps)).toEqual({
+      expect(await walk(opened, steps)).toHaveProperty("purpose", "marketing");
+    }
+  );
+
+  test.each<[string, readonly Step[]]>([
+    ["once", [service, offer, "save", own]],
+    ["twice", [offer, "save", own, service, offer, "save", own]],
+    [
+      "after hiding a language",
+      [czechReaders, "save", service, offer, "save", own],
+    ],
+  ])(
+    "the campaign's saved text keeps the purpose it was saved with when an email replaces it %s",
+    async (_times, steps) => {
+      expect(await walk(ownText, steps)).toMatchObject({
         purpose: "marketing",
-        subject: "offer text",
+        subject: "Own text",
       });
     }
   );
 
-  test("the campaign's saved text keeps the purpose it was saved with", async () => {
-    expect(await walk(ownText, [service, offer, "save", own])).toEqual({
-      purpose: "marketing",
+  test("the campaign's own text takes the purpose chosen for it", async () => {
+    expect(await walk(ownText, [service])).toMatchObject({
+      purpose: "operational",
       subject: "Own text",
     });
+  });
+
+  test("a service text saved as marketing comes back as marketing", async () => {
+    expect(
+      await walk(storedFields("Own text", { purpose: "operational" }), [
+        marketing,
+        "save",
+        notice,
+        "save",
+        own,
+      ])
+    ).toMatchObject({ purpose: "marketing", subject: "Own text" });
   });
 
   test.each<[string, CampaignComposerFields, readonly Step[], CampaignPurpose]>(
@@ -1066,16 +1187,16 @@ describe("going back to the campaign's own text", () => {
         "marketing",
       ],
       [
-        "saving the email it replaced",
-        linkedTo("notice"),
-        [own, write, notice, "save", own],
+        "a purpose chosen for it",
+        linkedTo("offer"),
+        [own, write, service, offer, "save", own],
         "operational",
       ],
       [
-        "a purpose chosen for it",
-        linkedTo("offer"),
-        [own, service, write, offer, "save", own],
-        "operational",
+        "hiding a language",
+        ownText,
+        [write, czechReaders, "save", notice, "save", own, everyone],
+        "marketing",
       ],
     ]
   )(
@@ -1084,6 +1205,7 @@ describe("going back to the campaign's own text", () => {
       expect(await walk(opened, steps)).toEqual({
         purpose,
         subject: "Just written",
+        english: "Just written in English",
       });
     }
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { EmailId } from "@deskohub/workspace-admin-api";
-import { useController } from "react-hook-form";
+import { useId } from "react";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
@@ -151,17 +151,25 @@ function TitleField({
 
 function PurposeField({
   control,
+  kept,
   locale,
 }: {
   readonly control: CampaignComposerControl;
+  /** The purpose of the email the text comes from, until it's rewritten. */
+  readonly kept: CampaignPurpose | undefined;
   readonly locale: Locale;
 }) {
+  const keptHintId = useId();
   return (
     <FormField
       control={control}
       name="purpose"
       render={({ field }) => (
-        <fieldset className="space-y-2">
+        <fieldset
+          aria-describedby={kept && keptHintId}
+          className="space-y-2"
+          disabled={kept !== undefined}
+        >
           <legend className="font-medium text-sm leading-none">
             {m.emailCampaignsComposerPurposeLabel({}, { locale })}
           </legend>
@@ -169,7 +177,7 @@ function PurposeField({
             {purposeOptions.map((option) => (
               <ChoiceCard key={option.value} tone="plain">
                 <input
-                  checked={field.value === option.value}
+                  checked={(kept ?? field.value) === option.value}
                   className="mt-1 size-4 accent-[var(--brand-burned-orange)]"
                   name={field.name}
                   onBlur={field.onBlur}
@@ -188,6 +196,11 @@ function PurposeField({
               </ChoiceCard>
             ))}
           </div>
+          {kept && (
+            <p className="text-navy-blue/55 text-xs" id={keptHintId}>
+              {m.emailCampaignsComposerPurposeKept({}, { locale })}
+            </p>
+          )}
         </fieldset>
       )}
     />
@@ -337,7 +350,6 @@ function AudienceField({
 function PublishedEmailField({
   control,
   locale,
-  onOwnTextLeft,
   onOwnTextRestored,
   held,
   publishedEmails,
@@ -346,16 +358,10 @@ function PublishedEmailField({
   readonly held: boolean;
   readonly control: CampaignComposerControl;
   readonly locale: Locale;
-  /** An email replaces the campaign's own text. */
-  readonly onOwnTextLeft: () => void;
   /** The campaign goes back to its own text and purpose. */
   readonly onOwnTextRestored: () => void;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
 }) {
-  const { field: campaignPurpose } = useController({
-    control,
-    name: "purpose",
-  });
   const purposeOf = (selected: string | undefined) =>
     publishedEmails.find(({ emailId }) => emailId === selected)?.purpose;
   return (
@@ -375,11 +381,7 @@ function PublishedEmailField({
                 onOwnTextRestored();
                 return;
               }
-              if (!field.value) onOwnTextLeft();
               field.onChange(EmailId.make(value));
-              // The email decides who may be mailed.
-              const purpose = purposeOf(value);
-              if (purpose) campaignPurpose.onChange(purpose);
             }}
             value={field.value || "inline"}
           >
@@ -438,10 +440,10 @@ export function CampaignSettingsFields({
   control,
   delivery,
   isNew,
+  keptPurpose,
   linkedEmailId,
   locale,
   onDeliveryChange,
-  onOwnTextLeft,
   onOwnTextRestored,
   template,
   publishedEmailHeld,
@@ -456,11 +458,11 @@ export function CampaignSettingsFields({
   readonly delivery: CampaignDelivery;
   /** Whether the composer creates a new campaign, whose delivery it picks. */
   readonly isNew: boolean;
+  /** The purpose of the email the text comes from, until it's rewritten. */
+  readonly keptPurpose: CampaignPurpose | undefined;
   readonly linkedEmailId?: string | undefined;
   readonly locale: Locale;
   readonly onDeliveryChange: (delivery: CampaignDelivery) => void;
-  /** An email replaces the campaign's own text. */
-  readonly onOwnTextLeft: () => void;
   /** The campaign goes back to its own text and purpose. */
   readonly onOwnTextRestored: () => void;
   readonly template: CampaignComposerTemplate | undefined;
@@ -487,7 +489,6 @@ export function CampaignSettingsFields({
           control={control}
           held={publishedEmailHeld}
           locale={locale}
-          onOwnTextLeft={onOwnTextLeft}
           onOwnTextRestored={onOwnTextRestored}
           publishedEmails={publishedEmails}
         />
@@ -535,7 +536,7 @@ export function CampaignSettingsFields({
       </div>
       {!linkedEmailId && (
         <>
-          <PurposeField control={control} locale={locale} />
+          <PurposeField control={control} kept={keptPurpose} locale={locale} />
           <TemplateField
             control={control}
             locale={locale}

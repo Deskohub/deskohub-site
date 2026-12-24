@@ -122,23 +122,27 @@ export const hasLocaleContent = (fields: CampaignComposerLocaleFields) =>
   !isCampaignBodyEmpty(fields.body);
 
 /**
- * Whether two sets of texts read the same. Bodies compare as the editor reads
- * them: it spells out attributes a stored body leaves out, so undoing an edit
- * doesn't bring back the same JSON.
+ * Whether one locale's subject, preheader and body read the same. Bodies
+ * compare as the editor reads them: it spells out attributes a stored body
+ * leaves out, so undoing an edit doesn't bring back the same JSON.
  */
-export const sameLocaleContents = (
-  a: CampaignComposerFields["locales"],
-  b: CampaignComposerFields["locales"]
+export const isSameLocaleText = (
+  a: CampaignComposerLocaleFields,
+  b: CampaignComposerLocaleFields
 ) =>
-  campaignLocales.every(
-    (locale) =>
-      (["subject", "preheader", "operationalReason"] as const).every(
-        (field) => a[locale][field].trim() === b[locale][field].trim()
-      ) &&
-      campaignBodySchema
-        .nodeFromJSON(a[locale].body)
-        .eq(campaignBodySchema.nodeFromJSON(b[locale].body))
-  );
+  a.subject.trim() === b.subject.trim() &&
+  a.preheader.trim() === b.preheader.trim() &&
+  campaignBodySchema
+    .nodeFromJSON(a.body)
+    .eq(campaignBodySchema.nodeFromJSON(b.body));
+
+/** Whether one locale reads the same, down to its operational reason. */
+export const isSameLocaleContent = (
+  a: CampaignComposerLocaleFields,
+  b: CampaignComposerLocaleFields
+) =>
+  a.operationalReason.trim() === b.operationalReason.trim() &&
+  isSameLocaleText(a, b);
 
 /**
  * The locales the composer edits. An audience restricted to one locale needs

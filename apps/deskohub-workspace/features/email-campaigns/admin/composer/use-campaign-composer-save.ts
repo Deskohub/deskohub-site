@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
+import type { CampaignPurpose } from "../../body/campaign-content";
 import type { CampaignDelivery } from "../../campaign-states";
 import type { AudienceOption } from "../audiences/audience-page-data.server";
 import type { CampaignOperationFailureCopy } from "../campaign-operation-failure";
@@ -70,6 +71,7 @@ export const useCampaignComposerSave = ({
   form,
   initialFields,
   onSaved,
+  purposeOf,
   routeLocale,
 }: {
   readonly audience: AudienceOption | undefined;
@@ -79,8 +81,10 @@ export const useCampaignComposerSave = ({
   readonly editable: readonly Locale[];
   readonly form: CampaignComposerForm;
   readonly initialFields: CampaignComposerFields;
-  /** The saved campaign was updated; its page hasn't refreshed yet. */
-  readonly onSaved: () => void;
+  /** The saved campaign holds `fields`; its page hasn't refreshed yet. */
+  readonly onSaved: (fields: CampaignComposerFields) => void;
+  /** The purpose a save of `fields` sends. */
+  readonly purposeOf: (fields: CampaignComposerFields) => CampaignPurpose;
   readonly routeLocale: Locale;
 }) => {
   const router = useRouter();
@@ -112,7 +116,7 @@ export const useCampaignComposerSave = ({
     onSuccess: () => {
       // Edits made while the save ran stay unsaved.
       form.reset(submittedFields, { keepValues: true });
-      onSaved();
+      onSaved(submittedFields);
       startRefresh(() => router.refresh());
     },
     onFailure: setSaveError,
@@ -128,9 +132,10 @@ export const useCampaignComposerSave = ({
     setSaveError(undefined);
     setSubmittedFields(values);
     const emailId = values.emailId || undefined;
+    const purpose = purposeOf(values);
     const fields = {
       title: values.title.trim(),
-      purpose: values.purpose,
+      purpose,
       templateKey: values.templateKey,
       audienceId: audience?.id ?? null,
     };
@@ -142,7 +147,10 @@ export const useCampaignComposerSave = ({
           ? { emailId }
           : {
               ...(initialFields.emailId && { emailId: null }),
-              content: toAdministrationCampaignContentChange(values, editable),
+              content: toAdministrationCampaignContentChange(
+                { ...values, purpose },
+                editable
+              ),
             }),
       });
     } else {
@@ -154,7 +162,7 @@ export const useCampaignComposerSave = ({
           ...(emailId && { emailId }),
           content: emailId
             ? {}
-            : toAdministrationCampaignContent(values, editable),
+            : toAdministrationCampaignContent({ ...values, purpose }, editable),
         },
       });
     }
