@@ -2,7 +2,7 @@ import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/chec
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WebhookPaymentAnalytics } from "@deskohub/workspace-rpc";
 import { Effect, type Layer } from "effect";
-import { flushServerAnalytics } from "../../../../shared/backend/analytics/analytics-event-delivery.service";
+import { flushServerAnalyticsUnlessAtEnd } from "../../../../shared/backend/analytics/analytics-event-delivery.service";
 import { runToCompletion } from "../../../../shared/backend/run-to-completion";
 import { catchRecoverableCause } from "../../../../shared/recoverable-cause";
 import { CheckoutAnalytics } from "./checkout-analytics.service";
@@ -69,6 +69,7 @@ const capturePaymentAnalytics = makeCapturePaymentAnalytics(
  * failed or not. A payment changes state once, so its event has no second
  * chance: the step runs to its end after its caller hangs up, and the events
  * leave before the answer, since Cloud Run throttles the CPU once it is sent.
+ * A webhook route flushes for its whole request, so the step doesn't there.
  * PostHog keeps repeated events, so the step's answer must not list them for
  * the website to send again.
  */
@@ -82,7 +83,7 @@ export const sendPaymentAnalytics =
             ? Effect.void
             : Effect.andThen(
                 capturePaymentAnalytics(events),
-                flushServerAnalytics
+                flushServerAnalyticsUnlessAtEnd
               )
         )
       ),

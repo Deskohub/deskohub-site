@@ -241,6 +241,30 @@ describe("getFaqOccupancyStats", () => {
     expect(stats.averageReservationsPerDay).toBe(0.1);
   });
 
+  test("leaves out a table booking can't sell under its cowork label, and its bookings", () => {
+    const stats = calculateStats({
+      now: "2025-06-15T12:00:00Z",
+      reservations: [
+        ...makeReservationsAt(31, "2025-05-02T08:00:00Z"),
+        ...Array.from({ length: 31 }, (_, index) =>
+          makeReservation({
+            id: `other-label-${index}`,
+            _tableId: "other-label",
+          })
+        ),
+      ],
+      tables: [
+        makeTable(),
+        makeTable({ id: "other-label", seats: "9", tags: ["cowork:other"] }),
+      ],
+    });
+
+    expect(stats).toEqual({
+      averageReservationsPerDay: 1,
+      coworkSeatCapacity: 4,
+    });
+  });
+
   test("deduplicates identified cowork tables and returns zero for no matching tables", () => {
     const stats = calculateStats({
       now: "2025-06-15T12:00:00Z",

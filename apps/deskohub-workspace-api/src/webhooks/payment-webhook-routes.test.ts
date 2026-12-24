@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { sendPaymentAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/captured-payment-analytics";
+import type { AnalyticsCaptureClient } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import { reservationInvalidationTags } from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
 import {
   MockPaymentWebhookRefused,
@@ -87,6 +89,48 @@ test("settles a Nexi notification and queues its cache tags", async () => {
   });
   expect(settled).toEqual([notification]);
   expect(queued).toEqual([reservationInvalidationTags]);
+});
+
+test("flushes a settlement's analytics once, before the answer", async () => {
+  const clientKey = Symbol.for("@deskohub-workspace/analytics/capture-client");
+  const previousClient: unknown = Reflect.get(globalThis, clientKey);
+  let flushes = 0;
+  Reflect.set(globalThis, clientKey, {
+    capture: () => undefined,
+    flush: async () => {
+      flushes += 1;
+    },
+  } satisfies AnalyticsCaptureClient);
+  const recorded = {
+    kind: "completed" as const,
+    attempt: {
+      id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
+      workspaceReservationId: null,
+      provider: "nexi" as const,
+      amount: { value: 35_000, exponent: 2, currency: "CZK" },
+    },
+    timestamp: "2099-07-01T09:30:00Z",
+  };
+
+  try {
+    const response = await call(
+      "/webhooks/nexi",
+      serve(
+        paymentWebhookRoutes({
+          ...settlement,
+          nexi: ({ notification }) =>
+            settle(notification).pipe(sendPaymentAnalytics([recorded])),
+        }),
+        production
+      ),
+      { method: "POST", body: JSON.stringify(notification) }
+    );
+
+    expect(response.status).toBe(200);
+    expect(flushes).toBe(1);
+  } finally {
+    Reflect.set(globalThis, clientKey, previousClient);
+  }
 });
 
 test("rejects a body that is not JSON without settling it", async () => {

@@ -61,6 +61,8 @@ type Outcome = Effect.Effect<
 >;
 let submitOutcome: () => Outcome = () =>
   Effect.succeed({ status: "in_progress" });
+/** What resuming a payment does; a Fio poll wake when unset. */
+let resumeOutcome: (() => Outcome) | undefined;
 let referralCookie: { value?: string } = {};
 let forgetsReferral = false;
 
@@ -154,7 +156,7 @@ class Resume extends (await import("effect")).Context.Service<
 >()("test/Resume") {}
 mock.module("./backend/checkout/checkout.service", () => ({
   CheckoutService: Effect.map(Resume, ({ resume }) => ({
-    resumeReservationPayment: () => resume,
+    resumeReservationPayment: () => resumeOutcome?.() ?? resume,
   })),
 }));
 
@@ -216,6 +218,7 @@ const submit = () =>
 
 beforeEach(() => {
   submitOutcome = () => Effect.succeed({ status: "in_progress" });
+  resumeOutcome = undefined;
   forgetsReferral = false;
   published = [];
   sent.length = 0;
@@ -424,6 +427,51 @@ const continueByQr = (
       )
     )
   );
+
+test("sends the event of a payment continued by card and lists none in its answer", async () => {
+  resumeOutcome = () =>
+    Effect.gen(function* () {
+      const analytics = yield* CheckoutAnalytics;
+      yield* analytics.paymentStarted({ attempt, timestamp });
+      return {
+        status: "redirect" as const,
+        redirectUrl: "https://payment.example.invalid/",
+      };
+    });
+
+  const { result } = await Effect.runPromise(
+    continueReservationPaymentRpc({
+      orderId,
+      method: "card",
+      provider: "nexi",
+      documents: submitInput.documents,
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          caller,
+          database,
+          handlerPublisher,
+          onlyReleased("qr_payments")
+        )
+      )
+    )
+  );
+
+  expect(result).toEqual({
+    checkout: {
+      status: "redirect",
+      redirectUrl: "https://payment.example.invalid/",
+    },
+    analytics: [],
+  });
+  expect(sent).toEqual([
+    {
+      kind: "started",
+      paymentAttemptId: attempt.id,
+      timestamp: timestamp.toString(),
+    },
+  ]);
+});
 
 const olderWebsiteAnswer = {
   calendarSales: false,

@@ -174,6 +174,19 @@ describe("the caller's analytics consent", () => {
     expect(decoded.analyticsConsent).toEqual(analyticsConsent);
   });
 
+  test("travels beside the agent's name", async () => {
+    const both = {
+      ...caller,
+      signatureAgent: '"https://agent.example.test"',
+      analyticsConsent: { visitorId: "synthetic-visitor" },
+    };
+    expect(
+      await Effect.runPromise(
+        Effect.flatMap(encodeCallerHeaders(both), decodeCallerHeaders)
+      )
+    ).toEqual(both);
+  });
+
   test("is absent unless the device consented", async () => {
     const encoded = await Effect.runPromise(encodeCallerHeaders(caller));
     expect(encoded).not.toHaveProperty(consentHeader);
