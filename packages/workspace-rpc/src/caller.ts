@@ -19,6 +19,8 @@ export interface AnonymousCaller {
   readonly locale: SupportedLocale;
   readonly clientAddress: Option.Option<string>;
   readonly userAgent: Option.Option<string>;
+  /** The request's `Signature-Agent`, by which some AI agents name themselves. */
+  readonly signatureAgent?: string;
   readonly cookie?: string;
   /**
    * Set only when the visitor's device consented to analytics, with their
@@ -111,6 +113,7 @@ const addressHeader = "x-deskohub-client-address";
 // Fetch can add its own transport User-Agent. The RPC server joins it with
 // the per-RPC headers, so the browser value needs a separate header name.
 const userAgentHeader = "x-deskohub-user-agent";
+const signatureAgentHeader = "x-deskohub-signature-agent";
 
 const decodeIpAddress = Schema.decodeUnknownOption(Schema.IpAddressFromString);
 
@@ -183,6 +186,8 @@ export const CallerHeaders = Schema.Struct({
   [analyticsConsentHeader]: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^granted(?:;[A-Za-z0-9_-]+)?$/))
   ),
+  // It can contain commas too, so it takes the user agent's wire form.
+  [signatureAgentHeader]: Schema.optionalKey(UserAgent),
   cookie: Schema.optionalKey(
     Schema.String.check(
       Schema.makeFilter((value) => allowlistCallerCookies(value) === value, {
@@ -205,6 +210,9 @@ export const decodeCallerHeaders = (
       locale: caller[localeHeader],
       clientAddress: Option.fromNullishOr(caller[addressHeader]),
       userAgent: Option.fromNullishOr(caller[userAgentHeader]),
+      ...(caller[signatureAgentHeader] !== undefined && {
+        signatureAgent: caller[signatureAgentHeader],
+      }),
       ...(caller.cookie !== undefined && { cookie: caller.cookie }),
       ...(consent !== undefined && {
         analyticsConsent: yield* decodeAnalyticsConsent(consent),
@@ -228,6 +236,9 @@ export const encodeCallerHeaders = Effect.fnUntraced(
       ...Option.match(caller.userAgent, {
         onNone: () => ({}),
         onSome: (userAgent) => ({ [userAgentHeader]: userAgent }),
+      }),
+      ...(caller.signatureAgent !== undefined && {
+        [signatureAgentHeader]: caller.signatureAgent,
       }),
       ...(cookie !== undefined && { cookie }),
       ...(caller.analyticsConsent && {

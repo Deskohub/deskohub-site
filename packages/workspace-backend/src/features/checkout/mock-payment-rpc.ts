@@ -8,6 +8,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
+import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
 import {
   authorizeMockPaymentSession,
   decideMockPaymentSession,
@@ -81,7 +82,7 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       const result = yield* service.processNotification(input.notification);
       return {
         result,
-        analytics,
+        analytics: [],
       };
     }).pipe(
       Effect.provide(webhook),
@@ -106,10 +107,11 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
               : { failure: "transition_failed" as const };
           return yield* new MockPaymentWebhookRefused({
             ...identity,
-            analytics,
+            analytics: [],
           });
         })
-      )
+      ),
+      sendPaymentAnalytics(analytics)
     )
   );
 });

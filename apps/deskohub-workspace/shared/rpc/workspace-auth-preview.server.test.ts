@@ -181,12 +181,14 @@ test("protected reads forward only session and reservation capability cookies", 
       "unrelated=synthetic-private",
     ].join("; "),
     "user-agent": "Deskohub RPC test",
+    "signature-agent": '"https://agent.example.test"',
   });
 
   const caller = RequestCaller.protectedReservation(headers, "en-US");
   expect(caller.cookie).toBe(allowed.join("; "));
   expect(caller.locale).toBe("en-US");
   expect(Option.getOrUndefined(caller.userAgent)).toBe("Deskohub RPC test");
+  expect(caller.signatureAgent).toBe('"https://agent.example.test"');
 });
 
 const visitorHeaders = (analytics: boolean, distinctId?: string) =>

@@ -37,6 +37,7 @@ import { CheckoutError } from "./backend/checkout/checkout-error";
 import type { PublicReservationPaymentAccount } from "./backend/checkout/public-reservation-payment-window";
 import { FioAccounts } from "./backend/fio/fio-accounts.service";
 import type { PaidFulfillmentQueueError } from "./backend/fulfillment/paid-fulfillment-queue.service";
+import { recordSentPaymentAnalytics } from "./sent-payment-analytics.test-utils";
 
 const orderId = workspaceReservationIdSchema.make(
   "72823c14-d2de-4a19-94ec-8b70ad590242"
@@ -157,6 +158,7 @@ mock.module("./backend/checkout/checkout.service", () => ({
   })),
 }));
 
+const sent = await recordSentPaymentAnalytics();
 const { submitReservationRpc, continueReservationPaymentRpc } = await import(
   "./reservation-payment-rpc"
 );
@@ -216,6 +218,7 @@ beforeEach(() => {
   submitOutcome = () => Effect.succeed({ status: "in_progress" });
   forgetsReferral = false;
   published = [];
+  sent.length = 0;
 });
 
 test("publishes zero-total fulfillment and late-payment recovery itself instead of returning them", async () => {
@@ -257,14 +260,16 @@ test("publishes zero-total fulfillment and late-payment recovery itself instead 
       options: { idempotencyKey: `late-payment-recovery:${attempt.id}` },
     },
   ]);
-  expect(result.analytics.map(({ kind }) => kind)).toEqual([
-    "failed",
-    "completed",
-  ]);
-  expect(result.analytics[0]).toMatchObject({
-    failureReason: "nexi_hpp_create_unconfirmed",
-    timestamp: timestamp.toString(),
-  });
+  // The website records what a reply lists, so the backend, which already
+  // sent these, lists nothing.
+  expect(result.analytics).toEqual([]);
+  expect(sent).toEqual(
+    (["failed", "completed"] as const).map((kind) => ({
+      kind,
+      paymentAttemptId: attempt.id,
+      timestamp: timestamp.toString(),
+    }))
+  );
   expect<readonly string[]>([...invalidated]).toEqual([
     workspaceCacheTags.reservationRecords,
   ]);
@@ -378,16 +383,20 @@ test("keeps a saved free booking when its follow-up messages cannot be published
   ]);
 });
 
-test("rejects the submission when a message no job sends again cannot be published", async () => {
+test("rejects the submission when a message no job sends again cannot be published, and still sends its payment analytics", async () => {
   submitOutcome = () =>
-    runtime
-      .publishFioPollWake({
+    Effect.gen(function* () {
+      const analytics = yield* CheckoutAnalytics;
+      yield* analytics.paymentStarted({ attempt, timestamp });
+      yield* runtime.publishFioPollWake({
         accountKey: "synthetic-account",
         deliveryId: "delivery-1",
-      })
-      .pipe(Effect.as({ status: "in_progress" as const }));
+      });
+      return { status: "in_progress" as const };
+    });
   const { exit, attempts } = await submitWithQueueDown();
   expect(exit._tag).toBe("Failure");
+  expect(sent.map(({ kind }) => kind)).toEqual(["started"]);
   expect(attempts).toEqual(
     Array.from({ length: 4 }, () => "workspace-fio-account-poll")
   );

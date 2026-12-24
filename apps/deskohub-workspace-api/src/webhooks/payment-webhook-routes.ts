@@ -1,6 +1,5 @@
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
-import { capturePaymentAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/captured-payment-analytics";
 import type { PaymentProvider } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { paymentProviderSettings } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider-selection";
 import { paymentWebhookRefusal } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-webhook-disposition";
@@ -19,34 +18,27 @@ import type {
   MockPaymentWebhookRefused,
   NexiWebhookRefused,
   NexiWebhookRequest,
-  WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Layer, Option } from "effect";
 import { webhookRoute } from "./webhook-route";
 
-type RecordedAnalytics = typeof WebhookPaymentAnalytics.Type;
-
-/** A processed delivery: its receipt, its analytics, and the tags it made stale. */
+/** A processed delivery: its receipt and the tags it made stale. */
 interface SettledPaymentDelivery {
-  readonly result: {
-    readonly result: WebhookReceipt;
-    readonly analytics: readonly RecordedAnalytics[];
-  };
+  readonly result: { readonly result: WebhookReceipt };
   readonly invalidated: readonly WorkspaceCacheTag[];
 }
 
-/** A refused delivery: why, and the analytics recorded before the refusal. */
+/** A refused delivery and why. */
 interface RefusedPaymentDelivery {
   readonly failure: WebhookFailure;
   readonly eventId?: string | undefined;
   readonly orderId?: string | undefined;
-  readonly analytics: readonly RecordedAnalytics[];
 }
 
 /**
  * What the payment webhook routes run for a delivery. Each step brings its
- * own dependencies.
+ * own dependencies, and the settlement sends its own payment analytics.
  */
 export interface PaymentWebhookSettlement {
   readonly nexi: (
@@ -55,10 +47,6 @@ export interface PaymentWebhookSettlement {
   readonly mock: (
     input: typeof NexiWebhookRequest.Type
   ) => Effect.Effect<SettledPaymentDelivery, MockPaymentWebhookRefused>;
-  /** Sends the payment analytics a delivery recorded; never fails. */
-  readonly captureAnalytics: (
-    events: readonly RecordedAnalytics[]
-  ) => Effect.Effect<void>;
   /** Queues the website's cache refresh; never fails. */
   readonly invalidateCache: (
     tags: readonly WorkspaceCacheTag[]
@@ -78,9 +66,6 @@ const paymentWebhookSettlementLive: PaymentWebhookSettlement = {
     processMockPaymentWebhookRpc(input).pipe(
       Effect.provide(settlementDependencies)
     ),
-  // `publicRoute` flushes the captured events before the response.
-  captureAnalytics: (events) =>
-    events.length === 0 ? Effect.void : capturePaymentAnalytics(events),
   invalidateCache: (tags) =>
     Effect.flatMap(CacheInvalidation, (cache) => cache.invalidate(tags)).pipe(
       Effect.provide(WorkerCacheInvalidation)
@@ -89,10 +74,8 @@ const paymentWebhookSettlementLive: PaymentWebhookSettlement = {
 
 /**
  * Settles one payment provider's delivery. A body that is not JSON is
- * rejected, and one that fails to arrive is retried. The recorded analytics
- * are sent whether or not the backend refused the delivery; a processed
- * delivery's cache tags are queued here, while the backend queues a refused
- * one's itself.
+ * rejected, and one that fails to arrive is retried. A processed delivery's
+ * cache tags are queued here, while the backend queues a refused one's itself.
  */
 const paymentWebhook =
   <P extends PaymentProvider, Refused extends RefusedPaymentDelivery>(options: {
@@ -118,9 +101,6 @@ const paymentWebhook =
       ),
       Effect.flatMap((notification) =>
         options.settle({ notification }).pipe(
-          Effect.tapError((refused) =>
-            options.settlement.captureAnalytics(refused.analytics)
-          ),
           Effect.mapError(({ failure, eventId, orderId }) =>
             paymentWebhookRefusal({
               errorCode: options.code(failure),
@@ -130,9 +110,6 @@ const paymentWebhook =
             })
           )
         )
-      ),
-      Effect.tap(({ result }) =>
-        options.settlement.captureAnalytics(result.analytics)
       ),
       Effect.tap(({ invalidated }) =>
         options.settlement.invalidateCache(invalidated)

@@ -3,7 +3,6 @@ import { reservationInvalidationTags } from "@deskohub/workspace-backend/shared/
 import {
   MockPaymentWebhookRefused,
   NexiWebhookRefused,
-  type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, type Schema } from "effect";
@@ -21,27 +20,14 @@ const mockPreview = {
 };
 
 const notification = { eventId: "synthetic-event", securityToken: "synthetic" };
-const analytics: (typeof WebhookPaymentAnalytics.Type)[] = [
-  {
-    kind: "completed",
-    attempt: {
-      id: "synthetic-attempt",
-      workspaceReservationId: null,
-      provider: "nexi",
-      amount: { value: 35_000, exponent: 2, currency: "CZK" },
-    },
-    timestamp: "2099-06-01T10:00:00Z",
-  },
-];
 const refusal = {
   failure: "verification_mismatch",
   eventId: "synthetic-event",
   orderId: "synthetic-order",
-  analytics,
+  analytics: [],
 } as const;
 
 const settled: Schema.Json[] = [];
-const captured: (readonly (typeof WebhookPaymentAnalytics.Type)[])[] = [];
 const queued: (readonly WorkspaceCacheTag[])[] = [];
 let refuse: NexiWebhookRefused["failure"] | undefined;
 
@@ -51,7 +37,6 @@ const settle = (notification: Schema.Json) =>
     return {
       result: {
         result: { status: "accepted", eventId: "synthetic-event" },
-        analytics,
       },
       invalidated: reservationInvalidationTags,
     };
@@ -68,10 +53,6 @@ const settlement: PaymentWebhookSettlement = {
           new MockPaymentWebhookRefused({ ...refusal, failure: refuse })
         )
       : settle(notification),
-  captureAnalytics: (events) =>
-    Effect.sync(() => {
-      captured.push(events);
-    }),
   invalidateCache: (tags) =>
     Effect.sync(() => {
       queued.push(tags);
@@ -90,13 +71,12 @@ const post = (
 
 afterEach(async () => {
   settled.length = 0;
-  captured.length = 0;
   queued.length = 0;
   refuse = undefined;
   await disposeServers();
 });
 
-test("settles a Nexi notification, captures its analytics and queues its cache tags", async () => {
+test("settles a Nexi notification and queues its cache tags", async () => {
   const response = await post("/webhooks/nexi", production);
 
   expect(response.status).toBe(200);
@@ -106,7 +86,6 @@ test("settles a Nexi notification, captures its analytics and queues its cache t
     status: "accepted",
   });
   expect(settled).toEqual([notification]);
-  expect(captured).toEqual([analytics]);
   expect(queued).toEqual([reservationInvalidationTags]);
 });
 
@@ -118,7 +97,6 @@ test("rejects a body that is not JSON without settling it", async () => {
     code: "nexi_webhook_parse_failed",
   });
   expect(settled).toEqual([]);
-  expect(captured).toEqual([]);
   expect(queued).toEqual([]);
 });
 
@@ -129,7 +107,7 @@ test.each([
   ["unsupported_order_kind", 500],
   ["transition_failed", 500],
 ] as const)(
-  "answers a Nexi refusal for %s with %i, captures its analytics and queues nothing",
+  "answers a Nexi refusal for %s with %i and queues nothing",
   async (failure, status) => {
     refuse = failure;
 
@@ -139,7 +117,6 @@ test.each([
     expect(await response.json()).toMatchObject({
       code: `nexi_webhook_${failure}`,
     });
-    expect(captured).toEqual([analytics]);
     expect(queued).toEqual([]);
   }
 );
@@ -180,7 +157,6 @@ test("settles a mock notification where mock payments are on", async () => {
 
   expect(response.status).toBe(200);
   expect(settled).toEqual([notification]);
-  expect(captured).toEqual([analytics]);
   expect(queued).toEqual([reservationInvalidationTags]);
 });
 
@@ -193,7 +169,6 @@ test("answers a mock refusal with its disposition and the mock code", async () =
   expect(await response.json()).toMatchObject({
     code: "mock_webhook_inactive_provider",
   });
-  expect(captured).toEqual([analytics]);
   expect(queued).toEqual([]);
 });
 

@@ -18,6 +18,22 @@ const headers = Headers.fromInput({
   "x-deskohub-locale": "cs-CZ",
 });
 
+test("carries the request's Signature-Agent, commas and all", async () => {
+  const caller = {
+    correlationId,
+    locale: "cs-CZ",
+    clientAddress: Option.none(),
+    userAgent: Option.some(userAgent),
+    signatureAgent: 'sig1="https://chatgpt.com", sig2="https://example.test"',
+  } as const;
+
+  expect(
+    await Effect.runPromise(
+      Effect.flatMap(encodeCallerHeaders(caller), decodeCallerHeaders)
+    )
+  ).toEqual(caller);
+});
+
 describe("caller header decoding", () => {
   test("decodes the anonymous caller and ignores ambient HTTP headers", async () => {
     const caller = await Effect.runPromise(
