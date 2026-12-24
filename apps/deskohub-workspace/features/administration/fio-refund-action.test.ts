@@ -2,7 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
 import { Context, Effect, Layer } from "effect";
-import type { FioPaymentSettlement } from "@/db/schema/fio-payment-settlements";
+import type { FioStaffSettlement } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import { fioDiscrepancy, fioPendingRefund } from "./fio-settlement.fixtures";
 import type { FioStaffQueue } from "./fio-settlement-transport.server";
@@ -12,11 +12,16 @@ const request = await mockAdministrationActionRequest({
   referer: "https://deskohub.test/en-US/admin/orders",
 });
 
-let settlement: FioPaymentSettlement;
+let settlement: FioStaffSettlement;
 const calls = mock((id: string, refundedAt: Temporal.Instant) => {
   if (id !== settlement.id) return Effect.succeed(null);
-  if (settlement.disposition === "refund_required") {
-    settlement = { ...settlement, disposition: "refunded", refundedAt };
+  if (settlement.canRecordRefund) {
+    settlement = {
+      ...settlement,
+      disposition: "refunded",
+      refundedAt,
+      canRecordRefund: false,
+    };
   }
   return Effect.succeed(
     settlement.disposition === "refunded" ? settlement : null
@@ -93,8 +98,24 @@ test("rejects a malformed settlement ID and extra client-supplied evidence", asy
   expect(calls).not.toHaveBeenCalled();
 });
 
-test("refuses to mark a discrepancy as refunded", async () => {
+test("records the return of a transfer that belongs to no order", async () => {
   settlement = fioDiscrepancy;
+  expect(await recordFioManualRefund({ settlementId: settlement.id })).toEqual({
+    data: {
+      orderId: null,
+      refundedAt: settlement.refundedAt?.toString(),
+    },
+  });
+  // It has no order or reservation page to refresh.
+  expect(revalidate.mock.calls.flat()).toEqual(["/admin", "/admin/orders"]);
+});
+
+test("refuses a payment still under review", async () => {
+  settlement = {
+    ...fioPendingRefund,
+    disposition: "review_required",
+    canRecordRefund: false,
+  };
   expect(
     await recordFioManualRefund({ settlementId: settlement.id })
   ).toHaveProperty("serverError");

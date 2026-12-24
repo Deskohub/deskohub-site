@@ -74,7 +74,14 @@ export const AdminPaymentsRpcHandlersOver = AdminPaymentsRpcs.toLayer(
         orUnavailable
       ),
     "AdminPayments.recordFioManualRefund": ({ settlementId }) =>
-      collectCacheInvalidation(recordFioManualRefund(settlementId)).pipe(
+      collectCacheInvalidation(
+        recordFioManualRefund(settlementId).pipe(
+          Effect.map(({ orderId, refundedAt }) => ({
+            ...(orderId && { orderId }),
+            refundedAt,
+          }))
+        )
+      ).pipe(
         answerUnavailable(
           () => new AdminPaymentsUnavailable(),
           (failure) =>

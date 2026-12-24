@@ -1146,6 +1146,11 @@ const expireAccessGrant = Effect.fnUntraced(function* (
     .where(eq(reservationAccessGrants.id, grantId));
 });
 
+/**
+ * Moves the QR transfer that paid the attempt along with the attempt's
+ * refund. Cancelling the reservation also decides a transfer whose
+ * late-payment recovery stopped for a review.
+ */
 const updateWinningFioRefundDisposition = Effect.fnUntraced(function* (input: {
   readonly paymentAttemptId: PaymentAttemptId;
   readonly disposition: "winner" | "refund_required";
@@ -1158,9 +1163,9 @@ const updateWinningFioRefundDisposition = Effect.fnUntraced(function* (input: {
     .where(
       and(
         eq(fioPaymentSettlements.paymentAttemptId, input.paymentAttemptId),
-        eq(
+        inArray(
           fioPaymentSettlements.disposition,
-          requiresRefund ? "winner" : "refund_required"
+          requiresRefund ? ["winner", "review_required"] : ["refund_required"]
         ),
         exists(
           db

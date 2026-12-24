@@ -1476,6 +1476,109 @@ describe.skipIf(!testDatabase)(
         ).toBe(true);
       });
 
+      test("reports the refund of a QR transfer its unpaid payment doesn't carry", async () => {
+        const qrCustomerId = makeCustomerId("fio-mismatch");
+        const reservationId = await insertPaidCheckout(
+          "fio-mismatch",
+          [],
+          qrCustomerId
+        );
+        const orderId = standaloneReservationOrderId(reservationId);
+        const paymentAttemptId = paymentAttemptIdSchema.make(
+          `fio-${reservationId}`
+        );
+        const observedAt = Temporal.Instant.from("2026-10-05T08:00:00Z");
+        const refundedAt = Temporal.Instant.from("2026-10-06T08:00:00Z");
+        const shortfall = {
+          orderId,
+          paymentAttemptId,
+          accountKey: "synthetic-fio-refund-account",
+          variableSymbol: "984202",
+          currency: "CZK",
+          bookingDate: "2026-10-05",
+          observedAt,
+          disposition: "discrepancy" as const,
+          discrepancyReason: "amount_mismatch" as const,
+        };
+        const [short, over] = await Effect.runPromise(
+          Effect.gen(function* () {
+            const { db } = testDatabase;
+            yield* db.insert(paymentAttempts).values({
+              id: paymentAttemptId,
+              orderId,
+              workspaceReservationId: reservationId,
+              provider: "fio",
+              providerOrderId: reservationId,
+              state: "expired",
+              failureCode: "payment_expired",
+              amountValue: 29_000,
+              amountExponent: 2,
+              currency: "CZK",
+            });
+            return yield* db
+              .insert(fioPaymentSettlements)
+              .values([
+                {
+                  ...shortfall,
+                  movementId: `short-${reservationId}`,
+                  amountValue: 28_000,
+                },
+                {
+                  ...shortfall,
+                  movementId: `over-${reservationId}`,
+                  amountValue: 30_000,
+                },
+              ])
+              .returning();
+          })
+        );
+        const read = async () => {
+          const detail = await run(
+            (administration) => administration.loadReservation(reservationId),
+            { getReservation: () => Effect.succeed(Option.none()) }
+          );
+          const { transactions } = await run((administration) =>
+            administration.loadCustomerActivity(qrCustomerId)
+          );
+          const facts = [
+            detail?.reservation.latestPayment,
+            detail?.paymentAttempts[0],
+            transactions[0]?.attempt,
+          ].map((payment) => ({
+            refundState: payment?.refundState,
+            refundedAt: payment?.refundedAt,
+          }));
+          expect(facts[1]).toEqual(facts[0]);
+          expect(facts[2]).toEqual(facts[0]);
+          return { ...facts[0], note: detail?.reservation.statusNoteCode };
+        };
+        const record = (id: string | undefined) =>
+          Effect.runPromise(
+            Effect.flatMap(FioPaymentSettlementRepository, (settlements) =>
+              settlements.markManualRefunded(id ?? "missing", refundedAt)
+            ).pipe(
+              Effect.provide(FioPaymentSettlementRepository.Default),
+              Effect.provide(testDatabase.layer)
+            )
+          );
+
+        const owed = {
+          refundState: "required",
+          refundedAt: null,
+          note: "needs_refund",
+        };
+        expect(await read()).toEqual(owed);
+        // One of two transfers returned still leaves the other.
+        await record(short?.id);
+        expect(await read()).toEqual(owed);
+        await record(over?.id);
+        expect(await read()).toEqual({
+          refundState: "refunded",
+          refundedAt: refundedAt.toString(),
+          note: "refunded",
+        });
+      });
+
       test("counts and filters every reservation with a payment needing a refund", async () => {
         const before = await run((administration) =>
           administration.countReservationsNeedingRefund()

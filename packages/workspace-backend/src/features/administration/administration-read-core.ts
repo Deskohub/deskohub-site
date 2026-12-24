@@ -30,12 +30,13 @@ import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/featur
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { equalsAny } from "../../db/equals-any";
 import {
   contractWithdrawals,
+  fioPaymentSettlements,
   latePaymentRecoveries,
   type PaymentAttemptState,
   type PaymentRefundState,
@@ -43,6 +44,7 @@ import {
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../db/schema";
+import { pendingFioRefundOfFoundTransfer } from "../checkout/backend/repositories/fio-payment-settlement.repository";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import {
@@ -264,6 +266,9 @@ export type SafePaymentAttemptRow = {
   readonly refundTargetValue: number | null;
   readonly refundedAmountValue: number | null;
   readonly refundedAt: Temporal.Instant | null;
+  /** The refund of an unpaid QR payment's transfers, which it doesn't carry. */
+  readonly transferRefundState: PaymentRefundState | null;
+  readonly transferRefundedAt: Temporal.Instant | null;
   readonly amountValue: number;
   readonly amountExponent: number;
   readonly currency: string;
@@ -271,6 +276,19 @@ export type SafePaymentAttemptRow = {
   readonly providerOrderCreatedAt: Temporal.Instant | null;
   readonly updatedAt: Temporal.Instant;
 };
+
+/**
+ * A transfer that didn't match its QR payment never paid it, so only the
+ * transfer records what happened to the money. The outer template keeps the
+ * attempt's columns qualified inside the subquery.
+ */
+const ofUnpaidFioAttempt = <T>(value: SQL) =>
+  sql<T | null>`${sql`case
+    when ${paymentAttempts.provider} = 'fio' and ${paymentAttempts.state} <> 'paid'
+    then (
+      select ${value} from ${fioPaymentSettlements}
+      where ${fioPaymentSettlements.paymentAttemptId} = ${paymentAttempts.id}
+    ) end`}`;
 
 export const safePaymentAttemptSelection = {
   id: paymentAttempts.id,
@@ -283,6 +301,15 @@ export const safePaymentAttemptSelection = {
   refundTargetValue: paymentAttempts.refundTargetValue,
   refundedAmountValue: paymentAttempts.refundedAmountValue,
   refundedAt: paymentAttempts.refundedAt,
+  transferRefundState: ofUnpaidFioAttempt<PaymentRefundState>(
+    sql`case
+      when bool_or(${pendingFioRefundOfFoundTransfer}) then 'required'
+      when bool_or(${fioPaymentSettlements.disposition} = 'refunded') then 'refunded'
+    end`
+  ),
+  transferRefundedAt: ofUnpaidFioAttempt<Temporal.Instant>(
+    sql`max(${fioPaymentSettlements.refundedAt})`
+  ).mapWith(fioPaymentSettlements.refundedAt),
   amountValue: paymentAttempts.amountValue,
   amountExponent: paymentAttempts.amountExponent,
   currency: paymentAttempts.currency,
@@ -291,12 +318,26 @@ export const safePaymentAttemptSelection = {
   updatedAt: paymentAttempts.updatedAt,
 } as const;
 
+/** What staff see of the payment's refund, wherever it is recorded. */
+const getAttemptRefund = (
+  attempt: SafePaymentAttemptRow
+): Pick<SafePaymentAttemptRow, "refundState" | "refundedAt"> =>
+  attempt.transferRefundState
+    ? {
+        refundState: attempt.transferRefundState,
+        refundedAt:
+          attempt.transferRefundState === "refunded"
+            ? attempt.transferRefundedAt
+            : null,
+      }
+    : attempt;
+
 export const toAdministrationPaymentAttempt = (
   attempt: SafePaymentAttemptRow
 ): AdministrationPaymentAttempt => ({
   id: attempt.id,
   state: attempt.state,
-  refundState: attempt.refundState,
+  refundState: getAttemptRefund(attempt).refundState,
   providerOrderId:
     attempt.provider === "nexi" && attempt.providerOrderId
       ? NexiOrderIdSchema.make(attempt.providerOrderId)
@@ -330,7 +371,7 @@ export const toAdministrationPaymentAttempt = (
           exponent: attempt.amountExponent,
           currency: attempt.currency,
         },
-  refundedAt: attempt.refundedAt ? toIsoString(attempt.refundedAt) : null,
+  refundedAt: getAttemptRefund(attempt).refundedAt?.toString() ?? null,
   createdAt: toIsoString(attempt.createdAt),
   providerOrderCreatedAt: attempt.providerOrderCreatedAt?.toString() ?? null,
   updatedAt: toIsoString(attempt.updatedAt),
@@ -428,7 +469,7 @@ export const toReservationSummary = ({
       getReservationStatusNote(row, {
         dotyposStatus: live.reservation?.status,
         refunded: attemptRows.some(
-          ({ refundState }) => refundState === "refunded"
+          (attempt) => getAttemptRefund(attempt).refundState === "refunded"
         ),
       })
     ),
