@@ -9,9 +9,11 @@ import {
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { useAction } from "next-safe-action/hooks";
+import type { ComponentProps } from "react";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import type { WithdrawalRefusal } from "@/features/withdrawal/withdrawal-read-model";
 import { formatMoney } from "@/shared/money/money";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
@@ -22,10 +24,12 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 type ActionResult = {
   data?: unknown;
   serverError?: string;
+  accountError?: string;
 };
 
 const paid = { value: 300_000, exponent: 2, currency: "CZK" };
@@ -83,13 +87,23 @@ const orderId = workspaceReservationIdSchema.make("reservation-1");
 
 const contract = { kind: "reservation", orderId } as const;
 
-const openDialog = async () => {
+const openDialog = async (
+  opened: ComponentProps<typeof WithdrawalLink>["contract"] = contract
+) => {
   const view = render(
-    <ReservationWithdrawalLink
-      locale={locale}
-      orderId={orderId}
-      reference="reservation-1"
-    />
+    opened.kind === "reservation" ? (
+      <ReservationWithdrawalLink
+        locale={locale}
+        orderId={orderId}
+        reference="reservation-1"
+      />
+    ) : (
+      <WithdrawalLink
+        contract={opened}
+        locale={locale}
+        reference={opened.orderId}
+      />
+    )
   );
   await act(async () => {
     fireEvent.click(
@@ -316,15 +330,103 @@ describe("ReservationWithdrawalLink", () => {
     ).toBeTruthy();
   });
 
+  /** Where the open dialog lets the customer write, if anywhere. */
+  const contactHref = (view: ReturnType<typeof render>) =>
+    view.getByRole("dialog").querySelector("a")?.href;
+  const contactEmailHref = `mailto:${workspaceSiteConstants.contact.infoEmail}`;
+
+  test.each([
+    { contract },
+    {
+      contract: {
+        kind: "entry-pack",
+        orderId: orderIdSchema.make(crypto.randomUUID()),
+      } as const,
+    },
+  ])(
+    "says where to email a withdrawal the $contract.kind dialog can't take",
+    async ({ contract }) => {
+      const answers: ReadonlyArray<() => Promise<ActionResult>> = [
+        () => Promise.reject(new Error("network down")),
+        () => Promise.resolve({}),
+        () =>
+          Promise.resolve({
+            serverError: m.accountDeletionPendingError({}, { locale }),
+          }),
+        ...(
+          [
+            "not_withdrawable",
+            "business_purpose",
+            "period_ended",
+            "performance_started",
+            "not_found",
+          ] satisfies ReadonlyArray<WithdrawalRefusal>
+        ).map(
+          (reason) => () =>
+            Promise.resolve({ data: { status: "refused", reason } })
+        ),
+      ];
+      const hrefs: Array<string | undefined> = [];
+      for (const answer of answers) {
+        quoteContractWithdrawal.mockImplementationOnce(answer);
+        const view = await openDialog(contract);
+        hrefs.push(contactHref(view));
+        view.unmount();
+      }
+
+      expect(hrefs).toEqual(answers.map(() => contactEmailHref));
+    }
+  );
+
+  test.each([
+    ["session-expired", m.accountSessionExpired, false],
+    ["deletion-requested", m.accountDeletionPendingError, false],
+    // Anything else, also from a server that doesn't name its reason.
+    [undefined, m.accountUnavailableDescription, true],
+  ] as const)(
+    "keeps the account's reason and offers a retry only where it can help: %s",
+    async (accountError, copy, retry) => {
+      const reason = copy({}, { locale });
+      quoteContractWithdrawal.mockImplementationOnce(() =>
+        Promise.resolve({
+          serverError: reason,
+          ...(accountError && { accountError }),
+        })
+      );
+      const view = await openDialog();
+
+      expect(view.getByRole("dialog").textContent).toContain(reason);
+      expect(contactHref(view)).toBe(contactEmailHref);
+      expect(
+        view.queryByRole("button", {
+          name: m.withdrawalRetry({}, { locale }),
+        }) !== null
+      ).toBe(retry);
+      expect(
+        view.getAllByRole("button", { name: m.withdrawalClose({}, { locale }) })
+      ).not.toBeEmpty();
+    }
+  );
+
+  test("asks for no email when the withdrawal is already received", async () => {
+    quoteContractWithdrawal.mockImplementationOnce(() =>
+      Promise.resolve({
+        data: { status: "refused", reason: "already_withdrawn" },
+      })
+    );
+
+    expect(contactHref(await openDialog())).toBeUndefined();
+  });
+
   test("explains a refusal instead of the statement", async () => {
     quoteContractWithdrawal.mockImplementationOnce(() =>
       Promise.resolve({ data: { status: "refused", reason: "period_ended" } })
     );
     const view = await openDialog();
 
-    expect(
-      await view.findByText(m.withdrawalRefusedPeriodEnded({}, { locale }))
-    ).toBeTruthy();
+    expect(view.getByRole("dialog").textContent).toContain(
+      m.withdrawalRefusedPeriodEnded({}, { locale })
+    );
     expect(
       view.queryByRole("button", {
         name: m.withdrawalConfirmSubmit({}, { locale }),
@@ -420,7 +522,7 @@ describe("ReservationWithdrawalLink", () => {
     expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps the statement and typed name when the withdrawal wasn't received", async () => {
+  test("doesn't deny a withdrawal the check didn't find, and keeps the statement and typed name", async () => {
     const view = await confirmUnclear(
       () =>
         Promise.resolve({ data: { status: "available", quote: quote(null) } }),
@@ -428,7 +530,12 @@ describe("ReservationWithdrawalLink", () => {
     );
 
     expect(alertText(view)).toBe(
-      textOf(m.withdrawalNotReceived({}, { locale }))
+      textOf(
+        m.withdrawalUnconfirmed(
+          { email: testEmailAddress("customer") },
+          { locale }
+        )
+      )
     );
     expect(view.getByRole("alert").querySelector("a")?.href).toStartWith(
       "mailto:"
