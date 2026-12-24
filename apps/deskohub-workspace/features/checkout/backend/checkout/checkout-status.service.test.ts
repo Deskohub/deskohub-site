@@ -1870,6 +1870,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
                 findById: mock(() => Effect.succeed(input.reservation)),
               }),
               Layer.mock(PaymentAttemptRepository, {
+                findNewestForReservation: () => Effect.succeed(input.attempt),
                 findDisplayableForReservation: mock(() =>
                   Effect.succeed(input.attempt)
                 ),
@@ -2254,6 +2255,12 @@ describe("CheckoutStatusService retry selection", () => {
       const reservation = makeReservation({
         paymentState,
         reservationState: "cancelled",
+        reservationDetails: {
+          kind: "cowork",
+          entryTier: "reserved-desk",
+          coffee: true,
+          monitorOption: "2x27-qhd",
+        },
       });
       const dotypos = makeDotypos({
         getReservationWithoutCustomer: mock(() =>
