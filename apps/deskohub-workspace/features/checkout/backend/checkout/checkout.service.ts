@@ -11,7 +11,6 @@ import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { isEarlyPerformanceRequestRequired } from "@/features/legal/early-performance";
-import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
@@ -46,7 +45,6 @@ export class CheckoutService extends BackendCheckoutService {
     Layer.provide(SavedCardContractRepository.Default),
     Layer.provide(payableCheckoutFromReservations),
     Layer.provide(LegalEvidenceEventRepository.Default),
-    Layer.provide(PublishedPaymentDocumentsLive),
     Layer.provide(CheckoutAnalytics.Live),
     Layer.provide(liveOrderPaymentHandlers),
     Layer.provide(PaymentAttemptRepository.Default),

@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
@@ -47,11 +48,12 @@ export const paymentRelease = checkoutRelease(
   )
 );
 
-const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
-  const [release, qrPayments, documents] = yield* Effect.all([
+const paymentInput = Effect.fnUntraced(function* (
+  documents: AcceptedPaymentDocuments
+) {
+  const [release, qrPayments] = yield* Effect.all([
     paymentRelease,
     QrPaymentsReleaseGate.isOpen,
-    readPublishedPaymentDocuments(locale),
   ]);
   return {
     provider: yield* checkoutPaymentProviderMode,
@@ -64,12 +66,17 @@ const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
 });
 
 export const submitReservationRemotely = Effect.fnUntraced(function* (
-  { locale, ...input }: SubmitReservationInput,
+  {
+    locale,
+    acceptedDocuments: _acceptedDocuments,
+    ...input
+  }: SubmitReservationInput,
+  documents: AcceptedPaymentDocuments,
   preview: Preview
 ) {
   const headers = yield* currentRequestHeaders;
   const referralCode = yield* RememberedReferral.browserCode;
-  const context = yield* paymentInput(locale);
+  const context = yield* paymentInput(documents);
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,
@@ -135,7 +142,9 @@ export const continueReservationPaymentRemotely = Effect.fnUntraced(function* (
   preview: Preview
 ) {
   const headers = yield* currentRequestHeaders;
-  const context = yield* paymentInput(locale);
+  const context = yield* paymentInput(
+    yield* readPublishedPaymentDocuments(locale)
+  );
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,

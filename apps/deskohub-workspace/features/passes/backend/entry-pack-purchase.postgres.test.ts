@@ -1306,6 +1306,33 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       await payment.notify("failure");
     });
 
+    test("keeps showing a code it couldn't add when Pay updates the price", async () => {
+      const { db } = requireTestDatabase(database);
+      const payment = await integration(requireTestDatabase(database), 2_000);
+      const unappliedDiscountCode = {
+        code: canonicalPromotionCodeSchema.make("KEPT10"),
+        reason: "not-checked",
+      } as const;
+      await Effect.runPromise(
+        db
+          .update(passPurchases)
+          .set({
+            quote: Schema.encodeSync(passPurchaseQuoteCodec)({
+              ...payment.initialQuote,
+              unappliedDiscountCode,
+            }),
+          })
+          .where(eq(passPurchases.id, payment.orderId))
+      );
+      payment.removeDiscount();
+      const refreshed = await payment.pay();
+      if (refreshed.status !== "pricing_changed")
+        throw new Error("Missing refreshed price");
+      expect(displayPassPurchasePrice(refreshed.quote)).toMatchObject({
+        unappliedDiscountCode,
+      });
+    });
+
     test("drops the applied-code label when only the customer discount survives repricing", async () => {
       const customerDiscount = {
         discount: {

@@ -23,6 +23,7 @@ import { withPassCheckoutHandoff } from "../routes";
 import type { UnlimitedPassSelection } from "../unlimited-pass";
 import {
   getUnlimitedCheckoutPredecessors,
+  getUnlimitedLinkOrderId,
   getUnlimitedPassChoosePath,
   getUnlimitedPassDetailsPath,
   getUnlimitedPassPayPath,
@@ -77,6 +78,8 @@ type UnlimitedPassCheckoutProps = PassPurchasePaymentActions & {
   readonly draft?: UnlimitedPassOrderLink & {
     readonly holderEmail?: string | null;
   };
+  /** The order last shown on Pay, when the link's own order is another. */
+  readonly initialDiscountCodeOrderId?: OrderId;
   readonly initialHandoff?: UnlimitedCheckoutHandoff;
   readonly initialPayment?: {
     readonly orderId: OrderId;
@@ -100,6 +103,7 @@ type UnlimitedPassCheckoutProps = PassPurchasePaymentActions & {
     autoRenew?: true;
     supersedeOrderId?: OrderId;
     supersedeOrderIds?: readonly OrderId[];
+    discountCodeOrderId?: OrderId;
     buyerEmail: string;
     holderEmail?: string;
     handoffToken?: string;
@@ -142,6 +146,7 @@ export function UnlimitedPassCheckout({
   renewsPassId,
   initialBounds,
   draft,
+  initialDiscountCodeOrderId,
   initialHandoff,
   initialPayment,
   discountCodeEntryEnabled,
@@ -189,6 +194,13 @@ export function UnlimitedPassCheckout({
   );
   const [error, setError] = useState<string>();
   const [order, setOrder] = useState<UnlimitedPassOrderLink | undefined>(draft);
+  // Its discount code goes to the order that replaces it. The checkout link
+  // keeps it too, so signing in or reloading doesn't lose the code.
+  const [discountCodeOrderId, setDiscountCodeOrderId] = useState(
+    initialPayment?.orderId ??
+      initialDiscountCodeOrderId ??
+      getUnlimitedLinkOrderId(draft)
+  );
   const [handoff, setHandoff] = useState(initialHandoff);
   const [renewalSelected, setRenewalSelected] = useState(
     initialAutoRenew === true
@@ -292,7 +304,8 @@ export function UnlimitedPassCheckout({
     date: PlainDate | undefined,
     order: UnlimitedPassOrderLink | undefined,
     token?: string,
-    renew = autoRenew
+    renew = autoRenew,
+    codeOrderId = discountCodeOrderId
   ) => {
     const path = getUnlimitedPassChoosePath(
       locale,
@@ -300,7 +313,8 @@ export function UnlimitedPassCheckout({
       date,
       token ? undefined : order,
       renewsPassId,
-      !token && renew
+      !token && renew,
+      codeOrderId
     );
     return token ? withPassCheckoutHandoff(path, token) : path;
   };
@@ -309,14 +323,16 @@ export function UnlimitedPassCheckout({
     selection: UnlimitedPassSelection,
     order: UnlimitedPassOrderLink | undefined,
     token?: string,
-    renew = autoRenew
+    renew = autoRenew,
+    codeOrderId = discountCodeOrderId
   ) => {
     const path = getUnlimitedPassDetailsPath(
       locale,
       selection,
       token ? undefined : order,
       renewsPassId,
-      !token && renew
+      !token && renew,
+      codeOrderId
     );
     return token ? withPassCheckoutHandoff(path, token) : path;
   };
@@ -445,6 +461,8 @@ export function UnlimitedPassCheckout({
             supersedeOrderIds: attempt.predecessorOrderIds,
             ...(legacyPredecessorOrderIds && { legacyPredecessorOrderIds }),
           }),
+          ...(discountCodeOrderId &&
+            discountCodeOrderId !== attempt.orderId && { discountCodeOrderId }),
           buyerEmail: buyer.email,
           ...(activeHandoff && { handoffToken: activeHandoff.token }),
           ...(holderEmail !== undefined && { holderEmail }),
@@ -517,14 +535,18 @@ export function UnlimitedPassCheckout({
       } else if (result.data?.status === "status") {
         window.location.assign(result.data.statusPath);
       } else if (result.data?.status === "ready") {
-        const hadHandoff = activeHandoff !== undefined;
-        activeHandoff = undefined;
         setHandoff(undefined);
-        if (submission.predecessorOrderIds.length === 0) {
-          saveOrder({ kind: "resume", orderId });
-        } else if (hadHandoff) {
-          saveOrder(submission);
-        }
+        const payableOrder: UnlimitedPassOrderLink =
+          submission.predecessorOrderIds.length === 0
+            ? { kind: "resume", orderId }
+            : submission;
+        setOrder(payableOrder);
+        setDiscountCodeOrderId(orderId);
+        window.history.replaceState(
+          null,
+          "",
+          detailsPath(selection, payableOrder, undefined, autoRenew, orderId)
+        );
         setPaymentRequested(false);
         focusStep({
           kind: "pay",
@@ -601,54 +623,7 @@ export function UnlimitedPassCheckout({
     }
   };
 
-  /**
-   * Applies the code of a replaced order to its new one. A code it couldn't
-   * apply goes to Pay with the reason, for the buyer to try again.
-   */
-  const carryDiscountCode = async (
-    orderId: OrderId,
-    { price }: Pick<PassPurchasePayState, "price">,
-    code: string
-  ): Promise<
-    | "signed_out"
-    | Partial<
-        Pick<
-          PassPurchasePayState,
-          "price" | "disclosure" | "unappliedDiscountCode"
-        >
-      >
-  > => {
-    const repriced = await repriceCheckout({
-      locale,
-      orderId,
-      displayedPriceFingerprint: price.fingerprint,
-      submittedCode: code,
-    }).catch(() => undefined);
-    const notChecked = {
-      unappliedDiscountCode: { code, reason: "not-checked" },
-    } as const;
-    switch (repriced?.data?.status) {
-      case "ready":
-        return { price: repriced.data.price };
-      case "pricing_changed":
-        return {
-          price: repriced.data.price,
-          ...(!repriced.data.price.appliedDiscountCode && notChecked),
-        };
-      case "terms_changed":
-        return { disclosure: repriced.data.disclosure, ...notChecked };
-      case "code_unavailable":
-        return { unappliedDiscountCode: { code, reason: "unavailable" } };
-      case "signed_out":
-        return "signed_out";
-      default:
-        return notChecked;
-    }
-  };
-
-  const switchToOneTime = async (
-    appliedDiscountCode?: string
-  ): Promise<string | undefined> => {
+  const switchToOneTime = async (): Promise<string | undefined> => {
     if (
       step.kind !== "pay" ||
       step.retry ||
@@ -692,6 +667,7 @@ export function UnlimitedPassCheckout({
           supersedeOrderIds: submission.predecessorOrderIds,
           ...(legacyPredecessorOrderIds && { legacyPredecessorOrderIds }),
         }),
+        discountCodeOrderId: step.orderId,
         buyerEmail: buyer.email,
         ...(payState.holderEmail !== undefined && {
           holderEmail: payState.holderEmail,
@@ -733,24 +709,21 @@ export function UnlimitedPassCheckout({
           remainingPredecessors.length === 0
             ? { kind: "resume", orderId: submission.orderId }
             : nextSubmitted;
-        const savedPath = detailsPath(selection, savedOrder, undefined, false);
-        const carried = appliedDiscountCode
-          ? await carryDiscountCode(
-              submission.orderId,
-              result.data,
-              appliedDiscountCode
-            )
-          : undefined;
-        if (detailRevision.current !== revision) return;
-        if (carried === "signed_out") {
-          window.history.replaceState(null, "", savedPath);
-          window.location.assign(getAccountSignInPath(locale, savedPath));
-          return;
-        }
         setRenewalSelected(false);
+        setDiscountCodeOrderId(submission.orderId);
         setDetails((current) => ({ ...current, billing: payState.billing }));
         setOrder(savedOrder);
-        window.history.replaceState(null, "", savedPath);
+        window.history.replaceState(
+          null,
+          "",
+          detailsPath(
+            selection,
+            savedOrder,
+            undefined,
+            false,
+            submission.orderId
+          )
+        );
         setPaymentRequested(false);
         focusStep({
           kind: "pay",
@@ -758,7 +731,6 @@ export function UnlimitedPassCheckout({
           selection,
           state: {
             ...result.data,
-            ...carried,
             billing: payState.billing,
             ...(payState.holderEmail !== undefined && {
               holderEmail: payState.holderEmail,
@@ -902,6 +874,7 @@ export function UnlimitedPassCheckout({
           initialValues={details}
           draftRef={detailsDraft}
           order={order}
+          discountCodeOrderId={discountCodeOrderId}
           renewsPassId={renewsPassId}
           autoRenew={autoRenew}
           error={error}

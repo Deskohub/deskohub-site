@@ -143,6 +143,7 @@
   "booking_checkout_code_referral_applied": "Đã áp dụng giảm giá giới thiệu cho lần đặt chỗ đầu tiên 🎉",
   "booking_checkout_code_awaiting_price": "Giá đã thay đổi trước khi mã được áp dụng. Hãy chấp nhận giá mới rồi áp dụng lại mã.",
   "booking_checkout_code_unavailable": "Mã giảm giá, mã giới thiệu hoặc voucher này không khả dụng. Hãy kiểm tra lại và thử lại, hoặc tiếp tục với giá hiện tại.",
+  "booking_checkout_code_not_checked": "Hiện không thể kiểm tra mã này. Hãy thử lại sau giây lát, hoặc tiếp tục với giá hiện tại.",
   "booking_checkout_code_already_attributed": "Tài khoản này đã có lượt giới thiệu và không thể thay đổi. Bạn có thể tiếp tục với giá hiện tại.",
   "booking_checkout_code_ineligible": "Mã giới thiệu chỉ áp dụng cho lần đặt chỗ đầu tiên. Bạn có thể tiếp tục với giá hiện tại.",
   "booking_checkout_code_already_applied": "Mã này đã được áp dụng cho đơn hàng.",

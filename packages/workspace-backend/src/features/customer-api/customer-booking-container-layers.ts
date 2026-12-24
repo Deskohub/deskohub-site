@@ -253,7 +253,6 @@ const checkout = Layer.unwrap(
       Layer.provide(
         Layer.mergeAll(
           LegalEvidenceEventRepository.Default,
-          paymentDocuments,
           SavedCardContractRepository.Default,
           CustomerAccountSections.ForProvidedAuthentication,
           CheckoutAnalyticsLive,

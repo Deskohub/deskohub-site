@@ -51,6 +51,7 @@ type Query = {
   readonly size?: string | string[];
   readonly step?: string | string[];
   readonly order?: string | string[];
+  readonly codeOrder?: string | string[];
   readonly handoff?: string | string[];
 };
 
@@ -314,6 +315,9 @@ async function EntryPackPageContent({
       initialProduct={product}
       initialStep={query.step === "details" || orderId ? "details" : "choose"}
       continuation={handoffContinuation ?? continuation}
+      initialDiscountCodeOrderId={
+        Schema.is(orderIdSchema)(query.codeOrder) ? query.codeOrder : undefined
+      }
       validity={validity}
       initialPayment={
         orderId && (draft?.kind === "ready" || draft?.kind === "retry")

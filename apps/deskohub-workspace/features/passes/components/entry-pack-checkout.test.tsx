@@ -150,6 +150,98 @@ test("sign-in after selecting a new pack drops the previous draft order", () => 
   expect(signInReturn().has("order")).toBe(false);
 });
 
+test("a changed Entry pack takes over the code of the order shown on Pay, also after sign-in", async () => {
+  beginCheckout.mockClear();
+  const orderId = orderIdSchema.make(crypto.randomUUID());
+  const price = {
+    fingerprint: "0".repeat(64),
+    subtotal: currencyCZK(115_000),
+    total: currencyCZK(115_000),
+    discounts: [],
+  };
+  const state = {
+    status: "ready",
+    product,
+    price: { ...price, appliedDiscountCode: "SYNTHETIC" },
+    validFrom: "2026-11-19",
+    lastUsableDate: "2027-01-18",
+    disclosure: { documents: [] },
+    billing: { purpose: "personal", invoice: "none" },
+  } as const;
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  const replaceState = spyOn(window.history, "replaceState");
+  beginCheckout.mockResolvedValueOnce({ data: { status: "signed_out" } });
+  beginCheckout.mockResolvedValueOnce({
+    data: {
+      ...state,
+      product: { ...product, size: 10 },
+      price: {
+        ...price,
+        unappliedDiscountCode: { code: "SYNTHETIC", reason: "unavailable" },
+      },
+    },
+  });
+  try {
+    const view = render(
+      <EntryPackCheckout
+        discountCodeEntryEnabled
+        locale={locale}
+        buyer={{
+          kind: "linked",
+          email: testEmailAddress("pack-code-buyer"),
+          name: "Fixture Buyer",
+        }}
+        initialProduct={product}
+        initialStep="details"
+        initialPayment={{ orderId, state }}
+        validity={{ 5: "2027-01-18", 10: "2027-02-18" }}
+      />
+    );
+    fireEvent.click(
+      view.getByRole("button", {
+        name: new RegExp(m.entryPackCheckoutDetails({}, { locale }), "i"),
+      })
+    );
+    fireEvent.click(view.getByRole("button", { name: /choose your pack/i }));
+    fireEvent.click(view.getByRole("radio", { name: /10 entries/i }));
+    const search = () =>
+      new URL(
+        String(replaceState.mock.calls.at(-1)?.[2]),
+        "https://deskohub.example"
+      ).searchParams;
+    expect(search().get("codeOrder")).toBe(orderId);
+    const next = () =>
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.checkoutContinueButton({}, { locale }),
+        })
+      );
+    next();
+    next();
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    expect(decodeURIComponent(String(assign.mock.calls[0]?.[0]))).toContain(
+      `codeOrder=${orderId}`
+    );
+
+    next();
+    const code = await view.findByRole<HTMLInputElement>("textbox", {
+      name: m.checkoutDiscountCodeLabel({}, { locale }),
+    });
+    expect(code.value).toBe("SYNTHETIC");
+    expect(view.getByRole("alert").textContent).toBe(
+      m.checkoutDiscountCodeUnavailable({}, { locale })
+    );
+    for (const [input] of beginCheckout.mock.calls) {
+      expect(input.orderId).not.toBe(orderId);
+      expect(input.discountCodeOrderId).toBe(orderId);
+    }
+    expect(search().has("codeOrder")).toBe(false);
+  } finally {
+    assign.mockRestore();
+    replaceState.mockRestore();
+  }
+});
+
 test("Details retries the same request without exposing a failed draft in the URL", async () => {
   beginCheckout.mockClear();
   beginCheckout.mockResolvedValueOnce({ serverError: "Try again" });

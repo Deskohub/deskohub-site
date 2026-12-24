@@ -1,4 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import {
   DotyposCustomerIdSchema,
   DotyposRejected,
@@ -235,6 +237,7 @@ mock.module("@/features/checkout/components/checkout-flow-layout", () => ({
 }));
 mock.module("@/features/checkout/components/checkout-pay-page", () => ({
   CheckoutPayPage: ({
+    documents,
     discountCodeForm,
     earlyPerformanceRequestRequired,
     freshPayUrl,
@@ -244,6 +247,7 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     startPaymentAction,
     variant,
   }: {
+    readonly documents: readonly { readonly hash: string }[];
     readonly discountCodeForm: ReactNode;
     readonly earlyPerformanceRequestRequired: boolean;
     readonly freshPayUrl?: string;
@@ -254,6 +258,7 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     readonly variant: string;
   }) => (
     <article
+      data-documents={documents.map(({ hash }) => hash).join()}
       data-early-performance={String(earlyPerformanceRequestRequired)}
       data-fresh-pay-url={freshPayUrl}
       data-offers-qr={String(Boolean(startPaymentAction))}
@@ -438,6 +443,11 @@ describe("LocalizedCheckoutPayPage", () => {
     const markup = await renderPayPage({ [payStateTokenQueryParam]: token });
 
     expect(attributeOf(markup, "data-variant")).toBe("pay");
+    expect(attributeOf(markup, "data-documents")).toBe(
+      listPaymentSubmitDocuments(getPublishedPaymentDocuments("cs-CZ", false))
+        .map(({ hash }) => hash)
+        .join()
+    );
     expect(attributeOf(markup, "data-offers-qr")).toBe("false");
     expect(attributeOf(markup, "data-pay-state-token")).toBe(token);
     expect(attributeOf(markup, "data-payment-status-url")).toStartWith(

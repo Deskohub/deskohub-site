@@ -515,6 +515,10 @@ function PassPurchaseFlow({
       return;
     }
     const content = { locale, product, ...validated.input };
+    const shown = purchase?.quote;
+    const carriesCode =
+      shown?.price.appliedDiscountCode !== undefined ||
+      shown?.price.unappliedDiscountCode !== undefined;
     const input =
       current !== undefined &&
       JSON.stringify(content) ===
@@ -527,6 +531,7 @@ function PassPurchaseFlow({
               previousOrderId !== undefined && {
                 supersedeOrderId: previousOrderId,
               }),
+            ...(carriesCode && { discountCodeOrderId: shown.orderId }),
           };
     return { input, billing: validated.billing, unconfirmed: false };
   };
@@ -707,6 +712,7 @@ function PassPurchaseFlow({
   const tier = passTierTitle(choice.tier, locale);
   const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
+  const unappliedCode = currentQuote?.price.unappliedDiscountCode;
   const total =
     currentQuote?.price.total ?? advertisedPassPrice(kind, choice, catalog);
   const selectedStart = currentQuote?.validFrom ?? choice.startDate;
@@ -799,6 +805,8 @@ function PassPurchaseFlow({
             tone="warning"
             message={
               notice ??
+              (unappliedCode &&
+                unappliedCodeMessage[unappliedCode.reason]({}, { locale })) ??
               (unconfirmed
                 ? m.booking_checkout_unconfirmed({}, { locale })
                 : undefined)
@@ -884,9 +892,15 @@ function PassPurchaseFlow({
   );
 }
 
+const unappliedCodeMessage = {
+  "not-checked": m.booking_checkout_code_not_checked,
+  unavailable: m.booking_checkout_code_unavailable,
+} as const;
+
 const purchaseInputContent = ({
   orderId: _orderId,
   supersedeOrderId: _supersedeOrderId,
+  discountCodeOrderId: _discountCodeOrderId,
   ...content
 }: BeginCustomerPassPurchase) => content;
 

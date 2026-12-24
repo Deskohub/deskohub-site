@@ -140,7 +140,6 @@ mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   checkoutBackend: Effect.succeed({ transport: "remote", preview: undefined }),
 }));
 
-let renewalOffered = false;
 const renewalGate = await import(
   "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate"
 );
@@ -149,9 +148,7 @@ mock.module(
   () => ({
     ...renewalGate,
     CoworkUnlimitedAutoRenewalReleaseGateForRun:
-      renewalGate.CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(
-        Effect.sync(() => renewalOffered)
-      ),
+      renewalGate.CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(false),
   })
 );
 
@@ -182,11 +179,16 @@ const withRequest = <A, E, R>(
     )
   );
 
-const submit = () =>
+const submit = (renewalOffered = false) =>
   Effect.runPromiseExit(
     withRequest(
       submitReservationRemotely(
-        { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
+        {
+          locale: "cs-CZ",
+          payStateToken: "synthetic.iv.payload.tag",
+          acceptedDocuments: [],
+        },
+        getPublishedPaymentDocuments("cs-CZ", renewalOffered),
         undefined
       )
     )
@@ -194,7 +196,6 @@ const submit = () =>
 
 beforeEach(() => {
   queue = makeMemoryQueue();
-  renewalOffered = false;
   updateTag.mockClear();
   setCookie.mockClear();
   recordedAnalytics.length = 0;
@@ -347,6 +348,7 @@ test("forwards a closed qr_payments release decision to remote checkout calls", 
     withRequest(
       submitReservationRemotely(
         { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
+        getPublishedPaymentDocuments("cs-CZ", false),
         undefined
       ),
       { qrPayments: false }
@@ -362,9 +364,8 @@ test("forwards a closed qr_payments release decision to remote checkout calls", 
 });
 
 test.each([false, true])(
-  "sends the terms in force with automatic renewal offered=%s",
+  "sends the accepted terms with automatic renewal offered=%s",
   async (offered) => {
-    renewalOffered = offered;
     reply = {
       result: {
         checkout: { status: "in_progress" },
@@ -373,7 +374,9 @@ test.each([false, true])(
       },
       invalidated: [],
     };
-    expect(Exit.isSuccess(await submit())).toBe(true);
+    expect(Exit.isSuccess(await submit(offered))).toBe(true);
+    // The backend accepts only the fields it knows.
+    expect(rpcRequests[0]?.input).not.toHaveProperty("acceptedDocuments");
     const [terms, rules] = listPaymentSubmitDocuments(
       getPublishedPaymentDocuments("cs-CZ", offered)
     );

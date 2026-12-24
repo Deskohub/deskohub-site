@@ -75,6 +75,11 @@ import {
 } from "../../discounts/commitment";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
+import {
+  carryDiscountCode,
+  quoteWithDiscountCode,
+  readReplacedOrderDiscountCode,
+} from "./carried-discount-code";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import {
   findOwnedEntryPackOrder,
@@ -141,6 +146,9 @@ export const displayPassPurchasePrice = (
     quote.discounts.some(
       ({ discount }) => discount.id === quote.submittedCodeDiscountId
     ) && { appliedDiscountCode: quote.selection.submittedCode }),
+  ...(quote.unappliedDiscountCode && {
+    unappliedDiscountCode: quote.unappliedDiscountCode,
+  }),
   discounts: quote.discounts.map(({ discount, amount }) => ({
     id: discount.id,
     label: discount.label,
@@ -207,6 +215,8 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
     readonly buyerProfile?: CustomerProfileSave;
     readonly submittedCode?: CanonicalPromotionCode;
     readonly referralCode?: CanonicalPromotionCode;
+    /** The buyer's order this one replaces, whose code it takes over. */
+    readonly discountCodeOrderId?: OrderId;
   }) {
     yield* requirePassPurchasesEnabled();
     const current = yield* CurrentCustomerAccount;
@@ -256,24 +266,35 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
         }
 
         const purchasedAt = yield* currentInstant;
-        const { quote, validFrom, validUntil } = yield* quoteEntryPack({
-          ...input,
-          buyer: dotyposCustomerId,
-          purchasedAt,
-        });
+        const { quote, discountInput, validFrom, validUntil } =
+          yield* quoteEntryPack({
+            ...input,
+            buyer: dotyposCustomerId,
+            purchasedAt,
+          });
         const acceptedQuote = yield* Schema.encodeEffect(
           passPurchaseQuoteCodec
-        )({
-          ...quote,
-          selection: {
-            ...(input.submittedCode !== undefined && {
-              submittedCode: input.submittedCode,
-            }),
-            ...(input.referralCode !== undefined && {
-              referralCode: input.referralCode,
-            }),
-          },
-        });
+        )(
+          input.submittedCode !== undefined
+            ? {
+                ...quote,
+                selection: {
+                  submittedCode: input.submittedCode,
+                  ...(input.referralCode !== undefined && {
+                    referralCode: input.referralCode,
+                  }),
+                },
+              }
+            : yield* carryDiscountCode(
+                input.discountCodeOrderId &&
+                  (yield* readReplacedOrderDiscountCode({
+                    buyerAccountId: session.accountId,
+                    product: "entry-pack",
+                    orderIds: [input.discountCodeOrderId],
+                  })),
+                { ...discountInput, baseQuote: quote }
+              )
+        );
 
         return yield* transaction(
           Effect.gen(function* () {
@@ -613,23 +634,17 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
           ...(referralCode !== undefined && { referralCode }),
         };
         const baseQuote = yield* discounts.quote(discountInput);
-        const appliedCode = input.submittedCode
-          ? yield* discounts.applyDiscountCode({
+        const quote = input.submittedCode
+          ? yield* quoteWithDiscountCode({
               ...discountInput,
               baseQuote,
               submittedCode: input.submittedCode,
             })
-          : undefined;
-        const quote = appliedCode?.quote ?? baseQuote;
-        const submittedCodeDiscountId = appliedCode?.application.discount.id;
+          : baseQuote;
 
         const selectedQuote = {
           ...quote,
           ...(purchase.unlimitedCoffee && { unlimitedCoffee: true as const }),
-          ...(submittedCodeDiscountId !== undefined &&
-            quote.discounts.some(
-              ({ discount }) => discount.id === submittedCodeDiscountId
-            ) && { submittedCodeDiscountId }),
           selection: {
             ...(input.submittedCode !== undefined && {
               submittedCode: input.submittedCode,
@@ -909,6 +924,9 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         ...quote,
         ...(purchase.unlimitedCoffee && { unlimitedCoffee: true as const }),
         ...(accepted.selection && { selection }),
+        ...(accepted.unappliedDiscountCode && {
+          unappliedDiscountCode: accepted.unappliedDiscountCode,
+        }),
         ...(submittedCodeDiscountId !== undefined && {
           submittedCodeDiscountId,
         }),

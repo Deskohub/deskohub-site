@@ -12,11 +12,23 @@ export const passQuoteSelectionSchema = Schema.Struct({
   referralCode: Schema.optionalKey(canonicalPromotionCodeSchema),
 });
 
+/**
+ * A code taken over from the order this one replaced that its price doesn't
+ * include: it couldn't be checked, or it isn't available for this order.
+ */
+export const unappliedDiscountCodeSchema = Schema.Struct({
+  code: canonicalPromotionCodeSchema,
+  reason: Schema.Literals(["not-checked", "unavailable"]),
+});
+
+export type UnappliedDiscountCode = typeof unappliedDiscountCodeSchema.Type;
+
 /** The buyer's private pricing inputs and the applied code's discount ID. */
 export const passPurchaseQuoteCodec = Schema.Struct({
   ...discountQuoteCodec.fields,
   selection: Schema.optionalKey(passQuoteSelectionSchema),
   submittedCodeDiscountId: Schema.optionalKey(discountIdSchema),
+  unappliedDiscountCode: Schema.optionalKey(unappliedDiscountCodeSchema),
   unlimitedCoffee: Schema.optionalKey(Schema.Literal(true)),
 });
 

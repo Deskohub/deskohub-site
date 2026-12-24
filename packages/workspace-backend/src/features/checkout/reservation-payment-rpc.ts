@@ -21,7 +21,6 @@ import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import { CheckoutService } from "./backend/checkout/checkout.service";
-import { PaymentSubmitDocuments } from "./backend/checkout/payment-submit-documents";
 import {
   makePublicReservationPaymentAccount,
   readAuthorPaymentWindow,
@@ -87,14 +86,6 @@ const runtime = (
       provider: input.provider,
       analytics: paymentAnalytics(events),
       publications,
-      documents: Layer.succeed(PaymentSubmitDocuments, {
-        forLocale: () =>
-          Effect.succeed({
-            ...input.documents,
-            // A reservation is never offered automatic renewal.
-            unlimitedAutoRenewalOffered: false,
-          }),
-      }),
     }),
     qrPaymentsGate(input.release.qrPayments)
   );

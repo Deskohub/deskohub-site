@@ -30,7 +30,7 @@ export class PaymentSubmitDocuments extends Context.Service<
 >()("@deskohub-workspace/checkout/PaymentSubmitDocuments") {}
 
 /** The terms and operating rules alone, as a payment records them. */
-type AcceptedDocuments = Pick<
+export type AcceptedPaymentDocuments = Pick<
   PaymentSubmitDocumentSet,
   "termsAndConditions" | "operatingRules"
 >;
@@ -39,7 +39,7 @@ type AcceptedDocuments = Pick<
 export const listPaymentSubmitDocuments = ({
   termsAndConditions,
   operatingRules,
-}: AcceptedDocuments) => [
+}: AcceptedPaymentDocuments) => [
   {
     key: "terms-and-conditions" as const,
     path: termsAndConditions.path,
@@ -63,7 +63,7 @@ export type ListedPaymentSubmitDocument = ReturnType<
  * client that showed an older version, or left one out, shows them again.
  */
 export const isCurrentPaymentSubmitAcceptance = (
-  documents: AcceptedDocuments,
+  documents: AcceptedPaymentDocuments,
   acceptedDocuments: ReadonlyArray<{
     readonly key: string;
     readonly hash: string;
@@ -82,7 +82,7 @@ export const isCurrentPaymentSubmitAcceptance = (
 
 /** The evidence a payment submission records for the supplied documents. */
 export const makePaymentSubmitDocumentEvidence = (
-  documents: AcceptedDocuments,
+  documents: AcceptedPaymentDocuments,
   input: Omit<
     Parameters<typeof makePaymentSubmitLegalEvidence>[0],
     "termsAndConditions" | "operatingRules"

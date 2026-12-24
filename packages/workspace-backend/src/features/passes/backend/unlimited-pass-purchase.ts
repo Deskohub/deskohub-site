@@ -64,6 +64,10 @@ import { splitCustomerName } from "../../checkout/backend/reservation/dotypos-cu
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
 import {
+  carryDiscountCode,
+  readReplacedOrderDiscountCode,
+} from "./carried-discount-code";
+import {
   findOwnedPassPurchaseOrder,
   hasPassPurchasePaymentStarted,
 } from "./entry-pack-order";
@@ -317,6 +321,11 @@ export type UnlimitedPassPurchaseInput = {
   readonly referralCode?: CanonicalPromotionCode;
   readonly supersedeOrderId?: OrderId;
   readonly supersedeOrderIds?: readonly OrderId[];
+  /**
+   * The order whose discount code this one takes over. Without it, the
+   * latest recorded order this one replaces.
+   */
+  readonly discountCodeOrderId?: OrderId;
   readonly legacyPredecessorOrderIds?: readonly OrderId[];
   readonly continueFromHandoff?: true;
   readonly requireGiftRecipientName?: true;
@@ -435,7 +444,14 @@ export const beginUnlimitedPassPurchase = Effect.fn(
         input,
         session,
         giftEmail,
-        retiredDraftIds
+        retiredDraftIds,
+        // Browser links list the latest order first, handoffs last.
+        input.discountCodeOrderId
+          ? [
+              orderIdSchema.make(input.discountCodeOrderId.toLowerCase()),
+              ...retirementOrder,
+            ]
+          : [...retirementOrder]
       ).pipe(
         Effect.tapErrorTag("UnfinishedUnlimitedDrafts", ({ orderIds }) =>
           Effect.forEach(
@@ -469,7 +485,8 @@ const continueUnlimitedPassPurchase = Effect.fn(
   input: UnlimitedPassPurchaseInput,
   session: CustomerAccountSession,
   giftEmail: string | undefined,
-  retiredDraftIds: ReadonlySet<OrderId>
+  retiredDraftIds: ReadonlySet<OrderId>,
+  replacedOrderIds: readonly OrderId[]
 ) {
   const current = yield* CurrentCustomerAccount;
   const accounts = yield* CustomerAccountSections;
@@ -627,7 +644,7 @@ const continueUnlimitedPassPurchase = Effect.fn(
           return yield* new UnfinishedUnlimitedDrafts({ orderIds });
         const product = { kind: "unlimited", tier: selection.tier } as const;
         const discounts = yield* DiscountService;
-        const quote = yield* discounts.quote({
+        const discountInput = {
           product,
           locale,
           bookedAt: now,
@@ -636,7 +653,18 @@ const continueUnlimitedPassPurchase = Effect.fn(
           firstServiceDate: selection.startDate,
           lastServiceDate: selection.startDate,
           ...(referralCode !== undefined && { referralCode }),
-        });
+        };
+        const quote = yield* carryDiscountCode(
+          yield* readReplacedOrderDiscountCode({
+            buyerAccountId: buyer.accountId,
+            product: "unlimited",
+            orderIds: replacedOrderIds,
+          }),
+          {
+            ...discountInput,
+            baseQuote: yield* discounts.quote(discountInput),
+          }
+        );
         purchase = yield* withUnlimitedPassCapacity(
           { selection, startDate, preferredDeskIds },
           ({ days }) =>
@@ -652,7 +680,6 @@ const continueUnlimitedPassPurchase = Effect.fn(
                 ...(input.autoRenew && { autoRenew: input.autoRenew }),
                 quote: {
                   ...quote,
-                  selection: referralCode ? { referralCode } : {},
                   ...(selection.tier === "open-space" &&
                     selection.coffee && { unlimitedCoffee: true }),
                 },

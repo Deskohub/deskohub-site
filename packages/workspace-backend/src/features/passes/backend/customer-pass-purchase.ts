@@ -68,6 +68,8 @@ export type BeginPassPurchaseInput = {
   readonly buyerProfile?: CustomerProfileSave;
   readonly referralCode?: CanonicalPromotionCode;
   readonly supersedeOrderId?: OrderId;
+  /** The buyer's order this one replaces, whose discount code it takes over. */
+  readonly discountCodeOrderId?: OrderId;
 };
 
 const readPaymentDisclosure = Effect.fn("passes.readPaymentDisclosure")(

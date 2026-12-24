@@ -166,9 +166,10 @@ mock.module("./pass-purchase-details", () => ({
         onChange({
           ...details,
           gift: true,
-          holderEmail: details.gift
-            ? testEmailAddress("change")
-            : testEmailAddress("gift"),
+          holderEmail:
+            details.holderEmail === testEmailAddress("gift")
+              ? testEmailAddress("change")
+              : testEmailAddress("gift"),
           recipientName: "Synthetic Holder",
           invoice: {
             ...details.invoice,
@@ -380,7 +381,15 @@ for (const { language, kind } of [
                 statusPath: "/status",
                 validFrom: "2026-12-01",
                 lastUsableDate: "2027-05-31",
-                price: price(309000, "a"),
+                price: {
+                  ...price(309000, "a"),
+                  ...(payload.discountCodeOrderId && {
+                    unappliedDiscountCode: {
+                      code: "DEMO",
+                      reason: "unavailable" as const,
+                    },
+                  }),
+                },
                 disclosure: {
                   documents: [
                     {
@@ -690,6 +699,22 @@ for (const { language, kind } of [
         submittedCode: "DEMO",
       },
     ]);
+    expect(notice()).toBeUndefined();
+
+    // A change made from Pay hands the code to the new order. When it can't
+    // apply there, Pay says so.
+    const withCode = beginCalls.at(-1);
+    expect(withCode).not.toHaveProperty("discountCodeOrderId");
+    await press("back");
+    await press("gift");
+    await press("continue");
+    expect(beginCalls.at(-1)?.orderId).not.toBe(withCode?.orderId);
+    expect(beginCalls.at(-1)?.discountCodeOrderId).toBe(withCode?.orderId);
+    expect(notice()).toBe(
+      m.booking_checkout_code_unavailable({}, { locale: language })
+    );
+    await press("apply-code");
+    expect(notice()).toBeUndefined();
     expect((await button("continue")).disabled).toBe(true);
     await press("agreement");
     await press("continue");

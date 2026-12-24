@@ -92,8 +92,8 @@ import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
 import { findReopenablePaymentPage } from "./payment-page-reopening";
 import {
+  type AcceptedPaymentDocuments,
   makePaymentSubmitDocumentEvidence,
-  PaymentSubmitDocuments,
 } from "./payment-submit-documents";
 import {
   getPaymentPageToReopen,
@@ -213,6 +213,12 @@ interface CheckoutSubmitInput {
   readonly savedCardId?: string;
   readonly payStateToken: string;
   readonly legalConsent?: boolean;
+  /**
+   * The documents this submission accepts, recorded as its evidence. The
+   * caller reads them once and checks what the customer saw against the same
+   * copy, so a release that opens meanwhile can't change what is recorded.
+   */
+  readonly documents: AcceptedPaymentDocuments;
   readonly earlyPerformanceConsent?: boolean;
   /** The app the hosted payment returns to. Omit for the Workspace site. */
   readonly returnTarget?: PaymentReturnTarget;
@@ -376,7 +382,6 @@ export function makeCheckoutServiceLayer({
       const paymentAttempts = yield* PaymentAttemptRepository;
       const orderPaymentHandlers = yield* OrderPaymentHandlers;
       const legalEvidenceEvents = yield* LegalEvidenceEventRepository;
-      const paymentDocuments = yield* PaymentSubmitDocuments;
       const checkoutAnalytics = yield* CheckoutAnalytics;
       const pricing = yield* CheckoutPricingService;
       const payableCheckout = yield* PayableCheckout;
@@ -1223,9 +1228,6 @@ export function makeCheckoutServiceLayer({
             });
           }
 
-          // Read before the lock below: deciding the version can ask PostHog.
-          const documents = yield* paymentDocuments.forLocale(locale);
-
           // The full state-creating section runs inside the account
           // advisory lock: authority is re-checked under the lock and the
           // same lock is held until the section completes, so deletion
@@ -1313,7 +1315,7 @@ export function makeCheckoutServiceLayer({
                 });
 
                 const legalEvidence = makePaymentSubmitDocumentEvidence(
-                  documents,
+                  input.documents,
                   {
                     locale,
                     acceptedAt: contractAt.toString(),

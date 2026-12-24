@@ -737,6 +737,7 @@ const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
         {
           payStateToken: payload.payStateToken,
           legalConsent: payload.legalConsent,
+          documents,
           ...(payload.savedCardId !== undefined && {
             savedCardId: payload.savedCardId,
           }),

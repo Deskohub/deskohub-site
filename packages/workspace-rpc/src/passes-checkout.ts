@@ -92,6 +92,8 @@ const BeginEntryPackCheckoutRequest = Schema.Struct({
   buyerProfile: Schema.optionalKey(BuyerProfile),
   handoffToken: Schema.optionalKey(Schema.NonEmptyString),
   rememberedReferralCode: Schema.optionalKey(promotionCode),
+  /** The buyer's order this one replaces, whose discount code it takes over. */
+  discountCodeOrderId: Schema.optionalKey(orderId),
 });
 
 const BeginUnlimitedCheckoutRequest = Schema.Struct({
@@ -111,6 +113,7 @@ const BeginUnlimitedCheckoutRequest = Schema.Struct({
   legacyPredecessorOrderIds: Schema.optionalKey(Schema.Array(orderId)),
   handoffToken: Schema.optionalKey(Schema.NonEmptyString),
   rememberedReferralCode: Schema.optionalKey(promotionCode),
+  discountCodeOrderId: Schema.optionalKey(orderId),
 });
 
 const RepricePassCheckoutRequest = Schema.Struct({
@@ -154,6 +157,12 @@ const Price = Schema.Struct({
   total: Money,
   coffeePrice: Schema.optionalKey(Money),
   appliedDiscountCode: Schema.optionalKey(Schema.String),
+  unappliedDiscountCode: Schema.optionalKey(
+    Schema.Struct({
+      code: Schema.String,
+      reason: Schema.Literals(["not-checked", "unavailable"]),
+    })
+  ),
   discounts: Schema.Array(
     Schema.Struct({ id: Schema.String, label: Schema.String, amount: Money })
   ),

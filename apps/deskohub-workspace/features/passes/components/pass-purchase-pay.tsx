@@ -53,11 +53,6 @@ export type PassPurchasePayState = {
   readonly billing: ReservationBillingSelection;
   readonly priorPaymentAttemptId?: PaymentAttemptId;
   readonly holderEmail?: string;
-  /** A code from the order this one replaced that its price doesn't include. */
-  readonly unappliedDiscountCode?: {
-    readonly code: string;
-    readonly reason: "not-checked" | "unavailable";
-  };
 };
 
 export type PassPurchasePaymentActions = {
@@ -103,9 +98,7 @@ export function PassPurchasePay({
     readonly product: "entry-pack" | "unlimited";
     readonly orderDetail?: string;
     readonly returnExpiredQuoteToStatus?: boolean;
-    readonly onSwitchToOneTime?: (
-      appliedDiscountCode?: string
-    ) => Promise<string | undefined>;
+    readonly onSwitchToOneTime?: () => Promise<string | undefined>;
   }) {
   const [price, setPrice] = useState(state.price);
   const [disclosure, setDisclosure] = useState(state.disclosure);
@@ -121,7 +114,10 @@ export function PassPurchasePay({
     checked &&
     (!renewal || (renewalChecked && (!earlyStartRequest || earlyStartChecked)));
   const { appliedDiscountCode } = price;
-  const { unappliedDiscountCode } = state;
+  // A payment retry keeps its price, so its code can't be entered again.
+  const unappliedDiscountCode = state.priorPaymentAttemptId
+    ? undefined
+    : state.price.unappliedDiscountCode;
   const [draft, setDraft] = useState(unappliedDiscountCode?.code ?? "");
   const [error, setError] = useState<string | undefined>(
     unappliedDiscountCode &&
@@ -220,7 +216,7 @@ export function PassPurchasePay({
     setError(undefined);
     setSwitchingToOneTime(true);
     try {
-      const switchError = await onSwitchToOneTime(appliedDiscountCode);
+      const switchError = await onSwitchToOneTime();
       if (switchError) setError(switchError);
     } catch {
       showError();
