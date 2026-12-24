@@ -2779,10 +2779,13 @@ describe("customer and reservation administration endpoints", () => {
         "reservations",
         Layer.mock(WorkspaceReservationRepository, {
           findById: (id) => Effect.succeed(stored(id)),
-          claimAdministrationCancellation: ({ id }) =>
-            Effect.succeed(stored(id)),
-          markAdministrationCancelled: () => Effect.succeed(null),
-          markAdministrationCancellationFailed: () => Effect.void,
+          claimRequestedCancellation: ({ id }) =>
+            Effect.succeed({
+              ...stored(id),
+              stateBeforeClaim: stored(id).reservationState,
+            }),
+          completeRequestedCancellation: () => Effect.void,
+          markRequestedCancellationFailed: () => Effect.void,
           recordCancellationEmailSent: () => Effect.succeed(true),
         })
       ),

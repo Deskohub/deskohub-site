@@ -29,7 +29,6 @@ import {
 } from "@/features/customer-api/customer-api.test-utils";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { orderIdSchema } from "@/features/order";
-import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import { getStoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -549,19 +548,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const serviceDate = "2099-06-18";
       const reservation = await draft(serviceDate);
       await claim(reservation, await seedPack(), serviceDate);
-      const audit = makeTestReservationAuditAttempt();
       const cancellation = await runReservations((repository) =>
-        repository.claimAdministrationCancellation({
-          audit,
+        repository.claimRequestedCancellation({
+          cause: "operator",
           id: reservation.id,
           staleCancellingBefore: now().subtract({ minutes: 10 }),
         })
       );
       assert(cancellation);
       await runReservations((repository) =>
-        repository.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from(serviceDate),
+        repository.completeRequestedCancellation({
           id: reservation.id,
           claimedAt: cancellation.updatedAt,
           cancelledAt: now(),

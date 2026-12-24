@@ -14,7 +14,6 @@ import { Deferred, Effect, Fiber, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { reservationAccessGrants } from "@/db/schema";
-import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -528,8 +527,8 @@ describe.skipIf(!testDatabase)(
           const cancelling = yield* Effect.flatMap(
             WorkspaceReservationRepository,
             (reservations) =>
-              reservations.claimAdministrationCancellation({
-                audit: makeTestReservationAuditAttempt(),
+              reservations.claimRequestedCancellation({
+                cause: "operator",
                 id: reservationId,
                 staleCancellingBefore: restoredAt,
               })

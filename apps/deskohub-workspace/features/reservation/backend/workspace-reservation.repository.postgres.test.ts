@@ -15,6 +15,10 @@ import {
 } from "@deskohub/igloohome";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import {
+  recordOperatorCancellation,
+  recordOperatorCancellationClaim,
+} from "@deskohub/workspace-backend/features/administration/reservation-cancellation-record";
+import {
   WorkspaceReservationRepository,
   WorkspaceReservationSessionTakenError,
   WorkspaceReservationStateError,
@@ -1483,21 +1487,49 @@ describe.skipIf(!testDatabase)(
             );
             yield* Deferred.await(restoreStarted);
             const audit = makeTestReservationAuditAttempt();
-            const claimed = yield* repository.claimAdministrationCancellation({
-              audit,
-              id,
-              staleCancellingBefore: Temporal.Now.instant(),
-            });
+            const claimed = yield* transaction(
+              repository
+                .claimRequestedCancellation({
+                  cause: "operator",
+                  id,
+                  staleCancellingBefore: Temporal.Now.instant(),
+                })
+                .pipe(
+                  Effect.tap((claimed) =>
+                    claimed
+                      ? recordOperatorCancellationClaim({
+                          audit,
+                          claimed,
+                          forcedPendingPayment: false,
+                        })
+                      : Effect.void
+                  )
+                )
+            );
             if (!claimed)
               return yield* Effect.die("Expected a cancellation claim.");
-            yield* repository.markAdministrationCancelled({
-              audit,
-              bookedDay: Temporal.PlainDate.from("2099-01-01"),
-              id,
-              cancelledAt: Temporal.Now.instant(),
-              claimedAt: claimed.updatedAt,
-              failureCode: null,
-            });
+            const cancelledAt = Temporal.Now.instant();
+            yield* transaction(
+              repository
+                .completeRequestedCancellation({
+                  id,
+                  cancelledAt,
+                  claimedAt: claimed.updatedAt,
+                  failureCode: null,
+                })
+                .pipe(
+                  Effect.andThen(
+                    recordOperatorCancellation({
+                      audit,
+                      id,
+                      cancelledAt,
+                      bookedDay: Temporal.PlainDate.from("2099-01-01"),
+                      cancelledInDotyposInTime: false,
+                      cancelledInTimeAnswer: null,
+                    })
+                  )
+                )
+            );
             yield* Deferred.succeed(readCancellation, undefined);
             return yield* Fiber.join(restoring);
           })
@@ -1690,11 +1722,9 @@ describe.skipIf(!testDatabase)(
           )
         );
         expect(retraction).toBe("retracted");
-
-        const audit = makeTestReservationAuditAttempt();
         const claimed = await run((repository) =>
-          repository.claimAdministrationCancellation({
-            audit,
+          repository.claimRequestedCancellation({
+            cause: "operator",
             id,
             staleCancellingBefore: at(10),
           })
@@ -1703,9 +1733,7 @@ describe.skipIf(!testDatabase)(
         const cancelledAgainAt = at(40);
         assert(claimed);
         await run((repository) =>
-          repository.markAdministrationCancelled({
-            audit,
-            bookedDay: Temporal.PlainDate.from("2099-01-01"),
+          repository.completeRequestedCancellation({
             id,
             cancelledAt: cancelledAgainAt,
             claimedAt: claimed.updatedAt,
