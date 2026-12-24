@@ -4,6 +4,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Redacted,
   Schema,
   Stream,
@@ -366,6 +367,12 @@ const mapClientError = (
   return new BackendUnavailable({ reason: "protocol" });
 };
 
+/** How Effect's RPC server answers a method it doesn't have. */
+const isUnknownMethod = (reason: Cause.Reason<unknown>) =>
+  Cause.isDieReason(reason) &&
+  Predicate.isString(reason.defect) &&
+  reason.defect.startsWith("Unknown request tag: ");
+
 const withBackendFailures = <A, E, R>(
   effect: Effect.Effect<
     A,
@@ -392,6 +399,9 @@ const withBackendFailures = <A, E, R>(
           })
         );
       }
+
+      if (cause.reasons.length > 0 && cause.reasons.every(isUnknownMethod))
+        return Effect.fail(new BackendUnavailable({ reason: "unsupported" }));
 
       // A remote defect can include tokens or other private data. Keep the
       // defect channel and retain any typed failures and interruptions.

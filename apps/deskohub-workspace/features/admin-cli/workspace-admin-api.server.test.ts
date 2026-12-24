@@ -476,6 +476,7 @@ describe("Workspace Admin API", () => {
         }),
         passChanges: Layer.mock(PassChangeAdministration)({
           countHeld: () => Effect.succeed(3),
+          countUnreleased: () => Effect.succeed(5),
         }),
       }
     );
@@ -502,6 +503,7 @@ describe("Workspace Admin API", () => {
       refundAttention: { unavailable: false, value: 4 },
       passWithdrawalAttention: { unavailable: false, value: 2 },
       passChangeAttention: { unavailable: false, value: 3 },
+      passBookingAttention: { unavailable: false, value: 5 },
     });
   });
 
@@ -521,6 +523,24 @@ describe("Workspace Admin API", () => {
           days: ["2026-12-10"],
         },
       ],
+      unreleased: {
+        total: 1,
+        passes: [
+          {
+            passId: AdministrationPassId.make(
+              "01980000-0000-7000-8000-0000000000a2"
+            ),
+            validFrom: "2026-12-05",
+            days: [
+              {
+                date: "2026-12-11",
+                reason: "two-bookings",
+                bookedOn: ["2026-12-11", "2026-12-14"],
+              },
+            ],
+          },
+        ],
+      },
     };
     expect(
       await callAdministrationApi((client) => client.listHeldPassChanges({}), {

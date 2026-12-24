@@ -1166,6 +1166,34 @@
                           "value"
                         ],
                         "additionalProperties": false
+                      },
+                      "passBookingAttention": {
+                        "type": "object",
+                        "properties": {
+                          "unavailable": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "unavailable",
+                          "value"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6910,11 +6938,90 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "unreleased": {
+                        "type": "object",
+                        "properties": {
+                          "total": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          },
+                          "passes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "passId": {
+                                  "$ref": "#/components/schemas/AdministrationPassId"
+                                },
+                                "validFrom": {
+                                  "type": "string"
+                                },
+                                "days": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "date": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not-cancelled",
+                                          "moved-to-kept-day",
+                                          "two-bookings",
+                                          "booking-not-found",
+                                          "desk-move"
+                                        ]
+                                      },
+                                      "bookedOn": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "date",
+                                      "reason",
+                                      "bookedOn"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "passId",
+                                "validFrom",
+                                "days"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "passes"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
                       "total",
-                      "changes"
+                      "changes",
+                      "unreleased"
                     ],
                     "additionalProperties": false
                   }

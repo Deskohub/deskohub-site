@@ -94,8 +94,29 @@
       }
     }
   ],
-  "passesHeldChangesDescription": "Systém to skúša ďalej a každú zmenu sám dokončí alebo vráti, zvyčajne do dňa po tom, čo Dotypos znova funguje. Otvorte permanentku a zistite, ktoré rezervácie v Dotypose skontrolovať. Ak zmena viazne dlhšie, napíšte vývojárom.",
+  "passesHeldChangesDescription": "Systém to skúša ďalej a každú zmenu sám dokončí alebo vráti, zvyčajne do dňa po tom, čo Dotypos znova funguje. Otvorte permanentku a zistite, ktoré rezervácie v Dotypose skontrolovať. Ak má Dotypos na jeden deň dve rezervácie, zmena čaká, kým tam jednu nezrušíte. Ak zmena viazne dlhšie, napíšte vývojárom.",
   "passesHeldChangesItem": "{product}, {change}, zadané {time}",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} ukončená permanentka Unlimited má stále rezervácie.",
+        "countPlural=few": "{formattedCount} ukončené permanentky Unlimited majú stále rezervácie.",
+        "countPlural=many": "{formattedCount} ukončenej permanentky Unlimited má stále rezervácie.",
+        "countPlural=other": "{formattedCount} ukončených permanentiek Unlimited má stále rezervácie."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Tieto permanentky nikto nezaplatil alebo boli zrušené, ale niektoré ich rezervácie v Dotypose ešte zrušené nie sú.",
+  "passesUnreleasedItem": "{product}, od {date}",
+  "passesUnreleasedTwoBookings": "Dotypos má na tento deň viac rezervácií. Zrušte v Dotypose tie navyše. Poslednú potom systém zruší sám.",
+  "passesUnreleasedNotFound": "Systém rezerváciu v Dotypose nenašiel. Pozrite sa v Dotypose na ten deň a zrušte prípadnú zvyšnú rezerváciu. Ak sa do dňa žiadna neobjaví, systém ju prestane hľadať.",
+  "passesUnreleasedNotCancelled": "Dotypos rezerváciu ešte nezrušil. Systém to skúša ďalej. Ak zostane, zrušte ju v Dotypose.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [

@@ -94,8 +94,29 @@
       }
     }
   ],
-  "passesHeldChangesDescription": "Система продовжує спроби й сам завершить або скасує кожну зміну, зазвичай протягом доби після того, як Dotypos знову запрацює. Відкрийте абонемент, щоб побачити, які бронювання перевірити в Dotypos. Якщо зміна затримується довше, зверніться до розробників.",
+  "passesHeldChangesDescription": "Система продовжує спроби й сам завершить або скасує кожну зміну, зазвичай протягом доби після того, як Dotypos знову запрацює. Відкрийте абонемент, щоб побачити, які бронювання перевірити в Dotypos. Якщо в Dotypos на один день є два бронювання, зміна чекає, доки ви не скасуєте там одне з них. Якщо зміна затримується довше, зверніться до розробників.",
   "passesHeldChangesItem": "{product}, {change}, запит від {time}",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} завершений абонемент Unlimited досі має бронювання.",
+        "countPlural=few": "{formattedCount} завершені абонементи Unlimited досі мають бронювання.",
+        "countPlural=many": "{formattedCount} завершених абонементів Unlimited досі мають бронювання.",
+        "countPlural=other": "{formattedCount} завершеного абонемента Unlimited досі мають бронювання."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Ці абонементи не оплатили або їх скасовано, але деякі їхні бронювання в Dotypos ще не скасовано.",
+  "passesUnreleasedItem": "{product}, з {date}",
+  "passesUnreleasedTwoBookings": "У Dotypos на цей день є кілька бронювань. Скасуйте зайві в Dotypos. Останнє система скасує сама.",
+  "passesUnreleasedNotFound": "Система не знайшла бронювання в Dotypos. Перевірте цей день у Dotypos і скасуйте бронювання, якщо воно залишилося. Якщо протягом доби воно не з’явиться, система припинить пошук.",
+  "passesUnreleasedNotCancelled": "Dotypos ще не скасував бронювання. Система повторює спроби. Якщо воно залишиться, скасуйте його в Dotypos.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [

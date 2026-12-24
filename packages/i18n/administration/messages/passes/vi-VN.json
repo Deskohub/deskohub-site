@@ -91,8 +91,26 @@
       }
     }
   ],
-  "passesHeldChangesDescription": "Hệ thống vẫn tiếp tục thử và sẽ tự hoàn tất hoặc hoàn tác từng thay đổi, thường trong vòng một ngày sau khi Dotypos hoạt động lại. Vui lòng mở thẻ để xem cần kiểm tra lượt đặt chỗ nào trên Dotypos. Nếu thay đổi bị kẹt lâu hơn, vui lòng liên hệ nhóm phát triển.",
+  "passesHeldChangesDescription": "Hệ thống vẫn tiếp tục thử và sẽ tự hoàn tất hoặc hoàn tác từng thay đổi, thường trong vòng một ngày sau khi Dotypos hoạt động lại. Vui lòng mở thẻ để xem cần kiểm tra lượt đặt chỗ nào trên Dotypos. Nếu Dotypos có hai lượt đặt chỗ cho cùng một ngày, thay đổi sẽ chờ đến khi bạn hủy một lượt tại đó. Nếu thay đổi bị kẹt lâu hơn, vui lòng liên hệ nhóm phát triển.",
   "passesHeldChangesItem": "{product}, {change}, yêu cầu lúc {time}",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{formattedCount} thẻ Unlimited đã kết thúc vẫn còn lượt đặt chỗ."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Các thẻ này chưa được thanh toán hoặc đã bị hủy, nhưng một số lượt đặt chỗ của thẻ trong Dotypos vẫn chưa được hủy.",
+  "passesUnreleasedItem": "{product}, từ {date}",
+  "passesUnreleasedTwoBookings": "Dotypos có nhiều lượt đặt chỗ cho ngày này. Vui lòng hủy các lượt thừa trong Dotypos. Sau đó hệ thống sẽ tự hủy lượt cuối cùng.",
+  "passesUnreleasedNotFound": "Hệ thống không tìm thấy lượt đặt chỗ trong Dotypos. Vui lòng kiểm tra ngày đó trong Dotypos và hủy lượt đặt chỗ còn sót lại. Nếu trong vòng một ngày không thấy lượt nào, hệ thống sẽ ngừng tìm.",
+  "passesUnreleasedNotCancelled": "Dotypos chưa hủy lượt đặt chỗ. Hệ thống vẫn tiếp tục thử. Nếu vẫn còn, vui lòng hủy trong Dotypos.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [

@@ -359,6 +359,16 @@ const schemasFor = (tag: string) => {
               days: Schema.Array(Schema.String),
             })
           ),
+          unreleased: Schema.Struct({
+            total: Schema.Number,
+            passes: Schema.Array(
+              Schema.Struct({
+                passId: Schema.String,
+                validFrom: Schema.String,
+                days: PassWithdrawal.fields.days,
+              })
+            ),
+          }),
         }),
         error: passesUnavailable,
       };

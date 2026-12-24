@@ -823,6 +823,8 @@ export {
   type AdministrationStoredDiscountId as AdministrationStoredDiscountIdType,
   AdministrationTimelineItem,
   type AdministrationTimelineItem as AdministrationTimelineItemType,
+  AdministrationUnreleasedPass,
+  type AdministrationUnreleasedPass as AdministrationUnreleasedPassType,
   AdministrationVoucher,
   type AdministrationVoucher as AdministrationVoucherType,
   AdministrationVoucherClaim,

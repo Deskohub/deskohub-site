@@ -112,7 +112,7 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
         )
       ),
       "AdminPasses.listHeldChanges": () =>
-        listHeldPassChanges().pipe(unavailableUnlessAnswered),
+        listHeldPassChanges().pipe(withSources),
       "AdminPasses.listHeldWithdrawals": () =>
         listHeldPassWithdrawalSummaries().pipe(unavailableUnlessAnswered),
       "AdminPasses.retryWithdrawal": ({ passId }) =>

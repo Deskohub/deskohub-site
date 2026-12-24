@@ -3,6 +3,7 @@ import {
   AdministrationPassId,
   type AdministrationPassWithdrawalDayType,
   type AdministrationPassWithdrawalType,
+  type AdministrationUnreleasedPassType,
 } from "@deskohub/workspace-admin-api";
 import { Console, Effect } from "effect";
 import { Argument, Command } from "effect/cli";
@@ -42,6 +43,29 @@ const dayGuidance = ({
     "desk-move":
       "The booking's move to another table must finish first. If it doesn't, ask the developers.",
   })[reason];
+
+const unreleasedGuidance = {
+  "booking-not-found":
+    "Workspace asked Dotypos for this booking and can't find it. Check that date in Dotypos and cancel a leftover booking. If none turns up within a day, Workspace stops looking.",
+  "two-bookings":
+    "Dotypos has more than one booking for this day. Cancel the extra ones in Dotypos. Workspace then cancels the last one by itself.",
+} as const;
+
+const formatUnreleasedPass = ({
+  passId,
+  validFrom,
+  days,
+}: AdministrationUnreleasedPassType) => [
+  [passId, "unlimited", `from ${validFrom}`].join("\t"),
+  ...days.map(
+    (day) =>
+      `\t${day.date}\t${day.reason}\t${movedTo(day)}${
+        day.reason === "two-bookings" || day.reason === "booking-not-found"
+          ? unreleasedGuidance[day.reason]
+          : "Dotypos hasn't cancelled this booking yet. Workspace keeps trying. If it stays, cancel it in Dotypos."
+      }`
+  ),
+];
 
 const blockerGuidance = {
   "pass-change":
@@ -113,16 +137,18 @@ const heldChangesCommand = Command.make("held-changes", {}, () =>
           ...held.changes.flatMap(formatHeldPassChange),
           ...(held.total > 0
             ? [
-                "Workspace keeps trying each change and finishes or undoes it by itself. A booking Dotypos never confirmed is given up after a day. If a change stays longer, ask the developers.",
+                "Workspace keeps trying each change and finishes or undoes it by itself. A booking Dotypos never confirmed is given up after a day. If Dotypos has two bookings for one day, the change waits until you cancel one of them there. If a change stays longer, ask the developers.",
               ]
             : []),
+          `Unpaid or cancelled Unlimited passes that still have bookings: ${held.unreleased.total}`,
+          ...held.unreleased.passes.flatMap(formatUnreleasedPass),
         ].join("\n")
       );
     })
   )
 ).pipe(
   Command.withDescription(
-    "List pass changes that are held up, and which days to check"
+    "List held-up pass changes and ended passes that still have bookings, and which days to check"
   )
 );
 

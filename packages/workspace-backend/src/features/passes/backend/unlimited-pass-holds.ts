@@ -654,6 +654,16 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
       ];
       const booking = findBookingToRelease(day, bookings);
       if (!booking) {
+        // Both are live, so staff must be told, even when one was edited.
+        if (bookings.length > 1)
+          yield* recordAmbiguousPassDayHolds(db, [
+            {
+              passId: purchase.id,
+              serviceDate: day.serviceDate,
+              holdGeneration: day.passDayHoldGeneration,
+              holdRequestedAt: day.passDayHoldRequestedAt,
+            },
+          ]);
         // Both lookups answered, and neither showed a booking.
         const isMissing =
           day.failureCode !== ambiguousPassDayHoldCode &&

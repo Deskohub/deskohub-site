@@ -124,6 +124,19 @@ export const AdminPassRequest = Schema.Struct({ passId: PassId });
 
 const PassWithdrawalProduct = { passId: PassId, product: PassProduct };
 
+/** A day whose booking is still in Dotypos, why, and where to find it there. */
+const UnreleasedPassDay = Schema.Struct({
+  date: PassDate,
+  reason: Schema.Literals([
+    "not-cancelled",
+    "moved-to-kept-day",
+    "two-bookings",
+    "booking-not-found",
+    "desk-move",
+  ]),
+  bookedOn: Schema.Array(PassDate),
+});
+
 /** A customer's withdrawal from a pass, how far it got and what holds it up. */
 export const AdminPassWithdrawal = Schema.Struct({
   ...PassWithdrawalProduct,
@@ -148,19 +161,7 @@ export const AdminPassWithdrawal = Schema.Struct({
   blocker: Schema.NullOr(
     Schema.Literals(["pass-change", "dotypos-unavailable"])
   ),
-  days: Schema.Array(
-    Schema.Struct({
-      date: PassDate,
-      reason: Schema.Literals([
-        "not-cancelled",
-        "moved-to-kept-day",
-        "two-bookings",
-        "booking-not-found",
-        "desk-move",
-      ]),
-      bookedOn: Schema.Array(PassDate),
-    })
-  ),
+  days: Schema.Array(UnreleasedPassDay),
   givenAwayDays: Schema.Array(
     Schema.Struct({ date: PassDate, bookedOn: Schema.Array(PassDate) })
   ),
@@ -174,7 +175,10 @@ export const AdminHeldPassWithdrawals = Schema.Struct({
   ),
 });
 
-/** The oldest held-up pass changes; `total` counts all of them. */
+/**
+ * The oldest held-up pass changes, and the ended passes that still have
+ * bookings; each `total` counts all of them.
+ */
 export const AdminHeldPassChanges = Schema.Struct({
   total: Schema.Int,
   changes: Schema.Array(
@@ -188,6 +192,16 @@ export const AdminHeldPassChanges = Schema.Struct({
       days: Schema.Array(PassDate),
     })
   ),
+  unreleased: Schema.Struct({
+    total: Schema.Int,
+    passes: Schema.Array(
+      Schema.Struct({
+        passId: PassId,
+        validFrom: PassDate,
+        days: Schema.Array(UnreleasedPassDay),
+      })
+    ),
+  }),
 });
 
 /** What retrying a pass withdrawal did, and how it stands now. */

@@ -567,9 +567,24 @@ describe("dhw mutation commands", () => {
       isBeingUndone: true,
       days: ["2026-12-10", "2026-12-11"],
     } as const;
+    const unreleased = {
+      passId: AdministrationPassId.make("01980000-0000-7000-8000-0000000000c9"),
+      validFrom: "2026-12-05",
+      days: [
+        {
+          date: "2026-12-20",
+          reason: "two-bookings",
+          bookedOn: ["2026-12-20", "2026-12-22"],
+        },
+      ],
+    } as const;
     const { layer, output } = makeCommandLayer({
       listHeldPassChanges: () =>
-        Effect.succeed({ total: 7, changes: [change] }),
+        Effect.succeed({
+          total: 7,
+          changes: [change],
+          unreleased: { total: 13, passes: [unreleased] },
+        }),
     });
 
     await runCommand(["passes", "held-changes"], layer).pipe(Effect.runPromise);
@@ -582,6 +597,11 @@ describe("dhw mutation commands", () => {
       change.requestedAt,
       change.lastAttemptAt,
       ...change.days,
+      "13",
+      unreleased.passId,
+      "two-bookings",
+      "2026-12-20",
+      "2026-12-22",
     ])
       expect(lines).toContain(shown);
   });

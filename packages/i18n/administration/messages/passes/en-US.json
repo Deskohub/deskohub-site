@@ -92,8 +92,27 @@
       }
     }
   ],
-  "passesHeldChangesDescription": "Workspace keeps trying and finishes or undoes each change by itself, usually within a day after Dotypos works again. Open the pass to see which bookings to check in Dotypos. If a change stays longer, ask the developers.",
+  "passesHeldChangesDescription": "Workspace keeps trying and finishes or undoes each change by itself, usually within a day after Dotypos works again. Open the pass to see which bookings to check in Dotypos. If Dotypos has two bookings for one day, the change waits until you cancel one of them there. If a change stays longer, ask the developers.",
   "passesHeldChangesItem": "{product}, {change}, requested {time}",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} ended Unlimited pass still has bookings.",
+        "countPlural=other": "{formattedCount} ended Unlimited passes still have bookings."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "These passes were never paid or were cancelled, but some of their Dotypos bookings aren't cancelled yet.",
+  "passesUnreleasedItem": "{product}, from {date}",
+  "passesUnreleasedTwoBookings": "Dotypos has more than one booking for this day. Cancel the extra ones in Dotypos. Workspace then cancels the last one by itself.",
+  "passesUnreleasedNotFound": "Workspace can't find the booking in Dotypos. Check that date in Dotypos and cancel a leftover booking. If none turns up within a day, Workspace stops looking.",
+  "passesUnreleasedNotCancelled": "Dotypos hasn't cancelled the booking yet. Workspace keeps trying. If it stays, cancel it in Dotypos.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [

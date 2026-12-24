@@ -376,8 +376,8 @@ export const provideAdminApiContainerServices =
       Layer.provide(
         PassWithdrawalAdministration.Default.pipe(
           Layer.provideMerge(withdrawals),
-          Layer.provide(ContainerDotypos),
-          Layer.merge(PassChangeAdministration.Default)
+          Layer.merge(PassChangeAdministration.Default),
+          Layer.provide(ContainerDotypos)
         )
       ),
       Layer.provide(

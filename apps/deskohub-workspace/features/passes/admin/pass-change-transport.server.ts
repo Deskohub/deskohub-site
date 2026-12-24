@@ -3,7 +3,7 @@ import "server-only";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { changePass } from "@deskohub/workspace-backend/features/passes/admin/change-pass";
 import { listHeldPassChanges } from "@deskohub/workspace-backend/features/passes/admin/held-pass-changes";
-import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
+import { PassChangeAdministration as PassChanges } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
@@ -12,12 +12,23 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { PassReservationCancellerLive } from "@/features/administration/pass-reservation-canceller";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
-import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import {
+  orWhenUnsupported,
+  withAdministrationTransport,
+} from "@/shared/rpc/administration-transport.server";
 import { CoworkPassesReleaseGateForRun } from "../backend/cowork-passes-release-gate";
 import type { passActionInputSchema } from "./pass-action-input";
 import { PassChangeRefused } from "./pass-change-records";
 
-export { PassChangeAdministration };
+const heldPassChangeServices = Layer.merge(
+  WorkspaceDatabase.Default,
+  WorkspaceDotyposLayer
+);
+
+/** Held-up pass changes, wired to the workspace app's adapters. */
+export class PassChangeAdministration extends PassChanges {
+  static Live = this.Default.pipe(Layer.provide(heldPassChangeServices));
+}
 
 const passChangeServices = () =>
   Layer.mergeAll(
@@ -52,10 +63,16 @@ export const changeAdministrationPass = (
         )
   );
 
-/** The oldest held-up pass changes, and how many there are. */
+/** The held-up pass changes, and the ended passes that still have bookings. */
 export const listAdministrationHeldPassChanges = (locale: SupportedLocale) =>
   withAdministrationTransport(
     locale,
-    listHeldPassChanges().pipe(Effect.provide(WorkspaceDatabase.Default)),
+    listHeldPassChanges().pipe(Effect.provide(heldPassChangeServices)),
     (client) => client.listAdministrationHeldPassChanges()
+  ).pipe(
+    orWhenUnsupported({
+      total: 0,
+      changes: [],
+      unreleased: { total: 0, passes: [] },
+    })
   );

@@ -1304,6 +1304,11 @@ export const AdministrationOverview = Schema.Struct({
     AdministrationOverviewCount,
     unreportedOverviewCount
   ),
+  /** Ended passes whose Dotypos bookings should have been cancelled by now. */
+  passBookingAttention: fieldWithDefault(
+    AdministrationOverviewCount,
+    unreportedOverviewCount
+  ),
 });
 export type AdministrationOverview = typeof AdministrationOverview.Type;
 
@@ -2006,10 +2011,30 @@ export const AdministrationHeldPassChange = Schema.Struct({
 export type AdministrationHeldPassChange =
   typeof AdministrationHeldPassChange.Type;
 
-/** The oldest held-up pass changes; `total` counts all of them. */
+/**
+ * An Unlimited pass that was never paid or was cancelled, whose Dotypos
+ * bookings should have been cancelled by now. A day with `two-bookings` waits
+ * until staff cancel all but one of them in Dotypos.
+ */
+export const AdministrationUnreleasedPass = Schema.Struct({
+  passId: AdministrationPassId,
+  validFrom: Schema.String,
+  days: Schema.Array(AdministrationPassWithdrawalDay),
+});
+export type AdministrationUnreleasedPass =
+  typeof AdministrationUnreleasedPass.Type;
+
+/**
+ * The oldest held-up pass changes, and the ended passes that still have
+ * bookings; each `total` counts all of them.
+ */
 export const AdministrationHeldPassChanges = Schema.Struct({
   total: Schema.Number,
   changes: Schema.Array(AdministrationHeldPassChange),
+  unreleased: Schema.Struct({
+    total: Schema.Number,
+    passes: Schema.Array(AdministrationUnreleasedPass),
+  }),
 });
 export type AdministrationHeldPassChanges =
   typeof AdministrationHeldPassChanges.Type;

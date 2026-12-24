@@ -92,8 +92,27 @@
       }
     }
   ],
-  "passesHeldChangesDescription": "Das System versucht es weiter und schließt jede Änderung selbst ab oder macht sie rückgängig, meist innerhalb eines Tages, nachdem Dotypos wieder funktioniert. Öffnen Sie den Pass, um zu sehen, welche Buchungen Sie in Dotypos prüfen sollten. Hängt eine Änderung länger fest, wenden Sie sich an die Entwickler.",
+  "passesHeldChangesDescription": "Das System versucht es weiter und schließt jede Änderung selbst ab oder macht sie rückgängig, meist innerhalb eines Tages, nachdem Dotypos wieder funktioniert. Öffnen Sie den Pass, um zu sehen, welche Buchungen Sie in Dotypos prüfen sollten. Enthält Dotypos für einen Tag zwei Reservierungen, wartet die Änderung, bis Sie dort eine davon stornieren. Hängt eine Änderung länger fest, wenden Sie sich an die Entwickler.",
   "passesHeldChangesItem": "{product}, {change}, angefordert am {time}",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} beendeter Unlimited-Pass hat noch Reservierungen.",
+        "countPlural=other": "{formattedCount} beendete Unlimited-Pässe haben noch Reservierungen."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Diese Pässe wurden nie bezahlt oder wurden storniert, aber einige ihrer Reservierungen in Dotypos sind noch nicht storniert.",
+  "passesUnreleasedItem": "{product}, ab {date}",
+  "passesUnreleasedTwoBookings": "Dotypos enthält für diesen Tag mehrere Reservierungen. Stornieren Sie die überzähligen in Dotypos. Die letzte storniert das System dann selbst.",
+  "passesUnreleasedNotFound": "Das System findet die Reservierung in Dotypos nicht. Prüfen Sie den Tag in Dotypos und stornieren Sie eine übrig gebliebene Reservierung. Taucht innerhalb eines Tages keine auf, sucht das System nicht weiter.",
+  "passesUnreleasedNotCancelled": "Dotypos hat die Reservierung noch nicht storniert. Das System versucht es weiter. Bleibt sie bestehen, stornieren Sie sie in Dotypos.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [

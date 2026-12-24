@@ -93,8 +93,28 @@
       }
     }
   ],
-  "passesHeldChangesDescription": "Systém to zkouší dál a každou změnu sám dokončí nebo vrátí, obvykle do dne poté, co Dotypos zase funguje. Otevři permanentku a zjisti, které rezervace v Dotyposu zkontrolovat. Když změna vázne déle, napiš vývojářům.",
+  "passesHeldChangesDescription": "Systém to zkouší dál a každou změnu sám dokončí nebo vrátí, obvykle do dne poté, co Dotypos zase funguje. Otevři permanentku a zjisti, které rezervace v Dotyposu zkontrolovat. Když má Dotypos na jeden den dvě rezervace, změna čeká, dokud tam jednu nezrušíš. Když změna vázne déle, napiš vývojářům.",
   "passesHeldChangesItem": "{product}, {change}, zadáno {time}",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} ukončená permanentka Unlimited má dál rezervace.",
+        "countPlural=few": "{formattedCount} ukončené permanentky Unlimited mají dál rezervace.",
+        "countPlural=other": "{formattedCount} ukončených permanentek Unlimited má dál rezervace."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Tyhle permanentky nikdo nezaplatil nebo byly zrušené, ale některé jejich rezervace v Dotyposu ještě zrušené nejsou.",
+  "passesUnreleasedItem": "{product}, od {date}",
+  "passesUnreleasedTwoBookings": "Dotypos má na tenhle den víc rezervací. Zruš v Dotyposu ty navíc. Poslední pak systém zruší sám.",
+  "passesUnreleasedNotFound": "Systém rezervaci v Dotyposu nenašel. Podívej se v Dotyposu na ten den a zruš případnou zbylou rezervaci. Pokud se do dne žádná neobjeví, systém ji přestane hledat.",
+  "passesUnreleasedNotCancelled": "Dotypos rezervaci ještě nezrušil. Systém to zkouší dál. Když zůstane, zruš ji v Dotyposu.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [

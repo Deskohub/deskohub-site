@@ -90,12 +90,21 @@ const finishPassChange = Effect.fn("finishPassChange")(function* (
   return settled ?? record;
 });
 
+/**
+ * Cancels the pack's bookings after the day of the request, except those whose
+ * day has come since: a change that finishes late must not cancel a visit that
+ * took place or is taking place, or email the customer about it.
+ */
 const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
   record: ChangeRecord,
   sendCancellationEmail: boolean
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
   const reservations = yield* PassReservationCanceller;
+  const requestedOn = getWorkspaceDate(record.requestedAt);
+  const today = getWorkspaceDate(yield* currentInstant);
+  const lastKeptDay =
+    Temporal.PlainDate.compare(requestedOn, today) > 0 ? requestedOn : today;
   const futureClaims = yield* db
     .select({ id: passEntryClaims.reservationId, date: passEntryClaims.date })
     .from(passEntryClaims)
@@ -105,9 +114,7 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
         eq(passEntryClaims.status, "consumed"),
         gt(
           passEntryClaims.date,
-          plainDateStringSchema.make(
-            getWorkspaceDate(record.requestedAt).toString()
-          )
+          plainDateStringSchema.make(lastKeptDay.toString())
         )
       )
     )

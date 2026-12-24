@@ -207,6 +207,7 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             refundsNeeded: administration.countReservationsNeedingRefund(),
             heldPassWithdrawals: passWithdrawals.countHeld(),
             heldPassChanges: passChanges.countHeld(),
+            unreleasedPasses: passChanges.countUnreleased(),
           },
           { concurrency: "unbounded" }
         ).pipe(
@@ -217,6 +218,7 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               refundsNeeded,
               heldPassWithdrawals,
               heldPassChanges,
+              unreleasedPasses,
             }) => ({
               ...overview,
               attention: { unavailable: false, value: attentionNeeded },
@@ -228,6 +230,10 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               passChangeAttention: {
                 unavailable: false,
                 value: heldPassChanges,
+              },
+              passBookingAttention: {
+                unavailable: false,
+                value: unreleasedPasses,
               },
             })
           ),

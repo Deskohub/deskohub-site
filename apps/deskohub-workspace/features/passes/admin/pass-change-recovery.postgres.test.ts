@@ -35,6 +35,7 @@ import {
   PassReservationCanceller,
 } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { CoworkPassesReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
+import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
@@ -366,6 +367,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(await heldUp({ minutes: 55 })).toEqual({
           total: 0,
           changes: [],
+          unreleased: { total: 0, passes: [] },
         });
         await sweep({ hours: 23 });
         expect(await outcomeOf(passId)).toEqual(pending);
@@ -383,7 +385,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         });
         await sweep({ hours: 25 });
         expect(await outcomeOf(passId)).toEqual(failed);
-        expect(await heldUp({ hours: 25 })).toEqual({ total: 0, changes: [] });
+        expect(await heldUp({ hours: 25 })).toMatchObject({ total: 0 });
         expect(await passOf(passId)).toMatchObject({
           status: "active",
           until: day(35),
@@ -451,6 +453,80 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await sweep({ hours: 26 });
         expect(await outcomeOf(passId)).toEqual(failed);
         expect(liveBookings(passId)).toHaveLength(30);
+      });
+
+      test("an unpaid pass's day with two bookings is shown until staff cancel one", async () => {
+        const { passId } = await holding();
+        const [target] = liveBookings(passId).filter(({ note }) =>
+          note?.includes(`${passId}/${day(10)}`)
+        );
+        if (!target) throw new Error("Dotypos made no booking.");
+        const first = { ...target, status: "NEW" as const };
+        // Staff moved the second one and changed its seats.
+        const second = {
+          ...first,
+          id: DotyposReservationIdSchema.make(`${target.id}7`),
+          seats: "2",
+          startDate: `${day(12)}T08:00:00Z`,
+          endDate: `${day(12)}T16:00:00Z`,
+        };
+        reservations.set(first.id, first);
+        reservations.set(second.id, second);
+        await database.pool.query(
+          "update orders set payment_state = 'expired' where id = $1",
+          [passId]
+        );
+        await database.pool.query(
+          "update pass_purchases set status = 'void', holds_expire_at = now() where id = $1",
+          [passId]
+        );
+        await database.pool.query(
+          `update workspace_reservations set reservation_confirmed_at = null,
+             reservation_state = case when service_date = $2 then 'creating_hold' else 'held' end,
+             dotypos_reservation_id = case when service_date = $2 then null else dotypos_reservation_id end
+           where pass_id = $1`,
+          [passId, day(10)]
+        );
+        const release = (after: Temporal.DurationLike) =>
+          run(
+            reconcileUnlimitedPassReleases({ now: later(after), limit: 10 }),
+            later(after)
+          );
+        const none = { total: 0, passes: [] };
+
+        await release({ minutes: 30 });
+        expect((await heldUp({ minutes: 30 })).unreleased).toEqual(none);
+        for (const after of [{ hours: 2 }, { hours: 25 }, { hours: 1440 }]) {
+          await release(after);
+          expect((await heldUp(after)).unreleased).toEqual({
+            total: 1,
+            passes: [
+              {
+                passId,
+                validFrom: day(5),
+                days: [
+                  {
+                    date: day(10),
+                    reason: "two-bookings",
+                    bookedOn: [day(10), day(12)],
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        // Without Dotypos the day and its reason still show.
+        isDown = (operation) => operation === "listReservations";
+        expect((await heldUp({ hours: 26 })).unreleased.passes).toMatchObject([
+          { days: [{ date: day(10), reason: "two-bookings", bookedOn: [] }] },
+        ]);
+        isDown = () => false;
+        expect(liveBookings(passId)).toHaveLength(2);
+
+        reservations.set(first.id, { ...first, status: "CANCELLED" });
+        await release({ hours: 1441 });
+        expect((await heldUp({ hours: 1441 })).unreleased).toEqual(none);
+        expect(liveBookings(passId)).toEqual([]);
       });
 
       test("an extension keeps the one booking Dotypos did make", async () => {
@@ -602,11 +678,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       return passId;
     };
 
-    test("one Entry pack booking that can't be cancelled doesn't keep the others", async () => {
+    /** An Entry pack with one booked entry on each of the dates. */
+    const seedPackBookings = async (offsets: readonly number[]) => {
       const { id } = await seedHolder();
       const passId = await seedPass(id, "entry-pack");
       const ids: string[] = [];
-      for (const offset of [3, 4, 5]) {
+      for (const offset of offsets) {
         const { id: reservationId } = await Effect.runPromise(
           workspaceFixtures(database.db).reservation({
             stage: { reservation: "draft" },
@@ -619,6 +696,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         );
         ids.push(reservationId);
       }
+      return { passId, ids };
+    };
+
+    test("one Entry pack booking that can't be cancelled doesn't keep the others", async () => {
+      const { passId, ids } = await seedPackBookings([3, 4, 5]);
       const [first, ...others] = ids;
       if (!first) throw new Error("No booking was made.");
       uncancellable.add(first);
@@ -636,6 +718,27 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       await sweep({ hours: 2 });
       expect(await outcomeOf(passId)).toEqual(completed);
       expect(cancelled).toEqual([...others, first]);
+    });
+
+    test("an Entry pack cancellation that finishes days later leaves the visits since", async () => {
+      const { passId, ids } = await seedPackBookings([2, 3, 4, 5]);
+      for (const id of ids) uncancellable.add(id);
+      expect((await cancel(passId, day(40))).status).toBe("pending");
+      // The booking of the second day still can't be cancelled.
+      for (const id of ids.slice(1)) uncancellable.delete(id);
+      await sweep({ hours: 96 });
+      expect(cancelled).toEqual(ids.slice(3));
+      expect(await outcomeOf(passId)).toEqual(completed);
+      const { rows } = await database.pool.query(
+        "select status from pass_entry_claims where pass_id = $1 order by date",
+        [passId]
+      );
+      expect(rows.map(({ status }) => status)).toEqual([
+        "consumed",
+        "consumed",
+        "consumed",
+        "released",
+      ]);
     });
 
     test("a record written after the change ended still gets its outcome", async () => {

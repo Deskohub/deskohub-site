@@ -92,8 +92,27 @@
       }
     }
   ],
-  "passesHeldChangesDescription": "सिस्टम कोशिश जारी रखता है और हर बदलाव को ख़ुद पूरा करता है या वापस लेता है, आम तौर पर Dotypos के फिर से चलने के एक दिन के भीतर। Dotypos में कौन-सी बुकिंग जाँचनी हैं, यह देखने के लिए पास खोलें। अगर बदलाव इससे ज़्यादा देर अटका रहे, तो डेवलपर से संपर्क करें।",
+  "passesHeldChangesDescription": "सिस्टम कोशिश जारी रखता है और हर बदलाव को ख़ुद पूरा करता है या वापस लेता है, आम तौर पर Dotypos के फिर से चलने के एक दिन के भीतर। Dotypos में कौन-सी बुकिंग जाँचनी हैं, यह देखने के लिए पास खोलें। अगर Dotypos में एक ही दिन की दो बुकिंग हैं, तो बदलाव तब तक रुका रहता है जब तक आप वहाँ उनमें से एक रद्द न करें। अगर बदलाव इससे ज़्यादा देर अटका रहे, तो डेवलपर से संपर्क करें।",
   "passesHeldChangesItem": "{product}, {change}, अनुरोध {time}",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} समाप्त Unlimited पास की बुकिंग अब भी बनी हुई हैं।",
+        "countPlural=other": "{formattedCount} समाप्त Unlimited पास की बुकिंग अब भी बनी हुई हैं।"
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "इन पास का भुगतान कभी नहीं हुआ या इन्हें रद्द किया गया, लेकिन Dotypos में इनकी कुछ बुकिंग अभी रद्द नहीं हुई हैं।",
+  "passesUnreleasedItem": "{product}, {date} से",
+  "passesUnreleasedTwoBookings": "Dotypos में इस दिन की एक से ज़्यादा बुकिंग हैं। अतिरिक्त बुकिंग Dotypos में रद्द करें। फिर सिस्टम आख़िरी बुकिंग ख़ुद रद्द कर देगा।",
+  "passesUnreleasedNotFound": "सिस्टम को बुकिंग Dotypos में नहीं मिली। Dotypos में वह दिन देखें और बची हुई बुकिंग रद्द करें। अगर एक दिन में कोई बुकिंग नहीं मिलती, तो सिस्टम उसे ढूँढना बंद कर देगा।",
+  "passesUnreleasedNotCancelled": "Dotypos ने बुकिंग अभी रद्द नहीं की है। सिस्टम कोशिश करता रहेगा। अगर यह बनी रहे, तो इसे Dotypos में रद्द करें।",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
