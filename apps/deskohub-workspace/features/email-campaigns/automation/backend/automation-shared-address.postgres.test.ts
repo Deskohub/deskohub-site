@@ -54,7 +54,8 @@ describe.skipIf(!database)(
     const scenario = await makeAutomationEngineScenario({
       database,
       now: start,
-      limits: { total: 4, deliver: 2 },
+      // Room for every chunk of a 230-customer fire at once.
+      limits: { total: 5, deliver: 2 },
     });
     const { fixtures, kit, read } = scenario;
     const dryRunner = makeAutomationDryRunner({
