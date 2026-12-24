@@ -1,12 +1,8 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import { and, asc, eq, isNotNull, ne, notInArray, or } from "drizzle-orm";
+import { and, asc, eq, isNotNull, notInArray, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
-import {
-  orders,
-  passPurchases,
-  workspaceReservations,
-} from "../../../db/schema";
+import { orders, passPurchases } from "../../../db/schema";
 import { hasUnlimitedRenewalOverlap } from "./unlimited-pass-window";
 
 export const listHeldUnlimitedPasses = Effect.fn("listHeldUnlimitedPasses")(
@@ -28,18 +24,9 @@ export const listHeldUnlimitedPasses = Effect.fn("listHeldUnlimitedPasses")(
         fulfillmentState: orders.fulfillmentState,
         giftClaimedAt: passPurchases.giftClaimedAt,
         renewalOverlaps: hasUnlimitedRenewalOverlap,
-        deskId: workspaceReservations.passDayTableId,
       })
       .from(passPurchases)
       .innerJoin(orders, eq(orders.id, passPurchases.id))
-      .leftJoin(
-        workspaceReservations,
-        and(
-          ne(passPurchases.tier, "open-space"),
-          eq(workspaceReservations.passId, passPurchases.id),
-          eq(workspaceReservations.serviceDate, passPurchases.validFrom)
-        )
-      )
       .where(
         and(
           eq(passPurchases.product, "unlimited"),

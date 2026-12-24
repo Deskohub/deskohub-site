@@ -154,7 +154,8 @@ export const plannedDeliverUnit = (input: {
 
 /**
  * The unit's Dotypos requests: one reservation page per 100 triggering
- * reservations, and one profile page per 100 customers for the recheck.
+ * reservations, and one profile page per 100 customers for the recheck. A
+ * pass's desk takes its bookings and the table list.
  */
 const deliverRequestCost = (input: {
   readonly reservations: number;
@@ -163,7 +164,7 @@ const deliverRequestCost = (input: {
 }) =>
   dotyposIdReadRequests(input.reservations) +
   dotyposIdReadRequests(input.customers) +
-  Number(input.readsPassDeskLabel ?? false);
+  (input.readsPassDeskLabel ? 2 : 0);
 
 /** The flow's Send step, with its delivery policies. */
 type SendStep = Extract<

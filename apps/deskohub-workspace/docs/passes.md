@@ -58,7 +58,10 @@ for each day. To make room for another booking, Workspace may move a future
 Open Space day to another table; the customer sees the move in their
 reservation history. A Reserved Desk membership keeps one desk for all 30 days.
 If no single desk is free on every day, that start date can't be bought.
-Reserved Desk days are never moved.
+Workspace never moves Reserved Desk days itself, but staff can move a day to
+another desk in Dotypos. The pass then shows the desk of the holder's next day,
+and administration shows the desk of each day. When Dotypos can't confirm the
+desk, no desk is shown.
 
 A holder can't have two Unlimited memberships, at any tier, whose days overlap.
 
@@ -79,8 +82,14 @@ While signed in, the holder can extend a paid membership until the day after
 its last day. The extension is a new purchase of another 30 days that starts on
 the day after the current membership ends. It is offered only when no later
 membership already covers those days and the new start date is within the
-booking calendar. A Reserved Desk extension keeps the same desk when it is free
-for all 30 days.
+booking calendar. A Reserved Desk extension keeps one desk for all
+30 days: the desk of the membership's last day if it is free, otherwise the
+most recent other desk of the membership that is free, and last the desk
+Workspace first booked. If none of them is free, an extension the holder buys
+uses any free desk, but an automatic renewal or an administrator's extension
+doesn't go ahead. The exception is a membership with every day cancelled in
+Dotypos: it has no desk to keep, so an administrator's extension uses any free
+desk and an automatic renewal still doesn't go ahead.
 
 Prepaid access is the default. Where automatic renewal is available, a
 customer buying Unlimited for themselves may separately authorize a charge
@@ -124,6 +133,8 @@ last day of an Unlimited membership. Reminders go out at 10:00 Prague time
 through an email automation campaign that operators set up. They go only to a
 holder with a verified login, and not for a pass that has ended early, has
 been withdrawn from, or, for an Unlimited membership, already has an extension.
+A Reserved Desk reminder names the desk of the last day, which an extension
+keeps when it is free.
 
 ## Withdrawal
 

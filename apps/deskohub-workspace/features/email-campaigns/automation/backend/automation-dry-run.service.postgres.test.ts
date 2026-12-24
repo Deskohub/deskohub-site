@@ -276,7 +276,7 @@ describe.skipIf(!testDatabase)(
       testDatabase.layer,
       dotypos,
       candidates,
-      passReminderReadsTestLayer(testDatabase),
+      passReminderReadsTestLayer(testDatabase, dotypos),
       CampaignRecipientService.Default.pipe(
         Layer.provide(Layer.mergeAll(candidates, audienceFacts))
       ),

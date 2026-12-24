@@ -518,7 +518,6 @@
   "passes_load_failed": "पैक और सदस्यता लोड नहीं हो सके।",
   "passes_reserved_desk": "आरक्षित डेस्क",
   "passes_reserved_workstation": "वर्कस्टेशन के साथ आरक्षित डेस्क",
-  "passes_same_desk": "हर दिन वही डेस्क",
   "passes_starts_on": "{date} से शुरू होगा",
   "passes_tier_desk": "{tier} · डेस्क {desk}",
   "passes_to_book": "{count} बुक करने के लिए",

@@ -1,6 +1,8 @@
 import { expect, mock, test } from "bun:test";
+import { DotyposTableIdSchema } from "@deskohub/dotypos";
 import { renderToStaticMarkup } from "react-dom/server";
 import { orderIdSchema } from "@/features/order";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { AdminPassDetail } from "./pass-reads";
@@ -98,4 +100,45 @@ test("shows the claim badge on an issued self-purchase", () => {
   );
   expect(html).toContain("Claimed");
   expect(html).toContain("Purchased");
+});
+
+test("names the desk of the member's next day and skips days without a table", () => {
+  const day = (
+    date: string,
+    desk: string | null,
+    status: AdminPassDetail["days"][number]["status"] = "confirmed"
+  ) => ({
+    id: workspaceReservationIdSchema.make(crypto.randomUUID()),
+    date: plainDateStringSchema.make(date),
+    tableId: desk === null ? null : DotyposTableIdSchema.make(desk),
+    accessIssued: false,
+    status,
+  });
+  const headerDesk = (today: string, days: AdminPassDetail["days"]) =>
+    renderToStaticMarkup(
+      <RouteLocaleProvider locale="en-US">
+        <AdminPassDetailView
+          detail={{
+            ...detail,
+            today: plainDateStringSchema.make(today),
+            days,
+          }}
+          locale="en-US"
+        />
+      </RouteLocaleProvider>
+    ).match(/<header[\s\S]*?<\/header>/)?.[0];
+  const days = [
+    day("2026-11-01", "desk-first"),
+    day("2026-11-02", "desk-cancelled", "cancelled"),
+    day("2026-11-03", null),
+    day("2026-11-04", "desk-moved"),
+    day("2026-11-05", "desk-last"),
+  ];
+
+  expect(headerDesk("2026-10-01", days)).toContain("desk-first");
+  expect(headerDesk("2026-11-02", days)).toContain("desk-moved");
+  expect(headerDesk("2026-12-01", days)).toContain("desk-last");
+  expect(headerDesk("2026-10-01", [day("2026-11-01", null)])).not.toContain(
+    "desk-"
+  );
 });

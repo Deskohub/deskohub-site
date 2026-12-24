@@ -332,7 +332,7 @@ const getPassDates = (startDate: Temporal.PlainDate) =>
 const allocateUnlimitedPass = Effect.fn("allocateUnlimitedPass")(function* (
   selection: UnlimitedPassCapacitySelection,
   dates: readonly Temporal.PlainDate[],
-  preferredDeskId?: DotyposTableId,
+  preferredDeskIds: readonly DotyposTableId[] = [],
   lostReservationIds?: ReadonlySet<DotyposReservationId>
 ) {
   if (!Arr.isReadonlyArrayNonEmpty(dates)) {
@@ -397,8 +397,10 @@ const allocateUnlimitedPass = Effect.fn("allocateUnlimitedPass")(function* (
     });
   }
 
-  const preferredDesk = commonDesks.find(({ id }) => id === preferredDeskId);
-  // Fall back to the day-booking ranking when the previous desk cannot cover the period.
+  const [preferredDesk] = preferredDeskIds.flatMap(
+    (preferred) => commonDesks.find(({ id }) => id === preferred) ?? []
+  );
+  // Fall back to the day-booking ranking when no previous desk covers the period.
   const [firstDay] = days;
   const desk =
     preferredDesk ??
@@ -430,7 +432,8 @@ export const withUnlimitedPassCapacity = <A, E, R>(
   input: {
     readonly selection: UnlimitedPassCapacitySelection;
     readonly startDate: Temporal.PlainDate;
-    readonly preferredDeskId?: DotyposTableId;
+    /** The pass's previous desks, best first. */
+    readonly preferredDeskIds?: readonly DotyposTableId[];
   },
   save: (plan: UnlimitedPassCapacityPlan) => Effect.Effect<A, E, R>
 ) => {
@@ -438,7 +441,7 @@ export const withUnlimitedPassCapacity = <A, E, R>(
     {
       selection: input.selection,
       dates: getPassDates(input.startDate),
-      preferredDeskId: input.preferredDeskId,
+      preferredDeskIds: input.preferredDeskIds,
     },
     save
   );
@@ -449,12 +452,12 @@ export const withUnlimitedPassCapacityForDates = <A, E, R>(
   {
     selection,
     dates,
-    preferredDeskId,
+    preferredDeskIds,
     lostReservationIds,
   }: {
     readonly selection: UnlimitedPassCapacitySelection;
     readonly dates: readonly Temporal.PlainDate[];
-    readonly preferredDeskId?: DotyposTableId;
+    readonly preferredDeskIds?: readonly DotyposTableId[];
     /** Bookings of days `save` ends, which keep no seat of their own. */
     readonly lostReservationIds?: ReadonlySet<DotyposReservationId>;
   },
@@ -463,7 +466,7 @@ export const withUnlimitedPassCapacityForDates = <A, E, R>(
   allocateUnlimitedPass(
     selection,
     dates,
-    preferredDeskId,
+    preferredDeskIds,
     lostReservationIds
   ).pipe(
     Effect.flatMap(save),

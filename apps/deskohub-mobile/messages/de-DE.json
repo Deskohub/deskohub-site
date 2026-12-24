@@ -518,7 +518,6 @@
   "passes_load_failed": "Pakete und Mitgliedschaften konnten nicht geladen werden.",
   "passes_reserved_desk": "Reservierter Schreibtisch",
   "passes_reserved_workstation": "Reservierter Schreibtisch mit Arbeitsplatz",
-  "passes_same_desk": "Jeden Tag derselbe Schreibtisch",
   "passes_starts_on": "Beginnt am {date}",
   "passes_tier_desk": "{tier} · Tisch {desk}",
   "passes_to_book": "{count} buchbar",

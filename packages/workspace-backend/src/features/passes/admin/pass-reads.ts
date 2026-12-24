@@ -528,7 +528,9 @@ export const readAdminPass = Effect.fn("administration.readAdminPass")(
             .select({
               id: workspaceReservations.id,
               date: workspaceReservations.serviceDate,
-              tableId: workspaceReservations.passDayTableId,
+              passDayTableId: workspaceReservations.passDayTableId,
+              dotyposReservationId: workspaceReservations.dotyposReservationId,
+              dotyposCustomerId: workspaceReservations.dotyposCustomerId,
               accessIssued: isNotNull(reservationAccessGrants.issuedAt).mapWith(
                 Boolean
               ),

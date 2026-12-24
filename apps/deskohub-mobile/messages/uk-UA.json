@@ -528,7 +528,6 @@
   "passes_load_failed": "Не вдалося завантажити пакети й членства.",
   "passes_reserved_desk": "Зарезервований стіл",
   "passes_reserved_workstation": "Зарезервований стіл із робочою станцією",
-  "passes_same_desk": "Те саме місце щодня",
   "passes_starts_on": "Починається {date}",
   "passes_tier_desk": "{tier} · Стіл {desk}",
   "passes_to_book": "Доступно для бронювання: {count}",

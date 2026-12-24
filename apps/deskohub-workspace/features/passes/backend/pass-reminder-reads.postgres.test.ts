@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { DotyposTableSchema } from "@deskohub/dotypos";
+import {
+  type DotyposReservation,
+  DotyposReservationSchema,
+  DotyposService,
+  DotyposTableSchema,
+} from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -50,6 +55,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Pass reminder eligibility on disposable PostgreSQL",
   () => {
     let database: WorkspacePostgresSuiteDatabase;
+    const bookings = new Map<string, DotyposReservation>();
 
     beforeAll(async () => {
       database = requireTestDatabase(
@@ -71,6 +77,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               Layer.provide(
                 Layer.mergeAll(
                   database.layer,
+                  Layer.mock(DotyposService, {
+                    getReservationsByIds: (ids) =>
+                      Effect.succeed(
+                        new Map(
+                          ids.flatMap((id) => {
+                            const booking = bookings.get(id);
+                            return booking ? [[id, booking] as const] : [];
+                          })
+                        )
+                      ),
+                  }),
                   Layer.mock(AdvisoryAvailabilityInventory, { tables })
                 )
               )
@@ -151,19 +168,25 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
     };
 
-    const seedDeskDays = (
+    const seedDeskDays = async (
       passId: OrderId,
       holder: CustomerAccountId,
       assignments: readonly (readonly [serviceDate: string, deskId: string])[]
-    ) =>
-      database.pool.query(
+    ) => {
+      const { rows } = await database.pool.query<{
+        id: string;
+        day: string;
+        desk: string;
+      }>(
         `insert into workspace_reservations (checkout_attempt_key, pass_id, service_date,
            pass_day_table_id, dotypos_customer_id, author_account_id, dotypos_reservation_id,
            reservation_state, payment_state, fulfillment_state, paid_at, fulfilled_at,
            reservation_details, locale)
          select uuid_generate_v7(), $1, day, desk, 'synthetic', $2, uuid_generate_v7()::text,
            'confirmed', 'paid', 'fulfilled', now(), now(), '{}', 'en-US'
-         from unnest($3::date[], $4::text[]) as days(day, desk)`,
+         from unnest($3::date[], $4::text[]) as days(day, desk)
+         returning dotypos_reservation_id as id, service_date::text as day,
+           pass_day_table_id as desk`,
         [
           passId,
           holder,
@@ -171,6 +194,24 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           assignments.map(([, desk]) => desk),
         ]
       );
+      for (const { id, day, desk } of rows) {
+        bookings.set(
+          id,
+          Schema.decodeUnknownSync(DotyposReservationSchema)({
+            id,
+            _branchId: "1",
+            _cloudId: "1",
+            _customerId: "synthetic",
+            _tableId: desk,
+            startDate: `${day}T08:00:00+01:00`,
+            endDate: `${day}T18:00:00+01:00`,
+            seats: "1",
+            status: "CONFIRMED",
+            flags: "0",
+          })
+        );
+      }
+    };
 
     const read = (
       input: ReadDuePassReminder,
@@ -294,7 +335,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await read(newTarget)).toEqual(Option.none());
     });
 
-    test("Unlimited renewal uses the first assigned desk and stops for upcoming paid overlap", async () => {
+    test("Unlimited renewal uses the last day's desk and stops for upcoming paid overlap", async () => {
       const holder = await seedAccount();
       const passId = await seedPass({
         holder,
@@ -304,8 +345,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         validUntil: "2026-12-03",
       });
       await seedDeskDays(passId, holder, [
-        ["2026-11-04", "15"],
-        ["2026-11-03", "14"],
+        ["2026-11-04", "14"],
+        ["2026-11-03", "15"],
       ]);
       const target = {
         ...unlimitedDue,

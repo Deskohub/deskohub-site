@@ -255,7 +255,7 @@ test.each([
     {
       startDate,
       selection: { tier: "reserved-desk" },
-      preferredDeskId: otherDesk.id,
+      preferredDeskIds: [otherDesk.id],
     },
     Effect.succeed
   ).pipe(Effect.provide(services), Effect.runPromise);
