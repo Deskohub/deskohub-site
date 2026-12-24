@@ -55,7 +55,7 @@ The pass detail then says what holds the withdrawal up and what to do. When staf
 - **Dotypos has more than one booking for a day.** Staff cancel the extra ones in Dotypos.
 - **Workspace can't find a booking it asked for.** Staff check that date in Dotypos and cancel a leftover booking; the developers finish the withdrawal.
 - **A booking is still moving to another desk.** That has to finish first.
-- **A pass change is unfinished.** Workspace finishes it by itself. Staff check the bookings the audit trail lists for it, and ask the developers if it stays unfinished.
+- **A pass change is unfinished.** Workspace finishes it by itself. Staff check the bookings "Pass changes" lists for it, and ask the developers if it stays unfinished.
 - **Dotypos can't be read.** The bookings that are left aren't known until it answers.
 
 "Retry now" runs the withdrawal again at once, and Workspace records who asked for it. When staff gave a day to another customer in Dotypos, the withdrawal finishes without cancelling that booking, and the pass detail lists its original and current date so staff can check it. `dhw` and administrators' AI agents show the same list with the same reasons and offer the same retry.

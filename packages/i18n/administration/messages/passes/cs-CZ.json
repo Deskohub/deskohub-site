@@ -97,7 +97,7 @@
   "passesHeldWithdrawalsItem": "{product}, odstoupeno {time}",
   "passesWithdrawalHeldTitle": "Tohle odstoupení vázne.",
   "passesWithdrawalHeldBody": "Už mělo být vyřízené. Oprav, co je uvedeno níže, a zkus to znovu. Když tu nic není a nový pokus nepomůže, obrať se na vývojáře.",
-  "passesWithdrawalBlockedByChange": "Nejdřív se musí dokončit rozpracovaná změna této permanentky. Systém ji dokončí sám. Když u ní auditní historie níže uvádí nějaké dny, zkontroluj jejich rezervace v Dotyposu. Když změna zůstane nedokončená, obrať se na vývojáře.",
+  "passesWithdrawalBlockedByChange": "Nejdřív se musí dokončit rozpracovaná změna této permanentky. Systém ji dokončí sám. Když u ní sekce „Změny permanentky“ níže uvádí nějaké dny, zkontroluj jejich rezervace v Dotyposu. Když změna zůstane nedokončená, obrať se na vývojáře.",
   "passesWithdrawalDotyposUnavailable": "Dotypos teď není dostupný, takže nevíme, které rezervace zbývají. Za pár minut obnov stránku.",
   "passesWithdrawalDaysLeft": "Rezervace, které zbývá zrušit",
   "passesWithdrawalBookedOn": "Datum v Dotyposu teď: {dates}",

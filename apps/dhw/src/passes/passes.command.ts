@@ -44,7 +44,7 @@ const dayGuidance = ({
 
 const blockerGuidance = {
   "pass-change":
-    "A change to this pass must finish first. Workspace finishes it by itself. If the pass's audit trail on the administration site lists dates, check those bookings in Dotypos. If the change stays unfinished, ask the developers.",
+    "A change to this pass must finish first. Workspace finishes it by itself. If 'Pass changes' on the pass's administration page lists dates, check those bookings in Dotypos. If the change stays unfinished, ask the developers.",
   "dotypos-unavailable":
     "Dotypos can't be read right now, so the days it holds up are unknown. Try again later.",
 } as const;

@@ -96,7 +96,7 @@
   "passesHeldWithdrawalsItem": "{product}, withdrawn {time}",
   "passesWithdrawalHeldTitle": "This withdrawal is held up.",
   "passesWithdrawalHeldBody": "It should have finished by now. Fix what's listed below, then retry. If nothing is listed and a retry doesn't help, ask the developers.",
-  "passesWithdrawalBlockedByChange": "A change to this pass must finish first. Workspace finishes it by itself. If the audit trail below lists dates for it, check those bookings in Dotypos. If the change stays unfinished, ask the developers.",
+  "passesWithdrawalBlockedByChange": "A change to this pass must finish first. Workspace finishes it by itself. If \"Pass changes\" below lists dates for it, check those bookings in Dotypos. If the change stays unfinished, ask the developers.",
   "passesWithdrawalDotyposUnavailable": "Dotypos can't be read right now, so the bookings that are left aren't known. Reload the page in a few minutes.",
   "passesWithdrawalDaysLeft": "Bookings still to cancel",
   "passesWithdrawalBookedOn": "Date in Dotypos now: {dates}",

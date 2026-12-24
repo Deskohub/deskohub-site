@@ -98,7 +98,7 @@
   "passesHeldWithdrawalsItem": "{product}, odstúpené {time}",
   "passesWithdrawalHeldTitle": "Toto odstúpenie viazne.",
   "passesWithdrawalHeldBody": "Už malo byť vybavené. Opravte, čo je uvedené nižšie, a skúste to znova. Ak tu nič nie je a nový pokus nepomôže, obráťte sa na vývojárov.",
-  "passesWithdrawalBlockedByChange": "Najprv sa musí dokončiť rozpracovaná zmena tejto permanentky. Systém ju dokončí sám. Ak pri nej auditná história nižšie uvádza nejaké dni, skontrolujte ich rezervácie v Dotypose. Ak zmena zostane nedokončená, obráťte sa na vývojárov.",
+  "passesWithdrawalBlockedByChange": "Najprv sa musí dokončiť rozpracovaná zmena tejto permanentky. Systém ju dokončí sám. Ak pri nej sekcia „Zmeny permanentky“ nižšie uvádza nejaké dni, skontrolujte ich rezervácie v Dotypose. Ak zmena zostane nedokončená, obráťte sa na vývojárov.",
   "passesWithdrawalDotyposUnavailable": "Dotypos teraz nie je dostupný, takže nevieme, ktoré rezervácie zostávajú. O pár minút obnovte stránku.",
   "passesWithdrawalDaysLeft": "Rezervácie, ktoré treba ešte zrušiť",
   "passesWithdrawalBookedOn": "Dátum v Dotypose teraz: {dates}",

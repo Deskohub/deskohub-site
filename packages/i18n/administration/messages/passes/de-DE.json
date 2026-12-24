@@ -96,7 +96,7 @@
   "passesHeldWithdrawalsItem": "{product}, widerrufen am {time}",
   "passesWithdrawalHeldTitle": "Dieser Widerruf hängt fest.",
   "passesWithdrawalHeldBody": "Er sollte längst abgeschlossen sein. Beheben Sie, was unten steht, und versuchen Sie es erneut. Steht dort nichts und hilft ein neuer Versuch nicht, wenden Sie sich an die Entwickler.",
-  "passesWithdrawalBlockedByChange": "Zuerst muss eine begonnene Änderung an diesem Pass abgeschlossen werden. Das System schließt sie selbst ab. Nennt das Auditprotokoll unten dazu Tage, prüfen Sie deren Reservierungen in Dotypos. Bleibt die Änderung offen, wenden Sie sich an die Entwickler.",
+  "passesWithdrawalBlockedByChange": "Zuerst muss eine begonnene Änderung an diesem Pass abgeschlossen werden. Das System schließt sie selbst ab. Nennt der Abschnitt „Änderungen am Pass“ unten dazu Tage, prüfen Sie deren Reservierungen in Dotypos. Bleibt die Änderung offen, wenden Sie sich an die Entwickler.",
   "passesWithdrawalDotyposUnavailable": "Dotypos ist gerade nicht erreichbar, daher ist nicht bekannt, welche Reservierungen noch offen sind. Laden Sie die Seite in ein paar Minuten neu.",
   "passesWithdrawalDaysLeft": "Noch zu stornierende Reservierungen",
   "passesWithdrawalBookedOn": "Aktuelles Datum in Dotypos: {dates}",
