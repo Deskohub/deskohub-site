@@ -54,7 +54,6 @@ import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { unlimitedPassDays } from "../pass-offer";
 import { settlePassPurchase } from "./entry-pack-settlement";
-import { PassPaymentTermsLive } from "./pass-payment-terms.server";
 import { recordUnlimitedPassOrder } from "./unlimited-pass-orders";
 
 const testDatabase = process.env.WORKSPACE_TEST_DATABASE_URL
@@ -309,7 +308,6 @@ describe.skipIf(!testDatabase)(
           listLimitations: () => Effect.succeed([]),
         }),
         Layer.mock(AccountingDocumentSnapshots, {}),
-        PassPaymentTermsLive,
         recordCheckoutAnalytics().layer,
         Layer.effect(
           PaymentProviders,
