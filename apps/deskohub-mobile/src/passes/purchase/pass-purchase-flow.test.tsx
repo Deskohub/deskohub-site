@@ -218,9 +218,8 @@ mock.module("./pass-purchase-review", () => ({
   ),
 }));
 
-// App updates reach phones before the server release does, and a rollback puts
-// the earlier server back. It refuses request fields it doesn't know.
-const ReleasedBeginPurchase = Schema.Struct(
+// A rollback puts back a server from before this field, which refuses it.
+const EarlierBeginPurchase = Schema.Struct(
   Struct.omit(BeginCustomerPassPurchase.fields, ["discountCodeOrderId"])
 );
 
@@ -309,7 +308,7 @@ for (const { language, kind } of [
     }
   });
 
-  test.each(["current", "released"] as const)(
+  test.each(["current", "earlier"] as const)(
     `pass purchase repricing and hosted return in ${language} with the %s server`,
     async (server) => {
       locale = language;
@@ -323,11 +322,7 @@ for (const { language, kind } of [
       const finishBegin = Promise.withResolvers<void>();
       const finishAcceptedBegin = Promise.withResolvers<void>();
       const startDateOrderIds: (string | null)[] = [];
-      // Unlimited takes over the code of the order it supersedes.
-      const carriesCode = (payload: BeginCustomerPassPurchase) =>
-        server === "current" &&
-        codeUpdates.length > 0 &&
-        payload.supersedeOrderId !== undefined;
+      const refusedOrderIds: string[] = [];
       let catalogAvailable = true;
       let quote: CustomerPassPurchase | undefined;
       const fixture = Layer.effect(
@@ -373,13 +368,14 @@ for (const { language, kind } of [
                 const web = yield* HttpClientRequest.toWeb(request);
                 const body = yield* Effect.promise(() => web.json());
                 if (
-                  server === "released" &&
+                  server === "earlier" &&
                   Option.isNone(
-                    Schema.decodeUnknownOption(ReleasedBeginPurchase)(body, {
+                    Schema.decodeUnknownOption(EarlierBeginPurchase)(body, {
                       onExcessProperty: "error",
                     })
                   )
                 ) {
+                  refusedOrderIds.push(body.orderId);
                   return HttpClientResponse.fromWeb(
                     request,
                     new Response(null, { status: 400 })
@@ -413,7 +409,7 @@ for (const { language, kind } of [
                   lastUsableDate: "2027-05-31",
                   price: {
                     ...price(309000, "a"),
-                    ...(carriesCode(payload) && {
+                    ...(payload.discountCodeOrderId && {
                       unappliedDiscountCode: {
                         code: "DEMO",
                         reason: "unavailable" as const,
@@ -736,17 +732,27 @@ for (const { language, kind } of [
       ]);
       expect(notice()).toBeUndefined();
 
-      // A change made from Pay reaches Pay again with a new order, on either
-      // server. When the order's code can't apply there, Pay says so.
+      // A change made from Pay hands the code to the new order. When it can't
+      // apply there, Pay says so. A server that refuses the field still gets
+      // the same order, and Pay keeps the code for another try.
       const withCode = beginCalls.at(-1);
+      expect(withCode).not.toHaveProperty("discountCodeOrderId");
       await press("back");
       await press("gift");
       await press("continue");
-      expect(beginCalls.at(-1)?.orderId).not.toBe(withCode?.orderId);
+      const changed = beginCalls.at(-1);
+      assert(changed);
+      expect(changed.orderId).not.toBe(withCode?.orderId);
+      expect(changed.discountCodeOrderId).toBe(
+        server === "current" ? withCode?.orderId : undefined
+      );
+      expect(refusedOrderIds).toEqual(
+        server === "current" ? [] : [changed.orderId]
+      );
       expect(notice()).toBe(
-        server === "current" && kind === "unlimited"
+        server === "current"
           ? m.booking_checkout_code_unavailable({}, { locale: language })
-          : undefined
+          : m.booking_checkout_code_not_checked({}, { locale: language })
       );
       await press("apply-code");
       expect(notice()).toBeUndefined();

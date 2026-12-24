@@ -527,6 +527,10 @@ function PassPurchaseFlow({
               previousOrderId !== undefined && {
                 supersedeOrderId: previousOrderId,
               }),
+            ...(purchase !== undefined &&
+              shownCode(purchase.quote) !== undefined && {
+                discountCodeOrderId: purchase.quote.orderId,
+              }),
           };
     return { input, billing: validated.billing, unconfirmed: false };
   };
@@ -541,7 +545,10 @@ function PassPurchaseFlow({
       attempt.current = { ...pending, unconfirmed: false };
       if (kind === "unlimited") setPreviousOrderId(exit.value.orderId);
       if (!ownsView()) return;
-      setPurchase({ quote: exit.value, billing });
+      setPurchase({
+        quote: keepShownCode(exit.value, purchase?.quote),
+        billing,
+      });
       setApprovedQuote(undefined);
       setStage("pay");
       return;
@@ -892,9 +899,33 @@ const unappliedCodeMessage = {
   unavailable: m.booking_checkout_code_unavailable,
 } as const;
 
+/** The code on Pay, whether the price includes it or not. */
+const shownCode = ({ price }: CustomerPassPurchase) =>
+  price.appliedDiscountCode ?? price.unappliedDiscountCode?.code;
+
+/**
+ * Keeps the code Pay showed when the new quote doesn't mention it, as from a
+ * server that can't carry it, so that the buyer can apply it again.
+ */
+const keepShownCode = (
+  quote: CustomerPassPurchase,
+  replaced: CustomerPassPurchase | undefined
+): CustomerPassPurchase => {
+  const code = replaced && shownCode(replaced);
+  if (code === undefined || shownCode(quote) !== undefined) return quote;
+  return {
+    ...quote,
+    price: {
+      ...quote.price,
+      unappliedDiscountCode: { code, reason: "not-checked" },
+    },
+  };
+};
+
 const purchaseInputContent = ({
   orderId: _orderId,
   supersedeOrderId: _supersedeOrderId,
+  discountCodeOrderId: _discountCodeOrderId,
   ...content
 }: BeginCustomerPassPurchase) => content;
 
