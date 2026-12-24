@@ -36,7 +36,8 @@ export type AdministrationActionOutcome =
  *
  * - `changed`: it made the change;
  * - `unchanged`: it had nothing to do, as what it asked for already held;
- * - `under-way`: it accepted the change, which isn't final yet;
+ * - `under-way`: it accepted the change, which isn't final yet but can still
+ *   be made. One that is already being undone is `failed`;
  * - `changed-then-failed`: it made the change, and the error it fails with is
  *   about a later step. Report it only once the change can't be undone;
  * - `failed`: the change wasn't made. The value is a fixed error tag or

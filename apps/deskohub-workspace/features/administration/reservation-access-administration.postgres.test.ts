@@ -124,6 +124,7 @@ const setUp = async (options: {
 
   let lockAnswers = true;
   let codesProgrammed = 0;
+  let whileConfirming = Effect.void;
   const provider = makeEmailProviderFake();
   const mail = EmailServiceTag.Default.pipe(
     Layer.provideMerge(
@@ -141,18 +142,20 @@ const setUp = async (options: {
   const reservations = Layer.mock(WorkspaceReservationService, {
     getAccessTarget: () => Effect.sync(() => ({ reservedFrom, reservedUntil })),
     getReservation: () =>
-      Effect.sync(() =>
-        workspaceReservationDetailsFixture({
-          id: reservationId,
-          dotyposReservationId,
-          dotyposCustomerId: reservation.dotyposCustomerId,
-          customer: {
-            ...dotyposCustomerFixture(reservation.dotyposCustomerId),
-            email: testEmailAddress("access-records"),
-          },
-          reservedFrom,
-          reservedUntil,
-        })
+      Effect.map(
+        Effect.suspend(() => whileConfirming),
+        () =>
+          workspaceReservationDetailsFixture({
+            id: reservationId,
+            dotyposReservationId,
+            dotyposCustomerId: reservation.dotyposCustomerId,
+            customer: {
+              ...dotyposCustomerFixture(reservation.dotyposCustomerId),
+              email: testEmailAddress("access-records"),
+            },
+            reservedFrom,
+            reservedUntil,
+          })
       ),
   });
   const fulfillment = ReservationFulfillment.Default.pipe(
@@ -260,6 +263,19 @@ const setUp = async (options: {
         [reservationId]
       ),
     codesProgrammed: () => codesProgrammed,
+    /** Another run takes the access over once this one has issued it. */
+    takeOverAs: (state: "pending" | "provisioning") => {
+      whileConfirming = Effect.asVoid(
+        Effect.promise(() =>
+          kit.query(
+            `update reservation_access_grants
+             set state = $2, provisioning_started_at = now()
+             where workspace_reservation_id = $1`,
+            [reservationId, state]
+          )
+        )
+      );
+    },
     extendBooking: () => {
       reservedUntil = reservedUntil.add({ hours: 2 });
     },
@@ -336,6 +352,19 @@ describe.skipIf(!testDatabase)(
       booking.refuseEmails(none);
       expect(await booking.retry()).toBe("replayed");
     });
+
+    test.each(["pending", "provisioning"] as const)(
+      "access another run is issuing again, now %s, is under way",
+      async (state) => {
+        await using booking = await setUp({
+          grant: "failed",
+          fulfilled: false,
+        });
+        booking.takeOverAs(state);
+        expect(await booking.retry()).toBe("succeeded");
+        expect(await booking.grant()).toMatchObject([{ state }]);
+      }
+    );
 
     test("a confirmed removal is done once the new access is issued", async () => {
       await using booking = await setUp({ grant: "uncertain" });

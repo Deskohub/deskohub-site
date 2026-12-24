@@ -258,6 +258,23 @@ const setUp = async (
           sendRestorationEmail: true,
         })
       ),
+    /** Another run claims the cancellation, `seconds` ago. */
+    claimCancellation: (seconds: number) =>
+      kit.query(
+        `update workspace_reservations set reservation_state = 'cancelling',
+           updated_at = now() - make_interval(secs => $2) where id = $1`,
+        [reservation.id, seconds]
+      ),
+    /** The cancellation and what it leaves to finish later, as stored. */
+    stored: async () =>
+      (
+        await kit.query(
+          `select reservation_state as reservation, refund_state as refund
+           from workspace_reservations r join payment_attempts a
+             on a.id = r.active_payment_attempt_id where r.id = $1`,
+          [reservation.id]
+        )
+      )[0],
     invoiceCount: async () =>
       (
         await kit.query(
@@ -429,6 +446,25 @@ describe.skipIf(!testDatabase)(
         expect(await booking.invoiceCount()).toBe(2);
         expect(await booking.recordRestore()).toBe("replayed");
         expect(await booking.invoiceCount()).toBe(2);
+      }));
+
+    test("a cancellation was made while the refund it asks for is still owed", () =>
+      withBooking({}, async (booking) => {
+        expect(await booking.recordCancel()).toBe("succeeded");
+        expect(await booking.stored()).toEqual({
+          reservation: "cancelled",
+          refund: "required",
+        });
+      }));
+
+    test("a cancellation another run holds failed, until that run is given up", () =>
+      withBooking({}, async (booking) => {
+        await booking.claimCancellation(0);
+        expect(await booking.recordCancel()).toBe(
+          "failed: ReservationAdministrationError"
+        );
+        await booking.claimCancellation(3600);
+        expect(await booking.recordCancel()).toBe("succeeded");
       }));
 
     test("a change whose emails all failed was still made", () =>

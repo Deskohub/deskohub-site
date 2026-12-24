@@ -427,12 +427,19 @@ describe("StandaloneAccessCodeAdministration.create", () => {
   });
 
   test("returns the one-time PIN in time when saving the outcome hangs", async () => {
-    const result = await runCreate({
-      claim: mock(() => Effect.succeed(claimed)),
-      appendTerminal: mock(() => Effect.never),
-      issueHourlyAlgoPin: mock(() => Effect.succeed({ pin, pinId })),
-    });
+    const ends: RecordedEnd[] = [];
+    const result = await runCreate(
+      {
+        claim: mock(() => Effect.succeed(claimed)),
+        appendTerminal: mock(() => Effect.never),
+        issueHourlyAlgoPin: mock(() => Effect.succeed({ pin, pinId })),
+      },
+      input,
+      ends
+    );
 
+    // The code works, although its outcome is still being saved.
+    expect(ends).toEqual([{ outcome: "succeeded" }]);
     expect(Result.isSuccess(result)).toBe(true);
     if (Result.isSuccess(result)) {
       expect(result.success).toMatchObject({ outcome: "created", pin });

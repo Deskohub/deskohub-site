@@ -1,4 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { recordFioManualRefund } from "@deskohub/workspace-backend/features/administration/fio-manual-refund";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import {
@@ -348,8 +351,19 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
           linked.find((row) => row.movementId === "duplicate-credit"),
           "duplicate credit"
         );
-        const refundedAt = credit.observedAt.add({ hours: 1 });
-        yield* settlements.markManualRefunded(refund.id, refundedAt);
+        const recordRefund = recordedEndOf(
+          "AdminPayments.recordFioManualRefund",
+          recordFioManualRefund(refund.id)
+        );
+        expect(yield* recordRefund).toEqual({ outcome: "succeeded" });
+        expect(yield* recordRefund).toEqual({ outcome: "replayed" });
+        const { refundedAt } = requireValue(
+          (yield* settlements.listForOrder(orderId)).find(
+            ({ id }) => id === refund.id
+          ),
+          "refunded credit"
+        );
+        assert(refundedAt, "Expected the refund's time");
         const recordedRefund = yield* settlements.markManualRefunded(
           refund.id,
           refundedAt.add({ hours: 1 })

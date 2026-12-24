@@ -37,7 +37,11 @@ import {
 } from "../backend/unlimited-pass-holds";
 import { requireUnlimitedPassWindow } from "../backend/unlimited-pass-orders";
 import { savePassHolder } from "./apply-pass-adjustment";
-import { lockPassForChange, PassChangeRefused } from "./pass-change-records";
+import {
+  isPassChangeBeingUndone,
+  lockPassForChange,
+  PassChangeRefused,
+} from "./pass-change-records";
 import { PassReservationCanceller } from "./pass-reservation-canceller";
 
 type ChangeRecord = typeof passAdministrationChanges.$inferSelect;
@@ -179,8 +183,7 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
   };
   let progress = initial;
   const rollback =
-    initial.rollingBack ||
-    getWorkspaceDate(now).toString() >= purchase.validFrom ||
+    isPassChangeBeingUndone(record, purchase, now) ||
     !(yield* findPurchaseLoginEmail(change.holderAccountId));
   const save = Effect.fnUntraced(function* (
     next: NonNullable<ChangeRecord["transferProgress"]>
@@ -285,8 +288,7 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
       if (rollback) return yield* finishPassChange(record, "failed");
       const finalizedAt = yield* currentInstant;
       // Reconciliation reverses the provider changes if midnight passed while transferring.
-      if (getWorkspaceDate(finalizedAt).toString() >= purchase.validFrom)
-        return record;
+      if (isPassChangeBeingUndone(record, purchase, finalizedAt)) return record;
       const { purchase: latest } = yield* lockPassForChange(record.passId);
       if (
         latest.status !== "active" ||
