@@ -47,6 +47,7 @@ import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-
 import { PaymentProvidersFromNexi } from "@/features/checkout/backend/payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -308,6 +309,7 @@ describe.skipIf(!testDatabase)(
           listLimitations: () => Effect.succeed([]),
         }),
         Layer.mock(AccountingDocumentSnapshots, {}),
+        PublishedPaymentDocumentsLive,
         recordCheckoutAnalytics().layer,
         Layer.effect(
           PaymentProviders,
