@@ -67,11 +67,11 @@ Entering a discount code on the order summary remains an independent action:
 - An invalid or unavailable code is shown as a field error and leaves the existing summary payable.
 - An accepted code produces a new summary for review; it does not start payment or consume the code yet.
 - Capacity is reserved only when the customer proceeds with the accepted summary.
-- A successful payment permanently redeems the claim. A failed, cancelled, or expired payment releases it.
+- A successful payment redeems the claim, and only a full withdrawal gives it back. A failed, cancelled, or expired payment releases it.
 - If the code or another displayed discount can no longer be honored, checkout returns an updated summary before any payment session is created.
 - If a displayed discount cannot be confirmed right now, the code is not applied and the existing summary stays payable.
 
-Voucher codes follow the same customer flow but resolve to their current stored credit rather than a discount definition. Code entry only quotes that credit. Final payment admission locks and reserves the exact applied amount; terminal failure releases it, and successful payment consumes it permanently.
+Voucher codes follow the same customer flow but resolve to their current stored credit rather than a discount definition. Code entry only quotes that credit. Final payment admission locks and reserves the exact applied amount; terminal failure releases it, and successful payment consumes it unless the customer later withdraws in full.
 
 ## Reservation links
 
