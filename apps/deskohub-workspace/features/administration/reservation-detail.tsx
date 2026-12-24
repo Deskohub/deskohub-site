@@ -642,6 +642,7 @@ function UnsettledPaymentNotice({
   const message = {
     not_captured: m.administrationReservationNoticeMoneyNotCaptured,
     mismatch: m.administrationReservationNoticePaymentMismatch,
+    partly_refunded: m.administrationReservationNoticePaymentPartlyRefunded,
   }[problem];
   return (
     <AdministrationAlert className="mb-5" role="alert" status="error">

@@ -3,11 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposService, DotyposUnavailable } from "@deskohub/dotypos";
-import {
-  NexiOrderIdSchema,
-  NexiRuntimeConfig,
-  NexiService,
-} from "@deskohub/nexi";
+import { NexiOrderIdSchema } from "@deskohub/nexi";
 import {
   getLatePaymentStatusKind,
   toCheckoutStatusKind,
@@ -15,7 +11,6 @@ import {
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   latePaymentRecoveries,
@@ -34,8 +29,13 @@ import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
+import { latePaymentMoneyAnswering } from "../payment/late-payment-money.test-utils";
 import { LatePaymentRecoveryService } from "../payment/late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "../payment/late-payment-recovery-queue.service";
+import {
+  type NexiOrderAnswer,
+  nexiAnswering,
+} from "../payment/nexi-order-answers.test-utils";
 import { withReservationPaymentHandlers } from "../payment/order-payment-handlers.test-utils";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
@@ -50,21 +50,7 @@ import { UnpaidHoldRelease } from "./unpaid-hold-release.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
-type NexiOperationAnswer = {
-  readonly operationType?: string;
-  readonly operationResult?: string;
-};
-type NexiAnswer = {
-  /** Nexi answers every request with 503. */
-  readonly unavailable?: boolean;
-  readonly operations: readonly NexiOperationAnswer[];
-  readonly totals?: {
-    readonly authorizedAmount?: string;
-    readonly capturedAmount?: string;
-  };
-};
-
-const authorization = (operationResult?: string): NexiAnswer => ({
+const authorization = (operationResult?: string): NexiOrderAnswer => ({
   operations: [
     {
       operationType: "AUTHORIZATION",
@@ -75,47 +61,6 @@ const authorization = (operationResult?: string): NexiAnswer => ({
 
 /** The bank started checking the card and never answered. */
 const bankStepOpen = authorization("THREEDS_VALIDATED");
-
-/** Nexi answering an order lookup; the test environment pays in EUR. */
-const nexiAnswering = ({ operations, totals, unavailable }: NexiAnswer) =>
-  NexiService.Live.pipe(
-    Layer.provide(
-      Layer.merge(
-        Layer.succeed(NexiRuntimeConfig, {
-          baseUrl: "https://nexi.example.test",
-          apiKey: "synthetic-api-key",
-          apiTimeout: 1000,
-        }),
-        Layer.succeed(
-          FetchHttpClient.Fetch,
-          Object.assign(
-            async (request: RequestInfo | URL) => {
-              if (unavailable) return Response.json({}, { status: 503 });
-              const url = request instanceof Request ? request.url : request;
-              const amount = { amount: "35000", currency: "EUR" };
-              return Response.json({
-                orderStatus: {
-                  ...totals,
-                  lastOperationType: operations.at(-1)?.operationType,
-                  order: {
-                    orderId: new URL(url).pathname.split("/").at(-1),
-                    ...amount,
-                  },
-                },
-                operations: operations.map((operation, index) => ({
-                  operationId: `operation-${index}`,
-                  operationAmount: amount.amount,
-                  operationCurrency: amount.currency,
-                  ...operation,
-                })),
-              });
-            },
-            { preconnect: globalThis.fetch.preconnect }
-          )
-        )
-      )
-    )
-  );
 
 describe.skipIf(!testDatabase)(
   "a booking whose customer left during the bank step, on disposable Postgres",
@@ -216,7 +161,7 @@ describe.skipIf(!testDatabase)(
       )
     ).pipe(Layer.provideMerge(testDatabase.layer));
 
-    const servicesFor = (answer: NexiAnswer) => {
+    const servicesFor = (answer: NexiOrderAnswer) => {
       const collaborators = Layer.mergeAll(
         repositories,
         recordCheckoutAnalytics().layer,
@@ -239,7 +184,9 @@ describe.skipIf(!testDatabase)(
         Layer.mock(ReservationFulfillment, {
           run: () => Effect.die("must not confirm the booking"),
         }),
-        PaymentProvidersFromNexi.pipe(Layer.provide(nexiAnswering(answer)))
+        PaymentProvidersFromNexi.pipe(
+          Layer.provide(nexiAnswering(() => answer))
+        )
       );
       return Layer.mergeAll(
         ReservationHoldCleanupService.Default,
@@ -251,6 +198,7 @@ describe.skipIf(!testDatabase)(
             Layer.provide(collaborators.pipe(withReservationPaymentHandlers))
           )
         ),
+        Layer.provide(latePaymentMoneyAnswering()),
         Layer.provide(collaborators)
       );
     };
@@ -397,7 +345,7 @@ describe.skipIf(!testDatabase)(
         });
       });
 
-      test.each<[string, NexiAnswer]>([
+      test.each<[string, NexiOrderAnswer]>([
         ["an authorization without order totals", authorization("AUTHORIZED")],
         [
           "an authorization with zero order totals",

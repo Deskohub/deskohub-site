@@ -10,15 +10,15 @@ import {
 import { getAdministrationReservationStatus } from "@deskohub/workspace-backend/features/administration/reservation-status";
 import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { reconcileStalledPaidFulfillments } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-reconciliation";
+import { LatePaymentMoneyService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.service";
 import { reconcileLatePayments } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-reconciliation";
-import {
-  type PaymentProviderAdapter,
-  PaymentProviderError,
-  PaymentProviders,
-  type PaymentVerification,
-} from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
+import { PaymentRefundService } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
-import { PaymentAttemptRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
+import {
+  isProviderPaymentAttempt,
+  PaymentAttemptRepository,
+} from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
+import { PaymentRefundRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-refund.repository";
 import { UnreportedPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/unreported-payment.repository";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { and, eq } from "drizzle-orm";
@@ -63,7 +63,13 @@ import {
   LatePaymentRecoveryQueueService,
   latePaymentRecoveryTopic,
 } from "./late-payment-recovery-queue.service";
+import {
+  type NexiMoneyAnswer,
+  nexiAnswering,
+  nexiMoneyAnswers,
+} from "./nexi-order-answers.test-utils";
 import { withReservationPaymentHandlers } from "./order-payment-handlers.test-utils";
+import { PaymentProvidersFromNexi } from "./payment-providers";
 
 const database = await createWorkspacePostgresSuiteDatabase("late_payments");
 afterAll(() => database?.close());
@@ -75,34 +81,16 @@ const decodeRecoveryMessage = Schema.decodeUnknownSync(
   Schema.Struct({ paymentAttemptId: paymentAttemptIdSchema })
 );
 
-type ProviderAnswer =
-  | "paid"
-  | "unpaid"
-  | "authorized"
-  | "wrong amount"
-  | "unreachable"
-  | "voided"
-  | "wrong amount, refunded";
-
-const verificationFor = (answer: ProviderAnswer): PaymentVerification => ({
-  providerOperationId: "synthetic-operation",
-  providerStatus: answer === "paid" ? "EXECUTED" : "DECLINED",
-  mismatches: answer.startsWith("wrong amount") ? ["amount"] : [],
-  hasActivity: true,
-  mayHoldMoney: answer !== "unpaid",
-  ...((answer === "voided" || answer === "wrong amount, refunded") && {
-    moneyReturned: true,
-  }),
-  status: answer === "paid" ? "success" : "pending",
-});
-
 describe.skipIf(!database)("Late payments on disposable Postgres", () => {
   if (!database) return;
   const { db, pool, databasePool, layer } = requireTestDatabase(database);
   const run = <A>(effect: Effect.Effect<A, unknown>) =>
     Effect.runPromise(effect);
 
-  const answers = new Map<string, ProviderAnswer>();
+  const answers = new Map<
+    string,
+    NexiMoneyAnswer | "unreachable" | "unfinished"
+  >();
   const lookups: string[] = [];
   let queue = makeMemoryQueue();
   let queueAvailable = true;
@@ -132,24 +120,26 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
             : Effect.fail(new QueueMessageSendError({ topic: message.topic })),
       }))
     ).pipe(Layer.provide(queue.layer));
-    const provider = Layer.succeed(PaymentProviders, {
-      activeProviders: ["nexi"],
-      selectForCustomer: () => Effect.die("not used"),
-      forAttempt: () =>
-        ({
-          unconfirmedSessionFailureCode: "nexi_unconfirmed",
-          prepareSession: () => Effect.die("not used"),
-          lookup: () => Effect.die("not used"),
-          verify: ({ providerOrderId }) =>
-            Effect.suspend(() => {
-              lookups.push(providerOrderId);
-              const answer = answers.get(providerOrderId) ?? "unpaid";
-              return answer === "unreachable"
-                ? Effect.fail(new PaymentProviderError({ message: "HTTP 503" }))
-                : Effect.succeed(verificationFor(answer));
-            }),
-        }) satisfies PaymentProviderAdapter,
-    });
+    const provider = PaymentProvidersFromNexi.pipe(
+      Layer.provide(
+        nexiAnswering((providerOrderId) => {
+          lookups.push(providerOrderId);
+          const answer = answers.get(providerOrderId) ?? "declined";
+          if (answer === "unreachable")
+            return { operations: [], unavailable: true };
+          return answer === "unfinished"
+            ? {
+                operations: [
+                  {
+                    operationType: "AUTHORIZATION",
+                    operationResult: "THREEDS_VALIDATED",
+                  },
+                ],
+              }
+            : nexiMoneyAnswers[answer];
+        })
+      )
+    );
     // Confirms the booking as fulfillment does once Dotypos accepted it.
     const fulfillment = Layer.mock(ReservationFulfillment, {
       run: (id) =>
@@ -188,6 +178,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       Layer.provide(
         Layer.mergeAll(
           collaborators,
+          LatePaymentMoneyService.Default.pipe(Layer.provide(collaborators)),
           WorkspaceDatabaseAdvisoryLock.makeLayer(databasePool),
           Layer.mock(
             DotyposService,
@@ -206,11 +197,18 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       )
     );
     const settling = withReservationPaymentHandlers(collaborators);
+    const attempts = PaymentAttemptRepository.Default.pipe(
+      Layer.provide(layer)
+    );
     const finalization = ProviderPaymentFinalizationService.Default.pipe(
-      Layer.provide(PaymentAttemptRepository.Default),
+      Layer.provide(attempts),
       Layer.provide(settling)
     );
-    return Layer.mergeAll(settling, recovery, finalization);
+    const refunds = PaymentRefundService.Default.pipe(
+      Layer.provide(PaymentRefundRepository.Default),
+      Layer.provide(collaborators)
+    );
+    return Layer.mergeAll(settling, recovery, finalization, attempts, refunds);
   };
 
   /** Both jobs, as Cloud Scheduler runs them this many minutes from now. */
@@ -357,7 +355,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
   };
 
   const reportPaid = (attemptId: string) =>
-    answers.set(`order-${attemptId}`, "paid");
+    answers.set(`order-${attemptId}`, "captured");
 
   const read = async (payment: {
     readonly reservationId: WorkspaceReservationId;
@@ -562,7 +560,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       expect(cancelReservation).not.toHaveBeenCalled();
     });
 
-    test.each(["unpaid", "authorized", "wrong amount"] as const)(
+    test.each(["declined", "authorized", "wrong amount"] as const)(
       "changes nothing while the provider reports the payment as %s, and asks again later",
       async (answer) => {
         const payment = await insertEndedCard({ reservation: "cancelled" });
@@ -586,8 +584,9 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
 
     test.each([
       ["authorized", "not_captured", "voided"],
+      ["partly refunded", "partly_refunded", "refunded"],
       ["wrong amount", "mismatch", "wrong amount, refunded"],
-      ["authorized", "not_captured", "unpaid"],
+      ["authorized", "not_captured", "declined"],
     ] as const)(
       "shows staff a payment the provider reports as %s (%s) until it reports it %s",
       async (answer, problem, settledAnswer) => {
@@ -776,8 +775,9 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       expect(await sweep()).toMatchObject({
         late: { unreportedPayments: { count: 0, failed: 1 } },
       });
+      const asked = lookups.length;
       await sweep(5);
-      expect(lookups).toHaveLength(2);
+      expect(lookups.length).toBeGreaterThan(asked);
       expect(await read(payment)).toMatchObject({
         reservation: "held",
         payment: "pending",
@@ -844,6 +844,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     test("checks an unpaid open payment again only when a newer notification fails", async () => {
       const payment = await insertOpenCard();
       await insertUnsettledNotification(payment.attemptId);
+      answers.set(`order-${payment.attemptId}`, "unfinished");
       await sweep();
       await sweep(5);
       expect(lookups).toHaveLength(1);
@@ -877,6 +878,193 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       expect(fulfilled).toEqual([payment.reservationId]);
       expect(await read(payment)).toMatchObject(confirmed);
     });
+  });
+
+  // Every way the money can stand against every way the booking can have ended.
+  describe("a card payment that ended unpaid", () => {
+    const bookings = {
+      "still held": () =>
+        insertEndedCard({ state: "failed", holdMinutesLeft: 20 }),
+      released: () => insertEndedCard({ reservation: "cancelled" }),
+      "confirmed by another payment": () =>
+        insertSharedWindow({ reservation: "confirmed", paidByQr: true }),
+      "cancelled by staff": async () => {
+        const payment = await insertEndedCard({ reservation: "cancelled" });
+        await pool.query(
+          "update workspace_reservations set cancellation_cause = 'operator' where id = $1",
+          [payment.reservationId]
+        );
+        return payment;
+      },
+    } as const;
+    type Booking = keyof typeof bookings;
+    const everyBooking: readonly Booking[] = [
+      "still held",
+      "released",
+      "confirmed by another payment",
+      "cancelled by staff",
+    ];
+
+    const casesOf = <const Rest extends readonly unknown[]>(
+      ...rows: readonly (readonly [NexiMoneyAnswer, ...Rest])[]
+    ) =>
+      rows.flatMap(([money, ...rest]) =>
+        everyBooking.map((booking) => [money, booking, ...rest] as const)
+      );
+
+    test.each(
+      casesOf(
+        ["declined", null],
+        ["voided", null],
+        ["refunded", null],
+        ["refunded before settlement", null],
+        ["wrong amount, refunded", null],
+        ["authorized", "not_captured"],
+        ["partly captured", "mismatch"],
+        ["wrong amount", "mismatch"],
+        ["partly refunded", "partly_refunded"]
+      )
+    )(
+      "whose money is %s pays for nothing on a booking %s",
+      async (money, booking, problem) => {
+        const payment = await bookings[booking]();
+        answers.set(`order-${payment.attemptId}`, money);
+        const before = await read(payment);
+
+        await sweep();
+
+        expect(queue.published()).toEqual([]);
+        expect(await deliverRecoveries()).toEqual([]);
+        expect(await read(payment)).toEqual(before);
+        expect(fulfilled).toEqual([]);
+        const item = await readStaffItem(payment.reservationId);
+        expect(item).toMatchObject({
+          queued: problem !== null,
+          problems: problem ? [problem] : [],
+        });
+      }
+    );
+
+    test.each([
+      ["still held", "not_required", "confirmed"],
+      ["released", "required", "cancelled"],
+      ["confirmed by another payment", "required", "confirmed"],
+      ["cancelled by staff", "required", "cancelled"],
+    ] as const)(
+      "whose money is captured ends as a booking or a refund: %s",
+      async (booking, refund, reservation) => {
+        const payment = await bookings[booking]();
+        reportPaid(payment.attemptId);
+
+        await sweep();
+        await deliverRecoveries();
+
+        expect(await read(payment)).toMatchObject({
+          reservation,
+          attempt: "paid",
+          refund,
+        });
+        expect(await readStaffItem(payment.reservationId)).toMatchObject({
+          queued: refund === "required",
+          problems: [],
+        });
+      }
+    );
+  });
+
+  describe("when the money goes back while its recovery waits", () => {
+    const waitingRecovery = async (
+      booking: Parameters<typeof insertEndedCard>[0]
+    ) => {
+      const payment = await insertEndedCard(booking);
+      reportPaid(payment.attemptId);
+      await sweep();
+      return payment;
+    };
+    const readRefund = async (attemptId: string) => {
+      const { rows } = await pool.query(
+        "select state, refund_state, refunded_amount_value, refund_target_value from payment_attempts where id = $1",
+        [attemptId]
+      );
+      return rows[0];
+    };
+    const bookings = [
+      ["still held", { state: "failed", holdMinutesLeft: 20 }],
+      ["released", { reservation: "cancelled" }],
+    ] as const;
+
+    test.each(
+      bookings.flatMap(([name, booking]) =>
+        (["refunded", "refunded before settlement", "voided"] as const).map(
+          (money) => [name, money, booking] as const
+        )
+      )
+    )(
+      "gives up a booking %s whose payment was %s and leaves staff nothing to do",
+      async (_name, money, booking) => {
+        const payment = await waitingRecovery(booking);
+        answers.set(`order-${payment.attemptId}`, money);
+
+        expect(await deliverRecoveries()).toEqual(["refund_required"]);
+
+        expect(await read(payment)).toMatchObject({
+          reservation: "cancelled",
+          recovery: "refund_required",
+        });
+        expect(await readRefund(payment.attemptId)).toEqual({
+          state: "paid",
+          refund_state: "refunded",
+          refunded_amount_value: 35_000,
+          refund_target_value: null,
+        });
+        expect(fulfilled).toEqual([]);
+        expect(await readStaffItem(payment.reservationId)).toEqual({
+          queued: false,
+          group: "cancelled",
+          problems: [],
+        });
+      }
+    );
+
+    test.each(bookings)(
+      "gives up a booking %s refunded in part and has staff return the rest",
+      async (_name, booking) => {
+        const payment = await waitingRecovery(booking);
+        answers.set(`order-${payment.attemptId}`, "partly refunded");
+
+        expect(await deliverRecoveries()).toEqual(["refund_required"]);
+
+        expect(await read(payment)).toMatchObject({ reservation: "cancelled" });
+        expect(fulfilled).toEqual([]);
+        const staffItem = { queued: true, group: "attention", problems: [] };
+        expect(await readStaffItem(payment.reservationId)).toEqual(staffItem);
+
+        const checkRefund = () =>
+          run(
+            Effect.gen(function* () {
+              const attempts = yield* PaymentAttemptRepository;
+              const refunds = yield* PaymentRefundService;
+              const attempt = yield* attempts.findById(
+                paymentAttemptIdSchema.make(payment.attemptId)
+              );
+              if (!attempt || !isProviderPaymentAttempt(attempt))
+                return yield* Effect.die("Expected a card payment.");
+              return yield* refunds.reconcileAttempt({
+                attempt,
+                correlationId: payment.reservationId,
+              });
+            }).pipe(Effect.provide(services()))
+          );
+        expect(await checkRefund()).toBe("below_target");
+        expect(await readStaffItem(payment.reservationId)).toEqual(staffItem);
+
+        answers.set(`order-${payment.attemptId}`, "refunded");
+        expect(await checkRefund()).toBe("recorded");
+        expect(await readStaffItem(payment.reservationId)).toMatchObject({
+          queued: false,
+        });
+      }
+    );
   });
 
   describe("when the queue is down as the payment arrives", () => {
@@ -937,6 +1125,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
 
   test("queues a recovery again after its own message ran out of retries", async () => {
     const payment = await insertEndedCard({ reservation: "cancelled" });
+    reportPaid(payment.attemptId);
     await startRecovery(payment, 10);
     // The queue still remembers the spent message's name and drops a repeat.
     await run(
@@ -956,6 +1145,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
 
   test("takes over a recovery whose run died, but not one still running", async () => {
     const payment = await insertEndedCard({ reservation: "cancelled" });
+    reportPaid(payment.attemptId);
     await startRecovery(payment);
     const setClaimAge = (minutes: number) =>
       pool.query(

@@ -64,7 +64,8 @@ type PaymentRecords = {
   /** The payment ended unpaid while its provider still holds money of it. */
   readonly unsettled?:
     | "workspace_money_not_captured"
-    | "workspace_payment_mismatch";
+    | "workspace_payment_mismatch"
+    | "workspace_payment_partly_refunded";
   /** A QR transfer whose state its payment attempt doesn't carry. */
   readonly transfer?: Transfer;
   /** The customer withdrew; the amount owed until the booking is cancelled. */
@@ -130,6 +131,11 @@ const paymentRecords: readonly PaymentRecords[] = [
     name: "payment-mismatch",
     provider: "nexi",
     unsettled: "workspace_payment_mismatch",
+  },
+  {
+    name: "payment-partly-refunded",
+    provider: "nexi",
+    unsettled: "workspace_payment_partly_refunded",
   },
   { name: "withdrawn", withdrawalRefund: 0 },
   { name: "withdrawn-owing", withdrawalRefund: 12_000 },
@@ -705,7 +711,11 @@ describe.skipIf(!testDatabase)(
       60_000
     );
 
-    test.each(["money-not-captured", "payment-mismatch"])(
+    test.each([
+      "money-not-captured",
+      "payment-mismatch",
+      "payment-partly-refunded",
+    ])(
       "staff see every booking with a payment of this kind: %s",
       async (name) => {
         const reservations = await run((administration) =>

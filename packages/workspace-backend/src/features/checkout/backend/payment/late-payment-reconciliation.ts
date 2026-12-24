@@ -70,11 +70,14 @@ const requeueStalledRecoveries = Effect.fn(
 const findUnsettledProblem = (
   verification: PaymentVerification
 ): UnsettledPaymentProblem | undefined => {
-  if (!verification.mayHoldMoney || verification.moneyReturned) {
+  if (!verification.mayHoldMoney || verification.moneyReturned === "fully") {
     return undefined;
   }
   if (verification.mismatches.length > 0) return "mismatch";
-  return verification.status === "pending" ? "not_captured" : undefined;
+  if (verification.status !== "pending") return undefined;
+  return verification.moneyReturned === "partly"
+    ? "partly_refunded"
+    : "not_captured";
 };
 
 /** The provider couldn't be asked about a payment. */

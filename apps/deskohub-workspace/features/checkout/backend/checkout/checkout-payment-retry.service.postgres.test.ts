@@ -50,6 +50,7 @@ import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.s
 import { PaymentRetryHoldService } from "../holds/payment-retry-hold.service";
 import { ReservationHoldCleanupScheduleService } from "../holds/reservation-hold-cleanup-queue.service";
 import { UnpaidHoldRelease } from "../holds/unpaid-hold-release.service";
+import { latePaymentMoneyAnswering } from "../payment/late-payment-money.test-utils";
 import { LatePaymentRecoveryService } from "../payment/late-payment-recovery.service";
 import type { RetriedPaymentAttempt } from "../payment/payment-provider";
 import { AttemptPromotionCodesRepository } from "../repositories/attempt-promotion-codes.repository";
@@ -370,7 +371,9 @@ describe.skipIf(!testDatabase)(
             )
           )
         ),
-        LatePaymentRecoveryService.Default,
+        LatePaymentRecoveryService.Default.pipe(
+          Layer.provide(latePaymentMoneyAnswering())
+        ),
         payableCheckoutFromReservations
       ).pipe(Layer.provideMerge(withRelease));
       const runRetry = <A, E>(

@@ -101,7 +101,7 @@ export const verification = (
     operationId: providerOperationId,
     operationCount: 1,
     operationsHoldNoMoney: false,
-    moneyReturned: false,
+    money: "kept",
     amount: "29000",
     currency: "CZK",
     authorizedAmount: undefined,

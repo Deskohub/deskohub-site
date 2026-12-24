@@ -44,6 +44,7 @@ import {
   latePaymentAfterAdministrationCancellationFailureCode,
 } from "../repositories/late-payment-recovery.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
+import { latePaymentMoneyAnswering } from "./late-payment-money.test-utils";
 import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
@@ -96,6 +97,7 @@ describe.skipIf(!testDatabase)(
       Layer.provideMerge(
         Layer.mergeAll(
           repositories,
+          latePaymentMoneyAnswering(),
           WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
           Layer.mock(DotyposService, dotypos),
           Layer.mock(AccountingDocumentSnapshots, {
@@ -481,6 +483,7 @@ describe.skipIf(!testDatabase)(
         Layer.provide(
           Layer.mergeAll(
             repositories,
+            latePaymentMoneyAnswering(),
             WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
             provider,
             TeamTableHoldClaims.Default.pipe(

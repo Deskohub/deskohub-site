@@ -20,7 +20,7 @@ export const nexiVerificationFixture = (
     operationId: NexiOperationIdSchema.make("operation-id"),
     operationCount: 1,
     operationsHoldNoMoney: false,
-    moneyReturned: false,
+    money: "kept",
     amount: "35000",
     currency: "CZK",
     authorizedAmount: undefined,

@@ -5,6 +5,8 @@ import {
   isMoneylessNexiPaymentOperation,
   isNexiFailureResult,
   isNexiPaymentReturned,
+  summarizeKeptNexiMoney,
+  summarizeNexiReturns,
 } from "./payment-operations";
 
 describe("Nexi payment operation results", () => {
@@ -157,7 +159,117 @@ describe("money given back", () => {
       ],
     ],
     ["an unknown operation", [operation("SOMETHING_NEW", "EXECUTED")]],
+    ["a refund without its payment", [operation("REFUND", "VOIDED")]],
   ] as const)("is not assumed after %s", (_name, operations) => {
     expect(isNexiPaymentReturned(operations)).toBe(false);
+  });
+
+  const refund = (amount?: string) => operation("REFUND", "EXECUTED", amount);
+
+  // Nexi keeps a refunded payment `EXECUTED`, so its result alone reads as paid.
+  test.each([
+    ["nothing given back", [captured], "kept"],
+    ["an authorization and its capture", [authorized, captured], "kept"],
+    ["a failed refund", [captured, operation("REFUND", "FAILED")], "kept"],
+    [
+      "a refund still running",
+      [captured, operation("REFUND", "PENDING")],
+      "kept",
+    ],
+    ["a full refund", [authorized, captured, refund()], "returned"],
+    [
+      "a refund made before settlement",
+      [captured, operation("REFUND", "VOIDED")],
+      "returned",
+    ],
+    ["a void", [authorized, captured, operation("VOID", "VOIDED")], "returned"],
+    [
+      "a capture reported as refunded",
+      [
+        operation("AUTHORIZATION", "EXECUTED"),
+        operation("CAPTURE", "REFUNDED"),
+      ],
+      "returned",
+    ],
+    ["a partial refund", [captured, refund("100")], "partly_returned"],
+    [
+      "a refund without an amount",
+      [captured, { operationType: "REFUND", operationResult: "EXECUTED" }],
+      "partly_returned",
+    ],
+    ["a refund above the payment", [captured, refund("40000")], "returned"],
+    [
+      "a second payment after the first was refunded",
+      [captured, refund(), captured],
+      "kept",
+    ],
+    [
+      "a second payment, with more than the first refunded",
+      [captured, refund("36000"), captured],
+      "partly_returned",
+    ],
+    [
+      "a second authorization after the first was refunded",
+      [captured, refund(), authorized, authorized],
+      "not_captured",
+    ],
+    [
+      "a voided authorization",
+      [authorized, operation("VOID", "VOIDED")],
+      "returned",
+    ],
+    ["an authorization", [authorized], "not_captured"],
+    [
+      "an authorization voided in part",
+      [authorized, operation("VOID", "VOIDED", "100")],
+      "not_captured",
+    ],
+    ["nothing", [], "not_captured"],
+    [
+      "a voided try next to a captured one",
+      [operation("AUTHORIZATION", "VOIDED"), authorized, captured],
+      "kept",
+    ],
+    // Whose money went back isn't certain, so staff have to look.
+    [
+      "a voided authorization and a capture that may be its own",
+      [operation("AUTHORIZATION", "VOIDED"), captured],
+      "partly_returned",
+    ],
+    [
+      "a void that may belong to either of two payments",
+      [authorized, operation("VOID", "VOIDED"), authorized, captured],
+      "partly_returned",
+    ],
+    [
+      "a refunded capture, its refund, and a second capture",
+      [operation("CAPTURE", "REFUNDED"), refund(), captured],
+      "partly_returned",
+    ],
+  ] as const)("money after %s", (_name, operations, expected) => {
+    expect(summarizeKeptNexiMoney(operations, "35000")).toBe(expected);
+  });
+
+  test.each([
+    ["nothing given back", [authorized, captured], undefined],
+    ["a partial refund", [captured, refund("5000")], 5000],
+    ["a full refund", [authorized, captured, refund()], 35_000],
+    [
+      "a void of the captured payment",
+      [authorized, captured, operation("VOID", "VOIDED")],
+      35_000,
+    ],
+    [
+      "a partial refund and a void of the rest",
+      [captured, refund("5000"), operation("VOID", "VOIDED", "30000")],
+      35_000,
+    ],
+    [
+      "a void of an uncaptured authorization",
+      [authorized, operation("VOID", "VOIDED")],
+      undefined,
+    ],
+  ] as const)("records as given back after %s", (_name, operations, amount) => {
+    expect(summarizeNexiReturns(operations)?.amount).toBe(amount);
   });
 });

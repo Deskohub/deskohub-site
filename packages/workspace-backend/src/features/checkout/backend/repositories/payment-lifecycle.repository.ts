@@ -1626,8 +1626,6 @@ export class PaymentLifecycleRepository extends Context.Service<
                 return yield* terminalTransitions.markTerminal(input);
               }
 
-              // A hosted-session outcome ends that method only. The reservation
-              // and its accepted claims remain available for QR through the cutoff.
               const workspaceReservationId = reservationIdForOrder(
                 input.orderId
               );
@@ -1635,10 +1633,23 @@ export class PaymentLifecycleRepository extends Context.Service<
                 "markTerminal",
                 workspaceReservationId
               );
+              // The same locks as a starting QR payment, so exactly one of the
+              // two sees the other.
               yield* ReferralInvitationLedger.lockFirstBooking({
                 dotyposCustomerId,
                 records: "nothing",
               });
+              const [reservation] = yield* db
+                .select()
+                .from(workspaceReservations)
+                .where(eq(workspaceReservations.id, workspaceReservationId))
+                .limit(1)
+                .for("update");
+              const [{ qrAttemptId } = window] = yield* db
+                .select({ qrAttemptId: reservationPaymentWindows.qrAttemptId })
+                .from(reservationPaymentWindows)
+                .where(eq(reservationPaymentWindows.orderId, input.orderId))
+                .limit(1);
               const [previous] = yield* db
                 .select({
                   state: paymentAttempts.state,
@@ -1648,6 +1659,20 @@ export class PaymentLifecycleRepository extends Context.Service<
                 .where(eq(paymentAttempts.id, input.id))
                 .limit(1)
                 .for("update");
+              if (
+                qrAttemptId === null &&
+                // Without a card page the customer is still choosing how to pay.
+                previous?.state !== "created" &&
+                reservation?.reservationState === "held" &&
+                reservation.paymentState === "pending" &&
+                reservation.activePaymentAttemptId === input.id
+              ) {
+                return yield* terminalTransitions.markTerminal(input);
+              }
+
+              // The customer may have scanned the QR code already, so the
+              // reservation and its claims stay for that transfer until the
+              // window ends. Only the card payment is over.
               const terminalAt = Temporal.Now.instant();
               const attempt = yield* markPaymentAttemptTerminal({
                 ...input,

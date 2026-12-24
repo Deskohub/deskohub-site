@@ -789,6 +789,176 @@ describe.skipIf(!testDatabase)(
       }
     });
 
+    describe("a declined card on an order payable by card or QR", () => {
+      const accountKey = "synthetic-fio-account";
+
+      const startCardWithVoucher = async (pageOpened = true) => {
+        const repository = await makeRepository();
+        const customer = paymentLifecycleCustomerId();
+        const voucher = await createVoucher(customer);
+        const makeAdmission = (reservation: Reservation) =>
+          makeCodeAdmission({
+            reservation,
+            dotyposCustomerId: customer,
+            candidate: voucher.candidate,
+            firstServiceDate: "2099-01-01",
+          });
+        const reservation = await createHeldReservation(customer);
+        const admission = makeAdmission(reservation);
+        const orderId = standaloneReservationOrderId(reservation.id);
+        const card = await Effect.runPromise(
+          admit(repository, reservation, admission, { accountKey })
+        );
+        if (pageOpened) {
+          await Effect.runPromise(
+            repository.attachProviderSession({
+              id: card.id,
+              securityToken: "synthetic-security-token",
+              providerRedirectUrl: "https://nexi.example.test/pay",
+            })
+          );
+        }
+        return {
+          card,
+          decline: repository.markTerminal({
+            id: card.id,
+            orderId,
+            state: "failed",
+            failureCode: "nexi_declined",
+          }),
+          payAgain: async () => {
+            const next = await createHeldReservation(customer);
+            return Effect.runPromise(
+              Effect.result(admit(repository, next, makeAdmission(next)))
+            );
+          },
+          readOrder: async () => {
+            const [order] = await Effect.runPromise(
+              testDatabase.db
+                .select({
+                  paymentState: workspaceReservations.paymentState,
+                  reservationState: workspaceReservations.reservationState,
+                })
+                .from(workspaceReservations)
+                .where(eq(workspaceReservations.id, reservation.id))
+            );
+            return order;
+          },
+          repository,
+          orderId,
+          startQr: repository
+            .createPendingQrAttempt({
+              orderId,
+              amount: admission.admission.amount,
+              locale: admission.locale,
+              publicPayment: { accountKey, useAcceptedCommitment: true },
+            })
+            .pipe(
+              Effect.provideService(FioPollWake, { wake: () => Effect.void })
+            ),
+        };
+      };
+
+      test("ends the order and frees its voucher when no QR payment was started", async () => {
+        const order = await startCardWithVoucher();
+        const ended = await Effect.runPromise(order.decline);
+        expect(ended).toMatchObject({
+          changed: true,
+          attempt: { state: "failed" },
+        });
+        expect(await order.readOrder()).toEqual({
+          paymentState: "failed",
+          reservationState: "held",
+        });
+        expect(await Effect.runPromise(order.decline)).toMatchObject({
+          changed: false,
+        });
+        expect(await order.payAgain()).toMatchObject({ _tag: "Success" });
+      });
+
+      test("keeps the order for a QR payment the customer may already have sent", async () => {
+        const order = await startCardWithVoucher();
+        const qr = await Effect.runPromise(order.startQr);
+        await Effect.runPromise(order.decline);
+        expect(await order.readOrder()).toEqual({
+          paymentState: "pending",
+          reservationState: "held",
+        });
+        expect(await order.payAgain()).toMatchObject({
+          failure: { reason: "claim_conflict" },
+        });
+        expect(
+          await Effect.runPromise(
+            order.repository.recordVerifiedQrPayment({
+              orderId: order.orderId,
+              id: qr.id,
+              providerOperationId: "synthetic-fio-after-decline",
+              paidAt: Temporal.Now.instant(),
+            })
+          )
+        ).toMatchObject({ status: "winner" });
+      });
+
+      test("keeps the order payable by QR when the card page never opened", async () => {
+        const order = await startCardWithVoucher(false);
+        await Effect.runPromise(order.decline);
+        expect((await order.readOrder())?.paymentState).toBe("pending");
+        await Effect.runPromise(order.startQr);
+      });
+
+      test("never shows a QR code for an order that ends at the same moment", async () => {
+        const outcomes = await Promise.all(
+          ["decline first", "QR first", "together", "together"].map(
+            async (sequence) => {
+              const order = await startCardWithVoucher();
+              const decline = () => Effect.runPromise(order.decline);
+              const startQr = () =>
+                Effect.runPromise(Effect.result(order.startQr));
+              if (sequence === "decline first") await decline();
+              const [qr] =
+                sequence === "QR first"
+                  ? [await startQr(), await decline()]
+                  : await Promise.all([
+                      startQr(),
+                      sequence === "together" ? decline() : undefined,
+                    ]);
+              return {
+                sequence,
+                qrStarted: qr._tag === "Success",
+                paymentState: (await order.readOrder())?.paymentState,
+              };
+            }
+          )
+        );
+        for (const { qrStarted, paymentState } of outcomes) {
+          expect(paymentState).toBe(qrStarted ? "pending" : "failed");
+        }
+        expect(outcomes[0]?.qrStarted).toBe(false);
+        expect(outcomes[1]?.qrStarted).toBe(true);
+      });
+
+      test("recovers a second card try captured after the decline", async () => {
+        const order = await startCardWithVoucher();
+        await Effect.runPromise(order.decline);
+        const captured = await Effect.runPromise(
+          order.repository.markPaid({
+            id: order.card.id,
+            orderId: order.orderId,
+            providerOperationId: "synthetic-second-try",
+            paidAt: Temporal.Now.instant(),
+          })
+        );
+        expect(captured.settlement).toBe("recovery_pending");
+        const recoveries = await Effect.runPromise(
+          testDatabase.db
+            .select({ state: latePaymentRecoveries.state })
+            .from(latePaymentRecoveries)
+            .where(eq(latePaymentRecoveries.paymentAttemptId, order.card.id))
+        );
+        expect(recoveries).toEqual([{ state: "pending" }]);
+      });
+    });
+
     test("records required Nexi refund for a verified card after forced cancellation", async () => {
       const repository = await makeRepository();
       const customer = paymentLifecycleCustomerId();

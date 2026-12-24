@@ -3,10 +3,13 @@ import { paymentAttempts } from "../../../../db/schema";
 
 /**
  * Why money the provider reports on a payment that ended unpaid needs staff:
- * it is held but not captured, or it doesn't match the payment Workspace asked
- * for. Workspace can settle neither.
+ * it is held but not captured, it doesn't match the payment Workspace asked for,
+ * or part of it was refunded. Workspace can settle none of them.
  */
-export type UnsettledPaymentProblem = "not_captured" | "mismatch";
+export type UnsettledPaymentProblem =
+  | "not_captured"
+  | "mismatch"
+  | "partly_refunded";
 
 /**
  * Kept as the attempt's last provider status. The attempt keeps its failure
@@ -15,6 +18,7 @@ export type UnsettledPaymentProblem = "not_captured" | "mismatch";
 export const unsettledProviderMoneyStatuses = {
   not_captured: "workspace_money_not_captured",
   mismatch: "workspace_payment_mismatch",
+  partly_refunded: "workspace_payment_partly_refunded",
 } as const satisfies Record<UnsettledPaymentProblem, string>;
 
 const statuses = Object.values(unsettledProviderMoneyStatuses);
@@ -30,4 +34,5 @@ export const unsettledPaymentProblem = sql<UnsettledPaymentProblem | null>`case
   when ${paymentAttempts.state} = 'paid' then null
   when ${paymentAttempts.lastProviderStatus} = ${unsettledProviderMoneyStatuses.not_captured} then 'not_captured'
   when ${paymentAttempts.lastProviderStatus} = ${unsettledProviderMoneyStatuses.mismatch} then 'mismatch'
+  when ${paymentAttempts.lastProviderStatus} = ${unsettledProviderMoneyStatuses.partly_refunded} then 'partly_refunded'
 end`;
