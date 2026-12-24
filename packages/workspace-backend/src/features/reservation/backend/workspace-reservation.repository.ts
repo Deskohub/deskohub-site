@@ -109,7 +109,6 @@ import { supersedableReservationPaymentStates } from "./reservation-supersession
 import {
   decodeRows,
   encode,
-  storedReservationKind,
   type WorkspaceReservationDetailsMalformedError,
 } from "./stored-reservation-details";
 import {
@@ -2447,21 +2446,6 @@ export class WorkspaceReservationRepository extends Context.Service<
           },
           (effect, input) => effect.pipe(Effect.annotateLogs(input))
         ),
-        selectTeamTableDotyposReservationIds: Effect.fn(
-          "workspaceReservations.selectTeamTableDotyposReservationIds"
-        )(function* (ids) {
-          const rows = yield* db
-            .select({ id: workspaceReservations.dotyposReservationId })
-            .from(workspaceReservations)
-            .where(
-              and(
-                inArray(workspaceReservations.dotyposReservationId, ids),
-                eq(storedReservationKind, "table")
-              )
-            )
-            .pipe(retryDatabaseRead);
-          return rows.flatMap(({ id }) => (id ? [id] : []));
-        }),
         ...makeAvailabilityClaims(db),
         hasAttachedOpenSpaceMove: Effect.fn(
           "workspaceReservations.hasAttachedOpenSpaceMove"

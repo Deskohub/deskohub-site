@@ -176,6 +176,7 @@ const makeAssignmentLayer = (
         }),
         Layer.mock(WorkspaceReservationRepository, {
           selectLocalTableCapacity: () => Effect.succeed([]),
+          selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
           selectPendingPassDayCapacity: () => Effect.succeed([]),
           selectExpiredHoldDotyposReservationIds: () =>
             Effect.succeed(

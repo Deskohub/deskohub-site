@@ -18,11 +18,20 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
+import { emptyPassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import {
+  endLostPassDays,
+  judgeUnlimitedPassDays,
+  type LostPassDates,
+  readUnlimitedPassDays,
+} from "../backend/settle-unlimited-pass-days";
 import { cancelPassUnlimitedAutoRenewal } from "../backend/unlimited-auto-renewal-ledger";
-import { withUnlimitedPassCapacityForDates } from "../backend/unlimited-pass-capacity";
-import { readUnlimitedPassDays } from "../backend/unlimited-pass-holds";
+import {
+  type UnlimitedPassCapacityPlan,
+  withUnlimitedPassCapacityForDates,
+} from "../backend/unlimited-pass-capacity";
 import {
   makeUnlimitedPassDayRows,
   readUnlimitedPassDesk,
@@ -98,89 +107,128 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
   if (selection.tier !== "open-space" && !desk) {
     return yield* new PassChangeRefused({ reason: "capacity" });
   }
+  // Another change may be moving these bookings, so none may be pending.
+  const { held, lost } = yield* transaction(
+    Effect.andThen(
+      ensureActiveUnlimited(passId),
+      requireNoPendingPassChange(passId)
+    )
+  ).pipe(
+    Effect.andThen(judgeUnlimitedPassDays(purchase)),
+    WorkspaceLockSections.passPurchaseFulfillment(passId)
+  );
+  // A day whose booking the member kept has that booking already.
+  const bookedDates = new Set<string>(held.map(({ day }) => day.serviceDate));
   const dates = getPlainDatesBetween(
     Temporal.PlainDate.from(change.expectedValidUntil),
     Temporal.PlainDate.from(change.lastDay)
+  ).filter((date) => !bookedDates.has(date.toString()));
+  const first = (yield* readUnlimitedPassDays(passId)).find(
+    (day) => day.serviceDate === purchase.validFrom
   );
-  const days = yield* readUnlimitedPassDays(passId);
-  const first = days.find((day) => day.serviceDate === purchase.validFrom);
   if (!first) return yield* new PassChangeRefused({ reason: "changed" });
 
-  return yield* withUnlimitedPassCapacityForDates(
-    { selection, dates, preferredDeskId: desk },
-    (plan) =>
-      transaction(
-        Effect.gen(function* () {
-          const { db } = yield* WorkspaceTransaction;
-          const locked = yield* ensureActiveUnlimited(passId);
-          if (
-            locked.purchase.validUntil !== change.expectedValidUntil ||
-            locked.purchase.holderAccountId !== purchase.holderAccountId
-          ) {
-            return yield* new PassChangeRefused({ reason: "changed" });
-          }
-          yield* requireNoPendingPassChange(passId);
-          if (desk && plan.pinnedDesk?.id !== desk) {
-            return yield* new PassChangeRefused({ reason: "capacity" });
-          }
-          yield* requireUnlimitedPassWindow({
-            orderId: passId,
-            holderAccountId: purchase.holderAccountId,
-            validFrom: purchase.validFrom,
-            validUntil,
-          });
-          yield* requireNoPassSuccessor(passId);
-          const rows = yield* makeUnlimitedPassDayRows({
-            orderId: passId,
-            selection,
-            buyerAccountId: purchase.buyerAccountId,
-            holderCustomerId: first.dotyposCustomerId,
-            days: plan.days.map(({ tableId, serviceDate }) => ({
-              tableId,
-              serviceDate: plainDateStringSchema.make(serviceDate.toString()),
-            })),
-            holdsExpireAt: getReservationHoldExpiresAt(now),
-            locale: purchase.locale,
-          });
-          for (const row of rows) {
-            const [replaced] = yield* db
-              .update(workspaceReservations)
-              .set({
-                ...row,
-                passDayHoldRequestedAt: null,
-                passDayHoldGeneration: null,
-                dotyposReservationId: null,
-                reservationHoldExpiredAt: null,
-                reservationCancelledAt: null,
-                reservationCreatedAt: null,
-                reservationConfirmedAt: null,
-                paidAt: null,
-                fulfilledAt: null,
-                failureCode: null,
-                updatedAt: now,
-              })
-              .where(
-                and(
-                  eq(workspaceReservations.id, row.id),
-                  inArray(workspaceReservations.reservationState, [
-                    "cancelled",
-                    "hold_expired",
-                  ])
-                )
-              )
-              .returning({ id: workspaceReservations.id });
-            if (replaced) continue;
-            const [inserted] = yield* db
-              .insert(workspaceReservations)
-              .values(row)
-              .onConflictDoNothing()
-              .returning({ id: workspaceReservations.id });
-            if (!inserted)
-              return yield* new PassChangeRefused({ reason: "changed" });
-          }
-          return yield* insertPassChange(input, actor, now, "pending");
+  const storeDays = Effect.fnUntraced(function* (
+    plan: UnlimitedPassCapacityPlan,
+    lostDates: LostPassDates
+  ) {
+    const { db } = yield* WorkspaceTransaction;
+    const rows = yield* makeUnlimitedPassDayRows({
+      orderId: passId,
+      selection,
+      buyerAccountId: purchase.buyerAccountId,
+      holderCustomerId: first.dotyposCustomerId,
+      days: plan.days.map(({ tableId, serviceDate }) => ({
+        tableId,
+        serviceDate: plainDateStringSchema.make(serviceDate.toString()),
+      })),
+      holdsExpireAt: getReservationHoldExpiresAt(now),
+      locale: purchase.locale,
+    });
+    for (const row of rows) {
+      const [replaced] = yield* db
+        .update(workspaceReservations)
+        .set({
+          ...row,
+          passDayHoldRequestedAt: null,
+          passDayHoldGeneration: null,
+          dotyposReservationId: null,
+          reservationHoldExpiredAt: null,
+          reservationCancelledAt: null,
+          reservationCreatedAt: null,
+          reservationConfirmedAt: null,
+          paidAt: null,
+          fulfilledAt: null,
+          failureCode: null,
+          updatedAt: now,
         })
-      ).pipe(WorkspaceLockSections.passPurchaseFulfillment(passId))
+        .where(
+          and(
+            eq(workspaceReservations.id, row.id),
+            inArray(workspaceReservations.reservationState, [
+              "cancelled",
+              "hold_expired",
+            ])
+          )
+        )
+        .returning({ id: workspaceReservations.id });
+      if (replaced) continue;
+      const [inserted] = yield* db
+        .insert(workspaceReservations)
+        .values(row)
+        .onConflictDoNothing()
+        .returning({ id: workspaceReservations.id });
+      if (!inserted) return yield* new PassChangeRefused({ reason: "changed" });
+    }
+    return yield* insertPassChange(input, actor, now, "pending", {
+      ...emptyPassTransferProgress,
+      booked: rows.map(({ serviceDate }) => serviceDate),
+      ...lostDates,
+    });
+  });
+
+  const bookDays = (plan: UnlimitedPassCapacityPlan) =>
+    transaction(
+      Effect.gen(function* () {
+        const locked = yield* ensureActiveUnlimited(passId);
+        if (
+          locked.purchase.validUntil !== change.expectedValidUntil ||
+          locked.purchase.holderAccountId !== purchase.holderAccountId
+        ) {
+          return yield* new PassChangeRefused({ reason: "changed" });
+        }
+        yield* requireNoPendingPassChange(passId);
+        if (desk && plan.days.length > 0 && plan.pinnedDesk?.id !== desk) {
+          return yield* new PassChangeRefused({ reason: "capacity" });
+        }
+        yield* requireUnlimitedPassWindow({
+          orderId: passId,
+          holderAccountId: purchase.holderAccountId,
+          validFrom: purchase.validFrom,
+          validUntil,
+        });
+        yield* requireNoPassSuccessor(passId);
+        // A refused extension ends no day, so the next change still finds them.
+        return yield* endLostPassDays(lost, (dates) => storeDays(plan, dates));
+      })
+    ).pipe(
+      Effect.catchTag("PassDayBookingChanged", () =>
+        Effect.fail(new PassChangeRefused({ reason: "changed" }))
+      ),
+      WorkspaceLockSections.passPurchaseFulfillment(passId)
+    );
+  if (dates.length === 0)
+    return yield* bookDays({ days: [], pinnedDesk: null });
+  return yield* withUnlimitedPassCapacityForDates(
+    {
+      selection,
+      dates,
+      preferredDeskId: desk,
+      lostReservationIds: new Set(
+        lost.map(({ day }) => day.dotyposReservationId)
+      ),
+    },
+    bookDays
   );
 });
 
@@ -286,12 +334,8 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
             .set({ status: "cancelled", accessEndsOn })
             .where(eq(passPurchases.id, passId));
           yield* cancelPassUnlimitedAutoRenewal(passId, now);
-          return yield* insertPassChange(
-            input,
-            actor,
-            now,
-            accessEndsOn < purchase.validUntil ? "pending" : "completed"
-          );
+          // Even on the last day, staff may have moved a booking past the end.
+          return yield* insertPassChange(input, actor, now, "pending");
         })
       ).pipe(WorkspaceLockSections.passPurchaseFulfillment(passId));
     }).pipe(WorkspaceLockSections.unlimitedPassRecovery(passId));

@@ -69,6 +69,7 @@ const dotypos = Layer.mock(DotyposService, {
   updateReservation: () => Effect.succeed(sampleReservation),
   cancelReservation: () => Effect.fail(failure),
   confirmReservation: () => Effect.succeed(sampleReservation),
+  setReservationStatusIf: () => Effect.succeed(sampleReservation),
   restoreCancelledReservation: () =>
     Effect.succeed({
       _tag: "Restored" as const,
@@ -127,6 +128,28 @@ describe("Dotypos reservation writes", () => {
       [reservationRecordTags.records, { expire: 1 }],
     ]);
   });
+
+  test.each([
+    [
+      "CANCELLED",
+      [availabilityTags.reservations, reservationRecordTags.records],
+    ],
+    ["CONFIRMED", [reservationRecordTags.records]],
+  ] as const)(
+    "expire what a checked change to %s affects",
+    async (status, tags) => {
+      await runWithDotypos((service) =>
+        service.setReservationStatusIf({
+          reservationId,
+          status,
+          check: () => Effect.void,
+        })
+      );
+      expect(revalidateTag.mock.calls).toEqual(
+        tags.map((tag) => [tag, { expire: 1 }])
+      );
+    }
+  );
 
   test("expire the snapshot even when a write fails", async () => {
     const result = await runWithDotypos((service) =>

@@ -355,6 +355,18 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     await pool.query(
       "update unlimited_pass_day_moves set settled_at = now() where target_reservation_id = 'synthetic-staged-hold'"
     );
+    // Staff moved a day past the cutoff, and its release has not finished.
+    const setFirstDay = (state: string) =>
+      pool.query(
+        `update workspace_reservations set reservation_state = $2
+         where pass_id = $1 and service_date = '2027-03-27'`,
+        [pass.id, state]
+      );
+    await setFirstDay("cancelling");
+    await expect(settleCancellation(statement)).rejects.toThrow(
+      "still has days to release"
+    );
+    await setFirstDay("confirmed");
     await settleCancellation(statement);
     const remaining = await pool.query(
       `select service_date::text from workspace_reservations
