@@ -461,6 +461,20 @@ describe.skipIf(!testDatabase)(
         expect(await booking.readClaim()).toBe("released");
       }));
 
+    test("returns the entry of a delivered booking while its new access details are sent", () =>
+      withBooking({}, async (booking) => {
+        await booking.query(
+          "update workspace_reservations set fulfillment_state = 'processing', fulfilled_at = now() where id = $1",
+          [booking.reservationId]
+        );
+
+        expect(Result.isSuccess(await booking.cancel())).toBe(true);
+        expect(await booking.readClaim()).toBe("released");
+
+        expect(Result.isSuccess(await booking.restore())).toBe(true);
+        expect(await booking.readClaim()).toBe("consumed");
+      }));
+
     test("returns an entry still held for a payment staff force to end", () =>
       withBooking({}, async (booking) => {
         await booking.query(
