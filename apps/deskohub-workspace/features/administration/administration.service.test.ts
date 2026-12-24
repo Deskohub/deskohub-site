@@ -1395,6 +1395,9 @@ describe("AdministrationService", () => {
                         row.customerId,
                         row.failureCode,
                         row.fulfillmentState,
+                        row.fulfillmentState === "fulfilled"
+                          ? "2026-08-01 10:00:00+00"
+                          : null,
                         row.paymentState,
                         row.reservationState,
                       ]),
@@ -1639,7 +1642,17 @@ describe("AdministrationService", () => {
     let listReservationsCalls = 0;
     const database = await makeRecordingWorkspaceDatabase();
     database.setRows([
-      [["reservation-1", "customer-1", null, "fulfilled", "paid", "confirmed"]],
+      [
+        [
+          "reservation-1",
+          "customer-1",
+          null,
+          "fulfilled",
+          "2026-08-01 10:00:00+00",
+          "paid",
+          "confirmed",
+        ],
+      ],
       [],
     ]);
     const administrationLayer = testAdministrationLayer.pipe(
@@ -1734,6 +1747,7 @@ describe("AdministrationService", () => {
                       "customer",
                       null,
                       "fulfilled",
+                      "2026-08-01 10:00:00+00",
                       "paid",
                       "confirmed",
                     ]),
@@ -2255,6 +2269,7 @@ describe("AdministrationService", () => {
         row.dotyposReservationId,
         row.reservationDetails,
         row.fulfillmentState,
+        row.fulfillmentState === "fulfilled" ? "2026-08-01 10:00:00+00" : null,
         row.paymentState,
         row.reservationState,
       ]),
@@ -2926,6 +2941,7 @@ describe("AdministrationService", () => {
         row.dotyposReservationId,
         row.reservationDetails,
         row.fulfillmentState,
+        row.fulfillmentState === "fulfilled" ? "2026-08-01 10:00:00+00" : null,
         row.paymentState,
         row.reservationState,
       ]),

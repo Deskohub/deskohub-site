@@ -1,3 +1,4 @@
+import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
 import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
@@ -375,7 +376,10 @@ export function CheckoutStatusPage({
     locale,
     reservationPeople || undefined
   );
-  const supportTopic = checkoutStatusTraits[status.status].supportTopic;
+  const supportTopic =
+    !withdrawn && getOrderAccessUpdate(status)
+      ? "fulfillment_failed"
+      : checkoutStatusTraits[status.status].supportTopic;
   const supportContactHref =
     !canSwitchPayment?.qrPayment &&
     supportTopic &&
