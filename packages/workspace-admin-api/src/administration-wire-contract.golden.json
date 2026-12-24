@@ -5513,6 +5513,31 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "unsettledPayments": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "paymentAttemptId": {
+                              "$ref": "#/components/schemas/PaymentAttemptId"
+                            },
+                            "problem": {
+                              "type": "string",
+                              "enum": [
+                                "not_captured",
+                                "mismatch",
+                                "partly_refunded"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "paymentAttemptId",
+                            "problem"
+                          ],
+                          "additionalProperties": false,
+                          "description": "A card payment that ended unpaid in Workspace while Nexi still holds money of it. It pays for nothing here, so the operator has to return the money in Nexi: when problem is not_captured, by cancelling the authorization; when it is mismatch, by cancelling or refunding the payment after comparing its order with the reservation; when it is partly_refunded, by refunding the rest. Workspace asks Nexi again about every hour and drops the payment from this list once Nexi reports the money returned."
+                        }
                       }
                     },
                     "required": [

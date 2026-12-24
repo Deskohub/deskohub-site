@@ -13,6 +13,7 @@ import {
   emailRequestFingerprint,
   NetworkError,
 } from "@deskohub/email";
+import { readRetryAfter } from "@deskohub/provider-request/retry-after";
 import {
   Clock,
   Data,
@@ -31,7 +32,7 @@ import {
   postHogEmailMaxRetryAfter,
   postHogEmailRetryPolicy,
 } from "./posthog-email-connection";
-import { postHogFailureCode, readRetryAfter } from "./posthog-email-response";
+import { postHogFailureCode } from "./posthog-email-response";
 
 /** How the PostHog email provider sends. */
 export interface PostHogEmailProviderConfig extends PostHogEmailConnection {

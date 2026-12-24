@@ -358,6 +358,13 @@ function makeReservationHoldCleanupServiceLayer(
             "Reservation hold cancellation skipped: payment outcome unconfirmed"
           );
           yield* recordSkippedCleanupAttempt(input);
+          // The provider didn't answer, so the cleanup queue asks it again.
+          if (result === "provider_verification_failed") {
+            return yield* new ReservationHoldCleanupError({
+              message: "The payment provider could not be asked.",
+              cause: result,
+            });
+          }
           return "skipped" as const;
         }
         return undefined;

@@ -10,6 +10,7 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { eq } from "drizzle-orm";
@@ -370,7 +371,9 @@ describe.skipIf(!testDatabase)(
             )
           )
         ),
-        LatePaymentRecoveryService.Default,
+        LatePaymentRecoveryService.Default.pipe(
+          Layer.provide(latePaymentMoneyAnswering())
+        ),
         payableCheckoutFromReservations
       ).pipe(Layer.provideMerge(withRelease));
       const runRetry = <A, E>(

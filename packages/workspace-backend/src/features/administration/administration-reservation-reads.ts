@@ -53,7 +53,10 @@ import { getAdministrationReservationDateRange } from "@deskohub/workspace-domai
 import { getUniqueReservationId } from "@deskohub/workspace-domain/features/administration/reservation-lookup";
 import { getAdministrationReservationProduct } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import type { AdministrationReservationTimelineEvent } from "@deskohub/workspace-domain/features/administration/reservation-timeline";
-import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type {
+  CheckoutSessionKey,
+  PaymentAttemptId,
+} from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { workspaceCoworkTiers } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { DiscountApplicationId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -97,6 +100,7 @@ import {
   type ReservationInvoiceStanding,
   readReservationInvoiceStanding,
 } from "../accounting/reservation-invoice-standing";
+import type { UnsettledPaymentProblem } from "../checkout/backend/repositories/unsettled-provider-money";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import {
   asksCancelledInTime,
@@ -275,6 +279,11 @@ export type AdministrationReservationDetail = {
   readonly booking: AdministrationBookingSummary | null;
   readonly lifecycle: ReturnType<typeof getAdministrationReservationLifecycle>;
   readonly operatorNotice: AdministrationReservationOperatorNotice | null;
+  /** Payments that ended unpaid while Nexi still holds money of theirs. */
+  readonly unsettledPayments: readonly {
+    readonly paymentAttemptId: PaymentAttemptId;
+    readonly problem: UnsettledPaymentProblem;
+  }[];
   readonly timeline: readonly AdministrationTimelineItem[];
   readonly paymentAttempts: readonly AdministrationPaymentAttempt[];
   readonly orders: readonly AdministrationOrder[];
@@ -1267,6 +1276,11 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           ],
           history,
         }),
+        unsettledPayments: attemptRows.flatMap(({ id, unsettledProblem }) =>
+          unsettledProblem
+            ? [{ paymentAttemptId: id, problem: unsettledProblem }]
+            : []
+        ),
         paymentAttempts: attempts,
         orders,
         discounts: applicationRows.map((application) => ({

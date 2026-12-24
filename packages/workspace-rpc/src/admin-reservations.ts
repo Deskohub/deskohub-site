@@ -28,6 +28,7 @@ import {
   AdministrationReservationSort,
   AdministrationReservationSortDirection,
   AdministrationReservationWithdrawal,
+  AdministrationUnsettledPayment,
   AdministrationWithdrawalRetryResult,
   AdministrationWorkspaceReservationId,
 } from "./admin-reservation-contract";
@@ -359,6 +360,13 @@ export const AdminReservationDetail = Schema.Struct({
   lifecycle: AdminReservationLifecycle,
   operatorNotice: Schema.NullOr(AdminReservationOperatorNotice),
   timeline: Schema.Array(AdminTimelineItem),
+  /**
+   * Payments that ended unpaid while Nexi still holds money of theirs. Absent
+   * from a backend that predates it.
+   */
+  unsettledPayments: Schema.optionalKey(
+    Schema.Array(AdministrationUnsettledPayment)
+  ),
   paymentAttempts: Schema.Array(AdminPaymentAttempt),
   orders: Schema.Array(StaffOrder),
   discounts: Schema.Array(AdministrationDiscountApplication),

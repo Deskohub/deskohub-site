@@ -2241,6 +2241,66 @@ describe.skipIf(!testDatabase)(
         expect(attention.items.map((item) => item.id)).toEqual([id]);
       });
 
+      test("shows money held at Nexi first, and keeps what the restore owes beside it", async () => {
+        const id = await insertRestored("owed-and-held", {
+          cancellationEmailSentAt: cancelledAt,
+        });
+        const paymentAttemptId = paymentAttemptIdSchema.make(
+          `held-attempt-${runId}`
+        );
+        await Effect.runPromise(
+          testDatabase.db.insert(paymentAttempts).values({
+            id: paymentAttemptId,
+            workspaceReservationId: id,
+            provider: "nexi",
+            providerOrderId: NexiOrderIdSchema.make(
+              `H${runId.replaceAll("-", "").slice(0, 17)}`
+            ),
+            state: "expired",
+            failureCode: "synthetic_expiry",
+            lastProviderStatus: "workspace_money_not_captured",
+            amountValue: 12_000,
+            amountExponent: 2,
+            currency: "CZK",
+          })
+        );
+        const loadBoth = async () => {
+          const detail = await run(
+            (administration) => administration.loadReservation(id),
+            { getReservation: () => Effect.succeedNone }
+          );
+          return {
+            owed: detail?.restorationOwed,
+            unsettled: detail?.unsettledPayments,
+            status: detail?.reservation.status.code,
+            note:
+              detail && getAdministrationReservationNote(detail.reservation),
+          };
+        };
+        const owed = { email: true, invoice: false };
+
+        expect(await loadBoth()).toEqual({
+          owed,
+          unsettled: [{ paymentAttemptId, problem: "not_captured" }],
+          status: "recovery_review",
+          note: "payment_review",
+        });
+
+        // Staff cancelled the authorization in Nexi, and the job saw it.
+        await Effect.runPromise(
+          testDatabase.db
+            .update(paymentAttempts)
+            .set({ lastProviderStatus: "VOIDED" })
+            .where(eq(paymentAttempts.id, paymentAttemptId))
+        );
+        expect(await loadBoth()).toEqual({
+          owed,
+          unsettled: [],
+          status: "confirmation_issue",
+          note: "restoration_unfinished",
+        });
+      });
+
       test("owes nothing once finished, nor when a late payment confirmed the booking after its cancellation email", async () => {
         const finishedRestore = await insertRestored("finished-restore");
         const latePayment = await insertRestored("late-confirmation", {

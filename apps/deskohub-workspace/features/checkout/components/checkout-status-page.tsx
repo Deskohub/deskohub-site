@@ -234,11 +234,11 @@ const getReserveAgainPath = (
 };
 
 const getReserveAgainLabel = (
-  offersRetry: boolean,
+  retriesPayment: boolean,
   repeatsReservation: boolean,
   locale: Locale
 ) => {
-  if (offersRetry) return m.checkoutStatusTryAgain({}, { locale });
+  if (retriesPayment) return m.checkoutStatusTryAgain({}, { locale });
   return repeatsReservation
     ? m.checkoutStatusBookAgain({}, { locale })
     : m.checkoutStatusReserveAgain({}, { locale });
@@ -399,6 +399,8 @@ export function CheckoutStatusPage({
   const reviewSandbox = status.status !== "not_found" && status.reviewSandbox;
   const paymentPageReopenable =
     status.status !== "not_found" && status.paymentPageReopenable;
+  const paymentRetryClosed =
+    status.status !== "not_found" && !!status.paymentRetryUnavailable;
 
   const headline = (
     <CheckoutStatusHeadline
@@ -509,8 +511,10 @@ export function CheckoutStatusPage({
                   : getReservationAccessHref(status, locale, reviewSandbox)
               }
               reserveAgainLabel={getReserveAgainLabel(
-                offersRetry,
-                !!repeatSelection,
+                offersRetry && !paymentRetryClosed,
+                !!(paymentRetryClosed
+                  ? status.retrySelection
+                  : repeatSelection),
                 locale
               )}
               reserveAgainPath={reserveAgainPath}
@@ -523,7 +527,8 @@ export function CheckoutStatusPage({
                   : undefined
               }
               retriesPaymentFor={
-                checkoutStatusTraits[status.status].offersPaymentRetryInPlace
+                checkoutStatusTraits[status.status].offersPaymentRetryInPlace &&
+                !paymentRetryClosed
                   ? status.orderId
                   : undefined
               }
