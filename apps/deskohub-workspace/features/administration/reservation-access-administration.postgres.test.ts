@@ -237,9 +237,10 @@ const setUp = async (options: {
         storedActionOf(
           `administration.mutateReservationAccess.${mutation.kind}`,
           administrator,
-          ReservationAccessAdministration.use((service) =>
-            service.mutate(mutation)
-          )
+          Effect.gen(function* () {
+            const administration = yield* ReservationAccessAdministration;
+            return yield* administration.mutate(mutation);
+          })
         )
       )
     ).record;

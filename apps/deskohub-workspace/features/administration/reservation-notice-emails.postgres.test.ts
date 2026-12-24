@@ -409,11 +409,11 @@ describe.skipIf(!testDatabase)(
   () => {
     const withBooking = async (
       options: Parameters<typeof setUp>[0],
-      use: (booking: Awaited<ReturnType<typeof setUp>>) => Promise<void>
+      check: (booking: Awaited<ReturnType<typeof setUp>>) => Promise<void>
     ) => {
       const booking = await setUp(options);
       try {
-        await use(booking);
+        await check(booking);
       } finally {
         await booking.close();
       }
@@ -461,14 +461,14 @@ describe.skipIf(!testDatabase)(
       "a repeated restore that owes a %s invoice",
       (origin, invoice) => {
         const restoredWithoutInvoice = (
-          use: Parameters<typeof withBooking>[1]
+          check: Parameters<typeof withBooking>[1]
         ) =>
           withBooking({ invoice }, async (booking) => {
             await booking.recordCancel();
             booking.refuseInDotypos("updateCustomerBillingDetails");
             expect(await booking.recordRestore()).toBe("succeeded");
             expect(await booking.invoiceCount()).toBe(1);
-            await use(booking);
+            await check(booking);
           });
 
         test("made it, also when its email failed", () =>
