@@ -51,8 +51,8 @@ import {
 import {
   CampaignEligibilityStage,
   campaignEligibility,
-  consentingCampaignCustomers,
 } from "../../backend/campaign-reachability";
+import { consentingSendRecipients } from "../../backend/campaign-send-consent";
 import type { PassReminderTrigger } from "./automation-run-trigger";
 
 export type PassReminderRun = {
@@ -231,8 +231,9 @@ export const makePassReminderDelivery = Effect.gen(function* () {
         )
       );
       if (Option.isNone(candidate)) return withdrawn;
-      const consenting = yield* consentingCampaignCustomers({
+      const consenting = yield* consentingSendRecipients({
         db,
+        sendId: input.batch.sendId,
         purpose: "marketing",
         customerIds: [id],
       });

@@ -4,21 +4,33 @@ import {
 } from "@deskohub/dotypos";
 import type { AutomationFlowType as AutomationFlow } from "@deskohub/workspace-admin-api";
 import type { AutomationVersionId } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
+import type { CampaignPurpose } from "@deskohub/workspace-domain/features/email-campaigns/campaign-content";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   WorkspaceDatabase,
   WorkspaceTransaction,
 } from "../../../../db/database.service";
 import { emailCampaignAutomationScheduleFires as fires } from "../../../../db/schema";
 import {
+  AudienceFactSource,
   AudienceScope,
   audienceEvaluationAt,
 } from "../../backend/audience-evaluation-context";
+import {
+  CampaignEligibilityStage,
+  campaignEligibility,
+  consentingCampaignCustomers,
+} from "../../backend/campaign-reachability";
 import { CampaignRecipientService } from "../../backend/campaign-recipient.service";
 import { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
+import {
+  type FireAddress,
+  fireAddressesOf,
+  recordFireAddresses,
+} from "./automation-fire-addresses";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import {
   type AutomationTriggerOccurrence,
@@ -33,6 +45,7 @@ import {
   planNextFire,
   scheduleDedupKey,
 } from "./automation-schedule-fires";
+import { planEnteredFireSends } from "./automation-send-planning.service";
 import {
   AutomationUnitDefect,
   AutomationUnitFetchFailure,
@@ -51,6 +64,8 @@ type FireChunkEvaluation =
       readonly versionId: AutomationVersionId;
       readonly flow: AutomationFlow;
       readonly entrants: readonly DotyposCustomerId[];
+      /** The entrants' addresses, and those of who withdrew consent since. */
+      readonly addresses: readonly FireAddress[];
     }
   /** The fire's version flow no longer decodes: the fire fails (§1.2.8). */
   | { readonly _tag: "Undecodable" }
@@ -112,7 +127,8 @@ export const makeFireChunkHandler = Effect.gen(function* () {
 
   /**
    * Counts the chunk done. The commit completing the fire's last chunk
-   * marks it `entered`, advances `next_fire_at` and plans the next due fire.
+   * marks it `entered`, plans the sends that waited for it, advances
+   * `next_fire_at` and plans the next due fire.
    */
   const completeChunk = (input: {
     readonly campaignId: CampaignId;
@@ -140,12 +156,49 @@ export const makeFireChunkHandler = Effect.gen(function* () {
           fire === undefined || fire.done < fire.total
             ? Effect.void
             : enterScheduleFire({ ...input, status: "entered" }).pipe(
+                Effect.andThen(planEnteredFireSends(input)),
                 Effect.andThen(planNextFire(input.campaignId, input.at)),
                 Effect.provideService(AutomationEvaluationFacts, facts),
                 Effect.asVoid
               )
         )
       );
+
+  /**
+   * The emails of the chunk's customers who withdrew marketing consent after
+   * the fire took its pool. They don't enter, but close their address.
+   */
+  const withdrawnEmails = Effect.fnUntraced(function* (input: {
+    readonly purpose: CampaignPurpose;
+    readonly customers: readonly DotyposCustomerId[];
+    readonly facts: AudienceFactSource;
+  }) {
+    const consenting = yield* consentingCampaignCustomers({
+      db,
+      purpose: input.purpose,
+      customerIds: input.customers,
+    }).pipe(Effect.mapError(databaseFailure));
+    const profiles = AudienceFactSource.$match(input.facts, {
+      Live: () => Option.none(),
+      Fetched: ({ profiles }) => profiles,
+    });
+    return input.customers.flatMap((id) =>
+      consenting.has(id)
+        ? []
+        : Result.match(
+            campaignEligibility({
+              profile: Option.flatMap(profiles, (fetched) =>
+                Option.fromUndefinedOr(fetched.get(id))
+              ),
+              stage: CampaignEligibilityStage.Resolution(),
+            }),
+            {
+              onFailure: () => [],
+              onSuccess: (email) => [[id, email] as const],
+            }
+          )
+    );
+  });
 
   const handler: AutomationUnitHandler<FireChunkSubject, FireChunkEvaluation> =
     {
@@ -210,7 +263,7 @@ export const makeFireChunkHandler = Effect.gen(function* () {
           return { _tag: "Undecodable" } as const;
         }
 
-        // Profiles always: reachability and per-chunk email dedup.
+        // Profiles always: reachability.
         const { reads } = yield* facts
           .plan({
             filters: {
@@ -239,13 +292,34 @@ export const makeFireChunkHandler = Effect.gen(function* () {
             facts: fetched,
           })
           .pipe(Effect.mapError(databaseFailure));
+        // Customers sharing an address all enter: the fire judges them
+        // together at delivery, whichever chunks they came in.
+        const emails = new Map([
+          ...resolution.recipients.map(
+            ({ dotyposCustomerId, email }) =>
+              [dotyposCustomerId, email] as const
+          ),
+          ...resolution.duplicates.flatMap(({ duplicateCustomerIds, email }) =>
+            duplicateCustomerIds.map((id) => [id, email] as const)
+          ),
+        ]);
         return {
           _tag: "Evaluated",
           versionId: version.id,
           flow: version.flow.value,
-          entrants: resolution.recipients.map(
-            ({ dotyposCustomerId }) => dotyposCustomerId
-          ),
+          entrants: [...emails.keys()],
+          addresses: yield* fireAddressesOf({
+            campaignId,
+            fireAt,
+            emails: new Map([
+              ...emails,
+              ...(yield* withdrawnEmails({
+                purpose: version.purpose,
+                customers,
+                facts: fetched,
+              })),
+            ]),
+          }),
         } as const;
       }),
       commit: Effect.fn("fireChunk.commit")(function* (
@@ -277,6 +351,7 @@ export const makeFireChunkHandler = Effect.gen(function* () {
           );
           return [];
         }
+        yield* recordFireAddresses(campaignId, evaluation.addresses);
         const entry = yield* enterAutomationRuns({
           campaignId,
           versionId: evaluation.versionId,

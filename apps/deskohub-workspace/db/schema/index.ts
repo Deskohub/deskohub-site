@@ -44,6 +44,7 @@ export {
   emailCampaignAudiences,
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationEngine,
+  emailCampaignAutomationFireAddresses,
   emailCampaignAutomationPreviewRows,
   emailCampaignAutomationPreviews,
   emailCampaignAutomationRunEvents,

@@ -18,8 +18,12 @@ import {
   automationRunIdSchema,
   automationVersionIdSchema,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
-import type { AutomationSendDeferralCause } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
+import type {
+  AutomationRunSkipReason,
+  AutomationSendDeferralCause,
+} from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
 import { automationTickAtOrBefore } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
+import type { CampaignPurpose } from "@deskohub/workspace-domain/features/email-campaigns/campaign-content";
 import type {
   CampaignId,
   CampaignSendId,
@@ -57,14 +61,20 @@ import {
 } from "../../../reservation/backend/reservation-visits.service";
 import type { RenderedCustomerEmail } from "../../backend/campaign-batch-delivery.service";
 import {
+  type CampaignCandidateFacts,
   CampaignCandidateRepository,
   type OneOffCampaignEmails,
 } from "../../backend/campaign-candidate.repository";
+import { byRecipientPreference } from "../../backend/campaign-mailbox";
 import {
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
   writtenCampaignContent,
 } from "../../backend/campaign-published-email";
+import {
+  CampaignEligibilityStage,
+  campaignEligibility,
+} from "../../backend/campaign-reachability";
 import {
   deliverVerdictOf,
   oneOffCampaignGapHold,
@@ -80,6 +90,13 @@ import {
   makeAutomatedCampaignSend,
 } from "./automated-campaign-send";
 import { customersAlreadySentOnce } from "./automation-customer-claims";
+import {
+  anySharer,
+  type FireAddress,
+  fireAddressesOf,
+  judgeFireAddresses,
+  sharedOneOffEmails,
+} from "./automation-fire-addresses";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import { AutomationRunSettlement } from "./automation-run-settlement.service";
 import { appendAutomationRunProgress } from "./automation-run-timeline";
@@ -97,6 +114,7 @@ import {
 } from "./automation-run-trigger";
 import { lockTriggeringReservations } from "./automation-triggering-reservations";
 import {
+  type AutomationUnitDefect,
   AutomationUnitFetchFailure,
   type AutomationUnitHandler,
   AutomationUnitRecheckFailed,
@@ -119,6 +137,8 @@ export const deliverUnitRunLimit = 100;
  * deferred it (§5.9), however late in that tick its unit committed.
  */
 const deferredRecheck = { minutes: 15 } as const;
+const recheckAfter = (at: Temporal.Instant) =>
+  automationTickAtOrBefore(at).add(deferredRecheck);
 
 const deliverSubjectSchema = Schema.Struct({
   versionId: automationVersionIdSchema,
@@ -181,6 +201,7 @@ type DeliverRun = {
 /** What a deliver unit read live, outside any transaction (§5.9 step 1). */
 type DeliverFacts = {
   readonly campaignId: CampaignId;
+  readonly purpose: CampaignPurpose;
   /** None when the version's flow no longer decodes or has no send. */
   readonly sendStep: Option.Option<SendStep>;
   readonly runs: readonly DeliverRun[];
@@ -190,6 +211,10 @@ type DeliverFacts = {
   >;
   readonly profiles: ReadonlyMap<DotyposCustomerId, DotyposCustomer>;
   readonly locales: ReadonlyMap<DotyposCustomerId, Locale>;
+  /** The schedule runs' addresses now, the preferred customers first. */
+  readonly addresses: readonly (FireAddress & {
+    readonly runId: AutomationRunId;
+  })[];
   readonly passReminder: Option.Option<PreparedPassReminder>;
   readonly emailDocument: Option.Option<EmailDocument>;
 };
@@ -344,20 +369,35 @@ export const makeDeliverHandler = Effect.gen(function* () {
       ),
       Effect.bind("visits", ({ runs: open }) => readVisits(open)),
       Effect.bind("profiles", ({ customerIds }) => readProfiles(customerIds)),
-      Effect.bind("locales", ({ version, customerIds }) =>
+      Effect.bind("candidates", ({ version, customerIds }) =>
         candidates
           .listCandidates({ purpose: version.purpose, ids: customerIds })
           .pipe(
             Effect.map(
               (facts) =>
-                new Map(
-                  facts.map((fact) => [
-                    fact.dotyposCustomerId,
-                    resolveRecipientLocale(fact),
-                  ])
-                )
+                new Map(facts.map((fact) => [fact.dotyposCustomerId, fact]))
             )
           )
+      ),
+      Effect.let(
+        "locales",
+        ({ candidates }) =>
+          new Map(
+            [...candidates].map(([id, fact]) => [
+              id,
+              resolveRecipientLocale(fact),
+            ])
+          )
+      ),
+      Effect.bind(
+        "addresses",
+        ({ version, runs: open, profiles, candidates }) =>
+          scheduledAddressesOf({
+            campaignId: version.campaignId,
+            runs: open,
+            profiles,
+            candidates,
+          })
       ),
       Effect.bind("passReminder", ({ version, runs: [run, ...other] }) =>
         run &&
@@ -397,15 +437,18 @@ export const makeDeliverHandler = Effect.gen(function* () {
           visits,
           profiles,
           locales,
+          addresses,
           passReminder,
           emailDocument,
         }): DeliverFacts => ({
           campaignId: version.campaignId,
+          purpose: version.purpose,
           sendStep: sendStepOf(version),
           runs: open,
           visits,
           profiles,
           locales,
+          addresses,
           passReminder,
           emailDocument,
         })
@@ -469,7 +512,8 @@ export const makeDeliverHandler = Effect.gen(function* () {
    * already sent its email (`customersAlreadySentOnce`), defers runs whose
    * trigger moved later or whom the one-off campaign gap holds, and
    * persists the rest as one send with batch 0, recording the send on the
-   * unit. The policies are judged afresh at every commit, never from a
+   * unit. A schedule run is judged for everyone sharing its address
+   * (`judgeFireAddresses`). The policies are judged afresh at every commit, never from a
    * deferral's stored due time.
    */
   const persist = (input: {
@@ -486,11 +530,31 @@ export const makeDeliverHandler = Effect.gen(function* () {
       phase: "ready",
       workUnitId: input.unit.id,
     } as const;
-    const customers = input.facts.runs.map((run) => run.dotyposCustomerId);
-    const triggerRecheckAt = automationTickAtOrBefore(input.at).add(
-      deferredRecheck
-    );
+    const triggerRecheckAt = recheckAfter(input.at);
     return Effect.Do.pipe(
+      Effect.bind("addresses", () =>
+        judgeFireAddresses({
+          campaignId: input.facts.campaignId,
+          // The guard of a Send that skips pass holders requires it too.
+          purpose:
+            sendStep.skipPassHolders === true
+              ? "marketing"
+              : input.facts.purpose,
+          runs: input.facts.addresses,
+          at: input.at,
+          recheckAt: triggerRecheckAt,
+        })
+      ),
+      Effect.let("customersOf", ({ addresses }) => {
+        // Everyone the run's address stands for, its own customer included.
+        return (run: DeliverRun) => [
+          run.dotyposCustomerId,
+          ...(addresses.get(run.id)?.sharers ?? []),
+        ];
+      }),
+      Effect.let("customers", ({ customersOf }) => [
+        ...new Set(input.facts.runs.flatMap(customersOf)),
+      ]),
       Effect.bind("cancellations", () =>
         lockTriggeringReservations(
           input.facts.runs.flatMap(({ trigger }) =>
@@ -527,45 +591,59 @@ export const makeDeliverHandler = Effect.gen(function* () {
           at: input.at,
         })
       ),
-      Effect.bind("alreadySent", () =>
+      Effect.bind("alreadySent", ({ customers }) =>
         sendStep.oncePerCustomer
           ? customersAlreadySentOnce(db, input.facts.campaignId, customers)
           : Effect.succeed(new Set<DotyposCustomerId>())
       ),
-      Effect.bind("oneOffEmails", () =>
+      Effect.bind("oneOffEmails", ({ customers }) =>
         sendStep.oneOffCampaignGap
           ? candidates.latestOneOffCampaignEmails({ customers, now: input.at })
           : Effect.succeed(new Map<DotyposCustomerId, OneOffCampaignEmails>())
       ),
       Effect.let(
         "verdicts",
-        ({ ready, cancellations, alreadySent, oneOffEmails }) =>
+        ({
+          ready,
+          cancellations,
+          alreadySent,
+          oneOffEmails,
+          addresses,
+          customersOf,
+        }) =>
           Arr.groupBy(
             input.facts.runs
               .filter(hasReadableTrigger)
               .filter((run) => ready.has(run.id))
               .map((run) => ({
                 run,
-                verdict: deliverVerdictOf({
-                  trigger: triggerVerdictOf({
-                    trigger: run.trigger,
-                    facts: input.facts,
-                    cancellations,
-                    at: input.at,
-                  }),
-                  alreadySentOnce: alreadySent.has(run.dotyposCustomerId),
-                  gapHold: Option.flatMap(
-                    Option.fromNullishOr(sendStep.oneOffCampaignGap),
-                    (gap) =>
-                      oneOffCampaignGapHold({
-                        emails: oneOffEmails.get(run.dotyposCustomerId),
-                        gap,
+                verdict: Option.getOrElse(
+                  addresses.get(run.id)?.verdict ?? Option.none(),
+                  () =>
+                    deliverVerdictOf({
+                      trigger: triggerVerdictOf({
+                        trigger: run.trigger,
+                        facts: input.facts,
+                        cancellations,
                         at: input.at,
-                        inFlightRecheckAt: triggerRecheckAt,
-                      })
-                  ),
-                  triggerRecheckAt,
-                }),
+                      }),
+                      alreadySentOnce: anySharer(customersOf(run), alreadySent),
+                      gapHold: Option.flatMap(
+                        Option.fromNullishOr(sendStep.oneOffCampaignGap),
+                        (gap) =>
+                          oneOffCampaignGapHold({
+                            emails: sharedOneOffEmails(
+                              customersOf(run),
+                              oneOffEmails
+                            ),
+                            gap,
+                            at: input.at,
+                            inFlightRecheckAt: triggerRecheckAt,
+                          })
+                      ),
+                      triggerRecheckAt,
+                    })
+                ),
               })),
             ({ verdict }) => verdict._tag
           )
@@ -579,25 +657,13 @@ export const makeDeliverHandler = Effect.gen(function* () {
         }).pipe(Effect.when(Effect.succeed(verdicts.Withdraw !== undefined)))
       ),
       Effect.tap(({ verdicts }) =>
-        Effect.forEach(
-          Object.values(
-            Arr.groupBy(
-              (verdicts.Skip ?? []).flatMap(({ run, verdict }) =>
-                verdict._tag === "Skip" ? [{ run, reason: verdict.reason }] : []
-              ),
-              ({ reason }) => reason
-            )
+        skip({
+          skipped: (verdicts.Skip ?? []).flatMap(({ run, verdict }) =>
+            verdict._tag === "Skip" ? [{ run, reason: verdict.reason }] : []
           ),
-          (skipped) =>
-            AutomationRunTransitions.end({
-              runIds: skipped.map(({ run }) => run.id),
-              expect,
-              outcome: "skipped",
-              reason: skipped[0].reason,
-              at: input.at,
-            }),
-          { discard: true }
-        )
+          expect,
+          at: input.at,
+        })
       ),
       Effect.tap(({ verdicts }) =>
         defer({
@@ -705,6 +771,60 @@ export const makeDeliverHandler = Effect.gen(function* () {
     );
 
   /**
+   * One sendable run per address: the unit's other runs to it wait for how
+   * its email ends, as they would for another unit's. It comes before the
+   * customer claims, so a waiting run holds none.
+   */
+  const onePerAddress = (input: {
+    readonly unit: ClaimedAutomationUnit<DeliverSubject>;
+    readonly facts: DeliverFacts;
+    readonly sendStepId: AutomationStepId;
+    readonly sendable: readonly DeliverRun[];
+    readonly at: Temporal.Instant;
+  }) => {
+    const sendable = new Set(input.sendable.map(({ id }) => id));
+    const first = new Map<string, AutomationRunId>();
+    const waiting = new Set<AutomationRunId>();
+    for (const { runId, keys } of input.facts.addresses) {
+      if (!sendable.has(runId)) continue;
+      if (first.has(keys[0])) waiting.add(runId);
+      else first.set(keys[0], runId);
+    }
+    return defer({
+      ...input,
+      deferred: input.sendable
+        .filter(({ id }) => waiting.has(id))
+        .map((run) => ({
+          run,
+          recheckAt: recheckAfter(input.at),
+          cause: "shared-email-address" as const,
+        })),
+    }).pipe(Effect.as(input.sendable.filter(({ id }) => !waiting.has(id))));
+  };
+
+  /** Ends runs `skipped`, those with one reason together. */
+  const skip = (input: {
+    readonly skipped: readonly {
+      readonly run: DeliverRun;
+      readonly reason: AutomationRunSkipReason;
+    }[];
+    readonly expect: AutomationRunExpectation;
+    readonly at: Temporal.Instant;
+  }) =>
+    Effect.forEach(
+      Object.values(Arr.groupBy(input.skipped, ({ reason }) => reason)),
+      (group) =>
+        AutomationRunTransitions.end({
+          runIds: group.map(({ run }) => run.id),
+          expect: input.expect,
+          outcome: "skipped",
+          reason: group[0].reason,
+          at: input.at,
+        }),
+      { discard: true }
+    );
+
+  /**
    * The customers' claims (D2), for sendable runs the commit already
    * row-locked, in customer order. Every send claims, so the claim insert
    * arbitrates between any two runs of the campaign committing at once,
@@ -774,7 +894,8 @@ export const makeDeliverHandler = Effect.gen(function* () {
     readonly sendable: readonly DeliverRun[];
     readonly at: Temporal.Instant;
   }) =>
-    claimCustomers(input).pipe(
+    onePerAddress(input).pipe(
+      Effect.flatMap((sendable) => claimCustomers({ ...input, sendable })),
       Effect.flatMap((claimed) =>
         claimed.length === 0
           ? Effect.void
@@ -1042,6 +1163,58 @@ const triggerVerdictOf = (input: {
             ),
     })
   );
+
+/**
+ * The schedule runs whose customer has a reachable address, with it as it
+ * is now, the customer a one-off campaign would mail first. An unreachable
+ * customer has none; the delivery recheck skips them.
+ */
+const scheduledAddressesOf = (input: {
+  readonly campaignId: CampaignId;
+  readonly runs: readonly DeliverRun[];
+  readonly profiles: ReadonlyMap<DotyposCustomerId, DotyposCustomer>;
+  readonly candidates: ReadonlyMap<DotyposCustomerId, CampaignCandidateFacts>;
+}): Effect.Effect<DeliverFacts["addresses"], AutomationUnitDefect> => {
+  const reachable = input.runs.flatMap((run) =>
+    run.trigger.kind !== "schedule"
+      ? []
+      : Result.match(
+          campaignEligibility({
+            profile: Option.fromUndefinedOr(
+              input.profiles.get(run.dotyposCustomerId)
+            ),
+            stage: CampaignEligibilityStage.Resolution(),
+          }),
+          {
+            onFailure: () => [],
+            onSuccess: (email) => [
+              {
+                runId: run.id,
+                fireAt: run.trigger.at,
+                email,
+                dotyposCustomerId: run.dotyposCustomerId,
+                latestReservationAt:
+                  input.candidates.get(run.dotyposCustomerId)
+                    ?.latestReservationAt ?? null,
+              },
+            ],
+          }
+        )
+  );
+  return Effect.forEach(
+    Arr.sort(reachable, byRecipientPreference),
+    ({ runId, fireAt, email, dotyposCustomerId }) =>
+      fireAddressesOf({
+        campaignId: input.campaignId,
+        fireAt,
+        emails: new Map([[dotyposCustomerId, email]]),
+      }).pipe(
+        Effect.map((addresses) =>
+          addresses.map((address) => ({ ...address, runId }))
+        )
+      )
+  ).pipe(Effect.map((addresses) => addresses.flat()));
+};
 
 /** Claims go in customer order, so concurrent claimers can't deadlock. */
 const claimOrder = Order.mapInput(

@@ -158,6 +158,13 @@ export const WorkspaceLocks = {
       rank: 61,
       pair: ["email-pass-reminder-campaign", triggerKind],
     }),
+  /** Serializes the commits that deliver an automation's schedule fires. */
+  automationFireDelivery: (campaignId: string): TransactionLock =>
+    take({
+      name: "automationFireDelivery",
+      rank: 62,
+      pair: ["email-automation-fire-delivery", campaignId],
+    }),
   requestBudget: (policyKey: string): TransactionLock =>
     take({
       name: "requestBudget",

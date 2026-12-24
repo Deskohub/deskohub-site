@@ -58,7 +58,10 @@ export type DeliverVerdict = Data.TaggedEnum<{
   Send: Record<never, never>;
   Withdraw: Record<never, never>;
   Skip: {
-    readonly reason: Extract<AutomationRunSkipReason, "already-sent-once">;
+    readonly reason: Extract<
+      AutomationRunSkipReason,
+      "already-sent-once" | "consent-withdrawn"
+    >;
   };
   Defer: {
     readonly recheckAt: Temporal.Instant;

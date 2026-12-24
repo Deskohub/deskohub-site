@@ -65,6 +65,7 @@ export {
 export {
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationEngine,
+  emailCampaignAutomationFireAddresses,
   emailCampaignAutomationPreviewRows,
   emailCampaignAutomationPreviews,
   emailCampaignAutomationRunEvents,

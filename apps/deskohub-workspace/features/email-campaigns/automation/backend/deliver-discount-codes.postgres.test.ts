@@ -7,6 +7,11 @@ import {
   AutomationFlow,
   type EmailDocument,
 } from "@deskohub/workspace-admin-api";
+import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import {
+  fireAddressesOf,
+  recordFireAddresses,
+} from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-fire-addresses";
 import { Effect, Schema } from "effect";
 import { discountProductTargets, discounts } from "@/db/schema";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -147,6 +152,7 @@ describe.skipIf(!database)(
       policies: {
         readonly skipPassHolders?: true;
         readonly greeted?: true;
+        readonly schedule?: true;
       } = {}
     ) => {
       const discountId = await seedDiscount();
@@ -159,12 +165,24 @@ describe.skipIf(!database)(
       });
       const seeded = await seedDeliverAutomation(db, {
         purpose: "marketing",
-        flow: policies.skipPassHolders
-          ? decodeFlow({
-              trigger: { _tag: "AccountCreated" },
-              steps: [{ _tag: "Send", id: "send", skipPassHolders: true }],
-            })
-          : sendOnlyFlow(),
+        flow:
+          policies.skipPassHolders || policies.schedule
+            ? decodeFlow({
+                trigger: policies.schedule
+                  ? {
+                      _tag: "Schedule",
+                      calendar: { weekdays: ["monday"], hours: [12] },
+                    }
+                  : { _tag: "AccountCreated" },
+                steps: [
+                  {
+                    _tag: "Send",
+                    id: "send",
+                    ...(policies.skipPassHolders && { skipPassHolders: true }),
+                  },
+                ],
+              })
+            : sendOnlyFlow(),
         emailId: published.emailId,
         frozenEmailVersionId: published.versionId,
         activatedAt: startedAt.subtract({ hours: 48 }),
@@ -595,6 +613,128 @@ describe.skipIf(!database)(
         .find(({ to }) => to.includes(testEmailAddress(other)));
       expect(requireValue(otherRequest).payload).toContain(
         requireValue(codes[1]).code
+      );
+    });
+
+    describe.each([
+      { send: "ordinary", policies: {} },
+      { send: "pass-holder", policies: { skipPassHolders: true } },
+    ] as const)("$send send to a shared address", ({ send, policies }) => {
+      test.each([
+        { moment: "while the unit waits for its retry", retried: true },
+        { moment: "just before the request", retried: false },
+      ])(
+        "consent the other customer withdraws $moment stops the email",
+        async ({ retried }) => {
+          const label = `${send}-${retried ? "retried" : "requested"}`;
+          const [one, other] = [`${label}-a`, `${label}-b`].map(customerId);
+          const mailed = requireValue(one);
+          const sharer = requireValue(other);
+          await consenting(mailed, sharer);
+          const email = testEmailAddress(`${label}-shared`);
+          const engine = await makeDeliverEngine({
+            database,
+            customers: [
+              deliverProfile(mailed, { email }),
+              deliverProfile(sharer, { email }),
+            ],
+          });
+          const seeded = await seedOfferAutomation({
+            ...policies,
+            schedule: true,
+          });
+          await pool.query(
+            `insert into email_campaign_automation_schedule_fires
+             (campaign_id, fire_at, version_id, status, chunks_total, chunks_done, created_at, settled_at)
+           values ($1, $2, $3, 'entered', 1, 1, $2, $2)`,
+            [seeded.campaignId, startedAt.toString(), seeded.versionId]
+          );
+          await seedSendReadyRuns(db, {
+            ...seeded,
+            runs: [mailed, sharer].map((customer) => ({
+              customer,
+              triggerKind: "schedule" as const,
+            })),
+            at: startedAt,
+          });
+          await Effect.runPromise(
+            Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+              transaction(
+                fireAddressesOf({
+                  campaignId: seeded.campaignId,
+                  fireAt: startedAt,
+                  emails: new Map([
+                    [mailed, email],
+                    [sharer, email],
+                  ]),
+                }).pipe(
+                  Effect.flatMap((addresses) =>
+                    recordFireAddresses(seeded.campaignId, addresses)
+                  )
+                )
+              )
+            ).pipe(Effect.provide(database.layer))
+          );
+          // Whoever isn't being mailed withdraws: at the requeue after the
+          // first code insert failed, or at the batch insert.
+          const key = `sharer_${label}_${runKey}`.replaceAll("-", "_");
+          const [table, event, when] = retried
+            ? [
+                "email_campaign_automation_work_units",
+                "update",
+                "new.last_error_code = 'preparation-unavailable'",
+              ]
+            : ["email_campaign_delivery_batches", "insert", "true"];
+          await pool.query(`create sequence ${key}`);
+          await pool.query(
+            `create function ${key}_fail() returns trigger language plpgsql as $$
+           begin
+             if ${retried} and nextval('${key}') = 1 then
+               raise exception 'synthetic issuance outage' using errcode = '40001';
+             end if;
+             return new;
+           end $$`
+          );
+          await pool.query(
+            `create function ${key}_withdraw() returns trigger language plpgsql as $$
+           begin
+             if ${when} then
+               update customer_marketing_consents set withdrawn_at = now()
+                where dotypos_customer_id in ('${mailed}', '${sharer}')
+                  and withdrawn_at is null
+                  and dotypos_customer_id not in (
+                    select dotypos_customer_id from email_campaign_automation_runs
+                     where campaign_id = '${seeded.campaignId}' and status = 'sending');
+             end if;
+             return new;
+           end $$`
+          );
+          await pool.query(
+            `create trigger ${key}_fail before insert on discount_codes
+           for each row execute function ${key}_fail()`
+          );
+          await pool.query(
+            `create trigger ${key}_withdraw after ${event} on ${table}
+           for each row execute function ${key}_withdraw()`
+          );
+          try {
+            await engine.tick(startedAt);
+          } finally {
+            await pool.query(`drop trigger ${key}_fail on discount_codes`);
+            await pool.query(`drop trigger ${key}_withdraw on ${table}`);
+            await pool.query(`drop function ${key}_fail()`);
+            await pool.query(`drop function ${key}_withdraw()`);
+            await pool.query(`drop sequence ${key}`);
+          }
+
+          expect(engine.resend.mailed()).toEqual([]);
+          expect(
+            Object.values(outcomesOf(await runsOf(seeded.campaignId)))
+          ).toContainEqual(["ended", "skipped", "consent-withdrawn"]);
+          expect(
+            (await codesOf(seeded.discountId)).filter(({ enabled }) => enabled)
+          ).toEqual([]);
+        }
       );
     });
 

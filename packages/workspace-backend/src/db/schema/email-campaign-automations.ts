@@ -583,6 +583,37 @@ export const emailCampaignAutomationScheduleFires = pgTable(
   ]
 );
 
+/**
+ * The email address each customer of a schedule fire has, as a keyed hash,
+ * so delivery can judge the customers sharing one together. Rows live until
+ * the fire is over (`pruneFireAddresses`). A customer who withdrew consent
+ * before their chunk was read has a row but no run.
+ */
+export const emailCampaignAutomationFireAddresses = pgTable(
+  "email_campaign_automation_fire_addresses",
+  {
+    campaignId: text("campaign_id").notNull().$type<CampaignId>(),
+    fireAt: instant("fire_at").notNull(),
+    dotyposCustomerId: text("dotypos_customer_id")
+      .notNull()
+      .$type<DotyposCustomerId>(),
+    /** A keyed hash of the fire and the address; never the address itself. */
+    addressKey: text("address_key").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.campaignId, t.fireAt, t.dotyposCustomerId] }),
+    foreignKey({
+      name: "email_campaign_automation_fire_addresses_fire_fk",
+      columns: [t.campaignId, t.fireAt],
+      foreignColumns: [
+        emailCampaignAutomationScheduleFires.campaignId,
+        emailCampaignAutomationScheduleFires.fireAt,
+      ],
+    }).onDelete("cascade"),
+    index("email_campaign_automation_fire_addresses_key_idx").on(t.addressKey),
+  ]
+);
+
 /** The engine heartbeat: a single row the migration seeds. */
 export const emailCampaignAutomationEngine = pgTable(
   "email_campaign_automation_engine",
@@ -663,6 +694,11 @@ export const emailCampaignAutomationPreviewRows = pgTable(
     sendAt: instant("send_at"),
     /** Set for `skipped`. */
     skipReason: text("skip_reason").$type<AutomationRunSkipReason>(),
+    /**
+     * Schedules only, for a customer the audience admits: a keyed hash of
+     * the dry run and the address, as `fire_addresses` has for a fire.
+     */
+    addressKey: text("address_key"),
     projected: boolean("projected").notNull(),
     /** Read a reservation status the replay couldn't date then. */
     reservationStatusesApproximate: boolean("reservation_statuses_approximate")
