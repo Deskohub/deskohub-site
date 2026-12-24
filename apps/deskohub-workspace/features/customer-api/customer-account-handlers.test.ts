@@ -1342,6 +1342,8 @@ const analyticsConsentServices = ({
   );
   const services = {
     analyticsConsentLedger: Layer.succeed(AnalyticsConsentLedger, {
+      privacyNoticeVersion: (locale) =>
+        Effect.succeed(getLegalDocumentVersion(locale, "privacy-policy")),
       mirror: (input) =>
         unavailable
           ? ledgerDown

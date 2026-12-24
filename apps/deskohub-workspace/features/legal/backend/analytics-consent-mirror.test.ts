@@ -39,6 +39,8 @@ let mirrorTakes = true;
 const recordedAt = Temporal.Instant.from("2026-11-08T10:00:00.123456Z");
 
 const ledger = Layer.succeed(AnalyticsConsentLedger, {
+  privacyNoticeVersion: (locale) =>
+    Effect.succeed(getLegalDocumentVersion(locale, "privacy-policy")),
   record: (input) =>
     Effect.sync(() => {
       recorded.push(input);

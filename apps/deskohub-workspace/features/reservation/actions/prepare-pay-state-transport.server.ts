@@ -3,7 +3,10 @@ import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/ch
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
-import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
+import {
+  cookieAnalyticsChoiceOf,
+  publishedPrivacyNoticeVersion,
+} from "@/features/legal/backend/analytics-consent-mirror";
 import { WorkspaceActionDeadlineAt } from "@/shared/backend/workspace-action";
 import "server-only";
 
@@ -78,10 +81,7 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
       onSome: (instant) => ({ decidedAt: instant.toString() }),
       onNone: () => ({}),
     }),
-    documentHash: getLegalDocumentVersion(
-      analyticsChoice.locale,
-      "privacy-policy"
-    ),
+    documentHash: yield* publishedPrivacyNoticeVersion(analyticsChoice.locale),
   };
   // Leave time for response encoding even if the RPC uses most of the deadline.
   const responseDeadline = (yield* WorkspaceActionDeadlineAt) - 250;
