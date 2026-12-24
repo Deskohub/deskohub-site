@@ -32,7 +32,10 @@ import {
   providerPaymentFinalizationLogFields,
 } from "../payment/provider-payment-finalization.service";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
-import { paymentAbandonedAfterProviderCutoffFailureCode } from "../repositories/payment-lifecycle-state";
+import {
+  paymentAbandonedAfterProviderCutoffFailureCode,
+  paymentUnfinishedAtBankStepFailureCode,
+} from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   findUnconfirmedHold,
@@ -226,25 +229,30 @@ function makeReservationHoldCleanupServiceLayer(
               )
           : Effect.void;
 
-      // Expires an attempt the provider verified abandoned; a skip when the
-      // attempt changed state meanwhile, nothing when the hold can go.
-      const expireAbandonedPaymentAttempt = Effect.fnUntraced(
+      // Expires an attempt the provider verified abandoned or left unfinished
+      // at the bank; a skip when the attempt changed state meanwhile, nothing
+      // when the hold can go.
+      const expireUnsettledPaymentAttempt = Effect.fnUntraced(
         function* (input: {
           readonly orderId: WorkspaceReservationId;
           readonly checkedAt?: Temporal.Instant;
           readonly paymentAttemptId: PaymentAttemptId;
+          readonly reason: "abandoned" | "bank_step_unfinished";
         }) {
-          const { orderId, paymentAttemptId } = input;
+          const { orderId, paymentAttemptId, reason } = input;
           yield* Effect.logInfo(
             "Reservation hold cancellation expiring payment attempt",
-            { reason: "abandoned" }
+            { reason }
           );
           const expired = yield* paymentLifecycle
             .markTerminal({
               id: paymentAttemptId,
               orderId: yield* requireReservationOrderId(orderId),
               state: "expired",
-              failureCode: paymentAbandonedAfterProviderCutoffFailureCode,
+              failureCode:
+                reason === "abandoned"
+                  ? paymentAbandonedAfterProviderCutoffFailureCode
+                  : paymentUnfinishedAtBankStepFailureCode,
             })
             .pipe(
               Effect.tapError((cause) =>
@@ -278,14 +286,16 @@ function makeReservationHoldCleanupServiceLayer(
           });
           yield* Effect.logInfo(
             "Reservation hold cancellation expired payment attempt",
-            { reason: "abandoned" }
+            { reason }
           );
           return undefined;
         }
       );
 
       // Settles a held order's pending provider payment first: the cleanup
-      // outcome when the payment keeps the hold, nothing when it can go.
+      // outcome when the payment keeps the hold, nothing when it can go. In a
+      // shared window the caller expires the payment, so an unfinished bank
+      // step is returned to it.
       const settlePendingProviderPayment = Effect.fnUntraced(function* (input: {
         readonly orderId: WorkspaceReservationId;
         readonly checkedAt?: Temporal.Instant;
@@ -337,10 +347,13 @@ function makeReservationHoldCleanupServiceLayer(
           );
           return result;
         }
-        if (result === "abandoned") {
+        if (result === "abandoned" || result === "bank_step_unfinished") {
           if (!input.sharedWindowCutoff)
-            return yield* expireAbandonedPaymentAttempt(input);
-          return undefined;
+            return yield* expireUnsettledPaymentAttempt({
+              ...input,
+              reason: result,
+            });
+          return result === "abandoned" ? undefined : result;
         }
         if (result !== "terminal") {
           yield* Effect.logWarning(
@@ -614,6 +627,7 @@ function makeReservationHoldCleanupServiceLayer(
           }
 
           if (sharedHold) {
+            let bankStepUnfinished = false;
             const card =
               qrPayments &&
               (yield* qrPayments
@@ -641,7 +655,9 @@ function makeReservationHoldCleanupServiceLayer(
                   sharedWindowCutoff: window.expiresAt,
                   requeueRecovery,
                 });
-                if (outcome) return outcome;
+                bankStepUnfinished = outcome === "bank_step_unfinished";
+                if (outcome && outcome !== "bank_step_unfinished")
+                  return outcome;
               }
             }
 
@@ -649,6 +665,9 @@ function makeReservationHoldCleanupServiceLayer(
               .expirePublicPaymentWindow({
                 orderId: window.orderId,
                 checkedAt,
+                ...(bankStepUnfinished && {
+                  failureCode: paymentUnfinishedAtBankStepFailureCode,
+                }),
               })
               .pipe(
                 Effect.mapError(
@@ -668,7 +687,7 @@ function makeReservationHoldCleanupServiceLayer(
               ...pendingPayment,
               checkedAt: input.checkedAt,
             });
-            if (settled) {
+            if (settled && settled !== "bank_step_unfinished") {
               return settled;
             }
           }

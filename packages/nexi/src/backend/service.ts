@@ -19,6 +19,7 @@ import type {
 } from "../generated/effect.gen";
 import {
   isFailedNexiPaymentOperation,
+  isMoneylessNexiPaymentOperation,
   isNexiFailureResult,
 } from "../payment-operations";
 import type {
@@ -798,6 +799,7 @@ const toProviderPaymentFacts = ({
   orderId,
   operationId,
   operationCount: operations.length,
+  operationsHoldNoMoney: operations.every(isMoneylessNexiPaymentOperation),
   amount: evidence.amount?.amount,
   currency: evidence.amount?.currency,
   authorizedAmount: order.orderStatus?.authorizedAmount,

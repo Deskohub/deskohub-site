@@ -52,6 +52,7 @@ const paidFulfillmentLayer = (
 const emptyPendingVerification = nexiVerificationFixture("pending", {
   operationId: undefined,
   operationCount: 0,
+  operationsHoldNoMoney: true,
   authorizedAmount: "0",
   capturedAmount: "0.00",
   orderStatus: "PENDING",
@@ -363,7 +364,7 @@ describe("ProviderPaymentFinalizationService", () => {
     });
   }
 
-  test("returns the empty-order abandonment state and keeps orders with activity pending", async () => {
+  test("returns the empty-order abandonment state and keeps orders with activity pending for a day", async () => {
     const { ProviderPaymentDeferral, ProviderPaymentFinalizationService } =
       await import("./provider-payment-finalization.service");
     const { PaymentAttemptRepository } = await import(
@@ -381,6 +382,10 @@ describe("ProviderPaymentFinalizationService", () => {
     const { NexiService } = await import("@deskohub/nexi");
 
     const providerOrderCreatedAt = pendingAttempt.providerOrderCreatedAt;
+    const startedPendingVerification = {
+      ...emptyPendingVerification,
+      provider: { ...emptyPendingVerification.provider, operationCount: 1 },
+    };
     const scenarios = [
       {
         name: "before cutoff",
@@ -399,11 +404,41 @@ describe("ProviderPaymentFinalizationService", () => {
       {
         name: "with an operation",
         checkedAt: providerOrderCreatedAt.add({ hours: 1 }),
+        verification: startedPendingVerification,
+        expected: "pending",
+      },
+      {
+        name: "with an operation just before a day passed",
+        checkedAt: providerOrderCreatedAt.add({ hours: 23, minutes: 59 }),
+        verification: startedPendingVerification,
+        expected: "pending",
+      },
+      {
+        name: "with an operation after a day",
+        checkedAt: providerOrderCreatedAt.add({ hours: 24 }),
+        verification: startedPendingVerification,
+        expected: "bank_step_unfinished",
+      },
+      {
+        name: "with an operation that may hold money after a day",
+        checkedAt: providerOrderCreatedAt.add({ hours: 72 }),
         verification: {
-          ...emptyPendingVerification,
+          ...startedPendingVerification,
           provider: {
-            ...emptyPendingVerification.provider,
-            operationCount: 1,
+            ...startedPendingVerification.provider,
+            operationsHoldNoMoney: false,
+          },
+        },
+        expected: "pending",
+      },
+      {
+        name: "with authorized money after a day",
+        checkedAt: providerOrderCreatedAt.add({ hours: 72 }),
+        verification: {
+          ...startedPendingVerification,
+          provider: {
+            ...startedPendingVerification.provider,
+            authorizedAmount: "35000",
           },
         },
         expected: "pending",

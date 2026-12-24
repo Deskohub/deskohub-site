@@ -214,6 +214,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
     const observation = {
       mismatches,
       hasActivity: hasPaymentActivity(session),
+      mayHoldMoney: session.outcome === "approved",
     };
     if (mismatches.length > 0)
       return {
