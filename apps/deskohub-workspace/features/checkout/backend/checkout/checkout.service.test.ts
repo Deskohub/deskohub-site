@@ -19,7 +19,12 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
 import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { PaymentLifecycleStateError } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle-state";
+import {
+  getPublishedPaymentDocuments,
+  publishedPaymentDocuments,
+} from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type NormalizedCoworkReservationOrder,
@@ -72,6 +77,7 @@ import {
 } from "@/features/discounts/errors";
 import type { Locale } from "@/features/i18n";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import {
   dotyposHoldFixture,
   payableReservationFixture,
@@ -624,6 +630,8 @@ type CheckoutHarnessOptions = {
   readonly locale?: Locale;
   readonly acceptedQuote?: CoworkReservationQuote;
   readonly coworkPassesEnabled?: boolean;
+  /** Whether the terms in force cover automatic Unlimited renewal. */
+  readonly renewalOffered?: boolean;
   readonly checkoutSessionId?: string;
   readonly submittedCode?: CanonicalPromotionCode;
   readonly requestedDiscountCode?: CanonicalPromotionCode;
@@ -976,6 +984,11 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
             Layer.mock(PaymentAttemptRepository, paymentAttempts),
             CoworkPassesReleaseGate.fromDecision(
               options.coworkPassesEnabled ?? false
+            ),
+            publishedPaymentDocuments(
+              CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(
+                options.renewalOffered ?? false
+              )
             ),
             Layer.mock(QrPaymentRepository, {
               findPaymentWindow: (reservationId) =>
@@ -1673,6 +1686,22 @@ describe("CheckoutService", () => {
       expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
       expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
     });
+  });
+
+  test("records the terms in force when automatic renewal is offered", async () => {
+    const harness = await createCheckoutHarness({
+      orderId: "0198c1a2-1bea-70b9-853e-2f1f2bd003ee",
+      renewalOffered: true,
+    });
+
+    await Effect.runPromise(harness.effect);
+
+    const recorded = harness.recordLegalEvidence.mock.calls[0]?.[0];
+    expect(recorded?.map(({ evidence }) => evidence.documentHash)).toEqual(
+      listPaymentSubmitDocuments(
+        getPublishedPaymentDocuments("en-US", true)
+      ).map(({ hash }) => hash)
+    );
   });
 
   test("records early-performance consent with the accepted terms of a near-term paid checkout", async () => {

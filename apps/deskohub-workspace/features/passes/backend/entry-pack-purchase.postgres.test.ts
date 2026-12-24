@@ -21,8 +21,14 @@ import {
   NexiService,
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
+import {
+  getPublishedPaymentDocuments,
+  publishedPaymentDocuments,
+} from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
@@ -102,7 +108,7 @@ import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id";
 import type { DiscountCandidate } from "@/features/discounts/provider";
-import { m } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { makeReferralInvitationCandidate } from "@/features/referrals/referral-benefits";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
@@ -152,7 +158,6 @@ import { makeEntryPackOrderPaymentHandler } from "./entry-pack-order-payment-han
 import {
   beginEntryPackPurchase,
   displayPassPurchasePrice,
-  getEntryPackPaymentDisclosure,
   payForEntryPack,
   readEntryPackCheckoutPayment,
   readEntryPackPaymentRetry,
@@ -167,6 +172,13 @@ import {
   readPassCheckoutHandoffForPage,
   sealPassCheckoutHandoff,
 } from "./pass-checkout-handoff";
+
+const entryPackDisclosure = {
+  documents: listPaymentSubmitDocuments(
+    getPublishedPaymentDocuments("en-US", false)
+  ),
+  earlyStartRequest: m.passEarlyStartConsent({}, { locale: "en-US" }),
+};
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Entry pack purchase",
@@ -252,7 +264,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         product,
         payPath: `/en-US/passes/entry-pack?order=${orderId}&step=pay`,
         statusPath: `/en-US/reservation/status/${orderId}`,
-        disclosure: getEntryPackPaymentDisclosure("en-US"),
+        disclosure: entryPackDisclosure,
       });
       expect(
         await Effect.runPromise(
@@ -381,7 +393,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       purchasedAt?: Temporal.Instant,
       billing?: ReservationBillingSelection,
       otherDiscount?: DiscountCandidate,
-      holderEmail?: string
+      holderEmail?: string,
+      voucherLocale: Locale = "en-US"
     ) => {
       const code = canonicalPromotionCodeSchema.make(
         `V${crypto.randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()}`
@@ -415,7 +428,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             providerNamespace: "database-voucher",
             providerReference: voucher.id,
           }),
-          label: m.checkoutVoucherLabel({}, { locale: "en-US" }),
+          label: m.checkoutVoucherLabel({}, { locale: voucherLocale }),
           adjustment: { kind: "fixed", amount },
         },
         provenance: {
@@ -608,9 +621,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       let priorClosureVerified = false;
       let abandoned = false;
       let failCreation = false;
+      let renewalOffered = false;
       const infrastructure = Layer.mergeAll(
         db.layer,
         purchaseServices,
+        publishedPaymentDocuments(
+          CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(
+            Effect.sync(() => renewalOffered)
+          )
+        ),
         layer,
         accounting,
         Layer.mock(CustomerAccountContactService, {
@@ -801,7 +820,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const accept = {
         orderId,
         accepted: true,
-        acceptedDocuments: getEntryPackPaymentDisclosure("en-US").documents,
+        acceptedDocuments: entryPackDisclosure.documents,
         submittedCode: code,
       };
       const notify = async (
@@ -834,6 +853,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       };
       return {
         orderId,
+        /** Opens or closes the automatic renewal release. */
+        offerRenewal: (offered: boolean) => {
+          renewalOffered = offered;
+        },
         initialPurchase,
         promotionCode: code,
         mail,
@@ -1893,9 +1916,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             body: {
               productKind: "entry-pack",
               accepted,
-              acceptedDocuments: getEntryPackPaymentDisclosure(
-                "en-US"
-              ).documents.map(({ key, hash }) => ({ key, hash })),
+              acceptedDocuments: details.disclosure.documents.map(
+                ({ key, hash }: { key: string; hash: string }) => ({
+                  key,
+                  hash,
+                })
+              ),
               displayedPriceFingerprint: purchase.initialFingerprint,
               returnTarget: "native-app",
             },
@@ -1930,6 +1956,113 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         _tag: "CustomerPassNotFound",
       });
     });
+
+    test.each([
+      { locale: "cs-CZ", kind: "entry-pack" },
+      { locale: "en-US", kind: "entry-pack" },
+      { locale: "cs-CZ", kind: "unlimited" },
+      { locale: "en-US", kind: "unlimited" },
+    ] as const)(
+      "with automatic renewal offered, the customer API's $locale $kind disclosure is the one its payment accepts",
+      async ({ locale, kind }) => {
+        // The fake Dotypos numbers its reservations from the start again.
+        const db = requireTestDatabase(await createBuyerDatabase());
+        try {
+          const checkout = await integration(
+            db,
+            2_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            locale
+          );
+          const dotypos = makeInMemoryDotypos({
+            tables: [
+              Schema.decodeUnknownSync(DotyposTableSchema)({
+                id: "42",
+                _cloudId: "1",
+                display: true,
+                enabled: true,
+                name: "Synthetic reserved desk",
+                seats: "1",
+                tags: ["cowork:reserved-desk", "cowork:open-space"],
+              }),
+            ],
+          });
+          const api = checkout.customerApi(session, undefined, dotypos.service);
+          checkout.offerRenewal(true);
+          const orderId = crypto.randomUUID();
+          const startDate = getCurrentWorkspaceDate()
+            .add({ days: 15 })
+            .toString();
+          const begun = await api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: "/passes/purchases",
+              body: {
+                orderId,
+                locale,
+                product:
+                  kind === "entry-pack"
+                    ? { kind, tier: "open-space", size: 5 }
+                    : { kind, selection: { tier: "reserved-desk", startDate } },
+              },
+            })
+          );
+          const begunBody = await begun.json();
+          expect(begun.status).toBe(200);
+          const { disclosure, price } =
+            Schema.decodeUnknownSync(CustomerPassPurchase)(begunBody);
+          const pay = async (shown: typeof disclosure) => {
+            const response = await api.handle(
+              customerApiRequest({
+                method: "POST",
+                path: `/passes/purchases/${orderId}/payment`,
+                body: {
+                  productKind: kind,
+                  accepted: true,
+                  acceptedDocuments: shown.documents.map(({ key, hash }) => ({
+                    key,
+                    hash,
+                  })),
+                  ...(kind === "unlimited" && {
+                    unlimitedEarlyStartAccepted: Boolean(
+                      shown.earlyStartRequest
+                    ),
+                  }),
+                  displayedPriceFingerprint: price.fingerprint,
+                  returnTarget: "native-app",
+                },
+              })
+            );
+            return response.json();
+          };
+
+          // The terms without renewal replace the ones this buyer read.
+          checkout.offerRenewal(false);
+          const changed = await pay(disclosure);
+          expect(changed).toMatchObject({ status: "terms_changed" });
+          expect(changed.disclosure.documents).not.toEqual(
+            disclosure.documents
+          );
+          expect(checkout.providerOrders).toHaveLength(0);
+
+          checkout.offerRenewal(true);
+          expect(await pay(disclosure)).toMatchObject({ status: "hosted" });
+          expect(checkout.providerOrders).toHaveLength(1);
+          const evidence = await db.pool.query(
+            "select document_hash from legal_evidence_events where order_id = $1",
+            [orderId]
+          );
+          expect(
+            evidence.rows.map(({ document_hash }) => document_hash).sort()
+          ).toEqual(disclosure.documents.map(({ hash }) => hash).sort());
+        } finally {
+          await db.close();
+        }
+      }
+    );
 
     test("Unlimited replacement reopens the buyer's payment when Pay wins the race", async () => {
       const db = requireTestDatabase(database);
@@ -2323,7 +2456,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await Effect.runPromise(purchase.customerPay({ acceptedDocuments: [] }))
       ).toEqual({
         status: "terms_changed",
-        disclosure: getEntryPackPaymentDisclosure("en-US"),
+        disclosure: entryPackDisclosure,
       });
       expect(
         await Effect.runPromise(

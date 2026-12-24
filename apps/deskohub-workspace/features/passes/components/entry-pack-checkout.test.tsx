@@ -1,9 +1,10 @@
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { m } from "@/features/i18n";
-import { getPaymentSubmitLegalDocuments } from "@/features/legal/payment-submit-evidence";
 import { orderIdSchema } from "@/features/order";
 import { currencyCZK } from "@/shared/money/currencies";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
@@ -257,7 +258,9 @@ test("Pay removes the applied-code label after repricing keeps a different disco
         validFrom: "2026-11-19",
         lastUsableDate: "2027-01-18",
         disclosure: {
-          documents: getPaymentSubmitLegalDocuments(locale),
+          documents: listPaymentSubmitDocuments(
+            getPublishedPaymentDocuments(locale, false)
+          ),
           earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
         },
         billing: { purpose: "personal", invoice: "none" },
@@ -301,7 +304,9 @@ test("Pay keeps the typed code and price when the code can't be checked, and tel
         validFrom: "2026-11-19",
         lastUsableDate: "2027-01-18",
         disclosure: {
-          documents: getPaymentSubmitLegalDocuments(locale),
+          documents: listPaymentSubmitDocuments(
+            getPublishedPaymentDocuments(locale, false)
+          ),
           earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
         },
         billing: { purpose: "personal", invoice: "none" },
@@ -371,7 +376,9 @@ test.each([true, false])(
             crypto.randomUUID()
           ),
         };
-    const documents = getPaymentSubmitLegalDocuments(locale);
+    const documents = listPaymentSubmitDocuments(
+      getPublishedPaymentDocuments(locale, false)
+    );
     const billing = { purpose: "personal", invoice: "none" } as const;
     const fingerprint = "0".repeat(64);
     const view = render(

@@ -29,34 +29,60 @@ export class PaymentSubmitDocuments extends Context.Service<
   }
 >()("@deskohub-workspace/checkout/PaymentSubmitDocuments") {}
 
+/** The terms and operating rules alone, as a payment records them. */
+type AcceptedDocuments = Pick<
+  PaymentSubmitDocumentSet,
+  "termsAndConditions" | "operatingRules"
+>;
+
+/** The documents a payment shows for acceptance: the terms, then the rules. */
+export const listPaymentSubmitDocuments = ({
+  termsAndConditions,
+  operatingRules,
+}: AcceptedDocuments) => [
+  {
+    key: "terms-and-conditions" as const,
+    path: termsAndConditions.path,
+    hash: termsAndConditions.hash,
+    hashAlgorithm: "sha256" as const,
+  },
+  {
+    key: "operating-rules" as const,
+    path: operatingRules.path,
+    hash: operatingRules.hash,
+    hashAlgorithm: "sha256" as const,
+  },
+];
+
+export type ListedPaymentSubmitDocument = ReturnType<
+  typeof listPaymentSubmitDocuments
+>[number];
+
 /**
  * Whether a client accepted exactly the current terms and operating rules. A
  * client that showed an older version, or left one out, shows them again.
  */
 export const isCurrentPaymentSubmitAcceptance = (
-  documents: PaymentSubmitDocumentSet,
+  documents: AcceptedDocuments,
   acceptedDocuments: ReadonlyArray<{
     readonly key: string;
     readonly hash: string;
   }>
 ) => {
-  const current = new Map([
-    ["terms-and-conditions", documents.termsAndConditions.hash],
-    ["operating-rules", documents.operatingRules.hash],
-  ]);
+  const current = listPaymentSubmitDocuments(documents);
   const accepted = new Map(
     acceptedDocuments.map(({ key, hash }) => [key, hash])
   );
   return (
-    acceptedDocuments.length === current.size &&
-    accepted.size === current.size &&
-    [...current].every(([key, hash]) => accepted.get(key) === hash)
+    acceptedDocuments.length === current.length &&
+    accepted.size === current.length &&
+    current.every(({ key, hash }) => accepted.get(key) === hash)
   );
 };
 
 /** The evidence a payment submission records for the supplied documents. */
 export const makePaymentSubmitDocumentEvidence = (
-  documents: PaymentSubmitDocumentSet,
+  documents: AcceptedDocuments,
   input: Omit<
     Parameters<typeof makePaymentSubmitLegalEvidence>[0],
     "termsAndConditions" | "operatingRules"

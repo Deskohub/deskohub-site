@@ -336,9 +336,7 @@ export const checkoutPaymentRuntime = (input: {
   readonly release: Parameters<typeof checkoutDiscountRuntime>[0] & {
     readonly coworkPasses: boolean;
   };
-  readonly legalEvidence: Parameters<
-    typeof makeCheckoutServiceLayer
-  >[0]["legalEvidence"];
+  readonly documents: Layer.Layer<PaymentSubmitDocuments>;
   readonly analytics: ICheckoutAnalytics;
   /** Collects the queue messages the caller publishes after the call. */
   readonly publications: QueuePublication[];
@@ -354,12 +352,12 @@ export const checkoutPaymentRuntime = (input: {
       const checkout = makeCheckoutServiceLayer({
         ...urls,
         earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-        legalEvidence: input.legalEvidence,
         accountingSnapshot: makeAccountingDocumentSnapshot,
       }).pipe(
         Layer.provide(
           Layer.mergeAll(
             LegalEvidenceEventRepository.Default,
+            input.documents,
             SavedCardContractRepository.Default,
             CustomerAccountSections.Default,
             Layer.succeed(CheckoutAnalytics, input.analytics),

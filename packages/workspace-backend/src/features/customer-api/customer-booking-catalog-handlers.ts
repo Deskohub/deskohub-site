@@ -38,8 +38,11 @@ import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal
 import { Effect, Layer, Match, Option, Struct } from "effect";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
+import {
+  listPaymentSubmitDocuments,
+  PaymentSubmitDocuments,
+} from "../checkout/backend/checkout/payment-submit-documents";
 import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerings";
-import { getPaymentSubmitLegalDocuments } from "../legal/payment-submit-evidence";
 import { MeetingRoomReleaseGate } from "../meeting-room/backend/meeting-room-release-gate";
 import {
   resolveBookingQuoteSelection,
@@ -106,6 +109,7 @@ export const handleCustomerBookingCatalog = <R>(
       entryPackQuote,
       releases,
       teamTableRelease,
+      paymentDocuments,
     } = yield* CustomerBookingCatalogLayers;
     const authentication = Layer.succeed(
       CustomerAuthentication,
@@ -232,7 +236,13 @@ export const handleCustomerBookingCatalog = <R>(
         )
       )
       .handle("listLegalDocuments", ({ query: { locale } }) =>
-        Effect.succeed({ documents: getPaymentSubmitLegalDocuments(locale) })
+        PaymentSubmitDocuments.pipe(
+          Effect.flatMap((documents) => documents.forLocale(locale)),
+          Effect.map((documents) => ({
+            documents: listPaymentSubmitDocuments(documents),
+          })),
+          Effect.provide(paymentDocuments)
+        )
       );
   });
 

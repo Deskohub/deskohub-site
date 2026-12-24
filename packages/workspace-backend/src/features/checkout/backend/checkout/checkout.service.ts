@@ -15,7 +15,6 @@ import {
   type CheckoutSummaryChangedKeys,
   getCheckoutSummaryChangedKeys,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import type { LegalEvidenceMap } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type { PriceVerdict } from "@deskohub/workspace-domain/features/checkout/price-verdict";
 import {
@@ -92,6 +91,10 @@ import {
 import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
 import { findReopenablePaymentPage } from "./payment-page-reopening";
+import {
+  makePaymentSubmitDocumentEvidence,
+  PaymentSubmitDocuments,
+} from "./payment-submit-documents";
 import {
   getPaymentPageToReopen,
   isReusableAttemptState,
@@ -349,11 +352,6 @@ interface CheckoutPolicy {
     readonly reservation: SignedPayState["reservation"];
     readonly contractAt: Temporal.Instant;
   }) => boolean;
-  readonly legalEvidence: (input: {
-    readonly locale: Locale;
-    readonly acceptedAt: string;
-    readonly earlyPerformanceConsent: boolean;
-  }) => LegalEvidenceMap;
   readonly accountingSnapshot: (input: {
     readonly workspaceReservationId: WorkspaceReservationId;
     readonly dotyposReservationId: DotyposReservationId;
@@ -367,7 +365,6 @@ export function makeCheckoutServiceLayer({
   reservationStatusPath: getReservationStatusPath,
   paymentSession: startPaymentSession,
   earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-  legalEvidence: getPaymentSubmitLegalEvidence,
   accountingSnapshot: makeAccountingDocumentSnapshot,
 }: CheckoutPolicy) {
   return Layer.effect(
@@ -379,6 +376,7 @@ export function makeCheckoutServiceLayer({
       const paymentAttempts = yield* PaymentAttemptRepository;
       const orderPaymentHandlers = yield* OrderPaymentHandlers;
       const legalEvidenceEvents = yield* LegalEvidenceEventRepository;
+      const paymentDocuments = yield* PaymentSubmitDocuments;
       const checkoutAnalytics = yield* CheckoutAnalytics;
       const pricing = yield* CheckoutPricingService;
       const payableCheckout = yield* PayableCheckout;
@@ -1225,6 +1223,9 @@ export function makeCheckoutServiceLayer({
             });
           }
 
+          // Read before the lock below: deciding the version can ask PostHog.
+          const documents = yield* paymentDocuments.forLocale(locale);
+
           // The full state-creating section runs inside the account
           // advisory lock: authority is re-checked under the lock and the
           // same lock is held until the section completes, so deletion
@@ -1311,11 +1312,14 @@ export function makeCheckoutServiceLayer({
                   locale,
                 });
 
-                const legalEvidence = getPaymentSubmitLegalEvidence({
-                  locale,
-                  acceptedAt: contractAt.toString(),
-                  earlyPerformanceConsent: earlyPerformanceRequired,
-                });
+                const legalEvidence = makePaymentSubmitDocumentEvidence(
+                  documents,
+                  {
+                    locale,
+                    acceptedAt: contractAt.toString(),
+                    earlyPerformanceConsent: earlyPerformanceRequired,
+                  }
+                );
                 const checkoutDetails = getCheckoutDetails({
                   locale,
                   priced: prepared,

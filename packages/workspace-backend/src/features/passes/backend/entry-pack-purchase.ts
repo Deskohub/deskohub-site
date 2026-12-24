@@ -61,6 +61,7 @@ import { CheckoutAnalytics } from "../../checkout/backend/analytics/checkout-ana
 import { PaymentReturnDestination } from "../../checkout/backend/checkout/payment-return-destination";
 import {
   isCurrentPaymentSubmitAcceptance,
+  listPaymentSubmitDocuments,
   makePaymentSubmitDocumentEvidence,
   PaymentSubmitDocuments,
 } from "../../checkout/backend/checkout/payment-submit-documents";
@@ -74,7 +75,6 @@ import {
 } from "../../discounts/commitment";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
-import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import {
   findOwnedEntryPackOrder,
@@ -1091,12 +1091,14 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
 });
 
 /** The documents and consent an entry-pack payment shows in `locale`. */
-export const getEntryPackPaymentDisclosure = (
-  locale: Locale,
-  earlyStartRequired = true
-) => ({
-  documents: getPaymentSubmitLegalDocuments(locale),
-  ...(earlyStartRequired && {
-    earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
-  }),
+export const readEntryPackPaymentDisclosure = Effect.fn(
+  "passes.readEntryPackPaymentDisclosure"
+)(function* (locale: Locale, earlyStartRequired: boolean) {
+  const documents = yield* (yield* PaymentSubmitDocuments).forLocale(locale);
+  return {
+    documents: listPaymentSubmitDocuments(documents),
+    ...(earlyStartRequired && {
+      earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
+    }),
+  };
 });

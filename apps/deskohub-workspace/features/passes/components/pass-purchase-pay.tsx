@@ -1,3 +1,4 @@
+import type { ListedPaymentSubmitDocument } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import Interpolate from "@doist/react-interpolate";
 import Link from "next/link";
@@ -17,7 +18,6 @@ import {
   CheckoutSummarySections,
 } from "@/features/checkout/components/checkout-summary-section";
 import { type Locale, m } from "@/features/i18n";
-import type { PaymentSubmitLegalDocument } from "@/features/legal/payment-submit-evidence";
 import type { OrderId } from "@/features/order";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { Button } from "@/shared/components/ui/button";
@@ -44,7 +44,7 @@ export type PassPurchasePayState = {
   readonly price: EntryPackCheckoutPrice;
   readonly autoRenew?: true;
   readonly disclosure: {
-    readonly documents: readonly PaymentSubmitLegalDocument[];
+    readonly documents: readonly ListedPaymentSubmitDocument[];
     readonly earlyStartRequest?: string;
     readonly renewal?: UnlimitedAutoRenewalDisclosure;
   };

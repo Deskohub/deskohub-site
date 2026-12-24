@@ -39,6 +39,7 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { defaultPhoneRegion } from "@/features/i18n";
+import { listPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
@@ -56,7 +57,6 @@ import {
   CoworkUnlimitedAutoRenewalReleaseGateForRun,
 } from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
-import { passCheckoutTerms } from "./pass-payment-terms.server";
 
 /**
  * Pass checkout through `WORKSPACE_PASSES_TRANSPORT`: on this deployment
@@ -153,7 +153,7 @@ const remoteContext = Effect.all({
       discountCodes: release.discountCodes,
       referrals: release.referrals,
     },
-    terms: passCheckoutTerms(unlimitedAutoRenewalEnabled),
+    terms: listPublishedPaymentDocuments(unlimitedAutoRenewalEnabled),
   })),
   Effect.provide(ReferralReleaseGateRequest)
 );

@@ -56,10 +56,13 @@ import { CustomerAccountContactService } from "../../account/backend/customer-ac
 import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
 import type { CustomerAccountSession } from "../../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
+import {
+  listPaymentSubmitDocuments,
+  PaymentSubmitDocuments,
+} from "../../checkout/backend/checkout/payment-submit-documents";
 import { splitCustomerName } from "../../checkout/backend/reservation/dotypos-customer-policy";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
-import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
 import {
   findOwnedPassPurchaseOrder,
   hasPassPurchasePaymentStarted,
@@ -883,14 +886,19 @@ export const loadUnlimitedCheckoutContinuation = Effect.fn(
 });
 
 /** The terms an Unlimited payment discloses before the buyer pays. */
-export const getUnlimitedPassPaymentDisclosure = (
+export const readUnlimitedPassPaymentDisclosure = Effect.fn(
+  "passes.readUnlimitedPassPaymentDisclosure"
+)(function* (
   locale: Locale,
   earlyStartRequired: boolean,
   renewal?: UnlimitedAutoRenewalDisclosure
-) => ({
-  documents: getPaymentSubmitLegalDocuments(locale),
-  ...(earlyStartRequired && {
-    earlyStartRequest: m.unlimitedPassEarlyStartConsent({}, { locale }),
-  }),
-  ...(renewal && { renewal }),
+) {
+  const documents = yield* (yield* PaymentSubmitDocuments).forLocale(locale);
+  return {
+    documents: listPaymentSubmitDocuments(documents),
+    ...(earlyStartRequired && {
+      earlyStartRequest: m.unlimitedPassEarlyStartConsent({}, { locale }),
+    }),
+    ...(renewal && { renewal }),
+  };
 });
