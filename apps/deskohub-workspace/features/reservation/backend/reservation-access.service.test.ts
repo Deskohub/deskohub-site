@@ -496,6 +496,41 @@ describe("ReservationAccessService", () => {
       });
     });
 
+    test.each([
+      "not_started",
+      "processing",
+      "awaiting_delivery",
+      "failed",
+    ] as const)(
+      "a finished booking that moved keeps its code hidden while its new access details are %s",
+      async (fulfillmentState) => {
+        const request = {
+          authorized: true,
+          reservation: makeReservation({
+            fulfillmentState,
+            fulfilledAt: Temporal.Instant.from("2026-06-01T08:00:00Z"),
+          }),
+        };
+        const midnight = Temporal.Instant.from("2026-06-19T22:00:00Z");
+        const hidden = await runAccess({
+          ...request,
+          at: midnight.subtract({ milliseconds: 1 }),
+        });
+        const shown = await runAccess({ ...request, at: midnight });
+
+        expect(hidden.access).toMatchObject({
+          state: "upcoming",
+          codeShownFrom: midnight,
+        });
+        expect(hidden.access).not.toHaveProperty("code");
+        expect(hidden.resolveCustomerAccessCode).not.toHaveBeenCalled();
+        expect(shown.access).toMatchObject({
+          state: "available",
+          code: resolvedCode,
+        });
+      }
+    );
+
     test("shows no opening time for a reservation cancelled here or in Dotypos", async () => {
       const at = Temporal.Instant.from("2026-06-01T08:00:00Z");
       for (const options of [

@@ -242,6 +242,17 @@ test("the PIN hint names when the PIN shows until its day, then when it works", 
   );
 });
 
+test.each(["awaiting_delivery", "failed"] as const)(
+  "the PIN hint still names the day while new access details are %s",
+  (fulfillmentStatus) => {
+    const now = "2026-11-19T22:59:59Z";
+    const view = withdrawalViewOf({ ...order, fulfillmentStatus }, now);
+
+    expect(view.accessHint).toBeDefined();
+    expect(view.accessHint).toBe(withdrawalViewOf(order, now).accessHint);
+  }
+);
+
 describe("orderTicketView of a withdrawn order", () => {
   test("drops the countdown, the PIN hint and the calendar event", () => {
     const live = withdrawalViewOf(order);

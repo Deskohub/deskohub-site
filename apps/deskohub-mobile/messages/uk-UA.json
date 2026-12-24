@@ -902,6 +902,8 @@
   "reservations_reason_time_ran_out": "Час минув",
   "reservations_reason_refund": "Кошти повертаються",
   "reservations_reason_email_late": "Лист запізнюється (наша провина)",
+  "reservations_reason_access_pending": "Надсилаємо нові дані для доступу",
+  "reservations_reason_access_failed": "Нові дані для доступу могли не дійти (наша провина)",
   "reservations_countdown_open_now": "Сьогодні · відкрито",
   "reservations_countdown_today": "Сьогодні",
   "reservations_countdown_tomorrow": "Завтра",

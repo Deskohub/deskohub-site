@@ -436,7 +436,7 @@ jobs:
     # Keep the running job alive so ordinary cancellation reaches both finalizers.
     if: always() && needs.migrate-and-verify.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 145
+    timeout-minutes: 185
     environment: ${{ needs.vercel-baseline.outputs.backend-deploy == 'true' && 'workspace-gcp-production' || 'Production – deskohub-workspace-site' }}
     permissions: *gcp-permissions
     env: *gcp-env
@@ -589,6 +589,8 @@ jobs:
           API_ID_TOKEN: ${{ steps.canonical-health-auth.outputs.id_token }}
         run: *verify-cloud-run-health
 
+      # Every check has passed. From here on nothing rolls back a release that
+      # still serves: failing to write that down is no reason to undo it.
       - name: Commit the verified production cutover
         id: verified
         if: >-
@@ -596,6 +598,56 @@ jobs:
           (needs.vercel-baseline.outputs.backend-deploy == 'false' ||
             steps.smoke-gcp.outcome == 'success')
         run: "true"
+
+      # The first token may be near its end: it lasts an hour. Confirming can
+      # still use it if this one cannot be had.
+      - name: Refresh production Google Cloud credentials to record the checks
+        id: confirm-auth
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: *production-access-action
+        with: *production-access-inputs
+
+      # Until this is recorded the release counts as unverified, so a run lost
+      # anywhere above never becomes the next release's rollback target.
+      - name: Record that the release passed its checks
+        id: confirm-gcp
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        # The command retries an outage for about five minutes by itself.
+        timeout-minutes: 12
+        working-directory: packages/workspace-infrastructure
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.confirm-auth.outputs.access_token || steps.gcp.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          release_id="$(jq -er .releaseId "$RUNNER_TEMP/workspace-gcp-staged.json")"
+          WORKSPACE_STACK_CONFIG="$(bun scripts/production-stack-config.ts)"
+          export WORKSPACE_STACK_CONFIG
+          status=0
+          bun release.run.ts confirm --release-id "$release_id" || status=$?
+          # 3: Cloud Run answered, and no longer serves this release.
+          if [[ "$status" == 3 ]]; then
+            echo "no_longer_serves=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      - name: Report a live release whose checks are not recorded
+        if: >-
+          always() && steps.verified.outcome == 'success' &&
+          needs.vercel-baseline.outputs.backend-deploy == 'true' &&
+          steps.confirm-gcp.outcome != 'success' &&
+          steps.confirm-gcp.outputs.no_longer_serves != 'true'
+        timeout-minutes: 1
+        run: |
+          release_id="$(jq -r .releaseId "$RUNNER_TEMP/workspace-gcp-staged.json")"
+          echo "::error title=release-unverified::$release_id passed every check, but that could not be recorded. It was live on Vercel and Cloud Run during the checks. What serves now was not checked. This run rolled nothing back. While the release serves unrecorded, later releases refuse to start."
+          echo "What to do, once the cause shown in the step above is gone:"
+          echo "1. Set up a shell as in 'Commands by hand against production' in the verify-production-deploy-rollback skill, then run: bun run release confirm --release-id $release_id"
+          echo "   It shows whether the release still serves. If it fails with ReleaseNoLongerServes, stop here and follow the skill."
+          echo "2. Then start this workflow again from main (Run workflow). It runs what this run skipped after the cutover."
+          echo "Do not restore or roll back either provider before that. Details: 'Passed, but not recorded' in the verify-production-deploy-rollback skill."
+          exit 1
 
       # These finalizers must remain independent so both providers are tried
       # even when one rollback fails. Reserve job time for both to finish.
@@ -609,7 +661,7 @@ jobs:
         timeout-minutes: 25
         working-directory: apps/deskohub-workspace
         env: *vercel-env
-        run: |
+        run: &restore-vercel-baseline |
           set -euo pipefail
           baseline="$RUNNER_TEMP/workspace-vercel-baseline.json"
           bun scripts/production-release.ts rollback \
@@ -619,8 +671,9 @@ jobs:
       - name: Refresh production Google Cloud credentials for recovery
         id: recovery-auth
         if: &restore-gcp-condition >-
-          always() && steps.verified.outcome != 'success' &&
-          steps.promote-gcp.outputs.possibly_started == 'true'
+          always() && steps.promote-gcp.outputs.possibly_started == 'true' &&
+          (steps.verified.outcome != 'success' ||
+            steps.confirm-gcp.outputs.no_longer_serves == 'true')
         timeout-minutes: 2
         uses: *production-access-action
         with: *production-access-inputs
@@ -641,10 +694,24 @@ jobs:
             --baseline "$RUNNER_TEMP/workspace-gcp-baseline.json" \
             --staged "$RUNNER_TEMP/workspace-gcp-staged.json"
 
+      # Something else moved Cloud Run off a release that passed its checks.
+      # Vercel follows only once Cloud Run verifiably serves the baseline, so
+      # this can never put the two on different releases.
+      - name: Return Vercel to the baseline Cloud Run serves
+        id: follow-vercel
+        if: >-
+          always() && steps.confirm-gcp.outputs.no_longer_serves == 'true' &&
+          steps.restore-gcp.outcome == 'success'
+        timeout-minutes: 25
+        working-directory: apps/deskohub-workspace
+        env: *vercel-env
+        run: *restore-vercel-baseline
+
       - name: Report an unverified production rollback
         if: >-
           always() &&
           (steps.restore-vercel.outcome == 'failure' || steps.restore-vercel.outcome == 'cancelled' ||
+            steps.follow-vercel.outcome == 'failure' || steps.follow-vercel.outcome == 'cancelled' ||
             steps.restore-gcp.outcome == 'failure' || steps.restore-gcp.outcome == 'cancelled')
         run: |
           echo "::error title=recovery-needed::A production rollback did not verify. Reconcile both providers against the recorded deployment identities."
@@ -655,7 +722,7 @@ jobs:
         run: exit 1
 
       - name: Submit published pages to IndexNow
-        if: steps.verified.outcome == 'success'
+        if: success() && steps.verified.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 2
         working-directory: apps/deskohub-workspace

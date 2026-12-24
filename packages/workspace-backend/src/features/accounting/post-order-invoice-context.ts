@@ -5,8 +5,8 @@ import { Effect, Option } from "effect";
 import { openHeldReservationLink } from "../reservation/backend/held-reservation-link";
 import { openReservationAccessCookie } from "../reservation/backend/reservation-access-cookie";
 import type { WorkspaceReservation } from "../reservation/backend/workspace-reservation-lookup";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import type { AccountingDocumentSnapshot } from "./accounting-document-snapshot-schema";
-import { isFulfilledReservation } from "./invoice-eligibility";
 import type { ReservationInvoice } from "./invoice-record";
 
 type InvoiceReservation = Pick<
@@ -15,7 +15,6 @@ type InvoiceReservation = Pick<
   | "locale"
   | "paymentState"
   | "reservationState"
-  | "fulfillmentState"
   | "fulfilledAt"
   | "activePaymentAttemptId"
   | "dotyposCustomerId"
