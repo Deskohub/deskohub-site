@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import {
+  serverReleaseConfirmJob,
+  serverReleaseWorkflow,
+} from "./live-server-release";
 
 type Step = {
   readonly env?: Readonly<Record<string, string>>;
@@ -22,6 +26,7 @@ type Job = {
   readonly concurrency?: Concurrency;
   readonly env?: Readonly<Record<string, string>>;
   readonly environment?: unknown;
+  readonly name?: string;
   readonly if?: string;
   readonly needs?: string | readonly string[];
   readonly steps: readonly Step[];
@@ -39,8 +44,19 @@ type Workflow = {
   readonly on: {
     readonly push?: PushTrigger;
     readonly pull_request?: unknown;
-    readonly workflow_dispatch?: unknown;
+    readonly workflow_dispatch?: {
+      readonly inputs?: Readonly<
+        Record<string, { readonly default?: unknown; readonly type?: string }>
+      >;
+    };
+    readonly workflow_run?: {
+      readonly workflows?: readonly string[];
+      readonly types?: readonly string[];
+      readonly branches?: readonly string[];
+    };
   };
+  readonly name?: string;
+  readonly permissions?: Readonly<Record<string, string>>;
 };
 
 const readWorkflow = (name: string) =>
@@ -53,6 +69,7 @@ const readWorkflow = (name: string) =>
 
 const ota = readWorkflow("mobile-ota.yml");
 const release = readWorkflow("mobile-release.yml");
+const serverRelease = readWorkflow(serverReleaseWorkflow);
 const decideJob = ota.jobs.decide;
 const publishJob = ota.jobs.publish;
 if (decideJob === undefined || publishJob === undefined) {
@@ -97,58 +114,96 @@ describe("mobile-ota.yml security and isolation", () => {
   });
 });
 
-describe("mobile-ota.yml path scoping", () => {
-  const paths = ota.on.push?.paths ?? [];
+describe("mobile-ota.yml waits for the server release", () => {
+  test("runs when a production server release on main ends, whatever its result", () => {
+    expect(ota.on.workflow_run).toEqual({
+      workflows: [String(serverRelease.name)],
+      types: ["completed"],
+      branches: ["main"],
+    });
+    // The release's own jobs prove what is live, so a failed later job can't
+    // hold an app back and a failed release can't let one out.
+    expect(ota.permissions).toEqual({ actions: "read", contents: "read" });
+  });
 
-  test("triggers on mobile runtime inputs and lockfile/patches while excluding docs, tests, web-only files, and website paths", () => {
-    expect(paths).toContain(".github/workflows/mobile-ota.yml");
-    expect(paths).toContain("apps/deskohub-mobile/app/**");
-    expect(paths).toContain("apps/deskohub-mobile/src/**");
-    expect(paths).toContain("apps/deskohub-mobile/assets/**");
-    expect(paths).toContain("apps/deskohub-mobile/messages/**");
-    expect(paths).toContain("bun.lock");
-    expect(paths).toContain("package.json");
-    expect(paths).toContain("patches/**");
-    expect(paths).toContain("!**/*.md");
-    expect(paths).toContain("!**/*.test.*");
-    expect(paths).toContain("!**/*.spec.*");
-    expect(paths).toContain("!**/testing/**");
-    expect(paths).toContain("!**/*.web.*");
-    expect(paths).toContain("!apps/deskohub-mobile/src/auth/web-sign-in.ts");
-    expect(paths).toContain(
-      "!apps/deskohub-mobile/src/auth/web-sign-in-failure.ts"
+  test("reads the confirmation from a job that succeeds only for a release that stayed live", () => {
+    const job = serverRelease.jobs[serverReleaseConfirmJob];
+    // GitHub reports a job by its key only while it has no display name.
+    expect(job?.name).toBeUndefined();
+    const names = job?.steps.map(({ name }) => name) ?? [];
+    expect(names).toContain("Record that the release passed its checks");
+    const failure = job?.steps.find(
+      ({ name }) => name === "Fail an uncommitted production cutover"
     );
+    expect(failure?.if).toBe("always() && steps.verified.outcome != 'success'");
+    expect(failure?.run).toBe("exit 1");
+  });
 
-    for (const pattern of paths) {
-      expect(pattern).not.toStartWith("apps/deskohub-workspace/");
-      expect(pattern).not.toStartWith("apps/deskohub-boardgame-bar/");
-      expect(pattern).not.toStartWith("apps/dhw/");
-      expect(pattern).not.toStartWith(".agents/");
-      expect(pattern).not.toStartWith("docs/");
-      expect(pattern).not.toBe("apps/deskohub-mobile/**");
+  test("starts for every app input, from its own push or from a server release", () => {
+    const appPaths = ota.on.push?.paths ?? [];
+    const serverPaths = serverRelease.on.push?.paths ?? [];
+    const matches = (patterns: readonly string[], file: string) =>
+      patterns.reduce(
+        (matched, pattern) =>
+          pattern.startsWith("!")
+            ? matched && !new Bun.Glob(pattern.slice(1)).match(file)
+            : matched || new Bun.Glob(pattern).match(file),
+        false
+      );
+    for (const file of [
+      "apps/deskohub-mobile/app/_layout.tsx",
+      "apps/deskohub-mobile/src/updates/ota-update.ts",
+      "apps/deskohub-mobile/assets/icon.png",
+      "apps/deskohub-mobile/messages/en-US.json",
+      "apps/deskohub-mobile/package.json",
+      "patches/example.patch",
+    ]) {
+      expect({ file, app: matches(appPaths, file) }).toEqual({
+        file,
+        app: true,
+      });
+      expect({ file, server: matches(serverPaths, file) }).toEqual({
+        file,
+        server: false,
+      });
+    }
+    for (const file of [
+      "packages/workspace-customer-api/src/customer-pass-purchase-api.ts",
+      "packages/i18n/messages/reservations/en-US.json",
+      "bun.lock",
+      "package.json",
+    ]) {
+      expect({ file, server: matches(serverPaths, file) }).toEqual({
+        file,
+        server: true,
+      });
+    }
+    for (const file of [
+      "apps/deskohub-mobile/CHANGELOG.md",
+      "apps/deskohub-mobile/src/booking/a.test.tsx",
+      "apps/deskohub-mobile/src/booking/a.web.tsx",
+      "apps/deskohub-mobile/src/booking/testing/fake.ts",
+      "apps/deskohub-mobile/src/auth/web-sign-in.ts",
+      "apps/deskohub-mobile/scripts/release/mobile-ota-release.ts",
+      "docs/a.md",
+    ]) {
+      expect({ file, app: matches(appPaths, file) }).toEqual({
+        file,
+        app: false,
+      });
     }
   });
 
-  test("covers every workspace package that apps/deskohub-mobile depends on", async () => {
-    const manifest = (await Bun.file(
-      resolve(import.meta.dir, "../../package.json")
-    ).json()) as {
-      dependencies?: Record<string, string>;
-    };
-    const workspaceDeps = Object.entries(manifest.dependencies ?? {})
-      .filter(([, version]) => version.startsWith("workspace:"))
-      .map(([name]) => name.replace(/^@deskohub\//, ""));
-
-    expect(workspaceDeps.length).toBeGreaterThan(0);
-    for (const pkg of workspaceDeps) {
-      expect(paths).toContain(`packages/${pkg}/src/**`);
-      expect(paths).toContain(`packages/${pkg}/package.json`);
-    }
+  test("skips the server check only when a person asks for it", () => {
+    expect(ota.on.workflow_dispatch?.inputs).toMatchObject({
+      commit: { type: "string", default: "" },
+      "skip-server-check": { type: "boolean", default: false },
+    });
   });
 });
 
-describe("mobile-ota.yml publish order and authoritative main checkout", () => {
-  test("checks out explicit refs/heads/main with full history in both decide and publish so stale event SHAs cannot reset origin/main or overwrite newer OTAs", () => {
+describe("mobile-ota.yml publish order", () => {
+  test("checks out live main with full history in both jobs, so a stale event can't pin the history", () => {
     for (const [name, job] of [
       ["decide", decideJob],
       ["publish", publishJob],
@@ -156,21 +211,18 @@ describe("mobile-ota.yml publish order and authoritative main checkout", () => {
       const checkout = job.steps.find((step) =>
         step.uses?.startsWith("actions/checkout@")
       );
-      expect({
+      expect({ name, with: checkout?.with }).toEqual({
         name,
-        ref: checkout?.with?.ref,
-        fetchDepth: checkout?.with?.["fetch-depth"],
-        persistCredentials: checkout?.with?.["persist-credentials"],
-      }).toEqual({
-        name,
-        ref: "refs/heads/main",
-        fetchDepth: 0,
-        persistCredentials: false,
+        with: {
+          ref: "refs/heads/main",
+          "fetch-depth": 0,
+          "persist-credentials": false,
+        },
       });
     }
   });
 
-  test("resolves the app config with eas.json's production env, verifies the event commit on live main, generates catalogs, then publishes", async () => {
+  test("selects the commit again inside the queue, builds that commit, and publishes only what is needed", async () => {
     const eas = (await Bun.file(
       resolve(import.meta.dir, "../../eas.json")
     ).json()) as {
@@ -180,36 +232,39 @@ describe("mobile-ota.yml publish order and authoritative main checkout", () => {
     expect(productionEnv.MOBILE_UPDATES_CODE_SIGNING).toBe("required");
     expect(publishJob.env).toMatchObject(productionEnv);
 
-    const indexOf = (matches: (step: Step) => boolean) => {
-      const index = publishJob.steps.findIndex(matches);
-      expect(index).toBeGreaterThanOrEqual(0);
-      return index;
-    };
-    const currentCheck = indexOf(
-      (step) => step.name === "Verify the event commit is on live main"
+    const ordered = [
+      "Select the commit the live server covers",
+      "Check out the selected commit",
+      "Install the selected commit's dependencies",
+      "Generate the app sources the APK build generated",
+      "Read what installed apps receive now",
+      "Decide which platforms need the selected commit",
+      "Publish the over-the-air update",
+    ];
+    const names = publishJob.steps.map(({ name }) => name);
+    expect(names.filter((name) => ordered.includes(name ?? ""))).toEqual(
+      ordered
     );
-    const install = indexOf(
-      (step) => step.run === "bun install --frozen-lockfile"
-    );
-    const generate = indexOf(
-      (step) =>
-        step["working-directory"] === "apps/deskohub-mobile" &&
-        step.run === "bun run eas-build-post-install"
-    );
-    const publish = indexOf(
-      (step) => step.name === "Publish the over-the-air update"
-    );
-    expect(currentCheck).toBeLessThan(install);
-    expect(install).toBeLessThan(generate);
-    expect(generate).toBeLessThan(publish);
+    const step = (name: string) =>
+      publishJob.steps.find((candidate) => candidate.name === name);
 
-    expect(publishJob.steps[currentCheck]?.run).toContain("verify-on-main");
-    const guard = "steps.current.outputs.should-publish == 'true'";
-    expect(publishJob.steps[install]?.if).toBe(guard);
-    expect(publishJob.steps[generate]?.if).toBe(guard);
-    expect(publishJob.steps[publish]?.if).toBe(guard);
-    expect(publishJob.steps[publish]?.run).toBe(
-      "bun scripts/publish-mobile-update.ts --project ../deskohub-mobile --target https://workspace.deskohub.cz"
+    // Both jobs decide by the same rule.
+    expect(step("Select the commit the live server covers")).toEqual(
+      decideJob.steps.find(({ id }) => id === "select")
     );
+    for (const name of ordered.slice(1)) {
+      expect(step(name)?.if).toStartWith(
+        "steps.select.outputs.should-publish == 'true'"
+      );
+    }
+    const publish = step("Publish the over-the-air update");
+    expect(publish?.if).toEndWith("steps.platforms.outputs.platforms != ''");
+
+    // An update exported with other settings than the check resolves would
+    // land on another runtime version than the one compared.
+    const { BLOB_READ_WRITE_TOKEN, PLATFORMS, ...shared } = publish?.env ?? {};
+    expect(BLOB_READ_WRITE_TOKEN).toBeDefined();
+    expect(PLATFORMS).toBeDefined();
+    expect(step("Read what installed apps receive now")?.env).toEqual(shared);
   });
 });

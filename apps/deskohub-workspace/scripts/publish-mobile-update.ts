@@ -4,7 +4,12 @@
  *
  *   bun scripts/publish-mobile-update.ts --project <Expo app directory>
  *     --target <deployment origin> [--platform android --platform ios]
- *     [--rollback] [--certificate <code-signing certificate PEM>]
+ *     [--rollback | --published <file>]
+ *     [--certificate <code-signing certificate PEM>]
+ *
+ * An update records the commit the project has checked out, so a later run
+ * can tell which app is newer. `--published` publishes nothing: it writes what
+ * installed apps on each platform receive now to a JSON file.
  *
  * It runs from apps/deskohub-workspace. Each platform publishes the update
  * `expo export` builds for the runtime version `expo-updates` resolves, so
@@ -15,7 +20,7 @@
  * `MobileUpdatePublishConfig` documents.
  */
 import { createPublicKey } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +32,7 @@ import { MobileUpdatesDeployment } from "@/features/mobile-updates/publish/mobil
 import {
   type PlatformRuntimeVersions,
   publishMobileUpdates,
+  readPublishedApps,
   rollBackMobileUpdates,
 } from "@/features/mobile-updates/publish/publish-mobile-updates";
 import { UpdateAssetStorage } from "@/features/mobile-updates/publish/update-asset-storage.service";
@@ -60,6 +66,10 @@ class PublishUsageInvalid extends Data.TaggedError("PublishUsageInvalid")<{
   readonly message: string;
 }> {}
 
+class SourceCommitUnknown extends Data.TaggedError("SourceCommitUnknown")<{
+  readonly message: string;
+}> {}
+
 class ExpoCommandFailed extends Data.TaggedError("ExpoCommandFailed")<{
   readonly message: string;
 }> {}
@@ -69,6 +79,8 @@ interface PublishOptions {
   readonly target: URL;
   readonly platforms: readonly MobileUpdatePlatform[];
   readonly rollback: boolean;
+  /** Where to write what is published now, instead of publishing. */
+  readonly published: string | undefined;
   readonly certificate: string;
 }
 
@@ -96,11 +108,13 @@ const readAppTarget = Effect.fnUntraced(function* (options: PublishOptions) {
 const publishUpdate = Effect.fn("MobileUpdates.publishUpdate")(function* (
   options: PublishOptions
 ) {
+  const commit = yield* readSourceCommit(options.project);
   const appTarget = yield* readAppTarget(options);
   const expoClient = yield* readPublicExpoConfig(options.project);
   const exportDirectory = yield* exportUpdate(options);
   return yield* publishMobileUpdates({
     ...appTarget,
+    commit,
     exportDirectory,
     expoClient,
   });
@@ -111,6 +125,17 @@ const rollBack = Effect.fn("MobileUpdates.rollBack")(function* (
 ) {
   return yield* rollBackMobileUpdates(yield* readAppTarget(options));
 });
+
+const writePublishedApps = Effect.fn("MobileUpdates.writePublishedApps")(
+  function* (options: PublishOptions, file: string) {
+    const apps = yield* readPublishedApps(yield* readAppTarget(options));
+    yield* Effect.tryPromise({
+      try: () => writeFile(file, JSON.stringify(apps)),
+      catch: () =>
+        new PublishUsageInvalid({ message: `${file} can't be written` }),
+    });
+  }
+);
 
 /**
  * Update files go to the Blob store unless `MOBILE_UPDATES_GCS_BUCKET`
@@ -128,6 +153,11 @@ const selectedAssetStorage = Layer.unwrap(
 /** A rollback stores no files, so it never needs the asset store. */
 const run = Effect.fn("MobileUpdates.run")(function* (options: PublishOptions) {
   const config = MobileUpdatePublishConfig.Default(options.target);
+  if (options.published !== undefined) {
+    return yield* writePublishedApps(options, options.published).pipe(
+      Effect.provide(MobileUpdatesDeployment.Live.pipe(Layer.provide(config)))
+    );
+  }
   return yield* options.rollback
     ? rollBack(options).pipe(
         Effect.provide(MobileUpdatesDeployment.Live.pipe(Layer.provide(config)))
@@ -154,6 +184,7 @@ const readOptions = Effect.fn("MobileUpdates.readOptions")(function* (
           target: { type: "string" },
           platform: { type: "string", multiple: true },
           rollback: { type: "boolean", default: false },
+          published: { type: "string" },
           certificate: { type: "string", default: appCertificatePath },
         },
       }),
@@ -163,10 +194,15 @@ const readOptions = Effect.fn("MobileUpdates.readOptions")(function* (
       }),
   });
   const { project, target, certificate } = values;
-  if (!project || !target || !URL.canParse(target)) {
+  if (
+    !project ||
+    !target ||
+    !URL.canParse(target) ||
+    (values.rollback && values.published !== undefined)
+  ) {
     return yield* new PublishUsageInvalid({
       message:
-        "Usage: publish-mobile-update.ts --project <dir> --target <origin> [--platform android|ios]... [--rollback] [--certificate <pem>]",
+        "Usage: publish-mobile-update.ts --project <dir> --target <origin> [--platform android|ios]... [--rollback | --published <file>] [--certificate <pem>]",
     });
   }
   const targetUrl = new URL(target);
@@ -198,6 +234,7 @@ const readOptions = Effect.fn("MobileUpdates.readOptions")(function* (
     target: new URL(targetUrl.origin),
     platforms: [...new Set(platforms)],
     rollback: values.rollback,
+    published: values.published,
     certificate,
   } satisfies PublishOptions;
 });
@@ -210,6 +247,23 @@ const readAppPublicKey = (certificate: string) =>
         message: `The code-signing certificate ${certificate} is unreadable`,
       }),
   });
+
+const readSourceCommit = (project: string) =>
+  Effect.tryPromise({
+    try: () =>
+      runCommand(["git", "rev-parse", "--verify", "HEAD"], { cwd: project }),
+    catch: (cause) =>
+      new SourceCommitUnknown({ message: `git could not run: ${cause}` }),
+  }).pipe(
+    Effect.filterOrFail(
+      ({ exitCode }) => exitCode === 0,
+      () =>
+        new SourceCommitUnknown({
+          message: `${project} is not in a git checkout, so the update can't record its commit`,
+        })
+    ),
+    Effect.map(({ stdout }) => stdout.trim())
+  );
 
 /**
  * Runs a CLI the Expo project installs, from the project directory, without
