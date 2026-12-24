@@ -1,12 +1,15 @@
 import { Effect, Layer } from "effect";
 import type { PostHogProjectId } from "../identifiers";
+import type { PostHogFeatureFlagSnapshot } from "./contract";
 import {
   loadPostHogFeatureFlagDefinitions,
   type PostHogFeatureFlagDefinition,
   PostHogFeatureFlagService,
 } from "./definitions";
 import type { PostHogFeatureFlagError } from "./errors";
+import { renderPostHogFeatureFlagSnapshot } from "./render";
 import {
+  makeGeneratedFile,
   PostHogFeatureFlagContractFile,
   PostHogFeatureFlagSnapshotFile,
   PostHogFeatureFlagSync,
@@ -80,7 +83,7 @@ export const generatePostHogFeatureFlagContractFromDefinitions = Effect.fn(
 
 /**
  * Rewrites only the definitions snapshot of an existing contract's `keys`,
- * leaving the contract itself as it is.
+ * leaving the contract itself as it is, and returns it.
  */
 export const generatePostHogFeatureFlagSnapshot = Effect.fn(
   "generatePostHogFeatureFlagSnapshot"
@@ -98,6 +101,18 @@ export const generatePostHogFeatureFlagSnapshot = Effect.fn(
       Effect.provide(PostHogFeatureFlagSnapshotFile.from(options.snapshotFile))
     )
 );
+
+/** Writes a snapshot that was read elsewhere, as the refresh would. */
+export const writePostHogFeatureFlagSnapshot = ({
+  snapshot,
+  snapshotFile,
+}: {
+  readonly snapshot: PostHogFeatureFlagSnapshot;
+  readonly snapshotFile: string | URL;
+}): Effect.Effect<void, PostHogFeatureFlagError> =>
+  renderPostHogFeatureFlagSnapshot(snapshot).pipe(
+    Effect.flatMap(makeGeneratedFile(snapshotFile).write)
+  );
 
 const featureFlagContractGenerationLayer = ({
   definitions,

@@ -227,6 +227,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: Production – deskohub-workspace-site
+    outputs:
+      feature-flag-snapshot: ${{ steps.deploy.outputs.feature-flag-snapshot }}
     env: *vercel-env
     steps:
       - *checkout
@@ -306,6 +308,15 @@ jobs:
           export WORKSPACE_STACK_CONFIG
           exec bun release.run.ts foundation
 
+      # The website build holds the PostHog key and just read the flags, so the
+      # backend carries the same answers. Without them this only warns.
+      - name: Take over the feature flags the website build read
+        timeout-minutes: 2
+        working-directory: apps/deskohub-workspace
+        env:
+          RELEASE_FEATURE_FLAG_SNAPSHOT: ${{ needs.vercel-build.outputs.feature-flag-snapshot }}
+        run: bun scripts/sync-posthog-feature-flags.ts --release
+
       - name: Build and push the checked-out commit
         id: image
         env:
@@ -319,6 +330,8 @@ jobs:
           context="$(mktemp -d)"
           trap 'rm -rf "$context"' EXIT
           git archive "$GITHUB_SHA" | tar -x -C "$context"
+          snapshot=packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts
+          cp "$snapshot" "$context/$snapshot"
           docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
             --push --metadata-file "$RUNNER_TEMP/workspace-image.json" \
             --tag "$registry/$GOOGLE_PROJECT_ID/workspace/workspace:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
