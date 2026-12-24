@@ -454,6 +454,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
             id,
             cancelledAt,
             restoredAt,
+            restorationEmailOwed: false,
           })
         );
         expect(restored?.reservation.reservationState).toBe("confirmed");
@@ -773,6 +774,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
               id,
               cancelledAt,
               restoredAt,
+              restorationEmailOwed: false,
             })
           );
           expect(restored?.reservation.cancellationEmailSentAt).toBeNull();
@@ -1248,6 +1250,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
             id,
             cancelledAt: tick(4),
             restoredAt: tick(8),
+            restorationEmailOwed: false,
           })
         );
       })

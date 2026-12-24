@@ -819,6 +819,70 @@ describe("dhw mutation commands", () => {
     ]);
   });
 
+  describe("a restored reservation whose restore is unfinished", () => {
+    const finish = async (
+      owed: { readonly email: boolean; readonly invoice: boolean },
+      flags: readonly string[] = []
+    ) => {
+      const restorations: unknown[] = [];
+      const { errors, layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({ restoration: null, restorationOwed: owed } as never),
+        restoreReservation: (_accessToken, _id, input) =>
+          Effect.sync(() => {
+            restorations.push(input);
+            return {
+              outcome: "already_confirmed",
+              email: "not_requested",
+              access: "not_needed",
+              invoice: null,
+            } as const;
+          }),
+      });
+      await runCommand(
+        ["reservations", "restore", reservationId, "--yes", ...flags],
+        layer
+      ).pipe(Effect.runPromise);
+      return { confirmation: errors.join("\n").split("\n"), restorations };
+    };
+    const emailOwed = { email: true, invoice: false };
+
+    test("sends or declines the owed email only when told to", async () => {
+      const left = await finish(emailOwed);
+      const sent = await finish(emailOwed, ["--send-restoration-email"]);
+      const declined = await finish(emailOwed, ["--decline-restoration-email"]);
+
+      expect(
+        [left, sent, declined].map(({ restorations }) => restorations)
+      ).toEqual([
+        [{ acknowledgeRefundedPayment: false, sendRestorationEmail: false }],
+        [{ acknowledgeRefundedPayment: false, sendRestorationEmail: true }],
+        [
+          {
+            acknowledgeRefundedPayment: false,
+            sendRestorationEmail: false,
+            declineOwedRestorationEmail: true,
+          },
+        ],
+      ]);
+      // The confirmation tells the three apart.
+      expect(
+        new Set(
+          [left, sent, declined].map(({ confirmation }) =>
+            confirmation.join("\n")
+          )
+        ).size
+      ).toBe(3);
+    });
+
+    test("confirms each owed item on its own line", async () => {
+      const email = await finish(emailOwed);
+      const both = await finish({ email: true, invoice: true });
+
+      expect(both.confirmation).toHaveLength(email.confirmation.length + 1);
+    });
+  });
+
   test("requires explicit confirmation for non-interactive restoration", async () => {
     let restorations = 0;
     const { layer } = makeCommandLayer({

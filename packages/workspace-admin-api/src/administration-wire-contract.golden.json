@@ -5433,6 +5433,30 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "restorationOwed": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "email": {
+                                "type": "boolean"
+                              },
+                              "invoice": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "email",
+                              "invoice"
+                            ],
+                            "additionalProperties": false,
+                            "description": "What an earlier restore still owes the customer. Restoring the reservation again issues an owed invoice, and sends an owed email when sendRestorationEmail is true. Ask the operator whether to send an owed email or to end it with declineOwedRestorationEmail."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -6030,7 +6054,12 @@
                       "type": "boolean"
                     },
                     "sendRestorationEmail": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "Whether to email the customer that the reservation is restored. Only a customer who was emailed about the cancellation gets it. On a reservation already restored whose restorationOwed.email is true, true sends the owed email; false leaves it owed."
+                    },
+                    "declineOwedRestorationEmail": {
+                      "type": "boolean",
+                      "description": "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer."
                     }
                   },
                   "required": [

@@ -268,7 +268,18 @@ export const AdminReservationSummary = Schema.Struct({
     label: Schema.String,
   }),
   statusNote: Schema.NullOr(Schema.String),
+  /**
+   * A closed list to released websites, which reject the whole answer for a
+   * code they don't know. Send a new one in a field of its own.
+   */
   statusNoteCode: Schema.NullOr(ReservationStatusNoteCode),
+  /**
+   * What a restore left unfinished, shown in place of the status note. Absent
+   * when nothing is, and from a backend that predates it.
+   */
+  restorationNoteCode: Schema.optionalKey(
+    Schema.Literals(["confirmed_in_dotypos", "restoration_unfinished"])
+  ),
   createdAt: Schema.String,
   latestPayment: Schema.NullOr(AdminPaymentAttempt),
   updatedAt: Schema.String,

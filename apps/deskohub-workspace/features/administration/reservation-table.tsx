@@ -38,6 +38,7 @@ import {
   reservationListQuery,
 } from "./reservation-list-query";
 import {
+  getAdministrationReservationNote,
   getAdministrationReservationStatusLabel,
   getAdministrationReservationStatusNoteLabel,
 } from "./reservation-presentation";
@@ -315,28 +316,22 @@ function ReservationStatus({
     reservation.status.code,
     locale
   );
+  const note = getAdministrationReservationNote(reservation);
   return (
     <div className={alignRight ? "space-y-1.5 text-right" : "space-y-1.5"}>
-      {reservation.statusNoteCode ? (
+      {note ? (
         <ReservationStatusBadge
           // A finished refund asks nothing more of staff.
-          group={
-            reservation.statusNoteCode === "refunded"
-              ? reservation.status.group
-              : "attention"
-          }
+          group={note === "refunded" ? reservation.status.group : "attention"}
           label={
-            reservation.statusNoteCode === "needs_refund" &&
+            note === "needs_refund" &&
             reservation.withdrawal &&
             reservation.withdrawal.refundAmountDue.value > 0
               ? `${getAdministrationReservationStatusNoteLabel(
-                  reservation.statusNoteCode,
+                  note,
                   locale
                 )} · ${formatMoney(reservation.withdrawal.refundAmountDue, locale)}`
-              : getAdministrationReservationStatusNoteLabel(
-                  reservation.statusNoteCode,
-                  locale
-                )
+              : getAdministrationReservationStatusNoteLabel(note, locale)
           }
         />
       ) : (
@@ -345,7 +340,7 @@ function ReservationStatus({
           label={statusLabel}
         />
       )}
-      {reservation.statusNoteCode && (
+      {note && (
         <p
           className={
             alignRight

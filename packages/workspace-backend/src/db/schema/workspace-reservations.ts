@@ -212,7 +212,9 @@ export const workspaceReservations = pgTable(
       text("cancellation_cause").$type<ReservationCancellationCause>(),
     /**
      * When the customer's cancellation email went out for the current
-     * cancellation; null when none was sent or recorded. A restore clears it.
+     * cancellation; null when none was sent or recorded. A restore keeps it
+     * until the restoration email it owes the customer is sent or declined
+     * (`isRestorationEmailOwed`).
      */
     cancellationEmailSentAt: instant("cancellation_email_sent_at"),
     /**

@@ -475,6 +475,7 @@ const setUp = async ({
       );
       return { workspace: row?.reservation_state, dotypos: status };
     },
+    emailProvider: provider,
     /** What the customer was mailed, oldest first. */
     mailed: () => provider.requests().map(({ payload }) => payload),
     close: () => runtime.dispose(),
@@ -949,6 +950,23 @@ describe.skipIf(!testDatabase)(
           success: { outcome: "already_confirmed" },
         });
         expect(booking.mailed()).toHaveLength(4);
+      }));
+
+    test("a restoration email sent later still says its restore took the entry back", () =>
+      withBooking({}, async (booking) => {
+        await booking.cancel();
+        booking.emailProvider.respondWith(() => "refuse");
+        expect(await booking.restore()).toMatchObject({
+          success: { outcome: "restored", email: "failed" },
+        });
+        booking.emailProvider.respondWith(() => "accept");
+        expect(await booking.restore()).toMatchObject({
+          success: { outcome: "already_confirmed", email: "sent" },
+        });
+
+        const [refused, sent] = booking.emailProvider.requests().slice(-2);
+        expect(sent?.key).toBe(requireValue(refused, "first try").key);
+        expect(sent?.payload).toBe(refused?.payload);
       }));
 
     test.each([

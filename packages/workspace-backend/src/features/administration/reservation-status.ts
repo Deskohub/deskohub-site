@@ -2,9 +2,11 @@ import type { DotyposReservation } from "@deskohub/dotypos";
 import type { WorkspaceReservationRow } from "@deskohub/workspace-backend/db/schema";
 import {
   type AdministrationLifecycleCondition,
+  type AdministrationReservationRestorationNote,
   type AdministrationReservationStatusCode,
   type AdministrationReservationStatusNote,
   lifecycleConditionLabels,
+  reservationRestorationNoteLabels,
   reservationStatusLabels,
   reservationStatusNoteLabels,
 } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
@@ -27,6 +29,7 @@ import {
   type ReservationFact,
   type ReservationStatusInput,
   reservationIs,
+  restorationUnfinished,
   withdrawalFailing,
   withdrawn,
 } from "./reservation-status-facts";
@@ -84,10 +87,14 @@ export type AdministrationReservationStatus = {
 
 /** The list fields for a status note, with the English label the API shows. */
 export const getAdministrationReservationStatusNoteFields = (
-  note: AdministrationReservationStatusNote | null
+  note: AdministrationReservationStatusNote | null,
+  restorationNote: AdministrationReservationRestorationNote | null = null
 ) => ({
-  statusNote: note && reservationStatusNoteLabels[note],
+  statusNote: restorationNote
+    ? reservationRestorationNoteLabels[restorationNote]
+    : note && reservationStatusNoteLabels[note],
   statusNoteCode: note,
+  ...(restorationNote && { restorationNoteCode: restorationNote }),
 });
 
 export type AdministrationLifecycleStage =
@@ -170,7 +177,12 @@ export const statusRules: readonly ReservationStatusRule[] = [
   },
   { when: allOf(cancelled, paymentAbandoned), code: "abandoned" },
   { when: cancelled, code: "cancelled" },
-  { when: deliveryFailed, code: "confirmation_issue", attention: true },
+  // The customer still counts on the cancellation, or misses the invoice.
+  {
+    when: anyOf(deliveryFailed, restorationUnfinished),
+    code: "confirmation_issue",
+    attention: true,
+  },
   { when: reservationIs("cancelling"), code: "cancelling" },
   { when: allOf(finished, fulfillmentIs("fulfilled")), code: "complete" },
   { when: finished, code: "delivering_confirmation" },
