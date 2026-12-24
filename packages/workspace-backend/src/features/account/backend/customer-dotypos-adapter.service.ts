@@ -207,8 +207,13 @@ const refreshOnceOnVersionConflict = <A>(
   );
 
 interface ICustomerDotyposAdapter {
+  /**
+   * `pendingCustomerId` is the customer an unfinished reactivation reserved;
+   * among the exact-email matches it wins over a current one.
+   */
   readonly classifyExactEmailCustomers: (
-    email: string
+    email: string,
+    pendingCustomerId?: DotyposCustomerId | null
   ) => Effect.Effect<ExactEmailCustomerMatch, DotyposCustomerError>;
   readonly readCustomerProfile: (
     customerId: DotyposCustomerId
@@ -255,11 +260,22 @@ export class CustomerDotyposAdapter extends Context.Service<
 
       const classifyExactEmailCustomers = Effect.fn(
         "CustomerDotyposAdapter.classifyExactEmailCustomers"
-      )((email: string) =>
+      )((email: string, pendingCustomerId?: DotyposCustomerId | null) =>
         Effect.map(
           findExactEmailCustomer(email),
           (result): ExactEmailCustomerMatch => {
-            const match = classifyExactEmailResult(result);
+            const pending = result.matches.find(
+              ({ id, deleted }) => id === pendingCustomerId && !deleted
+            );
+            const found = classifyExactEmailResult(result);
+            // An unfinished reactivation gives way to a current customer: a
+            // second one would make every later lookup ambiguous.
+            const match =
+              pending &&
+              (!isExpired(pending) ||
+                (found.kind === "matched" && found.state === "expired"))
+                ? classifyCustomer(pending)
+                : found;
             return match.kind === "matched"
               ? {
                   kind: "matched",
@@ -343,18 +359,19 @@ export class CustomerDotyposAdapter extends Context.Service<
         if (result._tag === "Ambiguous") return { kind: "ambiguous" };
         if (result._tag === "Deleted") return { kind: "unusable" };
 
-        const customer = result.customer;
+        return classifyCustomer(result.customer);
+      };
 
-        return {
+      const isExpired = (customer: DotyposCustomer) =>
+        customerLifecycle(customer, new Date()) === "expired";
+
+      const classifyCustomer = (customer: DotyposCustomer) =>
+        ({
           kind: "matched",
-          state:
-            customerLifecycle(customer, new Date()) === "expired"
-              ? "expired"
-              : "active",
+          state: isExpired(customer) ? "expired" : "active",
           customerId: customer.id,
           customer,
-        };
-      };
+        }) as const;
 
       /** A customer that must exist; a missing one fails DotyposCustomerMissing. */
       const requireExisting =
@@ -420,7 +437,7 @@ export class CustomerDotyposAdapter extends Context.Service<
             // The read can lag a committed activation, or precede a late one.
             // Reassert only an existing expiry under If-Match before releasing
             // this reservation. A concurrent activation requires reconciliation.
-            if (customerLifecycle(customer, new Date()) === "expired") {
+            if (isExpired(customer)) {
               yield* expireCustomer(intent.customerId, "confirm-expired");
               return { customerId: intent.customerId, active: false };
             }

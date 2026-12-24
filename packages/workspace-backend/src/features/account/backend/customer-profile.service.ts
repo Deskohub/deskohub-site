@@ -23,7 +23,8 @@ import {
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 import {
   customerAccountLinkSteps,
-  resolveHeldCustomerAccountLink,
+  existingLinkOr,
+  linkExactEmailCustomer,
 } from "./held-customer-account-link";
 
 const readLinkedProfile = (
@@ -85,6 +86,7 @@ export class CustomerProfileService extends Context.Service<
       const heldResolution = customerAccountLinkSteps(
         links,
         dotypos,
+        sections,
         reviewAccounts.isReviewAccount
       );
 
@@ -118,7 +120,31 @@ export class CustomerProfileService extends Context.Service<
           )
       );
 
+      /** The account's existing link, else a linked or new customer. */
       const createHeld = Effect.fn("CustomerProfileService.createHeld")(
+        function* (
+          input: CustomerProfileSave,
+          signupReferral?: ReferralSignupIntent
+        ) {
+          const outcome = yield* existingLinkOr(
+            heldResolution,
+            linkOrCreate(input, signupReferral)
+          );
+          if ("profile" in outcome) return outcome;
+          // Holding the account, only this call can have claimed the link.
+          return {
+            account: outcome.account,
+            profile: yield* readLinkedProfile(
+              dotypos,
+              outcome.account.dotyposCustomerId
+            ),
+            created: outcome.autoLinked,
+          } satisfies CustomerProfileCreation;
+        }
+      );
+
+      /** Runs under the login email's customer lock, through the create. */
+      const linkOrCreate = Effect.fn("CustomerProfileService.linkOrCreate")(
         function* (
           input: CustomerProfileSave,
           signupReferral?: ReferralSignupIntent
@@ -128,24 +154,13 @@ export class CustomerProfileService extends Context.Service<
           // Resolve before creating, so a returning customer's exact-email
           // profile, or the one an earlier attempt created before its link
           // write failed, is linked instead of duplicated.
-          const resolution = yield* resolveHeldCustomerAccountLink(
+          const resolution = yield* linkExactEmailCustomer(
             heldResolution,
             signupReferral
           ).pipe(
             Effect.catchIf(isCustomerProfileMissing, () => Effect.succeed(null))
           );
-          if (resolution) {
-            const profile = yield* readLinkedProfile(
-              dotypos,
-              resolution.account.dotyposCustomerId
-            );
-            // Holding the account, only this call can have claimed the link.
-            return {
-              account: resolution.account,
-              profile,
-              created: resolution.autoLinked,
-            } satisfies CustomerProfileCreation;
-          }
+          if (resolution) return resolution;
 
           const provisioningId = crypto.randomUUID();
           const reserve = (customerId: DotyposCustomerId | null) =>
@@ -165,7 +180,10 @@ export class CustomerProfileService extends Context.Service<
             .pipe(
               Effect.tapError((failure) =>
                 failure._tag === "CustomerCreationRefused"
-                  ? links.cancelCreate(accountId, provisioningId)
+                  ? links.cancelProvisioning(accountId, {
+                      id: provisioningId,
+                      customerId: null,
+                    })
                   : Effect.void
               ),
               Effect.mapError(

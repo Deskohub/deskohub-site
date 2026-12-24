@@ -52,7 +52,9 @@ export const lifecycleConditionLabels = {
   cancelled_in_dotypos: "Cancelled in Dotypos",
   cancelling: "Cancelling reservation",
   access_delivered: "Access delivered",
-  waiting_for_cleanup: "Waiting for cleanup",
+  // Nothing waits: the hold ended before a booking existed. Released `dhw`
+  // and website versions know the condition by this name.
+  waiting_for_cleanup: "Expired before it was booked",
   being_confirmed: "Being confirmed",
   payment_needs_review: "Payment needs review",
   awaiting_another_payment: "Awaiting another payment",
