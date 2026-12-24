@@ -303,6 +303,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               ...(payload.confirmedConsequences && {
                 confirmedConsequences: payload.confirmedConsequences,
               }),
+              ...(payload.dotyposCancellation && {
+                dotyposCancellation: payload.dotyposCancellation,
+              }),
               force: payload.force ?? false,
               reservationId: params.reservationId,
               sendCancellationEmail: payload.sendCancellationEmail,

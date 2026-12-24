@@ -98,6 +98,10 @@ import {
   readReservationInvoiceStanding,
 } from "../accounting/reservation-invoice-standing";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
+import {
+  asksCancelledInTime,
+  isWorkspaceCancelling,
+} from "../reservation/backend/dotypos-cancellation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -242,6 +246,14 @@ export type AdministrationReservationDetail = {
   /** Absent when the reservation is authorless or the customer booked it. */
   readonly author: AdministrationReservationAuthor | null;
   readonly canCancel: boolean;
+  /**
+   * The cancellation staff made only in Dotypos, which cancelling finishes.
+   * Null unless `canCancel` and Dotypos holds the booking as cancelled.
+   */
+  readonly dotyposCancellation: {
+    readonly bookingUpdatedAt: string | null;
+    readonly asksCancelledInTime: boolean;
+  } | null;
   /** The customer's online withdrawal from the reservation, once submitted. */
   readonly withdrawal: AdministrationReservationWithdrawalType | null;
   readonly canRestore: boolean;
@@ -984,6 +996,34 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
       )
   );
 
+  /**
+   * What finishing a cancellation made in Dotypos needs from staff. Reading
+   * it records nothing, so a first sighting now counts from now.
+   */
+  const loadDotyposCancellation = Effect.fnUntraced(function* ({
+    booking,
+    now,
+    row,
+    seenAt,
+  }: {
+    readonly booking: DotyposReservation;
+    readonly now: Temporal.Instant;
+    readonly row: SafeReservationRow;
+    readonly seenAt: Temporal.Instant | null;
+  }) {
+    return {
+      bookingUpdatedAt: booking.versionDate ?? null,
+      asksCancelledInTime: yield* asksCancelledInTime(db, {
+        bookedDay: Temporal.PlainDate.from(
+          getReservationDate(booking, row.reservationDetails)
+        ),
+        reservation: row,
+        seenAt:
+          seenAt ?? (isWorkspaceCancelling(row.reservationState) ? null : now),
+      }),
+    };
+  });
+
   const loadReservation = Effect.fn("AdministrationService.loadReservation")(
     function* (
       id: WorkspaceReservationId,
@@ -994,6 +1034,8 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           ...safeReservationSelection,
           authorAccountId: workspaceReservations.authorAccountId,
           passId: workspaceReservations.passId,
+          dotyposCancellationSeenAt:
+            workspaceReservations.dotyposCancellationSeenAt,
           cancellationEmailSentAt:
             workspaceReservations.cancellationEmailSentAt,
           checkoutSessionKey: workspaceReservations.checkoutSessionKey,
@@ -1007,6 +1049,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         authorAccountId,
         cancellationEmailSentAt,
         checkoutSessionKey,
+        dotyposCancellationSeenAt,
         passId,
         ...row
       } = reservationRow;
@@ -1142,6 +1185,8 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           });
 
       const now = yield* DateTime.nowAsDate;
+      const canCancel =
+        passId === null && withdrawal === null && canCancelReservation(row);
       return {
         author,
         reservation: toReservationSummary({
@@ -1194,8 +1239,16 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           dotyposReservationId: row.dotyposReservationId,
           customerId: row.dotyposCustomerId,
         },
-        canCancel:
-          passId === null && withdrawal === null && canCancelReservation(row),
+        canCancel,
+        dotyposCancellation:
+          canCancel && live.reservation?.status === "CANCELLED"
+            ? yield* loadDotyposCancellation({
+                booking: live.reservation,
+                now: Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+                row,
+                seenAt: dotyposCancellationSeenAt,
+              })
+            : null,
         withdrawal: withdrawal && toAdministrationWithdrawal(withdrawal),
         canRestore: restoration !== null,
         restoration: restoration && {

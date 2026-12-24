@@ -14,7 +14,7 @@ Operators may read:
 
 - the administration overview, including recent and new customers and reservations awaiting refund work, and pass withdrawals that are held up;
 - reservations and their current lifecycle;
-- committed operator cancellation and restoration events for a reservation with `dhw reservations audit <reservation-id>`. Use `--before <event-id>` with the cursor returned for the next page. Each page read is recorded;
+- committed operator cancellation and restoration events for a reservation with `dhw reservations audit <reservation-id>`. Use `--before <event-id>` with the cursor returned for the next page. A completed cancellation shows the operator's answer when they had to say whether it was in time. Each page read is recorded;
 - customers' pass withdrawals that are held up, with the reason and what to do, using `dhw passes held-withdrawals`;
 - bookings, payment orders, and payment operations, with the reservation or pass each paid for;
 - all linked reservations per day over the last year;
@@ -44,6 +44,7 @@ Operators may:
 - send a campaign's test emails, then send the campaign with the confirmation code from the latest test email, and retry the recipients it didn't reach, optionally including those whose delivery is unconfirmed and who may already have the email. The customer's dates, products and statuses an Email Library email shows read in the language each email is sent in;
 - fill the booked product of older meeting-room and office reservations from their Dotypos booking, first as a dry run;
 - retry a customer's held-up pass withdrawal with `dhw passes retry-withdrawal <pass-id>`, which can send its emails and cancel the pass's bookings in Dotypos;
+- finish a reservation that was cancelled only in Dotypos with `dhw reservations cancel`, which changes nothing in Dotypos. When it asks whether the booking was cancelled before the booked day ended, answer with `--cancelled-in-time yes` or `no`: `yes` returns the Entry pack entry that paid for it;
 - cancel an invoice with a credit note. The confirmation says when the customer, who already received the invoice, will be emailed a cancellation notice, when the invoice's reservation is cancelled with it, and when the invoice bills an active pass, which stays active; the cancellation is refused if the notice or the reservation changed since. Cancelling a reservation cancels its invoice the same way, and its confirmation says so;
 - hide a cancelled invoice from the dashboard, which can't be undone; it stays readable here;
 - retry a cancelled invoice's failed cancellation notices, which never sends the invoice email again;

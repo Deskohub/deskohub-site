@@ -2458,6 +2458,10 @@ describe("customer and reservation administration endpoints", () => {
             .cancelReservation({
               params: { reservationId },
               payload: {
+                dotyposCancellation: {
+                  bookingUpdatedAt: "2026-12-20T10:00:00.123456Z",
+                  cancelledInTime: true,
+                },
                 sendCancellationEmail: true,
               },
             })
@@ -2471,6 +2475,10 @@ describe("customer and reservation administration endpoints", () => {
       actor: {
         source: "dhw-cli",
         administrator: cliAdministrator,
+      },
+      dotyposCancellation: {
+        bookingUpdatedAt: "2026-12-20T10:00:00.123456Z",
+        cancelledInTime: true,
       },
       force: false,
       reservationId,

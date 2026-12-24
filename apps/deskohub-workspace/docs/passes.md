@@ -43,8 +43,14 @@ entries left becomes active again. The booked day is the one Dotypos shows, and
 the first attempt to cancel decides if a later one has to finish it. The pack's
 last day doesn't change, so an entry returned to an expired pack can't be used.
 The cancellation email says that the entry is back and until when it can be
-used. A withdrawn pack gets no entry back, because the withdrawal has already
-settled it. A booking cancelled only in Dotypos returns no entry.
+used. A withdrawn or cancelled pack gets no entry back, because ending it has
+already settled what was used.
+
+A booking staff cancelled only in Dotypos stays confirmed, with its entry used,
+until staff finish the cancellation in Workspace. The same rule then applies to
+when Workspace first saw the booking cancelled in Dotypos. If that was after the
+booked day ended, or Workspace never saw it before, staff say whether it was
+cancelled in time, and the entry goes back only if it was.
 
 When staff restore the booking, it uses an entry again, and the restoration
 email says so. The restore is refused when the pack can't pay for that day any

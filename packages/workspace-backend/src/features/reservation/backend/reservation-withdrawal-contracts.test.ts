@@ -87,6 +87,7 @@ const reservation: WorkspaceReservation = {
   reservationCancelledAt: null,
   cancellationCause: null,
   cancellationEmailSentAt: null,
+  dotyposCancellationSeenAt: null,
   paidAt,
   fulfilledAt: paidAt,
   fulfillmentFailedAt: null,

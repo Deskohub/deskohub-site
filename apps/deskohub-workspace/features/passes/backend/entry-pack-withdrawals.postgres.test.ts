@@ -7,6 +7,7 @@ import {
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
 import { readPassWithdrawal } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
+import { returnSpentEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import {
@@ -534,6 +535,26 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     expect(input.refundBasis).toEqual({ kind: "full" });
     expect(input.refundAmount).toEqual(currencyCZK(100_119));
     await run(recordEffect(input));
+  });
+
+  test("refunds more once a cancelled booking gave its entry back", async () => {
+    const pack = await seed();
+    const reservationId = await addClaim(pack, "2027-03-26", "consumed");
+    const spent = await statement(pack);
+    expect(spent.refundBasis).toMatchObject({ unstarted: 4, total: 5 });
+
+    await run(
+      Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+        transaction(returnSpentEntryPackClaim(reservationId))
+      )
+    );
+
+    const returned = await statement(pack);
+    expect(returned.refundBasis).toEqual({ kind: "full" });
+    expect(returned.refundAmount.value).toBeGreaterThan(
+      spent.refundAmount.value
+    );
+    await run(recordEffect(returned));
   });
 
   test("can record a zero refund before the final booked service ends", async () => {

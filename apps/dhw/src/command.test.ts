@@ -366,6 +366,41 @@ describe("dhw mutation commands", () => {
     expect(JSON.parse(output.join(""))).toEqual(page);
   });
 
+  test("prints the operator's answer beside the cancellation it decided", async () => {
+    const reservationId = "01980000-0000-7000-8000-000000000001";
+    const event = {
+      id: crypto.randomUUID(),
+      actorAccountId: "account",
+      source: "dhw-cli",
+      beforeState: "cancelling",
+      afterState: "cancelled",
+      reason: "cancellation_completed",
+      occurredAt: "2026-08-01T10:00:00Z",
+      correlationId: crypto.randomUUID(),
+      administrationActionId: null,
+      causedByEventId: crypto.randomUUID(),
+      schemaVersion: 1,
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      getReservationAudit: () =>
+        Effect.succeed({
+          reservationId,
+          events: [
+            { ...event, cancelledInTime: false },
+            { ...event, cancelledInTime: null },
+          ],
+          nextBefore: null,
+        }),
+    });
+    await runCommand(["reservations", "audit", reservationId], layer).pipe(
+      Effect.runPromise
+    );
+
+    const [answered, unasked] = output.join("\n").trim().split("\n");
+    expect(answered?.split("\t")).toHaveLength(6);
+    expect(unasked?.split("\t")).toHaveLength(5);
+  });
+
   test("prints global reservation activity as JSON", async () => {
     const activity = Schema.decodeUnknownSync(
       AdministrationReservationActivity
@@ -647,6 +682,78 @@ describe("dhw mutation commands", () => {
       { invoice: true, customerNotice: false },
       { invoice: false, customerNotice: false },
     ]);
+  });
+
+  describe("finishing a booking cancelled only in Dotypos", () => {
+    const bookingUpdatedAt = "2026-12-20T10:00:00.123456Z";
+    const cancelWith = (
+      dotyposCancellation: {
+        bookingUpdatedAt: string;
+        asksCancelledInTime: boolean;
+      } | null,
+      flags: readonly string[]
+    ) => {
+      const inputs: unknown[] = [];
+      const { layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({ invoice: null, dotyposCancellation } as never),
+        cancelReservation: (_accessToken, _id, input) =>
+          Effect.sync(() => {
+            inputs.push(input.dotyposCancellation);
+            return {
+              outcome: "cancelled",
+              email: "not_requested",
+              invoice: null,
+            } as const;
+          }),
+      });
+      return runCommand(
+        ["--json", "reservations", "cancel", reservationId, "--yes", ...flags],
+        layer
+      ).pipe(
+        Effect.result,
+        Effect.map((result) => ({ inputs, result })),
+        Effect.runPromise
+      );
+    };
+
+    test("names the booking as it was read", async () => {
+      const { inputs } = await cancelWith(
+        { bookingUpdatedAt, asksCancelledInTime: false },
+        []
+      );
+      expect(inputs).toEqual([{ bookingUpdatedAt }]);
+    });
+
+    test.each([
+      ["yes", true],
+      ["no", false],
+    ] as const)(
+      "sends the answer %s when the server asks",
+      async (flag, cancelledInTime) => {
+        const { inputs } = await cancelWith(
+          { bookingUpdatedAt, asksCancelledInTime: true },
+          ["--cancelled-in-time", flag]
+        );
+        expect(inputs).toEqual([{ bookingUpdatedAt, cancelledInTime }]);
+      }
+    );
+
+    test("cancels nothing without the answer", async () => {
+      const { inputs, result } = await cancelWith(
+        { bookingUpdatedAt, asksCancelledInTime: true },
+        []
+      );
+      expect(result).toMatchObject({
+        failure: { _tag: "InvalidMutationInputError" },
+      });
+      expect(inputs).toEqual([]);
+    });
+
+    test("sends nothing extra for a booking Dotypos still holds", async () => {
+      const { inputs } = await cancelWith(null, ["--cancelled-in-time", "yes"]);
+      expect(inputs).toEqual([undefined]);
+    });
   });
 
   test("restores a reservation with the refund acknowledgement and email choice", async () => {

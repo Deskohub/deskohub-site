@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 import { expect, mock, test } from "bun:test";
 import {
   DotyposReservationIdSchema,
+  DotyposReservationSchema,
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
@@ -167,6 +168,8 @@ test("operator cancellation cancels Dotypos, records the result, and optionally 
   expect(cancelReservation).toHaveBeenCalledWith("dotypos-test");
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
     bookedDay: getWorkspaceDate(details.reservedFrom),
+    cancelledInDotyposInTime: false,
+    cancelledInTimeAnswer: null,
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,
@@ -409,6 +412,8 @@ test("forced operator cancellation terminalizes a pending payment before cancell
   expect(cancelReservation).toHaveBeenCalledWith("dotypos-pending");
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
     bookedDay: getWorkspaceDate(details.reservedFrom),
+    cancelledInDotyposInTime: false,
+    cancelledInTimeAnswer: null,
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,
@@ -566,88 +571,6 @@ test("refuses cancellation while the confirmation email is still delivering", as
   expect(claimAdministrationCancellation).not.toHaveBeenCalled();
 });
 
-test("does not adopt a pre-existing provider cancellation", async () => {
-  const { WorkspaceReservationEmailService } = await import(
-    "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
-  );
-  const { WorkspaceReservationRepository } = await import(
-    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
-  );
-  const { WorkspaceReservationService } = await import(
-    "@/features/reservation/backend/workspace-reservation.service"
-  );
-  const { ReservationAdministrationError, ReservationAdministrationService } =
-    await import("./reservation-administration.service");
-  const { ReservationRestorationService } = await import(
-    "./reservation-restoration.service"
-  );
-  const id = Schema.decodeUnknownSync(workspaceReservationIdSchema)(
-    "reservation-provider-cancelled"
-  );
-  const claimAdministrationCancellation = mock(() =>
-    Effect.die("must not claim")
-  );
-
-  const result = await Effect.gen(function* () {
-    const service = yield* ReservationAdministrationService;
-    return yield* service.cancel({
-      actor: testActor,
-      reservationId: id,
-      sendCancellationEmail: true,
-    });
-  }).pipe(
-    Effect.provide(
-      ReservationAdministrationService.Default.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            await invoiceCancellationFakes(),
-            Layer.mock(ReservationRestorationService, {}),
-            Layer.mock(DotyposService, {}),
-            Layer.mock(WorkspaceReservationEmailService, {}),
-            Layer.mock(WorkspaceReservationRepository, {
-              claimAdministrationCancellation,
-              findById: () =>
-                Effect.succeed(
-                  workspaceReservationFixture({
-                    id,
-                    dotyposReservationId: DotyposReservationIdSchema.make(
-                      "dotypos-provider-cancelled"
-                    ),
-                    fulfillmentState: "fulfilled",
-                    paymentState: "paid",
-                    reservationState: "confirmed",
-                    updatedAt: Temporal.Now.instant(),
-                  })
-                ),
-            }),
-            Layer.mock(WorkspaceReservationService, {
-              getReservation: () =>
-                Effect.succeed(
-                  workspaceReservationDetailsFixture({
-                    id,
-                    dotyposReservationId: DotyposReservationIdSchema.make(
-                      "dotypos-provider-cancelled"
-                    ),
-                    providerStatus: "CANCELLED",
-                  })
-                ),
-            })
-          )
-        )
-      )
-    ),
-    Effect.flip,
-    Effect.runPromise
-  );
-
-  expect(result).toBeInstanceOf(ReservationAdministrationError);
-  expect(result).toMatchObject({
-    code: "not_cancellable",
-    reason: "cancelled_in_dotypos",
-  });
-  expect(claimAdministrationCancellation).not.toHaveBeenCalled();
-});
-
 test("resumes a stale cancellation after an interrupted request", async () => {
   const { WorkspaceReservationEmailService } = await import(
     "@/features/checkout/backend/fulfillment/workspace-reservation-email.service"
@@ -702,6 +625,20 @@ test("resumes a stale cancellation after an interrupted request", async () => {
             Layer.mock(ReservationRestorationService, {}),
             Layer.mock(DotyposService, {
               cancelReservation: () => Effect.die("already cancelled"),
+              getReservationWithoutCustomer: () =>
+                Effect.succeed(
+                  Schema.decodeSync(DotyposReservationSchema)({
+                    id: "dotypos-interrupted",
+                    _branchId: "branch",
+                    _cloudId: "cloud",
+                    _customerId: details.dotyposCustomerId,
+                    _tableId: "table",
+                    startDate: details.reservedFrom.toString(),
+                    endDate: details.reservedUntil.toString(),
+                    seats: "1",
+                    status: "CANCELLED",
+                  })
+                ),
             }),
             Layer.mock(WorkspaceReservationEmailService, {}),
             Layer.mock(WorkspaceReservationRepository, {
@@ -709,6 +646,7 @@ test("resumes a stale cancellation after an interrupted request", async () => {
               findById: () => Effect.succeed(current),
               markAdministrationCancellationFailed: () => Effect.void,
               markAdministrationCancelled,
+              recordDotyposCancellation: () => Effect.succeed(null),
             }),
             Layer.mock(WorkspaceReservationService, {
               getReservation: () => Effect.succeed(details),
@@ -736,6 +674,8 @@ test("resumes a stale cancellation after an interrupted request", async () => {
   });
   expect(markAdministrationCancelled).toHaveBeenCalledWith({
     bookedDay: getWorkspaceDate(details.reservedFrom),
+    cancelledInDotyposInTime: false,
+    cancelledInTimeAnswer: null,
     audit: expect.objectContaining({
       actorAccountId: testActor.administrator.accountId,
       source: testActor.source,

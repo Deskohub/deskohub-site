@@ -9,6 +9,7 @@ import {
   type DotyposCustomerId,
   DotyposCustomerIdSchema,
   DotyposReservationIdSchema,
+  DotyposReservationSchema,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
@@ -24,7 +25,7 @@ import {
   getAdministrationReservationProductTitle,
 } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import {
   contractWithdrawals,
   customerMarketingConsents,
@@ -1834,6 +1835,97 @@ describe.skipIf(!testDatabase)(
         expect(withdrawnDetail?.canCancel).toBe(false);
         expect(activeDetail?.canCancel).toBe(true);
       });
+    });
+
+    test("says what finishing a booking cancelled only in Dotypos needs", async () => {
+      const confirmed = await insertReservation({
+        customerId: makeCustomerId("dotypos-only-cancelled"),
+        label: "dotypos-only-cancelled",
+        reservationState: "confirmed",
+        fulfillmentState: "fulfilled",
+      });
+      const versionDate = "2026-12-20T10:00:00.123456Z";
+      const load = (status: "CONFIRMED" | "CANCELLED") =>
+        run((administration) => administration.loadReservation(confirmed), {
+          getReservation: (id) =>
+            Effect.succeed(
+              Option.some({
+                reservation: Schema.decodeUnknownSync(DotyposReservationSchema)(
+                  {
+                    id,
+                    _branchId: "branch",
+                    _cloudId: "cloud",
+                    _customerId: "customer",
+                    _tableId: "table",
+                    startDate: "2026-06-15T22:00:00.000Z",
+                    endDate: "2026-06-16T22:00:00.000Z",
+                    seats: "1",
+                    status,
+                    versionDate,
+                  }
+                ),
+                customer: dotyposCustomerFixture(
+                  makeCustomerId("dotypos-only-cancelled")
+                ),
+              })
+            ),
+        });
+
+      expect(await load("CONFIRMED")).toMatchObject({
+        canCancel: true,
+        dotyposCancellation: null,
+      });
+      // Nothing was paid with an entry, so there is nothing to ask.
+      expect(await load("CANCELLED")).toMatchObject({
+        canCancel: true,
+        dotyposCancellation: {
+          bookingUpdatedAt: versionDate,
+          asksCancelledInTime: false,
+        },
+      });
+
+      const account = await Effect.runPromise(
+        workspaceFixtures(testDatabase.db).account("pack-holder")
+      );
+      accountIds.push(account.accountId);
+      const passId = crypto.randomUUID();
+      await testDatabase.pool.query(
+        `with pass_order as (
+           insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state, paid_at, fulfilled_at)
+           values ($1, 'pass-purchase', 'pack', 'paid', 'fulfilled', now(), now()) returning id)
+         insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier, entry_count, status, valid_from, valid_until, quote, locale, created_at)
+         select id, $2, $2, 'entry-pack', 'open-space', 5, 'active', '2026-01-01', '2099-01-01', '{}', 'en-US', now() from pass_order`,
+        [passId, account.accountId]
+      );
+      await testDatabase.pool.query(
+        "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1, $2, '2026-06-16', 'consumed')",
+        [confirmed, passId]
+      );
+      try {
+        // The booked day is long over and nothing recorded a sighting.
+        expect(await load("CANCELLED")).toMatchObject({
+          dotyposCancellation: { asksCancelledInTime: true },
+        });
+        await testDatabase.pool.query(
+          "update workspace_reservations set dotypos_cancellation_seen_at = '2026-06-16T10:00:00Z' where id = $1",
+          [confirmed]
+        );
+        expect(await load("CANCELLED")).toMatchObject({
+          dotyposCancellation: { asksCancelledInTime: false },
+        });
+      } finally {
+        await testDatabase.pool.query(
+          "delete from pass_entry_claims where pass_id = $1",
+          [passId]
+        );
+        await testDatabase.pool.query(
+          "delete from pass_purchases where id = $1",
+          [passId]
+        );
+        await testDatabase.pool.query("delete from orders where id = $1", [
+          passId,
+        ]);
+      }
     });
 
     describe("reservation author", () => {

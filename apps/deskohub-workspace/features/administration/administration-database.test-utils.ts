@@ -42,6 +42,7 @@ export const reservationDetailRowValues = (row: WorkspaceReservationRow) =>
     ...reservationSummaryRowValues(row),
     row.authorAccountId ?? null,
     row.passId,
+    row.dotyposCancellationSeenAt?.toString() ?? null,
     row.cancellationEmailSentAt?.toString() ?? null,
     row.checkoutSessionKey,
   ] as const;

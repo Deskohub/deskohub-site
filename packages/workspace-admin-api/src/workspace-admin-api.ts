@@ -2039,6 +2039,22 @@ export const AdministrationReservationDetail = Schema.Struct({
     customerId: AdministrationDotyposCustomerId,
   }),
   canCancel: Schema.Boolean,
+  /**
+   * The booking is cancelled in Dotypos and Workspace still holds it, so
+   * cancelling the reservation finishes that cancellation without writing to
+   * Dotypos. Null otherwise, and from servers that predate finishing one.
+   */
+  dotyposCancellation: nullableField(
+    Schema.Struct({
+      /** The booking's Dotypos version, to send back when finishing. */
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      /**
+       * Workspace first saw the cancellation after the booked day, so staff
+       * must say whether it was made before the day ended.
+       */
+      asksCancelledInTime: Schema.Boolean,
+    })
+  ),
   withdrawal: Schema.NullOr(AdministrationReservationWithdrawal).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
   ),
@@ -2082,6 +2098,22 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
     Schema.Struct({
       invoice: Schema.Boolean,
       customerNotice: Schema.Boolean,
+    })
+  ),
+  /**
+   * Finishes a cancellation staff made in Dotypos: the detail's
+   * `dotyposCancellation` as the operator saw it. The server refuses it when
+   * the booking changed in Dotypos since. Released `dhw` binaries omit it.
+   */
+  dotyposCancellation: Schema.optionalKey(
+    Schema.Struct({
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      cancelledInTime: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Whether Dotypos cancelled the booking before the booked day ended in Prague. true returns its Entry pack entry to the customer; false keeps it used. Required when the reservation's dotyposCancellation.asksCancelledInTime is true. Ask the operator and pass their answer. Never assume, infer or default it; if they don't know, don't finish the cancellation.",
+        })
+      ),
     })
   ),
 });

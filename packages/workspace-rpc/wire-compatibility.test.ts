@@ -5250,6 +5250,52 @@ test.each(["deleted-account", "withdrawn-account"])(
   }
 );
 
+test("a booking cancelled in Dotypos is reported and finished, which older deployments drop", () => {
+  const detailTag = "AdminReservations.getReservation";
+  const cancelTag = "AdminReservations.cancelReservation";
+  const detailRpc = WorkspaceRpcs.requests.get(detailTag);
+  const cancelRpc = WorkspaceRpcs.requests.get(cancelTag);
+  if (!(detailRpc && cancelRpc)) throw new Error("Missing reservation RPCs");
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const bookingUpdatedAt = "2026-12-20T10:00:00.123456Z";
+
+  const detail = {
+    ...adminReservationDetail,
+    dotyposCancellation: { bookingUpdatedAt, asksCancelledInTime: true },
+  };
+  const detailCodec = codecFor(detailRpc.successSchema);
+  const detailBytes = binary(Schema.encodeUnknownSync(detailCodec)(detail));
+  expect<unknown>(Schema.decodeUnknownSync(detailCodec)(detailBytes)).toEqual(
+    detail
+  );
+  expect<unknown>(
+    readAdminReservationsBaseline(detailTag, "success", detailBytes)
+  ).toEqual(adminReservationDetail);
+
+  const request = {
+    reservationId: "synthetic-reservation",
+    sendCancellationEmail: true,
+  };
+  const finishing = {
+    ...request,
+    dotyposCancellation: { bookingUpdatedAt, cancelledInTime: true },
+  };
+  const requestCodec = codecFor(cancelRpc.payloadSchema);
+  const requestBytes = binary(
+    Schema.encodeUnknownSync(requestCodec)(finishing)
+  );
+  expect<unknown>(Schema.decodeUnknownSync(requestCodec)(requestBytes)).toEqual(
+    finishing
+  );
+  expect<unknown>(
+    readAdminReservationsBaseline(cancelTag, "request-payload", requestBytes)
+  ).toEqual(request);
+});
+
 test("a published campaign email carries its purpose, which older websites drop", () => {
   const tag = "AdminCampaigns.listPublishedEmails";
   const rpc = WorkspaceRpcs.requests.get(tag);

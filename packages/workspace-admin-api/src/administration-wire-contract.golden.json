@@ -2257,6 +2257,16 @@
                               "enum": [
                                 1
                               ]
+                            },
+                            "cancelledInTime": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -4987,6 +4997,36 @@
                       "canCancel": {
                         "type": "boolean"
                       },
+                      "dotyposCancellation": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "bookingUpdatedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "asksCancelledInTime": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "bookingUpdatedAt",
+                              "asksCancelledInTime"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "withdrawal": {
                         "anyOf": [
                           {
@@ -5726,6 +5766,29 @@
                       "required": [
                         "invoice",
                         "customerNotice"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dotyposCancellation": {
+                      "type": "object",
+                      "properties": {
+                        "bookingUpdatedAt": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "cancelledInTime": {
+                          "type": "boolean",
+                          "description": "Whether Dotypos cancelled the booking before the booked day ended in Prague. true returns its Entry pack entry to the customer; false keeps it used. Required when the reservation's dotyposCancellation.asksCancelledInTime is true. Ask the operator and pass their answer. Never assume, infer or default it; if they don't know, don't finish the cancellation."
+                        }
+                      },
+                      "required": [
+                        "bookingUpdatedAt"
                       ],
                       "additionalProperties": false
                     }
