@@ -8,6 +8,7 @@ import {
   type EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
+import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
 import type { InvoiceEmailDeliveryFailureCode } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
@@ -214,7 +215,10 @@ export const makeClaimedInvoiceEmailSender = Effect.gen(function* () {
       Effect.catch((cause) =>
         fail(
           deliveryError({
-            code: "email_delivery_failed",
+            code:
+              cause.code === resendIdempotencyMismatchCode
+                ? "email_already_accepted"
+                : "email_delivery_failed",
             paymentAttemptId: lookupId,
             message: "Invoice email delivery failed.",
             cause,

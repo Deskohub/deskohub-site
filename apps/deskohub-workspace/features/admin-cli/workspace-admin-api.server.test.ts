@@ -75,6 +75,7 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import {
   InvoiceAdministrationInProgressError,
   InvoiceAdministrationService,
+  InvoiceEmailAlreadyAcceptedError,
 } from "@/features/accounting/admin/invoice-administration.service";
 import { InvoiceAdministrationNotFoundError } from "@/features/accounting/admin/invoice-administration-identifier";
 import { invoiceAdministrationDetail } from "@/features/accounting/admin/invoice-detail.test-utils";
@@ -2202,6 +2203,25 @@ describe("invoice cancellation and archive endpoints", () => {
     expect(errors[0]).toBeInstanceOf(CliResourceNotFound);
     expect(errors[1]).toBeInstanceOf(CliServiceUnavailable);
     expect(errors[1]).toMatchObject({ code: "document_unavailable" });
+  });
+
+  test("tells a client that the provider already accepted the invoice email", async () => {
+    const refusal = new InvoiceEmailAlreadyAcceptedError({
+      invoiceId,
+      message: "Synthetic explanation",
+    });
+
+    const error = await callAdministrationApi(
+      (client) =>
+        client.resendInvoice({ params: { invoiceId } }).pipe(Effect.flip),
+      { invoices: invoicesWith({ retry: () => Effect.fail(refusal) }) }
+    );
+
+    expect(error).toBeInstanceOf(CliMutationRejected);
+    expect(error).toMatchObject({
+      code: "email_already_accepted",
+      message: refusal.message,
+    });
   });
 
   test("answers a cancelled invoice's resend with the notices it retried, without the Admin UI's reservation", async () => {

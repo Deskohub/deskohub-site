@@ -315,10 +315,9 @@ const makeNoticeWorker = Effect.gen(function* () {
           desc(reservationInviteeNotices.id)
         )
         .limit(1);
-      if (latest?.kind === "invitation" && latest.uncertainty !== null) {
-        return yield* resendUnavailable();
-      }
       let notice: Notice | undefined = latest;
+      // A settled invitation, also one whose sending stayed uncertain, gets a
+      // new notice and so a new email: a second copy is fine when asked for.
       if (latest?.kind !== "invitation" || latest.settledAt !== null) {
         [notice] = yield* db
           .insert(reservationInviteeNotices)

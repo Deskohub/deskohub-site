@@ -49,6 +49,7 @@ import {
 import {
   type InvoiceAdministrationListItem,
   InvoiceAdministrationService,
+  InvoiceEmailAlreadyAcceptedError,
 } from "../accounting/admin/invoice-administration.service";
 import { AdministrationService } from "../administration/administration.service";
 import { currentAdministrationProvenance } from "../administration/administration-provenance";
@@ -640,13 +641,20 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       )
       .handle("resendInvoice", ({ params }) =>
         invoices.retry(params.invoiceId).pipe(
-          mapAdministrationApiFailure((cause) =>
-            cause instanceof InvoiceAdministrationNotFoundError
+          mapAdministrationApiFailure((cause) => {
+            if (cause instanceof InvoiceEmailAlreadyAcceptedError) {
+              const { message } = cause;
+              return new CliMutationRejected({
+                code: "email_already_accepted",
+                message,
+              });
+            }
+            return cause instanceof InvoiceAdministrationNotFoundError
               ? new CliResourceNotFound({
                   message: "The invoice was not found.",
                 })
-              : makeServiceUnavailable()
-          )
+              : makeServiceUnavailable();
+          })
         )
       )
       .handle(

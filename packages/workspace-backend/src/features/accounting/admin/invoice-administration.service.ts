@@ -356,6 +356,17 @@ export class InvoiceAdministrationInProgressError extends Data.TaggedError(
   readonly message: string;
 }> {}
 
+/**
+ * The provider accepted the invoice's email before, with other content, so it
+ * refused to send the retry. It may accept one again after a day.
+ */
+export class InvoiceEmailAlreadyAcceptedError extends Data.TaggedError(
+  "InvoiceEmailAlreadyAcceptedError"
+)<{
+  readonly invoiceId: string;
+  readonly message: string;
+}> {}
+
 type ManualInvoiceCreationClaim = Effect.Success<
   ReturnType<ManualInvoiceCreationRequests["Service"]["claim"]>
 >;
@@ -769,7 +780,17 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
         reservationId,
       } satisfies InvoiceAdministrationRetryResult;
     }
-    const result = yield* deliveries.deliverByInvoiceId({ invoiceId: id });
+    const result = yield* deliveries.deliverByInvoiceId({ invoiceId: id }).pipe(
+      Effect.catchIf(
+        ({ code }) => code === "email_already_accepted",
+        () =>
+          new InvoiceEmailAlreadyAcceptedError({
+            invoiceId: id,
+            message:
+              "The email provider already accepted this invoice email with earlier content, so it refused the changed repeat. The recipient most likely has it: check with them first. For 24 hours after the first attempt a retry is refused; later, it sends another copy.",
+          })
+      )
+    );
     return {
       invoiceId: AdministrationInvoiceId.make(id),
       changed: result.status === "delivered" && result.changed,

@@ -57,6 +57,7 @@ Render the PDF on demand from the issued JSON. Never persist the PDF or read cur
 - Send a dedicated invoice follow-up after fulfilment, never as part of the access-code email, plus an internal copy.
 - Resolve the recipient from the snapshot's frozen delivery target. Never accept a client-provided recipient.
 - Track customer and internal deliveries separately in `invoice_email_deliveries`; each logical send has its own stable provider idempotency key. A delivery failure retries the same document, never reissues.
+- For 24 hours the provider refuses a key it already accepted when the content changed (`resendIdempotencyMismatchCode`): the delivery stays failed, but staff are told that an earlier email was accepted (`email_already_accepted`, `InvoiceEmailAlreadyAcceptedError`) on the website, in `dhw` and in MCP. Never record it as sent.
 - Invoice emails and cancellation notices claim, retry and settle through one implementation, `makeInvoiceDeliveryLedger` (`packages/workspace-backend/src/features/accounting/invoice-delivery-ledger.ts`), over their two identical tables. Fix claim or lease behavior there, never in one repository. Each repository only decides first whether a delivery may be claimed: invoice emails while the invoice is live, notices once it is cancelled and the notice is owed.
 
 ## Cancellation

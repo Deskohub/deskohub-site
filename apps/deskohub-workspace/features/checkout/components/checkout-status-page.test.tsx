@@ -90,6 +90,9 @@ mock.module("@/features/checkout/actions/prepare-payment-retry", () => ({
 }));
 
 const { CheckoutStatusPage } = await import("./checkout-status-page");
+const { OfficeStatusPeopleList } = await import(
+  "@/features/office/components/office-status-people"
+);
 
 beforeEach(() => {
   workspaceUseAction.mockReturnValue({
@@ -970,6 +973,39 @@ describe("CheckoutStatusPage", () => {
         .getAttribute("role")
     ).toBe("status");
   });
+
+  test.each(["failed", "no answer"] as const)(
+    "doesn't claim an invitation was or wasn't sent again after an unclear answer (%s)",
+    async (answer) => {
+      const email = InviteeEmail.make(testEmailAddress("office-guest-jana"));
+      const view = render(
+        <OfficeStatusPeopleList
+          locale="en-US"
+          orderId={baseStatus.orderId}
+          people={{
+            contactAttends: false,
+            invitees: [{ id: "invitee-jana", email }],
+          }}
+          resendInvitation={async () => {
+            if (answer === "no answer") throw new Error("Synthetic outage");
+            return { status: "failed" };
+          }}
+        />
+      );
+      const button = view.getByRole("button", {
+        name: m.checkoutStatusPeopleResendLabel({ email }, { locale: "en-US" }),
+      });
+
+      await act(async () => {
+        fireEvent.click(button);
+      });
+
+      expect(view.getByRole("alert").textContent).toBe(
+        m.checkoutStatusPeopleResendUnconfirmed({ email }, { locale: "en-US" })
+      );
+      expect(button).toHaveProperty("disabled", false);
+    }
+  );
 
   describe("confirmed Team Table invitees", () => {
     const reservedFrom = Temporal.Instant.from("2026-11-18T08:15:00Z");

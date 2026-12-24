@@ -45,6 +45,7 @@ import {
   InvoiceEmailDeliveryRepository,
 } from "../backend/invoice-email-delivery.repository";
 import {
+  InvoiceEmailDeliveryError,
   type InvoiceEmailDeliveryResult,
   InvoiceEmailDeliveryService,
 } from "../backend/invoice-email-delivery.service";
@@ -394,10 +395,14 @@ describe("InvoiceAdministrationService", () => {
 
     const retryWith = (
       found: Invoice | null,
-      delivery: InvoiceEmailDeliveryResult,
+      delivery: InvoiceEmailDeliveryResult | InvoiceEmailDeliveryError,
       summary: InvoiceDeliverySummary = deliveredEverywhere
     ) => {
-      const deliverByInvoiceId = mock(() => Effect.succeed(delivery));
+      const deliverByInvoiceId = mock(() =>
+        delivery instanceof InvoiceEmailDeliveryError
+          ? Effect.fail(delivery)
+          : Effect.succeed(delivery)
+      );
       const layer = InvoiceAdministrationService.Default.pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -463,6 +468,27 @@ describe("InvoiceAdministrationService", () => {
         needsAttention: false,
       });
     });
+
+    test.each([
+      ["email_already_accepted", "InvoiceEmailAlreadyAcceptedError"],
+      ["email_delivery_failed", "InvoiceEmailDeliveryError"],
+    ] as const)(
+      "says whether the provider already accepted the email (%s)",
+      async (code, tag) => {
+        const { run } = retryWith(
+          invoice,
+          new InvoiceEmailDeliveryError({
+            code,
+            paymentAttemptId: invoice.id,
+            message: "Synthetic failure",
+          })
+        );
+
+        expect(await Effect.runPromise(Effect.flip(run))).toMatchObject({
+          _tag: tag,
+        });
+      }
+    );
 
     test("fails as not found without delivering for an unknown invoice", async () => {
       const { deliverByInvoiceId, run } = retryWith(null, {

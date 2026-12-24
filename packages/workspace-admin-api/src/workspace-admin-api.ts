@@ -3323,6 +3323,8 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
       )
   )
   .add(
+    // Refused with the code email_already_accepted when the provider took the
+    // email before with other content; its recipient most likely has it.
     HttpApiEndpoint.post("resendInvoice", "/invoices/:invoiceId/resend", {
       params: { invoiceId: AdministrationInvoiceId },
       success: AdministrationInvoiceRetryResult,

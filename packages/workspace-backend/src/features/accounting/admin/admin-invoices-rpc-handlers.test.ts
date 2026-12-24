@@ -52,6 +52,7 @@ import {
   type InvoiceAdministrationCustomerErrorReason,
   type InvoiceAdministrationDetail,
   InvoiceAdministrationService,
+  InvoiceEmailAlreadyAcceptedError,
 } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
@@ -150,6 +151,13 @@ const run = (
   const calls: unknown[] = [];
   const log = capturedCloudLog();
   const invoices = Layer.mock(InvoiceAdministrationService)({
+    retry: (id) =>
+      Effect.fail(
+        new InvoiceEmailAlreadyAcceptedError({
+          invoiceId: id,
+          message: "Synthetic explanation",
+        })
+      ),
     archive: (input) => {
       calls.push({ archive: input });
       switch (scenario.archive) {
@@ -312,6 +320,17 @@ test("words an archive refusal and a missing invoice for the Admin UI", async ()
   expect(outcomeOf(missing.result)).toMatchObject({
     _tag: "AdminInvoiceNotFound",
   });
+});
+
+test("tells the Admin UI that the provider already accepted the invoice email", async () => {
+  const { result, lines } = await run({}, (client) =>
+    client("AdminInvoices.resendInvoice", { invoiceId })
+  );
+  expect(outcomeOf(result)).toMatchObject({
+    _tag: "AdminInvoiceEmailAlreadyAccepted",
+    message: "Synthetic explanation",
+  });
+  expect(lines).toEqual([]);
 });
 
 test("reads a defect as the invoices being unavailable", async () => {
