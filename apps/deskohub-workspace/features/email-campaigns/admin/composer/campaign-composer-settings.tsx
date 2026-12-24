@@ -337,10 +337,19 @@ function AudienceField({
 function PublishedEmailField({
   control,
   locale,
+  onOwnTextLeft,
+  onOwnTextRestored,
+  held,
   publishedEmails,
 }: {
+  /** While a save finishes, the email can't be changed. */
+  readonly held: boolean;
   readonly control: CampaignComposerControl;
   readonly locale: Locale;
+  /** An email replaces the campaign's own text. */
+  readonly onOwnTextLeft: () => void;
+  /** The campaign goes back to its own text and purpose. */
+  readonly onOwnTextRestored: () => void;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
 }) {
   const { field: campaignPurpose } = useController({
@@ -359,8 +368,15 @@ function PublishedEmailField({
             {m.emailCampaignsComposerPublishedEmailLabel({}, { locale })}
           </FormLabel>
           <Select
+            disabled={held}
             onValueChange={(value) => {
-              field.onChange(value === "inline" ? "" : EmailId.make(value));
+              if (value === "inline") {
+                field.onChange("");
+                onOwnTextRestored();
+                return;
+              }
+              if (!field.value) onOwnTextLeft();
+              field.onChange(EmailId.make(value));
               // The email decides who may be mailed.
               const purpose = purposeOf(value);
               if (purpose) campaignPurpose.onChange(purpose);
@@ -425,7 +441,10 @@ export function CampaignSettingsFields({
   linkedEmailId,
   locale,
   onDeliveryChange,
+  onOwnTextLeft,
+  onOwnTextRestored,
   template,
+  publishedEmailHeld,
   publishedEmails,
   purposeMismatch = false,
   templates,
@@ -440,7 +459,13 @@ export function CampaignSettingsFields({
   readonly linkedEmailId?: string | undefined;
   readonly locale: Locale;
   readonly onDeliveryChange: (delivery: CampaignDelivery) => void;
+  /** An email replaces the campaign's own text. */
+  readonly onOwnTextLeft: () => void;
+  /** The campaign goes back to its own text and purpose. */
+  readonly onOwnTextRestored: () => void;
   readonly template: CampaignComposerTemplate | undefined;
+  /** While a save finishes, the email can't be changed. */
+  readonly publishedEmailHeld: boolean;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
   readonly templates: readonly CampaignComposerTemplate[];
   /** The linked email's purpose isn't the campaign's, so saving is refused. */
@@ -460,7 +485,10 @@ export function CampaignSettingsFields({
       {(publishedEmails.length > 0 || linkedEmailId) && (
         <PublishedEmailField
           control={control}
+          held={publishedEmailHeld}
           locale={locale}
+          onOwnTextLeft={onOwnTextLeft}
+          onOwnTextRestored={onOwnTextRestored}
           publishedEmails={publishedEmails}
         />
       )}

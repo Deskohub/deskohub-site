@@ -38,6 +38,7 @@ import {
 } from "./campaign-composer-toolbar";
 import { CampaignEmailPreview } from "./campaign-email-preview";
 import { useCampaignComposerSave } from "./use-campaign-composer-save";
+import { useCampaignOwnText } from "./use-campaign-own-text";
 
 export type CampaignComposerTemplate = {
   readonly key: CampaignTemplateKey;
@@ -92,6 +93,7 @@ export function CampaignComposer({
     resolver: effectSchemaResolver(createCampaignComposerFields(routeLocale)),
     defaultValues: initialFields,
   });
+  const ownText = useCampaignOwnText(form, initialFields);
   const [title, purpose, templateKey, audienceId, localeFields, emailId] =
     useWatch({
       control: form.control,
@@ -156,7 +158,7 @@ export function CampaignComposer({
       ? selectedLocale
       : publishedLocales[0]) ?? locale;
 
-  const { created, creating, save, saveError, saving } =
+  const { created, creating, refreshing, save, saveError, saving } =
     useCampaignComposerSave({
       audience,
       campaign,
@@ -236,7 +238,12 @@ export function CampaignComposer({
                 locale={routeLocale}
                 linkedEmailId={linkedEmailId}
                 onDeliveryChange={setNewDelivery}
+                onOwnTextLeft={ownText.leave}
+                onOwnTextRestored={ownText.restore}
                 template={template}
+                // The campaign's own text is unknown until the page shows
+                // what was saved.
+                publishedEmailHeld={saving || refreshing}
                 publishedEmails={selectablePublishedEmails}
                 purposeMismatch={purposeMismatch}
                 templates={templates}

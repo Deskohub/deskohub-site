@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import {
   type AutomationTriggerKind,
   EmailId,
@@ -69,7 +77,7 @@ const initialFields: CampaignComposerFields = {
   title: "Synthetic campaign",
 };
 
-const renderComposer = async (
+const composerElement = async (
   delivery: CampaignDelivery | undefined,
   locale: Locale = "en-US",
   {
@@ -85,7 +93,7 @@ const renderComposer = async (
   } = {}
 ) => {
   const { CampaignComposer } = await import("./campaign-composer");
-  return render(
+  return (
     <RouteLocaleProvider locale={locale}>
       <CampaignComposer
         adminInbox={null}
@@ -108,6 +116,9 @@ const renderComposer = async (
     </RouteLocaleProvider>
   );
 };
+
+const renderComposer = async (...input: Parameters<typeof composerElement>) =>
+  render(await composerElement(...input));
 
 type ComposerView = Awaited<ReturnType<typeof renderComposer>>;
 
@@ -624,4 +635,195 @@ test("a refused save says so even when no shown field has the error", async () =
   await submitComposer(view);
   expect(operations.requests("updateCampaign")).toHaveLength(0);
   expect(view.getByText(refusal).getAttribute("role")).toBe("alert");
+});
+
+/** Picks a library email by its title, or the campaign's own text. */
+const pickEmail = async (view: ComposerView, title: string | undefined) => {
+  await act(async () => {
+    fireEvent.keyDown(
+      view.getByRole("combobox", {
+        name: m.emailCampaignsComposerPublishedEmailLabel(
+          {},
+          { locale: "en-US" }
+        ),
+      }),
+      { key: "Enter" }
+    );
+  });
+  const [ownText, ...emails] = view.getAllByRole("option");
+  const option = title
+    ? emails.find(({ textContent }) => textContent?.includes(title))
+    : ownText;
+  if (!option) throw new Error("no such option");
+  await act(async () => {
+    fireEvent.keyDown(option, { key: "Enter" });
+  });
+};
+
+const libraryEmails = {
+  offer: {
+    emailId: EmailId.make("01900000-0000-7000-8000-000000000016"),
+    title: "Synthetic offer",
+    purpose: "marketing",
+    locales: ["cs-CZ"],
+  },
+  notice: {
+    emailId: EmailId.make("01900000-0000-7000-8000-000000000017"),
+    title: "Synthetic notice",
+    purpose: "operational",
+    locales: ["cs-CZ"],
+  },
+  reminder: {
+    emailId: EmailId.make("01900000-0000-7000-8000-000000000018"),
+    title: "Synthetic reminder",
+    purpose: "operational",
+    locales: ["cs-CZ"],
+  },
+} as const;
+
+/** A saved campaign's fields as the server reads them, holding `subject`. */
+const savedFields = (
+  subject: string,
+  { emailId, purpose }: Pick<CampaignComposerFields, "emailId" | "purpose">
+): CampaignComposerFields => ({
+  ...initialFields,
+  purpose,
+  ...(emailId && { emailId }),
+  locales: {
+    ...initialFields.locales,
+    "cs-CZ": { ...initialFields.locales["cs-CZ"], subject },
+  },
+});
+
+/** Whether there's nothing to save. */
+const saveDraftDisabled = (view: ComposerView) =>
+  view
+    .getByRole("button", {
+      name: m.emailCampaignsComposerSaveDraft({}, { locale: "en-US" }),
+    })
+    .hasAttribute("disabled");
+
+const lastUpdate = () => operations.requests("updateCampaign").at(-1)?.input;
+
+describe("going back to the campaign's own text", () => {
+  test.each([
+    { own: "marketing", picked: ["notice"] },
+    { own: "operational", picked: ["offer"] },
+    { own: "marketing", picked: ["notice", "offer", "reminder"] },
+  ] as const)(
+    "restores the $own purpose the text had before $picked",
+    async ({ own, picked }) => {
+      operations.install();
+      const view = await renderComposer("once", "en-US", {
+        fields: savedFields("Own text", { purpose: own }),
+        publishedEmails: Object.values(libraryEmails),
+      });
+      for (const email of picked)
+        await pickEmail(view, libraryEmails[email].title);
+      await pickEmail(view, undefined);
+      await submitComposer(view);
+      expect(lastUpdate()).toMatchObject({
+        purpose: own,
+        content: { "cs-CZ": { subject: "Own text" } },
+      });
+    }
+  );
+
+  test("keeps the campaign's purpose when its email was republished with another one", async () => {
+    operations.install();
+    const { emailId } = libraryEmails.notice;
+    const view = await renderComposer("once", "en-US", {
+      // The campaign was linked while the email was still marketing.
+      fields: savedFields("Last text", { emailId, purpose: "marketing" }),
+      publishedEmails: Object.values(libraryEmails),
+    });
+    await pickEmail(view, undefined);
+    await submitComposer(view);
+    expect(lastUpdate()).toMatchObject({
+      emailId: null,
+      purpose: "marketing",
+      content: { "cs-CZ": { subject: "Last text" } },
+    });
+  });
+
+  /** Links the notice to a campaign linked to the offer, and saves it. */
+  const switchEmails = async () => {
+    operations.install();
+    const publishedEmails = Object.values(libraryEmails);
+    const view = await renderComposer("once", "en-US", {
+      fields: savedFields("Offer text", libraryEmails.offer),
+      publishedEmails,
+    });
+    await pickEmail(view, libraryEmails.notice.title);
+    await submitComposer(view);
+    operations.respond("updateCampaign", { _tag: "Success", output: {} });
+    return {
+      view,
+      /** The page's refresh after the save brings what the server holds. */
+      refresh: async () => {
+        view.rerender(
+          await composerElement("once", "en-US", {
+            fields: savedFields("Notice text", libraryEmails.notice),
+            publishedEmails,
+          })
+        );
+      },
+    };
+  };
+
+  test("starts from the email saved last, not the one the page opened with", async () => {
+    const { view, refresh } = await switchEmails();
+    await refresh();
+    expect(saveDraftDisabled(view)).toBe(true);
+    await pickEmail(view, undefined);
+    await submitComposer(view);
+    expect(lastUpdate()).toMatchObject({
+      emailId: null,
+      purpose: "operational",
+      content: { "cs-CZ": { subject: "Notice text" } },
+    });
+  });
+
+  test("the email can't change while a save finishes", async () => {
+    operations.install();
+    const view = await renderComposer("once", "en-US", {
+      fields: savedFields("Offer text", libraryEmails.offer),
+      publishedEmails: Object.values(libraryEmails),
+    });
+    const picker = () =>
+      view.getByRole("combobox", {
+        name: m.emailCampaignsComposerPublishedEmailLabel(
+          {},
+          { locale: "en-US" }
+        ),
+      });
+    await pickEmail(view, libraryEmails.notice.title);
+    await submitComposer(view);
+    expect(picker()).toHaveProperty("disabled", true);
+    await act(async () => {
+      operations.respond("updateCampaign", { _tag: "Success", output: {} });
+    });
+    expect(picker()).toHaveProperty("disabled", false);
+  });
+
+  test("keeps unsaved text when an email is picked and dropped again", async () => {
+    const { view, refresh } = await switchEmails();
+    await refresh();
+    await pickEmail(view, undefined);
+    const [subject] = view.getAllByRole("textbox", {
+      name: m.emailCampaignsComposerSubjectLabel({}, { locale: "en-US" }),
+    });
+    if (!subject) throw new Error("no subject field");
+    await act(async () => {
+      fireEvent.change(subject, { target: { value: "Just written" } });
+    });
+    await pickEmail(view, libraryEmails.offer.title);
+    await pickEmail(view, undefined);
+    await submitComposer(view);
+    expect(lastUpdate()).toMatchObject({
+      emailId: null,
+      purpose: "operational",
+      content: { "cs-CZ": { subject: "Just written" } },
+    });
+  });
 });

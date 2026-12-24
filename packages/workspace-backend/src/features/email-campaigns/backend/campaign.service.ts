@@ -71,11 +71,12 @@ import {
 } from "../body/campaign-content-codec";
 import {
   getCampaignEmailPublication,
+  getLinkedCampaignContent,
   getLinkedCampaignEmail,
   getLinkedCampaignEmails,
+  isEditableCampaign,
   lockCampaignEmailPublication,
   validatePublishedEmailForDelivery,
-  writtenCampaignContent,
 } from "./campaign-published-email";
 
 type Campaign = CampaignRow;
@@ -126,12 +127,6 @@ const decodeStoredTrigger = Schema.decodeUnknownOption(
   Schema.Struct({ trigger: AutomationTrigger })
 );
 
-/** One-off campaigns are editable in Draft, automated ones until archived. */
-const isEditable = (campaign: Campaign) =>
-  campaign.delivery === "automated"
-    ? campaign.status !== "archived"
-    : campaign.status === "draft";
-
 const editable = or(
   and(eq(emailCampaigns.delivery, "once"), eq(emailCampaigns.status, "draft")),
   and(
@@ -147,6 +142,11 @@ export interface ICampaignService {
   readonly getLinkedEmail: (
     campaign: CampaignRow
   ) => ReturnType<typeof getLinkedCampaignEmail>;
+  /** The texts the campaign keeps when `linked`, its email, is unlinked. */
+  readonly getLinkedContent: (
+    campaign: Campaign,
+    linked: CampaignEmailPublication | undefined
+  ) => ReturnType<typeof getLinkedCampaignContent>;
   readonly getLinkedEmails: (
     campaigns: readonly CampaignRow[]
   ) => ReturnType<typeof getLinkedCampaignEmails>;
@@ -273,7 +273,7 @@ export class CampaignService extends Context.Service<
         function* (campaignId: CampaignId) {
           const campaign = yield* get(campaignId);
           // An editable campaign misses only when it was deleted meanwhile.
-          if (campaign.status === "draft" || isEditable(campaign)) {
+          if (campaign.status === "draft" || isEditableCampaign(campaign)) {
             return yield* new CampaignNotFound({ campaignId });
           }
           return yield* new CampaignReadOnly({
@@ -353,16 +353,14 @@ export class CampaignService extends Context.Service<
        */
       const withOwnText = (campaign: Campaign) =>
         getLinkedCampaignEmail(db, campaign).pipe(
-          Effect.map((linked) =>
-            Option.fromUndefinedOr(linked).pipe(
-              Option.flatMap(({ document }) =>
-                writtenCampaignContent(document)
-              ),
-              Option.match({
-                onNone: () => campaign,
-                onSome: (content) => ({ ...campaign, emailId: null, content }),
-              })
-            )
+          Effect.flatMap((linked) =>
+            getLinkedCampaignContent(db, campaign, linked)
+          ),
+          Effect.map(
+            Option.match({
+              onNone: () => campaign,
+              onSome: (content) => ({ ...campaign, emailId: null, content }),
+            })
           )
         );
 
@@ -596,7 +594,7 @@ export class CampaignService extends Context.Service<
           Effect.gen(function* () {
             const automation = yield* lockAutomation(edit.campaignId, "update");
             const locked = yield* lockDraft(edit.campaignId);
-            if (Option.isNone(locked) || !isEditable(locked.value))
+            if (Option.isNone(locked) || !isEditableCampaign(locked.value))
               return Option.none<Campaign>();
             const changesText =
               edit.emailId === undefined &&
@@ -680,6 +678,8 @@ export class CampaignService extends Context.Service<
         getPublishedEmail: (emailId) =>
           getCampaignEmailPublication(db, emailId),
         getLinkedEmail: (campaign) => getLinkedCampaignEmail(db, campaign),
+        getLinkedContent: (campaign, linked) =>
+          getLinkedCampaignContent(db, campaign, linked),
         getLinkedEmails: (campaigns) => getLinkedCampaignEmails(db, campaigns),
         list: db
           .select()

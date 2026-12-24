@@ -21,7 +21,7 @@ import {
   toOperationError,
 } from "@deskohub/workspace-domain/features/email-campaigns/backend/campaign-operation-errors";
 import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
-import { Context, Effect, Layer, Match, Schema } from "effect";
+import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { CampaignRow } from "../../../db/schema";
 import {
@@ -61,10 +61,7 @@ import {
   toAdministrationCampaignSummary,
   toAdministrationSendStatus,
 } from "./campaign-operation-projections";
-import {
-  readableCampaignContent,
-  sampleCampaignEmailContent,
-} from "./campaign-published-email";
+import { sampleCampaignEmailContent } from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendService } from "./campaign-send.service";
 import { CampaignSendStatusService } from "./campaign-send-status.service";
@@ -266,10 +263,14 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     (campaign: CampaignRow) =>
       campaign.emailId
         ? campaigns.getLinkedEmail(campaign).pipe(
-            Effect.map((linked) => ({
+            Effect.bindTo("linked"),
+            Effect.bind("content", ({ linked }) =>
+              campaigns.getLinkedContent(campaign, linked)
+            ),
+            Effect.map(({ content, linked }) => ({
               ...project({
                 ...campaign,
-                content: readableCampaignContent(campaign.content, linked),
+                content: Option.getOrElse(content, () => campaign.content),
               }),
               locales: linkedLocales(linked),
             }))
