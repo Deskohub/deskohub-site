@@ -191,6 +191,7 @@ const selectionArgumentNames = {
   coffee: "coffee",
   monitorOption: "monitor_option",
   stay: "stay",
+  earlySetup: "early_setup",
 } satisfies Record<BookingSelectionField, string>;
 
 export class AgentToolError extends Data.TaggedError("AgentToolError")<{

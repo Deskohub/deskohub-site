@@ -4,6 +4,7 @@
 
 `WorkspaceAvailabilityService.getAvailability` (`features/reservation/backend/workspace-availability.service.ts`) is advisory. It reads `AdvisoryAvailabilityInventory`, whose tables, active Dotypos reservations, and Calendar limitations come from shared `"use cache: remote"` snapshots in `features/reservation/backend/availability-inventory-cache.server.ts`, using the `availabilityTables`, `availabilityCalendar`, and `availabilityReservations` `cacheLife` profiles in `next.config.mjs`.
 
+- `GoogleCalendarWorkspaceLimitationsService` returns one limitation per Prague day an event covers. A partial limitation's `startsAt` and `endsAt` are that day's own `HH:mm` hours, not instants: a day the event runs past ends at `24:00`, and a day it continues into starts at `00:00`.
 - `ensureAvailable` and table assignment always read the providers directly. Never route them through `AdvisoryAvailabilityInventory`.
 - The expired-hold query always runs live.
 - Cache only the `ReservationRecord` projection (`toReservationRecord`, `features/reservation/backend/reservation-record.ts`), never customer IDs or notes. Key snapshots by the normalized Prague-midnight range.
@@ -21,6 +22,10 @@ A reservation page restored from signed Pay state shows availability as it will 
 - Carry the signed restoration context separately from the public selection query. Never accept a client-authored reservation ID as the exclusion.
 - Exclude only that checkout's verified current replaceable hold, after confirming in the inventory snapshot that it's still Dotypos `NEW`. Keep every other reservation and Calendar limitation.
 - Keep `ensureAvailable` and table assignment structurally unable to receive an exclusion. Submission cancels the old hold, then runs the full availability check before creating the replacement.
+
+## Pay page outages
+
+`loadPayableCheckout` in the Pay page (`app/[locale]/(site)/(minimal-header)/checkout/pay/page.tsx`) tells an answer from an outage. `isOrderUnconfirmed` classifies every load failure exhaustively. A refused order or token, or a reservation Dotypos no longer has, shows the expired link with a restart. A Dotypos, database, backend, or configuration outage shows `CheckoutPayUnconfirmed`, which offers no payment and links to the same Pay URL. Never show an outage as an expired link.
 
 ## Reservation records
 
