@@ -1,9 +1,17 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   DotyposCustomerIdSchema,
   type DotyposReservation,
+  DotyposReservationIdSchema,
   DotyposReservationSchema,
   DotyposService,
   DotyposVersionConflict,
@@ -18,6 +26,7 @@ import {
   countHeldPassWithdrawals,
   listHeldPassWithdrawalSummaries,
   listHeldPassWithdrawals,
+  readPassWithdrawal,
   retryPassWithdrawal,
 } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
@@ -30,6 +39,7 @@ import {
   defaultReservationBillingSelection,
   type ReservationBillingSelection,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -69,6 +79,9 @@ const key = {
   secret: "synthetic pass withdrawal accounting key",
 };
 
+afterEach(() => {
+  setSystemTime();
+});
 afterAll(() => testDatabase?.close());
 
 describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
@@ -369,6 +382,13 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     return (change: Partial<DotyposReservation>) =>
       dotypos.reservations.set(booking.id, { ...booking, ...change });
   };
+  const moveBooking = async (passId: string, from: string, to: string) => {
+    const { startsAt, endsAt } = getCoworkReservationInterval(
+      "reserved-desk",
+      to
+    );
+    (await bookingOn(passId, from))({ startDate: startsAt, endDate: endsAt });
+  };
   const settleCancellation = (statement: Statement) =>
     run(
       Effect.flatMap(UnlimitedPassWithdrawals, (family) =>
@@ -499,6 +519,85 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     ]);
   });
 
+  // Staff moved days of a pass past its end and the customer withdraws on its
+  // last day, but the withdrawal settles only around the midnight, in Prague,
+  // that ends the first of the new dates.
+  describe.each([
+    ["in winter", "2027-02-10", "2027-02-10T23:00:00Z"],
+    ["as summer time starts", "2027-03-28", "2027-03-28T22:00:00Z"],
+    ["as summer time ends", "2027-10-31", "2027-10-31T23:00:00Z"],
+  ])("a last-day withdrawal that settles late %s", (_, movedTo, midnight) => {
+    const end = Temporal.PlainDate.from(movedTo);
+    const lastDay = end.subtract({ days: 1 });
+    const dayBefore = (days: number) => end.subtract({ days }).toString();
+    const later = end.add({ days: 4 }).toString();
+    const at = (date: Temporal.PlainDate, time: string) =>
+      date
+        .toZonedDateTime({ timeZone: "Europe/Prague", plainTime: time })
+        .toInstant();
+
+    test.each([
+      ["one moved day just before it passes", [movedTo], -1, []],
+      ["one moved day once it has passed", [movedTo], 0, [movedTo]],
+      ["moved days before any passes", [movedTo, later], -1, []],
+      ["only the moved days still to come", [movedTo, later], 0, [movedTo]],
+      [
+        "no moved day once all have passed",
+        [movedTo, later],
+        5 * 86_400_000,
+        [movedTo, later],
+      ],
+    ] as const)("handles %s", async (_case, movedDates, offset, kept) => {
+      const pass = await seedPass(amount, undefined, {
+        startDate: dayBefore(30),
+        purchasedAt: at(lastDay, "08:00").toString(),
+        deliveredAt: at(lastDay, "08:00").toString(),
+      });
+      for (const [index, date] of movedDates.entries())
+        await moveBooking(pass.id, dayBefore(3 + index), date);
+      const statement = await statementFor(pass, at(lastDay, "14:00"));
+      await record(statement);
+      const statuses = async () =>
+        Object.fromEntries(
+          await Promise.all(
+            movedDates.map(async (date, index) => {
+              const { rows } = await pool.query<{ id: string }>(
+                `select dotypos_reservation_id as id from workspace_reservations
+                 where pass_id = $1 and service_date = $2`,
+                [pass.id, dayBefore(3 + index)]
+              );
+              const booking = [...dotypos.reservations.values()].find(
+                ({ id }) => id === rows[0]?.id
+              );
+              return [date, booking?.status] as const;
+            })
+          )
+        );
+      const expected = Object.fromEntries(
+        movedDates.map((date) => [
+          date,
+          kept.some((day) => day === date)
+            ? "CONFIRMED"
+            : "CANCELLED",
+        ])
+      );
+
+      setSystemTime(new Date(Date.parse(midnight) + offset));
+      await settleCancellation(statement);
+      expect(await statuses()).toEqual(expected);
+      // The days that took place before the end stay as they were.
+      const { rows: days } = await pool.query<{ count: number }>(
+        `select count(*)::int from workspace_reservations
+         where pass_id = $1 and reservation_state = 'confirmed'`,
+        [pass.id]
+      );
+      expect(days[0]?.count).toBe(30 - movedDates.length);
+
+      expect((await retry(pass.id)).outcome).toBe("settled");
+      expect(await statuses()).toEqual(expected);
+    });
+  });
+
   test("tells staff only about withdrawals that should have finished", async () => {
     await pool.query("delete from contract_withdrawals");
     await withdrawHoursAgo(0);
@@ -527,24 +626,46 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
        where pass_id = $1 and service_date > '2027-04-02'`,
       [pass.id]
     );
-    const moveTo = async (from: string, to: string) => {
+    await moveBooking(pass.id, "2027-03-27", "2027-04-20");
+    await moveBooking(pass.id, "2027-03-30", "2027-03-28");
+    // Dotypos got the request for 31 March twice, and staff moved one booking.
+    const generation = crypto.randomUUID();
+    await moveBooking(pass.id, "2027-03-31", "2027-04-21");
+    (await bookingOn(pass.id, "2027-03-31"))({
+      note: formatPassDayMarker(
+        pass.id,
+        Temporal.PlainDate.from("2027-03-31"),
+        generation
+      ),
+    });
+    const [moved] = [...dotypos.reservations.values()].filter(({ note }) =>
+      note?.includes(generation)
+    );
+    if (!moved) throw new Error("Expected the moved booking");
+    for (const [status, date] of [
+      ["CONFIRMED", "2027-03-31"],
+      ["CANCELLED", "2027-04-22"],
+    ] as const) {
       const { startsAt, endsAt } = getCoworkReservationInterval(
         "reserved-desk",
-        to
+        date
       );
-      (await bookingOn(pass.id, from))({
+      const id = DotyposReservationIdSchema.make(crypto.randomUUID());
+      dotypos.reservations.set(id, {
+        ...moved,
+        id,
+        status,
         startDate: startsAt,
         endDate: endsAt,
       });
-    };
-    await moveTo("2027-03-27", "2027-04-20");
-    await moveTo("2027-03-30", "2027-03-28");
+    }
     const unknownBooking =
       "reservation_state = 'creating_hold', dotypos_reservation_id = null, pass_day_hold_requested_at = now(), pass_day_hold_generation = uuid_generate_v7()";
     await setDay(
       "2027-03-31",
       `${unknownBooking}, failure_code = 'ambiguous_pass_day_hold'`
     );
+    await setDay("2027-03-31", `pass_day_hold_generation = '${generation}'`);
     await setDay("2027-04-01", unknownBooking);
     await pool.query(
       `insert into unlimited_pass_day_moves
@@ -558,19 +679,23 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
 
     const { withdrawals } = await heldUp();
     expect(withdrawals).toMatchObject([
-      { passId: pass.id, isHeldUp: true, blocker: null, givenAwayDates: [] },
+      { passId: pass.id, isHeldUp: true, blocker: null, givenAwayDays: [] },
     ]);
     expect(withdrawals[0]?.days.map((day) => ({ ...day }))).toEqual([
-      { date: "2027-03-27", reason: "not-cancelled", bookedOn: "2027-04-20" },
-      { date: "2027-03-29", reason: "not-cancelled", bookedOn: "2027-03-29" },
+      { date: "2027-03-27", reason: "not-cancelled", bookedOn: ["2027-04-20"] },
+      { date: "2027-03-29", reason: "not-cancelled", bookedOn: ["2027-03-29"] },
       {
         date: "2027-03-30",
         reason: "moved-to-kept-day",
-        bookedOn: "2027-03-28",
+        bookedOn: ["2027-03-28"],
       },
-      { date: "2027-03-31", reason: "two-bookings", bookedOn: null },
-      { date: "2027-04-01", reason: "booking-not-found", bookedOn: null },
-      { date: "2027-04-02", reason: "desk-move", bookedOn: null },
+      {
+        date: "2027-03-31",
+        reason: "two-bookings",
+        bookedOn: ["2027-03-31", "2027-04-21"],
+      },
+      { date: "2027-04-01", reason: "booking-not-found", bookedOn: [] },
+      { date: "2027-04-02", reason: "desk-move", bookedOn: [] },
     ]);
   });
 
@@ -604,6 +729,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
   test("lets staff finish a withdrawal at once and names the days given to another customer", async () => {
     await pool.query("delete from contract_withdrawals");
     const pass = await withdrawHoursAgo(2);
+    await moveBooking(pass.id, "2027-04-05", "2027-04-25");
     (await bookingOn(pass.id, "2027-04-05"))({
       _customerId: DotyposCustomerIdSchema.make("77"),
     });
@@ -613,9 +739,15 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
         isHeldUp: false,
         settlement: "settled",
         days: [],
-        givenAwayDates: ["2027-04-05"],
+        givenAwayDays: [{ date: "2027-04-05", bookedOn: ["2027-04-25"] }],
       },
     });
+    isDotyposDown = true;
+    const unread = await run(readPassWithdrawal(pass.id));
+    isDotyposDown = false;
+    expect(Option.getOrThrow(unread).givenAwayDays).toEqual([
+      { date: "2027-04-05", bookedOn: [] },
+    ]);
     const { rows } = await pool.query<{ date: string }>(
       `select service_date::text as date from workspace_reservations
        where pass_id = $1 and reservation_state = 'confirmed' order by service_date`,

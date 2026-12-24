@@ -1928,8 +1928,11 @@ export const AdministrationPassWithdrawalDay = Schema.Struct({
     "booking-not-found",
     "desk-move",
   ]),
-  /** The date Dotypos shows for the booking; null when it isn't known. */
-  bookedOn: Schema.NullOr(Schema.String),
+  /**
+   * Where to find the day's booking in Dotypos: the date it has there now, which
+   * staff may have changed. Two for two bookings; none when not known.
+   */
+  bookedOn: Schema.Array(Schema.String),
 });
 export type AdministrationPassWithdrawalDay =
   typeof AdministrationPassWithdrawalDay.Type;
@@ -1952,8 +1955,16 @@ export const AdministrationPassWithdrawal = Schema.Struct({
     Schema.Literals(["pass-change", "dotypos-unavailable"])
   ),
   days: Schema.Array(AdministrationPassWithdrawalDay),
-  /** Days staff gave to another customer in Dotypos; their bookings stay. */
-  givenAwayDates: Schema.Array(Schema.String),
+  /**
+   * Days staff gave to another customer in Dotypos; their bookings stay, on the
+   * `bookedOn` date. It is empty when not known.
+   */
+  givenAwayDays: Schema.Array(
+    Schema.Struct({
+      date: Schema.String,
+      bookedOn: Schema.Array(Schema.String),
+    })
+  ),
 });
 export type AdministrationPassWithdrawal =
   typeof AdministrationPassWithdrawal.Type;

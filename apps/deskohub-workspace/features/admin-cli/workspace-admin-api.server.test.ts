@@ -505,8 +505,8 @@ describe("Workspace Admin API", () => {
       steps: [],
       isHeldUp: true,
       blocker: null,
-      days: [{ date: "2026-12-10", reason: "two-bookings", bookedOn: null }],
-      givenAwayDates: ["2026-12-12"],
+      days: [{ date: "2026-12-10", reason: "two-bookings", bookedOn: [] }],
+      givenAwayDays: [{ date: "2026-12-12", bookedOn: ["2026-12-20"] }],
     };
     const retried: string[] = [];
     const passWithdrawals = Layer.mock(PassWithdrawalAdministration)({

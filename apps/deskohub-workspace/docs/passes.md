@@ -155,7 +155,8 @@ proportional charge applies once use has started:
 
 A withdrawal cancels every booking the customer no longer has a right to,
 including a day staff moved in Dotypos to a date after the membership ends. It
-leaves alone a booking staff gave to another customer. A withdrawal that takes
+leaves alone a booking staff gave to another customer, and a moved day that has
+already passed when the withdrawal is processed. A withdrawal that takes
 longer than an hour is shown to administrators with the reason and what to do.
 [Workspace administration](administration-dashboard.md#withdrawals-that-are-held-up)
 

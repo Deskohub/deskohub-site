@@ -18,6 +18,13 @@ const blockerGuidance = {
   "dotypos-unavailable": m.passesWithdrawalDotyposUnavailable,
 } as const;
 
+const formatDates = (dates: readonly string[], locale: Locale) =>
+  new Intl.ListFormat(locale).format(
+    [...new Set(dates)].map((date) =>
+      formatAdministrationPlainDate(date, locale)
+    )
+  );
+
 const dayGuidance = (
   { bookedOn, date, reason }: PassWithdrawalProgress["days"][number],
   locale: Locale
@@ -27,7 +34,7 @@ const dayGuidance = (
       return m.passesWithdrawalDayNotCancelled({}, { locale });
     case "moved-to-kept-day":
       return m.passesWithdrawalDayMovedToKept(
-        { date: formatAdministrationPlainDate(bookedOn ?? date, locale) },
+        { date: formatAdministrationPlainDate(bookedOn[0] ?? date, locale) },
         { locale }
       );
     case "two-bookings":
@@ -38,6 +45,27 @@ const dayGuidance = (
       return m.passesWithdrawalDayDeskMove({}, { locale });
   }
 };
+
+/** Where to find the booking in Dotypos, when staff moved it to another date. */
+function BookedOn({
+  bookedOn,
+  date,
+  locale,
+}: {
+  readonly bookedOn: readonly string[];
+  readonly date: string;
+  readonly locale: Locale;
+}) {
+  if (bookedOn.every((booked) => booked === date)) return null;
+  return (
+    <p className="mt-0.5 font-normal">
+      {m.passesWithdrawalBookedOn(
+        { dates: formatDates(bookedOn, locale) },
+        { locale }
+      )}
+    </p>
+  );
+}
 
 /**
  * A customer's withdrawal from the pass until it finishes: how far it got,
@@ -51,8 +79,8 @@ export function PassWithdrawalSection({
   readonly locale: Locale;
   readonly withdrawal: PassWithdrawalProgress;
 }) {
-  const { blocker, days, givenAwayDates, isHeldUp, settlement } = withdrawal;
-  if (settlement === "settled" && givenAwayDates.length === 0) return null;
+  const { blocker, days, givenAwayDays, isHeldUp, settlement } = withdrawal;
+  if (settlement === "settled" && givenAwayDays.length === 0) return null;
 
   return (
     <section
@@ -96,6 +124,7 @@ export function PassWithdrawalSection({
                 <p className="font-semibold">
                   {formatAdministrationPlainDate(day.date, locale)}
                 </p>
+                <BookedOn {...day} locale={locale} />
                 <p className="mt-0.5 text-navy-blue/70">
                   {dayGuidance(day, locale)}
                 </p>
@@ -104,7 +133,7 @@ export function PassWithdrawalSection({
           </ul>
         </>
       )}
-      {givenAwayDates.length > 0 && (
+      {givenAwayDays.length > 0 && (
         <>
           <WithdrawalSubheading>
             {m.passesWithdrawalKeptTitle({}, { locale })}
@@ -113,8 +142,11 @@ export function PassWithdrawalSection({
             {m.passesWithdrawalKeptBody({}, { locale })}
           </p>
           <ul className="mt-1 text-sm font-semibold">
-            {givenAwayDates.map((date) => (
-              <li key={date}>{formatAdministrationPlainDate(date, locale)}</li>
+            {givenAwayDays.map((day) => (
+              <li key={day.date}>
+                {formatAdministrationPlainDate(day.date, locale)}
+                <BookedOn {...day} locale={locale} />
+              </li>
             ))}
           </ul>
         </>

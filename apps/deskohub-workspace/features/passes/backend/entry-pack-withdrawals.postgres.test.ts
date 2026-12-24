@@ -161,6 +161,24 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
   const snapshotLayer = Layer.mock(AccountingDocumentSnapshots, {
     findPassPurchase: (id) => Effect.succeed(snapshots.get(id)),
   });
+  const bookings = Layer.mock(DotyposService, {
+    getReservationsByIds: (ids) =>
+      Effect.succeed(
+        new Map(
+          [...providerReservations.values()].flatMap(
+            ({ dotyposReservationId, reservedFrom }) =>
+              reservedFrom && ids.includes(dotyposReservationId)
+                ? [
+                    [
+                      dotyposReservationId,
+                      { startDate: reservedFrom.toString() },
+                    ],
+                  ]
+                : []
+          )
+        )
+      ),
+  });
   const layer = EntryPackWithdrawals.Default.pipe(
     Layer.provide(
       EntryPackWithdrawalContracts.Default.pipe(
@@ -174,7 +192,13 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       )
     ),
     Layer.provideMerge(
-      Layer.mergeAll(storage, cancellation, reservationDetails, snapshotLayer)
+      Layer.mergeAll(
+        storage,
+        cancellation,
+        reservationDetails,
+        snapshotLayer,
+        bookings
+      )
     )
   );
   const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
@@ -414,11 +438,24 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       status: "consumed",
       reservation_state: "cancellation_failed",
     });
+    // Staff moved this booking in Dotypos, so its old date no longer finds it.
+    providerReservations.set(retry, {
+      ...getProviderReservation(retry),
+      reservedFrom: Temporal.Instant.from("2027-04-09T07:00:00Z"),
+    });
     const unfinishedDays = async () =>
       Option.getOrThrow(await run(readPassWithdrawal(pack.id))).days;
     expect(await unfinishedDays()).toEqual([
-      { date: "2027-03-30", reason: "not-cancelled", bookedOn: null },
-      { date: "2027-03-31", reason: "not-cancelled", bookedOn: null },
+      {
+        date: "2027-03-30",
+        reason: "not-cancelled",
+        bookedOn: ["2027-04-09"],
+      },
+      {
+        date: "2027-03-31",
+        reason: "not-cancelled",
+        bookedOn: ["2027-03-31"],
+      },
     ]);
     await run(cancel(input));
     await run(cancel(input));
@@ -780,10 +817,21 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         Effect.andThen(
           emails.sendReceipt({ withdrawal, receiptEmail: email }),
           emails.sendOperatorNotice({ withdrawal, customerEmail: email })
+        ).pipe(
+          Effect.andThen(
+            emails.sendHeldUpNotice({
+              withdrawal,
+              customerEmail: Option.some(email),
+            })
+          )
         )
       ).pipe(Effect.provide(delivery))
     );
-    const [receipt, notice] = outbox;
+    const [receipt, notice, heldUp] = outbox;
+    expect(heldUp?.to).toEqual(notice?.to);
+    expect(heldUp?.text).toContain(`/admin/passes/${pack.id}`);
+    for (const personal of [email, withdrawal.statementName, pack.buyer])
+      expect(`${heldUp?.subject} ${heldUp?.html}`).not.toContain(personal);
     const buyerLocale = { locale: "de-DE" } as const;
     expect(receipt?.text).toContain(m.passEntryPack({}, buyerLocale));
     expect(receipt?.text).toContain(

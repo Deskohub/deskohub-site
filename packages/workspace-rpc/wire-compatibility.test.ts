@@ -1048,11 +1048,15 @@ const adminPassWithdrawal = {
     {
       date: "2026-09-11",
       reason: "moved-to-kept-day",
-      bookedOn: "2026-09-09",
+      bookedOn: ["2026-09-09"],
     },
-    { date: "2026-09-12", reason: "two-bookings", bookedOn: null },
+    {
+      date: "2026-09-12",
+      reason: "two-bookings",
+      bookedOn: ["2026-09-12", "2026-09-20"],
+    },
   ],
-  givenAwayDates: ["2026-09-13"],
+  givenAwayDays: [{ date: "2026-09-13", bookedOn: [] }],
 } as const;
 const adminPassDetail = {
   pass: {

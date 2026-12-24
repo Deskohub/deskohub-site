@@ -496,14 +496,23 @@ describe("dhw mutation commands", () => {
     isHeldUp: true,
     blocker: null,
     days: [
-      { date: "2026-12-10", reason: "two-bookings", bookedOn: null },
+      {
+        date: "2026-12-10",
+        reason: "two-bookings",
+        bookedOn: ["2026-12-10", "2027-01-05"],
+      },
+      {
+        date: "2026-12-13",
+        reason: "not-cancelled",
+        bookedOn: ["2027-01-04"],
+      },
       {
         date: "2026-12-11",
         reason: "moved-to-kept-day",
-        bookedOn: "2026-12-03",
+        bookedOn: ["2026-12-03"],
       },
     ],
-    givenAwayDates: ["2026-12-12"],
+    givenAwayDays: [{ date: "2026-12-12", bookedOn: ["2027-01-06"] }],
   } as const;
 
   test("lists each held-up pass withdrawal with the days that hold it up", async () => {
@@ -521,9 +530,10 @@ describe("dhw mutation commands", () => {
     for (const { date, reason, bookedOn } of heldPassWithdrawal.days) {
       expect(lines).toContain(date);
       expect(lines).toContain(reason);
-      if (bookedOn) expect(lines).toContain(bookedOn);
+      for (const booked of bookedOn) expect(lines).toContain(booked);
     }
     expect(lines).toContain("2026-12-12");
+    expect(lines).toContain("2027-01-06");
   });
 
   test("retries only the confirmed pass withdrawal and prints its result", async () => {

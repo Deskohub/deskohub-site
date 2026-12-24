@@ -52,7 +52,7 @@ const result: AdministrationPassWithdrawalRetryResultType = {
     isHeldUp: false,
     blocker: null,
     days: [],
-    givenAwayDates: [],
+    givenAwayDays: [],
   },
 };
 

@@ -6584,14 +6584,10 @@
                                     ]
                                   },
                                   "bookedOn": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
                                   }
                                 },
                                 "required": [
@@ -6602,10 +6598,26 @@
                                 "additionalProperties": false
                               }
                             },
-                            "givenAwayDates": {
+                            "givenAwayDays": {
                               "type": "array",
                               "items": {
-                                "type": "string"
+                                "type": "object",
+                                "properties": {
+                                  "date": {
+                                    "type": "string"
+                                  },
+                                  "bookedOn": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "date",
+                                  "bookedOn"
+                                ],
+                                "additionalProperties": false
                               }
                             }
                           },
@@ -6619,7 +6631,7 @@
                             "isHeldUp",
                             "blocker",
                             "days",
-                            "givenAwayDates"
+                            "givenAwayDays"
                           ],
                           "additionalProperties": false
                         }
@@ -6924,14 +6936,10 @@
                                   ]
                                 },
                                 "bookedOn": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
                                 }
                               },
                               "required": [
@@ -6942,10 +6950,26 @@
                               "additionalProperties": false
                             }
                           },
-                          "givenAwayDates": {
+                          "givenAwayDays": {
                             "type": "array",
                             "items": {
-                              "type": "string"
+                              "type": "object",
+                              "properties": {
+                                "date": {
+                                  "type": "string"
+                                },
+                                "bookedOn": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "date",
+                                "bookedOn"
+                              ],
+                              "additionalProperties": false
                             }
                           }
                         },
@@ -6959,7 +6983,7 @@
                           "isHeldUp",
                           "blocker",
                           "days",
-                          "givenAwayDates"
+                          "givenAwayDays"
                         ],
                         "additionalProperties": false
                       }

@@ -58,6 +58,17 @@ export const isEndedPassDay = ({
 }: Pick<PassDay, "reservationState">) =>
   reservationState === "cancelled" || reservationState === "hold_expired";
 
+/** The date Dotypos shows for the booking of a pass day, which staff may have changed. */
+export const passDayBookedOn = (
+  { serviceDate }: Pick<PassDay, "serviceDate">,
+  booking: DotyposReservation
+): PlainDate =>
+  Option.match(decodeBookedStart(booking), {
+    onNone: () => serviceDate,
+    onSome: (start) =>
+      plainDateStringSchema.make(getWorkspaceDate(start).toString()),
+  });
+
 /** The exclusive end of the dates the member keeps; none when they keep none. */
 export const passAccessEnd = ({
   status,
@@ -106,19 +117,18 @@ export const judgePassDayBooking = (
   { booked, recipientId }: SettleOptions = {}
 ): HeldPassDay | { readonly _tag: LostPassDayReason } => {
   if (!booking || booking.status === "CANCELLED") return { _tag: "cancelled" };
-  const bookedOn = Option.match(decodeBookedStart(booking), {
-    onNone: () => day.serviceDate,
-    onSome: (start) =>
-      plainDateStringSchema.make(getWorkspaceDate(start).toString()),
-  });
+  const bookedOn = passDayBookedOn(day, booking);
   const today = getWorkspaceDate(now).toString();
   const accessEnd = passAccessEnd(purchase);
-  // A past day of the pass is its history. A booking a change or an unpaid
-  // purchase made was never the member's, so it can still be cancelled.
+  // A past day of the pass is its history, unless staff moved its booking past
+  // the end: that visit may have taken place, so it is left alone. A booking a
+  // change or an unpaid purchase made was never the member's, so it can still
+  // be cancelled.
   const isHistory =
     day.serviceDate < today &&
     accessEnd !== undefined &&
-    day.serviceDate < accessEnd;
+    day.serviceDate < accessEnd &&
+    bookedOn < accessEnd;
   const isUngranted =
     booked?.has(day.serviceDate) === true ||
     purchase.status === "void" ||
@@ -137,7 +147,8 @@ export const judgePassDayBooking = (
     : { _tag: "held", day, booking, bookedOn };
 };
 
-const readBookings = Effect.fnUntraced(function* (
+/** The live bookings of pass days by number. Fails when Dotypos cannot be read. */
+export const readPassDayBookings = Effect.fnUntraced(function* (
   ids: readonly DotyposReservationId[]
 ) {
   const dotypos = yield* DotyposService;
@@ -178,7 +189,7 @@ export const judgeUnlimitedPassDays = Effect.fn("judgeUnlimitedPassDays")(
     const attached = active.filter(
       (day): day is AttachedPassDay => day.dotyposReservationId !== null
     );
-    const bookings = yield* readBookings(
+    const bookings = yield* readPassDayBookings(
       attached.map((day) => day.dotyposReservationId)
     );
     const now = yield* currentInstant;

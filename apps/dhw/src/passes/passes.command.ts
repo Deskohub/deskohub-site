@@ -17,6 +17,15 @@ import {
 } from "../command-runtime";
 import { formatMoney } from "../discount-output";
 
+/** Where to find the booking in Dotypos, when staff moved it to another date. */
+const movedTo = ({
+  date,
+  bookedOn,
+}: Pick<AdministrationPassWithdrawalDayType, "date" | "bookedOn">) =>
+  bookedOn.every((booked) => booked === date)
+    ? ""
+    : `Dotypos now has it on ${[...new Set(bookedOn)].join(", ")}. `;
+
 const dayGuidance = ({
   reason,
   bookedOn,
@@ -24,7 +33,7 @@ const dayGuidance = ({
   ({
     "not-cancelled":
       "Dotypos hasn't cancelled this booking yet. Workspace keeps trying. If it stays, cancel it in Dotypos and retry.",
-    "moved-to-kept-day": `Staff moved this booking to ${bookedOn ?? "another date"}, which the customer keeps. The withdrawal finishes once that date passes. To finish sooner, cancel the booking in Dotypos and retry.`,
+    "moved-to-kept-day": `Staff moved this booking to ${bookedOn[0] ?? "another date"}, which the customer keeps. The withdrawal finishes once that date passes. To finish sooner, cancel the booking in Dotypos and retry.`,
     "two-bookings":
       "Dotypos has more than one booking for this day. Cancel the extra ones in Dotypos and retry.",
     "booking-not-found":
@@ -35,7 +44,7 @@ const dayGuidance = ({
 
 const blockerGuidance = {
   "pass-change":
-    "An administrator's change to this pass must finish first. Open the pass on the administration site to finish it.",
+    "A change to this pass must finish first. Workspace finishes it by itself. If the pass's audit trail on the administration site lists dates, check those bookings in Dotypos. If the change stays unfinished, ask the developers.",
   "dotypos-unavailable":
     "Dotypos can't be read right now, so the days it holds up are unknown. Try again later.",
 } as const;
@@ -57,11 +66,11 @@ const formatPassWithdrawal = (withdrawal: AdministrationPassWithdrawalType) => [
     ),
   ...(withdrawal.blocker ? [`\t${blockerGuidance[withdrawal.blocker]}`] : []),
   ...withdrawal.days.map(
-    (day) => `\t${day.date}\t${day.reason}\t${dayGuidance(day)}`
+    (day) => `\t${day.date}\t${day.reason}\t${movedTo(day)}${dayGuidance(day)}`
   ),
-  ...withdrawal.givenAwayDates.map(
-    (date) =>
-      `\t${date}\tThe booking has another customer in Dotypos, so it stays. Cancel it there if it is a mistake.`
+  ...withdrawal.givenAwayDays.map(
+    (day) =>
+      `\t${day.date}\t${movedTo(day)}The booking has another customer in Dotypos, so it stays. Cancel it there if it is a mistake.`
   ),
 ];
 

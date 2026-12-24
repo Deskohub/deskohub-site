@@ -38,8 +38,8 @@ const withdrawal: NonNullable<AdminPassDetail["withdrawalProgress"]> = {
   ],
   isHeldUp: false,
   blocker: null,
-  days: [{ date: date("2026-12-10"), reason: "not-cancelled", bookedOn: null }],
-  givenAwayDates: [],
+  days: [{ date: date("2026-12-10"), reason: "not-cancelled", bookedOn: [] }],
+  givenAwayDays: [],
 };
 
 const render = (changes: Partial<typeof withdrawal> = {}) =>
@@ -61,11 +61,11 @@ test("names each day that holds the withdrawal up, with what to do and a retry",
   const html = render({
     isHeldUp: true,
     days: [
-      { date: date("2026-12-10"), reason: "two-bookings", bookedOn: null },
+      { date: date("2026-12-10"), reason: "two-bookings", bookedOn: [] },
       {
         date: date("2026-12-11"),
         reason: "moved-to-kept-day",
-        bookedOn: date("2026-12-03"),
+        bookedOn: [date("2026-12-03")],
       },
     ],
   });
@@ -76,6 +76,29 @@ test("names each day that holds the withdrawal up, with what to do and a retry",
   for (const day of ["2026-12-10", "2026-12-11", "2026-12-03"])
     expect(html).toContain(formatted(day));
   expect(html).toContain(m.passesWithdrawalDayTwoBookings({}, { locale }));
+});
+
+test("shows where Dotypos has each booking staff moved", () => {
+  const html = render({
+    isHeldUp: true,
+    days: [
+      {
+        date: date("2026-12-10"),
+        reason: "not-cancelled",
+        bookedOn: [date("2027-01-04")],
+      },
+      {
+        date: date("2026-12-11"),
+        reason: "two-bookings",
+        bookedOn: [date("2026-12-11"), date("2027-01-05")],
+      },
+    ],
+    givenAwayDays: [
+      { date: date("2026-12-12"), bookedOn: [date("2027-01-06")] },
+    ],
+  });
+  for (const day of ["2027-01-04", "2027-01-05", "2027-01-06"])
+    expect(html).toContain(formatted(day));
 });
 
 test("says when an unfinished change or Dotypos holds the withdrawal up", () => {
@@ -94,6 +117,9 @@ test("keeps a finished withdrawal in view only for the bookings it left", () => 
   const settled = { days: [], settlement: "settled" } as const;
   expect(render(settled)).toBe("");
   expect(
-    render({ ...settled, givenAwayDates: [date("2026-12-12")] })
+    render({
+      ...settled,
+      givenAwayDays: [{ date: date("2026-12-12"), bookedOn: [] }],
+    })
   ).toContain(formatted("2026-12-12"));
 });

@@ -421,12 +421,12 @@ export const createUnlimitedPassHolds = Effect.fn("createUnlimitedPassHolds")(
 );
 
 /**
- * Finds the bookings of days whose number was never stored and that staff have
- * since edited, by the marker only that attempt wrote. Staff may have moved a
+ * Finds the bookings of days whose number was never stored, even those staff
+ * have since edited, by the marker only that attempt wrote. Staff may have moved a
  * booking to any date and customer, so this reads everything from a week
  * before the first of those requests, which includes dates that have passed.
  */
-const findEditedPassDayHolds = Effect.fnUntraced(function* (
+export const findMarkedPassDayBookings = Effect.fnUntraced(function* (
   days: readonly PassDay[]
 ) {
   const found = new Map<PassDay["id"], readonly DotyposReservation[]>();
@@ -614,7 +614,7 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
     const observed = Result.isSuccess(lookup)
       ? lookup.success.matches
       : undefined;
-    const edited = yield* findEditedPassDayHolds(
+    const edited = yield* findMarkedPassDayBookings(
       unattached.filter(
         (day) =>
           day.passDayHoldRequestedAt &&

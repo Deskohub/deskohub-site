@@ -158,10 +158,12 @@ export const AdminPassWithdrawal = Schema.Struct({
         "booking-not-found",
         "desk-move",
       ]),
-      bookedOn: Schema.NullOr(PassDate),
+      bookedOn: Schema.Array(PassDate),
     })
   ),
-  givenAwayDates: Schema.Array(PassDate),
+  givenAwayDays: Schema.Array(
+    Schema.Struct({ date: PassDate, bookedOn: Schema.Array(PassDate) })
+  ),
 });
 
 /** The oldest held-up pass withdrawals; `total` counts all of them. */

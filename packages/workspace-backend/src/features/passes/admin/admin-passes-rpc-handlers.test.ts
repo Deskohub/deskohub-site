@@ -267,10 +267,10 @@ const heldWithdrawal: Effect.Success<
     {
       date: plainDateStringSchema.make("2026-12-10"),
       reason: "two-bookings",
-      bookedOn: null,
+      bookedOn: [],
     },
   ],
-  givenAwayDates: [],
+  givenAwayDays: [],
 };
 
 test("retries a pass withdrawal and records who asked for it", async () => {

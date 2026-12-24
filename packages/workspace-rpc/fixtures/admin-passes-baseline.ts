@@ -90,10 +90,15 @@ const PassWithdrawal = Schema.Struct({
         "booking-not-found",
         "desk-move",
       ]),
-      bookedOn: Schema.NullOr(Schema.String),
+      bookedOn: Schema.Array(Schema.String),
     })
   ),
-  givenAwayDates: Schema.Array(Schema.String),
+  givenAwayDays: Schema.Array(
+    Schema.Struct({
+      date: Schema.String,
+      bookedOn: Schema.Array(Schema.String),
+    })
+  ),
 });
 const early = Schema.optionalKey(Schema.Literal(true));
 const Detail = Schema.Struct({

@@ -1,3 +1,4 @@
+import type { DotyposReservationId } from "@deskohub/dotypos";
 import type {
   AdministrationPassWithdrawalDayType,
   AdministrationPassWithdrawalRetryResultType,
@@ -37,8 +38,11 @@ import {
   isEndedPassDay,
   judgeUnlimitedPassDays,
   passAccessEnd,
+  passDayBookedOn,
+  readPassDayBookings,
   readUnlimitedPassDays,
 } from "../backend/settle-unlimited-pass-days";
+import { findMarkedPassDayBookings } from "../backend/unlimited-pass-holds";
 import { releaseWithdrawnPassDays } from "../backend/unlimited-pass-withdrawals";
 
 /**
@@ -129,8 +133,35 @@ export const listHeldPassWithdrawalSummaries = Effect.fn(
 type WithdrawalDay = {
   readonly date: PlainDate;
   readonly reason: AdministrationPassWithdrawalDayType["reason"];
-  readonly bookedOn: PlainDate | null;
+  readonly bookedOn: readonly PlainDate[];
 };
+
+/**
+ * Adds the date Dotypos shows now for each day's booking, which staff need to
+ * find a booking they moved. Without an answer in time the days stay listed.
+ */
+const withBookedDates = Effect.fnUntraced(function* <
+  Day extends {
+    readonly date: PlainDate;
+    readonly bookingId: DotyposReservationId | null;
+  },
+>(days: readonly Day[]) {
+  const bookings = yield* readPassDayBookings(
+    days.flatMap(({ bookingId }) => bookingId ?? [])
+  ).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.orElseSucceed(() => undefined)
+  );
+  return days.map(({ date, bookingId }) => {
+    const booking = bookingId ? bookings?.get(bookingId) : undefined;
+    return {
+      date,
+      bookedOn: booking
+        ? [passDayBookedOn({ serviceDate: date }, booking)]
+        : [],
+    };
+  });
+});
 
 /** The bookings of a withdrawn Entry pack that are still to be cancelled. */
 const readPackDays = Effect.fnUntraced(function* ({
@@ -139,8 +170,15 @@ const readPackDays = Effect.fnUntraced(function* ({
 }: WithdrawnPass) {
   const { db } = yield* WorkspaceDatabase;
   const claims = yield* db
-    .select({ date: passEntryClaims.date })
+    .select({
+      date: passEntryClaims.date,
+      bookingId: workspaceReservations.dotyposReservationId,
+    })
     .from(passEntryClaims)
+    .innerJoin(
+      workspaceReservations,
+      eq(workspaceReservations.id, passEntryClaims.reservationId)
+    )
     .where(
       isEntryPackClaimCancelledByWithdrawal({
         passId: purchase.id,
@@ -150,12 +188,8 @@ const readPackDays = Effect.fnUntraced(function* ({
       })
     )
     .orderBy(asc(passEntryClaims.date));
-  return claims.map(
-    ({ date }): WithdrawalDay => ({
-      date,
-      reason: "not-cancelled",
-      bookedOn: null,
-    })
+  return (yield* withBookedDates(claims)).map(
+    (day): WithdrawalDay => ({ ...day, reason: "not-cancelled" })
   );
 });
 
@@ -191,17 +225,24 @@ const readUnlimitedDays = Effect.fnUntraced(function* ({
     accessEnd === undefined || date >= accessEnd;
   const { held, unattached } = yield* judgeUnlimitedPassDays(purchase);
   const moving = yield* readMovingDates(purchase.id);
+  const uncancelled = unattached.filter(({ serviceDate }) =>
+    isAfterAccess(serviceDate)
+  );
+  const doubled = yield* findMarkedPassDayBookings(
+    uncancelled.filter(
+      ({ failureCode }) => failureCode === ambiguousPassDayHoldCode
+    )
+  );
   const days = new Map<PlainDate, WithdrawalDay>();
   for (const { day, bookedOn } of held) {
     if (!isAfterAccess(day.serviceDate) && !isAfterAccess(bookedOn)) continue;
     days.set(day.serviceDate, {
       date: day.serviceDate,
       reason: isAfterAccess(bookedOn) ? "not-cancelled" : "moved-to-kept-day",
-      bookedOn,
+      bookedOn: [bookedOn],
     });
   }
-  for (const day of unattached) {
-    if (!isAfterAccess(day.serviceDate)) continue;
+  for (const day of uncancelled) {
     const askedFor =
       day.failureCode === ambiguousPassDayHoldCode
         ? "two-bookings"
@@ -209,23 +250,28 @@ const readUnlimitedDays = Effect.fnUntraced(function* ({
     days.set(day.serviceDate, {
       date: day.serviceDate,
       reason: day.passDayHoldRequestedAt ? askedFor : "not-cancelled",
-      bookedOn: null,
+      bookedOn: (doubled.get(day.id) ?? [])
+        .filter(({ status }) => status !== "CANCELLED")
+        .map((booking) => passDayBookedOn(day, booking))
+        .toSorted(),
     });
   }
   for (const date of moving) {
     if (isAfterAccess(date))
-      days.set(date, { date, reason: "desk-move", bookedOn: null });
+      days.set(date, { date, reason: "desk-move", bookedOn: [] });
   }
   return [...days.values()].toSorted((a, b) => a.date.localeCompare(b.date));
 });
 
 /** The days a withdrawal ended while their bookings stayed with another customer. */
-const readGivenAwayDates = Effect.fnUntraced(function* (passId: OrderId) {
+const readGivenAwayDays = Effect.fnUntraced(function* (passId: OrderId) {
   const days = yield* readUnlimitedPassDays(passId);
-  return days.flatMap((day) =>
-    isEndedPassDay(day) && day.failureCode === givenAwayPassDayCode
-      ? [day.serviceDate]
-      : []
+  return yield* withBookedDates(
+    days.flatMap((day) =>
+      isEndedPassDay(day) && day.failureCode === givenAwayPassDayCode
+        ? [{ date: day.serviceDate, bookingId: day.dotyposReservationId }]
+        : []
+    )
   );
 });
 
@@ -254,6 +300,10 @@ const describePassWithdrawal = Effect.fn(
   "administration.describePassWithdrawal"
 )(function* (withdrawn: WithdrawnPass) {
   const { purchase, withdrawal } = withdrawn;
+  const [unfinished, givenAwayDays] = yield* Effect.all(
+    [readUnfinishedDays(withdrawn), readGivenAwayDays(purchase.id)],
+    { concurrency: 2 }
+  );
   return {
     passId: purchase.id,
     product: purchase.product,
@@ -265,8 +315,8 @@ const describePassWithdrawal = Effect.fn(
       withdrawal.settledAt === null &&
       Temporal.Instant.compare(withdrawal.submittedAt, yield* heldUpBefore) <=
         0,
-    ...(yield* readUnfinishedDays(withdrawn)),
-    givenAwayDates: yield* readGivenAwayDates(purchase.id),
+    ...unfinished,
+    givenAwayDays,
   } satisfies AdministrationPassWithdrawalType;
 });
 
