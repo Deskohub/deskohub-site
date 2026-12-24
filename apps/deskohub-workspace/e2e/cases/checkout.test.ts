@@ -11,7 +11,6 @@ import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import type { E2EBrowserSession } from "../browser-session";
 import { makeCoworkCheckoutData } from "../checkout/data";
 import { decideNexiSandboxRetry } from "../checkout/nexi-sandbox-retry";
 import { preparedReservationForm } from "../checkout/reservation-form-preparation";
@@ -39,30 +38,13 @@ import {
 import {
   makeTestE2EConfig,
   unopenedE2EDatabase,
+  unreadableBrowserSession,
 } from "./e2e-fixtures.test-utils";
 
 // The step contract tests fake every step, so no step may open a browser.
 const unopenedBrowserSession = Effect.fail(
   workspaceE2EError("the step contract test opens no browser session")
 );
-
-const unreadablePage = Effect.fail(
-  workspaceE2EError("the browser session has no readable page")
-);
-
-const unreadableBrowserSession: E2EBrowserSession = {
-  activate: () => unreadablePage,
-  addCookies: () => unreadablePage,
-  captureFailureArtifacts: () => unreadablePage,
-  clearDiagnostics: () => Effect.void,
-  close: () => unreadablePage,
-  describeCookie: () => unreadablePage,
-  diagnostics: Effect.succeed({ console: [], errors: [], requests: [] }),
-  evaluate: () => unreadablePage,
-  primePreviewAccess: () => unreadablePage,
-  setSessionCookie: () => unreadablePage,
-  use: () => unreadablePage,
-};
 
 const customer: Customer = {
   _cloudId: "customer-id",

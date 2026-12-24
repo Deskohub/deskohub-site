@@ -32,7 +32,13 @@ const workspaceE2ERunnerDiagnosticCodes = [
   "postgres_legal_evidence_validation_failed",
   "postgres_local_pii_validation_failed",
   "checkout_payment_terminal_before_fulfillment",
-  "checkout_fulfillment_failed_before_marker",
+  "checkout_fulfillment_failed",
+  "app_delivery_payment_not_recorded",
+  "app_delivery_not_started",
+  "app_delivery_reservation_not_confirmed",
+  "app_delivery_access_not_issued",
+  "app_delivery_email_not_accepted",
+  "app_delivery_report_not_received",
 ] as const;
 
 const workspaceE2EProfileNavigationDiagnosticCodes = [

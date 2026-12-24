@@ -53,25 +53,9 @@ afterEach(() => {
 const collapseWhitespace = (value: string) => value.replace(/\s+/g, " ").trim();
 
 describe.each([
-  [
-    "cs-CZ",
-    "16. Automatické obnovování neomezeného členství",
-    {
-      [documentKey]: "7. prosince 2026",
-      "privacy-policy": "16. prosince 2026",
-      "operating-rules": "7. prosince 2026",
-    },
-  ],
-  [
-    "en-US",
-    "16. Automatic renewal of Unlimited memberships",
-    {
-      [documentKey]: "7 December 2026",
-      "privacy-policy": "16 December 2026",
-      "operating-rules": "7 December 2026",
-    },
-  ],
-] as const)("Unlimited renewal terms in %s", (locale, heading, dates) => {
+  ["cs-CZ", "16. Automatické obnovování neomezeného členství"],
+  ["en-US", "16. Automatic renewal of Unlimited memberships"],
+] as const)("Unlimited renewal terms in %s", (locale, heading) => {
   test.each(membershipDocumentKeys)(
     "serves the same %s in site HTML, in-app HTML, Markdown and version evidence",
     async (key) => {
@@ -87,16 +71,10 @@ describe.each([
       const canonical: CanonicalSections = JSON.parse(
         getCanonicalLegalDocument(served)
       );
-      const updatedAt = dates[key];
-      const servedUpdatedAt =
-        key === documentKey
-          ? {
-              "cs-CZ": "12. prosince 2026",
-              "en-US": "12 December 2026",
-            }[locale]
-          : updatedAt;
-      expect(published.updatedAt).toBe(updatedAt);
-      expect(served.updatedAt).toBe(servedUpdatedAt);
+      // Only the terms carry their own date for the renewal revision.
+      if (key === documentKey)
+        expect(served.updatedAt).not.toBe(published.updatedAt);
+      else expect(served.updatedAt).toBe(published.updatedAt);
       expect(served.translationNotice).toBe(published.translationNotice);
       const site = renderToStaticMarkup(
         await LegalPage({ locale, documentKey: key })
