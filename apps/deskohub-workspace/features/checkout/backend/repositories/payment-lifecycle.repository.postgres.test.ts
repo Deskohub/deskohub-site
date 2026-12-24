@@ -91,7 +91,6 @@ import { type Locale, m } from "@/features/i18n";
 import { ReferralService } from "@/features/referrals/referral.service";
 import { getReferralBenefitIds } from "@/features/referrals/referral-benefits";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
-import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
@@ -824,8 +823,8 @@ describe.skipIf(!testDatabase)(
       const claim = await Effect.runPromise(
         Effect.gen(function* () {
           const reservations = yield* WorkspaceReservationRepository;
-          return yield* reservations.claimAdministrationCancellation({
-            audit: makeTestReservationAuditAttempt(),
+          return yield* reservations.claimRequestedCancellation({
+            cause: "operator",
             id: reservation.id,
             staleCancellingBefore: Temporal.Now.instant(),
             pendingPaymentCancellation: {
