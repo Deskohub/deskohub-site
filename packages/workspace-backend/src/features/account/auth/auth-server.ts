@@ -1345,15 +1345,6 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
     onAPIError: {
       onError: (error) => {
         if (isAPIError(error) && error.statusCode < 500) return;
-        // A 503 is a deliberate, retryable answer with its own Retry-After.
-        if (isAPIError(error) && error.statusCode === 503) {
-          void runEffect("account.auth.handler", { boundary: "route" })(
-            Effect.logWarning("Better Auth asked the client to retry.", {
-              code: "account.auth.unavailable",
-            })
-          ).catch(() => undefined);
-          return;
-        }
 
         void runEffect("account.auth.handler", { boundary: "route" })(
           Effect.logError("Better Auth request failed.", {
@@ -1391,6 +1382,18 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
         )
       ),
       after: createAuthMiddleware(async (ctx) => {
+        const { returned } = ctx.context;
+        if (
+          ctx.path === "/oauth2/token" &&
+          isAPIError(returned) &&
+          returned.statusCode === 503
+        ) {
+          await runEffect("account.agent-token.issue", { boundary: "route" })(
+            Effect.logWarning("An agent was asked to retry its token request", {
+              code: "account.agent-token.unavailable",
+            })
+          );
+        }
         await recordEntryPackGiftSignIn(ctx, config);
         return (
           completeAuthRequest(ctx) ??

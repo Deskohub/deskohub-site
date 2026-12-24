@@ -3229,14 +3229,12 @@ describe.skipIf(!testDatabase)(
         answerKeysWith(hostError);
         workspaceLogs.reset();
         await exchange();
-        // The handler answers without waiting for its log.
-        while (workspaceLogs.records().length === 0) await Bun.sleep(5);
         const logged = JSON.stringify(
           workspaceLogs
             .records()
             .map(({ body, attributes }) => ({ body, attributes }))
         );
-        expect(logged).toContain("account.auth.unavailable");
+        expect(logged).toContain("account.agent-token.unavailable");
         expect(logged).not.toContain(client.clientId);
         expect(logged).not.toContain("chatgpt.com");
       });

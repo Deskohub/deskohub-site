@@ -98,8 +98,8 @@ resource.
   `invalid_client`.
 - `onClientResolutionFailed` logs a reason code (`document-refused`,
   `fetch-limited`, `host-error`, `network-failure`, `timed-out`) and whether
-  the copy was served, never the client URL. Every 503 from the auth handler
-  logs `account.auth.unavailable`; without a resolution failure beside it, the
+  the copy was served, never the client URL. A 503 from the token
+  endpoint logs `account.agent-token.unavailable`; without a resolution failure beside it, the
   key document was the cause.
 - The `mcp()` resource check accepts only HTTPS, or HTTP on loopback.
 
