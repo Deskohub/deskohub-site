@@ -78,6 +78,8 @@ const reasonTone = {
   cancelled: "neutral",
   refund: "warning",
   "email-late": "warning",
+  "access-pending": "neutral",
+  "access-failed": "warning",
 } as const satisfies Record<TicketReason, TicketReasonTone>;
 
 const reasonText = (reason: TicketReason, locale: AppLocale) =>
@@ -87,6 +89,8 @@ const reasonText = (reason: TicketReason, locale: AppLocale) =>
     cancelled: m.reservationStatusCancelled,
     refund: m.reservations_reason_refund,
     "email-late": m.reservations_reason_email_late,
+    "access-pending": m.reservations_reason_access_pending,
+    "access-failed": m.reservations_reason_access_failed,
   })[reason]({}, { locale });
 
 export const countdownText = (

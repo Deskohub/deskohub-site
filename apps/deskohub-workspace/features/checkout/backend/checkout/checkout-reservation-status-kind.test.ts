@@ -26,6 +26,7 @@ const statusKind = (input: {
   readonly fulfillmentState?: FulfillmentState;
   readonly reservationState?: ReservationState;
   readonly paidAt?: Temporal.Instant | null;
+  readonly fulfilledAt?: Temporal.Instant;
 }) =>
   toCheckoutStatusKind(
     {
@@ -33,6 +34,9 @@ const statusKind = (input: {
       fulfillmentState: input.fulfillmentState ?? "not_started",
       reservationState: input.reservationState ?? "held",
       paidAt: input.paidAt ?? null,
+      fulfilledAt:
+        input.fulfilledAt ??
+        (input.fulfillmentState === "fulfilled" ? now : null),
     },
     now
   );
@@ -80,6 +84,26 @@ describe("checkout reservation status kind", () => {
           paidAt,
         })
       ).toBe("fulfillment_failed");
+    }
+  });
+
+  test("keeps a delivered booking fulfilled whatever happens to its new access details", () => {
+    for (const fulfillmentState of [
+      "not_started",
+      "processing",
+      "awaiting_delivery",
+      "failed",
+      "fulfilled",
+    ] as const) {
+      expect(
+        statusKind({
+          paymentState: "paid",
+          fulfillmentState,
+          reservationState: "confirmed",
+          paidAt: paidMoments.overdue,
+          fulfilledAt: paidMoments.graceEnd,
+        })
+      ).toBe("fulfilled");
     }
   });
 

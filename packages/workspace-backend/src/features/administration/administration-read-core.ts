@@ -48,6 +48,7 @@ import {
   webhookEvents,
   workspaceReservations,
 } from "../../db/schema";
+import { accessUpdateFailedCondition } from "../reservation/backend/access-update-failure";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import {
@@ -224,7 +225,7 @@ export type SafeReservationRow = WithStoredReservationDetails<
     | "failureCode"
     | "createdAt"
     | "updatedAt"
-  >
+  > & { readonly accessUpdateFailed: boolean }
 >;
 
 export const safeReservationSelection = {
@@ -245,6 +246,7 @@ export const safeReservationSelection = {
   paidAt: workspaceReservations.paidAt,
   fulfilledAt: workspaceReservations.fulfilledAt,
   fulfillmentFailedAt: workspaceReservations.fulfillmentFailedAt,
+  accessUpdateFailed: sql<boolean>`${accessUpdateFailedCondition}`,
   failureCode: workspaceReservations.failureCode,
   createdAt: workspaceReservations.createdAt,
   updatedAt: workspaceReservations.updatedAt,
@@ -453,6 +455,8 @@ export const toReservationSummary = ({
       dotyposStatus,
       failureCode: row.failureCode,
       fulfillmentState: row.fulfillmentState,
+      fulfilledAt: row.fulfilledAt,
+      accessUpdateFailed: row.accessUpdateFailed,
       latePayment,
       latePaymentRecovery: recoveryState,
       paymentState: row.paymentState,
