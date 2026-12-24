@@ -728,16 +728,22 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       }
     );
 
-    test.each([
-      ["still held", "not_required", "confirmed"],
-      ["released", "required", "cancelled"],
-      ["confirmed by another payment", "required", "confirmed"],
-      ["cancelled by staff", "required", "cancelled"],
-    ] as const)(
-      "whose money is captured ends as a booking or a refund: %s",
-      async (booking, refund, reservation) => {
+    test.each(
+      (["captured", "with a refund pending"] as const).flatMap((money) =>
+        (
+          [
+            ["still held", "not_required", "confirmed"],
+            ["released", "required", "cancelled"],
+            ["confirmed by another payment", "required", "confirmed"],
+            ["cancelled by staff", "required", "cancelled"],
+          ] as const
+        ).map((row) => [money, ...row] as const)
+      )
+    )(
+      "whose money is %s ends as a booking or a refund: %s",
+      async (money, booking, refund, reservation) => {
         const payment = await bookings[booking]();
-        reportPaid(payment.attemptId);
+        answers.set(`order-${payment.attemptId}`, money);
 
         await sweep();
         await deliverRecoveries();
