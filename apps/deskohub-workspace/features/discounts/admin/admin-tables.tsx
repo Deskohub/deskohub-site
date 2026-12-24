@@ -2,7 +2,7 @@
 
 import { formatCurrencyName } from "@deskohub/i18n/currency";
 import { Option } from "effect";
-import { ArrowUpRight, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowUpRight, Pencil, Plus, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -953,13 +953,11 @@ function DeleteButton({
   return (
     <ConfirmedMutationButton
       confirmation={confirmation}
-      icon={<Trash2 aria-hidden className="size-4" />}
       label={label}
       mutation={mutation}
       onSuccess={onDeleted}
       purpose="delete"
       size={iconOnly ? "icon" : "default"}
-      tone="burned-orange-ink"
     >
       {iconOnly ? undefined : m.discountsDelete({}, { locale })}
     </ConfirmedMutationButton>

@@ -244,6 +244,19 @@ describe("customer administration client controls", () => {
       expect(view.getByRole("status").textContent).toBe("Customer added.");
       expect(input.value).toBe("");
       expect(refresh).toHaveBeenCalledTimes(1);
+
+      // Submitting the emptied field is refused before any request, and the
+      // earlier success no longer describes the form.
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.discountsAddCustomer({}, { locale }),
+        })
+      );
+      await waitFor(() =>
+        expect(input.getAttribute("aria-invalid")).toBe("true")
+      );
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(view.queryByRole("status")).toBeNull();
     });
 
     test("adds a customer to a voucher by the trimmed Dotypos id", async () => {

@@ -2,6 +2,7 @@
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { Option, type Schema } from "effect";
+import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
 import {
@@ -49,10 +50,7 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
     values: Values
   ) => Option.Option<DiscountAdminMutationRequest>;
   readonly children: ReactNode;
-  /** Fits a one-field form into a narrow card, without the ruled footer. */
-  readonly compact?: boolean;
   readonly defaultValues: DefaultValues<Input>;
-  readonly deleteControl?: ReactNode;
   /**
    * Edit forms rebase onto the submitted values so a follow-up edit submits
    * the saved state plus the new change; create forms clear back to defaults.
@@ -63,7 +61,17 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
   readonly submitIcon?: ReactNode;
   readonly submitLabel: string;
   readonly onSuccess?: (message: string) => void;
-}) {
+} & (
+  | { readonly compact?: false; readonly deleteControl?: ReactNode }
+  | {
+      /**
+       * Fits a one-field form into a narrow card, without the ruled footer
+       * that holds a delete control.
+       */
+      readonly compact: true;
+      readonly deleteControl?: never;
+    }
+)) {
   const router = useRouter();
   const locale = useRouteLocale();
   const [feedback, setFeedback] = useState<MutationFormFeedback<Input> | null>(
@@ -139,10 +147,11 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
         className={cn(compact && "grid gap-3")}
         noValidate
         onSubmit={(event) => {
+          // Before validation, so a refused submit clears the message too.
+          setFeedback(null);
           // Bound at event time so the submitted-values ref is only written
           // outside render.
           void form.handleSubmit((values) => {
-            setFeedback(null);
             Option.match(buildMutation(values), {
               onNone: () =>
                 setFeedback({ kind: "error", message: checkFormMessage() }),
@@ -185,13 +194,17 @@ export function MutationForm<Input extends FieldValues, Values = Input>({
   );
 }
 
-const confirmedMutationCopy = {
+const confirmedMutationPurposes = {
   save: {
+    icon: undefined,
+    tone: "navy-blue",
     pending: m.discountsSaving,
     failed: m.discountsSaveFailed,
     transportFailed: m.discountsSaveFailedRetry,
   },
   delete: {
+    icon: <Trash2 aria-hidden className="size-4" />,
+    tone: "burned-orange-ink",
     pending: m.discountsDeleting,
     failed: m.discountsDeleteFailed,
     transportFailed: m.discountsDeleteFailedRetry,
@@ -202,30 +215,27 @@ const confirmedMutationCopy = {
 export function ConfirmedMutationButton({
   children,
   confirmation,
-  icon,
   label,
   mutation,
   onSuccess,
   purpose = "save",
   size = "sm",
-  tone,
 }: {
   /** The visible text; an icon-only button leaves it out and sets `label`. */
   readonly children?: ReactNode;
   readonly confirmation: string;
-  readonly icon?: ReactNode;
   /** Accessible name, when the visible text doesn't name the item. */
   readonly label?: string;
   readonly mutation: DiscountAdminMutation;
   readonly onSuccess?: () => void;
-  /** Picks the pending and failure messages. */
-  readonly purpose?: keyof typeof confirmedMutationCopy;
+  /** Picks the icon, the tone, and the pending and failure messages. */
+  readonly purpose?: keyof typeof confirmedMutationPurposes;
   readonly size?: "default" | "icon" | "sm";
-  readonly tone?: "burned-orange-ink";
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
-  const copy = confirmedMutationCopy[purpose];
+  const { failed, icon, pending, tone, transportFailed } =
+    confirmedMutationPurposes[purpose];
   const [error, setError] = useState<string | null>(null);
   const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
     onSuccess: ({ data }) => {
@@ -234,8 +244,8 @@ export function ConfirmedMutationButton({
       router.refresh();
     },
     onError: ({ error: actionError }) =>
-      setError(actionError.serverError ?? copy.failed({}, { locale })),
-    onTransportError: () => setError(copy.transportFailed({}, { locale })),
+      setError(actionError.serverError ?? failed({}, { locale })),
+    onTransportError: () => setError(transportFailed({}, { locale })),
   });
 
   return (
@@ -253,7 +263,7 @@ export function ConfirmedMutationButton({
         variant="secondary"
       >
         {icon}
-        {children && (isExecuting ? copy.pending({}, { locale }) : children)}
+        {children && (isExecuting ? pending({}, { locale }) : children)}
       </Button>
       {error && (
         <AdministrationAlert className="mt-3" role="alert" status="error">
