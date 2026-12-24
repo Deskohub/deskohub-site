@@ -48,6 +48,10 @@ import {
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { reservationProductCondition } from "../../backend/reservation-product-condition";
 import type { DryRunOutcome } from "../automation-dry-run-simulation";
+import {
+  type AddressKeys,
+  addressSkipReasonOf,
+} from "./automation-address-claims";
 import { triggeringCustomerEvent } from "./automation-triggering-events";
 
 export type AutomationPreviewRow = typeof previews.$inferSelect;
@@ -334,6 +338,12 @@ export type AutomationPreviewOutcomeRow = DryRunOutcome & {
    * customer (see `AutomationDryRunRow`).
    */
   readonly reservationStatusesApproximate?: boolean;
+  /**
+   * The customer's address keys, for a schedule row that would send or
+   * otherwise decides the address for the fire. Rows go in the order their
+   * customers would claim it.
+   */
+  readonly addressKeys?: AddressKeys;
 };
 
 /**
@@ -347,7 +357,8 @@ export const recordPreviewUnit = (input: {
   readonly at: Temporal.Instant;
 }): Effect.Effect<void, DatabaseQueryError, WorkspaceTransaction> =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>
-    insertRows(input).pipe(
+    onePerAddress(input).pipe(
+      Effect.flatMap((rows) => insertRows({ ...input, rows })),
       Effect.flatMap((written) => {
         const done = sql`${previews.unitsDone} + 1 >= ${previews.unitsTotal}`;
         return db
@@ -368,6 +379,53 @@ export const recordPreviewUnit = (input: {
       Effect.asVoid
     )
   );
+
+/**
+ * The rows as a fire would end them: once a row of the dry run decided an
+ * address, every later row that would send to it is skipped with the reason
+ * the engine gives. Commits of one dry run are serialized by its row lock.
+ */
+const onePerAddress = Effect.fnUntraced(function* (input: {
+  readonly previewId: AutomationPreviewId;
+  readonly rows: readonly AutomationPreviewOutcomeRow[];
+}) {
+  const keys = input.rows.flatMap(({ addressKeys }) => addressKeys ?? []);
+  if (keys.length === 0) return input.rows;
+  const { db } = yield* WorkspaceTransaction;
+  const earlier = yield* db
+    .select({
+      addressKey: previewRows.addressKey,
+      skipReason: previewRows.skipReason,
+    })
+    .from(previewRows)
+    .where(
+      and(
+        eq(previewRows.previewId, input.previewId),
+        inArray(previewRows.addressKey, keys)
+      )
+    );
+  const decided = new Map(
+    earlier.map(({ addressKey, skipReason }) => [addressKey, skipReason])
+  );
+  return input.rows.map(
+    ({ addressKeys, ...row }): AutomationPreviewOutcomeRow => {
+      if (addressKeys === undefined) return row;
+      const held = addressKeys.find((key) => decided.has(key));
+      if (held === undefined) {
+        decided.set(addressKeys[0], row.skipReason);
+        return { ...row, addressKeys };
+      }
+      return row.outcome === "would-send"
+        ? {
+            ...row,
+            outcome: "skipped",
+            sendAt: null,
+            skipReason: addressSkipReasonOf(decided.get(held) ?? null),
+          }
+        : row;
+    }
+  );
+});
 
 /** Inserts the rows no earlier commit wrote, returning their outcomes. */
 const insertRows = (input: {
@@ -393,6 +451,7 @@ const insertRows = (input: {
               stepId: row.stepId,
               sendAt: row.sendAt,
               skipReason: row.skipReason,
+              addressKey: row.addressKeys?.[0] ?? null,
               projected: row.projected,
               reservationStatusesApproximate:
                 row.reservationStatusesApproximate ?? false,

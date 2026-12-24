@@ -210,7 +210,7 @@ export const makeFireChunkHandler = Effect.gen(function* () {
           return { _tag: "Undecodable" } as const;
         }
 
-        // Profiles always: reachability and per-chunk email dedup.
+        // Profiles always: reachability.
         const { reads } = yield* facts
           .plan({
             filters: {
@@ -243,9 +243,16 @@ export const makeFireChunkHandler = Effect.gen(function* () {
           _tag: "Evaluated",
           versionId: version.id,
           flow: version.flow.value,
-          entrants: resolution.recipients.map(
-            ({ dotyposCustomerId }) => dotyposCustomerId
-          ),
+          // Customers sharing an address all enter: delivery sends it one
+          // email per fire, whichever chunks they came in.
+          entrants: [
+            ...resolution.recipients.map(
+              ({ dotyposCustomerId }) => dotyposCustomerId
+            ),
+            ...resolution.duplicates.flatMap(
+              ({ duplicateCustomerIds }) => duplicateCustomerIds
+            ),
+          ],
         } as const;
       }),
       commit: Effect.fn("fireChunk.commit")(function* (

@@ -66,6 +66,7 @@ import {
   type SendGuardSkipReason,
   type SendPolicyFacts,
   type SendStep,
+  type SimulatedRunEnd,
   sendStepOf,
   simulatedRunOutcome,
   simulateRun,
@@ -77,6 +78,10 @@ import {
   withdrawnByCancellation,
   withdrawnByWorkspaceCancellation,
 } from "../automation-trigger-verification";
+import {
+  loadAddressKeysOf,
+  releasesAddressClaim,
+} from "./automation-address-claims";
 import { AutomationConditionEvaluation } from "./automation-condition-evaluation.service";
 import { customersAlreadySentOnce } from "./automation-customer-claims";
 import {
@@ -105,6 +110,7 @@ import {
   triggerStay,
 } from "./automation-trigger-qualification";
 import {
+  type AutomationUnitDefect,
   AutomationUnitFetchFailure,
   type AutomationUnitHandler,
   automationUnitDeadlineMissLimit,
@@ -299,17 +305,13 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
         )
       );
 
-  /** Customers admitted by the audience, with the preview's reachability rules. */
-  const audienceMembers = (input: {
+  /** The audience among `customers`, resolved as the engine resolves it. */
+  const resolveAudience = (input: {
     readonly job: PreviewJob;
     readonly filter: AudienceFilter;
     readonly customers: readonly DotyposCustomerId[];
     readonly context: AudienceEvaluationContext;
     readonly source: AudienceFactSource;
-    readonly selection:
-      | "audience"
-      | "reachable-mailboxes"
-      | "reachable-customers";
   }) =>
     recipients
       .resolve({
@@ -319,29 +321,50 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
         context: input.context,
         facts: input.source,
       })
-      .pipe(
-        Effect.map(
-          ({ recipients: reachable, exclusions, duplicates }) =>
-            new Set<DotyposCustomerId>([
-              ...reachable.map(({ dotyposCustomerId }) => dotyposCustomerId),
-              ...(input.selection === "audience"
-                ? exclusions.map(({ dotyposCustomerId }) => dotyposCustomerId)
-                : []),
-              ...(input.selection === "reachable-mailboxes"
-                ? []
-                : duplicates.flatMap(
-                    ({ duplicateCustomerIds }) => duplicateCustomerIds
-                  )),
-            ])
-        ),
-        Effect.mapError(evaluationFailure)
-      );
+      .pipe(Effect.mapError(evaluationFailure));
+
+  /** Every customer the audience admits, reachable or not. */
+  const audienceMembers = (input: Parameters<typeof resolveAudience>[0]) =>
+    resolveAudience(input).pipe(
+      Effect.map(
+        ({ recipients: reachable, exclusions, duplicates }) =>
+          new Set<DotyposCustomerId>([
+            ...[...reachable, ...exclusions].map(
+              ({ dotyposCustomerId }) => dotyposCustomerId
+            ),
+            ...duplicates.flatMap(
+              ({ duplicateCustomerIds }) => duplicateCustomerIds
+            ),
+          ])
+      )
+    );
+
+  /**
+   * The reachable customers the audience admits with their addresses, the
+   * customer a one-off campaign would mail before the others sharing theirs.
+   */
+  const reachableMembers = (input: Parameters<typeof resolveAudience>[0]) =>
+    resolveAudience(input).pipe(
+      Effect.map(
+        ({ recipients: reachable, duplicates }) =>
+          new Map<DotyposCustomerId, string>([
+            ...reachable.map(
+              ({ dotyposCustomerId, email }) =>
+                [dotyposCustomerId, email] as const
+            ),
+            ...duplicates.flatMap(({ duplicateCustomerIds, email }) =>
+              duplicateCustomerIds.map((id) => [id, email] as const)
+            ),
+          ])
+      )
+    );
 
   /**
    * A schedule's entrants at its next fire `F` (design §8.1): the pool
    * chunk evaluated like a fire chunk, with the same reachability
-   * exclusions and per-chunk email dedup, then simulated from `F` with
-   * conditions on facts as they are now.
+   * exclusions, then simulated from `F` with conditions on facts as they are
+   * now. A row that decides its customer's address carries the address's
+   * keys, so the commit counts one send per address across the dry run.
    */
   const evaluateUpcomingFire = (
     job: PreviewJob,
@@ -393,22 +416,19 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
       ),
       Effect.bind("now", () => currentInstant),
       Effect.bind("members", ({ planned, now }) =>
-        audienceMembers({
+        reachableMembers({
           job,
           filter: job.audienceFilter,
           customers,
           context: contextAt(now),
           source: planned.source,
-          selection: passReminder
-            ? "reachable-customers"
-            : "reachable-mailboxes",
         })
       ),
       Effect.bind("active", ({ members }) =>
         // Pass reminders forecast customers, while open runs belong to passes.
         passReminder
           ? Effect.succeed(new Set<DotyposCustomerId>())
-          : openRunCustomers(job.preview.campaignId, [...members])
+          : openRunCustomers(job.preview.campaignId, [...members.keys()])
       ),
       Effect.let("entrants", ({ members, active }) =>
         customers.filter((id) => members.has(id) && !active.has(id))
@@ -432,32 +452,63 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
           since: oneOffCampaignEmailsSince(now),
         })
       ),
-      Effect.flatMap(({ now, members, active, decisions, sendPolicyFacts }) =>
-        Effect.forEach(customers, (customerId) => {
-          if (!members.has(customerId)) {
-            return Effect.succeed(row(customerId, entryRow("not-in-audience")));
-          }
-          if (active.has(customerId)) {
-            return Effect.succeed(row(customerId, entryRow("already-active")));
-          }
-          return simulateRun({
-            steps: job.flow.steps,
-            triggerAt: fireAt,
-            evaluateCondition: (step) =>
-              Effect.succeed<AudienceFilterOutcome>(
-                decisions.get(step.id)?.get(customerId)?.outcome ?? "unknown"
-              ),
-            sendPolicyFacts: sendPolicyFacts.get(customerId),
-          }).pipe(
-            Effect.map((end) =>
-              row(customerId, {
-                triggerAt: fireAt,
-                customerEventId: null,
-                ...simulatedRunOutcome(end, now),
-              })
-            )
-          );
-        })
+      // Pass reminders go to each pass, whatever address its holder has.
+      Effect.bind("addressKeysOf", ({ entrants }) =>
+        passReminder || entrants.length === 0
+          ? Effect.succeedNone
+          : Effect.asSome(loadAddressKeysOf)
+      ),
+      Effect.flatMap(
+        ({
+          now,
+          members,
+          active,
+          decisions,
+          sendPolicyFacts,
+          addressKeysOf,
+        }) => {
+          const ordered = [
+            ...members.keys(),
+            ...customers.filter((id) => !members.has(id)),
+          ];
+          return Effect.forEach(ordered, (customerId) => {
+            const email = members.get(customerId);
+            if (email === undefined) {
+              return Effect.succeed(
+                row(customerId, entryRow("not-in-audience"))
+              );
+            }
+            if (active.has(customerId)) {
+              return Effect.succeed(
+                row(customerId, entryRow("already-active"))
+              );
+            }
+            return simulateRun({
+              steps: job.flow.steps,
+              triggerAt: fireAt,
+              evaluateCondition: (step) =>
+                Effect.succeed<AudienceFilterOutcome>(
+                  decisions.get(step.id)?.get(customerId)?.outcome ?? "unknown"
+                ),
+              sendPolicyFacts: sendPolicyFacts.get(customerId),
+            }).pipe(
+              Effect.map((end) =>
+                row(customerId, {
+                  triggerAt: fireAt,
+                  customerEventId: null,
+                  ...simulatedRunOutcome(end, now),
+                  ...(decidesAddress(end) &&
+                    Option.match(addressKeysOf, {
+                      onNone: () => ({}),
+                      onSome: (keysOf) => ({
+                        addressKeys: keysOf([job.preview.id], email),
+                      }),
+                    })),
+                })
+              )
+            );
+          });
+        }
       ),
       Effect.catchTag("AutomationConditionAudienceMissing", () =>
         Effect.succeed(
@@ -692,7 +743,6 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
               customers: [event.dotyposCustomerId],
               context: entryContext,
               source: planned.source,
-              selection: "audience",
             }).pipe(
               Effect.flatMap((members) =>
                 members.has(event.dotyposCustomerId)
@@ -1017,7 +1067,10 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
         Effect.flatMap(
           (
             loaded
-          ): Effect.Effect<PreviewUnitFetch, AutomationUnitFetchFailure> =>
+          ): Effect.Effect<
+            PreviewUnitFetch,
+            AutomationUnitFetchFailure | AutomationUnitDefect
+          > =>
             Match.value(loaded).pipe(
               Match.tagsExhaustive({
                 Closed: (closed) => Effect.succeed(closed),
@@ -1063,6 +1116,12 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
 
   return registerAutomationUnitHandler(handler);
 });
+
+/** Whether a live run ending so would keep its address for the fire. */
+const decidesAddress = (end: SimulatedRunEnd) =>
+  end.outcome === "would-send" ||
+  (end.outcome === "skipped" &&
+    !releasesAddressClaim({ outcome: "skipped", reason: end.skipReason }));
 
 const selectPreview = (previewId: AutomationPreviewId) =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>

@@ -458,6 +458,29 @@ export const emailCampaignAutomationCustomerClaims = pgTable(
 );
 
 /**
+ * A schedule fire's claim on one email address: at most one of the fire's
+ * runs holds it, so customers sharing the address get one email between
+ * them. Delivery inserts it with the send, as it does the customer claim. A
+ * run that ends proving nothing was mailed releases it, unless the customer
+ * withdrew consent. The planner deletes the rest once the fire is over.
+ */
+export const emailCampaignAutomationAddressClaims = pgTable(
+  "email_campaign_automation_address_claims",
+  {
+    /** A keyed hash of the fire and the address; never the address itself. */
+    addressKey: text("address_key").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => emailCampaignAutomationRuns.id, { onDelete: "cascade" })
+      .$type<AutomationRunId>(),
+    claimedAt: instant("claimed_at").notNull().default(sql`now()`),
+  },
+  (t) => [
+    uniqueIndex("email_campaign_automation_address_claims_run_idx").on(t.runId),
+  ]
+);
+
+/**
  * A run's timeline. Entries record decisions (clause indices, definition
  * hashes, reason codes and instants), never the facts behind them.
  */
@@ -663,6 +686,11 @@ export const emailCampaignAutomationPreviewRows = pgTable(
     sendAt: instant("send_at"),
     /** Set for `skipped`. */
     skipReason: text("skip_reason").$type<AutomationRunSkipReason>(),
+    /**
+     * Schedules only, on the row that decides an email address: a keyed hash
+     * of the dry run and the address (see the address claims).
+     */
+    addressKey: text("address_key"),
     projected: boolean("projected").notNull(),
     /** Read a reservation status the replay couldn't date then. */
     reservationStatusesApproximate: boolean("reservation_statuses_approximate")

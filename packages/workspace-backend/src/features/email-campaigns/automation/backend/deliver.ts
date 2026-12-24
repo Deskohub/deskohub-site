@@ -18,7 +18,10 @@ import {
   automationRunIdSchema,
   automationVersionIdSchema,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
-import type { AutomationSendDeferralCause } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
+import type {
+  AutomationRunSkipReason,
+  AutomationSendDeferralCause,
+} from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
 import { automationTickAtOrBefore } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
 import type {
   CampaignId,
@@ -57,14 +60,20 @@ import {
 } from "../../../reservation/backend/reservation-visits.service";
 import type { RenderedCustomerEmail } from "../../backend/campaign-batch-delivery.service";
 import {
+  type CampaignCandidateFacts,
   CampaignCandidateRepository,
   type OneOffCampaignEmails,
 } from "../../backend/campaign-candidate.repository";
+import { byRecipientPreference } from "../../backend/campaign-mailbox";
 import {
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
   writtenCampaignContent,
 } from "../../backend/campaign-published-email";
+import {
+  CampaignEligibilityStage,
+  campaignEligibility,
+} from "../../backend/campaign-reachability";
 import {
   deliverVerdictOf,
   oneOffCampaignGapHold,
@@ -79,6 +88,11 @@ import {
   AutomatedSendSubmission,
   makeAutomatedCampaignSend,
 } from "./automated-campaign-send";
+import {
+  type AddressKeys,
+  claimAddresses,
+  loadAddressKeysOf,
+} from "./automation-address-claims";
 import { customersAlreadySentOnce } from "./automation-customer-claims";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import { AutomationRunSettlement } from "./automation-run-settlement.service";
@@ -97,6 +111,7 @@ import {
 } from "./automation-run-trigger";
 import { lockTriggeringReservations } from "./automation-triggering-reservations";
 import {
+  type AutomationUnitDefect,
   AutomationUnitFetchFailure,
   type AutomationUnitHandler,
   AutomationUnitRecheckFailed,
@@ -119,6 +134,8 @@ export const deliverUnitRunLimit = 100;
  * deferred it (§5.9), however late in that tick its unit committed.
  */
 const deferredRecheck = { minutes: 15 } as const;
+const recheckAfter = (at: Temporal.Instant) =>
+  automationTickAtOrBefore(at).add(deferredRecheck);
 
 const deliverSubjectSchema = Schema.Struct({
   versionId: automationVersionIdSchema,
@@ -189,6 +206,14 @@ type DeliverFacts = {
   >;
   readonly profiles: ReadonlyMap<DotyposCustomerId, DotyposCustomer>;
   readonly locales: ReadonlyMap<DotyposCustomerId, Locale>;
+  /**
+   * The schedule runs with a reachable address, with its keys within their
+   * fire, in the order they claim it.
+   */
+  readonly addressClaimants: readonly {
+    readonly runId: AutomationRunId;
+    readonly keys: AddressKeys;
+  }[];
   readonly passReminder: Option.Option<PreparedPassReminder>;
   readonly emailDocument: Option.Option<EmailDocument>;
 };
@@ -343,20 +368,35 @@ export const makeDeliverHandler = Effect.gen(function* () {
       ),
       Effect.bind("visits", ({ runs: open }) => readVisits(open)),
       Effect.bind("profiles", ({ customerIds }) => readProfiles(customerIds)),
-      Effect.bind("locales", ({ version, customerIds }) =>
+      Effect.bind("candidates", ({ version, customerIds }) =>
         candidates
           .listCandidates({ purpose: version.purpose, ids: customerIds })
           .pipe(
             Effect.map(
               (facts) =>
-                new Map(
-                  facts.map((fact) => [
-                    fact.dotyposCustomerId,
-                    resolveRecipientLocale(fact),
-                  ])
-                )
+                new Map(facts.map((fact) => [fact.dotyposCustomerId, fact]))
             )
           )
+      ),
+      Effect.let(
+        "locales",
+        ({ candidates }) =>
+          new Map(
+            [...candidates].map(([id, fact]) => [
+              id,
+              resolveRecipientLocale(fact),
+            ])
+          )
+      ),
+      Effect.bind(
+        "addressClaimants",
+        ({ version, runs: open, profiles, candidates }) =>
+          addressClaimantsOf({
+            campaignId: version.campaignId,
+            runs: open,
+            profiles,
+            candidates,
+          })
       ),
       Effect.bind("passReminder", ({ version, runs: [run, ...other] }) =>
         run &&
@@ -396,6 +436,7 @@ export const makeDeliverHandler = Effect.gen(function* () {
           visits,
           profiles,
           locales,
+          addressClaimants,
           passReminder,
           emailDocument,
         }): DeliverFacts => ({
@@ -405,6 +446,7 @@ export const makeDeliverHandler = Effect.gen(function* () {
           visits,
           profiles,
           locales,
+          addressClaimants,
           passReminder,
           emailDocument,
         })
@@ -486,9 +528,7 @@ export const makeDeliverHandler = Effect.gen(function* () {
       workUnitId: input.unit.id,
     } as const;
     const customers = input.facts.runs.map((run) => run.dotyposCustomerId);
-    const triggerRecheckAt = automationTickAtOrBefore(input.at).add(
-      deferredRecheck
-    );
+    const triggerRecheckAt = recheckAfter(input.at);
     return Effect.Do.pipe(
       Effect.bind("cancellations", () =>
         lockTriggeringReservations(
@@ -578,25 +618,13 @@ export const makeDeliverHandler = Effect.gen(function* () {
         }).pipe(Effect.when(Effect.succeed(verdicts.Withdraw !== undefined)))
       ),
       Effect.tap(({ verdicts }) =>
-        Effect.forEach(
-          Object.values(
-            Arr.groupBy(
-              (verdicts.Skip ?? []).flatMap(({ run, verdict }) =>
-                verdict._tag === "Skip" ? [{ run, reason: verdict.reason }] : []
-              ),
-              ({ reason }) => reason
-            )
+        skip({
+          skipped: (verdicts.Skip ?? []).flatMap(({ run, verdict }) =>
+            verdict._tag === "Skip" ? [{ run, reason: verdict.reason }] : []
           ),
-          (skipped) =>
-            AutomationRunTransitions.end({
-              runIds: skipped.map(({ run }) => run.id),
-              expect,
-              outcome: "skipped",
-              reason: skipped[0].reason,
-              at: input.at,
-            }),
-          { discard: true }
-        )
+          expect,
+          at: input.at,
+        })
       ),
       Effect.tap(({ verdicts }) =>
         defer({
@@ -704,6 +732,82 @@ export const makeDeliverHandler = Effect.gen(function* () {
     );
 
   /**
+   * The sendable runs that may send to their address: a schedule fire sends
+   * an address one email, whichever customers share it. A run whose address
+   * another run holds is skipped once that run is over, and until then waits
+   * for a recheck, since a run that ends unsent releases the address. It
+   * comes before the customer claims, so a waiting run holds none.
+   */
+  const claimRunAddresses = Effect.fn("DeliverUnit.claimRunAddresses")(
+    function* (input: {
+      readonly unit: ClaimedAutomationUnit<DeliverSubject>;
+      readonly facts: DeliverFacts;
+      readonly sendStepId: AutomationStepId;
+      readonly expect: AutomationRunExpectation;
+      readonly sendable: readonly DeliverRun[];
+      readonly at: Temporal.Instant;
+    }) {
+      const sendableIds = new Set(input.sendable.map((run) => run.id));
+      const verdicts = yield* claimAddresses({
+        claimants: input.facts.addressClaimants.filter(({ runId }) =>
+          sendableIds.has(runId)
+        ),
+        at: input.at,
+      });
+      const decided = input.sendable.map((run) => ({
+        run,
+        verdict: verdicts.get(run.id),
+      }));
+      yield* skip({
+        ...input,
+        skipped: decided.flatMap(({ run, verdict }) =>
+          verdict?._tag === "Decided" ? [{ run, reason: verdict.reason }] : []
+        ),
+      });
+      yield* defer({
+        ...input,
+        deferred: decided.flatMap(({ run, verdict }) =>
+          verdict?._tag === "Pending"
+            ? [
+                {
+                  run,
+                  recheckAt: recheckAfter(input.at),
+                  cause: "shared-email-address" as const,
+                },
+              ]
+            : []
+        ),
+      });
+      // A run without a verdict has no address to claim, or needs no claim.
+      return decided.flatMap(({ run, verdict }) =>
+        verdict === undefined || verdict._tag === "Claimed" ? [run] : []
+      );
+    }
+  );
+
+  /** Ends runs `skipped`, those with one reason together. */
+  const skip = (input: {
+    readonly skipped: readonly {
+      readonly run: DeliverRun;
+      readonly reason: AutomationRunSkipReason;
+    }[];
+    readonly expect: AutomationRunExpectation;
+    readonly at: Temporal.Instant;
+  }) =>
+    Effect.forEach(
+      Object.values(Arr.groupBy(input.skipped, ({ reason }) => reason)),
+      (group) =>
+        AutomationRunTransitions.end({
+          runIds: group.map(({ run }) => run.id),
+          expect: input.expect,
+          outcome: "skipped",
+          reason: group[0].reason,
+          at: input.at,
+        }),
+      { discard: true }
+    );
+
+  /**
    * The customers' claims (D2), for sendable runs the commit already
    * row-locked, in customer order. Every send claims, so the claim insert
    * arbitrates between any two runs of the campaign committing at once,
@@ -773,7 +877,8 @@ export const makeDeliverHandler = Effect.gen(function* () {
     readonly sendable: readonly DeliverRun[];
     readonly at: Temporal.Instant;
   }) =>
-    claimCustomers(input).pipe(
+    claimRunAddresses(input).pipe(
+      Effect.flatMap((sendable) => claimCustomers({ ...input, sendable })),
       Effect.flatMap((claimed) =>
         claimed.length === 0
           ? Effect.void
@@ -1041,6 +1146,68 @@ const triggerVerdictOf = (input: {
             ),
     })
   );
+
+/**
+ * The schedule runs whose customer has a reachable address, in the order
+ * they claim it: the customer a one-off campaign would mail first. A customer
+ * the purpose no longer reaches, one who withdrew marketing consent, goes
+ * before all others, so their address stays closed for the fire. An
+ * unreachable customer claims nothing; the delivery recheck skips them.
+ */
+const addressClaimantsOf = (input: {
+  readonly campaignId: CampaignId;
+  readonly runs: readonly DeliverRun[];
+  readonly profiles: ReadonlyMap<DotyposCustomerId, DotyposCustomer>;
+  readonly candidates: ReadonlyMap<DotyposCustomerId, CampaignCandidateFacts>;
+}): Effect.Effect<DeliverFacts["addressClaimants"], AutomationUnitDefect> => {
+  const reachable = input.runs.flatMap((run) =>
+    run.trigger.kind !== "schedule"
+      ? []
+      : Result.match(
+          campaignEligibility({
+            profile: Option.fromUndefinedOr(
+              input.profiles.get(run.dotyposCustomerId)
+            ),
+            stage: CampaignEligibilityStage.Resolution(),
+          }),
+          {
+            onFailure: () => [],
+            onSuccess: (email) => [
+              {
+                run,
+                email,
+                dotyposCustomerId: run.dotyposCustomerId,
+                inPool: input.candidates.has(run.dotyposCustomerId),
+                latestReservationAt:
+                  input.candidates.get(run.dotyposCustomerId)
+                    ?.latestReservationAt ?? null,
+              },
+            ],
+          }
+        )
+  );
+  return reachable.length === 0
+    ? Effect.succeed([])
+    : loadAddressKeysOf.pipe(
+        Effect.map((addressKeysOf) =>
+          Arr.sort(reachable, byClaimPreference).map(({ run, email }) => ({
+            runId: run.id,
+            keys: addressKeysOf(
+              [input.campaignId, temporalInstantToIsoString(run.trigger.at)],
+              email
+            ),
+          }))
+        )
+      );
+};
+
+const byClaimPreference = Order.combine(
+  Order.mapInput(
+    Order.Boolean,
+    ({ inPool }: { readonly inPool: boolean }) => inPool
+  ),
+  byRecipientPreference
+);
 
 /** Claims go in customer order, so concurrent claimers can't deadlock. */
 const claimOrder = Order.mapInput(

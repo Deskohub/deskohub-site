@@ -43,6 +43,7 @@ export {
   type EmailRow,
   type EmailVersionRow,
   emailCampaignAudiences,
+  emailCampaignAutomationAddressClaims,
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationEngine,
   emailCampaignAutomationPreviewRows,
