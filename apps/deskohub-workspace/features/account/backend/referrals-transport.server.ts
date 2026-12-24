@@ -1,11 +1,14 @@
 import "server-only";
 
 import { baseLocale } from "@deskohub/i18n/locale-registry";
+import {
+  CallerDeletionPending,
+  CallerUnauthenticated,
+} from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { revalidateTag, updateTag } from "next/cache";
 import { after } from "next/server";
 import {
-  CustomerAccountAccessError,
   customerAccountUnavailable,
   type LinkedCustomerAccount,
 } from "@/features/account/customer-account";
@@ -19,21 +22,13 @@ import {
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { requireAccountFeature } from "./account-feature-withheld";
+import { accountFailure } from "./account-transport.server";
 import { CurrentCustomerAccount } from "./current-customer-account";
 import {
   accountReferralOverview,
   formatReferralOverview,
 } from "./current-referral-overview";
 import { acknowledgeCurrentSignupReferral } from "./signup-referral";
-
-const sessionExpired = () =>
-  new CustomerAccountAccessError({ reason: "unauthenticated" });
-
-const deletionPending = () =>
-  new CustomerAccountAccessError({
-    reason: "link-required",
-    linkReason: "deletion-requested",
-  });
 
 const referralCaller = (locale: Locale) =>
   Effect.map(currentRequestHeaders, (headers) =>
@@ -65,6 +60,9 @@ export const referralOverviewWithTransport = Effect.fnUntraced(function* (
 const noticeUnavailable = () =>
   Effect.fail(customerAccountUnavailable("referral.signup-acknowledge"));
 
+const callerRefused = (error: { readonly _tag: string }) =>
+  Effect.fail(accountFailure(error));
+
 export const acknowledgeReferralNoticeWithTransport = Effect.fnUntraced(
   function* (locale: Locale) {
     yield* requireAccountFeature("referrals", ReferralReleaseGate.isOpen);
@@ -94,26 +92,21 @@ export const acknowledgeReferralNoticeWithTransport = Effect.fnUntraced(
     BackendUnavailable: noticeUnavailable,
     PreviewBackendUnavailable: noticeUnavailable,
     ReferralsUnavailable: noticeUnavailable,
-    CallerAuthenticationUnavailable: () =>
-      Effect.fail(customerAccountUnavailable("authentication.session")),
-    CallerUnauthenticated: () => Effect.fail(sessionExpired()),
-    CallerDeletionPending: () => Effect.fail(deletionPending()),
-    CallerEmailUnverified: () =>
-      Effect.fail(
-        new CustomerAccountAccessError({ reason: "unverified-email" })
-      ),
+    CallerAuthenticationUnavailable: callerRefused,
+    CallerUnauthenticated: callerRefused,
+    CallerForbidden: callerRefused,
+    CallerDeletionPending: callerRefused,
+    CallerEmailUnverified: callerRefused,
     ReferralNoticeAccessRefused: ({ reason }) => {
       switch (reason) {
         case "unauthenticated":
-          return Effect.fail(sessionExpired());
+          return callerRefused(new CallerUnauthenticated());
         case "deletion-pending":
-          return Effect.fail(deletionPending());
+          return callerRefused(new CallerDeletionPending());
         case "profile-error":
           return noticeUnavailable();
       }
     },
-    CallerForbidden: () =>
-      Effect.fail(customerAccountUnavailable("account.review")),
     RequestHeadersError: noticeUnavailable,
     ConfigError: noticeUnavailable,
   })
