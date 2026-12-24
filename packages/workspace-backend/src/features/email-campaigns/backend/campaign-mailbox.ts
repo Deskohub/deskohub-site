@@ -14,6 +14,12 @@ export const byCustomerId = Order.mapInput(
     dotyposCustomerId
 );
 
+/** What decides which customer sharing a mailbox is mailed. */
+export type RecipientPreferenceFacts = {
+  readonly dotyposCustomerId: DotyposCustomerId;
+  readonly latestReservationAt: Temporal.Instant | null;
+};
+
 /**
  * Which of the customers sharing a mailbox a campaign prefers to mail: the
  * one who reserved most recently, then the lowest customer ID, so the same
@@ -23,9 +29,8 @@ export const byRecipientPreference = Order.combine(
   Order.flip(
     Order.mapInput(
       Order.Number,
-      (candidate: { readonly latestReservationAt: Temporal.Instant | null }) =>
-        candidate.latestReservationAt?.epochMilliseconds ??
-        Number.NEGATIVE_INFINITY
+      ({ latestReservationAt }: RecipientPreferenceFacts) =>
+        latestReservationAt?.epochMilliseconds ?? Number.NEGATIVE_INFINITY
     )
   ),
   byCustomerId

@@ -64,7 +64,10 @@ import {
   CampaignCandidateRepository,
   type OneOffCampaignEmails,
 } from "../../backend/campaign-candidate.repository";
-import { byRecipientPreference } from "../../backend/campaign-mailbox";
+import {
+  byRecipientPreference,
+  type RecipientPreferenceFacts,
+} from "../../backend/campaign-mailbox";
 import {
   getCampaignEmailVersion,
   renderAutomatedPublishedEmail,
@@ -1204,7 +1207,8 @@ const addressClaimantsOf = (input: {
 const byClaimPreference = Order.combine(
   Order.mapInput(
     Order.Boolean,
-    ({ inPool }: { readonly inPool: boolean }) => inPool
+    ({ inPool }: RecipientPreferenceFacts & { readonly inPool: boolean }) =>
+      inPool
   ),
   byRecipientPreference
 );

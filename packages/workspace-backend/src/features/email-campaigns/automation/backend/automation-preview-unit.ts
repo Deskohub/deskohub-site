@@ -1048,7 +1048,10 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
   const evaluateUnit = (
     job: PreviewJob,
     unit: ClaimedAutomationUnit<PreviewUnitSubject>
-  ) =>
+  ): Effect.Effect<
+    readonly AutomationPreviewOutcomeRow[],
+    AutomationUnitFetchFailure | AutomationUnitDefect
+  > =>
     unit.deadlineMisses >= automationUnitDeadlineMissLimit
       ? // The unit can't read visits in time: payment and the stored tiers
         // still exclude what they can; a Reserved Desk visit stays unavailable.
