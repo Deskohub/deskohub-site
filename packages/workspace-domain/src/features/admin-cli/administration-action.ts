@@ -27,11 +27,18 @@ export type AdministrationActionOutcome =
   (typeof administrationActionOutcomes)[number];
 
 /**
- * What a change that returned an answer did:
+ * What a change did. A change made of several steps has one main step, the
+ * one staff asked for, and its verdict follows that step: `changed` once this
+ * request completed it, even if a later step, such as an email, failed and is
+ * still owed; `failed` while it isn't complete, even if an earlier step
+ * stands. When the main step was already complete, the later step this
+ * request picks up takes its place, and with none owed nothing changed.
  *
  * - `changed`: it made the change;
  * - `unchanged`: it had nothing to do, as what it asked for already held;
  * - `under-way`: it accepted the change, which isn't final yet;
+ * - `changed-then-failed`: it made the change, and the error it fails with is
+ *   about a later step. Report it only once the change can't be undone;
  * - `failed`: the change wasn't made. The value is a fixed error tag or
  *   outcome, never a message.
  */
@@ -39,6 +46,7 @@ export type AdministrationVerdict =
   | "changed"
   | "unchanged"
   | "under-way"
+  | "changed-then-failed"
   | { readonly failed: string };
 
 /**

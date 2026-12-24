@@ -52,8 +52,8 @@ import {
   toManualInvoiceProvenance,
 } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
-  reportAnsweredFailure,
   reportChanged,
+  reportVerdict,
 } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationHref } from "@deskohub/workspace-domain/features/administration/administration-href";
 import type { AdministrationCustomerName } from "@deskohub/workspace-domain/features/administration/customer-name";
@@ -85,6 +85,7 @@ import {
   Layer,
   Match,
   Option,
+  Result,
   Schema,
 } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
@@ -99,7 +100,10 @@ import {
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
 import { AccountingStorage } from "../accounting-storage";
 import { renderCorrectiveDocumentPdfFile } from "../backend/corrective-document-pdf";
-import { InvoiceEmailDeliveryService } from "../backend/invoice-email-delivery.service";
+import {
+  type InvoiceEmailDeliveryResult,
+  InvoiceEmailDeliveryService,
+} from "../backend/invoice-email-delivery.service";
 import { renderInvoicePdf, renderInvoicePdfFile } from "../backend/invoice-pdf";
 import { toDotyposCustomerBillingDetails } from "../billing-identity";
 import {
@@ -138,6 +142,12 @@ import {
   normalizeManualInvoiceInput,
   normalizeManualInvoiceLines,
 } from "../manual-invoice";
+import {
+  owedEmailsAfterDelivery,
+  owedEmailsAfterFailure,
+  reportOwedEmails,
+  reportOwedEmailsFailure,
+} from "../owed-invoice-emails";
 import {
   ManualInvoiceCreationRequestError,
   ManualInvoiceCreationRequests,
@@ -728,22 +738,33 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
         )
       )
     );
-    yield* deliveries
+    const delivery = yield* deliveries
       .deliverByInvoiceId({ invoiceId: issuance.invoice.id })
       .pipe(
-        Effect.catch((cause) =>
+        Effect.tapError((cause) =>
           Effect.logWarning("Invoice email delivery needs attention", {
             cause,
             invoiceId: issuance.invoice.id,
           })
-        )
+        ),
+        Effect.result
       );
-    yield* reportChanged(issuance.changed);
+    const attention = yield* needsAttention(issuance.invoice.id);
+    // An invoice issued before may still owe its email, which this request
+    // then sends.
+    yield* issuance.changed
+      ? reportVerdict("changed")
+      : reportOwedEmails(
+          Result.match(delivery, {
+            onFailure: owedEmailsAfterFailure,
+            onSuccess: (result) => owedEmailsOf(result, attention),
+          })
+        );
     return {
       invoiceId: AdministrationInvoiceId.make(issuance.invoice.id),
       invoiceNumber: issuance.invoice.invoiceNumber,
       changed: issuance.changed,
-      needsAttention: yield* needsAttention(issuance.invoice.id),
+      needsAttention: attention,
     } satisfies InvoiceAdministrationCreateResult;
   });
 
@@ -764,10 +785,7 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       : null;
     if (stored.cancellation) {
       const delivery = yield* cancellation.retryNotices(stored.id);
-      yield* reportInvoiceRetry({
-        changed: delivery.changed,
-        needsAttention: delivery.notices.needsAttention,
-      });
+      yield* reportOwedEmails(delivery.owed);
       return {
         invoiceId: AdministrationInvoiceId.make(id),
         changed: delivery.changed,
@@ -776,12 +794,14 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
         reservationId,
       } satisfies InvoiceAdministrationRetryResult;
     }
-    const result = yield* deliveries.deliverByInvoiceId({ invoiceId: id });
+    const result = yield* deliveries
+      .deliverByInvoiceId({ invoiceId: id })
+      .pipe(Effect.tapError(reportOwedEmailsFailure));
     const retried = {
       changed: result.status === "delivered" && result.changed,
       needsAttention: yield* needsAttention(stored.id),
     };
-    yield* reportInvoiceRetry(retried);
+    yield* reportOwedEmails(owedEmailsOf(result, retried.needsAttention));
     return {
       invoiceId: AdministrationInvoiceId.make(id),
       ...retried,
@@ -968,14 +988,14 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
   };
 });
 
-/** A retry that leaves an email undelivered did nothing for the customer. */
-const reportInvoiceRetry = (retried: {
-  readonly changed: boolean;
-  readonly needsAttention: boolean;
-}) =>
-  !retried.changed && retried.needsAttention
-    ? reportAnsweredFailure("InvoiceEmailNotDelivered")
-    : reportChanged(retried.changed);
+/** A cancelled invoice's original email is never sent, so it owes none. */
+const owedEmailsOf = (
+  result: InvoiceEmailDeliveryResult,
+  needsAttention: boolean
+) =>
+  result.status === "delivered"
+    ? owedEmailsAfterDelivery({ changed: result.changed, needsAttention })
+    : "none_owed";
 
 export class InvoiceAdministrationService extends Context.Service<
   InvoiceAdministrationService,

@@ -5,7 +5,7 @@ import {
 } from "@deskohub/email";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Data, Effect, Layer, Match } from "effect";
+import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { deploymentStageConfig } from "../../../../shared/deployment/deployment-stage.config";
 import { CustomerEmailLocaleService } from "../../../account/backend/customer-email-locale.service";
 import { ReservationAuthorDirectory } from "../../../account/backend/reservation-author-directory.service";
@@ -29,6 +29,7 @@ import {
 } from "./customer-email-idempotency-key";
 import {
   AccessDeliveryRefresh,
+  type FulfillmentAchievements,
   FulfillmentLedger,
   fulfillmentEmailFailureCode,
 } from "./fulfillment-ledger.repository";
@@ -157,6 +158,28 @@ type FulfillmentCompletionOutcome =
   | "already_fulfilled"
   | "unchanged";
 
+export type FulfillmentRetryOutcome =
+  | "progressed"
+  | "nothing_owed"
+  | "incomplete";
+
+/**
+ * Whether a run completed a step. A step that failed again leaves the order
+ * `failed`. The internal invoice copy alone is no progress while the
+ * customer's own email failed.
+ */
+const achievedMore = (
+  before: FulfillmentAchievements,
+  after: FulfillmentAchievements,
+  succeeded: boolean
+) =>
+  (after.fulfillmentState !== before.fulfillmentState &&
+    (after.fulfillmentState === "awaiting_delivery" ||
+      after.fulfillmentState === "fulfilled")) ||
+  after.invoices > before.invoices ||
+  after.customerInvoiceEmails > before.customerInvoiceEmails ||
+  (succeeded && after.internalInvoiceEmails > before.internalInvoiceEmails);
+
 export interface IReservationFulfillment {
   /**
    * Claims the paid order, confirms it in Dotypos, issues access, sends the
@@ -170,6 +193,16 @@ export interface IReservationFulfillment {
     void,
     WorkspacePaidFulfillmentError | WorkspaceReservationStateError
   >;
+  /**
+   * Runs fulfillment again for an order and answers what it achieved:
+   * `progressed` when it completed a step, such as sending the confirmation
+   * or issuing the invoice; `nothing_owed` when no step was left for it; and
+   * `incomplete` when one still is. Never fails: a failed
+   * run logs why.
+   */
+  readonly retry: (
+    orderId: WorkspaceReservationId
+  ) => Effect.Effect<FulfillmentRetryOutcome>;
   /**
    * Applies a delivery report for the customer confirmation: completes or
    * fails the delivery it matches, and ignores reports for other emails or
@@ -1031,79 +1064,93 @@ export class ReservationFulfillment extends Context.Service<
               })
         );
 
-      return ReservationFulfillment.of({
-        run: Effect.fn("workspacePaidFulfillment.fulfillPaidOrder")(
-          function* (orderId) {
-            const input = { orderId };
-            yield* Effect.logInfo("Paid fulfillment started");
+      const run: IReservationFulfillment["run"] = Effect.fn(
+        "workspacePaidFulfillment.fulfillPaidOrder"
+      )(
+        function* (orderId) {
+          const input = { orderId };
+          yield* Effect.logInfo("Paid fulfillment started");
 
-            yield* Effect.logDebug(
-              "Paid fulfillment reservation lookup started"
-            );
-            const reservation = yield* reservations
-              .findById(input.orderId)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new WorkspacePaidFulfillmentError({
-                      orderId: input.orderId,
-                      failureCode: "fulfillment_order_load_failed",
-                      message:
-                        "Paid reservation could not be loaded for fulfillment.",
-                      cause,
-                    })
-                )
-              );
-            yield* Effect.annotateLogsScoped(reservationLogFields(reservation));
-            yield* Effect.logDebug("Paid fulfillment reservation loaded");
-
-            const admitted = yield* admitPaidOrder(reservation);
-            if (!admitted) {
-              return;
-            }
-            const staleProcessingBefore =
-              yield* staleProcessingCutoff(admitted);
-            if (!staleProcessingBefore) {
-              return;
-            }
-
-            const claimed = yield* claimPaidOrder({
-              orderId: input.orderId,
-              reservation: admitted,
-              staleProcessingBefore,
-            });
-            // A missed claim keeps the loaded reservation's fields.
-            yield* Effect.annotateLogsScoped({
-              claimed: claimed !== null,
-              ...(claimed && reservationLogFields(claimed)),
-            });
-            yield* Effect.logDebug("Paid fulfillment claim completed");
-
-            if (!claimed) {
-              yield* Effect.logWarning(
-                "Paid fulfillment skipped: claim returned no reservation",
-                { reason: "claim_returned_no_reservation" }
-              );
-              return;
-            }
-            yield* Effect.logInfo("Paid fulfillment claim succeeded");
-
-            yield* confirmClaimedReservation({ orderId, claimed }).pipe(
-              Effect.andThen(deliverPaidReservation({ orderId, claimed })),
-              catchUnexpectedFailure(orderId),
-              Effect.provideService(
-                AccessDeliveryRefresh,
-                claimed.accessDeliveryRefreshAt ?? null
-              )
-            );
-          },
-          (effect, orderId) =>
-            effect.pipe(
-              catchUnexpectedFailure(orderId),
-              Effect.scoped,
-              Effect.annotateLogs({ orderId })
+          yield* Effect.logDebug("Paid fulfillment reservation lookup started");
+          const reservation = yield* reservations.findById(input.orderId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new WorkspacePaidFulfillmentError({
+                  orderId: input.orderId,
+                  failureCode: "fulfillment_order_load_failed",
+                  message:
+                    "Paid reservation could not be loaded for fulfillment.",
+                  cause,
+                })
             )
-        ),
+          );
+          yield* Effect.annotateLogsScoped(reservationLogFields(reservation));
+          yield* Effect.logDebug("Paid fulfillment reservation loaded");
+
+          const admitted = yield* admitPaidOrder(reservation);
+          if (!admitted) {
+            return;
+          }
+          const staleProcessingBefore = yield* staleProcessingCutoff(admitted);
+          if (!staleProcessingBefore) {
+            return;
+          }
+
+          const claimed = yield* claimPaidOrder({
+            orderId: input.orderId,
+            reservation: admitted,
+            staleProcessingBefore,
+          });
+          // A missed claim keeps the loaded reservation's fields.
+          yield* Effect.annotateLogsScoped({
+            claimed: claimed !== null,
+            ...(claimed && reservationLogFields(claimed)),
+          });
+          yield* Effect.logDebug("Paid fulfillment claim completed");
+
+          if (!claimed) {
+            yield* Effect.logWarning(
+              "Paid fulfillment skipped: claim returned no reservation",
+              { reason: "claim_returned_no_reservation" }
+            );
+            return;
+          }
+          yield* Effect.logInfo("Paid fulfillment claim succeeded");
+
+          yield* confirmClaimedReservation({ orderId, claimed }).pipe(
+            Effect.andThen(deliverPaidReservation({ orderId, claimed })),
+            catchUnexpectedFailure(orderId),
+            Effect.provideService(
+              AccessDeliveryRefresh,
+              claimed.accessDeliveryRefreshAt ?? null
+            )
+          );
+        },
+        (effect, orderId) =>
+          effect.pipe(
+            catchUnexpectedFailure(orderId),
+            Effect.scoped,
+            Effect.annotateLogs({ orderId })
+          )
+      );
+
+      return ReservationFulfillment.of({
+        run,
+        retry: Effect.fn("workspacePaidFulfillment.retry")(function* (orderId) {
+          const readAchievements = ledger
+            .readAchievements(orderId)
+            .pipe(Effect.option);
+          const before = yield* readAchievements;
+          const succeeded = yield* run(orderId).pipe(Effect.isSuccess);
+          const after = yield* readAchievements;
+          if (Option.isNone(before) || Option.isNone(after)) {
+            return "incomplete";
+          }
+          if (achievedMore(before.value, after.value, succeeded)) {
+            return "progressed";
+          }
+          return succeeded ? "nothing_owed" : "incomplete";
+        }),
         // Applies the decoded report in the order the webhook always has:
         // the active delivery lookup first, then the sender's tags, then the
         // outcome. Every transition is fenced again in the ledger.

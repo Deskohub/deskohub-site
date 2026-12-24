@@ -7,7 +7,10 @@ import {
   recordingEnd,
 } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Context, Effect, Layer } from "effect";
-import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
+import {
+  type FulfillmentRetryOutcome,
+  ReservationFulfillment,
+} from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import {
   WorkspaceReservationDetailsError,
   WorkspaceReservationService,
@@ -59,7 +62,7 @@ const reservation = {
 const runMutation = (
   mutation: Parameters<ReservationAccessAdministration["Service"]["mutate"]>[0],
   grant: ReservationAccessGrant = baseGrant,
-  fulfillment = Effect.void,
+  fulfilled: FulfillmentRetryOutcome = "nothing_owed",
   target: Effect.Effect<
     typeof reservation,
     WorkspaceReservationDetailsError
@@ -74,7 +77,7 @@ const runMutation = (
       accessEndsAt: grant.accessEndsAt,
     })
   );
-  const fulfillPaidOrder = mock(() => fulfillment);
+  const retryFulfillment = mock(() => Effect.succeed(fulfilled));
   const confirmProviderCredentialRemoved = mock(
     (
       _reservationId: typeof reservationId,
@@ -92,7 +95,7 @@ const runMutation = (
   return {
     ends,
     issueForReservation,
-    fulfillPaidOrder,
+    retryFulfillment,
     confirmProviderCredentialRemoved,
     result: Effect.gen(function* () {
       const administration = yield* ReservationAccessAdministration;
@@ -120,7 +123,7 @@ const runMutation = (
                 getAccessTarget: mock(() => target),
               }),
               Layer.mock(ReservationFulfillment, {
-                run: fulfillPaidOrder,
+                retry: retryFulfillment,
               })
             )
           )
@@ -141,7 +144,7 @@ describe("ReservationAccessAdministration", () => {
       reservedFrom: reservation.reservedFrom,
       reservedUntil: reservation.reservedUntil,
     });
-    expect(harness.fulfillPaidOrder).toHaveBeenCalledWith(reservationId);
+    expect(harness.retryFulfillment).toHaveBeenCalledWith(reservationId);
     expect(harness.confirmProviderCredentialRemoved).not.toHaveBeenCalled();
   });
 
@@ -151,7 +154,7 @@ describe("ReservationAccessAdministration", () => {
       const harness = runMutation(
         { kind: "reissue", reservationId },
         { ...baseGrant, state: "issued" },
-        Effect.void,
+        "nothing_owed",
         Effect.succeed(reservation),
         resume
       );
@@ -161,7 +164,7 @@ describe("ReservationAccessAdministration", () => {
         reservedFrom: reservation.reservedFrom,
         reservedUntil: reservation.reservedUntil,
       });
-      expect(harness.fulfillPaidOrder).toHaveBeenCalledWith(reservationId);
+      expect(harness.retryFulfillment).toHaveBeenCalledWith(reservationId);
     }
   );
 
@@ -233,7 +236,7 @@ describe("ReservationAccessAdministration", () => {
             ? "provider_credential_removed"
             : "provider_outcome_ambiguous",
         },
-        Effect.void,
+        "nothing_owed",
         Effect.fail(
           new WorkspaceReservationDetailsError({
             reservationId,
@@ -264,7 +267,7 @@ describe("ReservationAccessAdministration", () => {
             ? "provider_credential_removed"
             : "provider_outcome_ambiguous",
         },
-        Effect.void,
+        "nothing_owed",
         Effect.succeed({
           reservedFrom: Temporal.Instant.from("2000-01-01T10:00:00Z"),
           reservedUntil: Temporal.Instant.from("2000-01-01T12:00:00Z"),
@@ -290,7 +293,7 @@ describe("ReservationAccessAdministration", () => {
     const failed = runMutation(
       mutation,
       uncertain,
-      Effect.void,
+      "nothing_owed",
       Effect.fail(
         new WorkspaceReservationDetailsError({
           reservationId,
@@ -307,7 +310,7 @@ describe("ReservationAccessAdministration", () => {
     const retry = runMutation(
       mutation,
       uncertain,
-      Effect.void,
+      "nothing_owed",
       Effect.fail(
         new WorkspaceReservationDetailsError({
           reservationId,
@@ -345,7 +348,7 @@ describe("ReservationAccessAdministration", () => {
         const harness = runMutation(
           { kind, reservationId },
           { ...baseGrant, state },
-          Effect.void,
+          "nothing_owed",
           Effect.succeed(reservation),
           resume
         );
@@ -357,7 +360,7 @@ describe("ReservationAccessAdministration", () => {
         { outcome: "succeeded" },
       ]);
       expect(await recordedEnds("reissue", "issued")).toEqual([
-        { outcome: "succeeded" },
+        { outcome: "replayed" },
       ]);
       expect(await recordedEnds("retry-failed", "issued")).toEqual([
         { outcome: "replayed" },
@@ -408,18 +411,18 @@ describe("ReservationAccessAdministration", () => {
     const harness = runMutation(
       { kind: "retry-failed", reservationId },
       baseGrant,
-      Effect.fail(new Error("email unavailable"))
+      "incomplete"
     );
 
     expect((await harness.result).state).toBe("issued");
-    expect(harness.fulfillPaidOrder).toHaveBeenCalledWith(reservationId);
+    expect(harness.retryFulfillment).toHaveBeenCalledWith(reservationId);
   });
 
   test("classifies failures before issuance as safe to retry", async () => {
     const harness = runMutation(
       { kind: "retry-failed", reservationId },
       baseGrant,
-      Effect.void,
+      "nothing_owed",
       Effect.fail(new Error("Dotypos unavailable"))
     );
 
@@ -433,7 +436,7 @@ describe("ReservationAccessAdministration", () => {
     const harness = runMutation(
       { kind: "retry-failed", reservationId },
       baseGrant,
-      Effect.void,
+      "nothing_owed",
       Effect.fail(
         new WorkspaceReservationDetailsError({
           reservationId,
@@ -453,7 +456,7 @@ describe("ReservationAccessAdministration", () => {
     const failed = runMutation(
       { kind: "retry-failed", reservationId },
       baseGrant,
-      Effect.void,
+      "nothing_owed",
       Effect.succeed(reservation),
       true
     );
@@ -463,7 +466,7 @@ describe("ReservationAccessAdministration", () => {
     const pending = runMutation(
       { kind: "retry-failed", reservationId },
       { ...baseGrant, state: "pending" },
-      Effect.void,
+      "nothing_owed",
       Effect.succeed(reservation),
       true
     );
@@ -473,7 +476,7 @@ describe("ReservationAccessAdministration", () => {
     const uncertain = runMutation(
       { kind: "retry-failed", reservationId },
       { ...baseGrant, state: "uncertain" },
-      Effect.void,
+      "nothing_owed",
       Effect.succeed(reservation),
       true
     );

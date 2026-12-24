@@ -82,6 +82,7 @@ export class ReservationAccessAdministration extends Context.Service<
       const recover = Effect.fn("ReservationAccessAdministration.recover")(
         function* (
           reservationId: WorkspaceReservationId,
+          before: ReservationAccessGrant,
           currentTarget?: Effect.Success<ReturnType<typeof loadTarget>>
         ) {
           const target = currentTarget ?? (yield* loadTarget(reservationId));
@@ -92,16 +93,13 @@ export class ReservationAccessAdministration extends Context.Service<
               reservedUntil: target.reservedUntil,
             })
             .pipe(Effect.asVoid, mapIssuanceFailure);
-          yield* fulfillment
-            .run(reservationId)
-            .pipe(
-              Effect.catch(() =>
-                Effect.logWarning(
-                  "Reservation access issued with fulfillment recovery still incomplete",
-                  { reservationId }
-                )
-              )
+          const fulfilled = yield* fulfillment.retry(reservationId);
+          if (fulfilled === "incomplete") {
+            yield* Effect.logWarning(
+              "Reservation access issued with fulfillment recovery still incomplete",
+              { reservationId }
             );
+          }
 
           const recovered = yield* access
             .loadGrant(reservationId)
@@ -112,7 +110,14 @@ export class ReservationAccessAdministration extends Context.Service<
               message: "Recovered reservation access could not be loaded.",
             });
           }
-          yield* reportRecovery(recovered);
+          // Access that was already valid leaves only what fulfillment owed.
+          yield* isSameAccess(before, recovered)
+            ? reportAnswer(fulfilled, {
+                progressed: "changed",
+                nothing_owed: "unchanged",
+                incomplete: { failed: "ReservationFulfillmentIncomplete" },
+              })
+            : reportRecovery(recovered);
           return recovered;
         }
       );
@@ -121,7 +126,7 @@ export class ReservationAccessAdministration extends Context.Service<
         "ReservationAccessAdministration.recoverAfterProviderRemoval"
       )(function* (
         reservationId: WorkspaceReservationId,
-        removalRecorded: boolean
+        grant: ReservationAccessGrant
       ) {
         const target = yield* loadTarget(reservationId).pipe(
           Effect.catch((cause) =>
@@ -139,12 +144,12 @@ export class ReservationAccessAdministration extends Context.Service<
             .confirmProviderCredentialRemoved(reservationId, "expired")
             .pipe(mapRecoveryFailure, Effect.tap(reportRecovery));
         }
-        if (!removalRecorded) {
+        if (!hasRecordedProviderRemoval(grant)) {
           yield* access
             .confirmProviderCredentialRemoved(reservationId)
             .pipe(mapRecoveryFailure);
         }
-        return yield* recover(reservationId, target);
+        return yield* recover(reservationId, grant, target);
       });
 
       return ReservationAccessAdministration.of({
@@ -166,7 +171,7 @@ export class ReservationAccessAdministration extends Context.Service<
                   "Only issued access can be refreshed."
                 );
               }
-              return yield* recover(mutation.reservationId);
+              return yield* recover(mutation.reservationId, grant);
             }
             if (grant.state === "issued") return yield* alreadyDone(grant);
 
@@ -201,10 +206,10 @@ export class ReservationAccessAdministration extends Context.Service<
             if (mutation.kind === "confirm-provider-credential-removed") {
               return yield* recoverAfterProviderRemoval(
                 mutation.reservationId,
-                hasRecordedProviderRemoval(grant)
+                grant
               );
             }
-            return yield* recover(mutation.reservationId);
+            return yield* recover(mutation.reservationId, grant);
           }
         ),
         resumeInterruptedMutation: Effect.fn(
@@ -221,7 +226,7 @@ export class ReservationAccessAdministration extends Context.Service<
           }
           if (grant.state === "issued") {
             return kind === "reissue"
-              ? yield* recover(reservationId)
+              ? yield* recover(reservationId, grant)
               : yield* alreadyDone(grant);
           }
           if (
@@ -238,9 +243,9 @@ export class ReservationAccessAdministration extends Context.Service<
             kind === "confirm-provider-credential-removed" &&
             hasRecordedProviderRemoval(grant)
           ) {
-            return yield* recoverAfterProviderRemoval(reservationId, true);
+            return yield* recoverAfterProviderRemoval(reservationId, grant);
           }
-          return yield* recover(reservationId);
+          return yield* recover(reservationId, grant);
         }),
       });
     })
@@ -277,6 +282,18 @@ const hasRecordedProviderRemoval = (grant: ReservationAccessGrant) =>
 /** The grant already has the state the mutation would give it. */
 const alreadyDone = (grant: ReservationAccessGrant) =>
   Effect.as(reportVerdict("unchanged"), grant);
+
+/** Both grants open the door with the same code for the same hours. */
+const isSameAccess = (
+  before: ReservationAccessGrant,
+  after: ReservationAccessGrant
+) =>
+  before.state === "issued" &&
+  after.state === "issued" &&
+  before.id === after.id &&
+  before.providerCredentialId === after.providerCredentialId &&
+  before.accessStartsAt.equals(after.accessStartsAt) &&
+  before.accessEndsAt.equals(after.accessEndsAt);
 
 const reportRecovery = ({ state }: ReservationAccessGrant) =>
   reportAnswer(state, {

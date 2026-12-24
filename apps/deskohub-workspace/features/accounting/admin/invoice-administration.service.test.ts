@@ -762,6 +762,7 @@ describe("InvoiceAdministrationService cancellation", () => {
     const retryNotices = mock(() =>
       Effect.succeed({
         changed: true,
+        owed: "delivered",
         notices: {
           customer: "accepted",
           internal: "accepted",

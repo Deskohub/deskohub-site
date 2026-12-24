@@ -1,13 +1,28 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { DotyposTableSchema } from "@deskohub/dotypos";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import {
+  type DotyposOperation,
+  DotyposTableSchema,
+  DotyposUnavailable,
+} from "@deskohub/dotypos";
+import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { changePass } from "@deskohub/workspace-backend/features/passes/admin/change-pass";
-import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
+import {
+  PassReservationCancellationFailed,
+  PassReservationCanceller,
+} from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { CoworkPassesReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
+import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -36,6 +51,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     const today = getWorkspaceDate(Temporal.Now.instant());
     const day = (offset: number) =>
       plainDateStringSchema.make(today.add({ days: offset }).toString());
+    /** Whether Dotypos refuses the next request for an operation. */
+    let refuses = (_operation: DotyposOperation) => false;
+    /** Whether a booking the pass paid for can be cancelled. */
+    let bookingsCancel = true;
+    beforeEach(() => {
+      refuses = () => false;
+      bookingsCancel = true;
+    });
     const provider = makeInMemoryDotypos({
       tables: [
         Schema.decodeUnknownSync(DotyposTableSchema)({
@@ -50,6 +73,27 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ],
     });
 
+    const unlessRefused = <A, E>(
+      operation: DotyposOperation,
+      answer: Effect.Effect<A, E>
+    ) =>
+      Effect.suspend(() =>
+        refuses(operation)
+          ? Effect.fail(new DotyposUnavailable({ operation, reason: "server" }))
+          : answer
+      );
+    const { service } = provider;
+    const dotypos = DotyposServiceMock({
+      ...service,
+      createReservation: (input) =>
+        unlessRefused("createReservation", service.createReservation(input)),
+      setReservationStatusIfMatches: (input) =>
+        unlessRefused(
+          "setReservationStatusIfMatches",
+          service.setReservationStatusIfMatches(input)
+        ),
+    });
+
     beforeAll(async () => {
       database = requireTestDatabase(
         await createWorkspacePostgresSuiteDatabase("pass_action_data")
@@ -57,6 +101,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       await database.pool.query(
         "insert into customer_accounts (id, dotypos_customer_id) values ($1, '4160')",
         [operator.accountId]
+      );
+      await database.pool.query(
+        `insert into auth."user" (id, email, name, email_verified, created_at, updated_at)
+         values ($1, $2, 'Synthetic Operator', true, now(), now())`,
+        [operator.accountId, operator.email]
       );
     });
 
@@ -70,7 +119,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               database.layer,
               WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
               Layer.succeed(CurrentAdministrator, operator),
-              provider.layer,
+              dotypos,
               CoworkPassesReleaseGate.fromDecision(true),
               WorkspaceReservationRepository.Default.pipe(
                 Layer.provide(database.layer)
@@ -78,7 +127,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
                 listLimitations: () => Effect.succeed([]),
               }),
-              Layer.mock(PassReservationCanceller, {})
+              Layer.succeed(PassReservationCanceller, {
+                cancel: () =>
+                  Effect.suspend(() =>
+                    bookingsCancel
+                      ? Effect.void
+                      : Effect.fail(
+                          new PassReservationCancellationFailed({
+                            cause: "Synthetic refusal",
+                          })
+                        )
+                  ),
+              })
             )
           )
         )
@@ -455,45 +515,114 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     });
 
-    test("a pass change that failed is recorded as failed, and a repeated one as a repeat", async () => {
-      const holder = await seedHolder();
-      const { passId } = await seedPass(holder.id, {
-        product: "entry-pack",
-        from: 0,
-        until: 90,
-      });
-      const { adjustment } = await run(readPassActionData(passId));
-      const requestId = crypto.randomUUID();
-      const cancel = () =>
-        run(
-          recordedEndOf(
-            "AdminPasses.changePass.cancel",
-            changePass(
-              {
-                requestId,
-                reason: "Fixture change",
-                change: {
-                  _tag: "cancel",
-                  passId,
-                  expectedValidUntil: adjustment.validUntil,
-                  refundValue: 0,
-                  sendCancellationEmail: false,
-                },
-              },
-              "en-US"
+    describe("what the record of a pass change says", () => {
+      /** One request, which staff may repeat; each run answers its record. */
+      const recordedChange = (input) => {
+        const requestId = crypto.randomUUID();
+        return async () =>
+          (
+            await run(
+              storedActionOf(
+                `AdminPasses.changePass.${input._tag}`,
+                operator,
+                changePass(
+                  { requestId, reason: "Fixture change", change: input },
+                  "en-US"
+                )
+              )
             )
+          ).record;
+      };
+      const statusOf = async (passId: string) =>
+        (
+          await database.pool.query(
+            "select status from pass_purchases where id = $1",
+            [passId]
           )
-        );
+        ).rows[0]?.status;
 
-      expect(await cancel()).toEqual({ outcome: "succeeded" });
-      expect(await cancel()).toEqual({ outcome: "replayed" });
-      await database.pool.query(
-        "update pass_administration_changes set completed_at = null, failed_at = now() where request_id = $1",
-        [requestId]
-      );
-      expect(await cancel()).toEqual({
-        outcome: "failed",
-        failure: "PassChangeFailed",
+      test("a cancelled pass was cancelled, while its bookings still are", async () => {
+        const { id } = await seedHolder();
+        const { passId } = await seedPass(id, {
+          product: "entry-pack",
+          from: -10,
+          until: 50,
+        });
+        await claimEntry(passId, id, 3, "consumed");
+        const cancel = recordedChange({
+          _tag: "cancel",
+          passId,
+          expectedValidUntil: day(50),
+          refundValue: 0,
+          sendCancellationEmail: false,
+        });
+
+        bookingsCancel = false;
+        // The reconciler keeps cancelling the booking, so this is under way.
+        expect(await cancel()).toBe("succeeded");
+        expect(await statusOf(passId)).toBe("cancelled");
+        expect(await cancel()).toBe("succeeded");
+        bookingsCancel = true;
+        expect(await cancel()).toBe("succeeded");
+        expect(await cancel()).toBe("replayed");
+      });
+
+      test("a grant that loses one of its days failed, and stays failed", async () => {
+        const holder = await seedHolder();
+        const grantOnce = () =>
+          recordedChange({
+            _tag: "grant",
+            email: holder.email,
+            selection: { tier: "open-space", startDate: day(5), coffee: false },
+          });
+        const grant = grantOnce();
+        let created = 0;
+        refuses = (operation) =>
+          operation === "createReservation" && ++created > 3;
+        expect(await grant()).toBe("failed: PassChangeFailed");
+        expect(created).toBeGreaterThan(3);
+        refuses = () => false;
+        expect(await grant()).toBe("failed: PassChangeFailed");
+
+        const granted = grantOnce();
+        expect(await granted()).toBe("succeeded");
+        expect(await granted()).toBe("replayed");
+      });
+
+      test("a shortened pass is under way until its last days are released", async () => {
+        const holder = await seedHolder();
+        const passId = await grantUnlimited(holder.email, 70);
+        const shorten = recordedChange({
+          _tag: "validity",
+          passId,
+          expectedValidUntil: day(100),
+          lastDay: day(96),
+          refundValue: 0,
+        });
+        let released = 0;
+        refuses = (operation) =>
+          operation === "setReservationStatusIfMatches" && ++released > 1;
+        expect(await shorten()).toBe("succeeded");
+        refuses = () => false;
+        expect(await shorten()).toBe("succeeded");
+        expect(await shorten()).toBe("replayed");
+      });
+
+      test("a refused change failed", async () => {
+        const { id } = await seedHolder();
+        const { passId } = await seedPass(id, {
+          product: "entry-pack",
+          from: 0,
+          until: 90,
+        });
+        const outdated = recordedChange({
+          _tag: "validity",
+          passId,
+          expectedValidUntil: day(80),
+          lastDay: day(70),
+          refundValue: 0,
+        });
+        expect(await outdated()).toBe("failed: PassChangeRefused");
       });
     });
 

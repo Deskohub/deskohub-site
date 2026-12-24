@@ -4,8 +4,13 @@ import {
   CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { CurrentAdministrationAction } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
+import { inArray } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../db/database.service";
+import { administrationActions } from "../../db/schema";
 import {
   type AdministrationActionEnd,
   AdministrationActionLog,
@@ -104,4 +109,44 @@ export const recordedEndOf = Effect.fnUntraced(function* <A, E, R>(
   const ends: RecordedEnd[] = [];
   yield* Effect.exit(recordingEnd(operation, change, ends));
   return ends[0];
+});
+
+/**
+ * Runs `change` as the recorded `operation` over the real action log, and
+ * answers how the change exited and what its stored record says: its outcome,
+ * with the failure a `failed` one names. The administrator needs a login.
+ */
+export const storedActionOf = Effect.fnUntraced(function* <A, E, R>(
+  operation: AdministrationOperationReference,
+  administrator: AdministratorAccountActor,
+  change: Effect.Effect<A, E, R>
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const actionIds: string[] = [];
+  const exit = yield* recordAdministrationAction(
+    { operation, changedRecordId: null },
+    Effect.flatMap(CurrentAdministrationAction, ({ id }) => {
+      actionIds.push(id);
+      return change;
+    }),
+    Effect.orDie
+  ).pipe(
+    Effect.provide(AdministrationActionLog.Default),
+    Effect.provideService(CurrentAdministrationCaller, {
+      actor: administrator,
+      channel: { _tag: "AdminUi" },
+    }),
+    Effect.exit
+  );
+  const [row] = yield* db
+    .select({
+      outcome: administrationActions.outcome,
+      failure: administrationActions.failure,
+    })
+    .from(administrationActions)
+    .where(inArray(administrationActions.id, actionIds));
+  return {
+    exit,
+    record: row?.failure ? `${row.outcome}: ${row.failure}` : row?.outcome,
+  };
 });

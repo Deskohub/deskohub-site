@@ -3,7 +3,7 @@ import type { AdministrationReservationAuditPage } from "@deskohub/workspace-adm
 import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
-  reportChanged,
+  type AdministrationVerdict,
   reportVerdict,
 } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
@@ -128,6 +128,21 @@ export type ReservationCancellationInput = {
   readonly force?: boolean;
   readonly reservationId: WorkspaceReservationId;
   readonly sendCancellationEmail: boolean;
+};
+
+/**
+ * What a repeated restore did: the reservation was already restored, so only
+ * the replacement invoice it may still owe counts. An invoice that exists now
+ * was issued, whatever happened to its email.
+ */
+const replacementVerdict = (
+  invoice: ReservationRestorationInvoice | null
+): AdministrationVerdict => {
+  if (!invoice) return "unchanged";
+  if (invoice.invoiceId) return "changed";
+  return invoice.outcome === "retrying"
+    ? "under-way"
+    : { failed: "ReplacementInvoiceNotIssued" };
 };
 
 interface IReservationAdministrationService {
@@ -703,8 +718,10 @@ export class ReservationAdministrationService extends Context.Service<
             const restored = yield* restoration.restore(input);
             const invoice = yield* issueReplacementInvoice(input.reservationId);
             // A repeated restore can still issue the invoice it owes.
-            yield* reportChanged(
-              restored.outcome === "restored" || invoice?.outcome === "issued"
+            yield* reportVerdict(
+              restored.outcome === "restored"
+                ? "changed"
+                : replacementVerdict(invoice)
             );
             return { ...restored, invoice };
           }
