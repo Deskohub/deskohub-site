@@ -1099,7 +1099,7 @@ const adminPassDetail = {
       documentPath: "/terms",
       accepted: true,
       acceptedAt: "2026-09-09T08:00:30Z",
-      acknowledgements: { earlyPerformanceConsent: true },
+      acknowledgements: { unlimitedPassEarlyStartRequested: true },
     },
   ],
   withdrawal: {

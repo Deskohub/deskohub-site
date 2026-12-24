@@ -7,10 +7,10 @@ import {
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { passStatuses } from "@deskohub/workspace-domain/features/passes/pass";
 import { Effect, Layer } from "effect";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
 import { orderIdSchema } from "@/features/order";
-import { passStatuses } from "@/features/passes/pass";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import {
