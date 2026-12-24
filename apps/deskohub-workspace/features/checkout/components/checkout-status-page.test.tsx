@@ -355,17 +355,12 @@ describe("CheckoutStatusPage", () => {
     expect(view.getByText("Saturday, June 20, 2026")).toBeDefined();
     expect(view.getByText("2x 27″ QHD")).toBeDefined();
     expect(view.getByText("CZK 550")).toBeDefined();
-    const repeatLink = view.getByRole("link", { name: "Book again" });
-    const repeatUrl = new URL(
-      repeatLink.getAttribute("href") ?? "",
-      "https://deskohub.local"
-    );
-    expect(repeatUrl.pathname).toBe("/en-US/reservation/cowork");
-    expect(Object.fromEntries(repeatUrl.searchParams)).toEqual({
-      entryTier: "profi",
-      coffee: "true",
-      monitorOption: "2x27-qhd",
-    });
+    // A retired desk type can't be booked again, so the link starts afresh.
+    expect(
+      view
+        .getByRole("link", { name: "Start a new reservation" })
+        .getAttribute("href")
+    ).toBe("/en-US/reservation/cowork");
     expect(
       view.queryByText(m.checkoutStatusMissingSummary({}, { locale: "en-US" }))
     ).toBeNull();
@@ -700,7 +695,7 @@ describe("CheckoutStatusPage", () => {
     ).toBeNull();
   });
 
-  test("keeps the generic meeting-room start when exact duration is unavailable", () => {
+  test("keeps the generic meeting-room start when the booked time matches no length", () => {
     const view = render(
       <CheckoutStatusPage
         locale="en-US"
@@ -710,7 +705,7 @@ describe("CheckoutStatusPage", () => {
           summary: {
             kind: "meeting-room",
             reservedFrom: Temporal.Instant.from("2026-06-20T07:00:00.000Z"),
-            reservedUntil: Temporal.Instant.from("2026-06-20T11:00:00.000Z"),
+            reservedUntil: Temporal.Instant.from("2026-06-20T10:00:00.000Z"),
             price: { value: 155_000, exponent: 2, currency: "CZK" },
           },
         }}
@@ -719,7 +714,7 @@ describe("CheckoutStatusPage", () => {
 
     expect(view.getByText("Meeting Room")).toBeDefined();
     expect(view.getByText("Saturday, June 20, 2026")).toBeDefined();
-    expect(view.getByText(/9:00 AM.*1:00 PM/)).toBeDefined();
+    expect(view.getByText(/9:00 AM.*12:00 PM/)).toBeDefined();
     expect(view.getByText("CZK 1,550")).toBeDefined();
     expect(
       view
@@ -748,6 +743,76 @@ describe("CheckoutStatusPage", () => {
     expect(view.getByText("whole day")).toBeDefined();
     expect(view.queryByText(/12:00 AM/)).toBeNull();
     expect(view.getByText("CZK 2,320")).toBeDefined();
+  });
+
+  describe("books the reservation again", () => {
+    const repeatSearchParams = (
+      status: Partial<typeof baseStatus> &
+        Pick<CheckoutStatusViewModel & { status: "fulfilled" }, "summary">
+    ) => {
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          status={{ ...baseStatus, ...status }}
+        />
+      );
+      const href = view.container
+        .querySelector("#checkout-status-reserve-again")
+        ?.getAttribute("href");
+      return Object.fromEntries(
+        new URL(href ?? "", "https://deskohub.local").searchParams
+      );
+    };
+    const price = { value: 55_000, exponent: 2, currency: "CZK" };
+
+    test("with a meeting room's length", () => {
+      expect(
+        repeatSearchParams({
+          kind: "meeting-room",
+          summary: {
+            kind: "meeting-room",
+            duration: { unit: "hour", amount: 4 },
+            reservedFrom: Temporal.Instant.from("2026-06-12T08:00:00Z"),
+            reservedUntil: Temporal.Instant.from("2026-06-12T12:00:00Z"),
+            price,
+          },
+        })
+      ).toEqual({ duration: "hour:4" });
+    });
+
+    test("with a meeting room's length worked out from its time when none is stored", () => {
+      expect(
+        repeatSearchParams({
+          kind: "meeting-room",
+          summary: {
+            kind: "meeting-room",
+            reservedFrom: Temporal.Instant.from("2026-06-12T08:00:00Z"),
+            reservedUntil: Temporal.Instant.from("2026-06-12T12:00:00Z"),
+            price,
+          },
+        })
+      ).toEqual({ duration: "hour:4" });
+    });
+
+    test("with a desk's overnight stay and without a workstation it didn't have", () => {
+      expect(
+        repeatSearchParams({
+          summary: {
+            kind: "cowork",
+            entryTier: "reserved-desk",
+            coffee: true,
+            reservedFrom: Temporal.Instant.from("2026-06-12T10:00:00Z"),
+            reservedUntil: Temporal.Instant.from("2026-06-13T10:00:00Z"),
+            price,
+          },
+        })
+      ).toEqual({
+        entryTier: "reserved-desk",
+        coffee: "true",
+        monitorOption: "none",
+        stay: "overnight",
+      });
+    });
   });
 
   test("renders office dates and seats and links to its entry point", () => {
@@ -1137,7 +1202,16 @@ describe("CheckoutStatusPage", () => {
 
   test("links the completed order step to the cowork repeat start as a raw document anchor", () => {
     const view = render(
-      <CheckoutStatusPage locale="en-US" status={reconstructedCoworkStatus} />
+      <CheckoutStatusPage
+        locale="en-US"
+        status={{
+          ...reconstructedCoworkStatus,
+          summary: {
+            ...reconstructedCoworkStatus.summary,
+            entryTier: "reserved-desk",
+          },
+        }}
+      />
     );
 
     const ctaHref = view.container
@@ -1154,7 +1228,7 @@ describe("CheckoutStatusPage", () => {
 
     const url = new URL(stepHref ?? "", "https://deskohub.local");
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      entryTier: "profi",
+      entryTier: "reserved-desk",
       coffee: "true",
       monitorOption: "2x27-qhd",
     });
@@ -1227,7 +1301,7 @@ describe("CheckoutStatusPage", () => {
           ...internalOrderFields,
           summary: {
             kind: "cowork",
-            entryTier: "basic",
+            entryTier: "open-space",
             coffee: false,
             reservedFrom: Temporal.Instant.from("2026-06-19T22:00:00Z"),
             reservedUntil: Temporal.Instant.from("2026-06-20T22:00:00Z"),

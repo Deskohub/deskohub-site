@@ -1,11 +1,13 @@
 import type {
   CustomerBookableDates,
-  CustomerBookedSelection,
   CustomerBookingSelection,
   CustomerOffering,
 } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
-import { bookingPreselectionKey } from "../booking-preselection";
+import {
+  type BookingPreselection,
+  bookingPreselectionKey,
+} from "../booking-preselection";
 import {
   type CoworkAvailability,
   type CoworkDraft,
@@ -58,7 +60,7 @@ export const openingCoworkDraft = ({
   offerings,
 }: {
   readonly kept: Option.Option<KeptCoworkDraft>;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
   readonly offerings: ReadonlyArray<CustomerOffering>;
 }): CoworkDraft => {
   const seed = bookingPreselectionKey(preselection);

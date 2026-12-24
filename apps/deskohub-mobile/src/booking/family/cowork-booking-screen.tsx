@@ -1,5 +1,4 @@
 import type {
-  CustomerBookedSelection,
   CustomerOffering,
   CustomerPassCatalog,
 } from "@deskohub/workspace-customer-api";
@@ -47,6 +46,7 @@ import { Notice } from "../../ui/notice";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
 import {
+  type BookingPreselection,
   bookingPreselectionKey,
   teamTableBookingHref,
 } from "../booking-preselection";
@@ -94,6 +94,7 @@ import {
 import {
   useBookingPreselection,
   useBookingStarted,
+  useLeaveClosedSpace,
   useRestartReason,
 } from "./booking-family-hooks";
 import {
@@ -177,24 +178,23 @@ export function CoworkBookingScreen() {
   const preselection = useBookingPreselection("cowork");
   const locale = useAppLocale();
   const { passId } = useLocalSearchParams<{ passId?: string }>();
+  const date = Option.getOrUndefined(
+    Option.map(preselection, ({ selection }) => selection.date)
+  );
   const pendingBar: PendingBookingBar = {
     title: m.booking_family_cowork_title({}, { locale }),
     rate: passId === undefined ? {} : undefined,
-    reason: Option.isNone(preselection)
-      ? m.booking_choose_date_reason({}, { locale })
-      : undefined,
+    reason:
+      date === undefined
+        ? m.booking_choose_date_reason({}, { locale })
+        : undefined,
   };
   return (
     <View style={styles.screen}>
       <BookingGate
         loading={
           <BookingStepSkeleton {...pendingBar}>
-            <CoworkSkeleton
-              locale={locale}
-              date={Option.getOrUndefined(
-                Option.map(preselection, ({ selection }) => selection.date)
-              )}
-            />
+            <CoworkSkeleton locale={locale} date={date} />
           </BookingStepSkeleton>
         }
       >
@@ -209,7 +209,7 @@ function CoworkCatalog({
   pendingBar,
 }: {
   readonly pendingBar: PendingBookingBar;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
 }) {
   const locale = useAppLocale();
   const catalogAtom = bookingOfferingsAtom(locale);
@@ -218,6 +218,11 @@ function CoworkCatalog({
   const catalog = readValue(read);
   const tiers = Option.flatMap(catalog, ({ offerings }) =>
     offeredCoworkTiers(offerings)
+  );
+  useLeaveClosedSpace(
+    read.kind === "loaded" &&
+      Option.isNone(tiers) &&
+      Option.isSome(preselection)
   );
   if (Option.isSome(catalog) && Option.isSome(tiers)) {
     return (
@@ -262,7 +267,7 @@ function CoworkSelection({
   readonly tiers: Arr.NonEmptyReadonlyArray<CoworkOffering>;
   readonly catalog: BookingRead<unknown>;
   readonly onRetryCatalog: () => void;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
 }) {
   const locale = useAppLocale();
   const router = useRouter();
