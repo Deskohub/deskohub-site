@@ -20,12 +20,23 @@ import type { ReservationInviteeNoticeKind } from "../../../db/schema/reservatio
 import { WorkspaceLocks } from "../../../db/workspace-locks";
 
 /**
- * A booking transition records one notice per current recipient in its own
+ * What a transition records for a guest no earlier notice reached or may have
+ * reached. They never heard of the booking, so its cancellation is no news to
+ * them, and its restoration is their first invitation.
+ */
+const firstNotice = {
+  invitation: "invitation",
+  cancellation: null,
+  restoration: "invitation",
+} as const satisfies Record<
+  ReservationInviteeNoticeKind,
+  ReservationInviteeNoticeKind | null
+>;
+
+/**
+ * A booking transition records at most one notice per current recipient in its own
  * transaction. A new transition retires every still-pending older notice so
  * retrying a stale cancellation can never follow a restoration.
- *
- * A cancellation is recorded only for guests an earlier notice reached or may
- * have reached. Anyone else never heard of the booking.
  */
 export const recordReservationInviteeNotices = Effect.fn(
   "reservationInviteeNotices.record"
@@ -63,41 +74,29 @@ export const recordReservationInviteeNotices = Effect.fn(
         )
       )
     );
-  const recipients = yield* db
-    .select({ id: reservationInvitees.id })
-    .from(reservationInvitees)
-    .where(
-      and(
-        belongsToReservation,
-        isNotNull(reservationInvitees.keyId),
-        input.kind === "cancellation"
-          ? exists(
-              db
-                .select({ id: reservationInviteeNotices.id })
-                .from(reservationInviteeNotices)
-                .where(
-                  and(
-                    eq(
-                      reservationInviteeNotices.inviteeId,
-                      reservationInvitees.id
-                    ),
-                    isNotNull(reservationInviteeNotices.requestStartedAt)
-                  )
-                )
-            )
-          : undefined
+  const wasTold = exists(
+    db
+      .select({ id: reservationInviteeNotices.id })
+      .from(reservationInviteeNotices)
+      .where(
+        and(
+          eq(reservationInviteeNotices.inviteeId, reservationInvitees.id),
+          isNotNull(reservationInviteeNotices.requestStartedAt)
+        )
       )
-    );
-  if (recipients.length === 0) return;
+  );
+  const recipients = yield* db
+    .select({ id: reservationInvitees.id, told: sql<boolean>`${wasTold}` })
+    .from(reservationInvitees)
+    .where(and(belongsToReservation, isNotNull(reservationInvitees.keyId)));
+  const notices = recipients.flatMap(({ id, told }) => {
+    const kind = told ? input.kind : firstNotice[input.kind];
+    return kind ? [{ inviteeId: id, kind, occurredAt: input.occurredAt }] : [];
+  });
+  if (notices.length === 0) return;
 
   yield* db
     .insert(reservationInviteeNotices)
-    .values(
-      recipients.map(({ id }) => ({
-        inviteeId: id,
-        kind: input.kind,
-        occurredAt: input.occurredAt,
-      }))
-    )
+    .values(notices)
     .onConflictDoNothing();
 });
