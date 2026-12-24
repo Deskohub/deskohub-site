@@ -1216,6 +1216,29 @@ describe("CheckoutStatusService", () => {
       }
     );
 
+    test.each([
+      ["held", "pending", null],
+      ["cancelled", "cancelled", "customer_withdrawal"],
+    ] as const)(
+      "shows a %s booking with its payment %s as cancelled once its Entry pack is withdrawn",
+      async (reservationState, paymentState, cancellationCause) => {
+        const status = await getPaidStatus(
+          paidAt,
+          {
+            reservationState,
+            paymentState,
+            cancellationCause,
+            paidAt: null,
+            fulfillmentState: "not_started",
+            activeCustomerEmailDeliveryId: null,
+          },
+          { withdrawn: cancellationCause === null }
+        );
+
+        expect(status).toMatchObject({ status: "reservation_cancelled" });
+      }
+    );
+
     test("shows a booking its withdrawn Entry pack is cancelling as cancelled", async () => {
       const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
         reservationState: "cancellation_failed",

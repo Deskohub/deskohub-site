@@ -58,6 +58,7 @@ import { ReservationAccessRepository } from "@/features/reservation-access/backe
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import {
   fixtureReservationAuthorId,
   workspaceFixtures,
@@ -988,6 +989,14 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(sent).toEqual([]);
   });
 
+  test("a recorded withdrawal holds back an office's first invitation", async () => {
+    const { id, drain, sent, tick } = await prepareGuestNotices({});
+    await recordOfficeWithdrawal(id, tick(1));
+
+    expect(await drain(tick(2))).toMatchObject({ delivered: 0, deferred: 1 });
+    expect(sent).toEqual([]);
+  });
+
   test.each(["direct", "queued"] as const)(
     "withdrawal waits for a %s resend that already checked the withdrawal ledger",
     async (source) => {
@@ -1493,6 +1502,16 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       ],
       past: [],
     });
+    await Effect.runPromise(
+      insertContractWithdrawal(testDatabase.db, { contractId: tableOrderId })
+    );
+    const afterWithdrawal = await history(matched, address);
+    const withdrawn = [
+      ...afterWithdrawal.current,
+      ...afterWithdrawal.past,
+    ].find(({ orderId }) => orderId === tableOrderId);
+    expect(withdrawn?.status).toBe("cancelled");
+    expect(withdrawn?.todayAccess).toBeUndefined();
     expect(
       await history(unrelated, testEmailAddress("unrelated-history"))
     ).toEqual({

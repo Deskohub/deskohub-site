@@ -143,6 +143,7 @@ const confirmedProgress = {
   reservationState: "confirmed",
   fulfillmentState: "processing",
   latePaymentRecoveryState: null,
+  withdrawn: false,
 } as const;
 
 /** Collaborators of a run that claims a confirmed order and sends its email. */

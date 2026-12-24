@@ -34,6 +34,7 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessIssuanceError } from "@/features/reservation-access";
 import { ReviewAccounts, ReviewSandbox } from "@/features/review-accounts";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import {
   type ReservationFixtureStage,
   workspaceFixtures,
@@ -328,6 +329,54 @@ describe.skipIf(!testDatabase)(
           ({ operation }) => operation === "listReservations"
         )
       ).toHaveLength(1);
+    });
+
+    test("lists a booking as cancelled, without its door code, from the moment the customer withdraws", async () => {
+      const now = Temporal.Now.instant();
+      const span = {
+        startsAt: now.subtract({ minutes: 1 }),
+        endsAt: now.add({ hours: 1 }),
+      };
+      const seeded = await seedAccount([
+        { label: "withdrawn", ...span },
+        {
+          label: "withdrawn-bounced",
+          ...span,
+          stage: { ...paidConfirmed, fulfillment: "failed" },
+        },
+        { label: "kept", ...span },
+      ]);
+      for (const label of ["withdrawn", "withdrawn-bounced"]) {
+        const contractId = seeded.orders.get(label);
+        if (!contractId) throw new Error(`Missing ${label}`);
+        await Effect.runPromise(
+          insertContractWithdrawal(database().db, {
+            contractId,
+            accountId: seeded.accountId,
+          })
+        );
+      }
+      const history = makeHistory({
+        reservations: seeded.reservations,
+        resolveCode: issued,
+      });
+
+      const entries = entriesOf(
+        await history.load({
+          accountId: seeded.accountId,
+          dotyposCustomerId: seeded.customerId,
+        })
+      );
+
+      for (const label of ["withdrawn", "withdrawn-bounced"]) {
+        const entry = entryOf(entries, seeded.orders.get(label));
+        expect(entry.status).toBe("cancelled");
+        expect(entry.todayAccess).toBeUndefined();
+      }
+      const kept = entryOf(entries, seeded.orders.get("kept"));
+      expect(kept.status).toBe("confirmed");
+      expect(kept.todayAccess?.code).toBe(accessCode);
+      expect(history.resolveCustomerAccessCode).toHaveBeenCalledTimes(1);
     });
 
     test("asks for attention on a booking whose new access details are overdue, and still shows its door code", async () => {

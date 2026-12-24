@@ -401,6 +401,23 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       refund_state: "required",
       refund_target_value: 60_000,
     });
+    // Recorded, with none of its bookings cancelled yet.
+    const untouched = await addClaim(await seed(), "2027-03-30", "consumed");
+    const withdrawn = (id: typeof past) =>
+      run(
+        Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
+          reservations.isWithdrawn(id)
+        )
+      );
+    expect(await claim(future)).toMatchObject({
+      reservation_state: "confirmed",
+    });
+    for (const id of [future, retry, reserved]) {
+      expect(await withdrawn(id)).toBe(true);
+    }
+    for (const id of [past, today, untouched]) {
+      expect(await withdrawn(id)).toBe(false);
+    }
 
     expect((await run(Effect.flip(cancel(input)))).code).toBe(
       "entry_pack_bookings_release_failed"

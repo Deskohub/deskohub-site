@@ -46,6 +46,7 @@ test("renders the unavailable state within 8 seconds when Dotypos hangs", async 
             Effect.succeed(Option.some("customer" as const)),
         }),
         Layer.mock(WorkspaceReservationRepository, {
+          isWithdrawn: () => Effect.succeed(false),
           findById: () =>
             Effect.succeed(
               workspaceReservationFixture({

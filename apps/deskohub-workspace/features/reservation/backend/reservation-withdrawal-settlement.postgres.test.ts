@@ -171,6 +171,39 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
     return {
       dotyposReservationId,
       cancelledInDotypos,
+      isWithdrawn: () =>
+        run(
+          Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
+            reservations.isWithdrawn(id)
+          )
+        ),
+      /** Leaves the run sending the confirmation as a crash does. */
+      crashSending: () =>
+        run(
+          db
+            .update(workspaceReservations)
+            .set({ updatedAt: Temporal.Now.instant().subtract({ minutes: 2 }) })
+            .where(eq(workspaceReservations.id, id))
+        ),
+      /** What the queue and the daily sweep find to run again. */
+      recoverSending: () =>
+        run(
+          Effect.gen(function* () {
+            const ledger = yield* FulfillmentLedger;
+            const now = Temporal.Now.instant();
+            const stalled = yield* ledger.selectStalledPaidFulfillments({
+              updatedBefore: now,
+              limit: 1000,
+            });
+            return {
+              swept: stalled.includes(id),
+              claimed: yield* ledger.claimPaidFulfillment({
+                id,
+                staleProcessingBefore: now,
+              }),
+            };
+          })
+        ),
       duringCancellation,
       report: {
         delivered: (at = Temporal.Now.instant()) =>
@@ -352,7 +385,50 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
       needsAttention: true,
     });
     expect(booking.cancelledInDotypos).toEqual([]);
+    expect(await booking.isWithdrawn()).toBe(true);
     await booking.finishSending();
+    expect(await booking.retry()).toBe("settled");
+    expect(await booking.read()).toEqual(ended);
+  });
+
+  test("ends a booking whose confirmation run crashed, and never lets it be recovered", async () => {
+    const booking = await book("processing");
+    const other = await book("processing");
+    await booking.crashSending();
+    await other.crashSending();
+    expect(await booking.isWithdrawn()).toBe(false);
+
+    // Dotypos fails first, so the booking stays unfinished for a while.
+    booking.duringCancellation.push(
+      ...Array.from({ length: 3 }, () =>
+        Effect.fail(new Error("Synthetic Dotypos failure"))
+      )
+    );
+    await booking.withdraw();
+
+    expect(await booking.isWithdrawn()).toBe(true);
+    expect(await other.isWithdrawn()).toBe(false);
+    expect(await booking.recoverSending()).toEqual({
+      swept: false,
+      claimed: null,
+    });
+    expect(await other.recoverSending()).toMatchObject({
+      swept: true,
+      claimed: { fulfillmentState: "processing" },
+    });
+    expect(await booking.retry()).toBe("settled");
+    expect(await booking.read()).toEqual(ended);
+  });
+
+  test("finishes on a retry once the run that was sending has gone quiet", async () => {
+    const booking = await book("processing");
+    await booking.withdraw();
+    expect(await booking.read()).toMatchObject({ reservation: "confirmed" });
+    await booking.crashSending();
+    expect(await booking.recoverSending()).toEqual({
+      swept: false,
+      claimed: null,
+    });
     expect(await booking.retry()).toBe("settled");
     expect(await booking.read()).toEqual(ended);
   });

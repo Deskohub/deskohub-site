@@ -12,6 +12,7 @@ import { type FulfillmentState, workspaceReservations } from "@/db/schema";
 import { env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
@@ -128,8 +129,25 @@ describe.skipIf(!testDatabase)(
      * the way.
      */
     const fulfillmentOnPostgres = (
-      sendCustomerConfirmation: () => Effect.Effect<EmailDeliveryId>
+      sendCustomerConfirmation: () => Effect.Effect<EmailDeliveryId>,
+      whileIssuingCode: Effect.Effect<unknown> = Effect.void
     ) => {
+      const resolveCustomerAccessCode = mock(
+        ({
+          reservedFrom,
+          reservedUntil,
+        }: {
+          readonly reservedFrom: Temporal.Instant;
+          readonly reservedUntil: Temporal.Instant;
+        }) =>
+          whileIssuingCode.pipe(
+            Effect.as({
+              code: "access-code",
+              accessStartsAt: reservedFrom,
+              accessEndsAt: reservedUntil,
+            })
+          )
+      );
       const analytics = recordCheckoutAnalytics();
       const issueAfterFulfillment = mock(() => Effect.void);
       const layer = ReservationFulfillment.Default.pipe(
@@ -162,12 +180,7 @@ describe.skipIf(!testDatabase)(
                 ),
             }),
             Layer.mock(WorkspaceCheckoutAccessCodeService, {
-              resolveCustomerAccessCode: ({ reservedFrom, reservedUntil }) =>
-                Effect.succeed({
-                  code: "access-code",
-                  accessStartsAt: reservedFrom,
-                  accessEndsAt: reservedUntil,
-                }),
+              resolveCustomerAccessCode,
             }),
             Layer.mock(CustomerEmailLocaleService, {
               byDotyposCustomer: () => Effect.succeed({ kind: "guest" }),
@@ -196,7 +209,12 @@ describe.skipIf(!testDatabase)(
         analytics.messages.filter(
           (message) => message.event === "reservation fulfilled"
         );
-      return { use, fulfilledEvents, issueAfterFulfillment };
+      return {
+        use,
+        fulfilledEvents,
+        issueAfterFulfillment,
+        resolveCustomerAccessCode,
+      };
     };
 
     test("a run that lost the state fence to a reclaiming run never emits a second event", async () => {
@@ -293,6 +311,40 @@ describe.skipIf(!testDatabase)(
       });
       expect(fulfillment.fulfilledEvents()).toHaveLength(1);
       expect(fulfillment.issueAfterFulfillment).toHaveBeenCalledTimes(2);
+    });
+
+    test("a crashed run recovered after the customer withdrew sends no confirmation and issues no code", async () => {
+      const id = await insertPaidReservation("processing");
+      await Effect.runPromise(stallClaim(id));
+      await Effect.runPromise(
+        insertContractWithdrawal(testDatabase.db, { contractId: id })
+      );
+      const send = mock(() => Effect.succeed(newDeliveryId()));
+      const fulfillment = fulfillmentOnPostgres(send);
+
+      const recovered = await fulfillment.use((run) => run.run(id));
+
+      expect(Exit.isSuccess(recovered)).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+      expect(fulfillment.resolveCustomerAccessCode).not.toHaveBeenCalled();
+      expect(fulfillment.fulfilledEvents()).toHaveLength(0);
+    });
+
+    test("a run the customer withdraws under sends no confirmation", async () => {
+      const id = await insertPaidReservation("not_started");
+      const send = mock(() => Effect.succeed(newDeliveryId()));
+      const fulfillment = fulfillmentOnPostgres(
+        send,
+        insertContractWithdrawal(testDatabase.db, { contractId: id }).pipe(
+          Effect.orDie
+        )
+      );
+
+      const run = await fulfillment.use((service) => service.run(id));
+
+      expect(Exit.isSuccess(run)).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+      expect(fulfillment.fulfilledEvents()).toHaveLength(0);
     });
   }
 );
