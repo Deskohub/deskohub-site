@@ -237,6 +237,18 @@ describe("which commit's app may be published", () => {
     expect(await onEvent(server)).toBe(later);
   });
 
+  test("an app waits for a changed patch, which the server installs with", async () => {
+    startLive();
+    const patch = "patches/@better-auth%2Foauth-provider@1.7.2.patch";
+    const both = commit(patch, "apps/deskohub-mobile/src/screen.tsx");
+    expect(await onEvent(both)).toBeNull();
+    const later = commitApp();
+    expect(await onEvent(later)).toBeNull();
+
+    runs = [release(both, 20), ...runs];
+    expect(await onEvent(both)).toBe(later);
+  });
+
   test("a replaced release's app goes out with the newer one, and an older run that ends late changes nothing", async () => {
     const first = startLive();
     const replaced = commitBoth();
@@ -368,15 +380,17 @@ describe("which platforms need the commit", () => {
         },
       ])
     );
-    const { outputs, stderr } = await run([
+    const { exitCode, outputs, stderr } = await run([
       "platforms",
+      "--main",
+      "main",
       "--commit",
       commitSha,
       "--published",
       file,
       ...args,
     ]);
-    expect(stderr).toBe("");
+    if (exitCode !== 0) return { failed: stderr };
     return outputs.get("platforms");
   };
 
@@ -404,14 +418,32 @@ describe("which platforms need the commit", () => {
     expect(await platforms(commit(), update(native))).toBe("android");
   });
 
-  test("an older or unknown app never replaces the published one, except by request", async () => {
+  test("an older app never replaces the published one, except by request", async () => {
     const older = commitApp();
     const newer = commitApp();
     expect(await platforms(older, update(newer))).toBe("");
-    expect(await platforms(older, update("0".repeat(40)))).toBe("");
     expect(await platforms(older, update(newer), "--republish")).toBe(
       "android ios"
     );
+  });
+
+  test("a published commit that isn't on main fails the run and names the way out", async () => {
+    commitApp();
+    git("checkout", "--quiet", "-b", "hotfix");
+    const hotfix = commitApp();
+    git("checkout", "--quiet", "main");
+    const covered = commitApp();
+
+    for (const published of [hotfix, "0".repeat(40)]) {
+      const result = await platforms(covered, update(published));
+      expect(result).toEqual({ failed: expect.stringContaining(published) });
+      expect(result).toEqual({
+        failed: expect.stringContaining(`commit=${covered}`),
+      });
+      expect(await platforms(covered, update(published), "--republish")).toBe(
+        "android ios"
+      );
+    }
   });
 
   test("an app rolled back by hand stays back until the app changes again", async () => {

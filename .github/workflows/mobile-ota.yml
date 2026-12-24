@@ -7,8 +7,8 @@ name: Mobile OTA update
 # It publishes the newest commit on main that the live server covers: the
 # commit of the last production release whose `cutover` job succeeded, plus the
 # commits after it up to the first that starts a server release itself. So it
-# runs when a server release ends, and on pushes that touch app files a server
-# release doesn't watch. Every other app input starts a release.
+# runs when a server release ends, and on pushes to the app's own files. Every
+# other app input, `patches/` included, starts a server release.
 #
 # Each update records its commit. An app never replaces a newer one, and a
 # release that changes nothing in the app publishes nothing. Both jobs work the
@@ -42,7 +42,6 @@ on:
       - "apps/deskohub-mobile/index.ts"
       - "apps/deskohub-mobile/package.json"
       - "apps/deskohub-mobile/tsconfig.json"
-      - "patches/**"
       - "!**/*.md"
       - "!**/*.test.*"
       - "!**/*.spec.*"
@@ -184,6 +183,7 @@ jobs:
           options=()
           if [[ -n "$REQUESTED" ]]; then options+=(--republish); fi
           bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts platforms \
+            --main origin/main \
             --commit "$COMMIT" \
             --published "$RUNNER_TEMP/published-apps.json" \
             "${options[@]}" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"

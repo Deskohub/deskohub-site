@@ -59,12 +59,11 @@ type Workflow = {
   readonly permissions?: Readonly<Record<string, string>>;
 };
 
+const repositoryRoot = resolve(import.meta.dir, "../../../..");
+
 const readWorkflow = (name: string) =>
   Bun.YAML.parse(
-    readFileSync(
-      resolve(import.meta.dir, "../../../../.github/workflows", name),
-      "utf8"
-    )
+    readFileSync(resolve(repositoryRoot, ".github/workflows", name), "utf8")
   ) as Workflow;
 
 const ota = readWorkflow("mobile-ota.yml");
@@ -156,7 +155,6 @@ describe("mobile-ota.yml waits for the server release", () => {
       "apps/deskohub-mobile/assets/icon.png",
       "apps/deskohub-mobile/messages/en-US.json",
       "apps/deskohub-mobile/package.json",
-      "patches/example.patch",
     ]) {
       expect({ file, app: matches(appPaths, file) }).toEqual({
         file,
@@ -172,6 +170,9 @@ describe("mobile-ota.yml waits for the server release", () => {
       "packages/i18n/messages/reservations/en-US.json",
       "bun.lock",
       "package.json",
+      // The server installs with these, so none may count as app-only.
+      ...new Bun.Glob("patches/**").scanSync({ cwd: repositoryRoot }),
+      "patches/@example%2Fserver@1.0.0.patch",
     ]) {
       expect({ file, server: matches(serverPaths, file) }).toEqual({
         file,
@@ -191,6 +192,15 @@ describe("mobile-ota.yml waits for the server release", () => {
         file,
         app: false,
       });
+    }
+  });
+
+  test("starts its own run only for the app's files, so shared ones always wait for a release", () => {
+    for (const path of ota.on.push?.paths ?? []) {
+      if (path.startsWith("!")) continue;
+      expect(path).toMatch(
+        /^(apps\/deskohub-mobile\/|\.github\/workflows\/mobile-ota\.yml$)/
+      );
     }
   });
 

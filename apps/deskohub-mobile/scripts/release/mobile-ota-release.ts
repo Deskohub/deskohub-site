@@ -6,7 +6,7 @@
 //   bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts select \
 //     --main <ref> [--event-commit <sha>] [--commit <sha> [--skip-server-check]]
 //   bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts platforms \
-//     --commit <sha> --published <file> [--republish]
+//     --main <ref> --commit <sha> --published <file> [--republish]
 //
 // `select` prints the commit to publish: the newest commit on main that the
 // server confirmed live covers. It reads GITHUB_TOKEN, GITHUB_REPOSITORY and
@@ -192,10 +192,11 @@ type PublishedApp = (typeof PublishedApps.Type)[number]["published"];
 /**
  * Whether `commit` should replace what a platform serves now. It never
  * replaces a newer app, or an equal one: customers would get a restart prompt
- * for nothing.
+ * for nothing. A published commit that isn't on main can't be compared, and no
+ * later run could either, so that fails instead of holding every update back.
  */
 export const decideReplacement = (
-  commit: string,
+  { commit, main }: { readonly commit: string; readonly main: string },
   published: PublishedApp
 ): MobileOtaDecision => {
   switch (published.type) {
@@ -208,12 +209,18 @@ export const decideReplacement = (
       if (current === null) {
         return { shouldPublish: true, reason: "published commit not recorded" };
       }
-      return isAncestor(current, commit)
-        ? evaluateRangeAtGitRefs(current, commit)
-        : {
-            shouldPublish: false,
-            reason: `the published app ${short(current)} is newer`,
-          };
+      if (isAncestor(current, commit)) {
+        return evaluateRangeAtGitRefs(current, commit);
+      }
+      if (!isAncestor(current, main)) {
+        throw new Error(
+          `The published app's commit ${current} is not on main, so no automatic run can replace it. Run "Mobile OTA update" by hand from main with commit=${commit}`
+        );
+      }
+      return {
+        shouldPublish: false,
+        reason: `the published app ${short(current)} is newer`,
+      };
     }
     case "rollBackToEmbedded": {
       // Someone took the app back. It stays back until the app changes again.
@@ -296,7 +303,7 @@ const main = async () => {
       platform,
       ...(values.republish
         ? { shouldPublish: true, reason: "requested by hand" }
-        : decideReplacement(commit, published)),
+        : decideReplacement({ commit, main: values.main }, published)),
     }));
     print({
       platforms: decisions

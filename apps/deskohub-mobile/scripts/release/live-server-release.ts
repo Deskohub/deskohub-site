@@ -1,7 +1,7 @@
 // Finds the commit of the server release that is confirmed live in production.
 //
 // The proof is the release's own: deploy-workspace-production.yml's `cutover`
-// job succeeds only after both providers served the release, every check
+// job succeeds only after every provider it deploys served the release, every check
 // passed and that was recorded. A release that failed, was rolled back, was
 // replaced or could not record its checks has no successful `cutover` job.
 
