@@ -64,18 +64,20 @@ export type WithdrawalOutcome = Data.TaggedEnum<{
   Received: { readonly receipt: CustomerWithdrawalReceipt };
   /** The answer was unclear, but the order is withdrawn from: no receipt. */
   Recorded: Record<never, never>;
-  /** The answer was unclear; the order can still be withdrawn from. */
-  NotReceived: Record<never, never>;
   /** The answer was unclear; the order can't be withdrawn from, for `reason`. */
   NotReceivedRefused: { readonly reason: CustomerWithdrawalRefusedReason };
-  /** The answer was unclear and so was the check, maybe for a `reason`. */
+  /**
+   * The answer was unclear, and the check didn't find the withdrawal or
+   * failed, maybe for a `reason`.
+   */
   Unconfirmed: { readonly reason: Option.Option<CustomerViewError> };
 }>;
 export const WithdrawalOutcome = Data.taggedEnum<WithdrawalOutcome>();
 
 /**
  * A withdrawal with an unclear answer, settled by the quote the order gives
- * now: the server quotes only an order nobody withdrew from. It is never sent
+ * now. A quote means only that nobody withdrew from the order yet: a request
+ * still on its way can arrive after it. The withdrawal is never sent
  * again on its own, but the customer may: the server answers a repeat with
  * the withdrawal it holds.
  */
@@ -84,7 +86,7 @@ const settleWithdrawal = (
   locale: AppLocale
 ) =>
   readWithdrawalQuote(orderId, locale).pipe(
-    Effect.as(WithdrawalOutcome.NotReceived()),
+    Effect.as(WithdrawalOutcome.Unconfirmed({ reason: Option.none() })),
     Effect.catchTag("CustomerWithdrawalRefused", ({ reason }) =>
       Effect.succeed(
         reason === "already_withdrawn"
@@ -150,8 +152,6 @@ export type WithdrawalStatementQuote = {
 export type WithdrawalConfirmationFailure = Data.TaggedEnum<{
   /** The request was refused or never left: nothing was recorded. */
   Failed: { readonly error: CustomerViewError };
-  /** The answer was unclear, and the server holds no withdrawal. */
-  NotReceived: Record<never, never>;
   /** Nobody knows whether it was recorded, maybe for a `reason`. */
   Unconfirmed: { readonly reason: Option.Option<CustomerViewError> };
 }>;
@@ -299,8 +299,6 @@ export const withdrawalScreenState = ({
       Received: ({ receipt }) =>
         WithdrawalScreenState.Received({ quote: current.quote, receipt }),
       Recorded: () => WithdrawalScreenState.Recorded({ quote: current.quote }),
-      NotReceived: () =>
-        statement(Option.some(WithdrawalConfirmationFailure.NotReceived())),
       NotReceivedRefused: ({ reason }) =>
         WithdrawalScreenState.NotReceived({ reason }),
       Unconfirmed: ({ reason }) =>

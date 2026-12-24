@@ -921,7 +921,6 @@
   "withdrawal_refused_email": "Pokud si myslíš, že stále máš právo odstoupit, napiš na workspace@deskohub.cz.",
   "withdrawal_signed_out_title": "Tvoje přihlášení skončilo",
   "withdrawal_signed_out_body": "Nepodařilo se ověřit, jestli máme tvoje odstoupení. Pokud už je potvrzené, mohlo k nám dorazit. Přihlas se a zkontroluj ho nebo potvrď, případně ho pošli e-mailem na workspace@deskohub.cz.",
-  "withdrawal_not_received": "Ověřili jsme to a tvoje odstoupení zatím neevidujeme. Potvrď ho znovu, nebo ho pošli e-mailem na workspace@deskohub.cz.",
   "withdrawal_not_received_refused": "Žádné odstoupení od tebe neevidujeme. Pokud si myslíš, že na něj stále máš právo, napiš na workspace@deskohub.cz.",
   "withdrawal_unconfirmed": "Nepodařilo se ověřit, jestli jsme tvoje odstoupení přijali. Pro jistotu ho potvrď znovu, dvakrát se nezapočítá. Můžeš ho také poslat e-mailem na workspace@deskohub.cz. Až ho budeme mít, pošleme potvrzení na {email}.",
   "withdrawal_unconfirmed_after_reason": "Nepodařilo se ověřit, jestli jsme tvoje odstoupení přijali. Pokud ho nemůžeš potvrdit tady, pošli ho e-mailem na workspace@deskohub.cz. Až ho budeme mít, pošleme potvrzení na {email}.",

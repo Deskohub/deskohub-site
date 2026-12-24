@@ -312,7 +312,6 @@ const confirmationFailureMessage = (
   WithdrawalConfirmationFailure.$match(failure, {
     Failed: ({ error }) =>
       `${withdrawalErrorMessage(error, locale)} ${m.withdrawal_email_instead({}, { locale })}`,
-    NotReceived: () => m.withdrawal_not_received({}, { locale }),
     Unconfirmed: ({ reason }) => {
       const email = emailWithBreak(receiptEmail);
       return Option.match(reason, {

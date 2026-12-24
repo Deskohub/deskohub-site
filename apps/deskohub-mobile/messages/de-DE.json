@@ -914,7 +914,6 @@
   "withdrawal_refused_email": "Wenn du meinst, dass du noch widerrufen kannst, schreib an workspace@deskohub.cz.",
   "withdrawal_signed_out_title": "Du wurdest abgemeldet",
   "withdrawal_signed_out_body": "Wir konnten nicht prüfen, ob uns dein Widerruf vorliegt. Wenn du ihn schon bestätigt hast, ist er vielleicht bei uns eingegangen. Melde dich an, um das zu prüfen oder ihn zu bestätigen, oder schick ihn per E-Mail an workspace@deskohub.cz.",
-  "withdrawal_not_received": "Wir haben nachgesehen: Dein Widerruf ist noch nicht bei uns eingegangen. Bestätige ihn noch einmal oder schick ihn per E-Mail an workspace@deskohub.cz.",
   "withdrawal_not_received_refused": "Bei uns ist kein Widerruf von dir eingegangen. Wenn du meinst, dass du noch widerrufen kannst, schreib an workspace@deskohub.cz.",
   "withdrawal_unconfirmed": "Wir konnten nicht prüfen, ob dein Widerruf bei uns eingegangen ist. Bestätige ihn zur Sicherheit noch einmal, er zählt nicht doppelt. Du kannst ihn auch per E-Mail an workspace@deskohub.cz schicken. Sobald er bei uns ist, senden wir eine Bestätigung an {email}.",
   "withdrawal_unconfirmed_after_reason": "Wir konnten nicht prüfen, ob dein Widerruf bei uns eingegangen ist. Wenn du ihn hier nicht bestätigen kannst, schick ihn per E-Mail an workspace@deskohub.cz. Sobald er bei uns ist, senden wir eine Bestätigung an {email}.",

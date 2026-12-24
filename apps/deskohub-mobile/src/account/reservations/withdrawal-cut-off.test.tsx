@@ -189,7 +189,13 @@ const { withdrawalEmailAddress } = await import("./withdrawal-email");
 
 const accountRoutes = (path: string) => {
   if (path === "/") return <IndexRoute />;
-  if (path === withdrawalPath) return <WithdrawalScreen orderId={orderId} />;
+  // The native stack keeps the screens below mounted.
+  if (path === withdrawalPath)
+    return Children.toArray(
+      history
+        .filter((entry) => entry === withdrawalPath)
+        .map(() => createElement(WithdrawalScreen, { orderId }))
+    );
   return "an account screen";
 };
 const routes: Record<string, (path: string) => ReactNode> = {
@@ -383,6 +389,22 @@ test.each([
     expect(shownText()).toContain(withdrawalEmailAddress);
   }
 );
+
+test("closing one of two open withdrawals keeps the way to email the other", async () => {
+  const workspace = await openApp();
+  const open = () => shownText().split(confirm).length - 1;
+  await act(async () => go([...history, withdrawalPath]));
+  await until(() => open() === 2);
+  await act(async () => router.back());
+  await until(() => open() === 1);
+
+  workspace.fail("withdrawFromReservation", "session-required");
+  await press(confirm);
+  await until(() => shownText().includes(withdrawalEmailAddress));
+  await sessionIs({ status: "signed-out" });
+  await settledOn("/withdrawal-by-email");
+  await until(() => shownText().includes(mayHaveArrived));
+});
 
 test("signing in again returns to the reservation, once", async () => {
   await openApp((workspace) =>

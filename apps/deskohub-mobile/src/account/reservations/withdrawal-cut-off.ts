@@ -22,9 +22,10 @@ interface OpenWithdrawal {
   readonly locale: AppLocale;
 }
 
-// Outside React, since the screen unmounts as its session ends. In memory
-// only: it names an order, and nothing shows it.
-let openWithdrawal: OpenWithdrawal | undefined;
+// By screen, latest last: the withdrawal may be open twice, and closing one
+// leaves the other. Outside React, since a screen unmounts as its session
+// ends. In memory only: it names an order, and nothing shows it.
+const openWithdrawals = new Map<object, OpenWithdrawal>();
 
 const isReceived = (state: WithdrawalScreenState) =>
   state._tag === "Received" ||
@@ -38,14 +39,16 @@ export const useOpenWithdrawal = (
   state: WithdrawalScreenState
 ) => {
   const received = isReceived(state);
+  const [screen] = useState(() => ({}));
   useLayoutEffect(() => {
-    openWithdrawal = received ? undefined : { orderId, locale };
-  }, [orderId, locale, received]);
+    if (received) openWithdrawals.delete(screen);
+    else openWithdrawals.set(screen, { orderId, locale });
+  }, [screen, orderId, locale, received]);
   useEffect(
     () => () => {
-      openWithdrawal = undefined;
+      openWithdrawals.delete(screen);
     },
-    []
+    [screen]
   );
 };
 
@@ -79,6 +82,7 @@ export const useWithdrawalCutOffState = (
   if (accountId !== lastAccountId) {
     setLastAccountId(accountId);
     if (accountId === undefined && lastAccountId !== undefined) {
+      const openWithdrawal = [...openWithdrawals.values()].at(-1);
       setCutOff(
         openWithdrawal && {
           accountId: lastAccountId,

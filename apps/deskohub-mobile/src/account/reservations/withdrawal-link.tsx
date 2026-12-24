@@ -31,10 +31,14 @@ export function WithdrawalLink({
     <Pressable
       role="link"
       onPress={() =>
-        router.push({
-          pathname: "/reservations/[orderId]/withdraw",
-          params: { orderId },
-        })
+        router.push(
+          {
+            pathname: "/reservations/[orderId]/withdraw",
+            params: { orderId },
+          },
+          // A second tap brings back the same screen instead of another.
+          { dangerouslySingular: true }
+        )
       }
       hitSlop={space.sm}
       style={({ pressed }) => [style, pressed && styles.pressed]}

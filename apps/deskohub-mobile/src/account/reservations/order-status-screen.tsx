@@ -217,10 +217,14 @@ function MoreActions({
                   <Icon icon={ChevronRight} size={20} color={color.ink3} />
                 }
                 onPress={() =>
-                  router.push({
-                    pathname: "/reservations/[orderId]/withdraw",
-                    params: { orderId: order.orderId },
-                  })
+                  router.push(
+                    {
+                      pathname: "/reservations/[orderId]/withdraw",
+                      params: { orderId: order.orderId },
+                    },
+                    // A second tap brings back the same screen, not another.
+                    { dangerouslySingular: true }
+                  )
                 }
               />
             </WhenWithdrawable>
