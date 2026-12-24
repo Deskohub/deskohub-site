@@ -15,6 +15,7 @@ import {
 } from "@deskohub/igloohome";
 import { PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS } from "@deskohub/workspace-backend/features/reservation/fulfillment-run-staleness";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
@@ -315,7 +316,10 @@ describe.skipIf(!database)(
       await Effect.runPromise(
         insertContractWithdrawal(db, { kind: "entry-pack", contractId: passId })
       );
-      return { passId, submittedOn: today };
+      return {
+        passId,
+        submittedOn: plainDateStringSchema.make(today.toString()),
+      };
     };
 
     test.each(["reservation-read", "door-code"] as const)(

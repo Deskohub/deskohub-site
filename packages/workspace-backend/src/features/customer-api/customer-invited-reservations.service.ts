@@ -87,6 +87,9 @@ const makeInvitedReservations = Effect.gen(function* () {
     const live = yield* records.listByIds(
       orders.map(({ providerId }) => providerId)
     );
+    const withdrawn = yield* reservations.findWithdrawn(
+      orders.map(({ row }) => row.id)
+    );
     const liveById = new Map(live.map((record) => [record.id, record]));
     const loadTables = yield* Effect.cached(
       Effect.suspend(() => dotypos.getTables()).pipe(
@@ -110,10 +113,7 @@ const makeInvitedReservations = Effect.gen(function* () {
         providerId,
       }: (typeof orders)[number]) {
         const record = liveById.get(providerId);
-        const facts = {
-          ...row,
-          withdrawn: yield* reservations.isWithdrawn(row.id),
-        };
+        const facts = { ...row, withdrawn: withdrawn.has(row.id) };
         const status = record
           ? getReservationStatus(record, facts)
           : (getLocalReservationStatus(facts) ?? "requires-attention");

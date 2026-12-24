@@ -117,6 +117,7 @@ import {
 import {
   decodeOptionalWorkspaceReservation,
   decodeWorkspaceReservation,
+  findWithdrawnReservationsWithDatabase,
   findWorkspaceReservationByIdWithDatabase,
   isWorkspaceReservationWithdrawnWithDatabase,
   selectCurrentWorkspaceReservationBySessionKey,
@@ -303,6 +304,13 @@ export interface IWorkspaceReservationRepository {
   readonly isWithdrawn: (
     id: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  /** `isWithdrawn` for a list, in one query: the withdrawn ones among `ids`. */
+  readonly findWithdrawn: (
+    ids: ReadonlyArray<WorkspaceReservationId>
+  ) => Effect.Effect<
+    ReadonlySet<WorkspaceReservationId>,
+    EffectDrizzleQueryError
+  >;
   /** Finds the reservation stored under any accepted derivation of one attempt. */
   readonly findByAttemptKeys: (
     checkoutAttemptKeys: readonly CheckoutAttemptKey[]
@@ -1562,6 +1570,10 @@ export class WorkspaceReservationRepository extends Context.Service<
             .pipe(retryDatabaseRead);
           return failed !== undefined;
         }),
+        findWithdrawn: (ids) =>
+          findWithdrawnReservationsWithDatabase(ids, db).pipe(
+            retryDatabaseRead
+          ),
         isWithdrawn: (id) =>
           isWorkspaceReservationWithdrawnWithDatabase(id, db).pipe(
             retryDatabaseRead

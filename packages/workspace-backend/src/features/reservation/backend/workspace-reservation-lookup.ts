@@ -1,7 +1,7 @@
 import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { withCoworkProductFields } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   WorkspaceDatabase,
@@ -57,17 +57,31 @@ export const findWorkspaceReservationByIdWithDatabase = Effect.fn(
   (effect, reservationId) => effect.pipe(Effect.annotateLogs({ reservationId }))
 );
 
-/** Whether its customer withdrew from it (`isWithdrawnReservation`). */
-export const isWorkspaceReservationWithdrawnWithDatabase = Effect.fn(
-  "workspaceReservations.isWithdrawn"
-)(function* (id: WorkspaceReservationId, db: WorkspaceDatabaseClient) {
-  const [withdrawn] = yield* db
+/** Which of them their customer withdrew from (`isWithdrawnReservation`). */
+export const findWithdrawnReservationsWithDatabase = Effect.fn(
+  "workspaceReservations.findWithdrawn"
+)(function* (
+  ids: ReadonlyArray<WorkspaceReservationId>,
+  db: WorkspaceDatabaseClient
+) {
+  if (ids.length === 0) return new Set<WorkspaceReservationId>();
+  const withdrawn = yield* db
     .select({ id: workspaceReservations.id })
     .from(workspaceReservations)
-    .where(and(eq(workspaceReservations.id, id), isWithdrawnReservation))
-    .limit(1);
-  return withdrawn !== undefined;
+    .where(
+      and(inArray(workspaceReservations.id, [...ids]), isWithdrawnReservation)
+    );
+  return new Set(withdrawn.map(({ id }) => id));
 });
+
+/** Whether its customer withdrew from it (`isWithdrawnReservation`). */
+export const isWorkspaceReservationWithdrawnWithDatabase = (
+  id: WorkspaceReservationId,
+  db: WorkspaceDatabaseClient
+) =>
+  findWithdrawnReservationsWithDatabase([id], db).pipe(
+    Effect.map((withdrawn) => withdrawn.has(id))
+  );
 
 export const isWorkspaceReservationWithdrawn = (id: WorkspaceReservationId) =>
   Effect.flatMap(WorkspaceDatabase, ({ db }) =>
