@@ -139,12 +139,10 @@ const run = (
   ).then((result) => ({
     result,
     lines: log.lines,
-    recorded: actionLog
-      .actions()
-      .map(({ operation, changedRecordId }) => ({
-        operation,
-        changedRecordId,
-      })),
+    recorded: actionLog.actions().map(({ operation, changedRecordId }) => ({
+      operation,
+      changedRecordId,
+    })),
   }));
 };
 
