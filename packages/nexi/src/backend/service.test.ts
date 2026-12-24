@@ -1526,7 +1526,7 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
       operationAmount: "4000",
       operationCurrency: "CZK",
     };
-    const verifyOperations = (operations: OrderResponse["operations"]) =>
+    const verifyOperations = (operations: readonly Schema.Json[]) =>
       verify({
         orderStatus: {
           order: { orderId: "order-id", amount: "5000", currency: "CZK" },
