@@ -30,6 +30,7 @@ import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "../../checkout/backend/payment/payment-provider";
 import { ProviderPaymentFinalizationService } from "../../checkout/backend/payment/provider-payment-finalization.service";
+import { hasUnsettledNotification } from "../../checkout/backend/repositories/unsettled-payment-notification";
 import { OpenSpaceTableMoves } from "../../team-table/backend/open-space-table-moves";
 import { reconcileTeamTableHolds } from "../../team-table/backend/reconcile-team-table-holds";
 import { reconcilePassChanges } from "../admin/complete-pass-change";
@@ -101,6 +102,7 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
               inArray(paymentAttempts.state, ["created", "pending"]),
               lte(orders.updatedAt, retryBefore),
               or(
+                hasUnsettledNotification(db, { now: input.now }),
                 lte(
                   paymentAttempts.providerOrderCreatedAt,
                   providerCreatedBefore

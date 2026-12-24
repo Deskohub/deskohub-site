@@ -7,9 +7,12 @@ import { reconcileStalledPaidFulfillments } from "@deskohub/workspace-backend/fe
 import { reconcileLatePayments } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-reconciliation";
 import {
   type PaymentProviderAdapter,
+  PaymentProviderError,
   PaymentProviders,
   type PaymentVerification,
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
+import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
+import { PaymentAttemptRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
 import { UnreportedPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/unreported-payment.repository";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
@@ -19,6 +22,7 @@ import {
   latePaymentRecoveries,
   paymentAttempts,
   reservationPaymentWindows,
+  webhookEvents,
   workspaceReservations,
 } from "@/db/schema";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
@@ -65,7 +69,12 @@ const decodeRecoveryMessage = Schema.decodeUnknownSync(
   Schema.Struct({ paymentAttemptId: paymentAttemptIdSchema })
 );
 
-type ProviderAnswer = "paid" | "unpaid" | "authorized" | "wrong amount";
+type ProviderAnswer =
+  | "paid"
+  | "unpaid"
+  | "authorized"
+  | "wrong amount"
+  | "unreachable";
 
 const verificationFor = (answer: ProviderAnswer): PaymentVerification => ({
   providerOperationId: "synthetic-operation",
@@ -97,7 +106,9 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     queueAvailable = true;
     cancelReservation.mockClear();
     // Each case sees only its own payments.
-    await pool.query("truncate payment_attempts, orders cascade");
+    await pool.query(
+      "truncate webhook_events, payment_attempts, orders cascade"
+    );
   });
 
   const services = () => {
@@ -119,9 +130,12 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
           prepareSession: () => Effect.die("not used"),
           lookup: () => Effect.die("not used"),
           verify: ({ providerOrderId }) =>
-            Effect.sync(() => {
+            Effect.suspend(() => {
               lookups.push(providerOrderId);
-              return verificationFor(answers.get(providerOrderId) ?? "unpaid");
+              const answer = answers.get(providerOrderId) ?? "unpaid";
+              return answer === "unreachable"
+                ? Effect.fail(new PaymentProviderError({ message: "HTTP 503" }))
+                : Effect.succeed(verificationFor(answer));
             }),
         }) satisfies PaymentProviderAdapter,
     });
@@ -180,7 +194,12 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         )
       )
     );
-    return Layer.merge(withReservationPaymentHandlers(collaborators), recovery);
+    const settling = withReservationPaymentHandlers(collaborators);
+    const finalization = ProviderPaymentFinalizationService.Default.pipe(
+      Layer.provide(PaymentAttemptRepository.Default),
+      Layer.provide(settling)
+    );
+    return Layer.mergeAll(settling, recovery, finalization);
   };
 
   /** Both jobs, as Cloud Scheduler runs them this many minutes from now. */
@@ -536,6 +555,176 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       await sweep();
 
       expect(lookups).toEqual([]);
+    });
+  });
+
+  describe("when the provider doesn't answer our lookup", () => {
+    /** An open card payment, alone or beside a QR payment. */
+    const insertOpenCard = async (
+      input: {
+        readonly shared?: boolean;
+        readonly holdMinutesLeft?: number;
+      } = {}
+    ) => {
+      const holdMinutesLeft = input.holdMinutesLeft ?? 20;
+      const reservationId = await insertBooking({
+        payment: "pending",
+        holdMinutesLeft,
+      });
+      const attemptId = await insertAttempt({
+        reservationId,
+        state: "pending",
+      });
+      if (input.shared) {
+        const qrAttemptId = await insertAttempt({
+          reservationId,
+          provider: "fio",
+          state: "pending",
+        });
+        await run(
+          db.insert(reservationPaymentWindows).values({
+            orderId: standaloneReservationOrderId(reservationId),
+            accountKey: "synthetic-account",
+            expiresAt: Temporal.Now.instant().add({ minutes: holdMinutesLeft }),
+            cardAttemptId: attemptId,
+            qrAttemptId,
+          })
+        );
+        await activate(reservationId, qrAttemptId);
+      } else {
+        await activate(reservationId, attemptId);
+      }
+      return { reservationId, attemptId };
+    };
+
+    /** A notification whose processing stopped this many minutes ago. */
+    const insertUnsettledNotification = (
+      attemptId: string,
+      state: "failed" | "received" = "failed",
+      minutesAgo = 3
+    ) => {
+      const eventId = crypto.randomUUID();
+      const at = Temporal.Now.instant().subtract({ minutes: minutesAgo });
+      return run(
+        db.insert(webhookEvents).values({
+          provider: "nexi",
+          eventId,
+          legacyEventId: eventId,
+          paymentAttemptId: paymentAttemptIdSchema.make(attemptId),
+          providerOrderId: `order-${attemptId}`,
+          receivedAt: at,
+          updatedAt: at,
+          state,
+          errorCode:
+            state === "failed" ? "nexi_webhook_verification_failed" : null,
+        })
+      );
+    };
+
+    test.each([
+      { shared: false, state: "failed" },
+      { shared: false, state: "received" },
+      { shared: true, state: "failed" },
+    ] as const)(
+      "confirms a paid booking without a second notification ($state, shared: $shared)",
+      async ({ shared, state }) => {
+        const payment = await insertOpenCard({ shared });
+        await insertUnsettledNotification(payment.attemptId, state);
+        reportPaid(payment.attemptId);
+
+        await sweep();
+        await sweep(6);
+
+        expect(await read(payment)).toMatchObject(confirmed);
+        expect(fulfilled).toEqual([payment.reservationId]);
+
+        await sweep(75);
+        expect(lookups).toHaveLength(1);
+        expect(fulfilled).toHaveLength(1);
+      }
+    );
+
+    test("asks again on the next run while the provider stays away", async () => {
+      const payment = await insertOpenCard();
+      await insertUnsettledNotification(payment.attemptId);
+      answers.set(`order-${payment.attemptId}`, "unreachable");
+
+      expect(await sweep()).toMatchObject({
+        late: { unreportedPayments: { count: 0, failed: 1 } },
+      });
+      await sweep(5);
+      expect(lookups).toHaveLength(2);
+      expect(await read(payment)).toMatchObject({
+        reservation: "held",
+        payment: "pending",
+        attempt: "pending",
+      });
+
+      reportPaid(payment.attemptId);
+      await sweep(10);
+      await sweep(16);
+      expect(await read(payment)).toMatchObject(confirmed);
+      expect(fulfilled).toEqual([payment.reservationId]);
+    });
+
+    test("asks again on the next run about a payment that ended unpaid", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      answers.set(`order-${payment.attemptId}`, "unreachable");
+      await sweep();
+      reportPaid(payment.attemptId);
+
+      await sweep(5);
+
+      await deliverRecoveries();
+      expect(await read(payment)).toMatchObject(refunded);
+    });
+
+    test("settles a paid booking whose hold ran out without any notification", async () => {
+      const payment = await insertOpenCard({ holdMinutesLeft: -11 });
+      reportPaid(payment.attemptId);
+
+      await sweep();
+      await sweep(6);
+
+      expect(await read(payment)).toMatchObject(confirmed);
+      expect(fulfilled).toEqual([payment.reservationId]);
+    });
+
+    test("checks an unpaid open payment again only when a newer notification fails", async () => {
+      const payment = await insertOpenCard();
+      await insertUnsettledNotification(payment.attemptId);
+      await sweep();
+      await sweep(5);
+      expect(lookups).toHaveLength(1);
+
+      await insertUnsettledNotification(payment.attemptId, "failed", -1);
+      reportPaid(payment.attemptId);
+      await sweep(5);
+
+      expect(await read(payment)).toMatchObject({ payment: "paid" });
+    });
+
+    test("leaves an open payment to a notification still being handled", async () => {
+      const payment = await insertOpenCard();
+      await insertUnsettledNotification(payment.attemptId, "received", 0);
+      reportPaid(payment.attemptId);
+
+      await sweep();
+
+      expect(lookups).toEqual([]);
+    });
+
+    test("settles an open payment once when runs overlap", async () => {
+      const payment = await insertOpenCard();
+      await insertUnsettledNotification(payment.attemptId);
+      reportPaid(payment.attemptId);
+
+      await Promise.all([sweep(), sweep(), sweep()]);
+      await sweep(6);
+
+      expect(lookups).toHaveLength(1);
+      expect(fulfilled).toEqual([payment.reservationId]);
+      expect(await read(payment)).toMatchObject(confirmed);
     });
   });
 

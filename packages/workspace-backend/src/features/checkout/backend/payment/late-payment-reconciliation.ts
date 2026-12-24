@@ -1,5 +1,5 @@
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Duration, Effect } from "effect";
+import { Data, Duration, Effect } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { FioPollWake } from "../fio/fio-poll-wake.service";
@@ -13,7 +13,11 @@ import {
 import { recoveryClaimTimeout } from "./late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
-import { PaymentProviders } from "./payment-provider";
+import {
+  type PaymentProviderError,
+  PaymentProviders,
+} from "./payment-provider";
+import { ProviderPaymentFinalizationService } from "./provider-payment-finalization.service";
 
 /** Leaves a new recovery to the message its payment just queued. */
 const recoveryStalledAfter = { minutes: 2 } as const;
@@ -63,81 +67,137 @@ const requeueStalledRecoveries = Effect.fn(
   return { count: requeued.length, failed: failures.length };
 });
 
-const settleUnreportedPayment = Effect.fn(
-  "latePaymentReconciliation.settleUnreportedPayment"
-)(
-  function* ({
-    attempt,
-    correlationId,
-    isSharedWindowCard,
-  }: UnreportedPaymentCheck) {
-    const providers = yield* PaymentProviders;
-    const handlers = yield* OrderPaymentHandlers;
-    const analytics = yield* CheckoutAnalytics;
-    const verification = yield* providers.forAttempt(attempt.provider).verify({
+/** The provider couldn't be asked about a payment. */
+class ProviderDidNotAnswer extends Data.TaggedError("ProviderDidNotAnswer")<{
+  readonly cause?: PaymentProviderError;
+}> {}
+
+/**
+ * Settles a payment that is still open, as its notification would have. One
+ * the provider reports as unfinished stays open.
+ */
+const settleOpenPayment = Effect.fnUntraced(function* ({
+  attempt,
+}: UnreportedPaymentCheck) {
+  const finalization = yield* ProviderPaymentFinalizationService;
+  const result = yield* finalization.finalizePendingProviderPayment({
+    orderId: attempt.orderId,
+    paymentAttemptId: attempt.id,
+    verificationDeadline,
+  });
+  if (result === "provider_verification_failed") {
+    return yield* new ProviderDidNotAnswer();
+  }
+  yield* Effect.logInfo("Open payment checked with its provider", { result });
+  return (
+    result === "paid" || result === "recovery_pending" || result === "terminal"
+  );
+});
+
+const settleEndedPayment = Effect.fnUntraced(function* ({
+  attempt,
+  correlationId,
+  isSharedWindowCard,
+}: UnreportedPaymentCheck) {
+  const providers = yield* PaymentProviders;
+  const handlers = yield* OrderPaymentHandlers;
+  const analytics = yield* CheckoutAnalytics;
+  const verification = yield* providers
+    .forAttempt(attempt.provider)
+    .verify({
       providerOrderId: attempt.providerOrderId,
       correlationId,
       amount: attempt.amount,
       securityToken: attempt.securityToken,
       deadline: verificationDeadline,
-    });
-    if (verification.mismatches.length > 0) {
-      yield* Effect.logError(
-        "A payment that ended unpaid doesn't match what its provider reports and needs operator review",
-        { mismatches: verification.mismatches }
-      );
-      return false;
-    }
-    if (verification.status !== "success") {
-      if (verification.status === "pending" && verification.mayHoldMoney) {
-        yield* Effect.logError(
-          "A payment that ended unpaid may hold money at its provider",
-          { providerStatus: verification.providerStatus }
-        );
-      }
-      return false;
-    }
-
-    yield* Effect.logWarning(
-      "Provider reports a payment that ended unpaid as paid"
+    })
+    .pipe(
+      Effect.mapError((cause) =>
+        cause.invalidInput ? cause : new ProviderDidNotAnswer({ cause })
+      )
     );
-    const { orderId } = attempt;
-    const { reservation: handler } = handlers.byKind;
-    if (!handler) return yield* Effect.die("Reservations have no handler.");
-    const { providerOperationId, providerStatus } = verification;
-    const paidAt = yield* currentPreciseInstant;
-    const recovery = handler.startRecovery({
-      orderId,
-      paymentAttemptId: attempt.id,
-      providerOperationId,
-      providerStatus,
-      verifiedPaidAt: paidAt,
-    });
-    if (!isSharedWindowCard) {
-      yield* recovery;
-      return true;
+  if (verification.mismatches.length > 0) {
+    yield* Effect.logError(
+      "A payment that ended unpaid doesn't match what its provider reports and needs operator review",
+      { mismatches: verification.mismatches }
+    );
+    return false;
+  }
+  if (verification.status !== "success") {
+    if (verification.status === "pending" && verification.mayHoldMoney) {
+      yield* Effect.logError(
+        "A payment that ended unpaid may hold money at its provider",
+        { providerStatus: verification.providerStatus }
+      );
     }
+    return false;
+  }
 
-    const transition = yield* handler.markPaid({
-      id: attempt.id,
-      orderId,
-      providerOperationId,
-      providerStatus,
-      paidAt,
-    });
-    if (transition.settlement === "recovery_pending") yield* recovery;
-    if (transition.settlement) return true;
-    if (transition.changed) {
-      yield* analytics.paymentCompleted({
-        attempt: transition.attempt,
-        timestamp: transition.timestamp,
-      });
-    }
-    yield* handler.scheduleFulfillment({
-      orderId,
-      paymentAttemptId: attempt.id,
-    });
+  yield* Effect.logWarning(
+    "Provider reports a payment that ended unpaid as paid"
+  );
+  const { orderId } = attempt;
+  const { reservation: handler } = handlers.byKind;
+  if (!handler) return yield* Effect.die("Reservations have no handler.");
+  const { providerOperationId, providerStatus } = verification;
+  const paidAt = yield* currentPreciseInstant;
+  const recovery = handler.startRecovery({
+    orderId,
+    paymentAttemptId: attempt.id,
+    providerOperationId,
+    providerStatus,
+    verifiedPaidAt: paidAt,
+  });
+  if (!isSharedWindowCard) {
+    yield* recovery;
     return true;
+  }
+
+  const transition = yield* handler.markPaid({
+    id: attempt.id,
+    orderId,
+    providerOperationId,
+    providerStatus,
+    paidAt,
+  });
+  if (transition.settlement === "recovery_pending") yield* recovery;
+  if (transition.settlement) return true;
+  if (transition.changed) {
+    yield* analytics.paymentCompleted({
+      attempt: transition.attempt,
+      timestamp: transition.timestamp,
+    });
+  }
+  yield* handler.scheduleFulfillment({
+    orderId,
+    paymentAttemptId: attempt.id,
+  });
+  return true;
+});
+
+const settlePayment = Effect.fnUntraced(function* (
+  check: UnreportedPaymentCheck
+) {
+  return check.isOpen
+    ? yield* settleOpenPayment(check)
+    : yield* settleEndedPayment(check);
+});
+
+const settleUnreportedPayment = Effect.fn(
+  "latePaymentReconciliation.settleUnreportedPayment"
+)(
+  function* (check: UnreportedPaymentCheck, checkedAt: Temporal.Instant) {
+    const unreported = yield* UnreportedPaymentRepository;
+    return yield* settlePayment(check).pipe(
+      // The next run asks again instead of waiting out the usual spacing.
+      Effect.tapErrorTag("ProviderDidNotAnswer", () =>
+        unreported.returnCheck({
+          paymentAttemptId: check.attempt.id,
+          checkedAt,
+          dueSince: checkedAt.subtract(recentRecheckAfter),
+        })
+      )
+    );
   },
   (effect, { attempt }) =>
     effect.pipe(
@@ -149,9 +209,10 @@ const settleUnreportedPayment = Effect.fn(
 );
 
 /**
- * Asks the provider about card payments that ended unpaid here. Their
- * notification may never arrive, and the status page checks only while a
- * customer has it open.
+ * Asks the provider about card payments whose outcome nobody else follows up:
+ * those that ended unpaid here, and open ones whose notification never settled
+ * or whose hold ran out. The notification may never arrive again, and the
+ * status page checks only while a customer has it open.
  */
 const settleUnreportedPayments = Effect.fn(
   "latePaymentReconciliation.settleUnreportedPayments"
@@ -170,7 +231,7 @@ const settleUnreportedPayments = Effect.fn(
   });
   const [settled, failures] = yield* Effect.partition(
     checks,
-    settleUnreportedPayment,
+    (check) => settleUnreportedPayment(check, now),
     { concurrency: unreportedConcurrency }
   );
   return { count: settled.filter(Boolean).length, failed: failures.length };

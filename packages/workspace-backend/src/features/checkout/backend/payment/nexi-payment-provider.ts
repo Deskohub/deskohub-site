@@ -216,6 +216,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
           currency: currencyOverride ?? currency,
           securityToken: input.securityToken,
           deadline: input.deadline,
+          ...(input.patient && { patient: true }),
         })
         .pipe(
           Effect.mapError(

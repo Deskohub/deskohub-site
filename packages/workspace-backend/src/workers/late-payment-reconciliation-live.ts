@@ -7,8 +7,10 @@ import { PaidFulfillmentQueueService } from "../features/checkout/backend/fulfil
 import { reconcileLatePayments } from "../features/checkout/backend/payment/late-payment-reconciliation";
 import { LatePaymentRecoveryQueueService } from "../features/checkout/backend/payment/late-payment-recovery-queue.service";
 import { OrderPaymentHandlers } from "../features/checkout/backend/payment/order-payment-handlers.service";
+import { ProviderPaymentFinalizationService } from "../features/checkout/backend/payment/provider-payment-finalization.service";
 import { makeReservationOrderPaymentHandler } from "../features/checkout/backend/payment/reservation-order-payment-handler";
 import { LatePaymentRecoveryRepository } from "../features/checkout/backend/repositories/late-payment-recovery.repository";
+import { PaymentAttemptRepository } from "../features/checkout/backend/repositories/payment-attempt.repository";
 import { livePaymentLifecycleRepository } from "../features/checkout/backend/repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "../features/checkout/backend/repositories/qr-payment.repository";
 import { UnreportedPaymentRepository } from "../features/checkout/backend/repositories/unreported-payment.repository";
@@ -46,24 +48,30 @@ const reservationPaymentHandler = Layer.effect(
   )
 );
 
-const LatePaymentReconciliationLive = Layer.mergeAll(
-  reservationPaymentHandler,
-  WorkerPaymentProviders,
-  UnreportedPaymentRepository.Default,
-  QrPaymentRepository.Default,
-  fioPollWake.pipe(Layer.provide(FioAccountPollRepository.Default)),
-  CheckoutAnalyticsLive.pipe(Layer.provide(WorkspaceServerAnalyticsLayer))
-).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      PaidFulfillmentQueueService.Default,
-      LatePaymentRecoveryQueueService.Default,
-      LatePaymentRecoveryRepository.Default
+const LatePaymentReconciliationLive =
+  ProviderPaymentFinalizationService.Default.pipe(
+    Layer.provide(PaymentAttemptRepository.Default),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        reservationPaymentHandler,
+        WorkerPaymentProviders,
+        UnreportedPaymentRepository.Default,
+        QrPaymentRepository.Default,
+        fioPollWake.pipe(Layer.provide(FioAccountPollRepository.Default)),
+        CheckoutAnalyticsLive.pipe(Layer.provide(WorkspaceServerAnalyticsLayer))
+      )
     )
-  ),
-  Layer.provide(ConfiguredCloudTasksPublisher),
-  Layer.provideMerge(WorkspaceDatabase.Default)
-);
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        PaidFulfillmentQueueService.Default,
+        LatePaymentRecoveryQueueService.Default,
+        LatePaymentRecoveryRepository.Default
+      )
+    ),
+    Layer.provide(ConfiguredCloudTasksPublisher),
+    Layer.provideMerge(WorkspaceDatabase.Default)
+  );
 
 /** The late-payment reconciliation over the worker's services, built per run. */
 export const runWorkerLatePaymentReconciliation = (input: {

@@ -892,6 +892,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         makeOrderInconclusive: (id: string) => {
           inconclusiveProviderOrders.add(id);
         },
+        makeOrderConclusive: (id: string) => {
+          inconclusiveProviderOrders.delete(id);
+        },
         advanceDuringPay: () => {
           beforeAdmission = TestClock.adjust("2 seconds");
         },
@@ -1673,6 +1676,34 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           invoices: 1,
         },
       ]);
+    });
+
+    test("reconciliation settles a paid purchase within minutes when Nexi didn't answer the notification's lookup", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000);
+      const now = Temporal.Now.instant();
+      await payment.pay(now);
+      const [providerOrder] = payment.providerOrders;
+      assert(providerOrder);
+      payment.makeOrderInconclusive(providerOrder);
+      await expect(payment.notify("success")).rejects.toThrow();
+      payment.makeOrderConclusive(providerOrder);
+
+      expect(await payment.reconcile(now.add({ minutes: 1 }))).toMatchObject({
+        paymentsChecked: 0,
+      });
+      expect(await payment.reconcile(now.add({ minutes: 6 }))).toMatchObject({
+        paymentsChecked: 1,
+      });
+
+      const { rows } = await db.pool.query(
+        "select payment_state from orders where id = $1",
+        [payment.orderId]
+      );
+      expect(rows).toEqual([{ payment_state: "paid" }]);
+      expect(payment.mail).toHaveLength(1);
+      await payment.reconcile(now.add({ minutes: 12 }));
+      expect(payment.mail).toHaveLength(1);
     });
 
     test("reconciliation rotates past an inconclusive Nexi order at batch size one", async () => {
