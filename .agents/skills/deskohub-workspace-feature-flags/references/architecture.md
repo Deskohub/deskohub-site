@@ -1,6 +1,6 @@
 # Workspace feature-flag architecture
 
-PostHog is the source of truth for flag keys, variants, and payload types. Workspace commits its generated contract (`packages/workspace-domain/src/features/feature-flags/generated/contract.ts`) and a definitions snapshot (`apps/deskohub-workspace/features/feature-flags/generated/flag-snapshot.ts`), so builds don't need the management API or its credential. Builds never regenerate the contract; a Vercel build only refreshes the snapshot (see below).
+PostHog is the source of truth for flag keys, variants, and payload types. Workspace commits its generated contract (`packages/workspace-domain/src/features/feature-flags/generated/contract.ts`) and a definitions snapshot (`packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts`), so builds don't need the management API or its credential. Builds never regenerate the contract; a Vercel build only refreshes the snapshot (see below).
 
 ## Sync the contract
 
@@ -17,7 +17,9 @@ The sync writes the contract when it changed and the snapshot every time. The ta
 `generated/flag-snapshot.ts` records, for every contract key, the constant value `getConstantEnabledValue` gave it (`null` when it depends on the request) and `generatedAt`, the instant the definitions were read. Never edit it by hand.
 
 - `feature-flags:snapshot` (`sync-posthog-feature-flags.ts --build`) runs before `build:compile`. On Vercel it rewrites the snapshot for the committed contract's keys from live definitions, so a deployment's snapshot is as old as the deployment. Outside Vercel it does nothing, so local builds don't dirty the checkout. A missing key or a failed list keeps the committed snapshot with a warning; the build never fails on it.
-- The runtime uses the snapshot only while it's at most 7 days old (`featureFlagSnapshotMaxAge` in `backend/feature-flag-classification.ts`), and not when it's dated more than a few minutes in the future. A deployment older than that loses the fallback, because flags may have changed since; it then behaves as if no snapshot existed.
+- The backend image gets the same snapshot. The refresh logs it, `production-build.ts` finds it in the website's production build output, and the `gcp-stage` job of `deploy-workspace-production.yml` writes it into the image's build context with `sync-posthog-feature-flags.ts --release`. So GitHub needs no PostHog key, a release reads the definitions once, and both sides start from the same answers. The snapshot comes from definitions alone, never from overrides. When the website build couldn't read PostHog, the backend release goes ahead with the committed snapshot and shows a GitHub warning with its read time and expiry; run the workflow again from `main` once PostHog answers. It doesn't fail, because an old snapshot can only close released features. A website build during an outage without a snapshot within its age limit already fails on its own, before the backend is staged.
+- The backend preview pilot and local images carry the committed snapshot.
+- The runtime uses the snapshot only while it's at most 7 days old (`featureFlagSnapshotMaxAge` in `backend/feature-flag-classification.ts`), and not when it's dated more than a few minutes in the future. A deployment older than that loses the fallback, because flags may have changed since; it then behaves as if no snapshot existed. This also holds when nothing is released for 7 days: a backend process that then starts while PostHog is unreachable keeps every flag closed until PostHog answers. Starting the production workflow from `main` renews the snapshot without a code change.
 
 ## Runtime evaluation
 
@@ -71,7 +73,7 @@ Keep the package Node service a thin typed wrapper around one lazily created SDK
 
 ## Deployment-scoped overrides
 
-`POSTHOG_FEATURE_FLAG_OVERRIDES` is an optional server-only JSON object of flag keys to booleans. Use it only for isolated development or protected-preview validation, never for rollout management or to change PostHog's stored definitions. It is also the emergency override outside production: it wins over live, last-known and snapshot values. Production rejects overrides, so there the emergency path is to change the flag in PostHog, which wins as soon as the list answers, and redeploy, which refreshes the snapshot. A redeploy while the list is failing keeps the committed snapshot, so it doesn't guarantee the change takes effect:
+`POSTHOG_FEATURE_FLAG_OVERRIDES` is an optional server-only JSON object of flag keys to booleans. Use it only for isolated development or protected-preview validation, never for rollout management or to change PostHog's stored definitions. It is also the emergency override outside production: it wins over live, last-known and snapshot values. Production rejects overrides, so there the emergency path is to change the flag in PostHog, which wins as soon as the list answers, and redeploy, which refreshes the website's and the backend's snapshot. A redeploy while the list is failing keeps the committed snapshot, so it doesn't guarantee the change takes effect:
 
 ```env
 POSTHOG_FEATURE_FLAG_OVERRIDES={"discount_codes":true}
