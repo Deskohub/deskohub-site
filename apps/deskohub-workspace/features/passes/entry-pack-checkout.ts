@@ -44,8 +44,6 @@ export function getEntryPackDetailsPath(
   return `/${locale}${entryPackCheckoutPath}?${query}`;
 }
 
-export type { PassPurchaseBuyer as EntryPackBuyer } from "./pass-purchase-details";
-
 const entryPackOrderFields = {
   orderId: orderIdSchema,
   locale: Schema.Literals(locales),

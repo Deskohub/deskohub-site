@@ -1,11 +1,13 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import {
   getLegalDocumentVersion,
   type LegalDocumentVersionOptions,
+} from "@deskohub/workspace-domain/features/legal/legal-document-version";
+import {
+  type LegalDocumentKey,
   legalDocumentHashAlgorithm,
-} from "@deskohub/workspace-domain/features/legal/document-version";
-import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
-import type { LegalDocumentKey } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
+} from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { makePaymentSubmitLegalEvidence } from "../checkout/backend/checkout/payment-submit-evidence";
 
 /** The documents a customer accepts when they submit a payment. */
