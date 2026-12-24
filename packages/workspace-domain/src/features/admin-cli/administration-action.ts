@@ -39,8 +39,9 @@ export type AdministrationActionOutcome =
  *
  * - `changed`: it made the change;
  * - `unchanged`: it had nothing to do, as what it asked for already held;
- * - `pending`: it stored the change, which isn't finished yet. Don't predict
- *   how it ends, also when it is already being undone;
+ * - `pending`: it stored the change, which isn't finished yet, also when the
+ *   request then fails but the server still makes the change. Don't predict
+ *   how it ends, even when it is already being undone;
  * - `changed-then-failed`: it made the change, and the error it fails with is
  *   about a later step. Report it only once the change can't be undone;
  * - `failed`: the change wasn't made. The value is a fixed error tag or

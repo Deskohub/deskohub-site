@@ -29,6 +29,7 @@ import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-b
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
+import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
@@ -60,14 +61,20 @@ import { CustomerAuthentication } from "@/features/account/backend/customer-auth
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
+import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
+import { ManualInvoiceCreationRequests } from "@/features/accounting/admin/manual-invoice-creation-requests.service";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
+import { InvoiceArchiveRepository } from "@/features/accounting/backend/invoice-archive.repository";
+import { InvoiceCancellationRepository } from "@/features/accounting/backend/invoice-cancellation.repository";
+import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
 import { InvoiceCancellationNotices } from "@/features/accounting/backend/invoice-cancellation-notices";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { getInvoicePresentation } from "@/features/accounting/invoice-presentation";
+import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
 import { handleCheckoutPaymentReturn } from "@/features/checkout/backend/checkout/checkout-payment-return-route.server";
@@ -427,6 +434,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       let failSend = false;
       let failInvitationSend = false;
       let failInternalInvoice = false;
+      let refuseInvoices = false;
       let beforeAdmission = Effect.void;
       let beforeProviderCreation = Effect.void;
       let beforeOrderLock = Effect.void;
@@ -514,6 +522,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 mail.push(message);
               } else {
                 deliveryAttempts.push(key);
+                if (refuseInvoices)
+                  return Effect.fail(
+                    new EmailServiceError("Synthetic invoice email failure.")
+                  );
                 if (
                   key.startsWith("workspace-invoice-internal-") &&
                   failInternalInvoice
@@ -817,6 +829,48 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         deliveryAttempts,
         rejectInternalInvoice: () => {
           failInternalInvoice = true;
+        },
+        refuseInvoices: (refuse: boolean) => {
+          refuseInvoices = refuse;
+        },
+        /** Staff resend the invoice; answers what its record says. */
+        recordResend: async (invoiceId: string) => {
+          const storage = Layer.mergeAll(
+            ManualInvoiceCreationRequests.Default,
+            InvoiceArchiveRepository.Default,
+            InvoiceCancellationRepository.Default
+          ).pipe(
+            Layer.provide(
+              Layer.succeed(AccountingSnapshotKeyService, {
+                getActive: Effect.succeed(key),
+                getById: () => Effect.succeed(key),
+              })
+            ),
+            Layer.provide(accounting)
+          );
+          const administration = InvoiceAdministrationService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                accounting,
+                storage,
+                invoiceDelivery,
+                invoiceDeliveryLedger,
+                Layer.mock(InvoiceCancellationService, {}),
+                Layer.mock(DotyposService, {}),
+                Layer.mock(ReservationAdministrationService, {})
+              )
+            )
+          );
+          const { record } = await Effect.runPromise(
+            storedActionOf(
+              "administration.resendInvoice",
+              { accountId, email },
+              Effect.flatMap(InvoiceAdministrationService, (invoices) =>
+                invoices.retry(invoiceId)
+              ).pipe(Effect.provide(administration))
+            ).pipe(Effect.provide(db.layer))
+          );
+          return record;
         },
         rejectConfirmationFor: (id: string) => {
           rejectedConfirmations.add(`entry-pack-purchase:${id}`);
@@ -2145,6 +2199,43 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expectedStatus
       );
       expect(purchase.providerOrders).toHaveLength(1);
+    });
+
+    test("a pass invoice staff resend is pending while the reconciliation still sends it", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(
+        db,
+        115_000,
+        undefined,
+        requestedInvoice
+      );
+      payment.refuseInvoices(true);
+      expect(await payment.pay()).toMatchObject({ status: "paid" });
+      const read = () =>
+        db.pool
+          .query(
+            `select o.fulfillment_state, i.id as invoice_id, d.audience, d.state
+             from orders o
+             join invoices i on i.payment_attempt_id = o.active_payment_attempt_id
+             join invoice_email_deliveries d on d.invoice_id = i.id
+             where o.id = $1 order by d.audience`,
+            [payment.orderId]
+          )
+          .then(({ rows }) => rows);
+      const [{ invoice_id: invoiceId }] = await read();
+      expect(await payment.recordResend(invoiceId)).toBe("pending");
+      expect(await read()).toMatchObject([
+        { fulfillment_state: "awaiting_delivery", state: "failed" },
+        { fulfillment_state: "awaiting_delivery", state: "failed" },
+      ]);
+
+      payment.refuseInvoices(false);
+      await payment.reconcile(Temporal.Now.instant().add({ minutes: 10 }));
+      expect(await read()).toMatchObject([
+        { fulfillment_state: "fulfilled", state: "accepted" },
+        { fulfillment_state: "fulfilled", state: "accepted" },
+      ]);
+      expect(await payment.recordResend(invoiceId)).toBe("replayed");
     });
 
     test("retries only the failed internal invoice copy after confirming the purchase", async () => {

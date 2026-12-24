@@ -36,6 +36,7 @@ import { reconcilePassChanges } from "../admin/complete-pass-change";
 import { entryPackGiftInvitationDue } from "./entry-pack-gift";
 import { settlePassPurchase } from "./entry-pack-settlement";
 import { hasPendingPassChange } from "./pass-administration-pending";
+import { unfinishedPassFulfillmentStates } from "./unfinished-pass-purchase";
 import { PassDayMoves } from "./unlimited-pass-day-moves";
 import { releaseUnlimitedPassDays } from "./unlimited-pass-holds";
 
@@ -128,10 +129,10 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
                 and(
                   eq(orders.paymentState, "paid"),
                   or(
-                    inArray(orders.fulfillmentState, [
-                      "not_started",
-                      "awaiting_delivery",
-                    ]),
+                    inArray(
+                      orders.fulfillmentState,
+                      unfinishedPassFulfillmentStates
+                    ),
                     entryPackGiftInvitationDue(input.now)
                   )
                 ),

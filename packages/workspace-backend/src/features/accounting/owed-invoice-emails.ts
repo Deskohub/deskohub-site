@@ -7,9 +7,14 @@ import type { InvoiceEmailDeliveryError } from "./invoice-email-delivery-error";
 /**
  * What sending the emails an invoice still owes achieved. The customer's
  * email decides; the internal copy decides only when the customer's wasn't
- * owed.
+ * owed. `still_sending` is an email this request couldn't deliver, but a
+ * scheduled run still sends.
  */
-export type OwedInvoiceEmails = "delivered" | "none_owed" | "not_delivered";
+export type OwedInvoiceEmails =
+  | "delivered"
+  | "none_owed"
+  | "not_delivered"
+  | "still_sending";
 
 /** What a delivery achieved that failed for one of its emails. */
 export const owedEmailsAfterFailure = ({
@@ -26,20 +31,17 @@ export const owedEmailsAfterDelivery = (delivery: {
   return delivery.needsAttention ? "not_delivered" : "none_owed";
 };
 
-const notDelivered = { failed: "InvoiceEmailNotDelivered" } as const;
-
 /** Reports a request that sent, or tried to send, what an invoice owed. */
 export const reportOwedEmails = (emails: OwedInvoiceEmails) =>
   reportAnswer(emails, {
     delivered: "changed",
     none_owed: "unchanged",
-    not_delivered: notDelivered,
+    not_delivered: { failed: "InvoiceEmailNotDelivered" },
+    still_sending: "pending",
   });
 
 /** {@link reportOwedEmails} for a request that fails with the delivery's error. */
-export const reportOwedEmailsFailure = (error: InvoiceEmailDeliveryError) =>
-  reportVerdict(
-    owedEmailsAfterFailure(error) === "delivered"
-      ? "changed-then-failed"
-      : notDelivered
-  );
+export const reportOwedEmailsFailure = (emails: OwedInvoiceEmails) =>
+  emails === "delivered"
+    ? reportVerdict("changed-then-failed")
+    : reportOwedEmails(emails);

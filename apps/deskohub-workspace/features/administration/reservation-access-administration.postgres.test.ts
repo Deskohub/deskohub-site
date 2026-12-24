@@ -12,6 +12,7 @@ import {
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { processPaidFulfillmentMessage } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-consumer";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { NodeCrypto } from "@effect/platform-node";
@@ -137,67 +138,29 @@ const setUp = async (options: {
     )
   );
   const locale = Layer.mock(CustomerEmailLocaleService, {
-    byDotyposCustomer: () => Effect.succeed({ kind: "guest" }),
+    byDotyposCustomer: () =>
+      Effect.as(
+        Effect.suspend(() => whileConfirming),
+        { kind: "guest" }
+      ),
   });
   const reservations = Layer.mock(WorkspaceReservationService, {
     getAccessTarget: () => Effect.sync(() => ({ reservedFrom, reservedUntil })),
     getReservation: () =>
-      Effect.map(
-        Effect.suspend(() => whileConfirming),
-        () =>
-          workspaceReservationDetailsFixture({
-            id: reservationId,
-            dotyposReservationId,
-            dotyposCustomerId: reservation.dotyposCustomerId,
-            customer: {
-              ...dotyposCustomerFixture(reservation.dotyposCustomerId),
-              email: testEmailAddress("access-records"),
-            },
-            reservedFrom,
-            reservedUntil,
-          })
+      Effect.sync(() =>
+        workspaceReservationDetailsFixture({
+          id: reservationId,
+          dotyposReservationId,
+          dotyposCustomerId: reservation.dotyposCustomerId,
+          customer: {
+            ...dotyposCustomerFixture(reservation.dotyposCustomerId),
+            email: testEmailAddress("access-records"),
+          },
+          reservedFrom,
+          reservedUntil,
+        })
       ),
   });
-  const fulfillment = ReservationFulfillment.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        FulfillmentLedger.Default,
-        recordCheckoutAnalytics().layer,
-        reservations,
-        locale,
-        Layer.mock(DotyposService, {
-          updateCustomerBillingDetails: () => Effect.void,
-        }),
-        Layer.mock(WorkspaceCheckoutAccessCodeService, {
-          resolveCustomerAccessCode: () =>
-            Effect.sync(() => ({
-              code: "access-code",
-              accessStartsAt: reservedFrom,
-              accessEndsAt: reservedUntil,
-            })),
-        }),
-        Layer.mock(ReservationAuthorDirectory, {
-          describe: () => Effect.succeed(new Map()),
-        }),
-        ReservationInvoiceService.Default.pipe(
-          Layer.provide(InvoiceEmailDeliveryService.Default),
-          Layer.provide(InvoiceCancellationNotices.Default),
-          Layer.provide(
-            Layer.mock(DotyposService, {
-              updateCustomerBillingDetails: () => Effect.void,
-            })
-          )
-        ),
-        WorkspaceReservationEmailService.Default.pipe(
-          Layer.provide(NoReservationInvitations),
-          Layer.provide(WorkspaceCheckoutNetworkDetailsService.Default),
-          Layer.provide(locale)
-        )
-      )
-    ),
-    Layer.provide(mail),
-    Layer.provide(WorkspaceReservationRepository.Default)
-  );
   const access = ReservationAccessService.Default.pipe(
     Layer.provide(ReservationAccessRepository.Default),
     Layer.provide(NodeCrypto.layer),
@@ -223,9 +186,47 @@ const setUp = async (options: {
       })
     )
   );
+  const fulfillment = ReservationFulfillment.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        FulfillmentLedger.Default,
+        recordCheckoutAnalytics().layer,
+        reservations,
+        locale,
+        Layer.mock(DotyposService, {
+          updateCustomerBillingDetails: () => Effect.void,
+        }),
+        WorkspaceCheckoutAccessCodeService.Default.pipe(Layer.provide(access)),
+        Layer.mock(ReservationAuthorDirectory, {
+          describe: () => Effect.succeed(new Map()),
+        }),
+        ReservationInvoiceService.Default.pipe(
+          Layer.provide(InvoiceEmailDeliveryService.Default),
+          Layer.provide(InvoiceCancellationNotices.Default),
+          Layer.provide(
+            Layer.mock(DotyposService, {
+              updateCustomerBillingDetails: () => Effect.void,
+            })
+          )
+        ),
+        WorkspaceReservationEmailService.Default.pipe(
+          Layer.provide(NoReservationInvitations),
+          Layer.provide(WorkspaceCheckoutNetworkDetailsService.Default),
+          Layer.provide(locale)
+        )
+      )
+    ),
+    Layer.provide(mail),
+    Layer.provide(WorkspaceReservationRepository.Default)
+  );
   const runtime = ManagedRuntime.make(
     ReservationAccessAdministration.Default.pipe(
       Layer.provide(Layer.mergeAll(access, fulfillment, reservations)),
+      Layer.provideMerge(kit.layer())
+    )
+  );
+  const queue = ManagedRuntime.make(
+    Layer.merge(fulfillment, FulfillmentLedger.Default).pipe(
       Layer.provideMerge(kit.layer())
     )
   );
@@ -257,6 +258,13 @@ const setUp = async (options: {
         providerCredentialRemoved: true,
         reservationId,
       }),
+    /** Delivers the order's own queue message; answers whether it is done. */
+    deliverQueueMessage: () =>
+      queue.runPromise(
+        processPaidFulfillmentMessage({ orderId: reservationId }).pipe(
+          Effect.isSuccess
+        )
+      ),
     grant: () =>
       kit.query(
         "select * from reservation_access_grants where workspace_reservation_id = $1",
@@ -285,7 +293,10 @@ const setUp = async (options: {
     /** Refuses the emails whose idempotency key `refused` matches. */
     refuseEmails: (refused: (key: string) => boolean) =>
       provider.respondWith((key) => (refused(key) ? "refuse" : "accept")),
-    [Symbol.asyncDispose]: () => runtime.dispose(),
+    [Symbol.asyncDispose]: async () => {
+      await runtime.dispose();
+      await queue.dispose();
+    },
   };
 };
 
@@ -363,6 +374,29 @@ describe.skipIf(!testDatabase)(
         booking.takeOverAs(state);
         expect(await booking.retry()).toBe("pending");
         expect(await booking.grant()).toMatchObject([{ state }]);
+      }
+    );
+
+    // Nothing stored says whether that message still comes, so the record
+    // doesn't guess: the documented exception to `pending`.
+    test.each([
+      ["confirmation", { grant: "issued", fulfilled: false }, stillOwed],
+      ["invoice", { grant: "issued", owesInvoice: true }, stillOwed],
+      ["door code", { grant: "failed", fulfilled: false }, accessNotIssued],
+    ] as const)(
+      "a change that couldn't complete the %s failed, although the order's own queue message completes it later",
+      async (owed, booked, recorded) => {
+        await using booking = await setUp(booked);
+        booking.refuseEmails(every);
+        booking.lockAnswers(owed !== "door code");
+        expect(await booking.deliverQueueMessage()).toBe(false);
+        expect(
+          await (owed === "door code" ? booking.retry() : booking.refresh())
+        ).toBe(recorded);
+        booking.refuseEmails(none);
+        booking.lockAnswers(true);
+        expect(await booking.deliverQueueMessage()).toBe(true);
+        expect(await booking.refresh()).toBe("replayed");
       }
     );
 

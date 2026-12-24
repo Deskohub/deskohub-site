@@ -62,6 +62,7 @@ import type {
   AdministrationActor,
   AdministrationSource,
 } from "@deskohub/workspace-domain/features/administrators/administration-source";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { defaultPhoneRegion } from "@deskohub/workspace-domain/features/i18n/phone-region";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -98,6 +99,7 @@ import {
   isFindableAdministrationCustomer,
 } from "../../administration/customer-identity";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
+import { isPassInvoiceStillSent } from "../../passes/backend/unfinished-pass-purchase";
 import { AccountingStorage } from "../accounting-storage";
 import { renderCorrectiveDocumentPdfFile } from "../backend/corrective-document-pdf";
 import {
@@ -143,6 +145,7 @@ import {
   normalizeManualInvoiceLines,
 } from "../manual-invoice";
 import {
+  type OwedInvoiceEmails,
   owedEmailsAfterDelivery,
   owedEmailsAfterFailure,
   reportOwedEmails,
@@ -373,7 +376,8 @@ type ManualInvoiceCreationClaim = Effect.Success<
 >;
 
 const makeInvoiceAdministrationService = Effect.gen(function* () {
-  const { transaction } = yield* WorkspaceDatabase;
+  const database = yield* WorkspaceDatabase;
+  const { transaction } = database;
   const invoices = yield* InvoiceRepository;
   const deliveries = yield* InvoiceEmailDeliveryService;
   const deliveryLedger = yield* InvoiceEmailDeliveryRepository;
@@ -791,14 +795,33 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
         reservationId,
       } satisfies InvoiceAdministrationRetryResult;
     }
+    const { paymentAttemptId } = stored;
+    const orStillSending = (owed: OwedInvoiceEmails) =>
+      owed === "not_delivered" && paymentAttemptId !== null
+        ? isPassInvoiceStillSent(
+            paymentAttemptIdSchema.make(paymentAttemptId)
+          ).pipe(
+            Effect.provideService(WorkspaceDatabase, database),
+            Effect.map((sent) => (sent ? "still_sending" : owed)),
+            Effect.orElseSucceed(() => owed)
+          )
+        : Effect.succeed(owed);
     const result = yield* deliveries
       .deliverByInvoiceId({ invoiceId: id })
-      .pipe(Effect.tapError(reportOwedEmailsFailure));
+      .pipe(
+        Effect.tapError((error) =>
+          orStillSending(owedEmailsAfterFailure(error)).pipe(
+            Effect.flatMap(reportOwedEmailsFailure)
+          )
+        )
+      );
     const retried = {
       changed: result.status === "delivered" && result.changed,
       needsAttention: yield* needsAttention(stored.id),
     };
-    yield* reportOwedEmails(owedEmailsOf(result, retried.needsAttention));
+    yield* reportOwedEmails(
+      yield* orStillSending(owedEmailsOf(result, retried.needsAttention))
+    );
     return {
       invoiceId: AdministrationInvoiceId.make(id),
       ...retried,

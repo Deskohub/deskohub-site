@@ -8,6 +8,7 @@ import {
   AdministrationAuthentication,
   type AdministrationChannel,
   CliMutationRejected,
+  CliServiceUnavailable,
   CliSessionId,
   CurrentAdministrationCaller,
   WorkspaceAdminApi,
@@ -498,6 +499,28 @@ describe("administration action record", () => {
       event: "finish",
       end: { outcome: "failed", failure: "SyntheticRefusal" },
       namedRecordId: "named-record",
+    });
+  });
+
+  test("records a change the server still makes as pending when its request fails", async () => {
+    const { events, layer } = makeActionLog();
+    const handler = serve({
+      actionLog: layer,
+      authentication: {
+        renameSession: () =>
+          Effect.andThen(
+            reportVerdict("pending"),
+            Effect.fail(new CliServiceUnavailable({ message: "Synthetic." }))
+          ),
+      },
+    });
+
+    const response = await call(handler, renameSession);
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(events.at(-1)).toEqual({
+      event: "finish",
+      end: { outcome: "pending" },
     });
   });
 

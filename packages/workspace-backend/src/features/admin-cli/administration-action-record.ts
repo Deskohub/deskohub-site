@@ -331,22 +331,22 @@ const endOf = (
   }
   return Cause.findErrorOption(exit.cause).pipe(
     Option.match({
-      onSome: (error): AdministrationActionEnd =>
-        verdict === "changed-then-failed"
-          ? { outcome: "succeeded" }
-          : {
-              outcome: "failed",
-              // The change's own word for its failure is the same on every
-              // channel.
-              failure:
-                reportedFailure ??
-                Schema.decodeUnknownOption(TaggedError)(error).pipe(
-                  Option.match({
-                    onNone: () => "unknown",
-                    onSome: ({ _tag }) => _tag,
-                  })
-                ),
-            },
+      onSome: (error): AdministrationActionEnd => {
+        if (verdict === "changed-then-failed") return { outcome: "succeeded" };
+        if (verdict === "pending") return { outcome: "pending" };
+        return {
+          outcome: "failed",
+          // The change's own word for its failure is the same on every channel.
+          failure:
+            reportedFailure ??
+            Schema.decodeUnknownOption(TaggedError)(error).pipe(
+              Option.match({
+                onNone: () => "unknown",
+                onSome: ({ _tag }) => _tag,
+              })
+            ),
+        };
+      },
       onNone: (): AdministrationActionEnd =>
         Cause.hasDies(exit.cause)
           ? { outcome: "defect" }
