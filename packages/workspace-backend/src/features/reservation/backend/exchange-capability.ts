@@ -32,11 +32,19 @@ const isKeyFault = <E>(error: E): boolean =>
   (Predicate.hasProperty(error, "code") && keyFaultCodes.has(error.code)) ||
   (Predicate.hasProperty(error, "cause") && isKeyFault(error.cause));
 
-/** A link that doesn't open is no fault; missing signing keys are. */
-const orExchangeRejected = answerFailure(
-  () => new CapabilityExchangeRejected(),
-  (error) => !isKeyFault(error)
-);
+/** Every refusal; only missing or unreadable signing keys are logged. */
+const orExchangeRejected = <A, E, R>(exchange: Effect.Effect<A, E, R>) =>
+  exchange.pipe(
+    // The error behind a link that doesn't open is about the link, not a
+    // failure, so it goes no further.
+    Effect.mapError((error) =>
+      isKeyFault(error) ? error : new CapabilityExchangeRejected()
+    ),
+    answerFailure(
+      () => new CapabilityExchangeRejected(),
+      (error) => error instanceof CapabilityExchangeRejected
+    )
+  );
 
 export const exchangeCapability = (
   input: typeof CapabilityExchange.Type
