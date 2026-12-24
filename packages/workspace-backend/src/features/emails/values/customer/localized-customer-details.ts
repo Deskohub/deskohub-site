@@ -8,18 +8,17 @@ import {
   getAdministrationPaymentProviderLabel,
   getAdministrationPaymentStateLabel,
 } from "@deskohub/workspace-domain/features/administration/payment-presentation";
-import {
-  getAdministrationReservationStatusLabel,
-  getAdministrationReservationStatusNoteLabel,
-} from "@deskohub/workspace-domain/features/administration/reservation-presentation";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
-import type { AdministrationReservationStatusNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import { getClaimReleaseReasonLabel } from "@deskohub/workspace-domain/features/discounts/admin/claim-release-reason";
 import { discountLabelFor } from "@deskohub/workspace-domain/features/discounts/discount-label";
 import {
   type Money,
   moneyMajorAmount,
 } from "@deskohub/workspace-domain/shared/money/money";
+import {
+  customerReservationStatusLabel,
+  customerReservationStatusNoteLabel,
+} from "./customer-reservation-status";
 
 /**
  * The same amount counted in whole currency units, such as 250.5 for 25050 at
@@ -50,18 +49,6 @@ const paymentAttemptIn = (
 });
 
 /**
- * A status note as a customer reads it. Staff are told a booking was cancelled
- * in Dotypos; to the customer it is cancelled.
- */
-const statusNoteIn = (
-  note: AdministrationReservationStatusNote,
-  locale: Locale
-) =>
-  note === "cancelled_in_dotypos"
-    ? getAdministrationReservationStatusLabel("cancelled", locale)
-    : getAdministrationReservationStatusNoteLabel(note, locale);
-
-/**
  * The activity with the names the administration API gives in English, such
  * as products and statuses, in the email's language instead, and its amounts
  * in currency units.
@@ -83,14 +70,11 @@ export const customerActivityIn = (
       ),
       status: {
         ...reservation.status,
-        label: getAdministrationReservationStatusLabel(
-          reservation.status.code,
-          locale
-        ),
+        label: customerReservationStatusLabel(reservation.status.code, locale),
       },
       statusNote:
         reservation.statusNoteCode &&
-        statusNoteIn(reservation.statusNoteCode, locale),
+        customerReservationStatusNoteLabel(reservation.statusNoteCode, locale),
       ...(reservation.withdrawal && {
         withdrawal: {
           ...reservation.withdrawal,

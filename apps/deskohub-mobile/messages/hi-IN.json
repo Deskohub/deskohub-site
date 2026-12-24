@@ -937,7 +937,7 @@
   "reservations_people_resend_to": "{email} को एक्सेस ईमेल फिर से भेजें",
   "reservations_people_resent": "एक्सेस ईमेल {email} को भेज दिया गया।",
   "reservations_people_resend_later": "एक्सेस ईमेल अभी-अभी भेजा गया है। कुछ मिनट बाद इसे फिर से भेजा जा सकता है।",
-  "reservations_people_resend_unknown": "हम जाँच नहीं सके कि {email} को एक्सेस ईमेल फिर से भेजा गया या नहीं। उनसे इनबॉक्स और स्पैम देखने को कहें। अगर ईमेल वहाँ न हो, तो workspace@deskohub.cz पर ईमेल भेजें।",
+  "reservations_people_resend_unknown": "हम जाँच नहीं सके कि {email} को एक्सेस email फिर से भेजा गया या नहीं। उनसे इनबॉक्स और स्पैम देखने को कहें। अगर email वहाँ न हो, तो workspace@deskohub.cz पर email भेजें।",
   "reservations_people_change": "आने वालों को बदलने के लिए <contact>हमसे संपर्क करें</contact>।",
   "reservations_people_change_message": "नमस्ते,\n\nकृपया मेरी निजी ऑफ़िस बुकिंग {reference} ({date}) में आने वालों की सूची बदल दें।\n\nजोड़ें:\n\nहटाएँ:\n",
   "reservations_section_past": "पिछली",

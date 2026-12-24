@@ -9,12 +9,14 @@ import {
   type EmailProviderConfig,
   type EmailSendResult,
 } from "@deskohub/email";
+import { NetworkError } from "@deskohub/email/backend/network-error";
 import {
   EmailConfigTag,
   type EmailService,
   EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
+import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer, Schema } from "effect";
 import {
@@ -379,6 +381,50 @@ describe("invoice email delivery", () => {
     expect(sentMessages[2]?.attachments?.[0]?.filename).toBe(
       `${document.invoiceNumber}.pdf`
     );
+  });
+
+  test("tells apart a retry the provider refused because it accepted the email before with other content", async () => {
+    const failWith = (code: string) =>
+      runDelivery(
+        makeHarness({
+          sentMessages: [],
+          send: () =>
+            Effect.fail(
+              new NetworkError({
+                message: "synthetic unknown outcome",
+                code,
+                failureKind: "unknown-outcome",
+              })
+            ),
+        })
+      );
+
+    await expect(failWith(resendIdempotencyMismatchCode)).rejects.toMatchObject(
+      { code: "email_already_accepted" }
+    );
+    await expect(failWith("timeout")).rejects.toMatchObject({
+      code: "email_delivery_failed",
+    });
+  });
+
+  test("never records a refused repeat as sent", async () => {
+    const harness = makeHarness({
+      sentMessages: [],
+      send: () =>
+        Effect.fail(
+          new NetworkError({
+            message: "synthetic refusal",
+            code: resendIdempotencyMismatchCode,
+            failureKind: "unknown-outcome",
+          })
+        ),
+    });
+
+    await expect(runDelivery(harness)).rejects.toMatchObject({
+      code: "email_already_accepted",
+    });
+    expect(harness.markAccepted).not.toHaveBeenCalled();
+    expect(harness.markFailed).toHaveBeenCalledTimes(2);
   });
 
   test("explicitly resends only the customer copy with a new idempotency key", async () => {
