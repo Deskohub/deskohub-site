@@ -23,7 +23,7 @@ const campaignSaveFailureCopy: CampaignOperationFailureCopy = {
     "content-invalid": (locale) =>
       m.emailCampaignsComposerSaveContentInvalid({}, { locale }),
     "published-email-invalid": (locale) =>
-      m.emailCampaignsComposerPublishedEmailInvalid({}, { locale }),
+      m.emailCampaignsComposerSavePublishedEmailInvalid({}, { locale }),
     "content-markdown-invalid": (locale) =>
       m.emailCampaignsComposerSaveContentInvalid({}, { locale }),
     "content-document-invalid": (locale) =>
@@ -113,6 +113,9 @@ export const useCampaignComposerSave = ({
     onFailure: setSaveError,
   });
 
+  /** Also covers an error on a field the composer doesn't show. */
+  const showRefusal = () =>
+    setSaveError(campaignSaveFailureCopy.fallback(routeLocale));
   const save = form.handleSubmit((values) => {
     // A created campaign's page is opening; another submit would create a
     // second one.
@@ -150,7 +153,7 @@ export const useCampaignComposerSave = ({
         },
       });
     }
-  });
+  }, showRefusal);
 
   return {
     created,

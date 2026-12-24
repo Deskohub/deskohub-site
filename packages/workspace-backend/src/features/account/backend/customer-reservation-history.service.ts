@@ -42,6 +42,7 @@ import {
   unlimitedPassDayMoves,
   workspaceReservations,
 } from "../../../db/schema";
+import { accessUpdateFailedCondition } from "../../reservation/backend/access-update-failure";
 import {
   type BookedInterval,
   type BookedReservation,
@@ -104,6 +105,8 @@ type ReservationRow = {
   /** The payment state its order mirrors. */
   readonly paymentState: (typeof workspaceReservations.$inferSelect)["paymentState"];
   readonly fulfillmentState: (typeof workspaceReservations.$inferSelect)["fulfillmentState"];
+  /** New access details are not getting through (`accessUpdateFailedCondition`). */
+  readonly accessUpdateFailed: boolean;
   readonly reservationPurpose: (typeof workspaceReservations.$inferSelect)["reservationPurpose"];
   readonly paidAt: (typeof workspaceReservations.$inferSelect)["paidAt"];
   /** How its order was settled; null while it isn't, or can't be told. */
@@ -148,7 +151,8 @@ const statusByReservationState: Partial<
 type LocalReservationStatusFacts = Pick<
   ReservationRow,
   "reservationState" | "fulfillmentState" | "paymentState"
->;
+> &
+  Partial<Pick<ReservationRow, "accessUpdateFailed">>;
 
 /** The status Workspace's own row settles; a cancellation always wins. */
 export const getLocalReservationStatus = (
@@ -157,7 +161,9 @@ export const getLocalReservationStatus = (
   if (row === undefined) return undefined;
   const stateStatus = statusByReservationState[row.reservationState];
   if (stateStatus === "cancelled") return stateStatus;
-  if (row.fulfillmentState === "failed") return "requires-attention";
+  if (row.fulfillmentState === "failed" || row.accessUpdateFailed) {
+    return "requires-attention";
+  }
   return stateStatus;
 };
 
@@ -177,6 +183,22 @@ export const getReservationStatus = (
     ? "cancelled"
     : "pending";
 };
+
+/**
+ * The status that decides what the customer may use on site. A warning about
+ * undelivered new access details must not take away the door code, table or
+ * Wi-Fi of a booking that is still confirmed.
+ */
+const getOnSiteStatus = (
+  reservation: ReservationRecord,
+  row: ReservationRow
+): CustomerReservationStatus =>
+  getReservationStatus(
+    reservation,
+    row.accessUpdateFailed
+      ? { ...row, accessUpdateFailed: false, fulfillmentState: "fulfilled" }
+      : row
+  );
 
 /**
  * The account's own customer's reservations and the ones the account booked
@@ -435,8 +457,7 @@ const toOnSiteReservation = ({
   reservation,
   row,
 }: HistoryEntry): readonly OnSiteReservation[] =>
-  row?.reservationDetails &&
-  getReservationStatus(reservation, row) === "confirmed"
+  row?.reservationDetails && getOnSiteStatus(reservation, row) === "confirmed"
     ? [
         {
           id: row.id,
@@ -529,6 +550,7 @@ export type ReservationHistoryOptions = {
 export type LiveReservationHistoryOrder = {
   readonly orderId: WorkspaceReservationId;
   readonly record: ReservationRecord;
+  /** Whether the booking stands, whatever its latest access email did. */
   readonly status: CustomerReservationStatus;
   /** The span its door code covers, when it can be read. */
   readonly accessInterval: Option.Option<BookedInterval>;
@@ -606,6 +628,7 @@ export const makeCustomerReservationHistory = Effect.fn(function* (
         reservationState: workspaceReservations.reservationState,
         paymentState: workspaceReservations.paymentState,
         fulfillmentState: workspaceReservations.fulfillmentState,
+        accessUpdateFailed: sql<boolean>`${accessUpdateFailedCondition}`,
         reservationPurpose: workspaceReservations.reservationPurpose,
         paidAt: workspaceReservations.paidAt,
         unlimitedPassDay: sql<boolean>`${workspaceReservations.passId} is not null`,
@@ -964,7 +987,7 @@ const toLiveOrder = ({
         {
           orderId: row.id,
           record: reservation,
-          status: getReservationStatus(reservation, row),
+          status: getOnSiteStatus(reservation, row),
           accessInterval: booked.occupiedInterval,
         },
       ]

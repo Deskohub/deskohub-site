@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { Cause, Config, ConfigProvider, Data, Effect } from "effect";
 import { censorLogValue } from "./censorship";
 import { CENSORED_LOG_VALUE } from "./log-classification";
 
@@ -18,6 +19,61 @@ test("ignores a stack accessor that other code defined", () => {
     message: CENSORED_LOG_VALUE,
   });
   expect(calls).toBe(0);
+});
+
+class ProviderFailure extends Data.TaggedError("ProviderFailure")<{
+  readonly cause: unknown;
+}> {}
+
+// Free text in keys the shared key list doesn't know, as providers send it.
+const providerBody = {
+  error: "Invalid customer Jana Synthetic",
+  note: "Jana",
+  code: 422,
+  cause: { guest: "Synthetic", status: "rejected" },
+};
+const classifiedBody = { code: 422, cause: { status: "rejected" } };
+
+test("keeps only what classifies a provider's body behind an error", () => {
+  expect(
+    censorLogValue(new ProviderFailure({ cause: providerBody }))
+  ).toMatchObject({ _tag: "ProviderFailure", cause: classifiedBody });
+  expect(
+    JSON.stringify(censorLogValue(new ProviderFailure({ cause: providerBody })))
+  ).not.toMatch(/Jana|Synthetic/);
+  expect(censorLogValue(Cause.fail(providerBody))).toEqual(
+    Cause.fail(classifiedBody)
+  );
+});
+
+test("keeps a missing setting's error type as a failure, a defect and a field", async () => {
+  const missing = await Effect.runPromise(
+    Config.String("SYNTHETIC_SETTING").pipe(
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+      Effect.flip
+    )
+  );
+  const type = expect.objectContaining({ _tag: "ConfigError" });
+
+  expect(censorLogValue(Cause.fail(missing))).toMatchObject({
+    reasons: [{ _tag: "Fail", error: type }],
+  });
+  expect(censorLogValue(Cause.die(missing))).toMatchObject({
+    reasons: [{ _tag: "Die", defect: type }],
+  });
+  expect(censorLogValue({ cause: missing })).toEqual({ cause: type });
+});
+
+test("censors a cause that was censored before without losing its type", () => {
+  const censored = censorLogValue(
+    new AggregateError([new RangeError("private")], "private", {
+      cause: new TypeError("private"),
+    })
+  );
+
+  expect(
+    censorLogValue(new ProviderFailure({ cause: censored }))
+  ).toMatchObject({ cause: censored });
 });
 
 const node = Bun.which("node");

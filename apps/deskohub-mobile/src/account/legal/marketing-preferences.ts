@@ -2,7 +2,7 @@ import type {
   CustomerMarketingPreferences,
   SaveCustomerMarketingPreferences,
 } from "@deskohub/workspace-customer-api";
-import { type Cause, Effect, Match } from "effect";
+import { type Cause, Effect, Match, Option } from "effect";
 import type { AsyncResult } from "effect/reactivity";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
@@ -10,6 +10,7 @@ import {
   customerRead,
   customerWrite,
   refreshAfterWrite,
+  settleChange,
 } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
@@ -30,10 +31,16 @@ import {
  * screen asks only then.
  */
 export const marketingPreferencesAtom = customerDataRuntime.atom(
-  Effect.flatMap(Effect.service(CustomerApi), (api) =>
-    api.account.getMarketingPreferences()
-  ).pipe(customerRead({ accountRead: false }))
+  Effect.suspend(() => readMarketingPreferences)
 );
+
+const readMarketingPreferences = Effect.flatMap(
+  Effect.service(CustomerApi),
+  (api) => api.account.getMarketingPreferences()
+).pipe(customerRead({ accountRead: false }));
+
+const isMarketingGranted = ({ status }: CustomerMarketingPreferences) =>
+  status === "active";
 
 /**
  * Whether a failed preferences read is the "can't show it here" state the
@@ -54,8 +61,9 @@ export interface MarketingPreferenceChoice {
 
 /**
  * Saves the customer's choice (PUT /account/marketing-preferences). Turning
- * the switch is the customer's confirmation. The preferences are read again
- * after a save that may have applied, and after a refusal because the shown
+ * the switch is the customer's confirmation. An unclear answer is settled by
+ * the preferences the server holds. They are read again after a save, and
+ * after a refusal because the shown
  * state was stale, so the switch then shows the current state to review.
  */
 export const saveMarketingPreferenceAtom = customerDataRuntime.fn(
@@ -71,6 +79,14 @@ export const saveMarketingPreferenceAtom = customerDataRuntime.fn(
       })
     ).pipe(
       customerWrite,
+      Effect.asVoid,
+      Effect.catchTags(
+        settleChange(
+          Effect.map(readMarketingPreferences, (current) =>
+            Option.some(isMarketingGranted(current) === granted)
+          )
+        )
+      ),
       Effect.tapErrorTag("CustomerMarketingPreferencesRejected", () =>
         Effect.sync(() => get.refresh(marketingPreferencesAtom))
       ),
@@ -82,8 +98,6 @@ export const saveMarketingPreferenceAtom = customerDataRuntime.fn(
 export type MarketingSaveFeedback = PreferenceSaveFeedback<
   /** The shown state was outdated; the current one is shown to review. */
   | { readonly kind: "stale" }
-  /** The save may have applied; the state read again is shown. */
-  | { readonly kind: "unconfirmed" }
   | { readonly kind: "failed"; readonly error: CustomerViewError }
 >;
 
@@ -96,7 +110,6 @@ const failureFeedback = (
 ): MarketingSaveFeedback =>
   Match.value(viewErrorOf(cause)).pipe(
     Match.tag("MarketingPreferencesStale", () => ({ kind: "stale" }) as const),
-    Match.tag("Unconfirmed", () => ({ kind: "unconfirmed" }) as const),
     Match.orElse((error) => ({ kind: "failed", error }) as const)
   );
 
@@ -121,7 +134,7 @@ export const marketingSwitchView = ({
     preference: preferences,
     save,
     requested,
-    isGranted: (current) => current.status === "active",
+    isGranted: isMarketingGranted,
   });
   return {
     ...shown,

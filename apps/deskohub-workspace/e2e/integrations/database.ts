@@ -792,6 +792,7 @@ const checkoutRowSelection = {
   provider_order_id: paymentAttempts.providerOrderId,
   security_token: paymentAttempts.securityToken,
   payment_attempt_state: paymentAttempts.state,
+  payment_attempt_created_at: paymentAttempts.createdAt,
   amount_value: paymentAttempts.amountValue,
   amount_exponent: paymentAttempts.amountExponent,
   currency: paymentAttempts.currency,

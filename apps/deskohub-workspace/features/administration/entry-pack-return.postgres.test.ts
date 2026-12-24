@@ -209,7 +209,9 @@ const setUp = async ({
           prepareRestoredAccess: () => Effect.succeed("issue"),
           issueRestoredAccess: () => Effect.succeed("failed"),
         }),
-        Layer.mock(ReservationInvoiceService, {}),
+        Layer.mock(ReservationInvoiceService, {
+          issueAfterFulfillment: () => Effect.void,
+        }),
         Layer.mock(WorkspaceReservationService, {
           getReservation: () =>
             Effect.sync(() =>

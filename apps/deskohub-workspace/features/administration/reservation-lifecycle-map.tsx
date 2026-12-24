@@ -2,7 +2,10 @@ import { ArrowDown, ArrowRight, Check, CircleAlert } from "lucide-react";
 import type { Locale } from "@/features/i18n";
 import { cn } from "@/shared/utils";
 import { m } from "./i18n";
-import { getAdministrationLifecycleConditionLabel } from "./reservation-presentation";
+import {
+  getAdministrationLifecycleConditionLabel,
+  getAdministrationReservationStatusLabel,
+} from "./reservation-presentation";
 import type {
   AdministrationLifecycleStage,
   AdministrationReservationLifecycle,
@@ -213,6 +216,15 @@ const getStageCurrentClassName = ({
     : "border-aquamarine-green/60 bg-aquamarine-green/[0.07] text-navy-blue";
 };
 
+/** A complete reservation being confirmed is getting new access details. */
+const getCurrentConditionLabel = (
+  { condition, currentStage }: AdministrationReservationLifecycle,
+  locale: Locale
+) =>
+  currentStage === "complete" && condition === "being_confirmed"
+    ? getAdministrationReservationStatusLabel("delivering_confirmation", locale)
+    : getAdministrationLifecycleConditionLabel(condition, locale);
+
 function LifecycleStageCard({
   className,
   label,
@@ -244,10 +256,7 @@ function LifecycleStageCard({
           <p className="text-sm font-semibold">{label({}, { locale })}</p>
           <p className="mt-1 text-xs leading-5">
             {progress.current
-              ? getAdministrationLifecycleConditionLabel(
-                  lifecycle.condition,
-                  locale
-                )
+              ? getCurrentConditionLabel(lifecycle, locale)
               : note({}, { locale })}
           </p>
         </div>

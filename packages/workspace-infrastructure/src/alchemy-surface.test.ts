@@ -29,8 +29,8 @@ import { workspaceQueueContracts } from "./contracts/queue-contracts";
 import { workspaceScheduleContracts } from "./contracts/schedule-contracts";
 import { alchemyStackCommand } from "./release/alchemy-service-apply";
 import { ReleaseServiceReadback } from "./release/release-platform";
-import { workersServing } from "./release/release-readback.test-utils";
-import { promote, settleApply, stage } from "./release/release-reconciler";
+import { confirmedPromotion } from "./release/release-readback.test-utils";
+import { promote, stage } from "./release/release-reconciler";
 import {
   emptyReleaseRecord,
   GitSha,
@@ -111,18 +111,7 @@ const servingRecord = () => {
       candidateReadback: null,
     })
   );
-  return Effect.runSync(
-    settleApply(pending, {
-      expectedGeneration: 2,
-      readback: {
-        servingRevision: "workspace-api-r1-aaaaaaa",
-        servingImageDigest: digest,
-        trafficGeneration: 1,
-      },
-      workers: workersServing(digest),
-      now,
-    })
-  );
+  return Effect.runSync(confirmedPromotion(pending, now));
 };
 
 /** A readback for declarations that must not consult the live services. */
@@ -1026,6 +1015,12 @@ describe("Alchemy beta.87 surface", () => {
         },
       ],
     });
+  });
+
+  test("lets the API work on one request for 300 seconds", () => {
+    expect(
+      apiServiceProps(sandboxConfig, servingRecord(), now)?.template?.timeout
+    ).toBe("300s");
   });
 
   test("plans the public webhooks service from the serving image without an audience", () => {

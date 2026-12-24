@@ -429,6 +429,11 @@ export {
   campaignsMinimumDhwVersion,
 } from "./email-campaigns";
 export {
+  EmailValueFormat,
+  EmailValueFormats,
+  emailCustomerValueFormats,
+} from "./email-customer-field-format";
+export {
   EmailCustomerField,
   EmailCustomerSelection,
   EmailCustomerSelectionInvalid,
@@ -721,6 +726,8 @@ export {
   type AdministrationPassId as AdministrationPassIdType,
   AdministrationPassOrderLink,
   type AdministrationPassOrderLink as AdministrationPassOrderLinkType,
+  AdministrationPassProduct,
+  type AdministrationPassProduct as AdministrationPassProductType,
   AdministrationPaymentAttempt,
   type AdministrationPaymentAttempt as AdministrationPaymentAttemptType,
   AdministrationPaymentAttemptId,

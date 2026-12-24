@@ -8,6 +8,7 @@ import {
 import { Effect, Layer, Option, Schema } from "effect";
 import type { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
 import { RequireAdministratorLive } from "../../account/auth/rpc-session";
 import { reservationAdministration } from "../../administration/admin-reservation-writes";
@@ -30,11 +31,9 @@ import {
 } from "./pass-reads";
 
 /** Storage and Dotypos failures, and defects, read as the passes being unavailable. */
-const unavailableUnlessAnswered = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(() => new AdminPassesUnavailable()),
-    Effect.catchDefect(() => Effect.fail(new AdminPassesUnavailable()))
-  );
+const unavailableUnlessAnswered = answerUnavailable(
+  () => new AdminPassesUnavailable()
+);
 
 type PassChangeServices = Effect.Services<ReturnType<typeof changePass>>;
 
@@ -93,12 +92,13 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR>(
         },
         // A refused change keeps its reason across the wire; anything else
         // reads as the passes being unavailable.
-        Effect.mapError((error) =>
-          error instanceof PassChangeRefused
-            ? new AdminPassChangeRefused({ reason: error.reason })
-            : new AdminPassesUnavailable()
-        ),
-        Effect.catchDefect(() => Effect.fail(new AdminPassesUnavailable()))
+        answerUnavailable(
+          () => new AdminPassesUnavailable(),
+          (failure) =>
+            failure instanceof PassChangeRefused
+              ? new AdminPassChangeRefused({ reason: failure.reason })
+              : undefined
+        )
       ),
     })
   );

@@ -17,6 +17,8 @@ export interface EmailCampaignPreviewPlan {
   readonly campaignTitle: string;
   readonly customerFirstName: string;
   readonly customerTag: string;
+  /** A published library email the composer offers and the campaign doesn't use. */
+  readonly libraryEmailTitle: string;
   readonly recipientEmail: string;
   readonly subject: string;
 }
@@ -29,6 +31,7 @@ export const planEmailCampaignPreview = (
   campaignTitle: `Workspace E2E campaign ${key}`,
   customerFirstName: "Workspace E2E campaign",
   customerTag: `e2e-campaign-${key}`,
+  libraryEmailTitle: `Workspace E2E library email ${key}`,
   recipientEmail: testEmailAddress(`delivered+campaign-${key}`),
   subject: `Workspace E2E ${key}`,
 });

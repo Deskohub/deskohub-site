@@ -101,6 +101,7 @@ import {
   type ReservationInvoiceStanding,
   readReservationInvoiceStanding,
 } from "../accounting/reservation-invoice-standing";
+import { accessUpdateFailedCondition } from "../reservation/backend/access-update-failure";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
@@ -378,13 +379,17 @@ const toAccessGrantDetail = (
 });
 
 const reservationStatusSort = sql<string>`case
-  when ${workspaceReservations.fulfillmentState} = 'failed' then 'Confirmation issue'
+  when ${workspaceReservations.fulfillmentState} = 'failed'
+    or ${accessUpdateFailedCondition} then 'Confirmation issue'
   when ${workspaceReservations.reservationState} = 'cancellation_failed' then 'Cancellation issue'
   when ${workspaceReservations.reservationState} = 'cancelled'
     and ${workspaceReservations.failureCode} = 'payment_abandoned_after_provider_cutoff'
     then 'Abandoned'
   when ${workspaceReservations.reservationState} = 'cancelled' then 'Cancelled'
   when ${workspaceReservations.fulfillmentState} = 'fulfilled' then 'Complete'
+  when ${workspaceReservations.fulfilledAt} is not null
+    and ${workspaceReservations.reservationState} <> 'cancelling'
+    then 'Delivering confirmation'
   when ${workspaceReservations.reservationState} = 'cancelling' then 'Cancelling'
   when ${workspaceReservations.reservationState} = 'hold_expired' then 'Expired'
   when ${workspaceReservations.fulfillmentState} = 'awaiting_delivery'
@@ -1232,6 +1237,8 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           dotyposStatus: live.reservation?.status,
           failureCode: row.failureCode,
           fulfillmentState: row.fulfillmentState,
+          fulfilledAt: row.fulfilledAt,
+          accessUpdateFailed: row.accessUpdateFailed,
           latePayment,
           latePaymentRecovery: recoveryState,
           paymentState: row.paymentState,

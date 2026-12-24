@@ -138,6 +138,13 @@ const fail =
   () =>
     Effect.fail(error);
 
+const confirmedProgress = {
+  paymentState: "paid",
+  reservationState: "confirmed",
+  fulfillmentState: "processing",
+  latePaymentRecoveryState: null,
+} as const;
+
 /** Collaborators of a run that claims a confirmed order and sends its email. */
 const deliveringCollaborators = (
   overrides: Collaborators = {}
@@ -150,6 +157,7 @@ const deliveringCollaborators = (
   ledger: {
     claimPaidFulfillment: succeed(claimedOrder),
     retainActiveCustomerEmailDeliveryLocale: succeed("cs-CZ"),
+    findPaidFulfillmentProgress: succeed(confirmedProgress),
     markFulfilled: succeed(undefined),
     markFulfillmentFailed: succeed(undefined),
     ...overrides.ledger,
@@ -1028,6 +1036,38 @@ describe("ReservationFulfillment.run trace", () => {
       )
     ).toBe(false);
   });
+
+  test.each(["cancelling", "cancelled"] as const)(
+    "sends no new access details to a finished booking that became %s meanwhile",
+    async (reservationState) => {
+      const { exit, trace } = await runFulfillment(
+        deliveringCollaborators({
+          ledger: {
+            claimPaidFulfillment: succeed({
+              ...claimedOrder,
+              fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
+              accessDeliveryRefreshAt: Temporal.Instant.from(
+                "2026-11-27T19:31:00Z"
+              ),
+            }),
+            findPaidFulfillmentProgress: succeed({
+              ...confirmedProgress,
+              reservationState,
+            }),
+          },
+        })
+      );
+
+      expect(exit._tag).toBe("Success");
+      for (const call of [
+        "emails.sendPaidReservationEmails",
+        "ledger.markFulfilled",
+        "ledger.markFulfillmentFailed",
+      ]) {
+        expect(trace.some((event) => event.includes(call))).toBe(false);
+      }
+    }
+  );
 
   test("completes a production fulfillment accepted by the console provider", async () => {
     const { exit, trace } = await runFulfillment(

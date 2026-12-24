@@ -124,6 +124,7 @@ import {
   formatInvoiceResendOutput,
   formatReservationInvoiceOutput,
   formatRestorationInvoiceOutput,
+  getInvoiceSourceLabel,
   getInvoiceStateLabel,
   planInvoiceCancellation,
   planReservationInvoiceConsequences,
@@ -239,7 +240,7 @@ const reservationsListCommand = Command.make(
     ).pipe(
       Flag.optional,
       Flag.withDescription(
-        "Reservation status. Use needs_attention for refunds owed or failing withdrawal settlements."
+        "Reservation status. Use needs_attention for refunds owed, failing withdrawal settlements, or a moved reservation whose new access details are not getting through."
       )
     ),
     type: Flag.Literals("type", AdministrationReservationFamily.literals).pipe(
@@ -1035,7 +1036,7 @@ const invoicesGetCommand = Command.make(
             invoice.customerName,
             `${invoice.total} ${invoice.currency}`,
             invoice.paymentStatus,
-            invoice.source,
+            getInvoiceSourceLabel(invoice),
             getInvoiceDeliveryLabel(invoice),
             getInvoiceStateLabel(invoice),
           ].join("\t")
