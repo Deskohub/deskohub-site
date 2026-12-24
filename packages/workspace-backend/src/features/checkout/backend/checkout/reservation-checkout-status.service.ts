@@ -871,9 +871,18 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       !recordedCancellation &&
       !paymentEndedUnpaid &&
       (yield* loadDotyposReservation)?.status === "CANCELLED";
+    // A withdrawal ends the booking before its cancellation is through, and a
+    // confirmation reported meanwhile must not show it as finished.
+    const withdrawn =
+      !latePaymentStatusKind &&
+      !recordedCancellation &&
+      !cancelledInDotypos &&
+      reservation.paymentState === "paid" &&
+      (reservation.cancellationCause === "customer_withdrawal" ||
+        (yield* reservations.isWithdrawn(reservation.id)));
     const now = yield* currentInstant;
     const reservationStatusKind =
-      recordedCancellation || cancelledInDotypos
+      recordedCancellation || cancelledInDotypos || withdrawn
         ? "reservation_cancelled"
         : toCheckoutStatusKind(reservation, now);
     const pendingPaymentTiming =

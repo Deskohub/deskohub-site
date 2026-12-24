@@ -246,7 +246,8 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     pack: Awaited<ReturnType<typeof seed>>,
     date: string,
     status: "reserved" | "consumed",
-    stay: "day" | "overnight" = "day"
+    stay: "day" | "overnight" = "day",
+    fulfillment: "fulfilled" | "awaiting_delivery" = "fulfilled"
   ) => {
     const reservation = await run(
       workspaceFixtures(database.db).reservation({
@@ -257,7 +258,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
             ? {
                 reservation: "confirmed",
                 payment: "paid",
-                fulfillment: "fulfilled",
+                fulfillment,
               }
             : { reservation: "held" },
       })
@@ -437,6 +438,25 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     expect(providerCalls.filter((id) => id === retryProviderId)).toHaveLength(
       2
     );
+  });
+
+  test("releases a future booking whose own confirmation was never reported", async () => {
+    const pack = await seed();
+    const unreported = await addClaim(
+      pack,
+      "2027-03-29",
+      "consumed",
+      "day",
+      "awaiting_delivery"
+    );
+    const input = await statement(pack);
+    await run(recordEffect(input));
+    await run(cancel(input));
+    expect(await claim(unreported)).toEqual({
+      status: "released",
+      reservation_state: "cancelled",
+      cancellation_cause: "customer_withdrawal",
+    });
   });
 
   test("opens on verified delivery and closes after the extended final day", async () => {

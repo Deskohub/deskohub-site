@@ -98,6 +98,7 @@ import {
   recordOfficeInvitees,
   type SealedOfficePeople,
 } from "../../reservation-invitees/backend/reservation-invitees.service";
+import { cancellationBlockingDeliveries } from "../reservation-cancellation-policy";
 import { accessUpdateFailedCondition } from "./access-update-failure";
 import { makeAvailabilityClaims } from "./availability-claims";
 import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
@@ -291,6 +292,10 @@ export interface IWorkspaceReservationRepository {
    * (`accessUpdateFailedCondition`).
    */
   readonly isAccessUpdateFailed: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  /** Whether its customer withdrew from it, settled or not. */
+  readonly isWithdrawn: (
     id: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   /** Finds the reservation stored under any accepted derivation of one attempt. */
@@ -960,10 +965,10 @@ const recordRequestedCancellationClaim = Effect.fnUntraced(function* (
         // Mirrors `getCancellationBlockingDelivery`.
         or(
           isNotNull(workspaceReservations.fulfilledAt),
-          notInArray(workspaceReservations.fulfillmentState, [
-            "processing",
-            "awaiting_delivery",
-          ])
+          notInArray(
+            workspaceReservations.fulfillmentState,
+            cancellationBlockingDeliveries[input.cause]
+          )
         )
       )
     )
@@ -1208,6 +1213,18 @@ export class WorkspaceReservationRepository extends Context.Service<
       const findById = (id: WorkspaceReservationId) =>
         findWorkspaceReservationByIdWithDatabase(id, db);
 
+      const selectReservationWithdrawal = (id: WorkspaceReservationId) =>
+        db
+          .select({ id: contractWithdrawals.id })
+          .from(contractWithdrawals)
+          .where(
+            and(
+              eq(contractWithdrawals.contractKind, "reservation"),
+              eq(contractWithdrawals.contractId, id)
+            )
+          )
+          .limit(1);
+
       const claimRequestedCancellation = Effect.fn(
         "workspaceReservations.claimRequestedCancellation"
       )(function* (
@@ -1241,16 +1258,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                 .where(eq(workspaceReservations.id, input.id))
                 .for("update");
               beforeState = before?.state;
-              const [withdrawal] = yield* db
-                .select({ id: contractWithdrawals.id })
-                .from(contractWithdrawals)
-                .where(
-                  and(
-                    eq(contractWithdrawals.contractKind, "reservation"),
-                    eq(contractWithdrawals.contractId, input.id)
-                  )
-                )
-                .limit(1);
+              const [withdrawal] = yield* selectReservationWithdrawal(input.id);
               if (withdrawal) return null;
             }
             const [claimed] = yield* recordRequestedCancellationClaim(
@@ -1544,6 +1552,13 @@ export class WorkspaceReservationRepository extends Context.Service<
             .pipe(retryDatabaseRead);
           return failed !== undefined;
         }),
+        isWithdrawn: Effect.fn("workspaceReservations.isWithdrawn")(
+          function* (id) {
+            const [withdrawal] =
+              yield* selectReservationWithdrawal(id).pipe(retryDatabaseRead);
+            return withdrawal !== undefined;
+          }
+        ),
         findByAttemptKeys: Effect.fn("workspaceReservations.findByAttemptKeys")(
           function* (checkoutAttemptKeys) {
             const [reservation] =
