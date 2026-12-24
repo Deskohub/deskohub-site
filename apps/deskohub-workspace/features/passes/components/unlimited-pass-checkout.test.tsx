@@ -2,7 +2,6 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import { emptyBusinessBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { getAccountSignInPath } from "@/features/account/routes";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { currencyCZK } from "@/shared/money/currencies";

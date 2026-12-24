@@ -4,11 +4,12 @@ import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { Effect, Layer } from "effect";
+import type { submitReservationRemotely } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 
 mock.module("server-only", () => ({}));
 await mockWorkspaceActionRequest();
-const remote = mock((_input: object, _documents: object) =>
+const remote = mock<typeof submitReservationRemotely>(() =>
   Effect.succeed({ status: "in_progress" as const, message: "" })
 );
 mock.module(
