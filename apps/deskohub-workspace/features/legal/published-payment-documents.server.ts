@@ -1,7 +1,9 @@
 import "server-only";
 
+import { PaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { publishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
+import type { Locale } from "@/features/i18n";
 import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 
 export { listPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
@@ -13,3 +15,10 @@ export { listPublishedPaymentDocuments } from "@deskohub/workspace-backend/featu
 export const PublishedPaymentDocumentsLive = publishedPaymentDocuments(
   Layer.suspend(() => CoworkUnlimitedAutoRenewalReleaseGateForRun)
 );
+
+/** The documents a payment in `locale` accepts now. */
+export const readPublishedPaymentDocuments = (locale: Locale) =>
+  PaymentSubmitDocuments.pipe(
+    Effect.flatMap(({ forLocale }) => forLocale(locale)),
+    Effect.provide(PublishedPaymentDocumentsLive)
+  );

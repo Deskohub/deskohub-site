@@ -1,6 +1,5 @@
 import "server-only";
 
-import { PaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
@@ -12,7 +11,7 @@ import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-err
 import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { Locale } from "@/features/i18n";
-import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
+import { readPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { clearReferralCodeCookie } from "@/features/referrals/referral-code-cookie";
@@ -52,10 +51,7 @@ const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
   const [release, qrPayments, documents] = yield* Effect.all([
     paymentRelease,
     QrPaymentsReleaseGate.isOpen,
-    PaymentSubmitDocuments.pipe(
-      Effect.flatMap(({ forLocale }) => forLocale(locale)),
-      Effect.provide(PublishedPaymentDocumentsLive)
-    ),
+    readPublishedPaymentDocuments(locale),
   ]);
   return {
     provider: yield* checkoutPaymentProviderMode,
