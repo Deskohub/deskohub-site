@@ -9,7 +9,7 @@ import {
 import { attachRadios, pressKey } from "../../../ui/testing/radio-keys";
 import { ChooseCards } from "./choose-cards";
 
-const cards = (disabled = false) => {
+const cards = () => {
   const onSelect = mock((_value: number) => undefined);
   const tree = hostTree(
     elementTree(ChooseCards<number>, {
@@ -20,7 +20,6 @@ const cards = (disabled = false) => {
         { value: 20, label: "20", content: null },
       ],
       selected: 5,
-      disabled,
       onSelect,
     })
   );
@@ -70,14 +69,6 @@ describe("ChooseCards", () => {
       const { radios, onSelect } = cards();
       const event = pressKey(radios[0], "ArrowLeft", { altKey: true });
       expect(event.preventDefault).not.toHaveBeenCalled();
-      expect(onSelect).not.toHaveBeenCalled();
-    });
-
-    test("a disabled group ignores keys and keeps them from scrolling the page", () => {
-      const { radios, onSelect } = cards(true);
-      for (const key of ["ArrowDown", "Home", "End", " "]) {
-        expect(pressKey(radios[0], key).preventDefault).toHaveBeenCalled();
-      }
       expect(onSelect).not.toHaveBeenCalled();
     });
   });

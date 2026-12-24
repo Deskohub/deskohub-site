@@ -90,10 +90,10 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
   dates: Arr.NonEmptyReadonlyArray<Temporal.PlainDate>,
   now: Temporal.Instant,
   {
-    supersedeOrderId,
+    supersededOrderIds,
     lostReservationIds,
   }: {
-    readonly supersedeOrderId?: OrderId;
+    readonly supersededOrderIds?: ReadonlySet<OrderId>;
     readonly lostReservationIds?: ReadonlySet<DotyposReservationId>;
   } = {}
 ) {
@@ -158,7 +158,7 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
         localTableClaims,
         teamTableReservationIds: observations.teamTableReservationIds,
       },
-      supersedeOrderId
+      supersededOrderIds
     ),
   };
 });
@@ -234,7 +234,7 @@ const getCommonDesks = (days: readonly CapacityDay[]) => {
 type UnlimitedStartRange = {
   readonly startsOn: Temporal.PlainDate;
   readonly endsBefore: Temporal.PlainDate;
-  readonly supersedeOrderId?: OrderId;
+  readonly supersededOrderIds?: ReadonlySet<OrderId>;
 };
 
 const getStartRangeDates = Effect.fnUntraced(function* (

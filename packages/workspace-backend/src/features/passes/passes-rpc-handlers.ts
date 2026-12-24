@@ -136,35 +136,21 @@ export const makePassesRpcHandlers = ({
             )
           )
         ),
-      "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({
-        startsOn,
-        predecessorOrderIds,
-      }) {
-        // Superseding a predecessor's holds needs its signed-in buyer; anyone
-        // else reads the anonymous availability.
-        const session = predecessorOrderIds?.length
-          ? yield* Effect.flatMap(
-              CurrentCustomerAccount,
-              ({ requireActive }) => requireActive
-            ).pipe(
-              Effect.provide(currentAccount),
-              Effect.catchTag(
-                "CustomerAccountAccessError",
-                () => Effect.undefined
-              ),
-              passesUnavailable
-            )
-          : undefined;
+      "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({ startsOn }) {
+        // A buyer's own unfinished purchases don't block them; anyone else
+        // reads the anonymous availability.
+        const session = yield* Effect.flatMap(
+          CurrentCustomerAccount,
+          ({ requireActive }) => requireActive
+        ).pipe(
+          Effect.provide(currentAccount),
+          Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined),
+          passesUnavailable
+        );
         return yield* passesUnavailable(
           readUnlimitedPassStartDates({
             ...(startsOn && { startsOn: plainDateStringSchema.make(startsOn) }),
-            ...(session &&
-              predecessorOrderIds && {
-                buyerAccountId: session.accountId,
-                predecessorOrderIds: predecessorOrderIds.map((id) =>
-                  orderIdSchema.make(id)
-                ),
-              }),
+            ...(session && { buyerAccountId: session.accountId }),
           }).pipe(Effect.provide(inventory))
         );
       }),
