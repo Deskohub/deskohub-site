@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { Effect, type Schema } from "effect";
 import { m } from "@/features/i18n";
+import { getTeamTablePeopleRange } from "./booking-widget/booking-draft";
 import { listOfferingsResultSchema } from "./list-offerings.schema";
 
 const {
@@ -59,6 +60,39 @@ describe("list_offerings", () => {
       }),
     ]);
   });
+
+  test.each([
+    { unchecked: "every size", seats: [4, 6] },
+    { unchecked: "the largest size", seats: [6] },
+    { unchecked: "a smaller size", seats: [4] },
+  ])(
+    "keeps every Team Table size when the sale on $unchecked can't be checked",
+    async ({ seats: uncheckedSeats }) => {
+      const { offerings } = await listOfferings(
+        {},
+        makeAgentToolTestServices({
+          teamTableEnabled: true,
+          teamTableSizes: [4, 6],
+          saleBasisPoints: 2500,
+          isUnchecked: (product) =>
+            product.kind === "table" && uncheckedSeats.includes(product.seats),
+        })
+      );
+
+      expect(offerings.filter(({ family }) => family === "table")).toEqual(
+        [4, 6].map((seats) => {
+          const discount = uncheckedSeats.includes(seats) ? 0 : seats * 25;
+          return expect.objectContaining({
+            seats,
+            price: czk(seats * 100),
+            advertised_price: czk(seats * 100 - discount),
+            discount: czk(discount),
+          });
+        })
+      );
+      expect(getTeamTablePeopleRange(offerings)).toEqual({ min: 2, max: 6 });
+    }
+  );
 
   test("lists every product at its catalog and advertised price with its reservation page", async () => {
     const services = makeAgentToolTestServices();

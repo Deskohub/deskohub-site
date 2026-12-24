@@ -1513,7 +1513,8 @@ describe.skipIf(!testDatabase)(
             } else {
               expect(enqueuePaid).toHaveBeenCalledTimes(0);
               expect(fulfill).toHaveBeenCalledTimes(
-                1 +
+                // The repeated event queues again: this fulfillment never settles.
+                2 +
                   (cardPartiallyRefunded ? 1 : 0) +
                   (missingWinnerOperationId ? 2 : 0)
               );

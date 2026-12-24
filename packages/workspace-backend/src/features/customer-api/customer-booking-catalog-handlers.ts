@@ -35,7 +35,7 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Data, Effect, Layer, Match, Option, Struct } from "effect";
+import { Effect, Layer, Match, Option, Struct } from "effect";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerings";
@@ -66,15 +66,6 @@ import {
 } from "./customer-booking-selection";
 import { toCustomerCheckoutSummary } from "./customer-checkout-summary";
 
-/**
- * A public sale source couldn't answer, so the prices may miss a sale. The
- * booking pages still show them; the API answers unavailable instead, so a
- * client retries rather than starting checkout from a price that changes.
- */
-export class SalePricesUnavailable extends Data.TaggedError(
-  "SalePricesUnavailable"
-) {}
-
 /** The booking catalog's endpoints, which a booking reads before checkout. */
 export type CustomerBookingCatalogEndpointName =
   | "listOfferings"
@@ -87,7 +78,9 @@ export type CustomerBookingCatalogEndpointName =
 /**
  * Attaches the booking catalog's handlers. Each endpoint builds its read
  * from `CustomerBookingCatalogLayers` and answers a read that fails as
- * unavailable; offerings and availability read the same shared snapshots
+ * unavailable. A sale that can't be checked isn't such a failure: the
+ * offerings and the quote keep the price without it, as the booking pages
+ * do. Offerings and availability read the same shared snapshots
  * the booking pages read. The offerings and the quote read release gates,
  * so they provide their Layers inside the handler, built per request;
  * availability's Layers keep nothing for a request.
@@ -144,10 +137,6 @@ export const handleCustomerBookingCatalog = <R>(
     return handlers
       .handle("listOfferings", ({ query: { locale } }) =>
         loadPublicOfferings(locale).pipe(
-          Effect.filterOrFail(
-            ({ complete }) => complete,
-            () => new SalePricesUnavailable()
-          ),
           Effect.bind(
             "overnightStayOffered",
             () => OvernightStayReleaseGate.isOpen
@@ -283,12 +272,7 @@ const quoteSelection = Effect.fn("customerApi.quoteSelection")(function* (
         passId: orderIdSchema.make(passId),
         locale,
       }).pipe(Effect.provide(entryPackQuote))
-    : yield* buildAdvertisedPrice(selection.request).pipe(
-        Effect.filterOrFail(
-          ({ discountsComplete }) => discountsComplete,
-          () => new SalePricesUnavailable()
-        )
-      );
+    : yield* buildAdvertisedPrice(selection.request);
   if (advertised.kind === "table") {
     return yield* new CustomerBookingSelectionInvalid({ field: "family" });
   }

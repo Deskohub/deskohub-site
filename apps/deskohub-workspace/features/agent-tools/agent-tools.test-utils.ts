@@ -179,21 +179,27 @@ const saleDiscountId = Schema.decodeSync(discountIdSchema)("agent-sale");
 
 /**
  * Advertised discounts as Calendar would discover them: none, or a
- * percentage sale on every product.
+ * percentage sale on every product. A product `isUnchecked` names answers
+ * as when its sale source fails: no discount, and an incomplete lookup.
  */
 const discoverTestDiscounts =
-  (saleBasisPoints: number | undefined) =>
+  (
+    saleBasisPoints: number | undefined,
+    isUnchecked: (product: DiscountAdvertisementInput["product"]) => boolean
+  ) =>
   ({ product, discountableSubtotal }: DiscountAdvertisementInput) => {
-    const amount = saleBasisPoints
-      ? Math.round((discountableSubtotal.value * saleBasisPoints) / 10_000)
-      : 0;
+    const unchecked = isUnchecked(product);
+    const amount =
+      saleBasisPoints && !unchecked
+        ? Math.round((discountableSubtotal.value * saleBasisPoints) / 10_000)
+        : 0;
     const after = moneyWithValue(
       discountableSubtotal.value - amount,
       discountableSubtotal
     );
 
     return Effect.succeed({
-      complete: true,
+      complete: !unchecked,
       quote: discountAdvertisementQuoteCodec.make({
         product,
         discountableSubtotal,
@@ -232,6 +238,7 @@ export const makeAgentToolTestServices = ({
   teamTableSizes = [],
   liveReservations,
   saleBasisPoints,
+  isUnchecked = () => false,
 }: {
   readonly tables?: readonly DotyposTable[];
   readonly occupancy?: readonly ReservationRecord[];
@@ -240,6 +247,7 @@ export const makeAgentToolTestServices = ({
   readonly teamTableSizes?: readonly number[];
   readonly liveReservations?: readonly DotyposReservation[];
   readonly saleBasisPoints?: number;
+  readonly isUnchecked?: Parameters<typeof discoverTestDiscounts>[1];
 } = {}) => {
   const dotyposRequests: string[] = [];
   const snapshotReads: string[] = [];
@@ -330,7 +338,10 @@ export const makeAgentToolTestServices = ({
     CheckoutPricingService.Default.pipe(
       Layer.provide(
         DiscountServiceMock({
-          discoverAdvertisedDiscounts: discoverTestDiscounts(saleBasisPoints),
+          discoverAdvertisedDiscounts: discoverTestDiscounts(
+            saleBasisPoints,
+            isUnchecked
+          ),
         })
       )
     ),
