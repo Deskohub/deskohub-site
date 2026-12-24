@@ -123,7 +123,7 @@ export function PassPurchasePay({
   const { appliedDiscountCode } = price;
   const { unappliedDiscountCode } = state;
   const [draft, setDraft] = useState(unappliedDiscountCode?.code ?? "");
-  const [error, setError] = useState(
+  const [error, setError] = useState<string | undefined>(
     unappliedDiscountCode &&
       discountCodeFailures[unappliedDiscountCode.reason]({}, { locale })
   );
