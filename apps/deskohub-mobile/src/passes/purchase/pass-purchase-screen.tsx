@@ -515,10 +515,6 @@ function PassPurchaseFlow({
       return;
     }
     const content = { locale, product, ...validated.input };
-    const shown = purchase?.quote;
-    const carriesCode =
-      shown?.price.appliedDiscountCode !== undefined ||
-      shown?.price.unappliedDiscountCode !== undefined;
     const input =
       current !== undefined &&
       JSON.stringify(content) ===
@@ -531,7 +527,6 @@ function PassPurchaseFlow({
               previousOrderId !== undefined && {
                 supersedeOrderId: previousOrderId,
               }),
-            ...(carriesCode && { discountCodeOrderId: shown.orderId }),
           };
     return { input, billing: validated.billing, unconfirmed: false };
   };
@@ -900,7 +895,6 @@ const unappliedCodeMessage = {
 const purchaseInputContent = ({
   orderId: _orderId,
   supersedeOrderId: _supersedeOrderId,
-  discountCodeOrderId: _discountCodeOrderId,
   ...content
 }: BeginCustomerPassPurchase) => content;
 
