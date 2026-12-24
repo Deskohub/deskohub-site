@@ -239,7 +239,7 @@ describe("which commit's app may be published", () => {
 
   test("an app waits for a changed patch, which the server installs with", async () => {
     startLive();
-    const patch = "patches/@better-auth%2Foauth-provider@1.7.2.patch";
+    const patch = "patches/oauth-provider.patch";
     const both = commit(patch, "apps/deskohub-mobile/src/screen.tsx");
     expect(await onEvent(both)).toBeNull();
     const later = commitApp();

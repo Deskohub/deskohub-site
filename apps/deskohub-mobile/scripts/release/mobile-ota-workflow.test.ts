@@ -172,7 +172,7 @@ describe("mobile-ota.yml waits for the server release", () => {
       "package.json",
       // The server installs with these, so none may count as app-only.
       ...new Bun.Glob("patches/**").scanSync({ cwd: repositoryRoot }),
-      "patches/@example%2Fserver@1.0.0.patch",
+      "patches/example.patch",
     ]) {
       expect({ file, server: matches(serverPaths, file) }).toEqual({
         file,
