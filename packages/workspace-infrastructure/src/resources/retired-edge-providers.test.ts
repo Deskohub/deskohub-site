@@ -33,8 +33,8 @@ import workspaceStack from "../../alchemy.run";
 import { ImageDigest } from "../config/stack-config";
 import { sandboxConfig } from "../config/stack-config.test-utils";
 import { runOnRealClock } from "../real-clock.test-utils";
-import { workersServing } from "../release/release-readback.test-utils";
-import { promote, settleApply, stage } from "../release/release-reconciler";
+import { confirmedPromotion } from "../release/release-readback.test-utils";
+import { promote, stage } from "../release/release-reconciler";
 import {
   emptyReleaseRecord,
   GitSha,
@@ -83,18 +83,7 @@ const preRenameRecord = (): ReleaseRecord => {
       candidateReadback: null,
     })
   );
-  const settled = Effect.runSync(
-    settleApply(pending, {
-      expectedGeneration: 2,
-      readback: {
-        servingRevision: "workspace-api-r1-aaaaaaa",
-        servingImageDigest: digest,
-        trafficGeneration: 1,
-      },
-      workers: workersServing(digest),
-      now,
-    })
-  );
+  const settled = Effect.runSync(confirmedPromotion(pending, now));
   if (settled.active === null) {
     throw new Error("expected an active release");
   }
