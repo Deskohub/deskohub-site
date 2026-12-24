@@ -59,6 +59,7 @@ import { requireUnlimitedPassWindow } from "../backend/unlimited-pass-orders";
 import { savePassHolder } from "./apply-pass-adjustment";
 import { lockPassForChange, PassChangeRefused } from "./pass-change-records";
 import { PassReservationCanceller } from "./pass-reservation-canceller";
+import { settlePassChangeRecords } from "./settle-pass-change-records";
 
 type ChangeRecord = typeof passAdministrationChanges.$inferSelect;
 type Purchase = typeof passPurchases.$inferSelect;
@@ -96,7 +97,7 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
   const { db, transaction } = yield* WorkspaceDatabase;
   const reservations = yield* PassReservationCanceller;
   const futureClaims = yield* db
-    .select({ id: passEntryClaims.reservationId })
+    .select({ id: passEntryClaims.reservationId, date: passEntryClaims.date })
     .from(passEntryClaims)
     .where(
       and(
@@ -111,19 +112,27 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
       )
     )
     .orderBy(asc(passEntryClaims.date));
+  const uncancelled: PlainDate[] = [];
   // A cancelled pack takes no entry back, so the change releases each itself.
-  for (const { id } of futureClaims) {
-    yield* reservations.cancel({
-      reservationId: id,
-      sendCancellationEmail,
-      actor: {
-        source: "admin-ui",
-        administrator: {
-          accountId: record.actorAccountId,
-          email: record.actorAccountEmail,
+  for (const { id, date } of futureClaims) {
+    const outcome = yield* Effect.result(
+      reservations.cancel({
+        reservationId: id,
+        sendCancellationEmail,
+        actor: {
+          source: "admin-ui",
+          administrator: {
+            accountId: record.actorAccountId,
+            email: record.actorAccountEmail,
+          },
         },
-      },
-    });
+      })
+    );
+    // One booking that can't be cancelled yet must not keep the others.
+    if (Result.isFailure(outcome)) {
+      uncancelled.push(date);
+      continue;
+    }
     yield* db
       .update(passEntryClaims)
       .set({ status: "released" })
@@ -134,6 +143,8 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
         )
       );
   }
+  if (uncancelled.length > 0)
+    return yield* saveUnresolvedDays(record, uncancelled);
   return yield* transaction(finishPassChange(record, "completed"));
 });
 
@@ -382,6 +393,15 @@ const transferPassDays = Effect.fn("transferPassDays")(function* (
         );
       yield* savePassHolder(latest, change.holderAccountId, finalizedAt);
       return yield* finishPassChange(latestRecord, "completed");
+    })
+  ).pipe(
+    // The pass or its new holder changed meanwhile, so the next try gives the
+    // days back instead of asking again for what was refused.
+    Effect.catchTags({
+      UnlimitedPassAdmissionError: () =>
+        saveProgress(latestRecord, { rollingBack: true }),
+      PassChangeRefused: () =>
+        saveProgress(latestRecord, { rollingBack: true }),
     })
   );
 });
@@ -683,6 +703,13 @@ export const reconcilePassChanges = Effect.fn("reconcilePassChanges")(
         )
       );
     }
+    yield* settlePassChangeRecords().pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Pass change outcomes were not recorded", {
+          failureTag: cause._tag,
+        })
+      )
+    );
     return records.length;
   }
 );

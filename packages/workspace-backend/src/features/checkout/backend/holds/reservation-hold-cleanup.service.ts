@@ -4,6 +4,7 @@ import {
   findReservationOrderId,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { unconfirmedHoldCreationLifetime } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
 import {
   Context,
   Data,
@@ -67,9 +68,6 @@ export class HoldCreationUnconfirmed extends Data.TaggedClass(
 )<{
   readonly recheckAt: Temporal.Instant;
 }> {}
-
-/** How long after a lost reply a booking may still appear in Dotypos. */
-const unconfirmedHoldCreationLifetime = { hours: 24 } as const;
 
 /** The least a cleanup waits before it looks for a lost booking again. */
 const shortestRecheckMilliseconds = 60_000;

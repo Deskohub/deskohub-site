@@ -776,32 +776,26 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         }
       );
 
-      test("a reassignment refused once its days had moved is pending while it is tried again", async () => {
+      test("a reassignment refused once its days had moved is pending until it is undone", async () => {
         const { holder, recipient, passId, reassign } = await reassigning();
         const lastDay = after(29, "reassignReservationCustomerIfMatches");
-        let overlap = "";
         meanwhile = (operation) =>
           lastDay(operation)
-            ? Effect.promise(async () => {
-                overlap = (
-                  await seedPass(recipient.id, {
+            ? Effect.asVoid(
+                Effect.promise(() =>
+                  seedPass(recipient.id, {
                     product: "unlimited",
                     from: 10,
                     until: 40,
                   })
-                ).passId;
-              })
+                )
+              )
             : Effect.void;
         expect(await reassign()).toBe("pending");
-        expect(await storedChange(passId)).toEqual(underWay);
-        expect(await reassign()).toBe("pending");
+        expect(await storedChange(passId)).toEqual(undoing);
+        expect(await reassign()).toBe(failed);
+        expect((await storedChange(passId)).status).toBe("failed");
         expect((await passOf(passId)).holder).toBe(holder.id);
-        await database.pool.query(
-          "update pass_purchases set status = 'void' where id = $1",
-          [overlap]
-        );
-        expect(await reassign()).toBe("succeeded");
-        expect((await passOf(passId)).holder).toBe(recipient.id);
       });
 
       test("an extension waits for Dotypos, then is made once", async () => {
