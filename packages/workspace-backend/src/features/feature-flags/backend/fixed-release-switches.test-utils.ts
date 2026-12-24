@@ -16,7 +16,8 @@ export const releasedWhile = (
     constancy: async (key) => ({ kind: "constant", value: isOpen(key) }),
     liveConstantValue: (key) => Effect.sync(() => Option.some(isOpen(key))),
     makeRequestFlags: () => ({
-      evaluate: () => Effect.succeed({ getFlag: isOpen }),
+      evaluate: () =>
+        Effect.die(new Error("A constant switch needs no evaluation")),
       isEnabled: (key) => Effect.sync(() => isOpen(key)),
     }),
   }));

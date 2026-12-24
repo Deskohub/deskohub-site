@@ -7,7 +7,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Cause, Context, Effect, Exit, Layer, Option, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
-import { WorkspaceDatabase } from "./db/database.service";
+import { unusedWorkspaceDatabase } from "./db/recording-database.test-utils";
 import { EdgeGatewayRpcHandlers } from "./edge-gateway-handlers";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { AdminApiGateway } from "./features/admin-cli/admin-api-gateway";
@@ -80,11 +80,7 @@ const forward = (
           CallerContextLive,
           callerLayer
         ).pipe(
-          Layer.provide([
-            gatewayLayer,
-            onlyReleased(),
-            Layer.mock(WorkspaceDatabase, {}),
-          ])
+          Layer.provide([gatewayLayer, onlyReleased(), unusedWorkspaceDatabase])
         )
       )
     )
@@ -108,7 +104,7 @@ const forwardStream = (exchange: typeof HttpExchangeRequest.Type) =>
           Layer.provide([
             gateways({ auth: null }),
             onlyReleased(),
-            Layer.mock(WorkspaceDatabase, {}),
+            unusedWorkspaceDatabase,
           ])
         )
       )

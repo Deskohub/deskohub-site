@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Caller } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
-import { WorkspaceDatabase } from "../../../db/database.service";
+import { unusedWorkspaceDatabase } from "../../../db/recording-database.test-utils";
 import { onlyReleased } from "../../feature-flags/backend/fixed-release-switches.test-utils";
 import {
   authReleaseHeaders,
@@ -19,7 +19,7 @@ const releases = async (
         authReleaseHeaders(pathname).pipe(
           Effect.provide([
             switches,
-            Layer.mock(WorkspaceDatabase, {}),
+            unusedWorkspaceDatabase,
             Layer.succeed(Caller, {
               correlationId: crypto.randomUUID(),
               locale: "cs-CZ",

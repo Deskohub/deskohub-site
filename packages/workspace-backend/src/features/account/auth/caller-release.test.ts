@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { decodePostHogFeatureFlagValue } from "@deskohub/analytics-posthog/feature-flags";
 import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
+import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import {
   Caller,
   CallerAuthenticationUnavailable,
@@ -175,7 +177,11 @@ test("decides every payment switch in one request scope, and each call in its ow
       constancy: async () => ({ kind: "per-request" as const }),
       liveConstantValue: () => Effect.succeedNone,
       makeRequestFlags: () => ({
-        evaluate: () => Effect.as(evaluate, { getFlag: () => true }),
+        evaluate: () =>
+          Effect.as(evaluate, {
+            getFlag: (key) =>
+              decodePostHogFeatureFlagValue(postHogFeatureFlags, key)(true),
+          }),
         isEnabled: () => Effect.as(evaluate, true),
       }),
     };
