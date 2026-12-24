@@ -146,16 +146,20 @@ A flow's Send step may carry three policies (`AutomationStep` `Send` in `@deskoh
 
 ## One email per address in a schedule fire
 
-Customers sharing an address each get a run, whichever fire chunks they came in, and delivery sends the address one email per fire. Event triggers and pass reminders don't share addresses this way: each event or pass sends its own email. The rule lives in `automation/backend/automation-address-claims.ts`.
+Within a schedule fire the unit is the email address, not the customer. Customers sharing an address each get a run, whichever fire chunks they came in, and delivery judges them together and sends the address one email. Event triggers and pass reminders don't share addresses this way: each event or pass sends its own email. The rule lives in `automation/backend/automation-fire-addresses.ts`.
 
-- The deliver commit claims each sendable schedule run's address in `email_campaign_automation_address_claims` before the customer claims, in the transaction that persists the send. The primary key arbitrates between units committing at once.
-- Within a unit the preferred recipient (`byRecipientPreference`) claims first. Across units the first commit wins, so the chosen customer can differ from a one-off send's; the number of emails can't.
-- A run whose address another open run holds goes back to `waiting` with the deferral cause `shared-email-address` and is rechecked on the tick 15 minutes later. Once the holder has ended, it ends `skipped / already-sent-once`.
-- A holder that ends `skipped`, `failed` or `withdrawn` releases the address, so the other customer still gets the email. A holder that ends `sent` or `unconfirmed` keeps it, because the email may have gone out.
-- Consent takes the stricter result. A holder skipped `consent-withdrawn` keeps the address, and the others end `skipped / consent-withdrawn`; within a unit, a customer who withdrew claims before the rest. Consent withdrawn before the fire leaves that customer out of the pool, as in a one-off send, and doesn't stop a consenting customer's email.
-- The key is an HMAC of the fire and the address under the `address-claim` signing key, never the address or a plain digest. Every listed secret recognizes a claim, so a rotation mid-fire frees none.
-- Planner housekeeping deletes a fire's claims once it has entered all its customers and none of its runs is open. Dry-run rows keep their own key, scoped to the dry run, until the dry run is deleted.
-- The dry run applies the same rule when a unit commits (`onePerAddress` in `automation-previews.ts`), so an address counts once under `would-send` across units and its other customers count as `skipped`.
+- `email_campaign_automation_fire_addresses` keeps a keyed hash of every entrant's address per fire, including customers whose earlier run is still open and pool customers who withdrew consent before their chunk was read. The deliver commit records each of its runs' current address again, so a run entered before the table existed, or a changed profile email, joins its sharers.
+- No run of a fire is delivered while the fire is `entering`. The commit that enters the last chunk plans the waiting sends (`planEnteredFireSends`), so they still go out in the same tick. A fire stuck entering therefore delays all its emails.
+- `judgeFireAddresses` runs first in the deliver commit, under the advisory lock `automationFireDelivery`, so two units never decide one address at once. The sharers decide before the run's own policies:
+  - A sharer without consent closes the address: `skipped / consent-withdrawn`. The purpose is `marketing` for a `skipPassHolders` Send, whose guard also rechecks the sharers just before the request. Consent withdrawn before the fire leaves that customer out of the pool, as in a one-off send, and doesn't stop a consenting customer's email.
+  - A sharer's email of the fire that went out, or may have, ends the run `skipped / already-sent-once`.
+  - A sharer's email still `sending` defers the run with the cause `shared-email-address`, because a refused, skipped or pass-holder email leaves the address to this run. It is rechecked every 15 minutes for an hour, then once when no replay can settle that email any more (`campaignDeliveryBatchReplayWindow`). The email may have gone out by then, so the run is skipped.
+- `oncePerCustomer` and the one-off campaign gap read the history of every sharer. As for a single customer, the gap defers the email and doesn't drop it.
+- Within a unit the preferred customer (`byRecipientPreference`) sends and the unit's other runs to the address wait. Across units the first commit wins, so the chosen customer can differ from a one-off send's; the number of emails can't.
+- History is matched by customer, not by address: an earlier recipient who isn't in the later fire isn't recognised under another customer's record.
+- The key is an HMAC of the fire and the address under the `fire-address` signing key, never the address or a plain digest. Every listed secret recognises a key, so a rotation mid-fire forgets no address.
+- Planner housekeeping deletes a fire's keys once it no longer enters customers and has no open run. A send no replay can settle any more doesn't keep them. Dry-run rows keep their own key, scoped to the dry run, until the dry run is deleted.
+- The dry run stores the key on every audience member's row. Its last unit judges the shared addresses with the Send step's own policies (`judgeSharedAddresses`, `simulateSharedSends`) and corrects the rows and counts, so an address counts once under `would-send` and its other customers as `skipped`.
 
 ## Automation dry run
 
