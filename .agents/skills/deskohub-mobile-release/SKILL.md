@@ -1,11 +1,11 @@
 ---
 name: deskohub-mobile-release
-description: Mobile release, Android APK, mobile-v tag, mobile-release.yml, versionCode, expo.version bump, mobile CHANGELOG, release signing keystore, apksigner fingerprint, eas build --local, release-shaped debug-signed APK, latest Android release lookup, /api/mobile/releases/latest, loadLatestAndroidRelease, GitHub API rate limit, first public release, Sculpin brand font licence, physical-device release checklist, update code signing, MOBILE_UPDATES_CODE_SIGNING, OTA update, publish-mobile-update.ts, Expo Updates server, rollback, fingerprint runtime version.
+description: Mobile release, Android APK, mobile-v tag, mobile-release.yml, versionCode, expo.version bump, mobile CHANGELOG, release signing keystore, apksigner fingerprint, eas build --local, release-shaped debug-signed APK, latest Android release lookup, /api/mobile/releases/latest, loadLatestAndroidRelease, GitHub API rate limit, first public release, Sculpin brand font licence, physical-device release checklist, update code signing, MOBILE_UPDATES_CODE_SIGNING, OTA update, publish-mobile-update.ts, Expo Updates server, rollback, fingerprint runtime version, app update waits for server release, skip-server-check.
 ---
 
 # Deskohub mobile release
 
-`.github/workflows/mobile-release.yml` builds the release-signed APK with `eas build --local` and publishes it as the GitHub Release `mobile: vX.Y.Z` with the asset `deskohub-X.Y.Z.apk`. `.github/workflows/mobile-ota.yml` automatically publishes over-the-air JS/asset updates on pushes to `main` that touch files shipped in the mobile bundle (using the `main`-only `mobile-ota` GitHub environment, separate from `mobile-release`). CI and local builds both run `apps/deskohub-mobile/scripts/release/mobile-release.ts`; change the build there, not in the workflow. OTA publishing and rollback are in [OTA updates](references/ota-updates.md). App layout, dev clients, the emulator, `/app/`, auth and analytics are in the `deskohub-mobile` skill.
+`.github/workflows/mobile-release.yml` builds the release-signed APK with `eas build --local` and publishes it as the GitHub Release `mobile: vX.Y.Z` with the asset `deskohub-X.Y.Z.apk`. `.github/workflows/mobile-ota.yml` automatically publishes over-the-air JS/asset updates from `main` once the production server release they need is confirmed live (using the `main`-only `mobile-ota` GitHub environment, separate from `mobile-release`). CI and local builds both run `apps/deskohub-mobile/scripts/release/mobile-release.ts`; change the build there, not in the workflow. OTA publishing and rollback are in [OTA updates](references/ota-updates.md). App layout, dev clients, the emulator, `/app/`, auth and analytics are in the `deskohub-mobile` skill.
 
 ## Versions
 

@@ -12,6 +12,7 @@ on:
       - apps/deskohub-workspace/**
       - apps/deskohub-workspace-api/**
       - packages/**
+      - patches/**
       - bun.lock
       - package.json
       - tsconfig.json

@@ -6,7 +6,7 @@ import type {
 } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
 import { Effect, type Schema } from "effect";
 import { readExportedUpdates, toUpdatePublication } from "./exported-update";
-import { verifyManifestReply } from "./manifest-verification";
+import { readPublishedApp, verifyManifestReply } from "./manifest-verification";
 import { MobileUpdatesDeployment } from "./mobile-updates-deployment.service";
 import { storeUpdateFiles } from "./store-update-files";
 
@@ -31,11 +31,13 @@ interface PublishRun {
 export const publishMobileUpdates = Effect.fn("publishMobileUpdates")(
   function* ({
     exportDirectory,
+    commit,
     expoClient,
     runtimeVersions,
     appPublicKey,
   }: PublishRun & {
     readonly exportDirectory: string;
+    readonly commit: string;
     readonly expoClient: Schema.Json;
   }) {
     const updates = yield* readExportedUpdates(exportDirectory, [
@@ -53,6 +55,7 @@ export const publishMobileUpdates = Effect.fn("publishMobileUpdates")(
       publishAndVerify(
         toUpdatePublication(update, {
           id: randomUUID(),
+          commit,
           runtimeVersion: runtimeVersionOf(runtimeVersions, update.platform),
           expoClient,
           assetUrls,
@@ -85,6 +88,20 @@ export const rollBackMobileUpdates = Effect.fn("rollBackMobileUpdates")(
     );
   }
 );
+
+/** What installed apps on each platform receive now. Changes nothing. */
+export const readPublishedApps = Effect.fn("readPublishedApps")(function* ({
+  runtimeVersions,
+  appPublicKey,
+}: PublishRun) {
+  const deployment = yield* MobileUpdatesDeployment;
+  return yield* Effect.forEach(runtimeVersions, ([platform, runtimeVersion]) =>
+    deployment.checkForUpdate({ platform, runtimeVersion }).pipe(
+      Effect.flatMap((reply) => readPublishedApp(reply, appPublicKey)),
+      Effect.map((published) => ({ platform, runtimeVersion, published }))
+    )
+  );
+});
 
 /**
  * Checks for an update on each platform before anything changes, so a
