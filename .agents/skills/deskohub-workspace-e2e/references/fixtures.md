@@ -51,7 +51,7 @@ The future account and past referral reservation helpers share [runtime fixture 
 
 `checkout-setup` upserts source-neutral discount definitions, targets, promotion-code registry rows, discount codes, and vouchers into the exact preview database (`e2e/integrations/discount-fixtures.ts`). It never inserts applications or claim history; only the deployed checkout lifecycle creates those. Capacity limits advance from retained audit history on reruns, and the suite never deletes application or redemption records.
 
-- Write each fixture table with one multi-row statement inside the seed transaction, parents before children: the promotion-code customer sync triggers read `discount_codes`.
+- Write each fixture table with one multi-row statement inside the seed transaction, parents before children: a trigger on `discount_codes` reads its `promotion_codes` row, and the promotion-code customer sync triggers read `discount_codes`.
 - Read earlier runs' active capacity uses and voucher credit inside that transaction, so every rerun on a reused preview database still gets one capacity use and one run's credit.
 - `discount-fixtures.test.ts` records and pins the statement sequence; `discount-fixtures.postgres.test.ts` pins the rows and the rerun drift repair.
 

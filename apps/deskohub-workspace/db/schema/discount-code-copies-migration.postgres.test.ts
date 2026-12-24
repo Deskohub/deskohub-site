@@ -59,9 +59,11 @@ afterAll(async () => {
   await Promise.all([synchronized?.close(), withoutCopies?.close()]);
 });
 
-const discountId = storedDiscountIdSchema.make("copies-discount");
-const customerA = DotyposCustomerIdSchema.make("copies-customer-a");
-const customerB = DotyposCustomerIdSchema.make("copies-customer-b");
+const discountId = storedDiscountIdSchema.make(
+  "6f0c5a1e-8f0b-4c39-9a53-0f5b7a5f6d11"
+);
+const customerA = DotyposCustomerIdSchema.make("900000001");
+const customerB = DotyposCustomerIdSchema.make("900000002");
 
 const seedDiscount = (database: WorkspacePostgresTestDatabase) =>
   database.pool.query(
