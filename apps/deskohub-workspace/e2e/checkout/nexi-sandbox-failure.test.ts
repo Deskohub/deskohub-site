@@ -19,6 +19,7 @@ test("recognizes the failures the Nexi sandbox itself shows", () => {
     "nexi_hosted_continue_card_submission_rejected",
     "nexi_hosted_continue_provider_server_error",
     "nexi_hosted_pay_provider_script_missing",
+    "nexi_order_lookup_unavailable",
     "nexi_payment_session_unanswered",
     "nexi_payment_session_unavailable",
     "nexi_rejected_payment_unsettled",

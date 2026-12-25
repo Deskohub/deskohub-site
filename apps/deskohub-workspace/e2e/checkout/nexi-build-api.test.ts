@@ -8,6 +8,7 @@ import {
   parseNexiBuildFailures,
   parseNexiBuildResponses,
   summarizeNexiBuildFailureBody,
+  tookNexiChallengeRejection,
 } from "./nexi-build-api";
 
 test("keeps only provider codes from a failed hosted-field response body", () => {
@@ -112,4 +113,17 @@ test("notices only a script missing from the challenge page opened last", () => 
   expect(
     lacks(opened, "404 GET https://workspace.example.test/static/js/main.js")
   ).toBe(false);
+});
+
+test("notices only a rejection Nexi took on the challenge page opened last", () => {
+  const opened = `200 GET ${challenge}/threeds/one/synthetic/auth`;
+  const rejected = `200 POST ${sandbox}/npg-be-authorization-stub/api/public/threeds/one/synthetic/auth/reject`;
+  const took = (...lines: readonly string[]) =>
+    tookNexiChallengeRejection(lines.join("\n"));
+
+  expect(took(opened, rejected)).toBe(true);
+  expect(took(rejected, opened)).toBe(false);
+  expect(took(opened, rejected.replace("200", "500"))).toBe(false);
+  expect(took(opened, rejected.replace("/reject", "/authorize"))).toBe(false);
+  expect(took(rejected)).toBe(false);
 });

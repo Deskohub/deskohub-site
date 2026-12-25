@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import {
   DotyposBranchIdSchema,
   DotyposClientIdSchema,
@@ -13,12 +14,13 @@ import {
 } from "@deskohub/dotypos";
 import type { DiscountGroup } from "@deskohub/dotypos/generated";
 import "@/shared/polyfills/temporal";
-import { Effect, Layer, Logger, Schema, Tracer } from "effect";
+import { Effect, Exit, Layer, Logger, Schema, Tracer } from "effect";
 import { HttpClient } from "effect/http";
 import {
   hasPreviousPaidBooking,
   hasPriorConfirmedDotyposBooking,
 } from "@/features/referrals/eligibility";
+import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { DatasourceConfig } from "../config";
 import { validE2ERuntimeEnvironment } from "../e2e-env.test-fixture";
 import { workspaceE2ETimeouts } from "../timeouts";
@@ -184,6 +186,77 @@ test("the cleanup adapter reads convergence from the overlapping-interval listin
   } finally {
     server.stop(true);
   }
+});
+
+// Drops the first connections before it answers, as Dotypos did in clean-ups.
+const cancelAgainst = async (
+  dropped: number,
+  answer: { readonly status: number } | "dropped"
+) => {
+  const requests: string[] = [];
+  let remaining = dropped;
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? "/", "http://dotypos.test").pathname;
+    requests.push(`${request.method} ${path}`);
+    if (remaining > 0) {
+      remaining -= 1;
+      request.socket.destroy();
+      return;
+    }
+    const signIn = path === "/signin/token";
+    if (!signIn && answer === "dropped") {
+      request.socket.destroy();
+      return;
+    }
+    response.writeHead(signIn || answer === "dropped" ? 200 : answer.status, {
+      // Bun's fetch repeats a request itself when a reused connection drops.
+      connection: "close",
+      "content-type": "application/json",
+    });
+    response.end(signIn ? '{"accessToken":"access-token"}' : "{}");
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const exit = await Effect.runPromiseExit(
+      cancelDotyposReservation(
+        makeLocalDotyposConfig(address.port),
+        DotyposReservationIdSchema.make("555000111")
+      ).pipe(withInstantSleeps)
+    );
+    return { requests, succeeded: Exit.isSuccess(exit) };
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+};
+
+test("a clean-up tries again when Dotypos drops the connection", async () => {
+  const { requests, succeeded } = await cancelAgainst(2, { status: 200 });
+
+  expect(succeeded).toBe(true);
+  expect(requests.slice(0, 3)).toEqual(Array(3).fill("POST /signin/token"));
+  expect(requests).toHaveLength(4);
+});
+
+test("a clean-up gives up on a Dotypos that stays away or refuses", async () => {
+  const away = await cancelAgainst(100, { status: 200 });
+  expect(away.succeeded).toBe(false);
+  expect(away.requests).toHaveLength(4);
+
+  const refused = await cancelAgainst(0, { status: 400 });
+  expect(refused.succeeded).toBe(false);
+  expect(refused.requests).toHaveLength(2);
+});
+
+test("a clean-up doesn't repeat a cancellation that may have gone through", async () => {
+  const uncertain = await cancelAgainst(0, "dropped");
+
+  expect(uncertain.succeeded).toBe(false);
+  expect(uncertain.requests).toHaveLength(2);
 });
 
 test("the reservation-transition fixture does not leave unknown confirmed referral history", async () => {

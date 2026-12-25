@@ -1,18 +1,26 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { getNexiRequestTimeoutMilliseconds } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-request-timeout";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { Effect, Schema } from "effect";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
+import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { readActivePage, waitForPageUrl } from "../browser";
 import {
   failedStepAnnotation,
   runBrowserStep,
 } from "../case-runner.browser.test-utils";
 import type { WorkspaceE2EConfig } from "../config";
+import { checkoutRowSelection } from "../integrations/database";
+import { E2EDatabase } from "../integrations/database.service";
 import { addRedaction, redact } from "../redaction";
 import { workspaceE2ETimeouts } from "../timeouts";
+import type { CheckoutRow } from "../types";
 import { makeCoworkCheckoutData } from "./data";
 import { completeHostedPayment } from "./hosted-payment";
 import { findNexiSandboxFailure } from "./nexi-sandbox-failure";
@@ -24,6 +32,7 @@ import {
   prepareCheckoutPaymentAttempt,
   submitCheckoutPayment,
   submitPaymentAndWaitForHostedPage,
+  submitPaymentWithConnectionFallback,
   submitReservationForPayPage,
   waitForReservationPayPage,
 } from "./payment";
@@ -54,6 +63,9 @@ const diagnosticSecret = "synthetic-diagnostic-secret-739182";
 const syntheticIdSecret = "reservation-submit";
 const date = "2099-09-01";
 const slowPayResponseMs = 400;
+const statusVisits: string[] = [];
+// Runs when the pay page asks to start a payment.
+let onPayRequest = () => {};
 
 type Submission = {
   readonly email: string;
@@ -138,7 +150,11 @@ const server = Bun.serve({
     if (url.pathname === "/own-failure")
       return new Response(null, { status: 500 });
 
+    if (url.pathname.includes("/reservation/status/"))
+      statusVisits.push(url.pathname);
+
     if (url.pathname === "/checkout/pay" && request.method === "POST") {
+      onPayRequest();
       await Bun.sleep(slowPayResponseMs);
       return new Response(null, { status: 204 });
     }
@@ -322,6 +338,10 @@ function payPage(scenario: string, id: string) {
             setTimeout(() => {
               document.querySelector('main').insertAdjacentHTML('beforeend', '<p role="alert">Synthetic refusal</p>');
             }, 300);
+          } else if (scenario === 'payment-start-failed') {
+            void fetch(location.href, { method: 'POST' }).then(() => {
+              document.querySelector('main').insertAdjacentHTML('beforeend', '<p role="alert">Synthetic failure</p>');
+            });
           } else if (scenario === 'payment-server-error') {
             void fetch('/own-failure', { method: 'POST' }).then(({ status }) => {
               document.querySelector('main').insertAdjacentHTML('beforeend', '<p role="alert">Synthetic error ' + status + '</p>');
@@ -1561,6 +1581,130 @@ test.skipIf(!chromiumAvailable)(
 
     expect(failure.asked).toEqual([orderId]);
     expect(failure.sandboxFailure).toBeUndefined();
+  }
+);
+
+// Starts a payment that the pay page's alert ends. The stored `attempt` shows
+// up only with that alert, so nothing that watches the database comes first.
+const startWithConnectionFallback = async (
+  paymentProvider: "fallback" | "nexi",
+  attempt: () => Partial<Record<keyof CheckoutRow, string>>
+) => {
+  const scenario = "payment-start-failed";
+  resetScenario(scenario);
+  statusVisits.length = 0;
+  const database = await makeRecordingWorkspaceDatabase();
+  database.setRows([[]]);
+  let values = new Map<string, string>();
+  onPayRequest = () => {
+    values = new Map(Object.entries(attempt()));
+  };
+  const storeAttempt = Effect.sync(() => {
+    database.setRows([
+      [Object.keys(checkoutRowSelection).map((key) => values.get(key) ?? null)],
+    ]);
+  });
+  try {
+    const result = await runBrowserStep({
+      browser: requireBrowser(),
+      prepare: showPayPage(scenario),
+      drive: ({ session }) =>
+        submitPaymentWithConnectionFallback(orderId, {
+          config: {
+            ...config,
+            paymentProvider,
+            timeouts: {
+              ...shortTimeouts,
+              providerTransition: 8_000,
+              uiTransition: 500,
+            },
+          },
+          session: {
+            ...session,
+            use: (label, drive, options) =>
+              session
+                .use(label, drive, options)
+                .pipe(
+                  Effect.tap((read) =>
+                    label === "read shown payment alert" && read
+                      ? storeAttempt
+                      : Effect.void
+                  )
+                ),
+          },
+        }).pipe(
+          Effect.flip,
+          Effect.provideService(E2EDatabase, { db: database.db })
+        ),
+    });
+    expectSucceeded(result);
+    return result.value;
+  } finally {
+    onPayRequest = () => {};
+  }
+};
+const startedAttempt = {
+  payment_attempt_id: "019f7082-1bec-7ab4-8fcd-2f0fdfd9dd72",
+  payment_attempt_state: "created",
+  provider: "nexi",
+};
+const requestNotSent = {
+  ...startedAttempt,
+  last_provider_status: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+  payment_attempt_state: "failed",
+  payment_failure_code: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+};
+
+test.skipIf(!chromiumAvailable).each(["nexi", "fallback"] as const)(
+  "explains the pay page's alert by Nexi's silence with the provider set to %s",
+  async (paymentProvider) => {
+    const error = await startWithConnectionFallback(paymentProvider, () => ({
+      ...startedAttempt,
+      payment_attempt_created_at: Temporal.Now.instant()
+        .subtract({
+          milliseconds: getNexiRequestTimeoutMilliseconds("preview"),
+        })
+        .toString(),
+    }));
+
+    expect(findNexiSandboxFailure(error)).toBe(
+      "nexi_payment_session_unanswered"
+    );
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "goes on to the mock payment after the alert when Nexi never got the request",
+  async () => {
+    const error = await startWithConnectionFallback(
+      "fallback",
+      () => requestNotSent
+    );
+
+    // This order's status page offers no retry, so the way ends there.
+    expect(statusVisits).toContain(`/checkout/reservation/status/${orderId}`);
+    expect(error?.diagnosticCode).toBeUndefined();
+  }
+);
+
+test.skipIf(!chromiumAvailable).each([
+  ["the fallback is off", "nexi", requestNotSent],
+  [
+    "Nexi refused the request",
+    "fallback",
+    { ...requestNotSent, last_provider_status: "hpp_create_failed" },
+  ],
+  ["the attempt is still open", "fallback", startedAttempt],
+] as const)(
+  "stays with the app's own failure when %s",
+  async (_case, paymentProvider, attempt) => {
+    const error = await startWithConnectionFallback(
+      paymentProvider,
+      () => attempt
+    );
+
+    expect(error?.diagnosticCode).toBe("checkout_payment_not_started");
+    expect(statusVisits).toEqual([]);
   }
 );
 
