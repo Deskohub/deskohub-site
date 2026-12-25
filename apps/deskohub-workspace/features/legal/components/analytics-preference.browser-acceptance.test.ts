@@ -99,15 +99,17 @@ const signedInSession = () => ({
 test.skipIf(!chromiumAvailable).each([
   { failure: "is rate limited", fail: "429" },
   { failure: "loses its connection", fail: "offline" },
+  { failure: "is still running and answers later", fail: "late" },
 ])(
   "a withdrawal stops analytics on the device although the session check $failure",
   async ({ fail }) => {
     if (!browser) throw new Error("The browser has not been launched.");
     const context = await browser.newContext();
     try {
-      let checksFail = false;
-      let failedChecks = 0;
-      await context.route(`${harnessOrigin}/**`, (route) => {
+      let checksHeldBack = false;
+      let laterChecks = 0;
+      const answerLateChecks = Promise.withResolvers<void>();
+      await context.route(`${harnessOrigin}/**`, async (route) => {
         const { pathname } = new URL(route.request().url());
         if (pathname !== "/api/auth/get-session") {
           return route.fulfill({
@@ -115,8 +117,13 @@ test.skipIf(!chromiumAvailable).each([
             contentType: "text/html",
           });
         }
-        if (!checksFail) return route.fulfill({ json: signedInSession() });
-        failedChecks += 1;
+        if (!checksHeldBack) return route.fulfill({ json: signedInSession() });
+        laterChecks += 1;
+        if (fail === "late") {
+          const answer = signedInSession();
+          await answerLateChecks.promise;
+          return route.fulfill({ json: answer });
+        }
         return fail === "429"
           ? route.fulfill({ json: {}, status: 429 })
           : route.abort("connectionfailed");
@@ -127,19 +134,27 @@ test.skipIf(!chromiumAvailable).each([
       await page.addScriptTag({ content: script, type: "module" });
       await firstCheck;
 
-      checksFail = true;
+      checksHeldBack = true;
       await accountSwitch(page).click();
       await expectInBrowser(deviceSwitch(page)).toBeChecked();
-      // Returning to the tab checks the session again, which now fails.
+      // Returning to the tab checks the session again.
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expectInBrowser.poll(() => failedChecks).toBeGreaterThan(0);
-      await page.waitForLoadState("networkidle");
+      await expectInBrowser.poll(() => laterChecks).toBeGreaterThan(0);
+      if (fail !== "late") await page.waitForLoadState("networkidle");
 
       await expectInBrowser(accountSwitch(page)).toBeEnabled();
       await accountSwitch(page).click();
       await expectInBrowser(accountSwitch(page)).toBeEnabled();
       await expectInBrowser(accountSwitch(page)).not.toBeChecked();
       await expectInBrowser(deviceSwitch(page)).not.toBeChecked();
+
+      if (fail === "late") {
+        const lateAnswer = page.waitForResponse("**/api/auth/get-session**");
+        answerLateChecks.resolve();
+        await lateAnswer;
+        await page.waitForLoadState("networkidle");
+        await expectInBrowser(deviceSwitch(page)).not.toBeChecked();
+      }
       const [saved] = (await context.cookies()).filter(
         ({ name }) => name === "cc_cookie"
       );
