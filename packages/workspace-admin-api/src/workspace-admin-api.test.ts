@@ -22,6 +22,10 @@ import {
   MinimumDhwVersion,
   OutdatedDhwRefusal,
 } from "./dhw-version";
+import {
+  AdministrationDiscountMutation,
+  AdministrationDiscountMutationResult,
+} from "./discounts";
 import { AdministrationCampaignDetail } from "./email-campaigns";
 import {
   AdministrationAccountId,
@@ -48,8 +52,6 @@ import {
   AdministrationDiscountCode,
   AdministrationDiscountCodeClaim,
   AdministrationDiscountDashboard,
-  AdministrationDiscountMutation,
-  AdministrationDiscountMutationResult,
   AdministrationInvoiceDetail,
   AdministrationInvoiceListItem,
   AdministrationOperation,
