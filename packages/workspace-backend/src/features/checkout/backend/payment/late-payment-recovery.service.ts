@@ -10,7 +10,7 @@ import {
   type ReservationInterval,
 } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Context, Data, Effect, Layer, Option, Predicate } from "effect";
+import { Context, Data, Effect, Layer, Predicate } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import type { LatePaymentRecovery } from "../../../../db/schema";
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
@@ -173,19 +173,14 @@ export class LatePaymentRecoveryService extends Context.Service<
       const fulfillment = yield* ReservationFulfillment;
       const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
       const latePaymentMoney = yield* LatePaymentMoneyService;
-      const moves = Option.getOrUndefined(
-        yield* Effect.serviceOption(OpenSpaceTableMoves)
-      );
-      const claims = Option.getOrUndefined(
-        yield* Effect.serviceOption(TeamTableHoldClaims)
-      );
+      const moves = yield* OpenSpaceTableMoves;
+      const claims = yield* TeamTableHoldClaims;
       const compensateTeamReplacement = Effect.fnUntraced(function* (input: {
         readonly paymentAttemptId: PaymentAttemptId;
         readonly reservation: WorkspaceReservation;
         readonly team: TeamReplacement;
       }) {
         if (
-          !claims ||
           !(yield* claims.compensateReplacement(
             input.team.claim,
             input.reservation.dotyposCustomerId,
@@ -375,7 +370,7 @@ export class LatePaymentRecoveryService extends Context.Service<
       ) {
         const selected = input.recreated.reservation;
         if (selected.kind === "table") {
-          if (!claims || !capacity)
+          if (!capacity)
             return yield* retryLater(
               input.paymentAttemptId,
               "Team Table capacity is unavailable for recovery."
@@ -502,7 +497,7 @@ export class LatePaymentRecoveryService extends Context.Service<
             }),
             Effect.catch(
               Effect.fnUntraced(function* (cause) {
-                if (input.team && claims) {
+                if (input.team) {
                   const latest = yield* recoveries.findByPaymentAttemptId(
                     input.paymentAttemptId
                   );
@@ -528,7 +523,7 @@ export class LatePaymentRecoveryService extends Context.Service<
         if (settled?.state === "refund_required") {
           return "refund_required" as const;
         }
-        if (input.team && claims && settled?.state === "recovered")
+        if (input.team && settled?.state === "recovered")
           yield* claims.attached(
             input.team.claim,
             confirmedReplacementId,
@@ -587,7 +582,7 @@ export class LatePaymentRecoveryService extends Context.Service<
 
         // An interrupted earlier run may have booked it already.
         if (input.newerReservation || money !== "kept") {
-          if (recreated.reservation.kind === "table" && claims) {
+          if (recreated.reservation.kind === "table") {
             const claim = yield* claims.find(input.reservation.id);
             if (
               claim?.purpose === "late_payment" &&
@@ -906,9 +901,8 @@ export class LatePaymentRecoveryService extends Context.Service<
           if (!current) return "ignored" as const;
 
           const orderId = current.workspaceReservationId;
-          const order =
-            moves && claims ? yield* reservations.findById(orderId) : null;
-          if (order?.reservationDetails.kind === "table" && moves && claims) {
+          const order = yield* reservations.findById(orderId);
+          if (order?.reservationDetails.kind === "table") {
             const recreated = yield* findRecreatedReservation({
               paymentAttemptId: input.paymentAttemptId,
               reservation: order,

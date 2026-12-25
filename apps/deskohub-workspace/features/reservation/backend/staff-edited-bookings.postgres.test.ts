@@ -1,3 +1,4 @@
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
@@ -155,11 +156,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         Layer.provideMerge(
           Layer.mergeAll(
             WorkspaceAvailabilityService.Default,
-            WorkspaceTableAssignmentService.Default,
+            WorkspaceTableAssignmentService.WithoutPassDayMoves,
             OpenSpaceTableMoves.Default,
             TeamTableHoldClaims.Default
           ).pipe(
             Layer.provide(AdvisoryAvailabilityInventory.Provider),
+            Layer.provide(CoworkPassesReleaseGate.fromDecision(false)),
             Layer.provideMerge(TeamTableInventory.Default),
             Layer.provideMerge(base)
           )

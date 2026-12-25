@@ -101,7 +101,7 @@ export const paymentRetryServices = <
     Layer.provide(
       Layer.mergeAll(
         UnpaidHoldRelease.Default,
-        WorkspaceTableAssignmentService.Default,
+        WorkspaceTableAssignmentService.WithoutPassDayMoves,
         OpenSpaceTableMoves.Default,
         TeamTableHoldClaims.Default,
         cleanup,

@@ -277,7 +277,7 @@ const reservationAdministration = (
         Layer.provide(AccountingSnapshotKeyService.Default)
       ),
       doorAccessCodes,
-      WorkspaceTableAssignmentService.Default.pipe(
+      WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
         Layer.provide(
           Layer.merge(WorkspaceReservationRepository.Default, ContainerDotypos)
         )

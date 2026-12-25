@@ -163,7 +163,7 @@ const makeAssignmentLayer = (
   expiredHoldDotyposReservationIds: readonly string[],
   onReservationInterval?: (interval: DotyposReservationInterval) => void
 ) => {
-  return WorkspaceTableAssignmentService.Default.pipe(
+  return WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(DotyposService, {

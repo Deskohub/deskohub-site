@@ -17,6 +17,7 @@ import {
   References,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import "@/shared/polyfills/temporal";
 import {
   GoogleCalendarWorkspaceLimitationsService,
@@ -165,6 +166,7 @@ const runWithInventory = async <A>(
         Layer.provide(makeAdvisoryInventory(input)),
         Layer.provide(
           Layer.mergeAll(
+            CoworkPassesReleaseGate.fromDecision(false),
             TeamTableReleaseGate.fromDecision(input.teamTableOpen ?? false),
             Layer.succeed(TeamTableInventory, (records) =>
               Effect.succeed(

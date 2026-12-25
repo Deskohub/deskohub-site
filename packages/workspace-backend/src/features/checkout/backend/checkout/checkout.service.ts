@@ -40,7 +40,7 @@ import {
   currentPreciseInstant,
   localDateTimeToInstant,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Context, Effect, Layer, Match, Option, Schema } from "effect";
+import { Context, Effect, Layer, Match, Schema } from "effect";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { CustomerAccountSections } from "../../../account/backend/customer-account-sections";
 import { SavedCardContractRepository } from "../../../account/backend/saved-card/saved-card-contract.repository";
@@ -388,18 +388,10 @@ export function makeCheckoutServiceLayer({
       const accountSections = yield* CustomerAccountSections;
       const cards = yield* SavedCardContractRepository;
       const passRelease = yield* CoworkPassesReleaseGate;
-      const lifecycle = Option.getOrUndefined(
-        yield* Effect.serviceOption(PaymentLifecycleRepository)
-      );
-      const qrPayments = Option.getOrUndefined(
-        yield* Effect.serviceOption(QrPaymentRepository)
-      );
-      const accountingSnapshots = Option.getOrUndefined(
-        yield* Effect.serviceOption(AccountingDocumentSnapshots)
-      );
-      const fioWake = Option.getOrUndefined(
-        yield* Effect.serviceOption(FioPollWake)
-      );
+      const lifecycle = yield* PaymentLifecycleRepository;
+      const qrPayments = yield* QrPaymentRepository;
+      const accountingSnapshots = yield* AccountingDocumentSnapshots;
+      const fioWake = yield* FioPollWake;
 
       const provideProviderPageStatus = Effect.provideService(
         PaymentPageProviderStatus,
@@ -435,7 +427,7 @@ export function makeCheckoutServiceLayer({
           readonly locale: Locale;
         }) {
           const { attempt, reservation, expiresAt, locale } = input;
-          if (!qrPayments || attempt.provider !== "nexi") {
+          if (attempt.provider !== "nexi") {
             return paymentInProgress;
           }
           const page = yield* findReopenablePaymentPage({
@@ -552,7 +544,7 @@ export function makeCheckoutServiceLayer({
           }).pipe(providePaymentSession);
           const { attachedAttempt, hostedPaymentPage } = session;
           if ("reused" in session) {
-            if (!fio || !qrPayments) return paymentInProgress;
+            if (!fio) return paymentInProgress;
             const window = yield* qrPayments.findPaymentWindow(
               input.workspaceReservationId
             );
@@ -739,10 +731,7 @@ export function makeCheckoutServiceLayer({
         }
         // Shared-window attempts are only reopened through the method-aware
         // path, including when a stale Pay form omits the payment method.
-        if (
-          qrPayments &&
-          (yield* qrPayments.findPaymentWindow(input.reservation.id))
-        ) {
+        if (yield* qrPayments.findPaymentWindow(input.reservation.id)) {
           return paymentInProgress;
         }
         return yield* findActiveAttemptResult(input);
@@ -917,8 +906,7 @@ export function makeCheckoutServiceLayer({
       const readQrPayment = Effect.fnUntraced(function* (
         reservationId: WorkspaceReservationId
       ) {
-        const attempt =
-          qrPayments && (yield* qrPayments.findForReservation(reservationId));
+        const attempt = yield* qrPayments.findForReservation(reservationId);
         return attempt
           ? {
               status: "qr_pending" as const,
@@ -940,7 +928,7 @@ export function makeCheckoutServiceLayer({
           },
           locale: Locale
         ) {
-          if (!qrPayments || !lifecycle || !input.fio) return undefined;
+          if (!input.fio) return undefined;
           const window = yield* qrPayments.findPaymentWindow(
             input.reservationId
           );
@@ -994,7 +982,6 @@ export function makeCheckoutServiceLayer({
           };
 
           if (input.method === "qr") {
-            if (!fioWake) return paymentInProgress;
             yield* lifecycle
               .createPendingQrAttempt({
                 orderId,
@@ -1006,9 +993,7 @@ export function makeCheckoutServiceLayer({
             return yield* readQrPayment(input.reservationId);
           }
 
-          const snapshot =
-            accountingSnapshots &&
-            (yield* accountingSnapshots.find(accepted.id));
+          const snapshot = yield* accountingSnapshots.find(accepted.id);
           if (!snapshot || !providers.activeProviders.includes("nexi"))
             return paymentInProgress;
           const customerDetails = {
@@ -1099,13 +1084,12 @@ export function makeCheckoutServiceLayer({
             .open({
               payStateToken: input.payStateToken,
               page: { locale },
-              blockPaymentRetry:
-                !input.method && qrPayments
-                  ? (reservationId) =>
-                      qrPayments
-                        .findPaymentWindow(reservationId)
-                        .pipe(Effect.map((window) => window !== null))
-                  : undefined,
+              blockPaymentRetry: input.method
+                ? undefined
+                : (reservationId) =>
+                    qrPayments
+                      .findPaymentWindow(reservationId)
+                      .pipe(Effect.map((window) => window !== null)),
             })
             .pipe(
               Effect.catchTags({
@@ -1378,7 +1362,7 @@ export function makeCheckoutServiceLayer({
                     ? input.fio
                     : undefined;
                 const startQrPayment = Effect.gen(function* () {
-                  if (!eligibleFio || !lifecycle || !qrPayments || !fioWake) {
+                  if (!eligibleFio) {
                     return yield* new CheckoutError({
                       code: "checkout_failed",
                       message:
