@@ -89,6 +89,8 @@ The restore is safe to repeat: once the baseline is active and nothing is pendin
 
 Restoring either provider doesn't restore the foundation: Cloud Scheduler jobs the release applied keep running. A Vercel baseline whose `vercel.json` still declares `crons` therefore fires the same routes as Cloud Scheduler. After rolling Vercel back to such a baseline, pause the Workspace Scheduler jobs (`gcloud scheduler jobs pause`) in the production project, or re-apply the foundation with `schedulesEnabled: false`, until a release without Vercel crons serves again.
 
+Undoing by hand a release that had passed its checks can leave its app update on phones. Handle that as described under "When a server release fails or is rolled back" in the `deskohub-mobile-release` skill's OTA updates reference.
+
 Keep the incident marked recovery-needed until both providers verify their baselines. Rerun all jobs to restart a workflow attempt because its identity artifacts are attempt-specific.
 
 ## Which failures lock releases

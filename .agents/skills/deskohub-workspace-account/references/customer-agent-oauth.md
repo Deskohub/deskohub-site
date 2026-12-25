@@ -70,7 +70,42 @@ resource.
   host, which every deployment trusts and which needs no Next request store.
 - Classify Better Auth failures with `isProviderRejection`
   (`customer-agent-authorization.service.ts`): a 4xx `APIError` is a refusal
-  (unknown token or client); a 5xx `APIError` or anything else is an outage.
+  (unknown token or client); a 408, 425, 429, or 5xx `APIError`, or anything
+  else, is an outage. The MCP server answers an outage with 503 and
+  `Retry-After`, never with a challenge, which would make the assistant sign
+  the customer in again.
+- A known agent keeps working while its metadata document can't be fetched.
+  The patched CIMD resolver serves the stored client for up to 24 hours after
+  its last validation (`metadataStaleIfError`,
+  `oauth_client.updated_at`) when the fetch times out, the connection fails,
+  or the host answers 408, 429, or 5xx, and asks that host again at most once
+  a minute, or after the seconds in its `Retry-After`, an hour at most.
+  When only the server's own fetch limits refuse the fetch, the copy is
+  served for an hour, because any caller can spend those limits. Without a
+  usable copy the answer is 503 `temporarily_unavailable`. A code exchange
+  resolves the client before it consumes the code, so the same code works on
+  the retry.
+- Any other failure refuses the client: a 3xx or any other 4xx, an
+  invalid document, an unresolvable name, a TLS failure, or a private
+  address. A refusal also dates `updated_at` to 1970, so no instance serves
+  the copy in a later outage; the next valid document restores it. The token,
+  its consent, the client's `disabled` flag, and the account are still read on
+  every check.
+- An assistant that signs its requests (`private_key_jwt`, ChatGPT) also
+  needs its key document. When that can't be fetched for the same temporary
+  reasons and the provider's own ten-minute key cache doesn't cover it, a code
+  exchange or refresh answers 503 `temporarily_unavailable`, also when the
+  assertion names a key the cached document lacks. No signature is accepted
+  without its key. A bad signature or a refused key document is
+  `invalid_client`. Each instance looks unknown keys up at most once in ten
+  seconds per key document. The request that looked gets `invalid_client` for
+  a key still unknown; others in those seconds get the 503, since the key may
+  have been published after the lookup.
+- `onClientResolutionFailed` logs a reason code (`document-refused`,
+  `fetch-limited`, `host-error`, `network-failure`, `timed-out`) and whether
+  the copy was served, never the client URL. A 503 from the token
+  endpoint logs `account.agent-token.unavailable`; without a resolution failure beside it, the
+  key document was the cause.
 - The `mcp()` resource check accepts only HTTPS, or HTTP on loopback.
 
 ## Discovery

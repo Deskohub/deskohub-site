@@ -24,11 +24,14 @@ import {
 } from "../timeouts";
 import type { CheckoutData } from "../types";
 import { isCheckoutStatusUrl } from "../urls";
-import { parseNexiBuildResponses } from "./nexi-build-api";
+import {
+  countNexiServerErrors,
+  lacksNexiChallengeScript,
+  parseNexiBuildResponses,
+} from "./nexi-build-api";
 import {
   classifyNexiHostedPage,
   countNexiCardDataRejections,
-  countNexiServerErrors,
   describeNexiHostedPageState,
   findNexiCardField,
   findNexiControl,
@@ -95,13 +98,13 @@ export const completeNexiHostedPayment = ({
     addRedaction(nexiSandboxTestCard.cvv, true);
     addRedaction(nexiSandboxTestCard.expiry, true);
 
-    const earlierResponses = parseNexiBuildResponses(
-      yield* readNetworkLog(session)
-    );
+    const earlierLog = yield* readNetworkLog(session);
     const page: NexiHostedPaymentSession = {
-      cardDataRejectionBaseline: countNexiCardDataRejections(earlierResponses),
+      cardDataRejectionBaseline: countNexiCardDataRejections(
+        parseNexiBuildResponses(earlierLog)
+      ),
       isReturnUrl,
-      serverErrorBaseline: countNexiServerErrors(earlierResponses),
+      serverErrorBaseline: countNexiServerErrors(earlierLog),
       session,
     };
     const required = { required: true, timeoutMs: timeouts.providerTransition };
@@ -199,19 +202,19 @@ const observeNexiHostedPage = (
       : yield* readPageSnapshot(page.session).pipe(
           Effect.orElseSucceed(() => "")
         );
-    const responses = parseNexiBuildResponses(
-      yield* readNetworkLog(page.session)
-    );
+    const networkLog = yield* readNetworkLog(page.session);
+    const responses = parseNexiBuildResponses(networkLog);
     const observation: NexiHostedPageObservation = {
       cardDataRejections: Math.max(
         0,
         countNexiCardDataRejections(responses) - page.cardDataRejectionBaseline
       ),
+      challengeScriptMissing: lacksNexiChallengeScript(networkLog),
       isReturnUrl,
       responses,
       serverErrors: Math.max(
         0,
-        countNexiServerErrors(responses) - page.serverErrorBaseline
+        countNexiServerErrors(networkLog) - page.serverErrorBaseline
       ),
       snapshot,
       ...(url ? { url } : {}),
