@@ -99,7 +99,7 @@ describe.skipIf(!testDatabase)(
 
     afterAll(async () => {
       await testDatabase.pool.query(
-        "delete from webhook_events where event_id like $1",
+        "delete from webhook_events where provider_event_id like $1",
         [`%-${runId}`]
       );
       await testDatabase.pool.query(

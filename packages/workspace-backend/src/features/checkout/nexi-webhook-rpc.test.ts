@@ -71,7 +71,6 @@ const processedEvent: WebhookEvent = {
   id: storedWebhookEventIdSchema.make("synthetic-row"),
   provider: "nexi",
   eventId: notification.eventId,
-  legacyEventId: notification.eventId,
   paymentAttemptId: null,
   providerOrderId: notification.operation.orderId,
   receivedAt: createdAt,
