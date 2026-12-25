@@ -26,8 +26,6 @@ export const webhookEvents = pgTable(
       .$type<StoredWebhookEventId>(),
     provider: text("provider").notNull().$type<WebhookProvider>(),
     eventId: text("provider_event_id").notNull(),
-    /** Conflict target for older Nexi writers. The database mirrors Nexi event IDs here. */
-    legacyEventId: text("event_id").unique(),
     paymentAttemptId: text("payment_attempt_id")
       .$type<PaymentAttemptId>()
       .references(() => paymentAttempts.id),
@@ -43,10 +41,6 @@ export const webhookEvents = pgTable(
     check(
       "webhook_events_provider_check",
       sql`${t.provider} in (${quotedSqlList(webhookProviders)})`
-    ),
-    check(
-      "webhook_events_legacy_event_id_check",
-      sql`(${t.provider} = 'nexi' and ${t.legacyEventId} is not null and ${t.legacyEventId} = ${t.eventId}) or (${t.provider} = 'mock' and ${t.legacyEventId} is null)`
     ),
     check(
       "webhook_events_state_check",

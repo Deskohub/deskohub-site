@@ -70,7 +70,6 @@ export const nexiWebhookEventFixture = (
   id: storedEventId,
   provider: "nexi",
   eventId,
-  legacyEventId: eventId,
   paymentAttemptId: null,
   providerOrderId: "provider-order-id",
   receivedAt: createdAt,

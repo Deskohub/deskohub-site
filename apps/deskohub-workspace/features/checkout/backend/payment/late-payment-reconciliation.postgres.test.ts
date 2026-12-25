@@ -742,7 +742,6 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         db.insert(webhookEvents).values({
           provider: "nexi",
           eventId,
-          legacyEventId: eventId,
           paymentAttemptId: paymentAttemptIdSchema.make(attemptId),
           providerOrderId: `order-${attemptId}`,
           receivedAt: at,
