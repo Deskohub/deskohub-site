@@ -13,7 +13,14 @@
 // server confirmed live covers. It reads GITHUB_TOKEN, GITHUB_REPOSITORY and
 // GITHUB_API_URL. `platforms` compares that commit with what
 // `publish-mobile-update.ts --published` found out, and prints the platforms
-// that need it. Both print GitHub Actions output lines to stdout.
+// that need it. Both print GitHub Actions output lines to stdout. `select`
+// exits with 3 when the named commit still waits for a server release, and
+// with 1 for any other failure.
+//
+// "Covers" is about history, not content: the live server also covers a commit
+// whose server change a later commit reverted. A run without `--commit` takes
+// the newest covered commit, which has the revert too. With `--commit`, the
+// person who named it has to know.
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -87,6 +94,9 @@ export const newestCoveredCommit = (live: string, main: string) => {
   return covered;
 };
 
+/** The named commit can go out once a later server release covers it. */
+class WaitsForServerRelease extends Error {}
+
 interface Selection extends MobileOtaDecision {
   readonly commit?: string;
 }
@@ -136,7 +146,9 @@ export const selectCommit = async ({
       throw new Error("The commit must be a full 40-character SHA");
     }
     if (!isAncestor(resolveCommit(commit), main)) {
-      throw new Error(`${short(commit)} is not on main`);
+      throw new Error(
+        `${short(commit)} is not on main, and only commits on main are published`
+      );
     }
     if (!canPublish(commit)) {
       throw new Error(
@@ -169,7 +181,7 @@ export const selectCommit = async ({
 
 /** A person's request fails visibly; an automatic run just has nothing to do. */
 const stop = (requested: string | undefined, reason: string): Selection => {
-  if (requested !== undefined) throw new Error(reason);
+  if (requested !== undefined) throw new WaitsForServerRelease(reason);
   return { shouldPublish: false, reason };
 };
 
@@ -333,6 +345,6 @@ if (import.meta.main) {
     process.stderr.write(
       `::error title=App not published::${message.replaceAll(/[\r\n]+/g, " ")}\n`
     );
-    process.exit(1);
+    process.exit(error instanceof WaitsForServerRelease ? 3 : 1);
   }
 }

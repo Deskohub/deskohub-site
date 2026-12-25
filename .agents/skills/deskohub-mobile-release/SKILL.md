@@ -26,7 +26,9 @@ The app embeds the site's Sculpin face: `apps/deskohub-mobile/assets/fonts/Sculp
 The server check is the one app updates use (`mobile-ota-release.ts select --commit`, rules under "Publishing" in [OTA updates](references/ota-updates.md)), and runs before the build and again right before publishing. It refuses instead of waiting, because a server release can take hours or fail:
 
 - A version bump, or any other change to `apps/deskohub-mobile/**` alone, needs no server release of its own. The bump starts one, for the PWA, but the tag doesn't wait for it.
-- **Refused because the server release is still running, failed or was replaced**: once a release that covers the commit is confirmed, use "Re-run failed jobs". The tag stays. A newer commit's release covers it too.
+- **Refused because the server release is still running, failed or was replaced**: once a release that covers the commit is confirmed, use "Re-run failed jobs". The tag stays. A newer commit's release covers it too, but only re-run when that release still has every server change under the tag.
+- **A server change under the tag was reverted**: don't re-run. The check compares history, not content, so it accepts the tag once the revert is live, and would publish an app that calls a server that is gone. Delete the tag (`git push origin :refs/tags/mobile-vX.Y.Z`) and release a new version from a commit after the revert. Look before every re-run: `git log --oneline <tag>..origin/main`, reverts made by hand or in part included. The check can't refuse this itself: git can't tell whether the app needed what was reverted.
+- **The tagged commit isn't on `main`**: no re-run helps. Delete the tag and tag a commit on `main`.
 - **Refused in the `release` job**: the server went back while the APK was building. The APK is kept as a workflow artifact, so the same re-run publishes it later.
 - A tag is the only way to start a release. There is no manual start, and no way to skip the check.
 

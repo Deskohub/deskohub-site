@@ -74,7 +74,9 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_API_URL=https://api.github.com \
 - **Someone rolls the server back by hand, after its release was confirmed**: its app may be out, and GitHub still shows that release as live. The workflow can't see this, so a person decides. Older JavaScript can meet newer data on the phone, which is why nothing is republished automatically.
   1. Find the commit of the server that serves now. If its app matters for the failure, run the workflow with `commit` set to it. That replaces the newer app.
   2. When that run has ended, disable the workflow (`gh workflow disable mobile-ota.yml`), or the next app-only push publishes the withdrawn app again. A disabled workflow can't be started by hand either.
-  3. Once a new server release is confirmed live, enable it and start it without inputs.
+  3. Merge nothing that starts a server release, app-only changes included, until `main` has the revert or the fix. Every such release deploys all of `main`, so it puts the withdrawn server back.
+  4. Merge the revert or the fix. Once its server release is confirmed live, enable the workflow and start it without inputs.
+- **A server change is reverted on `main`**: automatic runs need nothing. They publish the newest covered commit, which has the revert too. Don't publish an older commit by hand with `commit`: the check compares history, not content, so it accepts a commit whose server change was reverted since.
 - **Someone runs an older release again**: it counts as live, and no older app replaces the newer one. Republish with `commit` if the older server needs its app.
 
 ### Publish by hand
@@ -82,7 +84,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_API_URL=https://api.github.com \
 Publishing reaches every customer's app, so do it only with the user's go-ahead. Run "Mobile OTA update" from `main`:
 
 - No inputs: what an automatic run would publish.
-- `commit`: exactly that commit, a full SHA on `main` that the live server covers. It publishes even over a newer app or a rollback.
+- `commit`: exactly that commit, a full SHA on `main` that the live server covers. Check first that no server change it needs was reverted since; the run can't see that. It publishes even over a newer app or a rollback.
 - `commit` with `skip-server-check`: an emergency publish. Nothing checks the server, and the run carries a warning. First check yourself that the live server accepts everything the app sends. The automatic runs leave that app in place until a newer commit is covered.
 
 `mobile-release.yml` runs a `verify-runtime` job before publishing the GitHub Release to check that the APK's embedded `assets/fingerprint` matches `expo-updates runtimeversion:resolve`, and does not publish an OTA itself so a slow tag build can never overwrite a newer `main` OTA with an older commit's JavaScript. A JavaScript-only fix on `main` reaches installed apps automatically through `mobile-ota.yml`, once the server it needs is live, whenever nothing native changed since their APK; after a native change they keep their old runtime until the customer installs the new APK, which the update banner offers.

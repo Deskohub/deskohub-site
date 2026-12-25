@@ -53,7 +53,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: "Publish exactly this commit (full SHA on main), even over a newer app. Empty: the newest commit the live server covers."
+        description: "Publish exactly this commit (full SHA on main), even over a newer app. Not one whose server change was reverted since. Empty: the newest commit the live server covers."
         type: string
         default: ""
       skip-server-check:

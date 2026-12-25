@@ -179,7 +179,7 @@ const spawn = async (
         return [line.slice(0, split), line.slice(split + 1)] as const;
       })
   );
-  return { exitCode, stderr, outputs };
+  return { exitCode, stderr, stdout, outputs };
 };
 
 /** The commit a run would publish, `null` when it publishes nothing. */
@@ -265,6 +265,17 @@ describe("which commit's app may be published", () => {
     expect(await onEvent(newest)).toBe(newest);
     expect(await onEvent(replaced)).toBe(newest);
     expect(await onEvent(first)).toBe(newest);
+  });
+
+  test("after a revert the reverting commit's app goes out, never the reverted one", async () => {
+    startLive();
+    const reverted = commitBoth();
+    git("revert", "--no-edit", "HEAD");
+    const revert = git("rev-parse", "HEAD");
+    runs = [release(revert, 30), release(reverted, 20, "failure"), ...runs];
+    for (const event of [reverted, revert]) {
+      expect(await onEvent(event)).toBe(revert);
+    }
   });
 
   test("a release someone runs again is the live one", async () => {
@@ -383,15 +394,16 @@ describe("which tagged commit a store build may be made from", () => {
   )?.run;
 
   /** Runs the workflow's own step for a tag on `tagged`. */
-  const storeBuild = async (tagged: string) => {
+  const runCheck = async (tagged: string) => {
     if (check === undefined) throw new Error("The build has no server check");
     git("update-ref", "refs/remotes/origin/main", "main");
-    const { exitCode } = await spawn(
+    return await spawn(
       ["bash", "-c", check.replaceAll(supportingScript, script)],
       { GITHUB_SHA: tagged, GITHUB_STEP_SUMMARY: join(repo, ".git/summary") }
     );
-    return exitCode === 0 ? "builds" : "refused";
   };
+  const storeBuild = async (tagged: string) =>
+    (await runCheck(tagged)).exitCode === 0 ? "builds" : "refused";
 
   test("a tag is refused until its server is confirmed, and a re-run then builds it", async () => {
     startLive();
@@ -438,6 +450,28 @@ describe("which tagged commit a store build may be made from", () => {
       { commit: first, updated: 41, jobs: [cutover("success", 40)] },
     ];
     expect(await storeBuild(tagged)).toBe("refused");
+  });
+
+  test("the step suggests a re-run only when a later server release can help", async () => {
+    // The step's own annotation, next to the reason the script gives.
+    const suggestsRerun = async (tagged: string) => {
+      const { exitCode, stdout, stderr } = await runCheck(tagged);
+      expect(exitCode).not.toBe(0);
+      expect(stderr).toContain("::error");
+      return stdout.includes("::error");
+    };
+    startLive();
+    const waiting = commitBoth();
+    expect(await suggestsRerun(waiting)).toBe(true);
+    runs = [];
+    expect(await suggestsRerun(waiting)).toBe(true);
+
+    git("checkout", "--quiet", "-b", "side");
+    const side = commitApp();
+    git("checkout", "--quiet", "main");
+    expect(await suggestsRerun(side)).toBe(false);
+    await github.stop(true);
+    expect(await suggestsRerun(waiting)).toBe(false);
   });
 
   test("a commit that isn't on main is refused, and so is everything when GitHub can't answer", async () => {

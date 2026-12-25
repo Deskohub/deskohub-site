@@ -87,11 +87,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: &server-check |
           set -euo pipefail
-          if ! bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts select \
-            --main origin/main --commit "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
-            echo "::error title=App not released::Once Deploy Workspace Production has confirmed a release that covers this commit, use 'Re-run failed jobs' here. The tag can stay."
-            exit 1
+          status=0
+          bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts select \
+            --main origin/main --commit "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          # 3: a later server release can still cover this commit.
+          if [[ "$status" == 3 ]]; then
+            echo "::error title=App waits for its server::Once Deploy Workspace Production has confirmed a release that covers this commit, use 'Re-run failed jobs' here. Don't if a server change under the tag was reverted since: this check can't see that. Delete the tag then, and release a new version from a newer commit."
           fi
+          exit "$status"
 
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:

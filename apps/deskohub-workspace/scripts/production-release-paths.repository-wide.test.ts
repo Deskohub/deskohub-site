@@ -68,12 +68,14 @@ const copiedByName = (source: string) =>
     .split("\n")
     .flatMap((line) => {
       const [instruction, ...rest] = line.trim().split(/\s+/);
-      if (instruction !== "COPY") return [];
+      if (instruction !== "COPY" && instruction !== "ADD") return [];
       const stage = rest.find((word) => word.startsWith("--from="));
       const sources = rest
         .filter((word) => !word.startsWith("--"))
         .slice(0, -1);
-      if (stage === undefined) return sources;
+      if (stage === undefined) {
+        return sources.filter((path) => !path.includes("://"));
+      }
       return stage === "--from=prune"
         ? sources
             .filter((path) => path.startsWith("/repo/"))
@@ -145,6 +147,26 @@ describe("production release path filter", () => {
         ...Object.values(patchedDependencies),
       ])
     ).toEqual([]);
+  });
+
+  test("covers tracked root files that change every install or task", async () => {
+    const { globalDependencies } = Schema.decodeSync(
+      Schema.fromJsonString(
+        Schema.Struct({ globalDependencies: Schema.Array(Schema.String) })
+      )
+    )(readFileSync(resolve(repositoryRoot, "turbo.json"), "utf8"));
+    const tracked = await commandOutput(
+      [
+        "git",
+        "ls-files",
+        "--",
+        ...["bunfig.toml", ".npmrc", ...globalDependencies].map(
+          (path) => `:(top,glob)${path}`
+        ),
+      ],
+      { cwd: repositoryRoot }
+    );
+    expect(missing(tracked.split("\n").filter(Boolean))).toEqual([]);
   });
 
   test("lists only paths that exist, so a moved file can't leave it silently", () => {
