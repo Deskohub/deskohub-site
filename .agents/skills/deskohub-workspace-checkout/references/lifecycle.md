@@ -285,7 +285,8 @@ new attempt. Stale approvals return the buyer to private status.
 A pass payment Nexi reports as failed with no money held (`declined` from
 `LatePaymentVerificationService`) shows as failed or cancelled, without a
 retry: Nexi's page may still take another card, and a payment there settles the
-same order. Only `confirmed_unpaid`, which Nexi never proves, offers a retry.
+same order. `paymentPageOpen` says so until the attempt's 30-minute window ends,
+and the website's page keeps refreshing meanwhile. Only `confirmed_unpaid`, which Nexi never proves, offers a retry.
 An inconclusive answer stays `checking`.
 
 The mock payment page requires a session capability. Its database table holds
