@@ -33,7 +33,6 @@ import {
   type AdministrationReservationActivity,
   type AdministrationReservationSummary,
   makeAdministrationReadCore,
-  type ReservationFamilyExclusion,
 } from "./administration-read-core";
 import {
   type AdministrationReservationDetail,
@@ -90,8 +89,7 @@ export class AdministrationService extends Context.Service<
       | AdministrationListSourceUnavailableError
     >;
     readonly loadReservation: (
-      id: WorkspaceReservationId,
-      relatedReservations?: ReservationFamilyExclusion
+      id: WorkspaceReservationId
     ) => Effect.Effect<
       AdministrationReservationDetail | null,
       EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
@@ -157,8 +155,7 @@ export class AdministrationService extends Context.Service<
       EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
     >;
     readonly loadCustomerActivity: (
-      customerId: DotyposCustomerId,
-      options?: ReservationFamilyExclusion
+      customerId: DotyposCustomerId
     ) => Effect.Effect<
       AdministrationCustomerActivity,
       EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError

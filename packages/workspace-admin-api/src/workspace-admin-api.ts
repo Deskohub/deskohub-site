@@ -3173,13 +3173,22 @@ export const AdminCliApi = HttpApiGroup.make("cli")
 export const invoicesMinimumDhwVersion = DhwVersion.make("1.25.0");
 
 /**
- * The first `dhw` that decodes the reservation detail and sends the
- * cancellation input in their current shape. Released binaries before it
- * decode a different detail and send a different input, and declared no
- * `CliInputInvalid` on either operation, so an older one is refused with a
+ * The first `dhw` that sends the cancellation input in its current shape.
+ * Released binaries before it send a different input, and declared no
+ * `CliInputInvalid` on the operation, so an older one is refused with a
  * `CliServiceUnavailable` it prints.
  */
 export const reservationsMinimumDhwVersion = DhwVersion.make("1.36.1");
+
+/**
+ * The first `dhw` that decodes Team Table in reservations, customer histories
+ * and discount targets. An older one would fail to decode a list with a Team
+ * Table reservation, and would drop a discount's Team Table target and then
+ * write the rest back. Those operations declared no `CliInputInvalid` from
+ * their first release, so an older one is refused with a
+ * `CliServiceUnavailable` it prints.
+ */
+export const teamTableMinimumDhwVersion = DhwVersion.make("1.43.0");
 
 export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
   .add(
@@ -3198,7 +3207,9 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
     HttpApiEndpoint.get("listReservations", "/reservations", {
       query: AdministrationReservationQuery,
       success: AdministrationReservationPage,
-    }).annotate(AdministrationOperationBehavior, readOperation)
+    })
+      .annotate(AdministrationOperationBehavior, readOperation)
+      .pipe(requiresDhw(teamTableMinimumDhwVersion, "CliServiceUnavailable"))
   )
   .add(
     HttpApiEndpoint.get(
@@ -3219,7 +3230,7 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
       error: CliResourceNotFound.schema,
     })
       .annotate(AdministrationOperationBehavior, readOperation)
-      .pipe(requiresDhw(reservationsMinimumDhwVersion, "CliServiceUnavailable"))
+      .pipe(requiresDhw(teamTableMinimumDhwVersion, "CliServiceUnavailable"))
   )
   .add(
     HttpApiEndpoint.post(
@@ -3398,7 +3409,9 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
     HttpApiEndpoint.get("getCustomer", "/customers/:customerId", {
       params: { customerId: AdministrationDotyposCustomerId },
       success: AdministrationCustomerDetail,
-    }).annotate(AdministrationOperationBehavior, readOperation)
+    })
+      .annotate(AdministrationOperationBehavior, readOperation)
+      .pipe(requiresDhw(teamTableMinimumDhwVersion, "CliServiceUnavailable"))
   )
   .add(
     HttpApiEndpoint.get(
@@ -3419,12 +3432,16 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
         query: AdministrationCustomerReservationsQuery,
         success: AdministrationCustomerReservationPage,
       }
-    ).annotate(AdministrationOperationBehavior, readOperation)
+    )
+      .annotate(AdministrationOperationBehavior, readOperation)
+      .pipe(requiresDhw(teamTableMinimumDhwVersion, "CliServiceUnavailable"))
   )
   .add(
     HttpApiEndpoint.get("getDiscountDashboard", "/discounts", {
       success: AdministrationDiscountDashboard,
-    }).annotate(AdministrationOperationBehavior, readOperation)
+    })
+      .annotate(AdministrationOperationBehavior, readOperation)
+      .pipe(requiresDhw(teamTableMinimumDhwVersion, "CliServiceUnavailable"))
   )
   .add(
     HttpApiEndpoint.get("listDiscountGroups", "/discount-groups", {
@@ -3622,6 +3639,7 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
     })
       .annotate(HttpApi.PayloadParseOptions, administrationInputParseOptions)
       .annotate(AdministrationOperationVariants, discountMutationOperations)
+      .pipe(requiresDhw(teamTableMinimumDhwVersion, "CliServiceUnavailable"))
   )
   .add(
     HttpApiEndpoint.patch("renameSession", "/sessions/:sessionId", {
