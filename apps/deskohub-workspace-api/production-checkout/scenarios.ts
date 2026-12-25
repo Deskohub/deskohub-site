@@ -260,6 +260,18 @@ const scenarios: Readonly<Record<string, Scenario>> = {
       records: await booking.records(),
     };
   },
+  "paid after Nexi first failed to open the payment page": async (surface) => {
+    nexi.failNextPages(1);
+    const booking = await startBooking(surface);
+    const opened = nexi.answersAbout(booking.payment);
+    const webhook = await notify(nexi.notification(nexi.pay(booking.payment)));
+    await queue.settled();
+    const returned = await booking.returns();
+    return {
+      answers: { opened, webhook, returned },
+      records: await booking.records(),
+    };
+  },
   "webhook and return at the same moment": async (surface) => {
     const booking = await startBooking(surface);
     const capture = nexi.pay(booking.payment);
@@ -536,6 +548,7 @@ for (const [name, scenario] of Object.entries(scenarios)) {
   queue.behave(lateRecovery, { kind: "accept" });
   dotypos.sellOpenSpace(true);
   nexi.setDown(false);
+  nexi.failNextPages(0);
   await queue.settled();
   // The last log lines still belong to this scenario.
   await pause(300);
