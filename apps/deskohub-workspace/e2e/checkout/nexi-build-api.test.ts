@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import {
+  countNexiServerErrors,
   formatNexiBuildFailureCodes,
   formatNexiBuildFailureLine,
+  lacksNexiChallengeScript,
   listNexiBuildFailureCodes,
   parseNexiBuildFailures,
   parseNexiBuildResponses,
@@ -77,4 +79,37 @@ test("round-trips code-only failure lines through the session network log", () =
   expect(parseNexiBuildResponses(networkLog)).toEqual([
     { endpoint: "card-data", method: "POST", status: 400 },
   ]);
+});
+
+const sandbox = "https://xpaysandbox.nexigroup.com";
+const challenge = `${sandbox}/authorization-stub/ui`;
+
+test("counts the server errors of Nexi's own hosts alone", () => {
+  expect(
+    countNexiServerErrors(
+      [
+        `500 GET ${sandbox}/monetaweb/3ds2/notify`,
+        `503 GET ${sandbox}/fe/v2/build/state`,
+        `404 GET ${sandbox}/fe/build/text/`,
+        "500 POST https://workspace.example.test/en-US/checkout/pay",
+        "500 GET https://nexigroup.com.example.test/monetaweb",
+      ].join("\n")
+    )
+  ).toBe(2);
+});
+
+test("notices only a script missing from the challenge page opened last", () => {
+  const opened = `200 GET ${challenge}/threeds/one/synthetic/auth`;
+  const missing = `404 GET ${challenge}/static/js/main.synthetic.js`;
+  const lacks = (...lines: readonly string[]) =>
+    lacksNexiChallengeScript(lines.join("\n"));
+
+  expect(lacks(opened, missing)).toBe(true);
+  expect(lacks(missing, opened)).toBe(false);
+  expect(lacks(opened, missing.replace("404", "200"))).toBe(false);
+  // The browser check before Pay runs the same script in a frame.
+  expect(lacks(opened.replace("/auth", "/gdi"), missing)).toBe(false);
+  expect(
+    lacks(opened, "404 GET https://workspace.example.test/static/js/main.js")
+  ).toBe(false);
 });

@@ -64,6 +64,7 @@ const observe = (
   overrides: Partial<NexiHostedPageObservation> = {}
 ): NexiHostedPageObservation => ({
   cardDataRejections: 0,
+  challengeScriptMissing: false,
   isReturnUrl: false,
   responses: [],
   serverErrors: 0,
@@ -301,4 +302,20 @@ test("blames a Nexi server error only for an unknown page of Nexi's own", () => 
       url: "https://workspace.example.test/en-US/checkout/pay/return/synthetic",
     })
   ).toBe(false);
+});
+
+test("blames a missing Nexi script only for a blank page of Nexi's own", () => {
+  const blank = { challengeScriptMissing: true, snapshot: "" };
+  const kind = (overrides: Partial<NexiHostedPageObservation>) =>
+    classifyNexiHostedPage(observe({ ...blank, ...overrides })).kind;
+
+  const missing = classifyNexiHostedPage(observe(blank));
+  expect(missing).toEqual({ kind: "provider-script-missing" });
+  expect(isTerminalNexiHostedPageState(missing)).toBe(true);
+  expect(kind({ challengeScriptMissing: false })).toBe("snapshot-unavailable");
+  expect(kind({ snapshot: cardFormSnapshot() })).toBe("card-entry");
+  expect(kind({ url: undefined })).toBe("snapshot-unavailable");
+  expect(
+    kind({ url: "https://workspace.example.test/en-US/checkout/pay" })
+  ).toBe("snapshot-unavailable");
 });

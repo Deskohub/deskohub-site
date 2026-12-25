@@ -15,8 +15,10 @@ import { addRedaction, redact } from "../redaction";
 import { workspaceE2ETimeouts } from "../timeouts";
 import { makeCoworkCheckoutData } from "./data";
 import { completeHostedPayment } from "./hosted-payment";
+import { findNexiSandboxFailure } from "./nexi-sandbox-failure";
 import {
   continueToReservationContactStep,
+  explainFailedPaymentStart,
   isNexiPaymentSessionUnanswered,
   observePayRequest,
   prepareCheckoutPaymentAttempt,
@@ -132,6 +134,9 @@ const server = Bun.serve({
         payUrl.searchParams.set("orderId", orderId);
       return json({ redirect: payUrl.toString() });
     }
+
+    if (url.pathname === "/own-failure")
+      return new Response(null, { status: 500 });
 
     if (url.pathname === "/checkout/pay" && request.method === "POST") {
       await Bun.sleep(slowPayResponseMs);
@@ -284,7 +289,8 @@ function payPage(scenario: string, id: string) {
     buttons = `<button id="checkout-pay-submit" type="button" data-handler="pay"${scenario === "disabled-pay" || scenario === "disabled-pay-step-deadline" ? " disabled" : ""}>Order and pay</button>`;
   }
   return `<!doctype html><html lang="en-US"><body>
-    <main>${id}</main>
+    <main>${id}<p role="alert">Synthetic earlier notice</p></main>
+    <p id="__next-route-announcer__" role="alert">Synthetic page title</p>
     ${consent}
     ${buttons}
     <script>
@@ -312,6 +318,16 @@ function payPage(scenario: string, id: string) {
             location.assign('/hpp/nexi/${id}?scenario=' + scenario);
           } else if (scenario === 'mock-hosted-same-tab') {
             location.assign('/api/checkout/mock-payment?scenario=' + scenario);
+          } else if (scenario === 'payment-refused') {
+            setTimeout(() => {
+              document.querySelector('main').insertAdjacentHTML('beforeend', '<p role="alert">Synthetic refusal</p>');
+            }, 300);
+          } else if (scenario === 'payment-server-error') {
+            void fetch('/own-failure', { method: 'POST' }).then(({ status }) => {
+              document.querySelector('main').insertAdjacentHTML('beforeend', '<p role="alert">Synthetic error ' + status + '</p>');
+            });
+          } else if (scenario === 'wrong-payment-url') {
+            location.assign('/reservation/status/${id}?scenario=' + scenario);
           } else if (scenario === 'mock-hosted-popup') {
             window.open('/api/checkout/mock-payment?scenario=' + scenario, '_blank');
             location.assign('/reservation/status/${id}?scenario=' + scenario);
@@ -1462,6 +1478,89 @@ test.skipIf(!chromiumAvailable)(
     expect(result.failures[0]?.message).toContain(
       "read active browser tab failed"
     );
+  }
+);
+
+// Starts a payment that can't open Nexi's page, and says how it was explained.
+const failPaymentStart = async (
+  scenario: string,
+  explanation:
+    | "checkout_payment_not_started"
+    | "nexi_payment_session_refused"
+    | "nexi_payment_session_unavailable"
+) => {
+  resetScenario(scenario);
+  const asked: string[] = [];
+  const startedAt = performance.now();
+  const result = await runBrowserStep({
+    browser: requireBrowser(),
+    prepare: showPayPage(scenario),
+    drive: ({ session }) =>
+      explainFailedPaymentStart(
+        { previewLogs: undefined },
+        orderId,
+        submitPaymentAndWaitForHostedPage({
+          config: {
+            ...config,
+            timeouts: { ...shortTimeouts, providerTransition: 6_000 },
+          },
+          session,
+        }),
+        (_config, order) =>
+          Effect.sync(() => {
+            asked.push(order);
+            return explanation;
+          })
+      ).pipe(Effect.flip),
+  });
+  expectSucceeded(result);
+  return {
+    asked,
+    code: result.value?.diagnosticCode,
+    elapsedMs: performance.now() - startedAt,
+    sandboxFailure: findNexiSandboxFailure(result.value),
+  };
+};
+
+test.skipIf(!chromiumAvailable).each([
+  ["nexi_payment_session_unavailable", "nexi_payment_session_unavailable"],
+  ["nexi_payment_session_refused", undefined],
+  ["checkout_payment_not_started", undefined],
+] as const)(
+  "stops as soon as the pay page refuses, explained as %s",
+  async (explanation, sandboxFailure) => {
+    const failure = await failPaymentStart("payment-refused", explanation);
+
+    expect(failure).toMatchObject({ asked: [orderId], code: explanation });
+    expect(failure.sandboxFailure).toBe(sandboxFailure);
+    expect(failure.elapsedMs).toBeLessThan(5_000);
+  }
+);
+
+// Even when Nexi could be blamed, these fail before anyone asks.
+test.skipIf(!chromiumAvailable).each(["disabled-pay", "wrong-payment-url"])(
+  "keeps %s as the app's own failure",
+  async (scenario) => {
+    const failure = await failPaymentStart(
+      scenario,
+      "nexi_payment_session_unavailable"
+    );
+
+    expect(failure.asked).toEqual([]);
+    expect(failure.sandboxFailure).toBeUndefined();
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "keeps a 5xx of the app's own server as its own failure",
+  async () => {
+    const failure = await failPaymentStart(
+      "payment-server-error",
+      "checkout_payment_not_started"
+    );
+
+    expect(failure.asked).toEqual([orderId]);
+    expect(failure.sandboxFailure).toBeUndefined();
   }
 );
 
