@@ -244,6 +244,18 @@ const expectations: Readonly<
     },
     records: paidPass,
   }),
+  "pass paid while Nexi can't confirm it": () => ({
+    answers: {
+      returned: { status: "pending" },
+      webhook: 200,
+      later: { status: "paid" },
+    },
+    records: paidPass,
+    errors: [
+      "api: Nexi order lookup failed",
+      "api: Provider payment outcome verification failed",
+    ],
+  }),
   "pass declined": () => ({
     answers: { webhook: 200, returned: { status: "failed" } },
     records: unpaidPass("failed"),

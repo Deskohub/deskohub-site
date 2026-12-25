@@ -280,10 +280,10 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     return {
       ...details,
       status: "pending",
-      paymentPage:
-        page && "providerRedirectUrl" in page
-          ? page.providerRedirectUrl
-          : undefined,
+      ...(page &&
+        "providerRedirectUrl" in page && {
+          paymentPage: page.providerRedirectUrl,
+        }),
     } as const;
   }
   const isSameAttempt = row.attempt?.id === attempt?.id;
@@ -314,10 +314,11 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
       row.paymentState === "cancelled" || row.paymentState === "expired"
         ? row.paymentState
         : "failed",
-    retryPath,
-    ...(viewer === "buyer" &&
-      retryPath &&
-      row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    ...(retryPath && {
+      retryPath,
+      ...(viewer === "buyer" &&
+        row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    }),
   } as const;
 });
 

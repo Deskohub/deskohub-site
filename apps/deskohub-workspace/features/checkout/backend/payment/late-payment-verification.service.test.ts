@@ -119,6 +119,7 @@ describe("LatePaymentVerificationService", () => {
           ...declined.provider,
           authorizedAmount: "0",
           capturedAmount: "0",
+          operationsHoldNoMoney: true,
         },
       },
     });

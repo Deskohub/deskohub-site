@@ -430,6 +430,22 @@ const scenarios: Readonly<Record<string, Scenario>> = {
       records: await recordsOf(customer, orderId),
     };
   },
+  "pass paid while Nexi can't confirm it": async (surface) => {
+    const customer = await signedInCustomer();
+    const payment = await surface.buyPass(customer);
+    const orderId = await orderOf(payment);
+    const capture = nexi.pay(payment);
+    nexi.setDown(true);
+    const returned = await surface.passStatus(customer, orderId);
+    nexi.setDown(false);
+    const webhook = await notify(nexi.notification(capture));
+    await queue.settled();
+    const later = await surface.passStatus(customer, orderId);
+    return {
+      answers: { returned, webhook, later },
+      records: await recordsOf(customer, orderId),
+    };
+  },
   "pass declined": async (surface) => {
     const customer = await signedInCustomer();
     const payment = await surface.buyPass(customer);
@@ -519,6 +535,7 @@ for (const [name, scenario] of Object.entries(scenarios)) {
   queue.behave(fulfillment, { kind: "accept" });
   queue.behave(lateRecovery, { kind: "accept" });
   dotypos.sellOpenSpace(true);
+  nexi.setDown(false);
   await queue.settled();
   // The last log lines still belong to this scenario.
   await pause(300);

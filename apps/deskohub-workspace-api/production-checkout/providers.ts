@@ -62,6 +62,7 @@ type NexiOrder = {
 };
 
 const nexiOrders = new Map<string, NexiOrder>();
+let nexiIsDown = false;
 
 const recordOperation = (order: NexiOrder, type: string, result: string) => {
   const operation: NexiOperation = {
@@ -84,6 +85,10 @@ const nexiOrder = (orderId: string) => {
 };
 
 export const nexi = {
+  /** Makes Nexi refuse every request, or answer again. */
+  setDown: (down: boolean) => {
+    nexiIsDown = down;
+  },
   /** The customer pays on the payment page: authorized, then captured. */
   pay: (orderId: string) => {
     recordOperation(nexiOrder(orderId), "AUTHORIZATION", "AUTHORIZED");
@@ -106,6 +111,7 @@ const nexiPrefix = "/api/phoenix-0.0/psp/api/v1";
 
 const answerNexi: Handler = (exchange) => {
   const { method, url, json, answer } = exchange;
+  if (nexiIsDown) return answer(503);
   const path = url.pathname.replace(nexiPrefix, "");
   if (method === "POST" && path === "/orders/hpp") {
     const order = json().order as Json;
