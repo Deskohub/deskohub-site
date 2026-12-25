@@ -84,6 +84,10 @@ import {
 } from "./checkout-pricing.service";
 import { CheckoutUnavailableError } from "./checkout-unavailable";
 import {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
+} from "./order-payment-methods";
+import {
   type FreshPayState,
   PayState,
   type PayStateReissue,
@@ -1117,8 +1121,7 @@ export function makeCheckoutServiceLayer({
           yield* Effect.logInfo("Hosted payment checkout pay state opened");
 
           const data = state.reservation;
-          const entryPackFunded =
-            "entryPack" in state.quote && Boolean(state.quote.entryPack);
+          const entryPackFunded = isEntryPackFunded(state);
           if (entryPackFunded && input.method === "qr") {
             return yield* new CheckoutRefused({
               code: "checkout_failed",
@@ -1131,10 +1134,12 @@ export function makeCheckoutServiceLayer({
           if (
             input.savedCardId !== undefined &&
             (input.method === "qr" ||
-              reservation.agentClientId ||
-              state.acceptedTotal.value <= 0 ||
-              !providers.activeProviders.includes("nexi") ||
-              (reservation.activePaymentAttemptId && !checkout.retriedAttempt))
+              !getOrderPaymentMethods({
+                reservation,
+                state,
+                total: state.acceptedTotal,
+              }).savedCard ||
+              !providers.activeProviders.includes("nexi"))
           )
             return yield* savedCardUnavailable();
 
@@ -1243,9 +1248,11 @@ export function makeCheckoutServiceLayer({
                   if (
                     !accountId ||
                     lockedReservation.authorAccountId !== accountId ||
-                    lockedReservation.agentClientId ||
-                    (lockedReservation.activePaymentAttemptId &&
-                      !checkout.retriedAttempt)
+                    !getOrderPaymentMethods({
+                      reservation: lockedReservation,
+                      state,
+                      total: state.acceptedTotal,
+                    }).savedCard
                   )
                     return yield* savedCardUnavailable();
                   const reference = getSavedCardCustomerReference(accountId);
@@ -1356,10 +1363,11 @@ export function makeCheckoutServiceLayer({
                 const eligibleFio =
                   input.method &&
                   input.fio &&
-                  !entryPackFunded &&
-                  !lockedReservation.agentClientId &&
-                  !checkout.retriedAttempt &&
-                  expectedPrice.currency === "CZK" &&
+                  getOrderPaymentMethods({
+                    reservation: lockedReservation,
+                    state,
+                    total: expectedPrice,
+                  }).qr &&
                   providers.activeProviders.includes("nexi")
                     ? input.fio
                     : undefined;

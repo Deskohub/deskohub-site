@@ -23,6 +23,7 @@ import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features
 import { PaymentLifecycleStateError } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle-state";
 import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import {
   cardPaymentProviders,
   type PaymentProvider,
@@ -4326,6 +4327,17 @@ describe("CheckoutService", () => {
       ["unknown card", { findContract: () => Effect.succeed(null) }],
       ["removed card", { findContract: contract("removed") }],
       ["QR transfer", { startPayment: { method: "qr" } }],
+      [
+        "an agent's booking",
+        {
+          reservationOverrides: {
+            ...reservationOverrides,
+            agentClientId: customerAgentClientIdSchema.make(
+              "https://agent.example/client"
+            ),
+          },
+        },
+      ],
     ] as const)(
       "refuses %s before recording evidence or starting payment",
       async (_reason, overrides) => {

@@ -729,6 +729,11 @@ export const CustomerPaymentRetryDetails = Schema.Struct({
   bookingFor: Schema.Literals(["self", "someone-else"]),
   contact: Schema.Struct({ name: Schema.String, email: Schema.String }),
   billing: CustomerPaymentRetryBilling,
+  /**
+   * The order takes only a card entered on the payment page, so don't offer
+   * the account's saved cards: an order an AI agent booked refuses them.
+   */
+  savedCardsUnavailable: Schema.optionalKey(Schema.Literal(true)),
 }).annotate({ identifier: "CustomerPaymentRetryDetails" });
 export type CustomerPaymentRetryDetails =
   typeof CustomerPaymentRetryDetails.Type;

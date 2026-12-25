@@ -14,6 +14,7 @@ import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
@@ -381,6 +382,22 @@ describe("CheckoutPaymentRetryService.prepare", () => {
     );
     expect(preparation.checkout.changedKeys).toBeUndefined();
     expect(preparation.checkout.orderId).toBe(orderId);
+  });
+
+  test("tells the app when the order refuses saved cards, as an agent's booking does", async () => {
+    const own = await openReady(await runPrepare().result);
+    const agents = await openReady(
+      await runPrepare({
+        stored: row({
+          agentClientId: customerAgentClientIdSchema.make(
+            "https://agent.example/client"
+          ),
+        }),
+      }).result
+    );
+
+    expect(own.preparation.details.savedCardsUnavailable).toBeUndefined();
+    expect(agents.preparation.details.savedCardsUnavailable).toBe(true);
   });
 
   test("asks to accept a price that changed since the ended payment", async () => {

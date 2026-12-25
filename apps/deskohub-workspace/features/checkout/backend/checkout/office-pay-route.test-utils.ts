@@ -73,6 +73,7 @@ export const makeOfficePayRouteFixture = (
     TestSealedStateKeys,
     Layer.mock(WorkspaceReservationRepository, {
       findById: (id) => Effect.succeed(id === orderId ? row : null),
+      hasLatePayment: () => Effect.succeed(false),
     }),
     Layer.mock(CustomerAuthentication, {
       currentUser: Effect.sync(() => ({
