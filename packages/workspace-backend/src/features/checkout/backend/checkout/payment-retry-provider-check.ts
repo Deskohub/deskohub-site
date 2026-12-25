@@ -105,6 +105,13 @@ export class PaymentRetryProviderCheck extends Context.Service<
               attempt.lastProviderStatus === NEXI_HPP_REQUEST_NOT_SENT_STATUS &&
               attempt.securityToken === null &&
               attempt.providerRedirectUrl === null;
+            // Nobody got a page of it, so it is unpaid once the provider
+            // holds no order for it.
+            const withoutPage =
+              attempt.provider === "nexi" &&
+              !markedForFallback &&
+              attempt.securityToken === null &&
+              attempt.providerRedirectUrl === null;
             if (connectionFallback && markedForFallback && requestNotSent) {
               return "ended_unpaid" as const;
             }
@@ -120,7 +127,7 @@ export class PaymentRetryProviderCheck extends Context.Service<
               ...(markedForFallback && { expectedAmount: attempt.amount }),
             }).pipe(
               Effect.catch((cause) =>
-                requestNotSent && cause.notFound
+                (requestNotSent || withoutPage) && cause.notFound
                   ? Effect.undefined
                   : Effect.fail(
                       new PaymentRetryUnavailableError({

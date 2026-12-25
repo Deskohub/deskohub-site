@@ -139,7 +139,15 @@ export class PaymentProviderError extends Data.TaggedError(
     readonly failureCode: ProviderPaymentFailureCode;
     readonly unpaidOutcome?: "request_not_sent";
   };
-}> {}
+}> {
+  /**
+   * The payment page wasn't created and its attempt stays open, so paying
+   * again asks the provider for the page once more. A refusal ends it.
+   */
+  get pageCanBeAskedForAgain() {
+    return this.creationRejection === undefined;
+  }
+}
 
 export interface PaymentProviderAdapter {
   readonly unconfirmedSessionFailureCode: ProviderPaymentFailureCode;

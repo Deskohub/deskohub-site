@@ -1,5 +1,6 @@
 import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { submitReservation } from "@deskohub/workspace-backend/features/checkout/backend/checkout/submit-reservation";
+import { PaymentProviderError } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { Effect, Match } from "effect";
 import type { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
 import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
@@ -61,6 +62,12 @@ export const checkoutSubmissionError = (
                 locale,
                 reservation: unavailable.reservation,
               })
+          ),
+          Match.when(
+            (cause) =>
+              cause instanceof PaymentProviderError &&
+              cause.pageCanBeAskedForAgain,
+            () => m.checkoutStatusOpenPaymentPageError({}, { locale })
           ),
           Match.orElse(() => m.reservationErrorMessage({}, { locale }))
         )

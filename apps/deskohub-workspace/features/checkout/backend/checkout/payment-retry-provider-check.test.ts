@@ -358,6 +358,37 @@ describe("PaymentRetryProviderCheck", () => {
   });
 });
 
+describe("an attempt that ended without a payment page", () => {
+  const withoutPage = { ...fallbackAttempt, unpaidOutcome: null };
+  const missingOrder = new ExternalAPIError({
+    service: "Nexi",
+    operation: "getOrder",
+    statusCode: 404,
+  });
+
+  test("ended unpaid once Nexi holds no order for it", async () => {
+    expect(await check(missingOrder, withoutPage)).toMatchObject({
+      success: "ended_unpaid",
+    });
+  });
+
+  test("stays unread while Nexi can't be asked", async () => {
+    expect(
+      await check(new NetworkError({ message: "network" }), withoutPage)
+    ).toMatchObject({ failure: expect.any(PaymentRetryUnavailableError) });
+  });
+
+  test("isn't assumed of one whose page was opened", async () => {
+    expect(
+      await check(missingOrder, {
+        ...withoutPage,
+        securityToken: "synthetic-token",
+        providerRedirectUrl: "https://example.test/hosted",
+      })
+    ).toMatchObject({ failure: expect.any(PaymentRetryUnavailableError) });
+  });
+});
+
 const requestNotSentAttempt = {
   ...fallbackAttempt,
   lastProviderStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,

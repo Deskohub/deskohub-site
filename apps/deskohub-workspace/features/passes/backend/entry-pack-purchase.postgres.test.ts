@@ -30,6 +30,7 @@ import {
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { payPassCheckout } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { readPassEarlyPerformanceConsent } from "@deskohub/workspace-backend/features/passes/backend/pass-withdrawal-payment";
 import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
@@ -624,6 +625,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       let priorClosureVerified = false;
       let abandoned = false;
       let failCreation = false;
+      let heldOrder: string | undefined;
       let renewalOffered = false;
       const infrastructure = Layer.mergeAll(
         db.layer,
@@ -736,14 +738,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     securityToken: "synthetic-session",
                   };
                 }),
-              getOrder: () =>
-                Effect.fail(
-                  new ExternalAPIError({
-                    service: "Nexi",
-                    operation: "Get order",
-                    statusCode: 404,
-                  })
-                ),
+              getOrder: ({ orderId }) =>
+                orderId === heldOrder
+                  ? Effect.succeed({ orderId, operations: [] })
+                  : Effect.fail(
+                      new ExternalAPIError({
+                        service: "Nexi",
+                        operation: "Get order",
+                        statusCode: 404,
+                      })
+                    ),
               verifyPaymentOutcome: (input) => {
                 verifiedOrders.push(input.orderId);
                 if (inconclusiveProviderOrders.has(input.orderId)) {
@@ -937,6 +941,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         },
         rejectNextCreation: () => {
           failCreation = true;
+        },
+        /** The provider made the latest order although its answer was lost. */
+        holdLatestOrder: () => {
+          heldOrder = providerOrders.at(-1);
         },
         reconcile: (now: Temporal.Instant, limit = 25) =>
           Effect.runPromise(
@@ -1196,6 +1204,19 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         reassignCode: () => {
           replacementProviderReference = crypto.randomUUID();
         },
+        /** What the website's Pay page is answered. */
+        payOnWebsite: () =>
+          payPassCheckout(accept).pipe(
+            Effect.provide(services),
+            Effect.runPromise
+          ),
+        /** Pays under the buyer's real account lock, which `pay` stands in for. */
+        payUnderAccountLock: () =>
+          payForEntryPack(accept).pipe(
+            Effect.provide(backgroundAccountSections),
+            Effect.provide(services),
+            Effect.runPromise
+          ),
         pay: (
           at?: Temporal.Instant,
           options?: {
@@ -3135,6 +3156,75 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     );
 
+    test.each([
+      ["the buyer", undefined],
+      ["a gift recipient", "unopened-page-gift"],
+    ])(
+      "creates the missing payment page when the buyer of a pack for %s pays again",
+      async (_holder, recipient) => {
+        const db = requireTestDatabase(database);
+        const payment = await integration(
+          db,
+          2_000,
+          undefined,
+          undefined,
+          undefined,
+          recipient && testEmailAddress(recipient)
+        );
+        payment.rejectNextCreation();
+        expect(await payment.payOnWebsite()).toEqual({
+          status: "purchase_error",
+          reason: "unavailable",
+          paymentPageUnavailable: true,
+        });
+        const evidence = await payment.evidenceCount();
+
+        expect(await payment.pay()).toMatchObject({ status: "hosted" });
+
+        expect(payment.providerOrders).toHaveLength(2);
+        expect(new Set(payment.providerOrders).size).toBe(1);
+        expect(await payment.evidenceCount()).toBe(evidence);
+        const { rows } = await db.pool.query(
+          `select pa.state, vr.state as claim from payment_attempts pa
+           join voucher_redemptions vr on vr.payment_attempt_id = pa.id
+           where pa.order_id = $1`,
+          [payment.orderId]
+        );
+        expect(rows).toEqual([{ state: "pending", claim: "reserved" }]);
+        await payment.notify("success");
+        expect(await payment.pay()).toMatchObject({ status: "paid" });
+      }
+    );
+
+    test("creates one page when the buyer presses Pay twice after a failed creation", async () => {
+      const payment = await integration(requireTestDatabase(database), 2_000);
+      payment.rejectNextCreation();
+      await expect(payment.pay()).rejects.toBeDefined();
+
+      const answers = await Promise.all([
+        payment.payUnderAccountLock(),
+        payment.payUnderAccountLock(),
+      ]);
+
+      expect(answers.map(({ status }) => status).sort()).toEqual([
+        "hosted",
+        "pending",
+      ]);
+      expect(payment.providerOrders).toHaveLength(2);
+      await payment.notify("failure");
+    });
+
+    test("creates no second page while the provider holds an order nobody can open", async () => {
+      const payment = await integration(requireTestDatabase(database), 2_000);
+      payment.rejectNextCreation();
+      await expect(payment.pay()).rejects.toBeDefined();
+      payment.holdLatestOrder();
+
+      expect(await payment.pay()).toMatchObject({ status: "pending" });
+
+      expect(payment.providerOrders).toHaveLength(1);
+    });
+
     test.each([false, true])(
       "reconciles abandoned Nexi holds and releases claims (attached page %p)",
       async (attached) => {
@@ -3175,17 +3265,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ]);
         expect(await payment.pay(later)).toMatchObject({ status: "pending" });
         expect(payment.providerOrders).toHaveLength(1);
-        if (attached) {
-          payment.confirmProviderOrderEnded();
-          expect(
-            await payment.pay(later, await payment.retryApproval())
-          ).toMatchObject({ status: "hosted" });
-          expect(payment.providerOrders).toHaveLength(2);
-          expect((await read()).rows.map(({ claim }) => claim)).toEqual([
-            "released",
-            "reserved",
-          ]);
-        }
+        if (attached) payment.confirmProviderOrderEnded();
+        expect(
+          await payment.pay(later, await payment.retryApproval())
+        ).toMatchObject({ status: "hosted" });
+        expect(payment.providerOrders).toHaveLength(2);
+        expect((await read()).rows.map(({ claim }) => claim)).toEqual([
+          "released",
+          "reserved",
+        ]);
       }
     );
 
