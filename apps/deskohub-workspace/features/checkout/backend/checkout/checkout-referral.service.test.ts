@@ -1219,6 +1219,44 @@ describe("CheckoutReferralService", () => {
     expect(pricingAffirmationCount).toBe(0);
   });
 
+  test.each([
+    [
+      "a refused code",
+      new ReferralError({ reason: "ineligible" }),
+      { status: "ineligible" },
+    ],
+    [
+      "an outage",
+      registryOutage,
+      { status: "unavailable", reason: "provider" },
+    ],
+  ] as const)(
+    "answers %s at once, also when a payment attempt starts meanwhile",
+    async (_name, failure, expected) => {
+      const quote = Effect.runSync(buildCoworkReservationQuote(reservation));
+      let payableReservationReadCount = 0;
+      const layer = makeServiceLayer({
+        affirmation: { quote, commitment: makeCommitment(coworkProduct, []) },
+        activePaymentAttemptIdAfterPricing:
+          paymentAttemptIdSchema.make("attempt-id"),
+        evaluateCheckoutReferral: () => Effect.fail(failure),
+        onPayableReservationRead: () => {
+          payableReservationReadCount += 1;
+        },
+      });
+
+      const result = await Effect.runPromise(
+        runAcceptCode(
+          layer,
+          tokenFor({ reservation, quote, bookedAt: payStateBookedAt })
+        )
+      );
+
+      expect(result).toEqual(expected);
+      expect(payableReservationReadCount).toBe(1);
+    }
+  );
+
   test("discards a referral repricing when a payment attempt starts meanwhile", async () => {
     const quote = Effect.runSync(buildCoworkReservationQuote(reservation));
     let pricingAffirmationCount = 0;
