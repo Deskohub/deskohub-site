@@ -669,6 +669,8 @@ type CheckoutHarnessOptions = {
   readonly returnTarget?: PaymentReturnTarget;
   readonly resumePayment?: "card" | "qr";
   readonly concurrentCardAdmission?: boolean;
+  /** The shared window's card; the attached one without it. */
+  readonly findWindowCard?: () => PaymentAttempt;
   readonly sharedWindow?: "visible" | "under_account_lock";
   readonly useRealPayableCheckout?: boolean;
   readonly resumeNow?: Temporal.Instant;
@@ -1034,7 +1036,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
                 Effect.succeed(
                   options.concurrentCardAdmission && !concurrentCardAdmitted
                     ? null
-                    : attachedAttempt
+                    : (options.findWindowCard?.() ?? attachedAttempt)
                 ),
               findForReservation: () =>
                 Effect.succeed({
@@ -4002,6 +4004,8 @@ describe("CheckoutService", () => {
       state: "failed",
       failureCode: "nexi_hpp_create_failed",
       providerStatus: "hpp_create_http_400",
+      // Never an attempt that has its page by now.
+      fromAttemptStates: ["created"],
     });
     expect(harness.updateReservation).toHaveBeenCalledTimes(1);
   });
@@ -4380,6 +4384,73 @@ describe("CheckoutService", () => {
       expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
       expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
     });
+
+    test.each(["signed checkout", "status"] as const)(
+      "opens once in a shared window when the customer presses twice from the %s page",
+      async (entry) => {
+        const unopened = {
+          ...makeAttempt({ id: "unopened-attempt", orderId }),
+          lastProviderStatus: "hpp_create_http_503",
+        };
+        let card: PaymentAttempt = unopened;
+        const lockProbe = { held: false };
+        const createdUnderLock: boolean[] = [];
+        const harness = await createPayingAgain({
+          activeAttempt: unopened,
+          findWindowCard: () => card,
+          accountAuthority: { session: {}, lockProbe, exclusiveLock: true },
+          publicPaymentExpiresAt: testInstant("2026-06-01T10:30:00Z"),
+          ...(entry === "status"
+            ? { resumePayment: "card" }
+            : {
+                sharedWindow: "visible",
+                startPayment: {
+                  method: "card",
+                  fio: { accountKey: "receiving-account" },
+                },
+              }),
+          createHostedPaymentPage: mock<CreateHostedPage>(() =>
+            Effect.promise(async () => {
+              createdUnderLock.push(lockProbe.held);
+              // Long enough for the other press to reach the provider.
+              await Bun.sleep(20);
+              return {
+                securityToken: "provider-security-token",
+                hostedPage: "https://payments.example/hosted",
+              };
+            })
+          ),
+        });
+        harness.attachHostedPaymentPage.mockImplementation(() =>
+          Effect.sync(() => {
+            const attached = {
+              ...unopened,
+              provider: "nexi" as const,
+              state: "pending" as const,
+              providerOrderCreatedAt: testInstant(),
+              securityToken: "provider-security-token",
+              providerRedirectUrl: "https://payments.example/hosted",
+            };
+            card = attached;
+            return attached;
+          })
+        );
+
+        const page = {
+          status: "redirect",
+          redirectUrl: "https://payments.example/hosted",
+        };
+        expect(
+          await Promise.all([
+            Effect.runPromise(harness.effect),
+            Effect.runPromise(harness.effect),
+          ])
+        ).toMatchObject([page, page]);
+        expect(createdUnderLock).toEqual([true]);
+        expect(sentOrderIds(harness)).toEqual(["unopened-attempt"]);
+        expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+      }
+    );
 
     test("opens with a saved card chosen for the second try", async () => {
       const harness = await createPayingAgain({

@@ -360,6 +360,10 @@ type NewHostedAttempt = {
   readonly fio?: { readonly accountKey: string } | undefined;
 };
 
+type WindowPaymentChoice = PublicPaymentChoice & {
+  readonly reservationId: WorkspaceReservationId;
+};
+
 /** An already admitted payment whose page was never created. */
 type UnopenedHostedAttempt = { readonly unopened: ProviderPaymentAttempt };
 
@@ -955,14 +959,13 @@ export function makeCheckoutServiceLayer({
           : paymentInProgress;
       });
 
-      const resumePublicPayment = Effect.fn(
+      const resumeWindowPayment = Effect.fn(
         "checkout.resumeReservationPayment"
       )(
         function* (
-          input: PublicPaymentChoice & {
-            readonly reservationId: WorkspaceReservationId;
-          },
-          locale: Locale
+          input: WindowPaymentChoice,
+          locale: Locale,
+          holdsAccountLock: boolean
         ) {
           if (!input.fio) return undefined;
           const window = yield* qrPayments.findPaymentWindow(
@@ -1006,6 +1009,8 @@ export function makeCheckoutServiceLayer({
             )
               ? card
               : undefined;
+          if (unopenedCard && !holdsAccountLock)
+            return "locks_account" as const;
           if (input.method === "card") {
             if (card && !unopenedCard) {
               return yield* reopenPublicCard({
@@ -1113,6 +1118,23 @@ export function makeCheckoutServiceLayer({
             Effect.mapError(mapCheckoutFailure)
           )
       );
+
+      /**
+       * Continues the payment of a shared window. A card payment whose page
+       * was never created gets it under the author's account lock, where all
+       * is read again: another press may have opened it meanwhile.
+       */
+      const resumePublicPayment = Effect.fnUntraced(function* (
+        input: WindowPaymentChoice,
+        locale: Locale
+      ) {
+        const resumed = yield* resumeWindowPayment(input, locale, false);
+        if (resumed !== "locks_account") return resumed;
+        const locked = yield* accountSections
+          .withOptionalAccount(() => resumeWindowPayment(input, locale, true))
+          .pipe(Effect.mapError(mapCheckoutFailure));
+        return locked === "locks_account" ? paymentInProgress : locked;
+      });
 
       /**
        * The order's active payment, when its page was never created and it

@@ -732,9 +732,12 @@ const failOnPayPageAlert = (
 
 /**
  * Why the app could not open a payment page, from the status it stored on
- * the attempt. Only a server error of Nexi, or its silence for the app's
- * whole request limit, is Nexi's own failure. A refusal is most likely about
- * what the app sent, and everything else is the app's.
+ * the attempt. Only a server error without a Nexi error code, or Nexi's
+ * silence for the app's whole request limit, is Nexi's own failure: every
+ * creation refused in the outage of 2026-12-24 and 25 stored a bare 503. A
+ * code names what Nexi found wrong with the request, even in a 5xx, so that
+ * and a 4xx are most likely about what the app sent. Everything else is the
+ * app's.
  */
 export const classifyFailedPaymentStart = (
   attempt:
@@ -751,10 +754,10 @@ export const classifyFailedPaymentStart = (
   if (status === "hpp_create_timeout") {
     return "nexi_payment_session_unanswered" as const;
   }
-  if (/^hpp_create_http_5\d\d(_|$)/.test(status)) {
+  if (/^hpp_create_http_5\d\d$/.test(status)) {
     return "nexi_payment_session_unavailable" as const;
   }
-  return /^hpp_create_http_4\d\d(_|$)/.test(status)
+  return /^hpp_create_http_[45]\d\d(_|$)/.test(status)
     ? ("nexi_payment_session_refused" as const)
     : ("checkout_payment_not_started" as const);
 };

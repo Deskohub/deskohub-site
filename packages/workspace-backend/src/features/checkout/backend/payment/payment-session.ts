@@ -73,10 +73,11 @@ const holdsProviderOrder = (
 
 /**
  * Sends a creation again for an order the provider just said it doesn't
- * hold. The provider keeps one order per id, so the earlier request can add
- * no second one. A refusal may mean that the earlier request went through
- * after all: it ends the attempt only once the provider confirms that it
- * still holds no order.
+ * hold. What the provider does with a repeated order id is unverified, so
+ * nothing relies on it: a page's address exists only in its creation's
+ * answer, and an attempt takes only one page (`attachProviderSession`). A
+ * refusal may mean that the earlier request went through after all: it ends
+ * the attempt only once the provider confirms that it still holds no order.
  */
 const createAgain = <A>(
   create: Effect.Effect<A, PaymentProviderError>,
@@ -390,10 +391,9 @@ export const makeStartPaymentSession = (
                   ? unpaidOutcomeColumns("fallback_eligible")
                   : creationRejection),
                 ...(providerStatus !== undefined && { providerStatus }),
-                ...(requestNotSent && {
-                  fromAttemptStates: ["created"],
-                  requireTransition: true,
-                }),
+                // Never an attempt another request has given its page.
+                fromAttemptStates: ["created"],
+                ...(requestNotSent && { requireTransition: true }),
               });
               if (transition.changed) {
                 yield* analytics.paymentFailed({
