@@ -6,13 +6,19 @@ permissions:
 on:
   push:
     branches: [main]
+    # Everything the website, its PWA and the backend image are built from.
+    # production-release-paths.repository-wide.test.ts reads that from the
+    # builds and fails when a path is missing here.
     paths:
+      - .dockerignore
       - .vercelignore
       - .github/workflows/deploy-workspace-production.yml
+      - apps/deskohub-mobile/**
       - apps/deskohub-workspace/**
       - apps/deskohub-workspace-api/**
       - packages/**
       - patches/**
+      - scripts/generate-effect-openapi-client.ts
       - bun.lock
       - package.json
       - tsconfig.json

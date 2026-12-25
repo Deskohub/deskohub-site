@@ -1,6 +1,6 @@
 ---
 name: deskohub-mobile-release
-description: Mobile release, Android APK, mobile-v tag, mobile-release.yml, versionCode, expo.version bump, mobile CHANGELOG, release signing keystore, apksigner fingerprint, eas build --local, release-shaped debug-signed APK, latest Android release lookup, /api/mobile/releases/latest, loadLatestAndroidRelease, GitHub API rate limit, first public release, Sculpin brand font licence, physical-device release checklist, update code signing, MOBILE_UPDATES_CODE_SIGNING, OTA update, publish-mobile-update.ts, Expo Updates server, rollback, fingerprint runtime version, app update waits for server release, skip-server-check.
+description: Mobile release, Android APK, mobile-v tag, mobile-release.yml, versionCode, expo.version bump, mobile CHANGELOG, release signing keystore, apksigner fingerprint, eas build --local, release-shaped debug-signed APK, latest Android release lookup, /api/mobile/releases/latest, loadLatestAndroidRelease, GitHub API rate limit, first public release, Sculpin brand font licence, physical-device release checklist, update code signing, MOBILE_UPDATES_CODE_SIGNING, OTA update, publish-mobile-update.ts, Expo Updates server, rollback, fingerprint runtime version, app update or store build waits for server release, refused mobile-v tag, skip-server-check.
 ---
 
 # Deskohub mobile release
@@ -20,8 +20,19 @@ The app embeds the site's Sculpin face: `apps/deskohub-mobile/assets/fonts/Sculp
 ## Cutting a release
 
 1. On a branch, bump `expo.version` and add a section to `apps/deskohub-mobile/CHANGELOG.md` in dhw's Release Please layout (see `apps/dhw/CHANGELOG.md`): `## [X.Y.Z](https://github.com/totalolage/deskohub-site/compare/mobile-vPREVIOUS...mobile-vX.Y.Z) (YYYY-MM-DD)`, then `### Features` and `### Bug Fixes` lists of Conventional Commit subjects. Merge it to `main`.
-2. Tag the merged commit and push the tag: `git tag mobile-vX.Y.Z <main sha> && git push origin mobile-vX.Y.Z`.
-3. The workflow stops before secrets are used unless the tag matches `expo.version`, the CHANGELOG section exists, and the commit is on `main`. It then builds, checks the APK's package, version name and version code with `aapt2`, checks every signer against the release certificate with `apksigner`, attests provenance, and publishes the release. The release notes are the CHANGELOG section plus the APK and certificate SHA-256 (`renderReleaseNotes` in `scripts/release/release-notes.ts`).
+2. Wait until the production release of every server change under that commit is confirmed (the `cutover` job of `deploy-workspace-production.yml`). Then tag the merged commit and push the tag: `git tag mobile-vX.Y.Z <main sha> && git push origin mobile-vX.Y.Z`.
+3. The workflow stops before secrets are used unless the tag matches `expo.version`, the CHANGELOG section exists, the commit is on `main`, and the live server covers it (see below). It then builds, checks the APK's package, version name and version code with `aapt2`, checks every signer against the release certificate with `apksigner`, attests provenance, and publishes the release. The release notes are the CHANGELOG section plus the APK and certificate SHA-256 (`renderReleaseNotes` in `scripts/release/release-notes.ts`).
+
+The server check is the one app updates use (`mobile-ota-release.ts select --commit`, rules under "Publishing" in [OTA updates](references/ota-updates.md)), and runs before the build and again right before publishing. It refuses instead of waiting, because a server release can take hours or fail:
+
+- A version bump, or any other change to `apps/deskohub-mobile/**` alone, needs no server release of its own. The bump starts one, for the PWA, but the tag doesn't wait for it.
+- **Refused because the server release is still running, failed or was replaced**: once a release that covers the commit is confirmed, use "Re-run failed jobs". The tag stays. A newer commit's release covers it too, but only re-run when that release still has every server change under the tag.
+- **A server change under the tag was reverted**: don't re-run. The check compares history, not content, so it accepts the tag once the revert is live, and would publish an app that calls a server that is gone. Delete the tag (`git push origin :refs/tags/mobile-vX.Y.Z`) and release a new version from a commit after the revert. Look before every re-run: `git log --oneline <tag>..origin/main`, reverts made by hand or in part included. The check can't refuse this itself: git can't tell whether the app needed what was reverted.
+- **The tagged commit isn't on `main`**: no re-run helps. Delete the tag and tag a commit on `main`.
+- **Refused in the `release` job**: the server went back while the APK was building. The APK is kept as a workflow artifact, so the same re-run publishes it later.
+- A tag is the only way to start a release. There is no manual start, and no way to skip the check.
+
+A server rolled back by hand after its release was confirmed still counts as live, as for app updates. Don't tag then.
 
 Published releases are immutable: a rerun resumes a draft and leaves a published release alone, so fix a bad release with a new version. Mobile releases are published with `--latest=false`, so dhw stays the repository's latest release; link mobile downloads by tag, not `releases/latest`.
 
