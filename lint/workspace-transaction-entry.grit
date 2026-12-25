@@ -5,54 +5,90 @@ language js(typescript, jsx)
 // `yield* WorkspaceDatabase` (db/database.service.ts). It wraps the Drizzle
 // client's own `transaction`, provides `WorkspaceTransaction` and runs the
 // effect one step at a time. This rejects:
-// - in app/, features/ and shared/, tests and test-utils included (db/ is
-//   the database layer; e2e/ and scripts/ own other clients), every member
+// - in the backend outside db/, and in the website's app/, features/ and shared/,
+//   tests and test-utils included (db/ is the database layer; e2e/ and
+//   scripts/ own other clients), every member
 //   access `.transaction` or `.withTransaction`, called or not, whatever
 //   the receiver, and
 //   destructuring `transaction` from anything but `yield* WorkspaceDatabase`.
 //   A test about the raw client suppresses it with a reason;
-// - anywhere in the app, tests included, building or providing
+// - anywhere in the website or the backend, tests included, building or providing
 //   `WorkspaceTransaction`, and building `WorkspaceDatabase` with `of` or a
 //   literal: use `WorkspaceDatabase.make(db)`. Test files are not
 //   type-checked, so only this rule stops a hand-built service there.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/.*\.(?:ts|tsx)$",
-  not $name <: r".*apps/deskohub-workspace/db/database\.service\.ts$",
+  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  not $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/db/database\.service\.ts$",
   $body <: r"(?s).*(?:ransaction|WorkspaceDatabase).*",
-  $body <: contains bubble or {
-    or {
-      `$receiver.transaction`,
-      `$receiver.withTransaction`,
-      JsComputedMemberExpression() as $access where {
-        $access <: r"(?s).*\[\s*['\"`](?:transaction|withTransaction)['\"`]\s*\]$"
-      },
-      JsVariableDeclarator() as $declarator where {
-        $declarator <: r"(?s)^\{[^}]*\btransaction\b[^}]*\}.*",
-        not $declarator <: r"(?s)^\{[^}]*\}\s*=\s*yield\s*\*\s*WorkspaceDatabase\s*$"
+  // Each part first looks for text all its matches contain, so most of the many
+  // files that only use the wrapper aren't searched.
+  any {
+    and {
+      $name <: r".*(?:apps/deskohub-workspace/(?:app|features|shared)|packages/workspace-backend/src)/.*",
+      not $name <: r".*packages/workspace-backend/src/db/.*",
+      $body <: r"(?s).*(?:(?:\.|\*/)\s*|//[^\n]*\n\s*|\[\s*['\"`])(?:transaction|withTransaction)\b.*",
+      $body <: contains bubble or {
+        `$receiver.transaction`,
+        `$receiver.withTransaction`,
+        JsComputedMemberExpression() as $access where {
+          $access <: r"(?s).*\[\s*['\"`](?:transaction|withTransaction)['\"`]\s*\]$"
+        }
+      } as $span where {
+        register_diagnostic(
+          span = $span,
+          message = "Open Workspace transactions only with `transaction` from `yield* WorkspaceDatabase`; it alone provides WorkspaceTransaction. Build the service with `WorkspaceDatabase.make(db)`.",
+          severity = "error"
+        )
       }
-    } as $span where {
-      $filename <: r".*apps/deskohub-workspace/(?:app|features|shared)/.*"
     },
-    or {
-      `WorkspaceTransaction.of($...)`,
-      `WorkspaceTransaction.context($...)`,
-      `WorkspaceDatabase.of($...)`,
-      `Layer.$constructor(WorkspaceDatabase, $value)` where {
-        $constructor <: r"^(?:succeed|sync)$",
-        $value <: r"(?s)^\{.*"
-      },
-      `Effect.provideService($effect, WorkspaceTransaction, $service)`,
-      `Effect.provideServiceEffect($effect, WorkspaceTransaction, $service)`,
-      `Context.add($context, WorkspaceTransaction, $service)`,
-      JsCallExpression() as $call where {
-        $call <: r"(?s)^[\w$.]*\.(?:provideService|provideServiceEffect|succeed|sync|effect|mock|make|add)\s*\(\s*WorkspaceTransaction\b.*"
+    and {
+      $name <: r".*(?:apps/deskohub-workspace/(?:app|features|shared)|packages/workspace-backend/src)/.*",
+      not $name <: r".*packages/workspace-backend/src/db/.*",
+      $body <: r"(?s).*\{[^}]*\btransaction\b[^}]*\}\s*(?:[:=]|/[/*]).*",
+      $body <: contains bubble JsVariableDeclarator() as $span where {
+        $span <: r"(?s)^\{[^}]*\btransaction\b[^}]*\}.*",
+        not $span <: r"(?s)^\{[^}]*\}\s*=\s*yield\s*\*\s*WorkspaceDatabase\s*$",
+        register_diagnostic(
+          span = $span,
+          message = "Open Workspace transactions only with `transaction` from `yield* WorkspaceDatabase`; it alone provides WorkspaceTransaction. Build the service with `WorkspaceDatabase.make(db)`.",
+          severity = "error"
+        )
       }
-    } as $span
-  } where {
-    register_diagnostic(
-      span = $span,
-      message = "Open Workspace transactions only with `transaction` from `yield* WorkspaceDatabase`; it alone provides WorkspaceTransaction. Build the service with `WorkspaceDatabase.make(db)`.",
-      severity = "error"
-    )
+    },
+    and {
+      $body <: r"(?s).*\bWorkspaceDatabase\s*(?:\.\s*(?:of\b|/[/*])|,\s*(?:\{|/[/*])|/[/*]).*",
+      $body <: contains bubble or {
+        `WorkspaceDatabase.of($...)`,
+        `Layer.$constructor(WorkspaceDatabase, $value)` where {
+          $constructor <: r"^(?:succeed|sync)$",
+          $value <: r"(?s)^\{.*"
+        }
+      } as $span where {
+        register_diagnostic(
+          span = $span,
+          message = "Open Workspace transactions only with `transaction` from `yield* WorkspaceDatabase`; it alone provides WorkspaceTransaction. Build the service with `WorkspaceDatabase.make(db)`.",
+          severity = "error"
+        )
+      }
+    },
+    and {
+      $body <: r"(?s).*(?:\bWorkspaceTransaction\s*(?:\.\s*(?:of\b|context\b|/[/*])|/[/*])|[^(\s]\s*\bWorkspaceTransaction\s*,\s*[^}\s]|\.(?:provideService|provideServiceEffect|succeed|sync|effect|mock|make|add)\s*\(\s*WorkspaceTransaction\b).*",
+      $body <: contains bubble or {
+        `WorkspaceTransaction.of($...)`,
+        `WorkspaceTransaction.context($...)`,
+        `Effect.provideService($effect, WorkspaceTransaction, $service)`,
+        `Effect.provideServiceEffect($effect, WorkspaceTransaction, $service)`,
+        `Context.add($context, WorkspaceTransaction, $service)`,
+        JsCallExpression() as $call where {
+          $call <: r"(?s)^[^\s(]*\.(?:provideService|provideServiceEffect|succeed|sync|effect|mock|make|add)\s*\(\s*WorkspaceTransaction\b.*"
+        }
+      } as $span where {
+        register_diagnostic(
+          span = $span,
+          message = "Open Workspace transactions only with `transaction` from `yield* WorkspaceDatabase`; it alone provides WorkspaceTransaction. Build the service with `WorkspaceDatabase.make(db)`.",
+          severity = "error"
+        )
+      }
+    }
   }
 }

@@ -7,9 +7,9 @@ language js(typescript, jsx)
 // Server Components, so neither may be imported here. The Better Auth options
 // stay connectionless: only auth-server.ts constructs the auth instance.
 file($name, $body) where {
-  or {
+  any {
     and {
-      $name <: r".*apps/deskohub-workspace/(?:db/database\.service|features/accounting/backend/accounting-snapshot-key\.service|features/account/backend/auth/auth-options)\.ts$",
+      $name <: r".*(?:apps/deskohub-workspace/(?:db/database\.service|features/accounting/backend/accounting-snapshot-key\.service)|packages/workspace-backend/src/(?:db/database\.service|features/account/auth/auth-options))\.ts$",
       $body <: contains bubble {
         JsModuleSource() as $source where {
           $source <: r"^['\"](?:@/env|(?:\.\.?/)+env|server-only)['\"]$",
@@ -22,7 +22,7 @@ file($name, $body) where {
       }
     },
     and {
-      $name <: r".*apps/deskohub-workspace/features/account/backend/auth/auth-options\.ts$",
+      $name <: r".*packages/workspace-backend/src/features/account/auth/auth-options\.ts$",
       $body <: contains bubble {
         or {
           JsReferenceIdentifier() as $use where { $use <: r"^betterAuth$" },

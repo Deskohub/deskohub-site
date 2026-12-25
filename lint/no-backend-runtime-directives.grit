@@ -3,9 +3,10 @@ language js(typescript, jsx)
 
 // Backend modules run only on the server behind actions and route handlers;
 // a `"use client"` or `"use server"` directive there exposes them to the client
-// bundle or turns their exports into public server actions.
+// bundle or turns their exports into public server actions. That is every module
+// of the backend package, and the website's own `backend/` folders.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/(?:.*/)?backend/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace/(?:.*/)?backend|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   $body <: r"(?s).*use (?:client|server).*",
   $body <: contains bubble {
     JsDirective() as $directive where {

@@ -3,8 +3,8 @@ language js(typescript, jsx)
 
 // ponytail: direct syntax only; use Biome JS plugins when they expose scope/type APIs.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/(?:(?:app|db|emails|features|scripts|shared)/.*|[^/]+)\.(?:ts|tsx)$",
-  $body <: r"(?is).*shape.*",
+  $name <: r".*(?:apps/deskohub-workspace/(?:(?:app|db|emails|features|scripts|shared)/.*|[^/]+)|packages/workspace-backend/src/.*)\.(?:ts|tsx)$",
+  $body <: r"(?s).*[sS][hH][aA][pP][eE].*",
   $body <: contains bubble {
     or {
       JsIdentifierBinding() as $symbol,
@@ -13,7 +13,9 @@ file($name, $body) where {
       JsPrivateName() as $symbol,
       TsIdentifierBinding() as $symbol
     } where {
-      $symbol <: r"(?i)^#?[A-Za-z_$][A-Za-z0-9_$]*shape[A-Za-z0-9_$]*$",
+      $symbol <: r"^#?[A-Za-z_$][A-Za-z0-9_$]*[sS][hH][aA][pP][eE][A-Za-z0-9_$]*$",
+      // Field names of email value definitions already saved with sent emails.
+      not $symbol <: r"^customer(?:Sort)?Shape$",
       register_diagnostic(
         span = $symbol,
         message = "[anti-slop/no-shape-in-symbol-names] Do not use shape in symbol names.",

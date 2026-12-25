@@ -13,10 +13,10 @@ language js(typescript, jsx)
 // A plain query that runs both inside and outside transactions may take the
 // joining client as `db`; it declares nothing.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*apps/deskohub-workspace/(?:e2e|scripts)/.*",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
-  $body <: r"(?s).*(?:\btx\b|executor|ransaction|Tx\b).*",
+  $body <: r"(?s).*(?:\b(?:tx|executor)\b|\btransaction\??\s*:|(?:InTransaction|Tx)\b|\bParameters<\s*Parameters<).*",
   $body <: contains bubble or {
     TsTypeAliasDeclaration() as $span where {
       $span <: r"(?s).*Parameters<\s*Parameters<[^>]*transaction.*"

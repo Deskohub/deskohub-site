@@ -10,11 +10,11 @@ language js(typescript, jsx)
 // session-held sections stay in db/postgres-advisory-lock.ts. Tests and E2E
 // coordination keep their own barriers and probes.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/.*\.(?:ts|tsx)$",
-  not $name <: r".*apps/deskohub-workspace/db/(?:workspace-locks|workspace-lock-ledger|postgres-advisory-lock)\.ts$",
+  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  not $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/db/(?:workspace-locks|workspace-lock-ledger|postgres-advisory-lock)\.ts$",
   not $name <: r".*apps/deskohub-workspace/(?:e2e|scripts)/.*",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
-  $body <: r"(?s).*(?:dvisory|lock_timeout|LockStatement).*",
+  $body <: r"(?s).*(?:\b[pP][gG]_\w*dvisory_|\block_timeout\b|\bpostgresAdvisoryTransactionLockStatement\b|\bwithPostgresAdvisoryLocks?\b).*",
   $body <: contains bubble or {
     or { JsStringLiteralExpression(), JsTemplateExpression() } as $span where {
       $span <: r"(?is).*(?:\bpg_(?:try_)?advisory_\w*lock\w*|\block_timeout\b).*"
