@@ -82,12 +82,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     let isDown = (_operation: DotyposOperation) => false;
     /** Whether a booking request reaches Dotypos before its answer is lost. */
     let losesCreate: "never" | "with-booking" | "without-booking" = "never";
+    /** The day whose request is lost; without it, the first to arrive is. */
+    let lostDay: string | undefined;
     /** The reservations whose cancellation is refused. */
     const uncancellable = new Set<string>();
     const cancelled: string[] = [];
     beforeEach(() => {
       isDown = () => false;
       losesCreate = "never";
+      lostDay = undefined;
       uncancellable.clear();
       cancelled.length = 0;
     });
@@ -121,6 +124,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         whenUp(
           "createReservation",
           Effect.suspend(() => {
+            if (
+              lostDay &&
+              getWorkspaceDate(
+                Temporal.Instant.fromEpochMilliseconds(
+                  input.startDate.getTime()
+                )
+              ).toString() !== lostDay
+            )
+              return service.createReservation(input);
             const lost = losesCreate;
             losesCreate = "never";
             if (lost === "never") return service.createReservation(input);
@@ -366,59 +378,67 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
 
     describe("a booking request Dotypos never answered", () => {
-      test("an extension is undone once the booking hasn't appeared for a day", async () => {
-        const { holder, passId } = await holding();
-        losesCreate = "without-booking";
-        expect((await extend(passId)).status).toBe("pending");
-        // The customer books one of the new days on their own meanwhile.
-        const own = await run(
-          Effect.suspend(() =>
-            service.createReservation({
-              customerId: DotyposCustomerIdSchema.make(holder.customerId),
-              tableId: DotyposTableIdSchema.make("4171"),
-              startDate: new Date(`${day(35)}T08:00:00Z`),
-              endDate: new Date(`${day(35)}T16:00:00Z`),
-              seats: 1,
-              status: "CONFIRMED",
-              note: "Synthetic booking of the customer's own",
-            })
-          )
-        );
+      // Days are booked two at a time, so either request can arrive first.
+      test.each([
+        ["first", 35],
+        ["second", 36],
+      ])(
+        "an extension is undone once the booking of its %s day hasn't appeared for a day",
+        async (_, lost) => {
+          const { holder, passId } = await holding();
+          losesCreate = "without-booking";
+          lostDay = day(lost);
+          expect((await extend(passId)).status).toBe("pending");
+          // The customer books one of the new days on their own meanwhile.
+          const own = await run(
+            Effect.suspend(() =>
+              service.createReservation({
+                customerId: DotyposCustomerIdSchema.make(holder.customerId),
+                tableId: DotyposTableIdSchema.make("4171"),
+                startDate: new Date(`${day(35)}T08:00:00Z`),
+                endDate: new Date(`${day(35)}T16:00:00Z`),
+                seats: 1,
+                status: "CONFIRMED",
+                note: "Synthetic booking of the customer's own",
+              })
+            )
+          );
 
-        await sweep({ minutes: 11 });
-        expect(await heldUp({ minutes: 55 })).toEqual({
-          total: 0,
-          changes: [],
-          unreleased: { total: 0, passes: [] },
-        });
-        await sweep({ hours: 23 });
-        expect(await outcomeOf(passId)).toEqual(pending);
-        expect(await heldUp({ hours: 23 })).toMatchObject({
-          total: 1,
-          changes: [
-            {
-              passId,
-              product: "unlimited",
-              change: "validity",
-              isBeingUndone: true,
-              days: [day(35)],
-            },
-          ],
-        });
-        await sweep({ hours: 25 });
-        expect(await outcomeOf(passId)).toEqual(failed);
-        expect(await heldUp({ hours: 25 })).toMatchObject({ total: 0 });
-        expect(await passOf(passId)).toMatchObject({
-          status: "active",
-          until: day(35),
-        });
-        expect(liveBookings(passId)).toHaveLength(30);
-        expect(reservations.get(own.id)?.status).toBe("CONFIRMED");
+          await sweep({ minutes: 11 });
+          expect(await heldUp({ minutes: 55 })).toEqual({
+            total: 0,
+            changes: [],
+            unreleased: { total: 0, passes: [] },
+          });
+          await sweep({ hours: 23 });
+          expect(await outcomeOf(passId)).toEqual(pending);
+          expect(await heldUp({ hours: 23 })).toMatchObject({
+            total: 1,
+            changes: [
+              {
+                passId,
+                product: "unlimited",
+                change: "validity",
+                isBeingUndone: true,
+                days: [day(lost)],
+              },
+            ],
+          });
+          await sweep({ hours: 25 });
+          expect(await outcomeOf(passId)).toEqual(failed);
+          expect(await heldUp({ hours: 25 })).toMatchObject({ total: 0 });
+          expect(await passOf(passId)).toMatchObject({
+            status: "active",
+            until: day(35),
+          });
+          expect(liveBookings(passId)).toHaveLength(30);
+          expect(reservations.get(own.id)?.status).toBe("CONFIRMED");
 
-        // The pass can be changed again.
-        expect((await extend(passId)).status).toBe("completed");
-        expect(liveBookings(passId)).toHaveLength(33);
-      });
+          // The pass can be changed again.
+          expect((await extend(passId)).status).toBe("completed");
+          expect(liveBookings(passId)).toHaveLength(33);
+        }
+      );
 
       test("a grant is undone once the booking hasn't appeared for a day", async () => {
         const holder = await seedHolder();

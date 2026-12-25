@@ -1,10 +1,14 @@
-import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type CustomerAccountId,
+  isCustomerAccountRefusal,
+} from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   type AgentToolError,
   getAgentToolErrorMessage,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { getRequestedAgentToolLocale } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-locale";
 import { Data, Effect, type Schema } from "effect";
+import { logUnavailableFailure } from "../../shared/answer-unavailable";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import { spendBrowserCallBudget } from "./agent-tool-call-budget";
@@ -18,6 +22,8 @@ export class BrowserPassAccessDenied extends Data.TaggedError(
   "BrowserPassAccessDenied"
 )<{
   readonly reason: "passes-closed" | "unauthorized" | "unavailable";
+  /** The failed account read; the account's own refusal has none. */
+  readonly cause?: unknown;
 }> {}
 
 /** The active customer account behind the browser session. */
@@ -28,10 +34,12 @@ export const requireBrowserPassCustomer = Effect.gen(function* () {
   const account = yield* CurrentCustomerAccount;
   return yield* account.requireActive.pipe(
     Effect.map((session) => session.accountId),
-    Effect.catchTag("CustomerAccountAccessError", ({ reason }) =>
+    Effect.catchTag("CustomerAccountAccessError", (error) =>
       Effect.fail(
         new BrowserPassAccessDenied({
-          reason: reason === "unavailable" ? "unavailable" : "unauthorized",
+          reason:
+            error.reason === "unavailable" ? "unavailable" : "unauthorized",
+          ...(!isCustomerAccountRefusal(error) && { cause: error }),
         })
       )
     )
@@ -51,18 +59,22 @@ export const prepareBrowserPassQuote = Effect.fn(
     Effect.map((quote) => ({ _tag: "Quoted" as const, quote })),
     Effect.catchTag("AgentToolError", (error: AgentToolError) => {
       const { details } = error;
-      return details.code === "administration_failed"
-        ? Effect.die(error)
-        : Effect.succeed({
-            _tag: "Refused" as const,
-            error: {
-              ...details,
-              message: getAgentToolErrorMessage(
-                details,
-                getRequestedAgentToolLocale(input)
-              ),
-            },
-          });
+      if (details.code === "administration_failed") return Effect.die(error);
+      // The tool's result says that a service failed but not why.
+      const logged =
+        details.code === "service_unavailable"
+          ? logUnavailableFailure(details.code, error)
+          : Effect.void;
+      return Effect.as(logged, {
+        _tag: "Refused" as const,
+        error: {
+          ...details,
+          message: getAgentToolErrorMessage(
+            details,
+            getRequestedAgentToolLocale(input)
+          ),
+        },
+      });
     })
   )
 );

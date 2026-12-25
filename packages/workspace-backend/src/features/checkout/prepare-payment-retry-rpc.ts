@@ -6,6 +6,10 @@ import {
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -42,6 +46,7 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntimeFor,
 } from "./checkout-discount-runtime";
+import { isCheckoutRefusal } from "./checkout-refusal";
 import {
   type CheckoutRelease,
   decideCheckoutRelease,
@@ -126,7 +131,14 @@ export const paymentRetryServices = <
                   connectionFallback === true
               )
             )
-            .pipe(Effect.catch(() => Effect.succeed(false)))
+            .pipe(
+              Effect.catch((error) =>
+                Effect.as(
+                  logUnavailableFailure("connection-fallback-off", error),
+                  false
+                )
+              )
+            )
         ),
         AttemptPromotionCodesRepository.Default,
         QrPaymentRepository.Default,
@@ -169,7 +181,14 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
         }).pipe(Layer.provide(reservationPaymentAccount))
       ),
       Effect.tap(() => enqueueCollectedHoldCleanup(schedules)),
-      Effect.mapError(() => new PayStateRejected())
+      answerFailure(
+        () => new PayStateRejected(),
+        // Without a cause, the reservation's hold is still being released.
+        (error) =>
+          isCheckoutRefusal(error) ||
+          (error._tag === "PaymentRetryUnavailableError" &&
+            error.cause === undefined)
+      )
     )
   );
 });

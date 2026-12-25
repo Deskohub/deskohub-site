@@ -71,8 +71,10 @@ export const enqueueCollectedHoldCleanup = (
     discard: true,
   }).pipe(
     Effect.provide(QueuedHoldCleanupSchedule.Default),
-    catchRecoverableCause(() =>
-      Effect.logWarning("Reservation hold cleanup could not be scheduled")
+    catchRecoverableCause((cause) =>
+      Effect.logWarning("Reservation hold cleanup could not be scheduled", {
+        cause,
+      })
     )
   );
 

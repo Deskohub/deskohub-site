@@ -2,6 +2,7 @@ import { NexiRuntimeConfig, NexiService } from "@deskohub/nexi";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Caller, PayStateRejected } from "@deskohub/workspace-rpc";
 import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
@@ -176,7 +177,7 @@ export const reopenPaymentPageRpc = Effect.fnUntraced(function* ({
       pages.reopen({ locale, orderId, accessCookie })
     ).pipe(
       Effect.provide(services(mockPayments === true)),
-      Effect.mapError(() => new PayStateRejected())
+      answerFailure(() => new PayStateRejected())
     )
   );
 });

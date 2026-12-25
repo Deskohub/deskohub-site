@@ -355,7 +355,7 @@ const unexpected = <Outcome>(outcome: Outcome) =>
   `unexpected: ${JSON.stringify(outcome)}`;
 
 /** Logged once an authorized invitee call reaches the Dotypos read. */
-const dotyposReadFailure = '"errorTag":"WorkspaceReservationDetailsError"';
+const dotyposReadFailure = '"_tag":"WorkspaceReservationDetailsError"';
 
 const calls = {
   "Checkout.refreshReservationStatus": async ({ orderId }, visitor) => {
@@ -443,12 +443,8 @@ const calls = {
         client("ReservationInvitees.resend", { orderId, inviteeId })
       )
     );
-    if (
-      Result.isSuccess(outcome) ||
-      !logged("reservation.invitation.resend-failed")
-    )
-      return unexpected(outcome);
-    if (logged('"errorTag":"InvitationResendRefused"')) return "refused";
+    if (Result.isSuccess(outcome)) return unexpected(outcome);
+    if (logged('"_tag":"InvitationResendRefused"')) return "refused";
     return logged(dotyposReadFailure) ? "customer" : unexpected(outcome);
   },
   "ReservationInvoice.state": async ({ orderId }, visitor) => {

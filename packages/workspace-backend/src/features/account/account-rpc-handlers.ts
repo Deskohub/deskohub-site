@@ -3,6 +3,7 @@ import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
+  isCustomerAccountRefusal,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   AccountAccessRefused,
@@ -10,6 +11,7 @@ import {
   Caller,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Ref, Schema } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import {
@@ -62,8 +64,16 @@ export const accountAccessRefused = (error: { readonly _tag: string }) =>
       })
     : new AccountAccessRefused({ reason: "unavailable" });
 
-const invalidProfile = Effect.mapError(
-  () => new AccountAccessRefused({ reason: "unavailable" })
+/** Answers a failed account call; the account's own refusals are no fault. */
+export const orAccountAccessRefused = answerFailure(
+  accountAccessRefused,
+  isCustomerAccountRefusal
+);
+
+/** The caller sent a profile that isn't one, which is no fault. */
+const invalidProfile = answerFailure(
+  () => new AccountAccessRefused({ reason: "unavailable" }),
+  () => true
 );
 
 /** The referral release for the caller, decided once per save. */
@@ -150,7 +160,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
             updateCurrentCustomerProfile(save).pipe(
               Effect.provide(profileLayer)
             )
-          ).pipe(Effect.mapError(accountAccessRefused))
+          ).pipe(orAccountAccessRefused)
         )
       ),
     "Account.completeProfile": Effect.fnUntraced(function* ({
@@ -170,7 +180,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
             )
           )
         )
-      ).pipe(Effect.mapError(accountAccessRefused));
+      ).pipe(orAccountAccessRefused);
       return {
         result: {
           completion: result,
@@ -197,7 +207,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
             )
           )
         )
-      ).pipe(Effect.mapError(accountAccessRefused)),
+      ).pipe(orAccountAccessRefused),
     "Account.lookupAresBusiness": ({ ico }) =>
       Effect.flatMap(CompanyLookupService, (companies) =>
         companies.lookup(ico)
@@ -209,7 +219,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
             )
           )
         ),
-        Effect.mapError(accountAccessRefused)
+        orAccountAccessRefused
       ),
     // The verified session, not an active account: a pending deletion must
     // be able to retry. Every outcome is a result.
@@ -230,7 +240,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         Effect.flatMap((current) => current.peek),
         Effect.flatMap(accountCustomerLinkFor),
         Effect.provide(rpcCurrentCustomerAccount),
-        Effect.mapError(accountAccessRefused)
+        orAccountAccessRefused
       ),
     // The session the caller context resolved: deletion-pending and review
     // sessions keep their preference, as `findSavedLocalePreference` does;

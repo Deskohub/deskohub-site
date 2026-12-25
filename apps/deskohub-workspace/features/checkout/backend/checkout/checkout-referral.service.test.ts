@@ -4,6 +4,7 @@ import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, mock, test } from "bun:test";
+import { capturedCloudLog } from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
@@ -1111,15 +1112,19 @@ describe("CheckoutReferralService", () => {
         }),
     });
 
+    const log = capturedCloudLog();
     const result = await Effect.runPromise(
       runAcceptCode(
         layer,
         tokenFor({ reservation, quote, bookedAt: payStateBookedAt })
-      )
+      ).pipe(Effect.provide(log.layer))
     );
 
     expect(result).toEqual({ status: "unavailable", reason: "provider" });
     expect(evaluationCount).toBe(0);
+    const errors = log.lines.filter((line) => line.includes('"ERROR"'));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('"SqlError"');
   });
 
   test("reports a referral pricing provider failure as a provider failure, never a price change", async () => {

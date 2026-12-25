@@ -4,6 +4,7 @@ import {
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   getReservationAccessDays,
@@ -12,9 +13,13 @@ import {
 import { getAccessCodeShownFrom } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { ReservationAccessToken } from "@deskohub/workspace-rpc";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import type { IWorkspaceCheckoutAccessCodeService } from "../../checkout/backend/access-code.service";
-import { ReservationAccessIssuanceError } from "../../reservation-access/backend/reservation-access.service";
+import {
+  logIssuanceFailure,
+  ReservationAccessIssuanceError,
+} from "../../reservation-access/backend/reservation-access.service";
 import { getAssignedTableName } from "./assigned-table-name";
 import { decodeBookedReservation } from "./booked-reservation";
 import type { HeldReservationLink } from "./held-reservation-link";
@@ -130,6 +135,15 @@ const unavailableAccess = (
  */
 const providerLookupDeadline = "8 seconds";
 
+const logLookupFailure = <E>(failure: E) =>
+  logUnavailableFailure("lookup-failed", failure);
+
+/** The account's own refusal, or the authorization service's error over it. */
+const isAccountRefusal = <E>(error: E) =>
+  isCustomerAccountRefusal(error) ||
+  (Predicate.hasProperty(error, "cause") &&
+    isCustomerAccountRefusal(error.cause));
+
 export const makeReservationAccessReader = <
   LookupR,
   LookupE,
@@ -175,8 +189,10 @@ export const makeReservationAccessReader = <
     heldLink: HeldReservationLink
   ) =>
     authorizeViewer({ ...input, heldLink }).pipe(
-      Effect.tapError(() =>
-        Effect.logWarning("Reservation access authorization failed")
+      Effect.tapError((error) =>
+        isAccountRefusal(error)
+          ? Effect.void
+          : logUnavailableFailure("lookup-failed", error)
       ),
       Effect.orElseSucceed(() => "failed" as const)
     );
@@ -213,9 +229,7 @@ export const makeReservationAccessReader = <
 
     const reservation = yield* findById(input.orderId).pipe(
       Effect.map((found) => found ?? "missing"),
-      Effect.tapError(() =>
-        Effect.logWarning("Reservation access lookup failed")
-      ),
+      Effect.tapError(logLookupFailure),
       Effect.orElseSucceed(() => "failed" as const)
     );
     if (reservation === "failed")
@@ -235,9 +249,7 @@ export const makeReservationAccessReader = <
     }
     const isTeamTable = reservation.reservationDetails.kind === "table";
     const withdrawn = yield* isWithdrawn(reservation.id).pipe(
-      Effect.tapError(() =>
-        Effect.logWarning("Reservation access withdrawal lookup failed")
-      ),
+      Effect.tapError(logLookupFailure),
       Effect.orElseSucceed(() => "failed" as const)
     );
     if (withdrawn !== false) {
@@ -284,7 +296,7 @@ export const makeReservationAccessReader = <
       reservation.reservationDetails
     );
     if (Option.isNone(occupiedInterval)) {
-      yield* Effect.logWarning("Reservation access timing is invalid");
+      yield* Effect.logError("Reservation access timing is invalid");
       return unavailableAccess("lookup-failed", viewer, isTeamTable);
     }
     const { startsAt: reservedFrom, endsAt: reservedUntil } =
@@ -355,8 +367,10 @@ export const makeReservationAccessReader = <
             })
           )
         ),
-        Effect.tapError(() =>
-          Effect.logError("Reservation access code resolution failed")
+        Effect.tapError((failure) =>
+          failure instanceof ReservationAccessIssuanceError
+            ? logIssuanceFailure("lookup-failed", failure)
+            : logLookupFailure(failure)
         ),
         Effect.catch((failure) =>
           Effect.succeed(
@@ -385,12 +399,9 @@ export const makeReservationAccessReader = <
           )
         )
       ),
-      Effect.timeoutOrElse({
-        duration: providerLookupDeadline,
-        orElse: () => Effect.succeed(null),
-      }),
-      Effect.tapError(() =>
-        Effect.logWarning("Reservation access booker lookup failed")
+      Effect.timeout(providerLookupDeadline),
+      Effect.tapError((cause) =>
+        Effect.logWarning("Reservation access booker lookup failed", { cause })
       ),
       Effect.orElseSucceed(() => null)
     );
@@ -400,16 +411,8 @@ export const makeReservationAccessReader = <
       Effect.map((found) =>
         Option.getOrUndefined(Option.map(found, (read) => read.reservation))
       ),
-      Effect.timeoutOrElse({
-        duration: providerLookupDeadline,
-        orElse: () =>
-          Effect.logWarning(
-            "Reservation access provider lookup timed out"
-          ).pipe(Effect.as("failed" as const)),
-      }),
-      Effect.tapError(() =>
-        Effect.logWarning("Reservation access provider lookup failed")
-      ),
+      Effect.timeout(providerLookupDeadline),
+      Effect.tapError(logLookupFailure),
       Effect.orElseSucceed(() => "failed" as const)
     );
 
@@ -440,9 +443,15 @@ export const makeReservationAccessReader = <
     const [access, tables] = yield* Effect.all(
       [
         code,
-        dotypos
-          .getTables()
-          .pipe(Effect.timeout(providerLookupDeadline), Effect.option),
+        dotypos.getTables().pipe(
+          Effect.timeout(providerLookupDeadline),
+          Effect.tapError((cause) =>
+            Effect.logWarning("Reservation access tables lookup failed", {
+              cause,
+            })
+          ),
+          Effect.option
+        ),
       ],
       { concurrency: 2 }
     );

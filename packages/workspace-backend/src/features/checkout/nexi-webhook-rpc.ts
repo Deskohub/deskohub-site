@@ -17,6 +17,7 @@ import { PaymentRefundRepository } from "./backend/repositories/payment-refund.r
 import { WebhookEventRepository } from "./backend/repositories/webhook-event.repository";
 import { paymentSettlementRuntime } from "./checkout-payment-runtime";
 import { paymentAnalytics } from "./reservation-payment-rpc";
+import { answerWebhookFailure, webhookFailure } from "./webhook-failure";
 
 type RecordedAnalytics = typeof WebhookPaymentAnalytics.Type;
 
@@ -81,30 +82,14 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
       };
     }).pipe(
       Effect.provide(webhook),
-      Effect.catch(
-        Effect.fnUntraced(function* (error) {
-          if (!(error instanceof NexiWebhookProcessingError)) {
-            yield* Effect.logError("Nexi webhook processing failed", {
-              cause: error,
-            });
-          }
-          const identity =
-            error instanceof NexiWebhookProcessingError
-              ? {
-                  failure: failureOf(error.errorCode),
-                  ...(error.eventId !== undefined && {
-                    eventId: error.eventId,
-                  }),
-                  ...(error.orderId !== undefined && {
-                    orderId: error.orderId,
-                  }),
-                }
-              : { failure: "transition_failed" as const };
-          return yield* new NexiWebhookRefused({
-            ...identity,
+      answerWebhookFailure(
+        (error) =>
+          new NexiWebhookRefused({
+            ...(error instanceof NexiWebhookProcessingError
+              ? webhookFailure(failureOf(error.errorCode), error)
+              : { failure: "transition_failed" }),
             analytics: [],
-          });
-        })
+          })
       ),
       sendPaymentAnalytics(analytics)
     )

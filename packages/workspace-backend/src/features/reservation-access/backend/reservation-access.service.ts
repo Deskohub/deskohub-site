@@ -17,6 +17,7 @@ import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal
 import { Config, Context, Data, Effect, Layer, Match, Option } from "effect";
 import type { WorkspaceTransaction } from "../../../db/database.service";
 import { WorkspaceDatabase } from "../../../db/database.service";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { WorkspaceIgloohomeLayer } from "../../../shared/backend/config/igloohome.config";
 import type { IssuedReservationAccess } from "../reservation-access";
 import {
@@ -53,6 +54,19 @@ export class ReservationAccessIssuanceError extends Data.TaggedError(
     | "claim_changed";
   readonly cause?: unknown;
 }> {}
+
+/**
+ * Logs a door code that couldn't be issued when the call answers `answer`
+ * instead of failing. A reservation that gets no code is a refusal, and a
+ * code another request is issuing arrives on the next read.
+ */
+export const logIssuanceFailure = (
+  answer: string,
+  failure: ReservationAccessIssuanceError
+) =>
+  failure.refusal !== undefined || failure.provisioning === "in_progress"
+    ? Effect.void
+    : logUnavailableFailure(answer, failure);
 
 /**
  * The access a reservation's door code grants. Workspace records the exact
@@ -221,12 +235,13 @@ export class ReservationAccessService extends Context.Service<
                 })
                 .pipe(
                   Effect.mapError(
-                    () =>
+                    (cause) =>
                       new ReservationAccessIssuanceError({
                         reservationId: input.reservationId,
                         outcome: "rejected",
                         message:
                           "Rescheduled reservation access could not be recorded.",
+                        cause,
                       })
                   ),
                   Effect.flatMap((rescheduled) =>
@@ -252,12 +267,13 @@ export class ReservationAccessService extends Context.Service<
             })
             .pipe(
               Effect.mapError(
-                () =>
+                (cause) =>
                   new ReservationAccessIssuanceError({
                     reservationId: input.reservationId,
                     outcome: "rejected",
                     message:
                       "Issued reservation access could not be recovered.",
+                    cause,
                   })
               )
             );
@@ -291,12 +307,13 @@ export class ReservationAccessService extends Context.Service<
             })
             .pipe(
               Effect.mapError(
-                () =>
+                (cause) =>
                   new ReservationAccessIssuanceError({
                     reservationId: input.reservationId,
                     outcome: "uncertain",
                     message:
                       "Changed reservation access could not be reconciled.",
+                    cause,
                   })
               )
             );
@@ -414,11 +431,12 @@ export class ReservationAccessService extends Context.Service<
           })
           .pipe(
             Effect.mapError(
-              () =>
+              (cause) =>
                 new ReservationAccessIssuanceError({
                   reservationId: input.reservationId,
                   outcome: "rejected",
                   message: "Reservation access grant could not be claimed.",
+                  cause,
                 })
             )
           );
@@ -463,6 +481,7 @@ export class ReservationAccessService extends Context.Service<
                       outcome: "uncertain",
                       message:
                         "Igloohome AlgoPIN issuance outcome is uncertain.",
+                      cause: error,
                     }),
                   })),
                   Match.when("rejected", () => ({
@@ -476,6 +495,7 @@ export class ReservationAccessService extends Context.Service<
                       reservationId: input.reservationId,
                       outcome: "rejected",
                       message: "Igloohome rejected AlgoPIN issuance.",
+                      cause: error,
                     }),
                   })),
                   Match.exhaustive
@@ -496,7 +516,7 @@ export class ReservationAccessService extends Context.Service<
             issuedAt,
           })
           .pipe(
-            Effect.catch((_: ReservationAccessStorageError) =>
+            Effect.catch((cause: ReservationAccessStorageError) =>
               repository
                 .markUncertain({
                   id: grant.id,
@@ -512,6 +532,7 @@ export class ReservationAccessService extends Context.Service<
                         reservationId: input.reservationId,
                         outcome: "uncertain",
                         message: "Issued AlgoPIN could not be durably stored.",
+                        cause,
                       })
                     )
                   )
@@ -534,11 +555,12 @@ export class ReservationAccessService extends Context.Service<
           .findByReservationId(input.reservationId)
           .pipe(
             Effect.mapError(
-              () =>
+              (cause) =>
                 new ReservationAccessIssuanceError({
                   reservationId: input.reservationId,
                   outcome: "rejected",
                   message: "Reservation access grant could not be loaded.",
+                  cause,
                 })
             )
           );
@@ -582,11 +604,12 @@ export class ReservationAccessService extends Context.Service<
           })
           .pipe(
             Effect.mapError(
-              () =>
+              (cause) =>
                 new ReservationAccessIssuanceError({
                   reservationId: input.reservationId,
                   outcome: "rejected",
                   message: "Reservation access grant could not be prepared.",
+                  cause,
                 })
             )
           );
@@ -690,6 +713,7 @@ export class ReservationAccessService extends Context.Service<
                   reservationId: input.reservationId,
                   outcome: cause.outcome,
                   refusal: cause.refusal,
+                  cause,
                 }
               ).pipe(Effect.as("failed" as const))
             )
