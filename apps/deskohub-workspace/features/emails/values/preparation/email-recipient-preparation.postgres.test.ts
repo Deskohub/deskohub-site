@@ -8,6 +8,7 @@ import {
   emailCustomerFieldAtPath,
   emailCustomerFieldCatalogue,
 } from "@deskohub/workspace-admin-api";
+import { freezeOneOffVersion } from "@deskohub/workspace-backend/features/emails/backend/email-recipient-persistence.test-utils";
 import {
   CustomerValueMissing,
   CustomerValueRejected,
@@ -264,11 +265,7 @@ describe.skipIf(!database)(
         purpose: "marketing",
         recipients: [{ dotyposCustomerId }],
       });
-      await run(
-        Effect.flatMap(EmailRecipientPersistence, (recipients) =>
-          recipients.freezeOneOffVersion(sendId, version.id)
-        )
-      );
+      await run(freezeOneOffVersion(sendId, version.id));
       return { sendId, dotyposCustomerId, emailVersionId: version.id, locale };
     };
 

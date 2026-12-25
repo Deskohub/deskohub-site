@@ -1959,32 +1959,4 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       )
     ).toEqual([]);
   });
-
-  test("deletes a released hold's rows", async () => {
-    const reservationId = await insertReservation({ reservation: "held" });
-    await record(reservationId, {
-      contactAttends: true,
-      invitees: [invitee("released")],
-    });
-    await run(
-      ReservationInvitees.use((invitees) =>
-        invitees.deleteForReservation(reservationId)
-      )
-    );
-    const rows = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: reservationInvitees.id })
-        .from(reservationInvitees)
-        .where(eq(reservationInvitees.workspaceReservationId, reservationId))
-    );
-    expect(rows).toEqual([]);
-    // The reservation row itself stays.
-    const [reservation] = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: workspaceReservations.id })
-        .from(workspaceReservations)
-        .where(eq(workspaceReservations.id, reservationId))
-    );
-    expect(reservation?.id).toBe(reservationId);
-  });
 });

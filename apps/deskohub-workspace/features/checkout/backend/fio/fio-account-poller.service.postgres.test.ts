@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { listFioSettlementsForAccount } from "@deskohub/workspace-backend/features/checkout/backend/repositories/fio-payment-settlement.test-utils";
 import { sql } from "drizzle-orm";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -285,9 +286,7 @@ const createHarness = () => {
       ),
     evidence: () =>
       Effect.runPromise(
-        Effect.flatMap(FioPaymentSettlementService, (service) =>
-          service.listForAccount({ accountKey })
-        ).pipe(Effect.provide(settlements))
+        listFioSettlementsForAccount({ accountKey }).pipe(Effect.provide(db))
       ),
   };
 };

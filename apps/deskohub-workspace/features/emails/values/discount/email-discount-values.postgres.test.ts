@@ -7,6 +7,10 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { EmailValueName } from "@deskohub/workspace-admin-api";
+import {
+  freezeOneOffVersion,
+  recordDeliveryOutcome,
+} from "@deskohub/workspace-backend/features/emails/backend/email-recipient-persistence.test-utils";
 import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -153,7 +157,7 @@ describe.skipIf(!database)(
       const preparation = await run(
         Effect.gen(function* () {
           const recipients = yield* EmailRecipientPersistence;
-          yield* recipients.freezeOneOffVersion(sendId, version.id);
+          yield* freezeOneOffVersion(sendId, version.id);
           return yield* recipients.select({
             sendId,
             dotyposCustomerId,
@@ -186,11 +190,7 @@ describe.skipIf(!database)(
       ).rows;
 
     const recordOutcome = (preparationId, expected, outcome) =>
-      run(
-        Effect.flatMap(EmailRecipientPersistence, (recipients) =>
-          recipients.recordDeliveryOutcome(preparationId, expected, outcome)
-        )
-      );
+      run(recordDeliveryOutcome(preparationId, expected, outcome));
 
     /** Saves the issued value and seals the preparation, as preparation does before delivery. */
     const seal = (preparationId, value) =>
