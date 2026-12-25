@@ -193,15 +193,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         )
       )
     ),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        storage,
-        cancellation,
-        reservationDetails,
-        snapshotLayer,
-        bookings
-      )
-    )
+    Layer.provideMerge(Layer.mergeAll(storage, cancellation, bookings))
   );
   const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
 
