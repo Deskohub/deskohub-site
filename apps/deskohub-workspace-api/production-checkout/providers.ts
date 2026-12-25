@@ -62,6 +62,7 @@ type NexiOrder = {
 };
 
 const nexiOrders = new Map<string, NexiOrder>();
+let nexiIsDown = false;
 
 const recordOperation = (order: NexiOrder, type: string, result: string) => {
   const operation: NexiOperation = {
@@ -84,6 +85,10 @@ const nexiOrder = (orderId: string) => {
 };
 
 export const nexi = {
+  /** Makes Nexi refuse every request, or answer again. */
+  setDown: (down: boolean) => {
+    nexiIsDown = down;
+  },
   /** The customer pays on the payment page: authorized, then captured. */
   pay: (orderId: string) => {
     recordOperation(nexiOrder(orderId), "AUTHORIZATION", "AUTHORIZED");
@@ -106,6 +111,7 @@ const nexiPrefix = "/api/phoenix-0.0/psp/api/v1";
 
 const answerNexi: Handler = (exchange) => {
   const { method, url, json, answer } = exchange;
+  if (nexiIsDown) return answer(503);
   const path = url.pathname.replace(nexiPrefix, "");
   if (method === "POST" && path === "/orders/hpp") {
     const order = json().order as Json;
@@ -634,8 +640,13 @@ type CapturedEvent = {
   readonly properties?: Json;
 };
 const capturedEvents: CapturedEvent[] = [];
+let postHogIsDown = false;
 
 export const analytics = {
+  /** Makes PostHog refuse every request, or answer again. */
+  setDown: (down: boolean) => {
+    postHogIsDown = down;
+  },
   /** The names of the events that mention any of `subjects`. */
   about: (subjects: readonly string[]) =>
     capturedEvents
@@ -648,6 +659,7 @@ export const analytics = {
 
 const answerPostHog: Handler = (exchange) => {
   const { url, json, answer } = exchange;
+  if (postHogIsDown) return answer(503);
   if (/^\/api\/projects\/[^/]+\/feature_flags\/$/.test(url.pathname)) {
     return answer(200, {
       count: releaseSwitches.length,

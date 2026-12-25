@@ -1,6 +1,9 @@
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Data, Duration, Effect, Layer } from "effect";
-import { retryingQueuePublisher } from "../../shared/backend/queue/collected-queue-publisher";
+import {
+  requestPublishBudget,
+  retryingQueuePublisher,
+} from "../../shared/backend/queue/collected-queue-publisher";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "../../shared/backend/queue/queue-publisher";
 import { runReservationFulfillment } from "../../workers/reservation-fulfillment-live";
@@ -13,12 +16,6 @@ import type { ReservationFulfillmentRun } from "./checkout-payment-runtime";
  * paid-fulfillment queue or the next status refresh to take over.
  */
 const requestFulfillmentBudget = Duration.seconds(25);
-
-/**
- * How long a request tries to queue one message. One Cloud Tasks request may
- * take this long, so retries never delay the in-process fulfillment further.
- */
-const requestPublishBudget = Duration.seconds(10);
 
 export class RequestFulfillmentError extends Data.TaggedError(
   "RequestFulfillmentError"
