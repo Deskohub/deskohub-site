@@ -10,16 +10,15 @@ import type { HostServiceFailure } from "../../../shared/host-service-failure";
 import { PayState } from "../../checkout/backend/checkout/pay-state";
 import { PayableCheckout } from "../../checkout/backend/checkout/payable-checkout.service";
 import { recoverReplacementPayState } from "../../checkout/backend/checkout/replacement-pay-state";
-import { isReservationSupersedable } from "./reservation-supersession";
 import { WorkspaceAvailabilityService } from "./workspace-availability.service";
 import { recoverReplacementOccupancyExclusion } from "./workspace-availability-replacement";
 
 /**
  * The occupancy a replacement may ignore: only the verified current hold of
  * the signed Pay state being replaced, only for the same reservation kind, and
- * only while that hold is still payable and no payment is pending or done. An
- * invalid or foreign replacement excludes nothing; the effect fails only when
- * the current hold cannot be looked up.
+ * only while booking again would release that hold. An invalid or foreign
+ * replacement excludes nothing; the effect fails only when the current hold
+ * cannot be looked up.
  */
 export const verifyReplacementOccupancyExclusion = Effect.fn(
   "workspaceAvailability.verifyReplacementOccupancyExclusion"
@@ -37,14 +36,9 @@ export const verifyReplacementOccupancyExclusion = Effect.fn(
   if (!state || state.reservation.kind !== kind) return undefined;
 
   const payableCheckout = yield* PayableCheckout;
-  return yield* payableCheckout.reconfirm(state).pipe(
-    Effect.map(({ reservation }) =>
-      isReservationSupersedable(reservation)
-        ? { dotyposReservationId: reservation.dotyposReservationId }
-        : undefined
-    ),
-    Effect.catchTag("CheckoutUnavailableError", () => Effect.succeed(undefined))
-  );
+  const dotyposReservationId =
+    yield* payableCheckout.findReplaceableHold(state);
+  return dotyposReservationId && { dotyposReservationId };
 });
 
 const loadOccupancyExclusion = (

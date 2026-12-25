@@ -150,7 +150,10 @@ const retryDetails: CustomerPaymentRetryDetails = {
   billing: { purpose: "personal", invoice: "requested", city: address.city },
 };
 
-const retryReview = (checkout: CustomerCheckout): Run => {
+const retryReview = (
+  checkout: CustomerCheckout,
+  details: CustomerPaymentRetryDetails = retryDetails
+): Run => {
   const started = startPaymentRetry(
     {
       checkoutSessionId: "session-3",
@@ -160,7 +163,7 @@ const retryReview = (checkout: CustomerCheckout): Run => {
       rememberedReferralCode: Option.none(),
     },
     checkout,
-    retryDetails
+    details
   );
   return run(
     started.state,
@@ -249,6 +252,31 @@ describe("reviewView", () => {
       )
     );
     expect(agreed.canPay).toBe(true);
+  });
+
+  test("offers saved cards only for an order that takes them, also after its price changes", () => {
+    expect(viewOf(retryReview(held())).offersSavedCards).toBe(true);
+
+    const refusing = { ...retryDetails, savedCardsUnavailable: true } as const;
+    const review = retryReview(
+      held({
+        status: "price_review",
+        summary: discounted,
+        priceReview: { changedKeys: { sectionKeys: [], itemKeys: [] } },
+      }),
+      refusing
+    );
+    expect(viewOf(review).offersSavedCards).toBe(false);
+
+    const accepting = run(review.state, CheckoutEvent.AcceptPrice());
+    const accepted = run(
+      accepting.state,
+      CheckoutEvent.PriceAccepted({
+        operationId: operationOf(accepting, "AcceptPriceChange"),
+        checkout: held({ summary: discounted }),
+      })
+    );
+    expect(viewOf(accepted).offersSavedCards).toBe(false);
   });
 
   test("a retried order whose price changed asks to accept it first", () => {

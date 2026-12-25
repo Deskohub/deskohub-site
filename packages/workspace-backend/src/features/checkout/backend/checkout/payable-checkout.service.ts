@@ -16,6 +16,7 @@ import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos
 import type { SealedStateTokenError } from "../../../../shared/sealed-state";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { findReservationEntryClaim } from "../../../passes/backend/reservation-entry-claim";
+import { findSupersedableHold } from "../../../reservation/backend/reservation-supersession";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -111,6 +112,17 @@ export interface IPayableCheckout {
   ) => Effect.Effect<
     OpenCheckout,
     CheckoutUnavailableError | PayableCheckoutReadError
+  >;
+  /**
+   * The hold a new booking made from an opened Pay state would release, or
+   * undefined when it would release none: its order is no longer payable as
+   * `reconfirm` says, or `reservation-supersession.ts` keeps its hold.
+   */
+  readonly findReplaceableHold: (
+    state: SignedPayState
+  ) => Effect.Effect<
+    DotyposReservationId | undefined,
+    PayableCheckoutReadError
   >;
 }
 
@@ -305,6 +317,18 @@ export class PayableCheckout extends Context.Service<
             return yield* reconfirm(state, input.blockPaymentRetry);
           }),
           reconfirm,
+          findReplaceableHold: Effect.fn("payableCheckout.findReplaceableHold")(
+            (state) =>
+              reconfirm(state).pipe(
+                Effect.map(({ reservation }) =>
+                  findSupersedableHold(reservation)
+                ),
+                Effect.catchTag(
+                  "CheckoutUnavailableError",
+                  () => Effect.undefined
+                )
+              )
+          ),
         });
       })
     );

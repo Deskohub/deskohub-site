@@ -19,6 +19,7 @@ import { Context, Data, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
 import {
   WorkspaceDatabase,
+  type WorkspaceDatabaseClient,
   WorkspaceTransaction,
 } from "../../../../db/database.service";
 import { equalsAny } from "../../../../db/equals-any";
@@ -219,6 +220,7 @@ export interface ILatePaymentRecoveryRepository {
     ClaimedLatePaymentRecovery | null,
     EffectDrizzleQueryError
   >;
+  /** Whether the reservation was replaced, as `isReplaced` tells. */
   readonly hasNewerActiveReservation: (
     workspaceReservationId: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
@@ -500,30 +502,11 @@ export class LatePaymentRecoveryRepository extends Context.Service<
           "LatePaymentRecoveryRepository.hasNewerActiveReservation"
         )(function* (workspaceReservationId) {
           const [reservation] = yield* db
-            .select({
-              checkoutSessionKey: workspaceReservations.checkoutSessionKey,
-              createdAt: workspaceReservations.createdAt,
-            })
+            .select()
             .from(workspaceReservations)
             .where(eq(workspaceReservations.id, workspaceReservationId))
             .limit(1);
-          if (!reservation) return false;
-          const [newer] = yield* db
-            .select({ id: workspaceReservations.id })
-            .from(workspaceReservations)
-            .where(
-              and(
-                eq(
-                  workspaceReservations.checkoutSessionKey,
-                  reservation.checkoutSessionKey
-                ),
-                ne(workspaceReservations.id, workspaceReservationId),
-                gt(workspaceReservations.createdAt, reservation.createdAt),
-                ne(workspaceReservations.reservationState, "cancelled")
-              )
-            )
-            .limit(1);
-          return Boolean(newer);
+          return reservation ? yield* isReplaced(db, reservation) : false;
         }),
         completeUsingOriginalReservation: Effect.fn(
           "LatePaymentRecoveryRepository.completeUsingOriginalReservation"
@@ -826,19 +809,47 @@ const requireSettlementHold = (
   return Effect.void;
 };
 
-const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
-  input: RecoverySettlementInput,
+/**
+ * Whether the customer replaced `reservation`, so its late money is refunded
+ * instead of booking it again. One cancelled for a replacement
+ * (`checkout_superseded`) stays replaced, whatever became of the new booking.
+ * Otherwise a newer active reservation took its place: one in its checkout
+ * session, or, once this recovery released the hold, one the same agent
+ * client made since.
+ */
+const isReplaced = Effect.fnUntraced(function* (
+  db: Pick<WorkspaceDatabaseClient, "select">,
   reservation: WorkspaceReservationRow
 ) {
-  const { db } = yield* WorkspaceTransaction;
+  if (reservation.cancellationCause === "checkout_superseded") return true;
+  const {
+    agentClientId,
+    authorAccountId,
+    cancellationCause,
+    reservationCancelledAt,
+  } = reservation;
+  const madeByAgentSinceRelease =
+    cancellationCause === "late_payment" &&
+    reservationCancelledAt &&
+    agentClientId &&
+    authorAccountId
+      ? and(
+          eq(workspaceReservations.authorAccountId, authorAccountId),
+          eq(workspaceReservations.agentClientId, agentClientId),
+          gt(workspaceReservations.createdAt, reservationCancelledAt)
+        )
+      : undefined;
   const [newer] = yield* db
     .select({ id: workspaceReservations.id })
     .from(workspaceReservations)
     .where(
       and(
-        eq(
-          workspaceReservations.checkoutSessionKey,
-          reservation.checkoutSessionKey
+        or(
+          eq(
+            workspaceReservations.checkoutSessionKey,
+            reservation.checkoutSessionKey
+          ),
+          madeByAgentSinceRelease
         ),
         ne(workspaceReservations.id, reservation.id),
         gt(workspaceReservations.createdAt, reservation.createdAt),
@@ -846,11 +857,19 @@ const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
       )
     )
     .limit(1);
-  if (newer) {
+  return newer !== undefined;
+});
+
+const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
+  input: RecoverySettlementInput,
+  reservation: WorkspaceReservationRow
+) {
+  const { db } = yield* WorkspaceTransaction;
+  if (yield* isReplaced(db, reservation)) {
     return yield* recoveryStateError(
       "settle",
       input.paymentAttemptId,
-      "A newer active checkout-session reservation prevents recovery."
+      "A replaced reservation cannot be recovered."
     );
   }
 });

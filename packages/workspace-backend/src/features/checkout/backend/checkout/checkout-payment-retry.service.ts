@@ -44,6 +44,7 @@ import {
 } from "../reservation/order-dotypos-reservation";
 import { getWorkspaceReservationInterval } from "../reservation/workspace-table-assignment.service";
 import { CheckoutPricingService } from "./checkout-pricing.service";
+import { getOrderPaymentMethods } from "./order-payment-methods";
 import {
   type BuildSignedPayStateInput,
   buildSignedPayState,
@@ -97,6 +98,8 @@ export interface PaymentRetryDetails {
   readonly bookingFor: "self" | "someone-else";
   readonly contact: { readonly name: string; readonly email: string };
   readonly billing: NonNullable<AccountingDocumentSnapshot["billing"]>;
+  /** The order takes only a card entered on the card page. */
+  readonly savedCardsUnavailable?: true;
 }
 
 export type PaymentRetryPreparation =
@@ -599,6 +602,11 @@ export const makeCheckoutPaymentRetry = <R>(
               bookingFor: booked.bookingFor,
               contact: { name: contact.name, email: contact.email },
               billing,
+              ...(!getOrderPaymentMethods({
+                reservation: order,
+                state: signed,
+                total: signed.acceptedTotal,
+              }).savedCard && { savedCardsUnavailable: true }),
             },
           } satisfies PaymentRetryPreparation;
         },
