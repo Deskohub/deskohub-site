@@ -183,7 +183,13 @@
         "!apps/deskohub-workspace/features/account/backend/auth/**",
         "!apps/deskohub-workspace/features/account/backend/customer-authentication.service.ts",
         "!apps/deskohub-workspace/features/account/**/*.test.ts",
-        "!apps/deskohub-workspace/features/account/**/*.test.tsx"
+        "!apps/deskohub-workspace/features/account/**/*.test.tsx",
+        "packages/workspace-backend/src/**",
+        "!packages/workspace-backend/src/features/account/auth/**",
+        "!packages/workspace-backend/src/features/account/backend/auth/**",
+        "!packages/workspace-backend/src/features/account/backend/rpc-customer-authentication.ts",
+        "!packages/workspace-backend/src/**/*.test.ts",
+        "!packages/workspace-backend/src/**/*.test.tsx"
       ],
       "linter": {
         "rules": {
@@ -198,7 +204,7 @@
                       "better-auth/**",
                       "@better-auth/**"
                     ],
-                    "message": "Import Better Auth only inside the account auth boundary (backend/auth, the CustomerAuthentication session adapter, and auth.client.ts)."
+                    "message": "Import Better Auth only inside the account auth boundary (auth, backend/auth, the customer session adapter, and auth.client.ts)."
                   }
                 ]
               }
@@ -239,7 +245,9 @@
     {
       "includes": [
         "apps/deskohub-workspace/features/account/backend/auth/**",
-        "apps/deskohub-workspace/features/account/backend/customer-authentication.service.ts"
+        "apps/deskohub-workspace/features/account/backend/customer-authentication.service.ts",
+        "packages/workspace-backend/src/features/account/auth/**",
+        "packages/workspace-backend/src/features/account/backend/auth/**"
       ],
       "linter": {
         "rules": {

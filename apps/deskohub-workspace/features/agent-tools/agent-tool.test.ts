@@ -20,7 +20,7 @@ const databaseProvider = () => ({
   workspaceDatabaseAdvisoryLockLayer: unreachableDatabase.advisoryLock,
 });
 mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
-  authDatabasePool: {},
+  openAuthDatabasePool: () => ({}),
 }));
 mock.module(
   "@deskohub/workspace-backend/db/database-provider",

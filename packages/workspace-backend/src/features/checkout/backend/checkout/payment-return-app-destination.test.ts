@@ -5,7 +5,7 @@ import type { OrderKind } from "@deskohub/workspace-domain/features/order/order"
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Option } from "effect";
-import { WorkspaceDatabase } from "../../../../db/database.service";
+import { unusedWorkspaceDatabase } from "../../../../db/recording-database.test-utils";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 
 const lookupFailure = (message: string) =>
@@ -50,13 +50,7 @@ const find = (
             findPaymentReturnTarget: () => storedTarget,
           }),
           // The mocked order lookup reads no database.
-          Layer.succeed(WorkspaceDatabase, {
-            get db(): never {
-              throw new Error("Synthetic database outage");
-            },
-            transaction: () =>
-              Effect.die(new Error("Synthetic database outage")),
-          })
+          unusedWorkspaceDatabase
         )
       )
     )
