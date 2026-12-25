@@ -10,12 +10,10 @@ import { join } from "node:path";
 import type { Findings, Observation } from "./scenarios";
 
 const image = process.env.PRODUCTION_CHECKOUT_IMAGE;
-const migrations =
-  process.env.PRODUCTION_CHECKOUT_MIGRATIONS ??
-  join(
-    import.meta.dir,
-    "../../../packages/workspace-backend/src/db/migrations"
-  );
+const migrations = join(
+  import.meta.dir,
+  "../../../packages/workspace-backend/src/db/migrations"
+);
 const runTimeoutMs = 240_000;
 
 type SurfaceName = "website" | "app";
