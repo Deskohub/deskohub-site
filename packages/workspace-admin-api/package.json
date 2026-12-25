@@ -11,6 +11,7 @@
     "./cowork-booking-link": "./src/cowork-booking-link.ts",
     "./customers": "./src/customers.ts",
     "./discounts": "./src/discounts.ts",
+    "./email-values": "./src/email-values.ts",
     "./identifiers": "./src/identifiers.ts",
     "./instant": "./src/instant.ts",
     "./invoices": "./src/invoices.ts",

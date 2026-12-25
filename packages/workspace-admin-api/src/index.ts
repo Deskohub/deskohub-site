@@ -484,11 +484,7 @@ export {
   administrationCampaignAudienceTitleMaxLength,
   campaignsMinimumDhwVersion,
 } from "./email-campaigns";
-export {
-  EmailValueFormat,
-  EmailValueFormats,
-  emailCustomerValueFormats,
-} from "./email-customer-field-format";
+export { emailCustomerValueFormats } from "./email-customer-field-format";
 export {
   EmailCustomerField,
   EmailCustomerSelection,
@@ -536,10 +532,12 @@ export {
   isEmailTriggerUrlField,
   matchesEmailTriggerValue,
 } from "./email-trigger-selection";
+export { emailValueSnapshotForDefinition } from "./email-value-snapshot";
 export {
+  EmailValueFormat,
+  EmailValueFormats,
   EmailValueSnapshot,
-  emailValueSnapshotForDefinition,
-} from "./email-value-snapshot";
+} from "./email-values";
 export {
   EmailBodyComponent,
   EmailComponentCondition,
