@@ -765,7 +765,7 @@ export const validateInternalPostgres = (
     return row;
   });
 
-const checkoutRowSelection = {
+export const checkoutRowSelection = {
   reservation_id: workspaceReservations.id,
   checkout_session_key: workspaceReservations.checkoutSessionKey,
   checkout_attempt_key: workspaceReservations.checkoutAttemptKey,
@@ -1561,11 +1561,11 @@ export const assertPaymentTerminalRow = (
     );
     assert(
       row.payment_failure_code === scenario.failureCode,
-      "terminal payment failure code mismatch"
+      `terminal payment failure code was ${row.payment_failure_code ?? "missing"}, expected ${scenario.failureCode}`
     );
     assert(
       row.last_provider_status === scenario.providerStatus,
-      "terminal payment provider status mismatch"
+      `terminal payment provider status was ${row.last_provider_status ?? "missing"}, expected ${scenario.providerStatus}`
     );
     assert(
       row.fulfillment_state === "not_started",
