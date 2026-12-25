@@ -17,7 +17,7 @@ import {
   moneyEquals,
   moneyWithValue,
 } from "@deskohub/workspace-domain/shared/money/money";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
@@ -64,7 +64,6 @@ import {
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
 import { explainedFailureColumns } from "../../../reservation/backend/hold-outcome";
-import { noLatePaymentRecovery } from "../../../reservation/backend/reservation-supersession";
 import { FioPollWake } from "../fio/fio-poll-wake.service";
 import { newestPaymentAttemptsFirst } from "../newest-payment-attempt";
 import type {
@@ -281,6 +280,15 @@ export interface IPaymentLifecycleRepository {
     PaymentLifecycleRepositoryError
   >;
 }
+
+/**
+ * A payment that settled late on one of the order's earlier attempts is
+ * being recovered or was refunded: the order admits no new payment, so a
+ * retry never charges it again while that recovery decides.
+ */
+const noLatePaymentRecovery = notExists(
+  sql`(select 1 from ${latePaymentRecoveries} where ${latePaymentRecoveries.workspaceReservationId} = ${workspaceReservations.id})`
+);
 
 type ReservationPaymentWindow = typeof reservationPaymentWindows.$inferSelect;
 

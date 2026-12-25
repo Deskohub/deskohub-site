@@ -874,10 +874,17 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       yield* latePaymentRecoveries.findLatestByWorkspaceReservationId(
         reservation.id
       );
-    const latePaymentStatusKind = getLatePaymentStatusKind(
+    const recoveryStatusKind = getLatePaymentStatusKind(
       reservation,
       latePaymentRecovery
     );
+    // Nothing is left to check once a newer booking took this one's place: the
+    // recovery refunds the money.
+    const latePaymentStatusKind =
+      recoveryStatusKind === "late_payment_checking" &&
+      (yield* latePaymentRecoveries.hasNewerActiveReservation(reservation.id))
+        ? "late_payment_refund"
+        : recoveryStatusKind;
     const paymentEndedUnpaid = isEndedUnpaidPaymentState(
       reservation.paymentState
     );

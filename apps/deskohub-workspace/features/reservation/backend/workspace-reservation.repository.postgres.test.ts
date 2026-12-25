@@ -725,7 +725,6 @@ describe.skipIf(!testDatabase)(
           }
           const releases =
             reservation === "held" &&
-            !late &&
             payment !== "pending" &&
             payment !== "paid";
 
@@ -733,10 +732,7 @@ describe.skipIf(!testDatabase)(
             Effect.gen(function* () {
               const stored = yield* repository.findById(id);
               assert(stored);
-              return yield* findSupersedableHold(
-                stored,
-                repository.hasLatePayment(id)
-              );
+              return findSupersedableHold(stored);
             })
           );
           const claimed = await run((repository) =>

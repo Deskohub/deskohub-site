@@ -9,6 +9,7 @@ import {
   getColumns,
   gt,
   inArray,
+  isNull,
   lte,
   ne,
   or,
@@ -500,10 +501,7 @@ export class LatePaymentRecoveryRepository extends Context.Service<
           "LatePaymentRecoveryRepository.hasNewerActiveReservation"
         )(function* (workspaceReservationId) {
           const [reservation] = yield* db
-            .select({
-              checkoutSessionKey: workspaceReservations.checkoutSessionKey,
-              createdAt: workspaceReservations.createdAt,
-            })
+            .select()
             .from(workspaceReservations)
             .where(eq(workspaceReservations.id, workspaceReservationId))
             .limit(1);
@@ -511,17 +509,7 @@ export class LatePaymentRecoveryRepository extends Context.Service<
           const [newer] = yield* db
             .select({ id: workspaceReservations.id })
             .from(workspaceReservations)
-            .where(
-              and(
-                eq(
-                  workspaceReservations.checkoutSessionKey,
-                  reservation.checkoutSessionKey
-                ),
-                ne(workspaceReservations.id, workspaceReservationId),
-                gt(workspaceReservations.createdAt, reservation.createdAt),
-                ne(workspaceReservations.reservationState, "cancelled")
-              )
-            )
+            .where(isNewerReservationOf(reservation))
             .limit(1);
           return Boolean(newer);
         }),
@@ -826,6 +814,38 @@ const requireSettlementHold = (
   return Effect.void;
 };
 
+/**
+ * The active reservations that took the place of `reservation`, so its late
+ * money is refunded instead of booking it again: a newer one in its checkout
+ * session, and, once it was cancelled for a replacement, a newer one its
+ * author made the same way. The replacement leaves the checkout session when
+ * an agent replaces a hold of another session, or when Dotypos didn't cancel
+ * the replaced hold.
+ */
+const isNewerReservationOf = (reservation: WorkspaceReservationRow) =>
+  and(
+    or(
+      eq(
+        workspaceReservations.checkoutSessionKey,
+        reservation.checkoutSessionKey
+      ),
+      reservation.cancellationCause === "checkout_superseded" &&
+        reservation.authorAccountId
+        ? and(
+            eq(
+              workspaceReservations.authorAccountId,
+              reservation.authorAccountId
+            ),
+            sql`${workspaceReservations.agentClientId} is not distinct from ${reservation.agentClientId}`,
+            isNull(workspaceReservations.passId)
+          )
+        : undefined
+    ),
+    ne(workspaceReservations.id, reservation.id),
+    gt(workspaceReservations.createdAt, reservation.createdAt),
+    ne(workspaceReservations.reservationState, "cancelled")
+  );
+
 const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
   input: RecoverySettlementInput,
   reservation: WorkspaceReservationRow
@@ -834,23 +854,13 @@ const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
   const [newer] = yield* db
     .select({ id: workspaceReservations.id })
     .from(workspaceReservations)
-    .where(
-      and(
-        eq(
-          workspaceReservations.checkoutSessionKey,
-          reservation.checkoutSessionKey
-        ),
-        ne(workspaceReservations.id, reservation.id),
-        gt(workspaceReservations.createdAt, reservation.createdAt),
-        ne(workspaceReservations.reservationState, "cancelled")
-      )
-    )
+    .where(isNewerReservationOf(reservation))
     .limit(1);
   if (newer) {
     return yield* recoveryStateError(
       "settle",
       input.paymentAttemptId,
-      "A newer active checkout-session reservation prevents recovery."
+      "A newer active reservation prevents recovery."
     );
   }
 });

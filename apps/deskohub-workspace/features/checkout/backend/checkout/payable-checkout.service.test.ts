@@ -97,8 +97,6 @@ const runPayableCheckout = <A, E>(
     readonly duringDotyposRead?: Effect.Effect<void>;
     /** The order's newest payment attempt; the retried one by default. */
     readonly newestAttemptId?: PaymentAttemptId;
-    /** Whether money arrived after the order's payment had ended. */
-    readonly latePayment?: boolean;
   } = {}
 ) => {
   const stored = input.stored === undefined ? row() : input.stored;
@@ -126,7 +124,6 @@ const runPayableCheckout = <A, E>(
         Layer.mock(WorkspaceReservationRepository, {
           findById,
           findCurrentByCheckoutSessionKey,
-          hasLatePayment: () => Effect.succeed(input.latePayment ?? false),
         }),
         Layer.mock(DotyposService, { getReservationStatus }),
         Layer.mock(PaymentAttemptRepository, {
@@ -521,7 +518,6 @@ describe("PayableCheckout.findReplaceableHold", () => {
         stored: row({ paymentState: "paid", reservationState: "confirmed" }),
       },
     },
-    { name: "received money late", input: { latePayment: true } },
     {
       name: "is confirmed in Dotypos",
       input: { dotyposStatus: "CONFIRMED" as const },

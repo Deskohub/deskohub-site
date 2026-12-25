@@ -22,7 +22,6 @@ import { WorkspaceReservationRepository } from "../../../reservation/backend/wor
 import {
   decodeOptionalWorkspaceReservation,
   findWorkspaceReservationByIdWithDatabase,
-  hasLatePayment,
   selectCurrentWorkspaceReservationBySessionKey,
   type WorkspaceReservation,
 } from "../../../reservation/backend/workspace-reservation-lookup";
@@ -142,7 +141,6 @@ const payableReservationReads = (db: WorkspaceDatabaseClient) => ({
     ),
   findEntryPackClaim: (id: WorkspaceReservationId) =>
     findReservationEntryClaim(db, id),
-  hasLatePayment: (id: WorkspaceReservationId) => hasLatePayment(db, id),
 });
 
 export class PayableCheckout extends Context.Service<
@@ -322,11 +320,8 @@ export class PayableCheckout extends Context.Service<
           findReplaceableHold: Effect.fn("payableCheckout.findReplaceableHold")(
             (state) =>
               reconfirm(state).pipe(
-                Effect.flatMap(({ reservation }) =>
-                  findSupersedableHold(
-                    reservation,
-                    reservations.hasLatePayment(reservation.id)
-                  )
+                Effect.map(({ reservation }) =>
+                  findSupersedableHold(reservation)
                 ),
                 Effect.catchTag(
                   "CheckoutUnavailableError",

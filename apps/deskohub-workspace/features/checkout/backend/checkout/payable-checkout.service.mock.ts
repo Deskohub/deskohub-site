@@ -14,7 +14,7 @@ import {
  * A `PayableCheckout` that opens real Pay-state tokens with the test key ring
  * and answers payability with `confirm`: the reservation it returns is
  * payable, and its failure is the checkout's. Each `open`, `reconfirm` and
- * `findReplaceableHold` calls `confirm` once. No money arrived late.
+ * `findReplaceableHold` calls `confirm` once.
  */
 export const PayableCheckoutMock = (
   confirm: (
@@ -48,9 +48,7 @@ export const PayableCheckoutMock = (
         reconfirm,
         findReplaceableHold: (state) =>
           confirm(state).pipe(
-            Effect.flatMap((reservation) =>
-              findSupersedableHold(reservation, Effect.succeed(false))
-            ),
+            Effect.map(findSupersedableHold),
             Effect.catchTag("CheckoutUnavailableError", () => Effect.undefined)
           ),
       });

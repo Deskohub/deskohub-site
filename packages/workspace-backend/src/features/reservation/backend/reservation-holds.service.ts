@@ -1239,11 +1239,10 @@ const leaveReservationSession = (input: {
     : rotateCheckoutSession(input);
 };
 
-const getSessionReservationAction = Effect.fnUntraced(function* (
-  reservations: IWorkspaceReservationRepository,
+const getSessionReservationAction = (
   reservation: WorkspaceReservation,
   authorAccountId: CustomerAccountId | null
-) {
+) => {
   if (
     reservation.reservationState === "draft" &&
     reservation.holdOutcome === "entry_pack_unavailable"
@@ -1257,12 +1256,8 @@ const getSessionReservationAction = Effect.fnUntraced(function* (
   if (isSessionReservationPending(reservation)) return "wait";
   if (isAnotherAccountsReservation(reservation, authorAccountId))
     return "rotate";
-  const supersedableHold = yield* findSupersedableHold(
-    reservation,
-    reservations.hasLatePayment(reservation.id)
-  );
-  return supersedableHold ? "supersede" : "rotate";
-});
+  return findSupersedableHold(reservation) ? "supersede" : "rotate";
+};
 
 type DraftAttemptSelection = Pick<
   ReservationDraftRequest,
@@ -1331,7 +1326,7 @@ const findSessionHoldToSupersede = Effect.fnUntraced(function* (
         !isReplaced(existingAttempt)
       )
         return;
-      const next = yield* continueExistingAttempt(reservations, {
+      const next = yield* continueExistingAttempt({
         ...input,
         checkoutSessionId,
         reservation: existingAttempt,
@@ -1348,8 +1343,7 @@ const findSessionHoldToSupersede = Effect.fnUntraced(function* (
     );
     if (!current) return;
 
-    const action = yield* getSessionReservationAction(
-      reservations,
+    const action = getSessionReservationAction(
       current,
       input.author.authorAccountId
     );
@@ -1581,7 +1575,6 @@ const findSettledAttemptReservation = Effect.fnUntraced(function* (
 
 /** Resumes the attempt's own reservation, rotates past it, or refuses it. */
 const continueExistingAttempt = Effect.fnUntraced(function* (
-  reservations: IWorkspaceReservationRepository,
   input: Parameters<typeof leaveReservationSession>[0]
 ) {
   const { checkoutSessionId, reservation: existingAttempt } = input;
@@ -1609,11 +1602,7 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
     });
   }
 
-  const supersedableHold = yield* findSupersedableHold(
-    existingAttempt,
-    reservations.hasLatePayment(existingAttempt.id)
-  );
-  if (!supersedableHold) {
+  if (!findSupersedableHold(existingAttempt)) {
     return yield* leaveReservationSession(input);
   }
 
@@ -1737,8 +1726,7 @@ const resolveSessionReservation = Effect.fnUntraced(function* (input: {
   readonly checkoutAttemptKey: CheckoutAttemptKeys["current"];
 }) {
   const { checkoutSessionId, currentReservation, request } = input;
-  const action = yield* getSessionReservationAction(
-    input.services.reservations,
+  const action = getSessionReservationAction(
     currentReservation,
     request.draft.authorAccountId
   );
@@ -1866,7 +1854,7 @@ const prepareDraftInSession = Effect.fnUntraced(function* (
     request
   );
   if (existingAttempt) {
-    return yield* continueExistingAttempt(reservations, {
+    return yield* continueExistingAttempt({
       checkoutSessionId,
       checkoutAttemptId: request.checkoutAttemptId,
       reservation: existingAttempt,

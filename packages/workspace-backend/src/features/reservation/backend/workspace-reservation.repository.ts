@@ -122,7 +122,6 @@ import {
   decodeWorkspaceReservation,
   findWithdrawnReservationsWithDatabase,
   findWorkspaceReservationByIdWithDatabase,
-  hasLatePayment,
   isWorkspaceBookingRunningWithDatabase,
   isWorkspaceReservationWithdrawnWithDatabase,
   selectCurrentWorkspaceReservationBySessionKey,
@@ -387,10 +386,6 @@ export interface IWorkspaceReservationRepository {
     readonly WorkspaceReservation[],
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
-  /** Whether money arrived on the reservation after its payment had ended. */
-  readonly hasLatePayment: (
-    id: WorkspaceReservationId
-  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   readonly findCurrentByCheckoutSessionKey: (
     checkoutSessionKey: CheckoutSessionKey
   ) => Effect.Effect<
@@ -1766,7 +1761,6 @@ export class WorkspaceReservationRepository extends Context.Service<
             );
           return yield* Effect.forEach(rows, decodeWorkspaceReservation);
         }),
-        hasLatePayment: (id) => hasLatePayment(db, id),
         findCurrentByCheckoutSessionKey: Effect.fn(
           "workspaceReservations.findCurrentByCheckoutSessionKey"
         )(
@@ -2180,13 +2174,6 @@ export class WorkspaceReservationRepository extends Context.Service<
         claimSupersessionCancellation: Effect.fn(
           "workspaceReservations.claimSupersessionCancellation"
         )(function* (id) {
-          // Lock before reading the recoveries, so a late payment committing
-          // during the lock wait is visible to the next statement.
-          yield* db
-            .select({ id: workspaceReservations.id })
-            .from(workspaceReservations)
-            .where(eq(workspaceReservations.id, id))
-            .for("update");
           const [claimed] = yield* db
             .update(workspaceReservations)
             .set({
@@ -2197,7 +2184,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             .where(and(eq(workspaceReservations.id, id), isSupersedableRow))
             .returning();
           return yield* decodeOptionalWorkspaceReservation(claimed);
-        }, transaction),
+        }),
         claimRequestedCancellation,
         markCancelled: Effect.fn("workspaceReservations.markCancelled")(
           function* (input) {

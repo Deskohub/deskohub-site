@@ -42,10 +42,7 @@ export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
   if (
     reservation?.reservationDetails.kind !== kind ||
     !reservation.reservationHoldExpiresAt ||
-    !(yield* findSupersedableHold(
-      reservation,
-      reservations.hasLatePayment(reservation.id)
-    ))
+    !findSupersedableHold(reservation)
   ) {
     return Option.none<CheckoutOfficeSelection>();
   }
