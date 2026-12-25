@@ -1,34 +1,35 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { administrationSources } from "@deskohub/workspace-admin-api/administration-source";
+import { administrationCalendarDate } from "@deskohub/workspace-admin-api/calendar-date";
 import { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
 import {
   AdministrationDotyposCustomerId,
   AdministrationInvoiceId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api/identifiers";
-import { Temporal } from "@js-temporal/polyfill";
+import {
+  AdministrationCreatedInvoice,
+  AdministrationInvoiceArchiveResult,
+  AdministrationInvoiceCancellation,
+  AdministrationInvoiceCancellationInput,
+  AdministrationInvoiceCancellationPlan,
+  AdministrationInvoiceCancellationResult,
+  AdministrationInvoiceCreateInput,
+  AdministrationInvoiceCreationDefaults,
+  AdministrationInvoiceDeliveryState,
+  AdministrationInvoiceNotices,
+  AdministrationInvoicePaymentStatus,
+  AdministrationInvoiceReservationCancellation,
+  AdministrationInvoiceRetryResult,
+  AdministrationInvoiceSort,
+} from "@deskohub/workspace-admin-api/invoices";
+import { AdministrationPassProduct } from "@deskohub/workspace-admin-api/passes";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AdminReservationProduct } from "./admin-customers";
+import { AdministrationReservationSortDirection } from "./admin-reservation-contract";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
-
-// The administration API's index reaches i18n routing, so the invoice
-// schemas it declares are restated here under the same brands and checks.
-const isCalendarDate = (value: string) => {
-  try {
-    return Temporal.PlainDate.from(value).toString() === value;
-  } catch {
-    return false;
-  }
-};
-
-/** A Workspace calendar date, `YYYY-MM-DD`. */
-const CalendarDate = Schema.String.check(
-  Schema.makeFilter(isCalendarDate, {
-    description: "A calendar date in YYYY-MM-DD format.",
-  })
-);
 
 type AdministrationHref =
   | "/admin"
@@ -44,150 +45,31 @@ const AdministrationHref = Schema.String.pipe(
   Schema.refine(isAdministrationHref)
 );
 
-const invoiceText = (maximumLength: number) =>
-  Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(maximumLength));
-
-const CurrencyCode = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
-
-export const AdminInvoiceCustomerAddress = Schema.Struct({
-  line1: invoiceText(180),
-  line2: Schema.optional(invoiceText(180)),
-  city: invoiceText(255),
-  postalCode: invoiceText(20),
-  country: Schema.Trim.check(Schema.isPattern(/^[A-Z]{2}$/)),
-});
-
-const customerContact = {
-  email: Schema.Trim.check(
-    Schema.isNonEmpty(),
-    Schema.isMaxLength(255),
-    Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
-  ),
-  phone: Schema.optional(invoiceText(20)),
-  address: AdminInvoiceCustomerAddress,
-};
-
-/** The billing details an invoice is issued to. */
-export const AdminInvoiceCustomerDetails = Schema.Union([
-  Schema.Struct({
-    ...customerContact,
-    kind: Schema.Literal("person"),
-    firstName: invoiceText(100),
-    lastName: invoiceText(100),
-  }),
-  Schema.Struct({
-    ...customerContact,
-    kind: Schema.Literal("business"),
-    companyName: invoiceText(180),
-    companyId: invoiceText(255),
-    vatId: Schema.optional(invoiceText(255)),
-    firstName: Schema.optional(invoiceText(100)),
-    lastName: Schema.optional(invoiceText(100)),
-  }),
-]);
-
-/** A new manual invoice, as the administration API takes it. */
-export const AdminInvoiceCreateInput = Schema.Struct({
-  invoiceId: AdministrationInvoiceId,
-  customer: Schema.Union([
-    Schema.Struct({
-      kind: Schema.Literal("existing"),
-      customerId: AdministrationDotyposCustomerId,
-      details: AdminInvoiceCustomerDetails,
-    }),
-    Schema.Struct({
-      kind: Schema.Literal("new"),
-      details: AdminInvoiceCustomerDetails,
-    }),
-  ]),
-  locale: Schema.Literals(supportedLocales),
-  serviceDate: CalendarDate,
-  payment: Schema.Union([
-    Schema.Struct({ status: Schema.Literal("due"), date: CalendarDate }),
-    Schema.Struct({ status: Schema.Literal("paid"), date: CalendarDate }),
-  ]),
-  currency: CurrencyCode,
-  variableSymbol: Schema.optional(
-    Schema.Trim.check(Schema.isPattern(/^\d{1,10}$/))
-  ),
-  lines: Schema.Array(
-    Schema.Struct({
-      description: invoiceText(1000),
-      price: Schema.Trim.check(Schema.isPattern(/^[+-]?\d+(?:\.\d+)?$/)),
-    })
-  ).check(Schema.isMinLength(1)),
-});
-
 export const AdminInvoiceRequest = Schema.Struct({
   invoiceId: AdministrationInvoiceId,
 });
 
 /** The Admin UI's list order and page; it never lists hidden invoices. */
 export const AdminInvoiceListRequest = Schema.Struct({
-  sort: Schema.optional(
-    Schema.Literals([
-      "invoiceNumber",
-      "issuedAt",
-      "customer",
-      "total",
-      "paymentStatus",
-      "source",
-      "delivery",
-    ])
-  ),
-  direction: Schema.optional(Schema.Literals(["asc", "desc"])),
+  sort: Schema.optional(AdministrationInvoiceSort),
+  direction: Schema.optional(AdministrationReservationSortDirection),
   page: Schema.optional(
     Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))
   ),
 });
 
-const DeliveryStatus = Schema.Literals([
-  "missing",
-  "processing",
-  "accepted",
-  "failed",
-]);
-
-const NoticeStatus = Schema.Literals([
-  "not_owed",
-  "processing",
-  "accepted",
-  "failed",
-]);
-
-export const AdminInvoiceNotices = Schema.Struct({
-  customer: NoticeStatus,
-  internal: NoticeStatus,
-  needsAttention: Schema.Boolean,
-});
-
-const AdministrationSource = Schema.Literals(administrationSources);
-
 export const AdminInvoiceCancellation = Schema.Struct({
-  cancelledAt: Schema.String,
-  cause: Schema.Literals(["invoice_cancellation", "reservation_cancellation"]),
-  source: AdministrationSource,
-  /** The administrator's login email when they cancelled. */
-  actor: Schema.String,
-  correctiveDocumentNumber: Schema.String,
-  correctiveDocumentIssuedAt: Schema.String,
+  ...AdministrationInvoiceCancellation.fields,
   correctiveDocumentPdfUrl: AdministrationHref,
-  notices: AdminInvoiceNotices,
 });
 
 /** The pass product named; absent from backends that predate it. */
 const passProduct = Schema.optionalKey(
-  Schema.NullOr(Schema.Literals(["entry-pack", "unlimited"]))
+  Schema.NullOr(AdministrationPassProduct)
 );
 
 export const AdminInvoiceCancellationPlan = Schema.Struct({
-  customerNotice: Schema.Literals(["owed", "not_owed"]),
-  reservation: Schema.Literals([
-    "none",
-    "cancels_reservation",
-    "already_cancelled",
-    "cancellation_in_progress",
-  ]),
+  ...AdministrationInvoiceCancellationPlan.fields,
   passStaysActive: passProduct,
 });
 
@@ -201,7 +83,7 @@ export const AdminInvoiceListItem = Schema.Struct({
   reservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
   total: Schema.String,
   currency: Schema.String,
-  paymentStatus: Schema.Literals(["paid", "issued", "due", "overdue"]),
+  paymentStatus: AdministrationInvoicePaymentStatus,
   source: Schema.Literals([
     "pass-purchase",
     "reservation-request",
@@ -212,8 +94,8 @@ export const AdminInvoiceListItem = Schema.Struct({
   passProduct,
   actor: Schema.NullOr(Schema.String),
   delivery: Schema.Struct({
-    customer: DeliveryStatus,
-    internal: DeliveryStatus,
+    customer: AdministrationInvoiceDeliveryState,
+    internal: AdministrationInvoiceDeliveryState,
   }),
   needsAttention: Schema.Boolean,
   cancellation: Schema.NullOr(AdminInvoiceCancellation),
@@ -278,15 +160,15 @@ const VariableSymbol = Schema.String.check(Schema.isPattern(/^\d{1,10}$/));
 /** What an issued invoice tells its buyer about payment. */
 export const AdminInvoiceSettlement = Schema.Union([
   Schema.TaggedStruct("Paid", {
-    paidOn: Schema.NullOr(CalendarDate),
+    paidOn: Schema.NullOr(administrationCalendarDate),
     variableSymbol: Schema.NullOr(VariableSymbol),
   }),
   Schema.TaggedStruct("PaymentRequested", {
-    dueDate: CalendarDate,
+    dueDate: administrationCalendarDate,
     variableSymbol: VariableSymbol,
   }),
   Schema.TaggedStruct("NothingDue", {
-    statedDueDate: Schema.NullOr(CalendarDate),
+    statedDueDate: Schema.NullOr(administrationCalendarDate),
   }),
 ]);
 
@@ -323,33 +205,10 @@ export const AdminInvoicePreviewRequest = Schema.Struct({
   ),
 });
 
-export const AdminInvoiceCreationDefaults = Schema.Struct({
-  currencies: Schema.Array(
-    Schema.Struct({
-      code: CurrencyCode,
-      exponent: Schema.Number,
-      name: Schema.String,
-    })
-  ),
-  defaultCurrency: CurrencyCode,
-  defaultServiceDate: CalendarDate,
-  defaultDueDate: CalendarDate,
-  suggestedVariableSymbol: Schema.String,
-});
-
-export const AdminInvoiceCreateResult = Schema.Struct({
-  invoiceId: AdministrationInvoiceId,
-  invoiceNumber: Schema.String,
-  changed: Schema.Boolean,
-  needsAttention: Schema.Boolean,
-});
-
 /** A retried delivery, and the reservation whose detail shows the invoice. */
 export const AdminInvoiceRetryResult = Schema.Struct({
-  invoiceId: AdministrationInvoiceId,
-  changed: Schema.Boolean,
-  needsAttention: Schema.Boolean,
-  notices: Schema.NullOr(AdminInvoiceNotices),
+  ...AdministrationInvoiceRetryResult.fields,
+  notices: Schema.NullOr(AdministrationInvoiceNotices),
   reservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
 });
 
@@ -380,29 +239,13 @@ export const AdminInvoiceCancellationPreview = Schema.Union([
 
 export const AdminInvoiceCancellationRequest = Schema.Struct({
   invoiceId: AdministrationInvoiceId,
-  confirmedCustomerNotice: Schema.Boolean,
-  reservation: Schema.optionalKey(
-    Schema.Struct({ sendCancellationEmail: Schema.Boolean })
-  ),
+  ...AdministrationInvoiceCancellationInput.fields,
 });
 
 export const AdminInvoiceCancellationResult = Schema.Struct({
-  invoiceId: AdministrationInvoiceId,
-  outcome: Schema.Literals(["cancelled", "already_cancelled"]),
+  ...AdministrationInvoiceCancellationResult.fields,
   cancellation: AdminInvoiceCancellation,
-  reservation: Schema.NullOr(
-    Schema.Struct({
-      reservationId: AdministrationWorkspaceReservationId,
-      outcome: Schema.Literals(["cancelled", "already_cancelled"]),
-      email: Schema.Literals(["not_requested", "sent", "failed"]),
-    })
-  ),
-});
-
-export const AdminInvoiceArchiveResult = Schema.Struct({
-  invoiceId: AdministrationInvoiceId,
-  archivedAt: Schema.String,
-  changed: Schema.Boolean,
+  reservation: Schema.NullOr(AdministrationInvoiceReservationCancellation),
 });
 
 const prefillContact = {
@@ -586,11 +429,11 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
     error: Schema.Union([AdminInvoiceNotFound, AdminInvoicesUnavailable]),
   }),
   Rpc.make("AdminInvoices.getInvoiceCreationDefaults", {
-    success: AdminInvoiceCreationDefaults,
+    success: AdministrationInvoiceCreationDefaults,
     error: AdminInvoicesUnavailable,
   }),
   Rpc.make("AdminInvoices.previewInvoice", {
-    payload: AdminInvoiceCreateInput,
+    payload: AdministrationInvoiceCreateInput,
     success: Schema.Uint8Array,
     error: Schema.Union([
       AdminInvoiceCustomerRejected,
@@ -598,8 +441,8 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
     ]),
   }),
   Rpc.make("AdminInvoices.createInvoice", {
-    payload: AdminInvoiceCreateInput,
-    success: Mutation(AdminInvoiceCreateResult),
+    payload: AdministrationInvoiceCreateInput,
+    success: Mutation(AdministrationCreatedInvoice),
     error: Schema.Union([
       AdminInvoiceCustomerRejected,
       AdminInvoiceCreationInProgress,
@@ -641,7 +484,7 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
   }),
   Rpc.make("AdminInvoices.archiveInvoice", {
     payload: AdminInvoiceRequest,
-    success: Mutation(AdminInvoiceArchiveResult),
+    success: Mutation(AdministrationInvoiceArchiveResult),
     error: Schema.Union([
       AdminInvoiceNotFound,
       AdminInvoiceArchiveRejected,

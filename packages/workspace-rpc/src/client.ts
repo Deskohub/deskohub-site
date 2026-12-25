@@ -1,4 +1,5 @@
 import type { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
+import type { AdministrationInvoiceCreateInput } from "@deskohub/workspace-admin-api/invoices";
 import {
   Cause,
   Context,
@@ -56,7 +57,6 @@ import type {
 } from "./admin-emails";
 import type {
   AdminInvoiceCancellationRequest,
-  AdminInvoiceCreateInput,
   AdminInvoiceListRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
@@ -788,10 +788,10 @@ export const makeWorkspaceRpcClient = () =>
           client("AdminInvoices.getInvoicePreviewPdf", payload)
         ),
       previewAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.previewInvoice", payload)),
       createAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.createInvoice", payload)),
       searchAdministrationInvoiceCustomers: (
         payload: typeof AdministrationCustomerSearchQuery.Type

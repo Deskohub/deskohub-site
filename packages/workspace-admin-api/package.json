@@ -10,6 +10,7 @@
     "./cowork-booking-link": "./src/cowork-booking-link.ts",
     "./customers": "./src/customers.ts",
     "./identifiers": "./src/identifiers.ts",
+    "./invoices": "./src/invoices.ts",
     "./money": "./src/money.ts",
     "./passes": "./src/passes.ts",
     "./payment-attempts": "./src/payment-attempts.ts",

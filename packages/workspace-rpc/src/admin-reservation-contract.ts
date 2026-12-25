@@ -3,6 +3,7 @@ import {
   AdministrationInvoiceId,
   AdministrationPaymentAttemptId,
 } from "@deskohub/workspace-admin-api/identifiers";
+import { AdministrationInvoiceNotices } from "@deskohub/workspace-admin-api/invoices";
 import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
 import { Temporal } from "@js-temporal/polyfill";
 import { Effect, Schema } from "effect";
@@ -57,19 +58,6 @@ export const AdministrationReservationSortDirection = Schema.Literals([
 ]);
 export type AdministrationReservationSortDirection =
   typeof AdministrationReservationSortDirection.Type;
-
-const AdministrationInvoiceNoticeState = Schema.Literals([
-  "not_owed",
-  "processing",
-  "accepted",
-  "failed",
-]);
-
-const AdministrationInvoiceNotices = Schema.Struct({
-  customer: AdministrationInvoiceNoticeState,
-  internal: AdministrationInvoiceNoticeState,
-  needsAttention: Schema.Boolean,
-});
 
 /**
  * Who cancelled an invoice, when, through which channel and why, and the

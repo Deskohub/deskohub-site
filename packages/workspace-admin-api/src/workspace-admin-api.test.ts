@@ -31,6 +31,7 @@ import {
   AdministrationPassId,
   AdministrationPaymentAttemptId,
 } from "./identifiers";
+import { AdministrationInvoiceCreateInput } from "./invoices";
 import {
   AdminCliInfo,
   AdministrationActionRecord,
@@ -44,7 +45,6 @@ import {
   AdministrationDiscountDashboard,
   AdministrationDiscountMutation,
   AdministrationDiscountMutationResult,
-  AdministrationInvoiceCreateInput,
   AdministrationInvoiceDetail,
   AdministrationInvoiceListItem,
   AdministrationOperation,
