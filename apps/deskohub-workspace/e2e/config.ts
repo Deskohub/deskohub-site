@@ -26,11 +26,20 @@ export const getConfig = (environment: E2EEnvironment) => {
   const target = parseWorkspaceE2EBaseUrl(environment.WORKSPACE_E2E_BASE_URL);
   const bypassSecret = environment.VERCEL_AUTOMATION_BYPASS_SECRET;
 
+  const vercelToken = environment.WORKSPACE_E2E_VERCEL_TOKEN;
+  const vercelProjectId = environment.WORKSPACE_E2E_VERCEL_PROJECT;
+
   addRedaction(bypassSecret);
+  addRedaction(vercelToken);
 
   return {
     ...target,
     bypassSecret,
+    /** Reads the preview's runtime logs, where the runner may do so. */
+    previewLogs:
+      vercelToken && vercelProjectId
+        ? { ...target, vercelProjectId, vercelToken }
+        : undefined,
     paymentProvider: environment.WORKSPACE_E2E_PAYMENT_PROVIDER,
     timeouts: workspaceE2ETimeouts,
   };
