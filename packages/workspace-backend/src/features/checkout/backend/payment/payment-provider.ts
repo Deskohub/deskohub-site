@@ -14,7 +14,7 @@ export type PaymentProviderMode = PaymentProvider | "fallback";
 export type ProviderPaymentFailureCode = `${PaymentProvider}_${string}`;
 export type RetriedPaymentAttempt = Pick<
   PaymentAttempt,
-  "id" | "provider" | "state" | "failureCode"
+  "id" | "provider" | "state" | "unpaidOutcome"
 >;
 
 export interface PaymentCustomer {
@@ -132,6 +132,7 @@ export class PaymentProviderError extends Data.TaggedError(
   /** The provider definitely created nothing, so the attempt ends. */
   readonly creationRejection?: {
     readonly failureCode: ProviderPaymentFailureCode;
+    readonly unpaidOutcome?: "request_not_sent";
   };
 }> {}
 

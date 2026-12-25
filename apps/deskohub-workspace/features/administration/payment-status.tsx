@@ -12,7 +12,7 @@ import { getRefundAmountDue } from "./payment-presentation";
 type DisplayedPayment = Pick<
   AdministrationPaymentAttempt,
   | "amount"
-  | "failureCode"
+  | "abandoned"
   | "provider"
   | "refundState"
   | "refundTarget"

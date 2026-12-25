@@ -131,6 +131,7 @@ import type { PaymentPageProviderObservation } from "./payment-page-provider-sta
 import { withoutPayStateHoldExpiry } from "./signed-pay-state.test-utils";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 
 /** Runs an effect with these variables over the test process environment. */
 const withEnvironment = (values: Record<string, string>) =>
@@ -969,7 +970,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
                 ...providers,
                 selectForCustomer: (customer, retry) =>
                   options.connectionFallback &&
-                  retry?.failureCode === "workspace_e2e_nexi_fallback_eligible"
+                  retry?.unpaidOutcome === "fallback_eligible"
                     ? Effect.succeed("mock")
                     : providers.selectForCustomer(customer, retry),
               }))
@@ -3968,11 +3969,11 @@ describe("CheckoutService", () => {
   });
 
   test.each([
-    [false, "nexi_hpp_request_not_sent"],
-    [true, "workspace_e2e_nexi_fallback_eligible"],
+    [false, "request_not_sent"],
+    [true, "fallback_eligible"],
   ] as const)(
     "marks a Nexi connection refusal with fallback eligibility %s",
-    async (connectionFallback, failureCode) => {
+    async (connectionFallback, unpaidOutcome) => {
       const orderId = "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54";
       const harness = await createCheckoutHarness({
         orderId,
@@ -3993,7 +3994,7 @@ describe("CheckoutService", () => {
         id: `attempt-${orderId}`,
         orderId,
         state: "failed",
-        failureCode,
+        ...unpaidOutcomeColumns(unpaidOutcome),
         fromAttemptStates: ["created"],
         requireTransition: true,
         providerStatus: "hpp_request_not_sent",

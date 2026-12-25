@@ -22,6 +22,7 @@ import {
   WorkspaceTransaction,
 } from "../../../../db/database.service";
 import { equalsAny } from "../../../../db/equals-any";
+import type { PaymentAttemptUnpaidOutcome } from "../../../../db/schema";
 import {
   type LatePaymentRecovery,
   type LatePaymentRecoveryState,
@@ -48,6 +49,8 @@ import {
   reserveReleasedEntryPackClaim,
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
+import { explainedFailureColumns } from "../../../reservation/backend/hold-outcome";
+import { explainedEndingColumns } from "../payment/unpaid-outcome";
 import { resolveFioRecoverySettlement } from "./fio-payment-settlement.repository";
 import { isCancelledOnRequest } from "./payment-lifecycle.repository";
 
@@ -125,7 +128,7 @@ export const latePaymentMoneyReturnedFailureCode =
 
 /** A recovery a run claimed, with why its payment attempt ended unpaid. */
 export type ClaimedLatePaymentRecovery = LatePaymentRecovery & {
-  readonly attemptFailureCode?: string | null;
+  readonly attemptUnpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
 };
 
 type LatePaymentProviderFacts = {
@@ -488,9 +491,7 @@ export class LatePaymentRecoveryRepository extends Context.Service<
               )
               .returning({
                 ...getColumns(latePaymentRecoveries),
-                attemptFailureCode: sql<
-                  string | null
-                >`(select ${paymentAttempts.failureCode} from ${paymentAttempts} where ${paymentAttempts.id} = ${latePaymentRecoveries.paymentAttemptId})`,
+                attemptUnpaidOutcome: sql<PaymentAttemptUnpaidOutcome | null>`(select ${paymentAttempts.unpaidOutcome} from ${paymentAttempts} where ${paymentAttempts.id} = ${latePaymentRecoveries.paymentAttemptId})`,
               });
             return claimed ?? null;
           }
@@ -893,7 +894,7 @@ const markLatePaymentAttemptPaid = Effect.fnUntraced(function* (
       lastProviderStatus:
         recovery.providerStatus ??
         sql`case when ${paymentAttempts.state} = 'paid' then ${paymentAttempts.lastProviderStatus} end`,
-      failureCode: null,
+      ...explainedEndingColumns(null),
       updatedAt: recovery.verifiedPaidAt,
     })
     .where(
@@ -960,7 +961,7 @@ const settleActiveReservation = Effect.fnUntraced(function* (
       ...settledReservationBooking(input),
       paymentState: "paid",
       paidAt: recovery.verifiedPaidAt,
-      failureCode: input.failureCode ?? null,
+      ...explainedFailureColumns(input.failureCode ?? null),
       updatedAt: input.completedAt,
     })
     .where(

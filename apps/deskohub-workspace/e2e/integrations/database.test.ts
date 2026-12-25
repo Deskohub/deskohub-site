@@ -595,6 +595,7 @@ const makeCheckoutRow = (
   last_provider_operation_id: null,
   last_provider_status: null,
   payment_failure_code: null,
+  payment_unpaid_outcome: null,
   webhook_id: null,
   webhook_provider: null,
   webhook_event_id: null,

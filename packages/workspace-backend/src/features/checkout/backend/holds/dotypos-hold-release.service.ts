@@ -8,19 +8,15 @@ import {
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Context, Effect, Layer, Predicate } from "effect";
 import {
-  type entryPackAttachCancellationFailureCode,
-  WorkspaceReservationRepository,
-} from "../../../reservation/backend/workspace-reservation.repository";
+  explainedFailureColumns,
+  holdOutcomeColumns,
+} from "../../../reservation/backend/hold-outcome";
+import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 
-/**
- * The `failure_code` a reservation keeps when its Dotypos hold wasn't
- * released. Stored values: the administration refund-attention queue reads
- * them, so never rename one.
- */
+/** Why a reservation's Dotypos hold wasn't released, for people. */
 type DotyposHoldReleaseFailureCode =
   | "dotypos_cancel_failed"
-  | "checkout_supersession_cancel_failed"
-  | typeof entryPackAttachCancellationFailureCode;
+  | "checkout_supersession_cancel_failed";
 
 /**
  * What a release requires of the live Dotypos status before it cancels:
@@ -59,7 +55,11 @@ interface IDotyposHoldRelease {
     readonly dotyposReservationId: DotyposReservationId;
     readonly liveStatus: DotyposHoldLiveStatusRule;
     readonly failureCode: DotyposHoldReleaseFailureCode;
-    readonly retryFailureCode?: DotyposHoldReleaseFailureCode;
+    /**
+     * The hold's cancellation is still owed after a failure that may pass, so
+     * cleanup tries it again.
+     */
+    readonly owesCancellation?: boolean;
   }) => Effect.Effect<DotyposHoldReleaseOutcome, DotyposWriteFailure>;
 }
 
@@ -78,13 +78,16 @@ export class DotyposHoldRelease extends Context.Service<
       const markReleaseFailed = (input: {
         readonly reservationId: WorkspaceReservationId;
         readonly claimedAt: Temporal.Instant;
-        readonly failureCode: DotyposHoldReleaseFailureCode;
+        readonly failure: Pick<
+          Parameters<typeof reservations.markCancellationFailed>[0],
+          "failureCode" | "holdOutcome"
+        >;
       }) =>
         reservations
           .markCancellationFailed({
             id: input.reservationId,
             claimedAt: input.claimedAt,
-            failureCode: input.failureCode,
+            ...input.failure,
           })
           .pipe(
             Effect.tapError((cause) =>
@@ -92,7 +95,7 @@ export class DotyposHoldRelease extends Context.Service<
                 "Reservation cancellation failure marker failed",
                 {
                   orderId: input.reservationId,
-                  failureCode: input.failureCode,
+                  failureCode: input.failure.failureCode,
                   cause,
                 }
               )
@@ -170,6 +173,7 @@ export class DotyposHoldRelease extends Context.Service<
 
       return DotyposHoldRelease.of({
         release: Effect.fn("dotyposHoldRelease.release")(function* (input) {
+          const failure = explainedFailureColumns(input.failureCode);
           const outcome = yield* releaseUnderRule(input).pipe(
             Effect.tapError((cause) => {
               const transient =
@@ -177,14 +181,15 @@ export class DotyposHoldRelease extends Context.Service<
                 cause._tag === "DotyposUncertain";
               return markReleaseFailed({
                 ...input,
-                failureCode: transient
-                  ? (input.retryFailureCode ?? input.failureCode)
-                  : input.failureCode,
+                failure:
+                  transient && input.owesCancellation
+                    ? holdOutcomeColumns("cancellation_owed")
+                    : failure,
               });
             })
           );
           if (!Predicate.isString(outcome)) {
-            yield* markReleaseFailed(input);
+            yield* markReleaseFailed({ ...input, failure });
           }
           return outcome;
         }),

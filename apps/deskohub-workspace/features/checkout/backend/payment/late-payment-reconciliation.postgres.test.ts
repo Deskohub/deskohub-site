@@ -19,6 +19,7 @@ import {
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
 import { PaymentRefundService } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import {
   isProviderPaymentAttempt,
   PaymentAttemptRepository,
@@ -75,7 +76,6 @@ import { PaymentProvidersFromNexi } from "./payment-providers";
 const database = await createWorkspacePostgresSuiteDatabase("late_payments");
 afterAll(() => database?.close());
 
-const unfinishedBankStep = "payment_unfinished_at_bank_step";
 const amount = { amountValue: 35_000, amountExponent: 2, currency: "CZK" };
 
 const decodeRecoveryMessage = Schema.decodeUnknownSync(
@@ -495,7 +495,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         const payment = await insert({
           reservation,
           ...(reservation === "cancelled" && {
-            failureCode: unfinishedBankStep,
+            ...unpaidOutcomeColumns("bank_step_unfinished"),
           }),
         });
         reportPaid(payment.attemptId);
@@ -594,7 +594,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       async (answer, problem, settledAnswer) => {
         const { attemptId, reservationId } = await insertEndedCard({
           reservation: "cancelled",
-          failureCode: unfinishedBankStep,
+          ...unpaidOutcomeColumns("bank_step_unfinished"),
         });
         const order = `order-${attemptId}`;
         const quiet = { queued: false, group: "cancelled", problems: [] };
@@ -623,10 +623,10 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         expect(lookups).toHaveLength(3);
         // The reason its hold was released still refuses a retry in place.
         const { rows } = await pool.query(
-          "select failure_code from payment_attempts where id = $1",
+          "select unpaid_outcome from payment_attempts where id = $1",
           [attemptId]
         );
-        expect(rows).toEqual([{ failure_code: unfinishedBankStep }]);
+        expect(rows).toEqual([{ unpaid_outcome: "bank_step_unfinished" }]);
       }
     );
 
@@ -1186,7 +1186,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
   test("refunds a card that lands while cleanup is releasing the booking, after waiting for that release", async () => {
     const payment = await insertEndedCard({
       reservation: "cancelling",
-      failureCode: unfinishedBankStep,
+      ...unpaidOutcomeColumns("bank_step_unfinished"),
     });
     const setReleaseAge = (minutes: number) =>
       pool.query(

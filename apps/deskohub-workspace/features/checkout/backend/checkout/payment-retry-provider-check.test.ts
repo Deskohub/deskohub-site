@@ -11,13 +11,9 @@ import {
   NexiRuntimeConfig,
   NexiService,
 } from "@deskohub/nexi";
-import {
-  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { ConfigProvider, Effect, Layer, type Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { PaymentRetryProviderCheck } from "./payment-retry-provider-check";
 import { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
 
@@ -33,7 +29,7 @@ const check = (
   attempt: RetryAttempt = {
     provider: "nexi",
     providerOrderId,
-    failureCode: null,
+    unpaidOutcome: null,
     lastProviderStatus: null,
     securityToken: null,
     providerRedirectUrl: null,
@@ -100,7 +96,7 @@ const checkWithNexi = (
 const fallbackAttempt = {
   provider: "nexi",
   providerOrderId,
-  failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  unpaidOutcome: "fallback_eligible",
   lastProviderStatus: null,
   securityToken: null,
   providerRedirectUrl: null,
@@ -296,7 +292,7 @@ describe("PaymentRetryProviderCheck", () => {
           },
           operations: [],
         },
-        { ...fallbackAttempt, failureCode: null }
+        { ...fallbackAttempt, unpaidOutcome: null }
       )
     ).toMatchObject({ success: "ended_unpaid" });
   });
@@ -322,7 +318,7 @@ describe("PaymentRetryProviderCheck", () => {
     expect(
       await checkNexiResponse(response, {
         ...fallbackAttempt,
-        failureCode: null,
+        unpaidOutcome: null,
       })
     ).toMatchObject({ success: "ended_unpaid" });
   });
@@ -394,7 +390,7 @@ test("only bypasses Nexi lookup for an unattached request on fallback Preview", 
 test("production requires Nexi to confirm that the unattached order is missing", async () => {
   const attempt = {
     ...requestNotSentAttempt,
-    failureCode: NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
+    unpaidOutcome: "request_not_sent" as const,
   };
   const missing = new ExternalAPIError({
     service: "Nexi",

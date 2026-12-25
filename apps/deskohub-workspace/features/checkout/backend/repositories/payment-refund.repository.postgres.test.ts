@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -67,7 +68,7 @@ describe.skipIf(!testDatabase)(
           providerOrderId: NexiOrderIdSchema.make(`order-${id}`),
           state: input.attemptState,
           ...(input.attemptState === "expired" && {
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
           }),
           refundState: input.refundState,
           ...(input.refundTargetValue !== undefined && {

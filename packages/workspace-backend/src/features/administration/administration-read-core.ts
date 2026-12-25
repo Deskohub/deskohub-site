@@ -42,6 +42,7 @@ import {
   fioPaymentSettlements,
   latePaymentRecoveries,
   type PaymentAttemptState,
+  type PaymentAttemptUnpaidOutcome,
   type PaymentRefundState,
   paymentAttempts,
   type WorkspaceReservationRow,
@@ -172,6 +173,8 @@ export type AdministrationPaymentAttempt = {
   readonly provider: typeof paymentAttempts.$inferSelect.provider;
   readonly providerLabel: string;
   readonly stateLabel: string;
+  /** The hold cleanup gave up on the payment after the local payment window. */
+  readonly abandoned?: boolean;
   readonly failureCode: string | null;
   readonly amount: Money;
   /**
@@ -236,6 +239,7 @@ export type SafeReservationRow = WithStoredReservationDetails<
     | "fulfilledAt"
     | "fulfillmentFailedAt"
     | "failureCode"
+    | "holdOutcome"
     | "createdAt"
     | "updatedAt"
   > &
@@ -262,6 +266,7 @@ export const safeReservationSelection = {
   fulfilledAt: workspaceReservations.fulfilledAt,
   fulfillmentFailedAt: workspaceReservations.fulfillmentFailedAt,
   failureCode: workspaceReservations.failureCode,
+  holdOutcome: workspaceReservations.holdOutcome,
   createdAt: workspaceReservations.createdAt,
   updatedAt: workspaceReservations.updatedAt,
   ...reservationRecordFactsSelection,
@@ -276,6 +281,7 @@ export type SafePaymentAttemptRow = {
   readonly provider: typeof paymentAttempts.$inferSelect.provider;
   readonly state: PaymentAttemptState;
   readonly failureCode: string | null;
+  readonly unpaidOutcome: PaymentAttemptUnpaidOutcome | null;
   readonly unsettledProblem: UnsettledPaymentProblem | null;
   readonly refundState: PaymentRefundState;
   readonly refundTargetValue: number | null;
@@ -312,6 +318,7 @@ export const safePaymentAttemptSelection = {
   provider: paymentAttempts.provider,
   state: paymentAttempts.state,
   failureCode: paymentAttempts.failureCode,
+  unpaidOutcome: paymentAttempts.unpaidOutcome,
   unsettledProblem: unsettledPaymentProblem,
   refundState: paymentAttempts.refundState,
   refundTargetValue: paymentAttempts.refundTargetValue,
@@ -362,9 +369,10 @@ export const toAdministrationPaymentAttempt = (
   providerLabel:
     attempt.provider === "internal" ? "Included" : "Online payment",
   stateLabel:
-    attempt.failureCode === "payment_abandoned_after_provider_cutoff"
+    attempt.unpaidOutcome === "abandoned"
       ? "Abandoned"
       : paymentAttemptStateLabels[attempt.state],
+  abandoned: attempt.unpaidOutcome === "abandoned",
   failureCode: attempt.failureCode,
   amount: {
     value: attempt.amountValue,

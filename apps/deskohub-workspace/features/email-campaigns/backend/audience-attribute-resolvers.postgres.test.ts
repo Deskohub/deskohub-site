@@ -181,6 +181,7 @@ const transitionedReservations: readonly ReservationFixtureInput[] = [
     overrides: {
       ...confirmedOnEventDay.overrides,
       fulfillmentFailedAt: onEventDay("12:00"),
+      fulfillmentEmailFailed: true,
       fulfillmentFailureCode: "fulfillment_email_failed",
     },
   },
@@ -205,6 +206,7 @@ const transitionedReservations: readonly ReservationFixtureInput[] = [
     overrides: {
       ...confirmedOnEventDay.overrides,
       fulfillmentFailedAt: onEventDay("09:00"),
+      fulfillmentEmailFailed: true,
       fulfillmentFailureCode: "fulfillment_email_failed",
       updatedAt: onEventDay("12:00"),
     },
@@ -221,6 +223,7 @@ const transitionedReservations: readonly ReservationFixtureInput[] = [
       ...confirmedOnEventDay.overrides,
       fulfilledAt: onEventDay("11:00"),
       fulfillmentFailedAt: onEventDay("09:00"),
+      fulfillmentEmailFailed: true,
       fulfillmentFailureCode: "fulfillment_email_failed",
       updatedAt: onEventDay("11:00"),
     },

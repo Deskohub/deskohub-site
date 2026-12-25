@@ -294,7 +294,6 @@ describe.skipIf(!testDatabase)(
           const ledger = yield* FulfillmentLedger;
           yield* ledger.markCustomerEmailDeliveryFailed({
             customerEmailDeliveryId: bounced.deliveryId,
-            failureCode: "fulfillment_email_failed",
             failedAt: ago(38),
           });
         })

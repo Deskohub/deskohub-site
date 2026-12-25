@@ -9,10 +9,10 @@ import { Context, Data, Effect, Layer, Match, Predicate, Result } from "effect";
 import { toStoredInstant } from "../../../../db/instant";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
+import { holdOutcomeColumns } from "../../../reservation/backend/hold-outcome";
 import {
   type ExpectedReservationHold,
   reservationLogFields,
-  unconfirmedHoldLeftForStaffCode,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "../../../reservation/backend/workspace-reservation.repository";
@@ -23,11 +23,9 @@ import {
   ProviderPaymentFinalizationService,
   providerPaymentFinalizationLogFields,
 } from "../payment/provider-payment-finalization.service";
+import { unpaidOutcomeColumns } from "../payment/unpaid-outcome";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
-import {
-  paymentAbandonedAfterProviderCutoffFailureCode,
-  paymentUnfinishedAtBankStepFailureCode,
-} from "../repositories/payment-lifecycle-state";
+
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   findUnconfirmedHold,
@@ -102,7 +100,7 @@ const dueHold = (
     !reservation ||
     !dueReservationStates.has(reservation.reservationState) ||
     reservation.paymentState === "paid" ||
-    reservation.failureCode === unconfirmedHoldLeftForStaffCode ||
+    reservation.holdOutcome === "left_for_staff" ||
     !reservation.dotyposReservationId ||
     !reservation.reservationHoldExpiresAt ||
     !toStoredInstant(reservation.reservationHoldExpiresAt).equals(
@@ -205,7 +203,6 @@ function makeReservationHoldCleanupServiceLayer(
               .recordHoldCleanupSkipped({
                 id: input.orderId,
                 holdExpiredAt: input.checkedAt,
-                failureCode: "payment_outcome_unconfirmed_before_cleanup",
               })
               .pipe(
                 Effect.mapError(
@@ -236,10 +233,7 @@ function makeReservationHoldCleanupServiceLayer(
               id: paymentAttemptId,
               orderId: yield* requireReservationOrderId(orderId),
               state: "expired",
-              failureCode:
-                reason === "abandoned"
-                  ? paymentAbandonedAfterProviderCutoffFailureCode
-                  : paymentUnfinishedAtBankStepFailureCode,
+              ...unpaidOutcomeColumns(reason),
             })
             .pipe(
               Effect.tapError((cause) =>
@@ -514,7 +508,7 @@ function makeReservationHoldCleanupServiceLayer(
               claimedAt: attemptedAt,
               dotyposReservationId: hold.record.id,
               reservationCreatedAt: checkedAt,
-              failureCode: unconfirmedHoldLeftForStaffCode,
+              ...holdOutcomeColumns("left_for_staff"),
             });
             return "skipped" as const;
           }
@@ -656,9 +650,7 @@ function makeReservationHoldCleanupServiceLayer(
               .expirePublicPaymentWindow({
                 orderId: window.orderId,
                 checkedAt,
-                ...(bankStepUnfinished && {
-                  failureCode: paymentUnfinishedAtBankStepFailureCode,
-                }),
+                bankStepUnfinished,
               })
               .pipe(
                 Effect.mapError(

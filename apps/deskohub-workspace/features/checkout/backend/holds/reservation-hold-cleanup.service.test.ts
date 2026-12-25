@@ -12,6 +12,7 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
@@ -268,7 +269,6 @@ describe("ReservationHoldCleanupService", () => {
     expect(recordHoldCleanupSkipped).toHaveBeenCalledWith({
       id: orderId,
       holdExpiredAt: now,
-      failureCode: "payment_outcome_unconfirmed_before_cleanup",
     });
     expect(finalization.finalizePendingProviderPayment).toHaveBeenCalledTimes(
       2
@@ -377,7 +377,7 @@ describe("ReservationHoldCleanupService", () => {
       id: attemptId,
       orderId,
       state: "expired",
-      failureCode: "payment_abandoned_after_provider_cutoff",
+      ...unpaidOutcomeColumns("abandoned"),
     });
 
     expect(claimCancellation).toHaveBeenCalledWith({
@@ -609,6 +609,7 @@ describe("ReservationHoldCleanupService", () => {
             "0198c1a2-9857-77d2-8d7f-92c5539c944f"
           ),
           claimedAt: claimStamp,
+          holdOutcome: null,
           failureCode: "dotypos_cancel_failed",
         },
         {
@@ -616,6 +617,7 @@ describe("ReservationHoldCleanupService", () => {
             "0198c1a2-ff26-7e37-87c0-67407bb1b189"
           ),
           claimedAt: claimStamp,
+          holdOutcome: null,
           failureCode: "dotypos_cancel_failed",
         },
       ]

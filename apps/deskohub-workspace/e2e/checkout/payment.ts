@@ -1,8 +1,5 @@
 import { getNexiRequestTimeoutMilliseconds } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-request-timeout";
-import {
-  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import type { Locator, Page, Request } from "@playwright/test";
 import { Cause, Effect, Exit, Schema } from "effect";
 import {
@@ -835,7 +832,7 @@ export const submitPaymentWithConnectionFallback = (
           row.payment_attempt_id !== previousAttemptId &&
           row.provider === "nexi" &&
           row.payment_attempt_state === "failed" &&
-          row.payment_failure_code === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE &&
+          row.payment_unpaid_outcome === "fallback_eligible" &&
           row.last_provider_status === NEXI_HPP_REQUEST_NOT_SENT_STATUS
             ? row
             : undefined

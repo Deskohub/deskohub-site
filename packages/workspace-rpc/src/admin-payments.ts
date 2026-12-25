@@ -108,6 +108,8 @@ const staffOrderPayment = {
     "expired",
   ]),
   refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  /** The hold cleanup gave up on the payment after the local payment window. */
+  abandoned: Schema.optionalKey(Schema.Boolean),
   failureCode: Schema.NullOr(Schema.String),
   amount: Money,
   refundTarget: Schema.NullOr(Money),

@@ -289,7 +289,7 @@ export class PayableCheckout extends Context.Service<
                 id: retriedAttempt.id,
                 provider: retriedAttempt.provider,
                 state: retriedAttempt.state,
-                failureCode: retriedAttempt.failureCode,
+                unpaidOutcome: retriedAttempt.unpaidOutcome,
               },
             }),
           };

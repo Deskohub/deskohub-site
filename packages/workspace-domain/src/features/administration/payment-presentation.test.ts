@@ -119,7 +119,7 @@ describe("payment presentation", () => {
 
   test("calls a payment released after the local window abandoned", () => {
     const payment = {
-      failureCode: "payment_abandoned_after_provider_cutoff",
+      abandoned: true,
       state: "cancelled",
     } as const;
     expect(isAbandonedPayment(payment)).toBe(true);

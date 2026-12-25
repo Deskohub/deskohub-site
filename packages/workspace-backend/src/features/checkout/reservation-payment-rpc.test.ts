@@ -392,6 +392,7 @@ const storedAttempt: PaymentAttempt = {
   lastWebhookEventId: null,
   lastProviderOperationId: null,
   lastProviderStatus: null,
+  unpaidOutcome: null,
   failureCode: null,
   providerOrderCreatedAt: null,
   createdAt: timestamp,

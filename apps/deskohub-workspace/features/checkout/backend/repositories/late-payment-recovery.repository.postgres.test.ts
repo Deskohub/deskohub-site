@@ -7,6 +7,7 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema, NexiWebhookEventIdSchema } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { toStoredInstant } from "@/db/instant";
@@ -156,7 +157,7 @@ describe.skipIf(!testDatabase)(
           provider: "nexi",
           providerOrderId: NexiOrderIdSchema.make(`order-${id}`),
           state: "expired",
-          failureCode: "payment_abandoned_after_provider_cutoff",
+          ...unpaidOutcomeColumns("abandoned"),
           amountValue: 29_000,
           amountExponent: 2,
           currency: "CZK",

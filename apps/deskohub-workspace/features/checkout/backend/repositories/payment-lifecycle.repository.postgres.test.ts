@@ -13,6 +13,7 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { eq, sql } from "drizzle-orm";
@@ -60,7 +61,6 @@ import {
   paymentAttemptIdSchema,
   storedWebhookEventIdSchema,
 } from "@/features/checkout/checkout-identifiers";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import { calculateDiscounts } from "@/features/discounts/calculator";
 import {
@@ -2118,7 +2118,7 @@ describe.skipIf(!testDatabase)(
           id: nexi.id,
           orderId,
           state: "failed",
-          failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+          ...unpaidOutcomeColumns("fallback_eligible"),
         })
       );
       const releaseRetriedAttempt = (retriedAttemptId: typeof marked.id) =>
@@ -4629,8 +4629,8 @@ describe.skipIf(!testDatabase)(
       );
       reservationIds.push(reservationId);
       await testDatabase.pool.query(
-        `insert into payment_attempts (id, workspace_reservation_id, provider, provider_order_id, state, failure_code, refund_state, amount_value, amount_exponent, currency)
-         values ($1, $1, 'nexi', $1, 'expired', 'payment_abandoned_after_provider_cutoff', 'not_required', 29000, 2, 'CZK')`,
+        `insert into payment_attempts (id, workspace_reservation_id, provider, provider_order_id, state, failure_code, unpaid_outcome, refund_state, amount_value, amount_exponent, currency)
+         values ($1, $1, 'nexi', $1, 'expired', 'payment_abandoned_after_provider_cutoff', 'abandoned', 'not_required', 29000, 2, 'CZK')`,
         [reservationId]
       );
       await testDatabase.pool.query(

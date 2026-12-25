@@ -91,10 +91,23 @@ Each standalone reservation has a `reservation` order in `orders` with the same 
 
 State types and check constraints are in `db/schema`. Repositories guard every transition with the expected prior state.
 
+### Failure codes and outcomes
+
+Failure codes explain a row to people and logs. No decision compares one. What a decision needs is stored beside the code in a typed column:
+
+- `workspace_reservations.hold_outcome`: how the hold or its creation failed (`reservationHoldOutcomes`). Write it with `holdOutcomeColumns`, or `explainedFailureColumns` for a failure nothing depends on (`features/reservation/backend/hold-outcome.ts`).
+- `workspace_reservations.fulfillment_email_failed`: only the customer's email failed, so a later delivery completes the booking.
+- `payment_attempts.unpaid_outcome`: how an attempt ended unpaid (`paymentAttemptUnpaidOutcomes`). Write it with `unpaidOutcomeColumns` or `explainedEndingColumns` (`features/checkout/backend/payment/unpaid-outcome.ts`).
+- `workspace_reservations.cancellation_cause` alone tells a staff cancellation or a withdrawal (`isCancelledOnRequest`).
+
+A new failure that a later step must recognise gets an outcome, not a compared code. Whether any failure is recorded may still count: a restore needs `failure_code` to be null. `renamed-failure-codes.postgres.test.ts` renames every code as it is written and compares the decisions.
+
+The triggers `workspace_reservations_derive_outcomes` and `payment_attempts_derive_outcome` fill the columns for a server that writes only codes. Drop them once no such server can run again, before renaming a code.
+
 ### Reservation state
 
 - `draft -> creating_hold -> held`; `creating_hold -> draft` only if Dotypos definitely created nothing; `creating_hold -> cancellation_failed` if the hold exists but local attach or cancel fails.
-- `creating_hold` with `failure_code = 'dotypos_create_unconfirmed'` when the reply to the create was lost (`DotyposUncertain`, or the request was cut off): Dotypos may hold the booking. See [Unconfirmed hold creations](#unconfirmed-hold-creations). It goes to `held` once the booking is found, to `cancellation_failed` with `dotypos_create_unconfirmed_staff` when only staff may decide, and to `hold_expired` when no booking appeared within a day.
+- `creating_hold` with `hold_outcome = 'unconfirmed'` when the reply to the create was lost (`DotyposUncertain`, or the request was cut off): Dotypos may hold the booking. See [Unconfirmed hold creations](#unconfirmed-hold-creations). It goes to `held` once the booking is found, to `cancellation_failed` with `left_for_staff` when only staff may decide, and to `hold_expired` when no booking appeared within a day.
 - `held -> confirmed` after verified payment. Only Unlimited pass days pass through `confirming` in between.
 - `held -> cancelling -> cancelled` for an expired unpaid hold or an unsuccessful terminal payment. `hold_expired` is then the `cancellation_cause`, not a state.
 - `creating_hold -> hold_expired` when a hold ends without an attached Dotypos booking: an Unlimited day whose booking Dotypos refused or that was released before it was requested, a Team Table checkout past its deadline, or a create whose reply was lost and whose booking never appeared. Reconciling a Team Table claim can still find and cancel its booking, which moves the row on to `cancelled`, and recovering a late payment for an Unlimited purchase can hold the day again.
@@ -126,7 +139,7 @@ State types and check constraints are in `db/schema`. Repositories guard every t
 - `not_started -> processing -> awaiting_delivery | fulfilled | failed`; `awaiting_delivery -> fulfilled | failed`; `failed -> processing`.
 - `fulfilled -> not_started` when a finished booking's access period moves (`reopenAccessDelivery`), so its new access details are sent.
 - `fulfilled -> failed` only for a matching failure or bounce event strictly newer than the current delivery's completion: the later of `fulfilled_at` and `access_delivery_refresh_at`.
-- `failed -> fulfilled` only with failure code `fulfillment_email_failed` and a matching delivered event strictly newer than `fulfillment_failed_at`.
+- `failed -> fulfilled` only with `fulfillment_email_failed` set and a matching delivered event strictly newer than `fulfillment_failed_at`.
 - Fulfillment runs only when `payment_state = 'paid'`.
 
 #### Finished bookings
@@ -251,7 +264,7 @@ availability before running a handler.
 In `fallback` mode a fresh checkout uses Nexi. Ordinary Try Again can admit
 one mock successor for a synthetic customer on that protected preview. The
 signed retry state must identify the newest terminal Nexi attempt, which must
-carry `workspace_e2e_nexi_fallback_eligible`. A hosted-page request proven
+carry `unpaid_outcome = 'fallback_eligible'`. A hosted-page request proven
 to have failed before connecting records `hpp_request_not_sent`. A marked
 attempt with no attached page or token needs no Nexi lookup in protected
 preview fallback mode. Otherwise the attempt uses the ordinary Nexi retry
@@ -339,7 +352,7 @@ Never send a second create for an order number whose first create is unresolved.
 Three rules keep concurrent tries and cleanup apart:
 
 - **A request records an outcome only for its own claim.** `claimHoldCreation` returns the claim's stamp (`updated_at`), and release, marker, attach and cancellation recovery all require it. Whoever settles an unconfirmed row requires the stamp it read. When a creator's attach fails, it reads the row first and never cancels a booking the row already carries.
-- **Adopting and giving up exclude each other.** Before a try books elsewhere it writes `dotypos_create_unconfirmed_replaced` under the stamp it read (`settleUnconfirmedHold`). A marked row is never adopted, only cleaned up, so one order never ends with two live bookings.
+- **Adopting and giving up exclude each other.** Before a try books elsewhere it writes `hold_outcome = 'replaced'` under the stamp it read (`settleUnconfirmedHold`). A marked row is never adopted, only cleaned up, so one order never ends with two live bookings.
 - **An unconfirmed row doesn't use up the attempt's rotation.** `rotateCheckoutSession` allows one rotation per attempt, because the attempt has one session of its own. Past an unconfirmed row the walk goes to a session named after that row (`after-<reservation id>`), any number of times, and later tries follow the same path even once cleanup has settled the row (`leaveReservationSession`). A creation cleanup found only after the deadline still counts as never held, told by its times, because a failed cancel overwrites its failure code. A session whose unconfirmed creation was cleaned up looks empty, so `readCurrentDraftSession` also follows its latest never-held row; otherwise another selection would leave the hold in the follow-up session live beside its own. Agent requests keep the ordinary rotation: each repeat derives a new attempt.
 
 A card that fails inside the payment window ends the whole order when no QR payment was started (`PaymentLifecycleRepository.markTerminal`): the claims go back and the hold can be replaced. `reservation_payment_windows.qr_attempt_id` tells whether one was: the reference in the QR code only exists with that attempt, so without it nobody can have paid by QR. With it, only the card attempt ends. `markTerminal` and `admitPublicAttempt` take the same locks in the same order (first booking, then the reservation row), so of a decline and a starting QR payment exactly one sees the other. A `cancelled` card is a customer who left the page, perhaps to pay by QR, so the order stays payable by QR until the window ends. Only Nexi's `CANCELED` maps to it, read from the latest failed operation, because a customer can be declined first and leave afterwards. `VOIDED` maps to `failed`: staff or Nexi gave the money back, not the customer. An attempt still `created` never opened a card page, and the order stays payable by QR too. This relies on the retry refusing every order with a window (`checkout-payment-retry.service.ts`), which the formal model checks.
@@ -347,7 +360,7 @@ A card that fails inside the payment window ends the whole order when no QR paym
 Nexi's card HPP documents no expiry, so queued cleanup applies a 30-minute abandonment window (`features/checkout/provider-order-abandonment.ts`):
 
 - For an attempt with a provider session, measure from `provider_order_created_at`. Before the cutoff, defer an operation-free order: finalization returns a `ProviderPaymentDeferral` with the cutoff, and the queue redelivers the message then. At or after it, expire locally only if a fresh lookup shows no operations and no authorized or captured amount. Any activity stays pending for reconciliation or an operator. A lookup Nexi doesn't answer (`provider_verification_failed`) fails the cleanup, so the queue asks again until its own deadline.
-- An order with activity but no money stops holding its spot 24 hours after `provider_order_created_at` (or the attempt's creation): finalization returns `bank_step_unfinished`, cleanup expires the attempt with `payment_unfinished_at_bank_step` and releases the hold. The queued message's deadline is over by then, so the daily `reservation-holds` sweep does this. The code stays on the attempt, because a failed release overwrites the reservation's code, and it makes any later payment refund-only: card and QR payments on both the shared window and an own hold record a late-payment recovery, which releases the hold and then refunds. "No money" fails closed (`isMoneylessNexiPaymentOperation`): every operation must be an authorization or capture that was declined, `PENDING` or `THREEDS_VALIDATED`, and both order totals must be absent or zero. Anything else, such as `AUTHORIZED`, a void, or a missing or unknown result, keeps the hold with `payment_outcome_unconfirmed_before_cleanup`, which the admin reservation page shows as a payment that needs review. The checkout status marks such an ended order `paymentUnfinishedAtBankStep`, so the website and app offer to book again instead of a payment retry that would be refused.
+- An order with activity but no money stops holding its spot 24 hours after `provider_order_created_at` (or the attempt's creation): finalization returns `bank_step_unfinished`, cleanup expires the attempt with `unpaid_outcome = 'bank_step_unfinished'` and releases the hold. The queued message's deadline is over by then, so the daily `reservation-holds` sweep does this. The outcome stays on the attempt, because a failed release overwrites the reservation's, and it makes any later payment refund-only: card and QR payments on both the shared window and an own hold record a late-payment recovery, which releases the hold and then refunds. "No money" fails closed (`isMoneylessNexiPaymentOperation`): every operation must be an authorization or capture that was declined, `PENDING` or `THREEDS_VALIDATED`, and both order totals must be absent or zero. Anything else, such as `AUTHORIZED`, a void, or a missing or unknown result, keeps the hold with `hold_outcome = 'payment_unconfirmed'`, which the admin reservation page shows as a payment that needs review. The checkout status marks such an ended order `paymentUnfinishedAtBankStep`, so the website and app offer to book again instead of a payment retry that would be refused.
 - For an attempt still `created` without a security token, measure from creation. If Nexi returns 404 or an empty order, fail it with `nexi_hpp_create_unconfirmed` (only while still `created`) and release its claim before cancelling the hold. Payment activity needs operator review; an inconclusive lookup retries later.
 
 ## Late payment recovery
@@ -377,7 +390,7 @@ A recovery checks the money itself (`LatePaymentMoneyService`), because staff ca
 
 A late payment on an attempt that is no longer the order's active attempt (`late_payment_superseded_attempt`) is refunded before any hold work, and settlement lets a non-active attempt settle only as `refund_required` without touching the reservation, so the newer attempt and its hold stay as they are. Nexi can't cancel an unpaid hosted page (its cancel endpoint takes capture operations only), so this refund is the only protection against a payment on an earlier page.
 
-Require a refund only when the reservation can't be provided: `WorkspaceTableUnavailableError`, `TableAssignmentUnavailableError`, ended interval, missing snapshot, newer checkout reservation, superseded attempt, operator force-cancellation, unredeemable claim, or an attempt that cleanup ended with `payment_unfinished_at_bank_step`. Release the hold before settling the refund, because cleanup never selects a paid row. Ambiguous provider state requires operator review. Settlement keeps an already recorded `refunded` state and the attempt's previous `last_webhook_event_id` when the recovery has none.
+Require a refund only when the reservation can't be provided: `WorkspaceTableUnavailableError`, `TableAssignmentUnavailableError`, ended interval, missing snapshot, newer checkout reservation, superseded attempt, staff cancellation or customer withdrawal (`cancellation_cause` `operator` or `customer_withdrawal`), unredeemable claim, or an attempt that cleanup ended with `bank_step_unfinished`. Release the hold before settling the refund, because cleanup never selects a paid row. Ambiguous provider state requires operator review. Settlement keeps an already recorded `refunded` state and the attempt's previous `last_webhook_event_id` when the recovery has none.
 
 Operator force-cancellation marks the active pending attempt cancelled and releases its claim first. Its stable failure reason stops recovery from recreating the booking; a later settlement requires a refund.
 

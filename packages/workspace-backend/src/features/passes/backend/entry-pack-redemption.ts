@@ -41,8 +41,6 @@ export class EntryPackUnavailableError extends Data.TaggedError(
   "EntryPackUnavailableError"
 )<Record<string, never>> {}
 
-export const entryPackUnavailableFailureCode = "entry_pack_unavailable";
-
 export type EntryPackRedemption = {
   readonly passId: OrderId;
   readonly holderAccountId: CustomerAccountId;

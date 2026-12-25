@@ -46,7 +46,6 @@ import {
   type ReturnedLatePaymentMoney,
 } from "../repositories/late-payment-recovery.repository";
 import { isCancelledOnRequest } from "../repositories/payment-lifecycle.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import {
   formatWorkspaceReservationNote,
   withWorkspaceReservationCapacity,
@@ -776,7 +775,7 @@ export class LatePaymentRecoveryService extends Context.Service<
         // selects, so the hold goes first.
         if (
           money === "kept" &&
-          claimed.attemptFailureCode === paymentUnfinishedAtBankStepFailureCode
+          claimed.attemptUnpaidOutcome === "bank_step_unfinished"
         ) {
           if ((yield* release()) === "review_required") {
             return "review_required" as const;

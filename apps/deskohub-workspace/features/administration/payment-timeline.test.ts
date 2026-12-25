@@ -160,7 +160,7 @@ describe("payment timeline", () => {
         {
           ...refundedAttempt,
           state: "cancelled",
-          failureCode: "payment_abandoned_after_provider_cutoff",
+          abandoned: true,
           refundedAt: null,
         },
       ],
@@ -226,12 +226,12 @@ describe("payment timeline", () => {
   test("ends an attempt only once it stops without a payment", () => {
     const attempt = (
       state: AdministrationPaymentAttempt["state"],
-      failureCode: string | null = null
+      abandoned = false
     ): AdministrationPaymentAttempt => ({
       ...refundedAttempt,
       id: paymentAttemptIdSchema.make(`synthetic-${state}`),
       state,
-      failureCode,
+      abandoned,
       refundedAt: null,
     });
     const items = buildPaymentAttemptTimeline(
@@ -242,7 +242,7 @@ describe("payment timeline", () => {
         attempt("failed"),
         attempt("expired"),
         attempt("cancelled"),
-        attempt("expired", "payment_abandoned_after_provider_cutoff"),
+        attempt("expired", true),
       ],
       []
     );

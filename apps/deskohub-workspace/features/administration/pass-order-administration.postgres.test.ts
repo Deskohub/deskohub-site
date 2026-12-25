@@ -8,6 +8,7 @@ import {
   AdministrationOrder,
   AdministrationOrderList,
 } from "@deskohub/workspace-admin-api";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { StaffOrder } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
 import { orderIdSchema } from "@/features/order";
@@ -184,7 +185,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           {
             providerOrderId: "PASSABANDONED",
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
           },
           { providerOrderId: "PASSOPEN", state: "pending" },
         ],

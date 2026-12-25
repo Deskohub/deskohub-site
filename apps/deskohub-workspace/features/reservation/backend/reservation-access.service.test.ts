@@ -90,6 +90,8 @@ const makeReservation = (overrides: ReservationOverrides = {}) => ({
   activePaymentAttemptId: null,
   failureCode: null,
   fulfillmentFailureCode: null,
+  fulfillmentEmailFailed: false,
+  holdOutcome: null,
   createdAt: now.subtract({ hours: 24 }),
   updatedAt: now.subtract({ hours: 1 }),
   ...overrides,

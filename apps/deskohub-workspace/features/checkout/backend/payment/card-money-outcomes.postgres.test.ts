@@ -329,7 +329,7 @@ describe.skipIf(!testDatabase)(
           .select({
             reservation: workspaceReservations.reservationState,
             payment: workspaceReservations.paymentState,
-            code: workspaceReservations.failureCode,
+            holdOutcome: workspaceReservations.holdOutcome,
           })
           .from(workspaceReservations)
           .where(eq(workspaceReservations.id, booking.reservationId))
@@ -425,7 +425,7 @@ describe.skipIf(!testDatabase)(
             expect(cleaned).toBe("skipped");
             expect(after).toMatchObject({
               ...learnedOutcome[expected],
-              code: "payment_outcome_unconfirmed_before_cleanup",
+              holdOutcome: "payment_unconfirmed",
             });
           } else {
             expect(cleaned).toBe("skipped");

@@ -171,6 +171,8 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     fulfillmentFailedAt: null,
     failureCode: null,
     fulfillmentFailureCode: null,
+    fulfillmentEmailFailed: false,
+    holdOutcome: null,
     createdAt: at,
     updatedAt: at,
   });
