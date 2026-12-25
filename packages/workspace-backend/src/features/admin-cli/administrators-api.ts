@@ -12,14 +12,12 @@ import {
 import { Effect, Match } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { AdministratorRoster } from "../administrators/backend/administrator-roster.service";
-import { LegacyAdministratorBackfill } from "../administrators/backend/legacy-administrator-backfill.service";
 
 export const AdminCliAdministratorsApiHandlers = HttpApiBuilder.group(
   WorkspaceAdminApi,
   "administrators",
   Effect.fn(function* (handlers) {
     const roster = yield* AdministratorRoster;
-    const legacyBackfill = yield* LegacyAdministratorBackfill;
     return handlers
       .handle("listAdministrators", () =>
         roster.list.pipe(
@@ -87,23 +85,6 @@ export const AdminCliAdministratorsApiHandlers = HttpApiBuilder.group(
                 ({ message }) => new CliMutationRejected({ message })
               ),
               Match.orElse(makeServiceUnavailable)
-            )
-          )
-        )
-      )
-      .handle("backfillLegacyAdministrator", ({ payload }) =>
-        legacyBackfill.run(payload).pipe(
-          mapAdministrationApiFailure((cause) =>
-            Match.value(cause).pipe(
-              Match.tag(
-                "LegacyAdministratorAccountNotFound",
-                ({ message }) => new CliResourceNotFound({ message })
-              ),
-              Match.tag(
-                "LegacyAdministratorBackfillError",
-                makeServiceUnavailable
-              ),
-              Match.exhaustive
             )
           )
         )

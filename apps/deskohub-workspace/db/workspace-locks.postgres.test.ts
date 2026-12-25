@@ -222,11 +222,6 @@ describe.skipIf(!suiteDatabase)(
           pairProbe("standalone-access-code", `device-${id}`),
         ],
         [
-          "legacyAdministrator",
-          WorkspaceLocks.legacyAdministrator(`admin-${id}`),
-          pairProbe("legacy-administrator", `admin-${id}`),
-        ],
-        [
           "automationUnitSlots",
           WorkspaceLocks.automationUnitSlots(),
           [

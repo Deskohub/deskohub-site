@@ -8,7 +8,6 @@ import {
   AdministrationOperationVariants,
   CliMutationRejected,
   destructiveOperation,
-  dryRunPreview,
   readOperation,
   readPreview,
   writeOperation,
@@ -80,15 +79,6 @@ const TestApi = HttpApi.make("testApi").add(
           idempotent: false,
           preview: readPreview("administration.getReservation"),
         })
-      )
-    )
-    .add(
-      HttpApiEndpoint.post("backfill", "/backfill", {
-        payload: Schema.Struct({ dryRun: Schema.Boolean }),
-        success: Schema.Struct({ changed: Schema.Number }),
-      }).annotate(
-        AdministrationOperationBehavior,
-        destructiveOperation({ idempotent: true, preview: dryRunPreview })
       )
     )
     .add(
@@ -187,11 +177,6 @@ const handleTestRequest = HttpRouter.toWebHandler(
                     )
                   : Effect.succeed({ outcome: "cancelled" })
               )
-            )
-          )
-          .handle("backfill", ({ payload }) =>
-            record("backfill", payload).pipe(
-              Effect.as({ changed: payload.dryRun ? 0 : 3 })
             )
           )
           .handle("mutateThings", ({ payload }) =>
@@ -479,27 +464,6 @@ describe("administration agent tool calls", () => {
     ]);
   });
 
-  test("preview a dry-run operation with a dry run", async () => {
-    const result = await callTool("admin_backfill", { dryRun: false });
-
-    expect(resultOf(result._tag === "Success" && result.success)).toEqual({
-      outcome: "confirmation-required",
-      operation: "admin_backfill",
-      input: { dryRun: false },
-      dryRun: { changed: 0 },
-    });
-    expect(served).toEqual([{ operation: "backfill", body: { dryRun: true } }]);
-  });
-
-  test("run an explicit dry run without confirmation", async () => {
-    const result = await callTool("admin_backfill", { dryRun: true });
-
-    expect(resultOf(result._tag === "Success" && result.success)).toEqual({
-      outcome: "dry-run",
-      result: { changed: 0 },
-    });
-  });
-
   test("rebuild a generic mutation from a variant's arguments", async () => {
     const result = await callTool("admin_things_rename", {
       requestId: "0190a5c4-0000-7000-8000-000000000001",
@@ -682,7 +646,6 @@ describe("administration agent tool calls", () => {
       "admin_things_delete",
       { requestId: "q-1", id: "t-1" },
     ],
-    ["a dry-run preview", "admin_backfill", { dryRun: false }],
     ["a read", "admin_get_reservation", { reservationId: "r-1" }],
     [
       "invalid arguments",
