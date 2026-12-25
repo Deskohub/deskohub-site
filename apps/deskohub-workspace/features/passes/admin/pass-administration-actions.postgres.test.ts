@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import {
+  DotyposCustomerSchema,
   type DotyposOperation,
   DotyposTableSchema,
   DotyposUnavailable,
@@ -101,6 +102,21 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     const { service } = provider;
     const dotypos = DotyposServiceMock({
       ...service,
+      // Every seeded holder is linked, so only a new address is looked up.
+      findCustomer: () => Effect.succeed({ _tag: "NotFound", matches: [] }),
+      createCustomer: ({ email, firstName }) =>
+        Effect.succeed(
+          Schema.decodeUnknownSync(DotyposCustomerSchema)({
+            id: "4163",
+            _cloudId: "1",
+            email,
+            firstName,
+            points: "0",
+            flags: "0",
+            display: true,
+            deleted: false,
+          })
+        ),
       createReservation: (input) =>
         unlessRefused("createReservation", service.createReservation(input)),
       listReservations: (input) =>
@@ -536,6 +552,164 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           refusalOf("overlapping-pass")
         );
       }
+    });
+
+    describe("the login of a recipient who has none", () => {
+      const newAddress = () =>
+        testEmailAddress(`pass-new-${crypto.randomUUID().slice(0, 8)}`);
+      const loginsOf = async (email: string) =>
+        (
+          await database.pool.query(
+            `select id from auth."user" where email = $1`,
+            [email]
+          )
+        ).rows;
+      const countAccounts = async () =>
+        (
+          await database.pool.query(
+            "select count(*)::int as count from customer_accounts"
+          )
+        ).rows[0]?.count;
+      const seedUnverifiedLogin = async (email: string) => {
+        const id = customerAccountIdSchema.make(crypto.randomUUID());
+        await database.pool.query(
+          "insert into customer_accounts (id) values ($1)",
+          [id]
+        );
+        await database.pool.query(
+          `insert into auth."user" (id, email, name) values ($1, $2, '')`,
+          [id, email]
+        );
+        return id;
+      };
+      const pack = { kind: "entry-pack", tier: "open-space", size: 5 };
+
+      /** Changes staff may ask for with an address, each refused. */
+      const refusedChanges = {
+        "an Unlimited grant without a free desk": async () => ({
+          reason: "capacity",
+          change: {
+            _tag: "grant",
+            selection: { tier: "reserved-desk", startDate: day(5) },
+            recipientName: "Synthetic Recipient",
+          },
+        }),
+        "an Entry pack reassignment after its first use": async () => {
+          const holder = await seedHolder();
+          const { passId } = await seedPass(holder.id, {
+            product: "entry-pack",
+            from: 0,
+            until: 50,
+          });
+          await claimEntry(passId, holder.id, 3, "reserved");
+          return {
+            reason: "first-use",
+            change: {
+              _tag: "reassign",
+              passId,
+              expectedHolderAccountId: holder.id,
+              expectedHolderVersion: 0,
+            },
+          };
+        },
+        "an Unlimited reassignment of a pass that changed": async () => {
+          const holder = await seedHolder();
+          const { passId } = await seedPass(holder.id, {
+            product: "unlimited",
+            from: 5,
+            until: 35,
+          });
+          return {
+            reason: "changed",
+            change: {
+              _tag: "reassign",
+              passId,
+              expectedHolderAccountId: holder.id,
+              expectedHolderVersion: 7,
+              recipientName: "Synthetic Recipient",
+            },
+          };
+        },
+      };
+
+      test.each(Object.entries(refusedChanges))(
+        "is not left behind by %s",
+        async (_name, arrange) => {
+          const { reason, change: asked } = await arrange();
+          const email = newAddress();
+          const accounts = await countAccounts();
+
+          expect(await change({ ...asked, email })).toMatchObject(
+            refusalOf(reason)
+          );
+
+          expect(await loginsOf(email)).toEqual([]);
+          expect(await countAccounts()).toBe(accounts);
+
+          // A login that was there already is not the refused change's to remove.
+          const existing = await seedUnverifiedLogin(email);
+          expect(await change({ ...asked, email })).toMatchObject(
+            refusalOf(reason)
+          );
+          expect(await loginsOf(email)).toEqual([{ id: existing }]);
+        }
+      );
+
+      test("holds the pass that was granted or reassigned to it", async () => {
+        const [first, second] = [newAddress(), newAddress()];
+        const granted = await change({
+          _tag: "grant",
+          email: first,
+          selection: pack,
+          recipientName: "Synthetic Recipient",
+        });
+        expect(granted).toMatchObject({ success: { status: "completed" } });
+        const { passId } = granted.success;
+        const holderOf = async () =>
+          (
+            await database.pool.query(
+              "select holder_account_id as id from pass_purchases where id = $1",
+              [passId]
+            )
+          ).rows;
+        const [holder] = await loginsOf(first);
+        expect(await holderOf()).toEqual([holder]);
+
+        const reassigned = await change({
+          _tag: "reassign",
+          passId,
+          email: second,
+          expectedHolderAccountId: holder.id,
+          expectedHolderVersion: 0,
+        });
+        expect(reassigned).toMatchObject({ success: { status: "completed" } });
+        expect(await holderOf()).toEqual(await loginsOf(second));
+      });
+
+      test("is shared by two grants to the same address at once", async () => {
+        const email = newAddress();
+        const grant = {
+          _tag: "grant",
+          email,
+          selection: pack,
+          recipientName: "Synthetic Recipient",
+        };
+        const results = await Promise.all([change(grant), change(grant)]);
+
+        const logins = await loginsOf(email);
+        expect(logins).toHaveLength(1);
+        for (const result of results) {
+          expect(result).toMatchObject({ success: { status: "completed" } });
+          const { rows } = await database.pool.query(
+            `select pass.holder_account_id as id, record.change->>'holderAccountId' as named
+             from pass_purchases pass
+             join pass_administration_changes record on record.pass_id = pass.id
+             where pass.id = $1`,
+            [result.success.passId]
+          );
+          expect(rows).toEqual([{ id: logins[0]?.id, named: logins[0]?.id }]);
+        }
+      });
     });
 
     describe("what the record of a pass change says", () => {

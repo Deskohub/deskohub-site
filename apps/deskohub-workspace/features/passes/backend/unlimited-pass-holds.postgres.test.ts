@@ -1965,6 +1965,74 @@ it("refuses a nameless recipient alike with no Dotypos record and with only an e
   }
 });
 
+it("leaves no login behind when a gift to a new address is refused, and keeps one that was there", async () => {
+  const accountId = newAccountId();
+  const holderEmail = testEmailAddress("unlimited-refused-recipient");
+  const { service } = makeUnlimitedDraftProvider();
+  const layer = unlimitedNewDraftLayer(
+    accountId,
+    testEmailAddress("unlimited-refused-buyer"),
+    {
+      ...service,
+      findCustomer: () => Effect.succeed({ _tag: "NotFound", matches: [] }),
+      createCustomer: () =>
+        Effect.succeed(
+          Schema.decodeUnknownSync(DotyposCustomerSchema)({
+            id: "457",
+            _cloudId: "1",
+            email: holderEmail,
+            firstName: "Fixture",
+            points: "0",
+            flags: "0",
+            display: true,
+            deleted: false,
+          })
+        ),
+    }
+  );
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { db } = yield* WorkspaceDatabase;
+      yield* db.insert(customerAccounts).values({ id: accountId });
+      const refuse = Effect.suspend(() =>
+        beginUnlimitedPassPurchase({
+          orderId: orderIdSchema.make(crypto.randomUUID()),
+          locale: "en-US",
+          // No desk in the fixture has this monitor.
+          selection: {
+            tier: "reserved-desk-workstation",
+            monitorOption: "2x27-qhd",
+            startDate: date(getCurrentWorkspaceDate().add({ days: 2 })),
+          },
+          holderEmail,
+          recipientName: "Fixture Recipient",
+        })
+      ).pipe(Effect.result);
+      const refused = Result.fail(
+        expect.objectContaining({ _tag: "UnlimitedPassCapacityUnavailable" })
+      );
+      const logins = db
+        .select({ id: authUser.id })
+        .from(authUser)
+        .where(eq(authUser.email, holderEmail));
+      const accounts = db.$count(customerAccounts);
+      const accountsBefore = yield* accounts;
+
+      expect(yield* refuse).toEqual(refused);
+      expect(yield* logins).toEqual([]);
+      expect(yield* accounts).toBe(accountsBefore);
+
+      const existing = newAccountId();
+      yield* db.insert(customerAccounts).values({ id: existing });
+      yield* db
+        .insert(authUser)
+        .values({ id: existing, email: holderEmail, name: "" });
+      expect(yield* refuse).toEqual(refused);
+      expect(yield* logins).toEqual([{ id: existing }]);
+    }).pipe(Effect.provide(layer))
+  );
+});
+
 async function checkDelayedContinue(
   retirement: "replacement" | "capacity refusal"
 ) {

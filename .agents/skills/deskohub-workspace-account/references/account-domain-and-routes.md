@@ -269,6 +269,12 @@ glossary defines the customer account, reservation author, and tombstone.
   login's creation instant, and `dateAccountFromLogin` moves the account's
   `created_at` to it. A legacy account keeps its date. Google can't make that
   first sign-in, because Better Auth refuses to link it to an unverified login.
+- Create that login only in the transaction that records the pass or the pass
+  change, so a refused gift, grant or reassignment leaves none behind and never
+  touches a login that existed. Until then, `choosePassHolder` answers whether
+  the address has a login without creating one, and `admitPassHolder` creates
+  it. The unique login email makes a second pass for the same new address wait
+  for the first to commit or roll back.
 - The daily auth cleanup removes the login of a gift that ended unpaid
   (`unused-gift-logins.ts`): never verified, no records of its own, and every
   pass it holds unpaid, past its validity and without payment activity for

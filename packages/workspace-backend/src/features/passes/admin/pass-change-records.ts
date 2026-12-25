@@ -15,6 +15,7 @@ import {
   paymentAttempts,
 } from "../../../db/schema";
 import type { PassTransferProgress } from "../../../db/schema/pass-administration-changes";
+import { admitPassHolder } from "../../account/backend/customer-account-by-email";
 import { type PassChangeRequest, passChangeSchema } from "./pass-change";
 
 export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
@@ -101,6 +102,23 @@ export const insertPassChange = Effect.fn("insertPassChange")(function* (
   if (!record)
     return yield* new PassChangeRefused({ reason: "pending-change" });
   return record;
+});
+
+/**
+ * Gives the pass's new holder a login if they have none, in the transaction
+ * that records the change, so a refused change leaves none behind. Returns
+ * the change naming the account that holds the pass.
+ */
+export const admitNewHolder = Effect.fn("admitNewHolder")(function* <
+  Change extends { readonly holderAccountId: CustomerAccountId },
+>(change: Change, newLoginEmail: string | undefined) {
+  const holderAccountId = yield* admitPassHolder({
+    accountId: change.holderAccountId,
+    newLoginEmail,
+  });
+  if (!holderAccountId)
+    return yield* new PassChangeRefused({ reason: "holder-unavailable" });
+  return { ...change, holderAccountId };
 });
 
 export const requireNoPendingPassChange = Effect.fn(

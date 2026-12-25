@@ -14,10 +14,10 @@ import {
   passPurchases,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
-import { holdPassHolderAccount } from "../../account/backend/customer-account-by-email";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import type { PassChangeRequest } from "./pass-change";
 import {
+  admitNewHolder,
   insertPassChange,
   lockPassForChange,
   markPassRefund,
@@ -44,7 +44,8 @@ const readPackClaims = Effect.fn("readPackClaims")(function* (
 const reassignPack = Effect.fn("reassignPack")(function* (
   purchase: Effect.Success<ReturnType<typeof lockPassForChange>>["purchase"],
   change: Extract<PassChangeRequest["change"], { _tag: "reassign" }>,
-  now: Temporal.Instant
+  now: Temporal.Instant,
+  newLoginEmail: string | undefined
 ) {
   if (
     purchase.holderAccountId !== change.expectedHolderAccountId ||
@@ -56,10 +57,9 @@ const reassignPack = Effect.fn("reassignPack")(function* (
   const claims = yield* readPackClaims(purchase.id);
   if (claims.length > 0)
     return yield* new PassChangeRefused({ reason: "first-use" });
-  if (!(yield* holdPassHolderAccount(change.holderAccountId))) {
-    return yield* new PassChangeRefused({ reason: "holder-unavailable" });
-  }
-  yield* savePassHolder(purchase, change.holderAccountId, now);
+  const admitted = yield* admitNewHolder(change, newLoginEmail);
+  yield* savePassHolder(purchase, admitted.holderAccountId, now);
+  return admitted;
 });
 
 export const savePassHolder = Effect.fn("savePassHolder")(function* (
@@ -103,10 +103,12 @@ export const savePassHolder = Effect.fn("savePassHolder")(function* (
   });
 });
 
+/** `newLoginEmail` is the address of a new holder who has no login yet. */
 export const applyPackAdjustment = Effect.fn("applyPackAdjustment")(function* (
   input: PassChangeRequest & {
     readonly change: Exclude<PassChangeRequest["change"], { _tag: "grant" }>;
-  }
+  },
+  newLoginEmail?: string
 ) {
   const { transaction } = yield* WorkspaceDatabase;
   const actor = yield* CurrentAdministrator;
@@ -131,8 +133,18 @@ export const applyPackAdjustment = Effect.fn("applyPackAdjustment")(function* (
         if (purchase.status !== "active" || today >= purchase.validUntil) {
           return yield* new PassChangeRefused({ reason: "changed" });
         }
-        yield* reassignPack(purchase, change, now);
-        return yield* insertPassChange(input, actor, now, "completed");
+        const admitted = yield* reassignPack(
+          purchase,
+          change,
+          now,
+          newLoginEmail
+        );
+        return yield* insertPassChange(
+          { ...input, change: admitted },
+          actor,
+          now,
+          "completed"
+        );
       }
       if (purchase.validUntil !== change.expectedValidUntil) {
         return yield* new PassChangeRefused({ reason: "changed" });
