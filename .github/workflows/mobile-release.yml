@@ -5,6 +5,7 @@ name: Mobile release
 # touch the app or this workflow run the same build as a dry run, signed with
 # a throwaway key generated in the job instead of the release keystore: the
 # APK is checked and kept as a workflow artifact, and nothing is released.
+# A tag is refused until the server its app needs is confirmed live.
 on:
   push:
     tags:
@@ -33,6 +34,10 @@ jobs:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      # Reads the server release's runs and jobs.
+      actions: read
+      contents: read
     # The release keystore lives only in the mobile-release environment, which
     # GitHub opens to mobile-v* tag refs alone. Pull request dry runs get no
     # environment (an empty name) and read the repository's EXPO_TOKEN; tag
@@ -46,6 +51,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The server check of a tag reads main's history.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -69,20 +76,22 @@ jobs:
         working-directory: apps/deskohub-mobile
         run: bun scripts/release/mobile-release.ts metadata --tag "$RELEASE_TAG" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Require the tagged commit on main
+      # An app must never reach phones before the server it was written
+      # against. The same rule as for app updates in mobile-ota.yml decides:
+      # the tagged commit must be on main, and the server release confirmed
+      # live must cover it. It fails instead of waiting, because a release can
+      # take hours or fail.
+      - name: Require the tagged commit's server to be live
         if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+        env: &server-check-env
+          GITHUB_TOKEN: ${{ github.token }}
+        run: &server-check |
           set -euo pipefail
-          status="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq .status)"
-          case "$status" in
-            identical | behind) ;;
-            *)
-              echo "Tag $RELEASE_TAG points at $GITHUB_SHA, which is not on main (compare status: $status)." >&2
-              exit 1
-              ;;
-          esac
+          if ! bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts select \
+            --main origin/main --commit "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; then
+            echo "::error title=App not released::Once Deploy Workspace Production has confirmed a release that covers this commit, use 'Re-run failed jobs' here. The tag can stay."
+            exit 1
+          fi
 
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
@@ -267,6 +276,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
@@ -276,6 +286,25 @@ jobs:
       TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.build.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      # Only for the check below. This job can write releases and sign
+      # provenance, so no package's install script runs in it.
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      # The server may have changed since the build, which can be days old when
+      # this job is run again by itself.
+      - name: Require the tagged commit's server to be live
+        env: *server-check-env
+        run: *server-check
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: deskohub-mobile-apk

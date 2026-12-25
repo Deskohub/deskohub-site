@@ -160,9 +160,10 @@ describe("mobile-ota.yml waits for the server release", () => {
         file,
         app: true,
       });
+      // The website ships the same app as the PWA.
       expect({ file, server: matches(serverPaths, file) }).toEqual({
         file,
-        server: false,
+        server: true,
       });
     }
     for (const file of [

@@ -1,6 +1,7 @@
-// Decides which commit's app may be published over the air, for
-// .github/workflows/mobile-ota.yml. An app must never reach phones before the
-// server it was written against.
+// Decides which commit's app may be published, over the air for
+// .github/workflows/mobile-ota.yml and as a store build for
+// .github/workflows/mobile-release.yml. An app must never reach phones before
+// the server it was written against.
 //
 // Usage (from the repository root):
 //   bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts select \
@@ -41,11 +42,13 @@ const ServerReleaseTrigger = Schema.Struct({
 });
 
 /**
- * Whether a change to a file starts a server release, by the release
- * workflow's own path filter at `ref`. An exclusion is ignored, so a path that
- * may or may not start a release counts as one that does.
+ * Whether an app with a change to a file waits for a server release: every
+ * file that starts one, by the release workflow's own path filter at `ref`,
+ * except the app's own. Those start one only because the website ships the
+ * same app as the PWA. An exclusion is ignored, so a path that may or may not
+ * start a release counts as one that does.
  */
-const serverReleasePathsAt = (ref: string) => {
+const neededServerPathsAt = (ref: string) => {
   const workflow = readGitFile(ref, serverReleaseWorkflowPath);
   if (workflow === null) {
     throw new Error(`${ref} has no ${serverReleaseWorkflowPath}`);
@@ -55,16 +58,18 @@ const serverReleasePathsAt = (ref: string) => {
   )
     .on.push.paths.filter((path) => !path.startsWith("!"))
     .map((path) => new Bun.Glob(path));
-  return (file: string) => globs.some((glob) => glob.match(file));
+  return (file: string) =>
+    !file.startsWith("apps/deskohub-mobile/") &&
+    globs.some((glob) => glob.match(file));
 };
 
 /**
  * The newest commit on main whose app the live server covers: the live commit
- * itself, plus the commits after it up to the first that starts a server
+ * itself, plus the commits after it up to the first that needs a server
  * release. Everything from that one on waits for its release.
  */
 export const newestCoveredCommit = (live: string, main: string) => {
-  const releasesServer = serverReleasePathsAt(live);
+  const needsServer = neededServerPathsAt(live);
   const later = runGit([
     "rev-list",
     "--first-parent",
@@ -76,7 +81,7 @@ export const newestCoveredCommit = (live: string, main: string) => {
   }
   let covered = live;
   for (const commit of later.stdout.split("\n").filter(Boolean)) {
-    if (readChangedFiles(live, commit).some(releasesServer)) break;
+    if (readChangedFiles(live, commit).some(needsServer)) break;
     covered = commit;
   }
   return covered;
@@ -326,7 +331,7 @@ if (import.meta.main) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(
-      `::error title=App update not published::${message.replaceAll(/[\r\n]+/g, " ")}\n`
+      `::error title=App not published::${message.replaceAll(/[\r\n]+/g, " ")}\n`
     );
     process.exit(1);
   }

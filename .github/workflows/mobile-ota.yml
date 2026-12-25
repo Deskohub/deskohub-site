@@ -6,9 +6,10 @@ name: Mobile OTA update
 #
 # It publishes the newest commit on main that the live server covers: the
 # commit of the last production release whose `cutover` job succeeded, plus the
-# commits after it up to the first that starts a server release itself. So it
-# runs when a server release ends, and on pushes to the app's own files. Every
-# other app input, `patches/` included, starts a server release.
+# commits after it up to the first that needs a server release itself. So it
+# runs when a server release ends, and on pushes to the app's own files. Those
+# start a release too, for the PWA, but the app doesn't wait for it. Every
+# other app input, `patches/` included, waits for its release.
 #
 # Each update records its commit. An app never replaces a newer one, and a
 # release that changes nothing in the app publishes nothing. Both jobs work the

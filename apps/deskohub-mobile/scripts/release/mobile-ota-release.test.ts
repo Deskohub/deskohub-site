@@ -3,6 +3,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -145,11 +146,18 @@ afterEach(async () => {
   rmSync(repo, { recursive: true, force: true });
 });
 
-const run = async (args: readonly string[]) => {
-  const child = Bun.spawn([process.execPath, script, ...args], {
+const run = (args: readonly string[]) =>
+  spawn([process.execPath, script, ...args]);
+
+const spawn = async (
+  command: readonly string[],
+  env: Readonly<Record<string, string>> = {}
+) => {
+  const child = Bun.spawn([...command], {
     cwd: repo,
     env: {
       ...process.env,
+      ...env,
       GITHUB_API_URL: github.url.origin,
       GITHUB_REPOSITORY: repository,
       GITHUB_TOKEN: "synthetic-token",
@@ -355,6 +363,89 @@ describe("publishing by hand", () => {
         await select("--commit", name, "--skip-server-check")
       ).toHaveProperty("failed");
     }
+  });
+});
+
+describe("which tagged commit a store build may be made from", () => {
+  const { jobs } = Bun.YAML.parse(
+    readFileSync(
+      resolve(
+        import.meta.dir,
+        "../../../../.github/workflows/mobile-release.yml"
+      ),
+      "utf8"
+    )
+  ) as {
+    jobs: Record<string, { steps: { name?: string; run?: string }[] }>;
+  };
+  const check = jobs.build?.steps.find(
+    ({ name }) => name === "Require the tagged commit's server to be live"
+  )?.run;
+
+  /** Runs the workflow's own step for a tag on `tagged`. */
+  const storeBuild = async (tagged: string) => {
+    if (check === undefined) throw new Error("The build has no server check");
+    git("update-ref", "refs/remotes/origin/main", "main");
+    const { exitCode } = await spawn(
+      ["bash", "-c", check.replaceAll(supportingScript, script)],
+      { GITHUB_SHA: tagged, GITHUB_STEP_SUMMARY: join(repo, ".git/summary") }
+    );
+    return exitCode === 0 ? "builds" : "refused";
+  };
+
+  test("a tag is refused until its server is confirmed, and a re-run then builds it", async () => {
+    startLive();
+    const tagged = commitBoth();
+    expect(await storeBuild(tagged)).toBe("refused");
+    runs = [{ ...release(tagged, 20), jobs: [cutover(null, 20)] }, ...runs];
+    expect(await storeBuild(tagged)).toBe("refused");
+    runs = [release(tagged, 20), ...runs.slice(1)];
+    expect(await storeBuild(tagged)).toBe("builds");
+  });
+
+  test("a version bump alone needs no server release, but not past a waiting one", async () => {
+    startLive();
+    const bump = () =>
+      commit(
+        "apps/deskohub-mobile/app.json",
+        "apps/deskohub-mobile/CHANGELOG.md"
+      );
+    expect(await storeBuild(bump())).toBe("builds");
+    commitServer();
+    expect(await storeBuild(bump())).toBe("refused");
+  });
+
+  test.each(["failure", "cancelled", "skipped"])(
+    "a server release that ended in %s builds nothing until a newer one is live",
+    async (conclusion) => {
+      startLive();
+      const tagged = commitBoth();
+      runs = [release(tagged, 20, conclusion), ...runs];
+      expect(await storeBuild(tagged)).toBe("refused");
+      const newer = commitServer();
+      runs = [release(newer, 30), ...runs];
+      expect(await storeBuild(tagged)).toBe("builds");
+    }
+  );
+
+  test("a re-run is refused once an older server release is live again", async () => {
+    const first = startLive();
+    const tagged = commitBoth();
+    runs = [release(tagged, 20), ...runs];
+    expect(await storeBuild(tagged)).toBe("builds");
+    runs = [
+      release(tagged, 20),
+      { commit: first, updated: 41, jobs: [cutover("success", 40)] },
+    ];
+    expect(await storeBuild(tagged)).toBe("refused");
+  });
+
+  test("a commit that isn't on main is refused, and so is everything when GitHub can't answer", async () => {
+    const live = startLive();
+    git("checkout", "--quiet", "-b", "side");
+    expect(await storeBuild(commitApp())).toBe("refused");
+    await github.stop(true);
+    expect(await storeBuild(live)).toBe("refused");
   });
 });
 
