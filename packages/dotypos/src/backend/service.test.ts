@@ -5530,7 +5530,7 @@ const failureOutcomeInputs: readonly FailureOutcomeInput[] = [
     kind: "empty-array",
     operations: creationOutcomeOperations,
   },
-  ...[400, 401, 403, 404, 409, 412, 429, 500, 503].map(
+  ...[400, 401, 403, 404, 408, 409, 412, 429, 500, 503].map(
     (status): FailureOutcomeInput => ({
       label: `${status}`,
       kind: "status",
@@ -5751,8 +5751,15 @@ const failureOutcomeExpectation = (
       reason = "invalid-response";
       break;
     case "empty-array":
-      tag = "DotyposUnavailable";
-      reason = "empty-response";
+      // The answer doesn't show whether the reservation was stored.
+      tag =
+        operation === "createReservation"
+          ? "DotyposUncertain"
+          : "DotyposUnavailable";
+      reason =
+        operation === "createReservation"
+          ? "invalid-response"
+          : "empty-response";
       break;
     case "fetch-failed":
       tag = spec.kind === "read" ? "DotyposUnavailable" : "DotyposUncertain";
@@ -5770,6 +5777,12 @@ const failureOutcomeExpectation = (
       } else if (input.status === 404) {
         tag = "DotyposRejected";
         reason = "not-found";
+      } else if (
+        (input.status === 408 || input.status === 409) &&
+        operation === "createReservation"
+      ) {
+        tag = "DotyposUncertain";
+        reason = "invalid-response";
       } else if (
         (input.status === 409 || input.status === 412) &&
         spec.kind === "conditional"
@@ -6037,6 +6050,8 @@ type CreationRetryScenario = {
   readonly expectedTag?: string;
   readonly expectedReason?: string;
   readonly expectedHttpStatus?: number;
+  /** For `createReservation`, where the stored write stays unclear. */
+  readonly reservationUnclear?: true;
 };
 
 const creationRetryScenarios: readonly CreationRetryScenario[] = [
@@ -6060,6 +6075,16 @@ const creationRetryScenarios: readonly CreationRetryScenario[] = [
     expectedCustomerPostCount: 1,
     expectedTag: "DotyposUnavailable",
     expectedReason: "empty-response",
+    reservationUnclear: true,
+  },
+  {
+    label: "empty array, then 429",
+    steps: ["empty-array", "429", "429", "429"],
+    expectedPostCount: 4,
+    expectedCustomerPostCount: 1,
+    expectedTag: "DotyposUnavailable",
+    expectedReason: "empty-response",
+    reservationUnclear: true,
   },
   {
     label: "503 once",
@@ -6220,11 +6245,13 @@ describe("DotyposService creation retry guard", () => {
       return;
     }
 
+    const unclear =
+      operation === "createReservation" && scenario.reservationUnclear;
     expect(result).toMatchObject({
       _tag: "Failure",
       failure: {
-        _tag: scenario.expectedTag,
-        reason: scenario.expectedReason,
+        _tag: unclear ? "DotyposUncertain" : scenario.expectedTag,
+        reason: unclear ? "invalid-response" : scenario.expectedReason,
         operation,
         request,
         ...(scenario.expectedHttpStatus !== undefined && {

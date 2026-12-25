@@ -613,6 +613,67 @@ describe.skipIf(!postgresDatabase)(
         }
       );
 
+      test.each([
+        ["a session of its own", "pending"],
+        ["the assistant's session", "failed"],
+      ] as const)(
+        "an assistant that goes back to a lost booking keeps only it, with the other hold in %s",
+        async (_, earlierPayment) => {
+          const world = makeWorld(["answered", "lost"]);
+          const earlier = await agentRequest();
+          const { agent } = earlier.booking;
+          const selecting = (reservation: HoldRequest["reservation"]) => ({
+            ...earlier,
+            reservation,
+            booking: {
+              ...earlier.booking,
+              agent: {
+                clientId: requireValue(agent).clientId,
+                selectionKey: agentSelectionKeySchema.make(
+                  `selection-${crypto.randomUUID()}`
+                ),
+              },
+            },
+          });
+          const setEarlierPayment = (paymentState: Row["paymentState"]) =>
+            postgres.db
+              .update(workspaceReservations)
+              .set({ paymentState })
+              .where(
+                eq(
+                  workspaceReservations.agentSelectionKey,
+                  requireValue(agent).selectionKey
+                )
+              );
+          const lost = selecting(reservationWithCoffee);
+
+          const back = await Effect.gen(function* () {
+            yield* world.hold(earlier);
+            yield* setEarlierPayment("pending");
+            expect(yield* world.hold(lost).pipe(Effect.flip)).toBe(lostReply);
+            yield* setEarlierPayment(earlierPayment);
+            yield* world.hold(selecting(reservation));
+            return yield* world.hold(lost);
+          }).pipe(Effect.runPromise);
+
+          const held = (await rowsOf(earlier.booking.author)).filter(
+            ({ reservationState, paymentState }) =>
+              reservationState === "held" && paymentState === "not_started"
+          );
+          expect(back).toMatchObject({
+            kind: "reused",
+            reservation: { id: held[0]?.id },
+            earlierBookingReleased: true,
+          });
+          expect(held.map((row) => row.agentSelectionKey)).toEqual([
+            lost.booking.agent.selectionKey,
+          ]);
+          expect(world.active()).toHaveLength(
+            earlierPayment === "pending" ? 2 : 1
+          );
+        }
+      );
+
       test("an assistant's call that started before a lost create follows the call after it", async () => {
         const gate = () => Effect.runPromise(Deferred.make<void>());
         const [resolved, proceed] = await Promise.all([gate(), gate()]);

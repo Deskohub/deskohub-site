@@ -497,7 +497,8 @@ const buildTimeline = (row: SafeReservationRow) => {
     "hold_expired",
     "Reservation hold expired",
     "The held reservation reached its expiry time.",
-    row.reservationHoldExpiredAt,
+    // One that ended before Dotypos held it had no hold to expire.
+    row.reservationCreatedAt && row.reservationHoldExpiredAt,
     "warning"
   );
   add(
