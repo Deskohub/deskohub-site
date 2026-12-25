@@ -63,6 +63,9 @@ type NexiOrder = {
 
 const nexiOrders = new Map<string, NexiOrder>();
 let nexiIsDown = false;
+let nexiFailingPages = 0;
+/** What Nexi answered about each order, such as "POST 200". */
+const nexiAnswers = new Map<string, string[]>();
 
 const recordOperation = (order: NexiOrder, type: string, result: string) => {
   const operation: NexiOperation = {
@@ -89,6 +92,11 @@ export const nexi = {
   setDown: (down: boolean) => {
     nexiIsDown = down;
   },
+  /** Makes Nexi fail the next requests for a payment page. */
+  failNextPages: (times: number) => {
+    nexiFailingPages = times;
+  },
+  answersAbout: (orderId: string) => [...(nexiAnswers.get(orderId) ?? [])],
   /** The customer pays on the payment page: authorized, then captured. */
   pay: (orderId: string) => {
     recordOperation(nexiOrder(orderId), "AUTHORIZATION", "AUTHORIZED");
@@ -111,13 +119,22 @@ const nexiPrefix = "/api/phoenix-0.0/psp/api/v1";
 
 const answerNexi: Handler = (exchange) => {
   const { method, url, json, answer } = exchange;
+  const answerAbout = (orderId: string, status: number, body?: Json) => {
+    const answers = nexiAnswers.get(orderId) ?? [];
+    nexiAnswers.set(orderId, [...answers, `${method} ${status}`]);
+    return answer(status, body);
+  };
   if (nexiIsDown) return answer(503);
   const path = url.pathname.replace(nexiPrefix, "");
   if (method === "POST" && path === "/orders/hpp") {
     const order = json().order as Json;
     const orderId = String(order.orderId);
+    if (nexiFailingPages > 0) {
+      nexiFailingPages -= 1;
+      return answerAbout(orderId, 503);
+    }
     if (nexiOrders.has(orderId)) {
-      return answer(400, {
+      return answerAbout(orderId, 400, {
         errors: [{ code: "GW0030", description: "Duplicate order" }],
       });
     }
@@ -129,7 +146,7 @@ const answerNexi: Handler = (exchange) => {
       securityToken,
       operations: [],
     });
-    return answer(200, {
+    return answerAbout(orderId, 200, {
       orderId,
       hostedPage: `${url.origin}/pay/${orderId}`,
       securityToken,
@@ -138,7 +155,9 @@ const answerNexi: Handler = (exchange) => {
   const orderId = /^\/orders\/([^/]+)$/.exec(path)?.[1];
   if (method === "GET" && orderId) {
     const order = nexiOrders.get(decodeURIComponent(orderId));
-    if (!order) return answer(404, { errors: [{ code: "GW0014" }] });
+    if (!order) {
+      return answerAbout(orderId, 404, { errors: [{ code: "GW0014" }] });
+    }
     const total = (type: string, result: string) =>
       order.operations.some(
         ({ operationType, operationResult }) =>
@@ -146,7 +165,7 @@ const answerNexi: Handler = (exchange) => {
       )
         ? order.amount
         : "0";
-    return answer(200, {
+    return answerAbout(orderId, 200, {
       orderStatus: {
         order: {
           orderId: order.orderId,

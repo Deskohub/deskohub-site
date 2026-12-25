@@ -118,6 +118,17 @@ const expectations: Readonly<
     records: paidOnce,
     analytics: paidEvents(surface),
   }),
+  "paid after Nexi first failed to open the payment page": (surface) => ({
+    answers: {
+      // The server asked whether Nexi holds the order before asking again.
+      opened: ["POST 503", "GET 404", "POST 200"],
+      webhook: 200,
+      returned: confirmed,
+    },
+    records: paidOnce,
+    analytics: paidEvents(surface),
+    errors: ["api: Nexi hosted payment page request failed"],
+  }),
   "webhook and return at the same moment": (surface) => ({
     answers: { webhook: 200, later: confirmed },
     records: paidOnce,

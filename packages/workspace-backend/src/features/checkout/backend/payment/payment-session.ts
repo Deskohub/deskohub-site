@@ -4,12 +4,13 @@ import type {
   OrderId,
   OrderKind,
 } from "@deskohub/workspace-domain/features/order/order";
-import { Context, Effect } from "effect";
+import { Context, Data, Duration, Effect } from "effect";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { CheckoutError } from "../checkout/checkout-error";
 import {
   isProviderPaymentAttempt,
   type PaymentAttempt,
+  type ProviderPaymentAttempt,
   paymentAttemptLogFields,
 } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
@@ -20,9 +21,13 @@ import {
   type PaymentAdmissionDetailsFor,
 } from "./order-payment-handlers.service";
 import {
+  findProviderOrder,
   type PaymentCustomer,
   type PaymentProvider,
+  type PaymentProviderAdapter,
+  PaymentProviderError,
   PaymentProviders,
+  type PaymentReference,
   type PaymentSessionInput,
   type RetriedPaymentAttempt,
   type SavedCardPayment,
@@ -33,6 +38,96 @@ type AdmitHostedAttempt = (input: {
   readonly provider: PaymentProvider;
   readonly providerOrderId: string;
 }) => Effect.Effect<PaymentAttempt, PaymentLifecycleRepositoryError>;
+
+/**
+ * The provider holds the order of an attempt nobody got a page for. Its page
+ * may exist, so no other is created and the attempt keeps its hold.
+ */
+export class HostedPaymentOrderExistsError extends Data.TaggedError(
+  "HostedPaymentOrderExistsError"
+)<{ readonly message: string }> {}
+
+/** How long a customer waits for the provider to say whether it has an order. */
+export const hostedPaymentOrderLookupDeadline = Duration.seconds(3);
+
+/** Whether the provider holds the order, asked now. */
+const holdsProviderOrder = (
+  adapter: Pick<PaymentProviderAdapter, "lookup">,
+  reference: PaymentReference
+) =>
+  findProviderOrder(adapter, reference).pipe(
+    Effect.map((order) => order !== null),
+    Effect.timeoutOrElse({
+      duration: hostedPaymentOrderLookupDeadline,
+      orElse: () =>
+        Effect.fail(
+          new PaymentProviderError({
+            message: "The payment provider did not answer in time.",
+          })
+        ),
+    }),
+    Effect.tapError((cause) =>
+      Effect.logWarning("Hosted payment order lookup failed", { cause })
+    )
+  );
+
+/**
+ * Sends a creation again for an order the provider just said it doesn't
+ * hold. What the provider does with a repeated order id is unverified, so
+ * nothing relies on it: a page's address exists only in its creation's
+ * answer, and an attempt takes only one page (`attachProviderSession`). A
+ * refusal may mean that the earlier request went through after all: it ends
+ * the attempt only once the provider confirms that it still holds no order.
+ */
+const createAgain = <A>(
+  create: Effect.Effect<A, PaymentProviderError>,
+  holdsOrder: Effect.Effect<boolean, PaymentProviderError>
+) =>
+  create.pipe(
+    Effect.catchIf(
+      (error) => error.creationRejection !== undefined,
+      (error) =>
+        holdsOrder.pipe(
+          Effect.orElseSucceed(() => true),
+          Effect.flatMap((unproven) =>
+            Effect.fail(
+              unproven || error.creationRejection?.unpaidOutcome
+                ? new PaymentProviderError({
+                    message: error.message,
+                    cause: error.cause,
+                    ...(error.creationFailureStatus !== undefined && {
+                      creationFailureStatus: error.creationFailureStatus,
+                    }),
+                  })
+                : error
+            )
+          )
+        )
+    )
+  );
+
+/**
+ * Creates an attempt's page. When the provider answers with a fault of its
+ * own and then says that it holds no such order, creates it once more.
+ */
+const createOnceMoreAfterFault = <A>(
+  create: Effect.Effect<A, PaymentProviderError>,
+  holdsOrder: Effect.Effect<boolean, PaymentProviderError>
+) =>
+  create.pipe(
+    Effect.catchIf(
+      (error) => error.creationFaulted === true,
+      Effect.fnUntraced(function* (error: PaymentProviderError) {
+        const found = yield* holdsOrder.pipe(Effect.orElseSucceed(() => true));
+        if (found) return yield* error;
+        yield* Effect.logWarning(
+          "Hosted payment page creation repeated after a provider fault",
+          { providerStatus: error.creationFailureStatus }
+        );
+        return yield* createAgain(create, holdsOrder);
+      })
+    )
+  );
 
 /** Starts a hosted payment for a prepared order using the lifecycle operations of its kind. */
 export const makeStartPaymentSession = (
@@ -57,10 +152,22 @@ export const makeStartPaymentSession = (
         | {
             readonly details: PaymentAdmissionDetailsFor<Kind>;
             readonly admitProvider?: never;
+            readonly unopenedAttempt?: never;
           }
         | {
             readonly details?: never;
             readonly admitProvider: AdmitHostedAttempt;
+            readonly unopenedAttempt?: never;
+          }
+        | {
+            readonly details?: never;
+            readonly admitProvider?: never;
+            /**
+             * An admitted attempt whose page creation failed: its page is
+             * created now, unless the provider holds its order after all
+             * (`isUnopenedPaymentAttempt`).
+             */
+            readonly unopenedAttempt: ProviderPaymentAttempt;
           }
       ) & {
         readonly kind: Kind;
@@ -89,10 +196,13 @@ export const makeStartPaymentSession = (
 
     const { byKind } = yield* OrderPaymentHandlers;
     const providers = yield* PaymentProviders;
-    const provider = yield* providers.selectForCustomer(
-      input.customer,
-      input.retriedAttempt
-    );
+    const { unopenedAttempt } = input;
+    const provider = unopenedAttempt
+      ? unopenedAttempt.provider
+      : yield* providers.selectForCustomer(
+          input.customer,
+          input.retriedAttempt
+        );
     if (input.savedCard && provider !== "nexi") {
       return yield* new CheckoutError({
         code: "checkout_failed",
@@ -126,6 +236,9 @@ export const makeStartPaymentSession = (
       passReturnTarget
     );
     const prepared = yield* adapter.prepareSession({
+      ...(unopenedAttempt && {
+        providerOrderId: unopenedAttempt.providerOrderId,
+      }),
       ...(input.scheduledContract && {
         scheduledContract: input.scheduledContract,
       }),
@@ -143,26 +256,42 @@ export const makeStartPaymentSession = (
 
     yield* input.beforeAttempt;
 
+    const holdsOrder = holdsProviderOrder(adapter, {
+      providerOrderId: prepared.providerOrderId,
+      correlationId: input.correlationId,
+    });
+    if (unopenedAttempt && (yield* holdsOrder)) {
+      return yield* new HostedPaymentOrderExistsError({
+        message: "The payment provider already holds the attempt's order.",
+      });
+    }
+
     // Once the attempt exists, finish creating and attaching its hosted
     // page even when the action deadline passes. Nexi has no idempotency
     // key, so cutting the request off would leave an ambiguous `created`
     // attempt; the Nexi request timeout still bounds this section.
     return yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        const attempt = yield* input.admitProvider !== undefined
-          ? input.admitProvider({
-              provider,
-              providerOrderId: prepared.providerOrderId,
-            })
-          : handler.admitProvider({
-              orderId: input.orderId,
-              amount: input.amount,
-              locale: input.locale,
-              details: input.details,
-              provider,
-              providerOrderId: prepared.providerOrderId,
-              retriedAttempt: input.retriedAttempt,
-            });
+        const admitAttempt = () => {
+          if (input.unopenedAttempt) {
+            return Effect.succeed<PaymentAttempt>(input.unopenedAttempt);
+          }
+          return input.admitProvider
+            ? input.admitProvider({
+                provider,
+                providerOrderId: prepared.providerOrderId,
+              })
+            : handler.admitProvider({
+                orderId: input.orderId,
+                amount: input.amount,
+                locale: input.locale,
+                details: input.details,
+                provider,
+                providerOrderId: prepared.providerOrderId,
+                retriedAttempt: input.retriedAttempt,
+              });
+        };
+        const attempt = yield* admitAttempt();
         if (
           input.admitProvider &&
           isProviderPaymentAttempt(attempt) &&
@@ -202,14 +331,21 @@ export const makeStartPaymentSession = (
           });
         }
         yield* Effect.annotateLogsScoped(paymentAttemptLogFields(attempt));
-        yield* Effect.logInfo("Checkout payment attempt created");
+        yield* Effect.logInfo(
+          unopenedAttempt
+            ? "Checkout payment attempt without a page resumed"
+            : "Checkout payment attempt created"
+        );
 
         yield* Effect.logInfo(
           provider === "nexi"
             ? "Nexi hosted payment page creation started"
             : "Mock hosted payment page creation started"
         );
-        const hostedPaymentPage = yield* prepared.create.pipe(
+        const createPage = unopenedAttempt
+          ? createAgain(prepared.create, holdsOrder)
+          : createOnceMoreAfterFault(prepared.create, holdsOrder);
+        const hostedPaymentPage = yield* createPage.pipe(
           Effect.tapError(
             Effect.fnUntraced(function* (cause) {
               const providerStatus = cause.creationFailureStatus;
@@ -255,10 +391,9 @@ export const makeStartPaymentSession = (
                   ? unpaidOutcomeColumns("fallback_eligible")
                   : creationRejection),
                 ...(providerStatus !== undefined && { providerStatus }),
-                ...(requestNotSent && {
-                  fromAttemptStates: ["created"],
-                  requireTransition: true,
-                }),
+                // Never an attempt another request has given its page.
+                fromAttemptStates: ["created"],
+                ...(requestNotSent && { requireTransition: true }),
               });
               if (transition.changed) {
                 yield* analytics.paymentFailed({
