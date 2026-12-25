@@ -21,7 +21,6 @@ import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repos
 import { makeReviewSandboxOwnership } from "../review-accounts/backend/review-sandbox-ownership";
 import { CheckoutPaymentPageService } from "./backend/checkout/checkout-payment-page.service";
 import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
-import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
 import {
@@ -29,6 +28,7 @@ import {
   PaymentProviderError,
   type PaymentReference,
 } from "./backend/payment/payment-provider";
+import { testPaymentProvider } from "./backend/payment/payment-providers";
 import { checkoutAccountAuthentication } from "./checkout-discount-runtime";
 
 export const reservationPaymentAuthorization = Effect.gen(function* () {
@@ -111,7 +111,6 @@ export const checkoutProviderLookup = Effect.fnUntraced(function* (
     Config.withDefault("")
   );
   const timeout = getNexiRequestTimeoutMilliseconds(stage);
-  const mockEnabled = stage === "preview" && mockPayments;
   const nexi = checkoutNexiService(timeout);
   // Only a Nexi attempt needs Nexi's runtime settings. Mock and already
   // closed orders do not consult that provider.
@@ -127,9 +126,7 @@ export const checkoutProviderLookup = Effect.fnUntraced(function* (
           })
       )
     );
-  const mock = mockEnabled
-    ? yield* makeMockPaymentProvider(Effect.succeed(true))
-    : undefined;
+  const mock = mockPayments ? yield* testPaymentProvider : undefined;
   return {
     timeout: Duration.millis(timeout),
     lookup: (provider: PaymentProvider) =>

@@ -36,10 +36,11 @@ import { FioAccounts } from "@deskohub/workspace-backend/features/checkout/backe
 import { FioMovements } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-movements.service";
 import { publishFioPollJob } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-poll-queue";
 import { WorkspaceCheckoutNetworkDetailsService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/network-details.service";
-import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { WorkspaceReservationEmailService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { ReservationHoldCleanupScheduleService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { FioPaymentSettlementService } from "@deskohub/workspace-backend/features/checkout/backend/payment/fio-payment-settlement.service";
+import { latePaymentRecoveryTopic } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue.service";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
 import { PaymentProviders } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/late-payment-recovery.repository";
@@ -47,12 +48,9 @@ import { PaymentLifecycleRepository } from "@deskohub/workspace-backend/features
 import { QrPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/qr-payment.repository";
 import {
   checkoutPaymentMode,
-  enqueueLatePaymentRecovery,
-  enqueuePaidFulfillment,
   getCheckoutUrls,
   getProviderRuntime,
-  orderHandlers,
-  publishFioPollWake,
+  paymentFinalizationRuntime,
 } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
 import {
   authorizeMockPaymentRpc,
@@ -276,20 +274,14 @@ test.each(["nexi", "fallback"] as const)(
     const { runtime, checkout } = await Effect.runPromise(
       onApi(
         Effect.all({
-          runtime: getProviderRuntime(mode),
+          runtime: paymentFinalizationRuntime({
+            provider: mode,
+            publisher: Layer.mock(QueuePublisher)({}),
+            analytics: Layer.mock(CheckoutAnalytics)({}),
+            fulfillReservation: "queued",
+          }),
           checkout: getCheckoutUrls,
         }).pipe(Effect.provide(database.layer))
-      )
-    );
-    const handlers = orderHandlers(Layer.mock(QueuePublisher)({})).pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          database.layer,
-          Layer.mock(WorkspaceReservationRepository)({}),
-          Layer.mock(PaymentLifecycleRepository)({}),
-          Layer.mock(PaidFulfillmentQueueService)({}),
-          Layer.mock(LatePaymentRecoveryRepository)({})
-        )
       )
     );
     let attempts = 0;
@@ -322,10 +314,15 @@ test.each(["nexi", "fallback"] as const)(
         }).pipe(
           Effect.scoped,
           Effect.provide(
-            Layer.mergeAll(
-              runtime.providers,
-              handlers,
-              Layer.mock(CheckoutAnalytics)({})
+            runtime.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  database.layer,
+                  Layer.mock(WorkspaceReservationRepository)({}),
+                  Layer.mock(PaymentLifecycleRepository)({}),
+                  Layer.mock(LatePaymentRecoveryRepository)({})
+                )
+              )
             )
           )
         )
@@ -408,13 +405,13 @@ const workerInvokers = manualPreviewWorkerInvokers;
 const paymentPublications = [
   {
     topic: "workspace-paid-fulfillment",
-    publication: enqueuePaidFulfillment({
+    publication: paidFulfillmentTopic.publish({
       orderId: reservationIdForOrder(orderId),
     }),
   },
   {
     topic: "workspace-late-payment-recovery",
-    publication: enqueueLatePaymentRecovery({
+    publication: latePaymentRecoveryTopic.publish({
       paymentAttemptId: paymentAttemptIdSchema.make(
         "01a24fb1-f37f-75c0-a1e4-8189ed2a94cb"
       ),
@@ -1120,7 +1117,7 @@ const fioDeliveryId = "0b5c8f1e-3d4a-4b6c-9e8f-1a2b3c4d5e6f";
 
 /** The checkout wake and the poller's delayed requeue. */
 const fioPollPublications = {
-  "checkout wake": publishFioPollWake({
+  "checkout wake": publishFioPollJob({
     accountKey: fioAccountKey,
     deliveryId: fioDeliveryId,
   }),

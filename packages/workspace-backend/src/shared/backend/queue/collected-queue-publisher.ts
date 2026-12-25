@@ -1,5 +1,9 @@
-import { Effect, Layer, Schedule } from "effect";
-import { type QueuePublication, QueuePublisher } from "./queue-publisher";
+import { type Duration, Effect, Layer, Schedule } from "effect";
+import {
+  QueueMessageSendError,
+  type QueuePublication,
+  QueuePublisher,
+} from "./queue-publisher";
 import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
 /**
@@ -36,10 +40,30 @@ const publishWithRetries =
 
 /**
  * Sends each publication at once with the same retries, so the step that
- * produced it fails when its message can't be queued.
+ * produced it fails when its message can't be queued. `within` bounds all of
+ * a message's tries together, for a step a customer waits on.
  */
-export const retryingQueuePublisher = (publisher: QueuePublisher["Service"]) =>
-  Layer.succeed(QueuePublisher, { publish: publishWithRetries(publisher) });
+export const retryingQueuePublisher = (
+  publisher: QueuePublisher["Service"],
+  { within }: { readonly within?: Duration.Duration } = {}
+) => {
+  const publish = publishWithRetries(publisher);
+  return Layer.succeed(QueuePublisher, {
+    publish:
+      within === undefined
+        ? publish
+        : (publication) =>
+            publish(publication).pipe(
+              Effect.timeoutOrElse({
+                duration: within,
+                orElse: () =>
+                  Effect.fail(
+                    new QueueMessageSendError({ topic: publication.topic })
+                  ),
+              })
+            ),
+  });
+};
 
 /**
  * Publishes collected queue messages under their original idempotency keys.

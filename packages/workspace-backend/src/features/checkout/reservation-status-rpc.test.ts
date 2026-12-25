@@ -31,16 +31,16 @@ import {
   type CheckoutStatusViewModel,
   ReservationCheckoutStatus,
 } from "./backend/checkout/reservation-checkout-status.service";
+import { publishFioPollJob } from "./backend/fio/fio-poll-queue";
 import type { PaidFulfillmentQueueError } from "./backend/fulfillment/paid-fulfillment-queue.service";
-import {
-  enqueueLatePaymentRecovery,
-  enqueuePaidFulfillment,
-  publishFioPollWake,
-} from "./checkout-payment-runtime";
+import { paidFulfillmentTopic } from "./backend/fulfillment/paid-fulfillment-queue-publication";
+import { latePaymentRecoveryTopic } from "./backend/payment/late-payment-recovery-queue.service";
 import { recordSentPaymentAnalytics } from "./sent-payment-analytics.test-utils";
 
 const sent = await recordSentPaymentAnalytics();
-const { paymentAnalytics } = await import("./reservation-payment-rpc");
+const { paymentAnalytics } = await import(
+  "./backend/analytics/captured-payment-analytics"
+);
 const { makeRefreshReservationStatusRpc, ReservationStatusAuthorization } =
   await import("./reservation-status-rpc");
 
@@ -245,12 +245,12 @@ test("publishes the paid fulfillment, Fio poll wake and late-payment recovery th
         yield* invalidation.invalidate([
           workspaceCacheTag(workspaceCacheTags.reservationRecords),
         ]);
-        yield* enqueuePaidFulfillment({ orderId });
-        yield* publishFioPollWake({
+        yield* paidFulfillmentTopic.publish({ orderId });
+        yield* publishFioPollJob({
           accountKey: "synthetic-account",
           deliveryId: "delivery-1",
         });
-        yield* enqueueLatePaymentRecovery({ paymentAttemptId });
+        yield* latePaymentRecoveryTopic.publish({ paymentAttemptId });
         return paidStatus;
       }).pipe(Effect.provide(collectQueuePublications(publications))),
   });
