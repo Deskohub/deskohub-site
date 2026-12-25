@@ -314,34 +314,29 @@ const reloadSignedIn = (device: E2EBrowserSession) =>
     )
   );
 
-/** How long the page may take to read the session again after a grant. */
-const sessionReadAfterGrantMs = 5_000;
-
 /**
  * Turning the preference on makes the page read its session again. When that
- * read is rate limited, the page no longer knows its account and wouldn't apply
- * a withdrawal to this device, although it says that it was saved. That is a
- * weakness of the page, which this test doesn't cover: the runner's many
- * sign-ins cause the limit, so the device signs in again after the delay.
- * Exported for its colocated test.
+ * read is rate limited, the page no longer knows its account and doesn't apply
+ * a withdrawal to this device, although it says that it was saved. The runner's
+ * many sign-ins cause that limit, so a withdrawal that failed after it starts
+ * over once, after the delay asked for. The page has the same weakness while
+ * the read is still running, or after it failed otherwise: those withdrawals
+ * must keep failing. `sessionReads` holds the reads since the grant. Exported
+ * for its colocated test.
  */
-export const recoverRateLimitedSession = <E, R>(
+export const withdrawOrStartOver = <E, R, E2, R2>(
   sessionReads: readonly MirrorResponse[],
-  signInAgain: () => Effect.Effect<void, E, R>
+  withdraw: Effect.Effect<void, E, R>,
+  startOver: Effect.Effect<void, E2, R2>
 ) =>
-  Effect.sync(() => sessionReads.length).pipe(
-    Effect.repeat({
-      schedule: Schedule.spaced("100 millis"),
-      while: (reads) => reads === 0,
-    }),
-    Effect.timeoutOption(sessionReadAfterGrantMs),
-    Effect.flatMap(() => {
+  withdraw.pipe(
+    Effect.catch((failure): Effect.Effect<void, E | E2, R2> => {
       const last = sessionReads.at(-1);
-      if (!last || !isRateLimitedSessionRead(last)) return Effect.void;
-      log("The session read after the analytics grant was rate limited");
-      return Effect.sleep(retryAfterOf(last)).pipe(
-        Effect.andThen(Effect.suspend(signInAgain))
+      if (!last || !isRateLimitedSessionRead(last)) return Effect.fail(failure);
+      log(
+        "The withdrawal failed after a rate-limited session read; starting over"
       );
+      return Effect.sleep(retryAfterOf(last)).pipe(Effect.andThen(startOver));
     })
   );
 
@@ -567,8 +562,7 @@ const exercisePreferenceOnDevice = Effect.fn("exercisePreferenceOnDevice")(
         });
       }
     );
-    for (const granted of [true, false]) {
-      sessionReads.length = 0;
+    const decide = Effect.fnUntraced(function* (granted: boolean) {
       yield* toggleAccountPreference(device, granted);
       const recording = yield* requireRecordedPreference(
         input.accountId,
@@ -582,24 +576,29 @@ const exercisePreferenceOnDevice = Effect.fn("exercisePreferenceOnDevice")(
         );
       }
       knownIds = recording.knownIds;
-      if (granted) {
-        yield* recoverRateLimitedSession(sessionReads, () =>
-          reloadSignedIn(device).pipe(
-            Effect.andThen(
-              driveDevice(
-                device,
-                "assert initial analytics preference",
-                (page) =>
-                  expectSwitchStates(page, { account: true, device: true })
-              )
-            )
-          )
-        );
-        knownIds = new Set(
-          (yield* readAnalyticsDecisions(input.accountId)).map(({ id }) => id)
-        );
-      }
-    }
+    });
+    const startOver = Effect.gen(function* () {
+      // Only the device missed the withdrawal: the account holds exactly one,
+      // which the device takes over when it signs in.
+      const { knownIds: idsAfterWithdrawal } = yield* requireRecordedPreference(
+        input.accountId,
+        knownIds,
+        "withdraw"
+      );
+      knownIds = idsAfterWithdrawal;
+      yield* reloadSignedIn(device);
+      yield* driveDevice(
+        device,
+        "assert initial analytics preference",
+        (page) => expectSwitchStates(page, { account: false, device: false })
+      );
+      yield* decide(true);
+      yield* decide(false);
+    });
+
+    sessionReads.length = 0;
+    yield* decide(true);
+    yield* withdrawOrStartOver(sessionReads, decide(false), startOver);
   }
 );
 
