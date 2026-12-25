@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
-import { PaymentProviderError } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
@@ -112,12 +111,8 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
       new CheckoutError({
         code: checkout.reason,
         message: "Checkout submission rejected.",
-        ...(checkout.paymentPageUnavailable && {
-          cause: new PaymentProviderError({
-            message: "The payment page could not be opened.",
-          }),
-        }),
-      })
+      }),
+      checkout.paymentPageUnavailable
     );
   }
   if (result.forgetReferral) {

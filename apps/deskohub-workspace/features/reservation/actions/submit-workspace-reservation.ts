@@ -30,7 +30,10 @@ export const submitWorkspaceReservation = (
 
 export const checkoutSubmissionError = (
   locale: SubmitReservationInput["locale"],
-  error: CheckoutError
+  error: CheckoutError,
+  /** The payment page couldn't be opened; paying again asks for it anew. */
+  paymentPageUnavailable = error.cause instanceof PaymentProviderError &&
+    error.cause.pageCanBeAskedForAgain
 ) =>
   new PublicSafeActionError({
     message: Match.value(error.code).pipe(
@@ -63,12 +66,11 @@ export const checkoutSubmissionError = (
                 reservation: unavailable.reservation,
               })
           ),
-          Match.when(Match.instanceOf(PaymentProviderError), (failure) =>
-            failure.pageCanBeAskedForAgain
+          Match.orElse(() =>
+            paymentPageUnavailable
               ? m.checkoutStatusOpenPaymentPageError({}, { locale })
               : m.reservationErrorMessage({}, { locale })
-          ),
-          Match.orElse(() => m.reservationErrorMessage({}, { locale }))
+          )
         )
       ),
       // Other callers tell missing consents apart; the site

@@ -283,14 +283,12 @@ test.each([
     new CheckoutError({
       code: "checkout_failed",
       message: "Checkout submission rejected.",
-      cause: new PaymentProviderError({
-        message: "The payment page could not be opened.",
-      }),
     }),
+    true,
   ],
 ] as const)(
   "maps a refused checkout to the local submission error",
-  async (checkout, error) => {
+  async (checkout, error, paymentPageUnavailable = false) => {
     reply = {
       result: {
         checkout,
@@ -300,7 +298,7 @@ test.each([
       invalidated: [],
     };
     expect(await submit()).toEqual(
-      Exit.fail(checkoutSubmissionError("cs-CZ", error))
+      Exit.fail(checkoutSubmissionError("cs-CZ", error, paymentPageUnavailable))
     );
   }
 );
