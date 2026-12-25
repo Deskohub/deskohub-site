@@ -329,10 +329,11 @@ export const recoverRateLimitedSession = <E, R>(
   sessionReads: readonly MirrorResponse[],
   signInAgain: () => Effect.Effect<void, E, R>
 ) =>
-  Effect.suspend(() =>
-    sessionReads.length > 0 ? Effect.void : Effect.fail("unread" as const)
-  ).pipe(
-    Effect.retry(Schedule.spaced("100 millis")),
+  Effect.sync(() => sessionReads.length).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced("100 millis"),
+      while: (reads) => reads === 0,
+    }),
     Effect.timeoutOption(sessionReadAfterGrantMs),
     Effect.flatMap(() => {
       const last = sessionReads.at(-1);
