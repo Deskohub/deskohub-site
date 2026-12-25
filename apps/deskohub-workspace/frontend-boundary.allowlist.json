@@ -618,7 +618,6 @@
   "features/reservation/backend/reservation-on-site-details.ts",
   "features/reservation/backend/reservation-product-details-backfill.service.ts",
   "features/reservation/backend/reservation-records.ts",
-  "features/reservation/backend/reservation-supersession.ts",
   "features/reservation/backend/reservation-visits.service.ts",
   "features/reservation/backend/reservation-visits.test-utils.ts",
   "features/reservation/backend/reservation-withdrawals.ts",

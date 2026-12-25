@@ -948,6 +948,7 @@ const runReusableReservationScenario = async (input: {
       findLatestByAgentSelectionKey,
       findLatestByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findSupersedableByAgentClient,
+      hasLatePayment: () => Effect.succeed(false),
       findCurrentByCheckoutSessionKey:
         input.findCurrentByCheckoutSessionKey ??
         mock(() => Effect.succeed(null)),
@@ -1265,6 +1266,7 @@ const runMeetingRoomNewHoldScenario = async (
     } satisfies IWorkspaceAvailabilityService),
     Layer.mock(WorkspaceReservationRepository, {
       findByAttemptKeys: mock(() => Effect.succeed(null)),
+      hasLatePayment: () => Effect.succeed(false),
       findCurrentByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findStoredCheckoutSessionKey: mock(() => Effect.succeed(null)),
       createDraft,

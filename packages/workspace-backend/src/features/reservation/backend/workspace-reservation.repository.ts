@@ -110,7 +110,7 @@ import {
   appendReservationAuditEvent,
   type ReservationAuditAttempt,
 } from "./reservation-audit";
-import { supersedableReservationPaymentStates } from "./reservation-supersession";
+import { isSupersedableRow } from "./reservation-supersession";
 import {
   decodeRows,
   encode,
@@ -122,6 +122,7 @@ import {
   decodeWorkspaceReservation,
   findWithdrawnReservationsWithDatabase,
   findWorkspaceReservationByIdWithDatabase,
+  hasLatePayment,
   isWorkspaceBookingRunningWithDatabase,
   isWorkspaceReservationWithdrawnWithDatabase,
   selectCurrentWorkspaceReservationBySessionKey,
@@ -377,7 +378,7 @@ export interface IWorkspaceReservationRepository {
   >;
   /**
    * The account's holds through one agent client that a new booking may
-   * still supersede: held, with no payment pending or completed.
+   * still supersede (`reservation-supersession.ts`).
    */
   readonly findSupersedableByAgentClient: (input: {
     readonly authorAccountId: CustomerAccountId;
@@ -386,6 +387,10 @@ export interface IWorkspaceReservationRepository {
     readonly WorkspaceReservation[],
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
+  /** Whether money arrived on the reservation after its payment had ended. */
+  readonly hasLatePayment: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   readonly findCurrentByCheckoutSessionKey: (
     checkoutSessionKey: CheckoutSessionKey
   ) => Effect.Effect<
@@ -1752,11 +1757,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                   input.authorAccountId
                 ),
                 eq(workspaceReservations.agentClientId, input.agentClientId),
-                eq(workspaceReservations.reservationState, "held"),
-                inArray(
-                  workspaceReservations.paymentState,
-                  supersedableReservationPaymentStates
-                )
+                isSupersedableRow
               )
             )
             .orderBy(
@@ -1765,6 +1766,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             );
           return yield* Effect.forEach(rows, decodeWorkspaceReservation);
         }),
+        hasLatePayment: (id) => hasLatePayment(db, id),
         findCurrentByCheckoutSessionKey: Effect.fn(
           "workspaceReservations.findCurrentByCheckoutSessionKey"
         )(
@@ -2178,6 +2180,13 @@ export class WorkspaceReservationRepository extends Context.Service<
         claimSupersessionCancellation: Effect.fn(
           "workspaceReservations.claimSupersessionCancellation"
         )(function* (id) {
+          // Lock before reading the recoveries, so a late payment committing
+          // during the lock wait is visible to the next statement.
+          yield* db
+            .select({ id: workspaceReservations.id })
+            .from(workspaceReservations)
+            .where(eq(workspaceReservations.id, id))
+            .for("update");
           const [claimed] = yield* db
             .update(workspaceReservations)
             .set({
@@ -2185,20 +2194,10 @@ export class WorkspaceReservationRepository extends Context.Service<
               cancellationCause: "checkout_superseded",
               updatedAt: Temporal.Now.instant(),
             })
-            .where(
-              and(
-                eq(workspaceReservations.id, id),
-                isNull(workspaceReservations.passId),
-                eq(workspaceReservations.reservationState, "held"),
-                inArray(
-                  workspaceReservations.paymentState,
-                  supersedableReservationPaymentStates
-                )
-              )
-            )
+            .where(and(eq(workspaceReservations.id, id), isSupersedableRow))
             .returning();
           return yield* decodeOptionalWorkspaceReservation(claimed);
-        }),
+        }, transaction),
         claimRequestedCancellation,
         markCancelled: Effect.fn("workspaceReservations.markCancelled")(
           function* (input) {

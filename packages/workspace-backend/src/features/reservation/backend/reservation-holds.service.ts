@@ -89,7 +89,7 @@ import {
   deriveAgentCheckoutAttemptId,
 } from "./booking-agent";
 import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
-import { supersedableReservationPaymentStates } from "./reservation-supersession";
+import { findSupersedableHold } from "./reservation-supersession";
 import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
@@ -917,12 +917,6 @@ const wasNeverHeld = (reservation: WorkspaceReservation) =>
       reservation.reservationHoldExpiresAt
     ) >= 0);
 
-const mustRotateCheckoutSession = (reservation: WorkspaceReservation) =>
-  reservation.reservationState !== "held" ||
-  !supersedableReservationPaymentStates.some(
-    (paymentState) => paymentState === reservation.paymentState
-  );
-
 /** One request's claim on a draft's hold creation. */
 type HoldCreationClaim = {
   readonly id: WorkspaceReservationId;
@@ -1245,10 +1239,11 @@ const leaveReservationSession = (input: {
     : rotateCheckoutSession(input);
 };
 
-const getSessionReservationAction = (
+const getSessionReservationAction = Effect.fnUntraced(function* (
+  reservations: IWorkspaceReservationRepository,
   reservation: WorkspaceReservation,
   authorAccountId: CustomerAccountId | null
-) => {
+) {
   if (
     reservation.reservationState === "draft" &&
     reservation.holdOutcome === "entry_pack_unavailable"
@@ -1260,13 +1255,14 @@ const getSessionReservationAction = (
   )
     return "adopt";
   if (isSessionReservationPending(reservation)) return "wait";
-  if (
-    mustRotateCheckoutSession(reservation) ||
-    isAnotherAccountsReservation(reservation, authorAccountId)
-  )
+  if (isAnotherAccountsReservation(reservation, authorAccountId))
     return "rotate";
-  return "supersede";
-};
+  const supersedableHold = yield* findSupersedableHold(
+    reservation,
+    reservations.hasLatePayment(reservation.id)
+  );
+  return supersedableHold ? "supersede" : "rotate";
+});
 
 type DraftAttemptSelection = Pick<
   ReservationDraftRequest,
@@ -1335,7 +1331,7 @@ const findSessionHoldToSupersede = Effect.fnUntraced(function* (
         !isReplaced(existingAttempt)
       )
         return;
-      const next = yield* continueExistingAttempt({
+      const next = yield* continueExistingAttempt(reservations, {
         ...input,
         checkoutSessionId,
         reservation: existingAttempt,
@@ -1352,7 +1348,8 @@ const findSessionHoldToSupersede = Effect.fnUntraced(function* (
     );
     if (!current) return;
 
-    const action = getSessionReservationAction(
+    const action = yield* getSessionReservationAction(
+      reservations,
       current,
       input.author.authorAccountId
     );
@@ -1584,6 +1581,7 @@ const findSettledAttemptReservation = Effect.fnUntraced(function* (
 
 /** Resumes the attempt's own reservation, rotates past it, or refuses it. */
 const continueExistingAttempt = Effect.fnUntraced(function* (
+  reservations: IWorkspaceReservationRepository,
   input: Parameters<typeof leaveReservationSession>[0]
 ) {
   const { checkoutSessionId, reservation: existingAttempt } = input;
@@ -1594,8 +1592,7 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
   }
   if (
     existingAttempt.reservationState === "draft" ||
-    (isReusableSubmissionReservation(existingAttempt) &&
-      !mustRotateCheckoutSession(existingAttempt))
+    isReusableSubmissionReservation(existingAttempt)
   ) {
     return {
       kind: "prepared",
@@ -1612,7 +1609,11 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
     });
   }
 
-  if (mustRotateCheckoutSession(existingAttempt)) {
+  const supersedableHold = yield* findSupersedableHold(
+    existingAttempt,
+    reservations.hasLatePayment(existingAttempt.id)
+  );
+  if (!supersedableHold) {
     return yield* leaveReservationSession(input);
   }
 
@@ -1736,7 +1737,8 @@ const resolveSessionReservation = Effect.fnUntraced(function* (input: {
   readonly checkoutAttemptKey: CheckoutAttemptKeys["current"];
 }) {
   const { checkoutSessionId, currentReservation, request } = input;
-  const action = getSessionReservationAction(
+  const action = yield* getSessionReservationAction(
+    input.services.reservations,
     currentReservation,
     request.draft.authorAccountId
   );
@@ -1864,7 +1866,7 @@ const prepareDraftInSession = Effect.fnUntraced(function* (
     request
   );
   if (existingAttempt) {
-    return yield* continueExistingAttempt({
+    return yield* continueExistingAttempt(reservations, {
       checkoutSessionId,
       checkoutAttemptId: request.checkoutAttemptId,
       reservation: existingAttempt,
@@ -1939,9 +1941,9 @@ export const getAgentHoldBookedAt = (reservation: WorkspaceReservation) =>
  * starts a new attempt. The agent session's current hold is superseded as
  * usual, but once that session's reservation can't be superseded, such as a
  * paid one, every new request rotates into a fresh session, which would leave
- * the client's previous hold open beside the new one. A hold with a pending
- * or completed payment is never cancelled, nor is another client's or another
- * account's.
+ * the client's previous hold open beside the new one. Only a hold
+ * `reservation-supersession.ts` lets go is cancelled, never another client's
+ * or another account's.
  */
 type AgentHoldScope = {
   readonly authorAccountId: CustomerAccountId;

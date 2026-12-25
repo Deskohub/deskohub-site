@@ -5,12 +5,12 @@ export {
   type PayStateCheckoutView,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-checkout-view";
 
+import { findSupersedableHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { Effect, Layer, Option } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { Locale } from "@/features/i18n";
-import { isReservationSupersedable } from "@/features/reservation/backend/reservation-supersession";
 import {
   getBookedPeopleQuery,
   ReservationInvitees,
@@ -41,8 +41,11 @@ export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
   const reservation = yield* reservations.findById(state.orderId);
   if (
     reservation?.reservationDetails.kind !== kind ||
-    !isReservationSupersedable(reservation) ||
-    !reservation.reservationHoldExpiresAt
+    !reservation.reservationHoldExpiresAt ||
+    !(yield* findSupersedableHold(
+      reservation,
+      reservations.hasLatePayment(reservation.id)
+    ))
   ) {
     return Option.none<CheckoutOfficeSelection>();
   }

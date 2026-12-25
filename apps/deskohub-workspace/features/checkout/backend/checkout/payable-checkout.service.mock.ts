@@ -1,3 +1,4 @@
+import { findSupersedableHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import { Effect, Layer } from "effect";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import type { CheckoutUnavailableError } from "./checkout-unavailable";
@@ -12,8 +13,8 @@ import {
 /**
  * A `PayableCheckout` that opens real Pay-state tokens with the test key ring
  * and answers payability with `confirm`: the reservation it returns is
- * payable, and its failure is the checkout's. Each `open` and `reconfirm`
- * calls `confirm` once.
+ * payable, and its failure is the checkout's. Each `open`, `reconfirm` and
+ * `findReplaceableHold` calls `confirm` once. No money arrived late.
  */
 export const PayableCheckoutMock = (
   confirm: (
@@ -45,6 +46,13 @@ export const PayableCheckoutMock = (
             Effect.flatMap(reconfirm)
           ),
         reconfirm,
+        findReplaceableHold: (state) =>
+          confirm(state).pipe(
+            Effect.flatMap((reservation) =>
+              findSupersedableHold(reservation, Effect.succeed(false))
+            ),
+            Effect.catchTag("CheckoutUnavailableError", () => Effect.undefined)
+          ),
       });
     })
   );

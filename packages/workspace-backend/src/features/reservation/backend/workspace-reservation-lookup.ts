@@ -9,6 +9,7 @@ import {
 } from "../../../db/database.service";
 import { retryDatabaseRead } from "../../../db/retry-database-read";
 import {
+  latePaymentRecoveries,
   reservationAccessGrants,
   type WorkspaceReservationRow,
   workspaceReservations,
@@ -38,6 +39,19 @@ export const decodeOptionalWorkspaceReservation = (
 export const decodeWorkspaceReservation = (
   reservation: WorkspaceReservationRow
 ) => decodeRow(reservation).pipe(Effect.map(withReservationKindFields));
+
+/** Whether money arrived on the reservation after its payment had ended. */
+export const hasLatePayment = Effect.fn("workspaceReservations.hasLatePayment")(
+  function* (db: WorkspaceDatabaseClient, id: WorkspaceReservationId) {
+    const rows = yield* db
+      .select({ id: latePaymentRecoveries.workspaceReservationId })
+      .from(latePaymentRecoveries)
+      .where(eq(latePaymentRecoveries.workspaceReservationId, id))
+      .limit(1);
+    return rows.length > 0;
+  },
+  retryDatabaseRead
+);
 
 export const findWorkspaceReservationByIdWithDatabase = Effect.fn(
   "workspaceReservations.findById"

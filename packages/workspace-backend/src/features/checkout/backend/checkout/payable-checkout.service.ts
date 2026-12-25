@@ -16,11 +16,13 @@ import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos
 import type { SealedStateTokenError } from "../../../../shared/sealed-state";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { findReservationEntryClaim } from "../../../passes/backend/reservation-entry-claim";
+import { findSupersedableHold } from "../../../reservation/backend/reservation-supersession";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
   decodeOptionalWorkspaceReservation,
   findWorkspaceReservationByIdWithDatabase,
+  hasLatePayment,
   selectCurrentWorkspaceReservationBySessionKey,
   type WorkspaceReservation,
 } from "../../../reservation/backend/workspace-reservation-lookup";
@@ -112,6 +114,17 @@ export interface IPayableCheckout {
     OpenCheckout,
     CheckoutUnavailableError | PayableCheckoutReadError
   >;
+  /**
+   * The hold a new booking made from an opened Pay state would release, or
+   * undefined when it would release none: its order is no longer payable as
+   * `reconfirm` says, or `reservation-supersession.ts` keeps its hold.
+   */
+  readonly findReplaceableHold: (
+    state: SignedPayState
+  ) => Effect.Effect<
+    DotyposReservationId | undefined,
+    PayableCheckoutReadError
+  >;
 }
 
 const payableReservationReads = (db: WorkspaceDatabaseClient) => ({
@@ -129,6 +142,7 @@ const payableReservationReads = (db: WorkspaceDatabaseClient) => ({
     ),
   findEntryPackClaim: (id: WorkspaceReservationId) =>
     findReservationEntryClaim(db, id),
+  hasLatePayment: (id: WorkspaceReservationId) => hasLatePayment(db, id),
 });
 
 export class PayableCheckout extends Context.Service<
@@ -305,6 +319,20 @@ export class PayableCheckout extends Context.Service<
             return yield* reconfirm(state, input.blockPaymentRetry);
           }),
           reconfirm,
+          findReplaceableHold: Effect.fn("payableCheckout.findReplaceableHold")(
+            (state) =>
+              reconfirm(state).pipe(
+                Effect.flatMap(({ reservation }) =>
+                  findSupersedableHold(
+                    reservation,
+                    reservations.hasLatePayment(reservation.id)
+                  )
+                ),
+                Effect.catchTag("CheckoutUnavailableError", () =>
+                  Effect.undefined
+                )
+              )
+          ),
         });
       })
     );
