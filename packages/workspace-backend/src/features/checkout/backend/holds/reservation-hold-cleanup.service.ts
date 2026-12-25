@@ -716,6 +716,7 @@ function makeReservationHoldCleanupServiceLayer(
                   )
                 )
               );
+            // The expired holds still get their sweep when one of these fails.
             const overdueCreations = yield* reservations
               .selectOverdueHoldCreations(input)
               .pipe(
@@ -724,10 +725,21 @@ function makeReservationHoldCleanupServiceLayer(
                     cause,
                   })
                 ),
-                // The expired holds still get their sweep.
                 Effect.orElseSucceed(() => [])
               );
-            const orders = [...expiredHolds, ...overdueCreations];
+            const failedReleases = yield* reservations
+              .selectFailedHoldReleases(input)
+              .pipe(
+                Effect.tapError((cause) =>
+                  Effect.logError("Failed hold release selection failed", {
+                    cause,
+                  })
+                ),
+                Effect.orElseSucceed(() => [])
+              );
+            const recoveries = [...overdueCreations, ...failedReleases];
+            const recoveryIds = new Set(recoveries.map(({ id }) => id));
+            const orders = [...expiredHolds, ...recoveries];
             yield* Effect.annotateLogsScoped({ orderCount: orders.length });
             yield* Effect.logInfo(
               "Expired reservation hold sweep selection completed",
@@ -786,8 +798,8 @@ function makeReservationHoldCleanupServiceLayer(
                 ),
                 Match.exhaustive
               );
-              // Each unconfirmed creation costs a lookup, so an unreachable
-              // Dotypos ends them; the next sweep continues. A lookup that
+              // Each unconfirmed creation or failed release costs a lookup, so
+              // an unreachable Dotypos ends them; the next sweep continues. A lookup that
               // fails for its own reason keeps only its own reservation.
               if (
                 Result.isFailure(result) &&
@@ -795,7 +807,7 @@ function makeReservationHoldCleanupServiceLayer(
                   result.failure.cause,
                   "DotyposUnavailable"
                 ) &&
-                order.reservationState === "creating_hold"
+                recoveryIds.has(order.id)
               ) {
                 break;
               }

@@ -81,6 +81,11 @@ describe.skipIf(!testDatabase)(
     const reservationIds: WorkspaceReservationId[] = [];
 
     afterAll(async () => {
+      await testDatabase.pool.query(
+        `delete from fio_payment_settlements where payment_attempt_id in
+           (select id from payment_attempts where workspace_reservation_id = any($1))`,
+        [reservationIds]
+      );
       for (const table of [
         "late_payment_recoveries",
         "reservation_access_grants",
@@ -165,6 +170,22 @@ describe.skipIf(!testDatabase)(
       );
       return id;
     };
+
+    /** A payment that arrived after its attempt ended, waiting for recovery. */
+    const insertPaidAttemptRecovery = (input: {
+      readonly id: WorkspaceReservationId;
+      readonly attemptId: PaymentAttemptId;
+    }) =>
+      Effect.runPromise(
+        testDatabase.db.insert(latePaymentRecoveries).values({
+          paymentAttemptId: input.attemptId,
+          workspaceReservationId: input.id,
+          originalDotyposReservationId:
+            DotyposReservationIdSchema.make("original-hold"),
+          state: "pending",
+          verifiedPaidAt: at(10),
+        })
+      );
 
     const readReservation = async (id: WorkspaceReservationId) => {
       const [reservation] = await Effect.runPromise(
@@ -297,6 +318,103 @@ describe.skipIf(!testDatabase)(
           holds.map(({ id }) => id).filter((id) => fixtureIds.has(id))
         ).toEqual([freshlyExpired, skippedCleanup]);
         expect(limited).toHaveLength(1);
+      });
+
+      test("selects failed releases a day after the deadline, the longest untried first", async () => {
+        const failedRelease = (
+          overrides: ReservationFixtureInput["overrides"] = {},
+          payment: ReservationFixtureStage["payment"] = "failed"
+        ) =>
+          insertReservation(
+            { reservation: "cancellation_failed", payment },
+            { cancellationCause: "hold_expired", ...overrides }
+          );
+        const withAttempt = async (
+          values: Partial<typeof paymentAttempts.$inferInsert>
+        ) => {
+          const id = await failedRelease();
+          const attemptId = await insertActivePaymentAttempt(id, values);
+          return { id, attemptId };
+        };
+        const ended = {
+          state: "expired",
+          failureCode: "payment_abandoned",
+        } as const;
+
+        const triedLast = await failedRelease({ updatedAt: at(90) });
+        const expected = [
+          await failedRelease({ updatedAt: at(1) }),
+          await failedRelease({ updatedAt: at(2) }, "not_started"),
+          await failedRelease({
+            updatedAt: at(3),
+            cancellationCause: "checkout_superseded",
+          }),
+          await failedRelease({
+            updatedAt: at(4),
+            cancellationCause: null,
+          }),
+          await insertReservation(
+            { reservation: "cancelling", payment: "expired" },
+            { cancellationCause: "hold_expired", updatedAt: at(5) }
+          ),
+          triedLast,
+        ];
+        const paidAttempt = await withAttempt(ended);
+        await insertPaidAttemptRecovery(paidAttempt);
+        const transferred = await withAttempt(ended);
+        await testDatabase.pool.query(
+          `insert into fio_payment_settlements
+             (order_id, payment_attempt_id, account_key, movement_id,
+              variable_symbol, amount_value, currency, booking_date,
+              observed_at, disposition)
+           select order_id, id, 'account', $2, '1', 100, 'CZK', '1990-01-01',
+             now(), 'review_required'
+           from payment_attempts where id = $1`,
+          [transferred.attemptId, crypto.randomUUID()]
+        );
+        const left = [
+          transferred.id,
+          await failedRelease({}, "pending"),
+          await failedRelease({}, "paid"),
+          await failedRelease({ reservationConfirmedAt: at(0) }),
+          await failedRelease({ cancellationCause: "operator" }),
+          await failedRelease({ cancellationCause: "customer_withdrawal" }),
+          await failedRelease({ holdOutcome: "left_for_staff" }),
+          await failedRelease({ holdOutcome: "payment_unconfirmed" }),
+          await failedRelease({ reservationHoldExpiresAt: at(1) }),
+          await insertReservation({ payment: "failed" }),
+          (await withAttempt({ state: "pending" })).id,
+          (await withAttempt({ state: "paid" })).id,
+          (
+            await withAttempt({
+              ...ended,
+              lastProviderStatus: "workspace_payment_mismatch",
+            })
+          ).id,
+          paidAttempt.id,
+        ];
+        const endedPayment = await withAttempt(ended);
+        await Effect.runPromise(
+          testDatabase.db
+            .update(workspaceReservations)
+            .set({ updatedAt: at(80) })
+            .where(eq(workspaceReservations.id, endedPayment.id))
+        );
+        expected.splice(-1, 0, endedPayment.id);
+
+        const now = at(24 * 60);
+        const selected = await run((repository) =>
+          repository.selectFailedHoldReleases({ now, limit: 1000 })
+        );
+        const ids = selected.map(({ id }) => id);
+
+        expect(ids.filter((id) => expected.includes(id))).toEqual(expected);
+        expect(ids.filter((id) => left.includes(id))).toEqual([]);
+        expect(
+          await run((repository) =>
+            repository.selectFailedHoldReleases({ now, limit: 1 })
+          )
+        ).toHaveLength(1);
       });
 
       test("lists the Dotypos holds of expired unpaid reservations without a live payment", async () => {

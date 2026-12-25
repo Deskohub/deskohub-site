@@ -16,6 +16,7 @@ import type {
   StoredWorkspaceReservationDetails,
   WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { failedHoldReleaseRetryAfter } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
 import type { ReservationPurpose } from "@deskohub/workspace-domain/features/reservation/reservation-purpose";
 import {
   and,
@@ -75,6 +76,7 @@ import {
   lockRecoveriesForCancellation,
   refundRecoveriesForCancellation,
 } from "../../checkout/backend/repositories/late-payment-recovery.repository";
+import { holdsUnsettledProviderMoney } from "../../checkout/backend/repositories/unsettled-provider-money";
 import type { DiscountClaimError } from "../../discounts/errors";
 import { PromotionClaims } from "../../discounts/promotion-claims";
 import {
@@ -158,6 +160,42 @@ export const isRetryReacquirableCancellation = (
   cause: ReservationCancellationCause | null
 ) => retryReacquirableCancellationCauses.some((own) => own === cause);
 
+/** No late payment of the reservation was ever recovered, or is being. */
+const hasNoLatePaymentRecovery = notExists(
+  sql`(select 1 from ${latePaymentRecoveries} where ${latePaymentRecoveries.workspaceReservationId} = ${workspaceReservations.id})`
+);
+
+/**
+ * No attempt of the reservation is open or was paid, holds money staff have to
+ * settle, or received a transfer, and no late payment was ever recovered.
+ */
+const hasNoOpenOrReceivedPayment = (db: WorkspaceDatabaseClient) =>
+  and(
+    notExists(
+      db
+        .select({ id: paymentAttempts.id })
+        .from(paymentAttempts)
+        .leftJoin(
+          fioPaymentSettlements,
+          eq(fioPaymentSettlements.paymentAttemptId, paymentAttempts.id)
+        )
+        .where(
+          and(
+            eq(
+              paymentAttempts.workspaceReservationId,
+              workspaceReservations.id
+            ),
+            or(
+              inArray(paymentAttempts.state, ["created", "pending", "paid"]),
+              holdsUnsettledProviderMoney,
+              isNotNull(fioPaymentSettlements.id)
+            )
+          )
+        )
+    ),
+    hasNoLatePaymentRecovery
+  );
+
 /**
  * The order's active attempt is still `retriedAttemptId`, its payment ended
  * without settling, and no late payment is being recovered for it.
@@ -180,9 +218,7 @@ const retriedAttemptEnded = (
       )
     ),
     inArray(workspaceReservations.paymentState, endedUnpaidPaymentStates),
-    notExists(
-      sql`(select 1 from ${latePaymentRecoveries} where ${latePaymentRecoveries.workspaceReservationId} = ${workspaceReservations.id})`
-    )
+    hasNoLatePaymentRecovery
   );
 
 /** The cancellation causes an unpaid-hold release records. */
@@ -783,6 +819,21 @@ export interface IWorkspaceReservationRepository {
    * first. Team Tables settle through their own claims.
    */
   readonly selectOverdueHoldCreations: (input: {
+    readonly now: Temporal.Instant;
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly WorkspaceReservation[],
+    EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
+  >;
+  /**
+   * Holds whose cancellation failed or was interrupted and which are still
+   * unreleased `failedHoldReleaseRetryAfter` past their deadline, the longest
+   * untried first: each try moves its hold to the back. Leaves out a
+   * cancellation staff or the customer asked for, a hold left for staff, and
+   * any booking that was confirmed, or has a payment open, received or under
+   * review.
+   */
+  readonly selectFailedHoldReleases: (input: {
     readonly now: Temporal.Instant;
     readonly limit: number;
   }) => Effect.Effect<
@@ -2732,6 +2783,53 @@ export class WorkspaceReservationRepository extends Context.Service<
             )
             .orderBy(
               asc(workspaceReservations.reservationHoldExpiresAt),
+              asc(workspaceReservations.id)
+            )
+            .limit(input.limit)
+            .pipe(retryDatabaseRead);
+          return yield* Effect.forEach(
+            reservations,
+            decodeWorkspaceReservation
+          );
+        }),
+        selectFailedHoldReleases: Effect.fn(
+          "workspaceReservations.selectFailedHoldReleases"
+        )(function* (input) {
+          const reservations = yield* db
+            .select()
+            .from(workspaceReservations)
+            .where(
+              and(
+                isNull(workspaceReservations.passId),
+                inArray(workspaceReservations.reservationState, [
+                  "cancellation_failed",
+                  "cancelling",
+                ]),
+                // Every other outcome has its own rule or waits for staff.
+                isNull(workspaceReservations.holdOutcome),
+                // No cause: the failed attach of a new hold, or a cancellation
+                // from before causes were recorded.
+                or(
+                  isNull(workspaceReservations.cancellationCause),
+                  notInArray(workspaceReservations.cancellationCause, [
+                    "operator",
+                    "customer_withdrawal",
+                  ])
+                ),
+                isNull(workspaceReservations.reservationConfirmedAt),
+                inArray(workspaceReservations.paymentState, [
+                  "not_started",
+                  ...endedUnpaidPaymentStates,
+                ]),
+                hasNoOpenOrReceivedPayment(db),
+                lte(
+                  workspaceReservations.reservationHoldExpiresAt,
+                  input.now.subtract(failedHoldReleaseRetryAfter)
+                )
+              )
+            )
+            .orderBy(
+              asc(workspaceReservations.updatedAt),
               asc(workspaceReservations.id)
             )
             .limit(input.limit)
