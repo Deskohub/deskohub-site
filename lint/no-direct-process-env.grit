@@ -1,16 +1,11 @@
 engine biome(1.0)
 language js(typescript, jsx)
 
-// The website reads `@/env`; the backend reads Effect `Config`, so whoever runs it
-// can supply the settings. In the backend this also rejects the environment as a
-// whole, such as `{ ...process.env }` or `const { X } = process.env`.
-//
-// The three Unlimited renewal emails tag their delivery with `VERCEL_ENV`, which
-// only the website's host sets. Reading `deploymentStageConfig` like the other
-// emails would change the tag they send, so that single read stays listed here
-// until the tag is corrected on purpose.
+// The website reads `@/env`; the backend and its API host read Effect
+// `Config`, so whoever runs them can supply the settings. There this also rejects
+// the environment as a whole, such as `{ ...process.env }` or `const { X } = process.env`.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/(?:app|db|features|shared)/.*\.(?:ts|tsx)$|.*apps/deskohub-workspace/proxy\.ts$|.*packages/workspace-backend/src/.*\.(?:ts|tsx)$",
+  $name <: r".*apps/deskohub-workspace/(?:app|db|features|shared)/.*\.(?:ts|tsx)$|.*apps/deskohub-workspace/proxy\.ts$|.*(?:apps/deskohub-workspace-api|packages/workspace-backend)/src/.*\.(?:ts|tsx)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
   not $name <: r".*apps/deskohub-workspace/shared/backend/logging/censorship\.ts$",
   not $name <: r".*apps/deskohub-workspace/shared/testing/.*",
@@ -22,14 +17,10 @@ file($name, $body) where {
       },
       `process.env[$_]` as $access,
       or { `process.env`, `Bun.env` } as $access where {
-        $filename <: r".*packages/workspace-backend/src/.*",
+        $filename <: r".*(?:apps/deskohub-workspace-api|packages/workspace-backend)/src/.*",
         not $access <: within or { `process.env.$_`, `process.env[$_]` }
       }
     } where {
-      not {
-        $filename <: r".*/features/passes/backend/unlimited-(?:auto-renewal-(?:cancellation|reminder)|renewal-failure)-email\.tsx$",
-        $access <: `process.env.VERCEL_ENV`
-      },
       register_diagnostic(
         span = $access,
         message = "Use the typed Workspace env from '@/env', or Effect Config in the backend; direct process.env access belongs only in the environment adapter or test setup.",

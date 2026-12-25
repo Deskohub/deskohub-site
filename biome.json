@@ -184,6 +184,8 @@
         "!apps/deskohub-workspace/features/account/backend/customer-authentication.service.ts",
         "!apps/deskohub-workspace/features/account/**/*.test.ts",
         "!apps/deskohub-workspace/features/account/**/*.test.tsx",
+        "apps/deskohub-workspace-api/src/**",
+        "!apps/deskohub-workspace-api/src/**/*.test.ts",
         "packages/workspace-backend/src/**",
         "!packages/workspace-backend/src/features/account/auth/**",
         "!packages/workspace-backend/src/features/account/backend/auth/**",

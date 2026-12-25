@@ -13,7 +13,7 @@ language js(typescript, jsx)
 // `transaction` also dies at run time when two statements overlap on its
 // connection.
 file($name, $body) where {
-  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*apps/deskohub-workspace/(?:e2e|scripts)/.*",
   not $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/db/database\.service\.ts$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",

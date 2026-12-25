@@ -6,7 +6,7 @@ language js(typescript, jsx)
 // Workspace transaction they appear to join. E2E fixtures, scripts and tests
 // that need a second connection on purpose keep their own clients.
 file($name, $body) where {
-  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*(?:apps/deskohub-workspace/(?:db|e2e|scripts)|packages/workspace-backend/src/db)/.*",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
   $body <: r"(?s).*(?:\bPool\b|\bdrizzle(?:[^-\w]|$)|\bPgClient\b|\bmakeDatabase(?:Pool|Client)\b|\bopenDatabasePool\b|\bdatabasePostgresLayer\b|\bdatabaseClient\b).*",

@@ -167,6 +167,7 @@ const browserRunner =
 const accountBackend = `${account}/backend`;
 const authServer = `${accountBackend}/auth/auth-server.ts`;
 const backend = "packages/workspace-backend/src";
+const apiHost = "apps/deskohub-workspace-api/src/probe.ts";
 const backendFeature = `${backend}/features/reservation/backend/probe.repository.ts`;
 const backendTest = `${backend}/features/reservation/backend/probe.test.ts`;
 const backendAuth = `${backend}/features/account/auth`;
@@ -404,6 +405,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits a server action module", '"use server";\nexport const updateProfile = async () => undefined;\n', false, `${account}/actions.ts`],
       ["permits a directive-like string value", 'export const mode = "use server";\n', false],
       ["rejects a client directive anywhere in the backend package", '"use client";\nexport const answer = 1;\n', true, `${backend}/workers/probe.ts`],
+      ["rejects a client directive in the API host", '"use client";\nexport const answer = 1;\n', true, apiHost],
     ],
   },
   {
@@ -461,6 +463,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits modules outside the account feature", 'import { betterAuth } from "better-auth";\nexport { betterAuth };\n', false, "apps/deskohub-workspace/features/checkout/backend/session.ts"],
       ["rejects Better Auth in a backend account module", 'import { betterAuth } from "better-auth";\nexport { betterAuth };\n', true, `${backend}/features/account/backend/customer-profile.service.ts`],
       ["rejects Better Auth in another backend feature", 'import { betterAuth } from "better-auth";\nexport { betterAuth };\n', true, backendFeature],
+      ["rejects Better Auth in the API host", 'import { betterAuth } from "better-auth";\nexport { betterAuth };\n', true, apiHost],
       ["permits the backend auth modules", 'import { betterAuth } from "better-auth";\nexport { betterAuth };\n', false, `${backendAuth}/auth-server.ts`],
       ["permits the backend agent authorization", 'import { APIError } from "better-auth";\nexport { APIError };\n', false, `${backend}/features/account/backend/auth/customer-agent-authorization.service.ts`],
     ],
@@ -754,6 +757,10 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects a raw run in a backend feature", "export const refresh = () => Effect.runPromise(Effect.void);\n", true, backendFeature],
       ["rejects a raw run in a backend worker", "export const refresh = () => Effect.runPromise(Effect.void);\n", true, `${backend}/workers/probe.ts`],
       ["rejects a run passed to pipe in the backend", "export const refresh = () => Effect.void.pipe(Effect.runFork);\n", true, `${backend}/shared/backend/probe.ts`],
+      ["rejects a run passed to pipe in the website", "export const refresh = () => Effect.void.pipe(Effect.runPromise);\n", true],
+      ["rejects a raw run in the API host", "export const refresh = () => Effect.runPromise(Effect.void);\n", true, apiHost],
+      ["permits the container smoke script", "export const refresh = () => Effect.runPromise(Effect.void);\n", false, "apps/deskohub-workspace-api/src/container-smoke.ts"],
+      ["permits a run passed on in a React server fixture", "const run = Effect.runPromise;\n", false, `${account}/refresh-identity-rsc-fixture.ts`],
       ["permits the backend's standalone runner", 'export const refresh = () => Effect.void.pipe(runStandaloneWorkspaceEffect("account.refresh"));\n', false, backendFeature],
       ["permits the Better Auth hooks", "export const refresh = () => Effect.runPromise(Effect.void);\n", false, `${backend}/features/account/auth/container-auth.ts`],
       ["permits the MCP request handler", "export const refresh = () => Effect.runPromise(Effect.void);\n", false, `${backend}/features/agent-tools/agent-tools-container.ts`],
@@ -779,8 +786,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits NODE_ENV in the backend", "export const mode = process.env.NODE_ENV;\n", false, backendFeature],
       ["permits a configuration read in the backend", 'export const stage = Config.String("VERCEL_ENV");\n', false, backendFeature],
       ["permits backend tests", "export const stage = process.env.VERCEL_ENV;\n", false, backendTest],
-      ["permits the listed stage read of a renewal email", "export const stage = process.env.VERCEL_ENV;\n", false, `${backend}/features/passes/backend/unlimited-renewal-failure-email.tsx`],
-      ["rejects any other read in a listed renewal email", "export const url = process.env.DATABASE_URL;\n", true, `${backend}/features/passes/backend/unlimited-renewal-failure-email.tsx`],
+      ["rejects a variable read in the API host", "export const stage = process.env.VERCEL_ENV;\n", true, apiHost],
     ],
   },
   {
@@ -798,6 +804,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     cases: [
       ["rejects a symbol name", "export const itemShape = 1;\n", true],
       ["rejects a symbol name in the backend", "export const itemShape = 1;\n", true, backendFeature],
+      ["rejects a symbol name in the API host", "export const itemShape = 1;\n", true, apiHost],
       ["permits the saved email field names", "export const read = (value) => value.customerShape ?? value.customerSortShape;\n", false, backendFeature],
       ["rejects those field names in the website", "export const customerShape = 1;\n", true],
     ],
@@ -821,6 +828,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits the standalone runner", 'import { NextEffect } from "@deskohub/next-effect";\n', false, "apps/deskohub-workspace/shared/backend/standalone-workspace-effect.ts"],
       ["rejects the action boundary", 'import { EffectAction } from "@deskohub/next-effect/effect-action";\n', true, "apps/deskohub-workspace/shared/backend/workspace-action.ts"],
       ["rejects a backend import", 'import { NextEffect } from "@deskohub/next-effect";\n', true, backendFeature],
+      ["rejects an API host import", 'import { NextEffect } from "@deskohub/next-effect";\n', true, apiHost],
     ],
   },
   {
@@ -936,6 +944,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects a raw transaction in the last file the ratchet listed", "db.transaction((tx) => tx);\n", true, "apps/deskohub-workspace/features/email-campaigns/backend/campaign-delivery.service.ts"],
       ["rejects a raw transaction in the automation engine", "db.transaction((tx) => tx);\n", true, "apps/deskohub-workspace/features/email-campaigns/automation/backend/automation-unit-slots.ts"],
       ["rejects the client's transaction in the backend", "db.transaction(() => effect);\n", true, backendFeature],
+      ["rejects the client's transaction in the API host", "db.transaction(() => effect);\n", true, apiHost],
       ["rejects a client's transaction after a comment", "db. /* raw */ transaction(() => effect);\n", true],
       ["rejects a raw transaction in a backend worker", "db.transaction(() => effect);\n", true, `${backend}/workers/probe.ts`],
       ["rejects computed access to transaction in the backend", 'const open = database["transaction"];\nopen(effect);\n', true, backendFeature],
@@ -993,6 +1002,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits the wrapper's home", "db.transaction(() => Effect.all([a, b], { concurrency: 1 }));\n", false, "apps/deskohub-workspace/db/database.service.ts"],
       ["permits tests", "transaction(Effect.forEach(xs, f, { concurrency: 4 }));\n", false, "apps/deskohub-workspace/features/reservation/backend/probe.postgres.test.ts"],
       ["rejects a limit inside a backend transaction", "transaction(Effect.forEach(xs, f, { concurrency: 4 }));\n", true, backendFeature],
+      ["rejects a limit inside an API host transaction", "transaction(Effect.forEach(xs, f, { concurrency: 4 }));\n", true, apiHost],
       ["rejects a stream merge in a backend transaction", "transaction(Stream.runDrain(Stream.mergeAll(streams)));\n", true, backendFeature],
       ["permits concurrency in a backend file that runs no transaction", "Effect.all([a, b], { concurrency: 4 });\n", false, backendFeature],
     ],
@@ -1014,6 +1024,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits unrelated advisory words", 'const label = "advisory availability";\n', false],
       ["permits tests", "sql`select pg_try_advisory_xact_lock(1)`;\n", false, "apps/deskohub-workspace/features/reservation/backend/probe.postgres.test.ts"],
       ["rejects advisory lock SQL in the backend", "db.execute(sql`select pg_advisory_xact_lock(1)`);\n", true, backendFeature],
+      ["rejects advisory lock SQL in the API host", "db.execute(sql`select pg_advisory_xact_lock(1)`);\n", true, apiHost],
       ["rejects lock_timeout SQL in the backend", "db.execute(sql`set local lock_timeout = '5s'`);\n", true, backendFeature],
       ["rejects upper-case advisory lock SQL", 'db.execute("SELECT PG_ADVISORY_XACT_LOCK(1)");\n', true, backendFeature],
       ["rejects upper-case lock_timeout SQL", 'db.execute("SET LOCAL LOCK_TIMEOUT = 5");\n', true, backendFeature],
@@ -1048,6 +1059,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits tests", "export const f = (tx: Client) => tx;\n", false, "apps/deskohub-workspace/features/reservation/backend/probe.postgres.test.ts"],
       ["permits E2E", "export const f = (tx: Client) => tx;\n", false, "apps/deskohub-workspace/e2e/integrations/probe.ts"],
       ["rejects a tx parameter in the backend", "export const f = (tx: Client) => tx;\n", true, backendFeature],
+      ["rejects a tx parameter in the API host", "export const f = (tx: Client) => tx;\n", true, apiHost],
       ["rejects a transaction parameter typed as a client in the backend", "export const f = (transaction: WorkspaceDatabaseClient) => transaction;\n", true, backendFeature],
       ["rejects a transaction client type behind a longer helper name", 'type Client = MyParameters<Parameters<Database["transaction"]>[0]>;\n', true, backendFeature],
     ],
@@ -1067,6 +1079,7 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits E2E", "makeDatabasePool({ connectionString });\n", false, "apps/deskohub-workspace/e2e/integrations/probe.ts"],
       ["permits tests", "new Pool({});\n", false, "apps/deskohub-workspace/features/x/probe.postgres.test.ts"],
       ["rejects a pool in a backend feature", "makeDatabasePool({ connectionString });\n", true, backendFeature],
+      ["rejects a pool in the API host", "makeDatabasePool({ connectionString });\n", true, apiHost],
       ["rejects a drizzle client in a backend feature", "drizzle({ client: pool });\n", true, backendFeature],
       ["rejects a pool layer in the backend's entry module", "databasePostgresLayer({ connectionString, maxConnections: 2 });\n", true, `${backend}/workspace-backend.ts`],
       ["permits the backend's db/", "makeDatabasePool({ connectionString });\n", false, `${backend}/db/container-database.ts`],

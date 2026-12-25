@@ -2,7 +2,7 @@ engine biome(1.0)
 language js(typescript, jsx)
 
 file($name, $body) where {
-  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
   not $name <: r".*apps/deskohub-workspace/shared/(?:backend/(?:standalone-workspace-effect|workspace-effect)|browser/workspace-browser-effect)\.ts$",
   $body <: r"(?s).*next-effect.*",
