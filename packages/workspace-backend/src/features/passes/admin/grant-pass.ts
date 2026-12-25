@@ -45,7 +45,7 @@ export const grantPass = Effect.fn("grantPass")(function* (
 
   return yield* Effect.gen(function* () {
     const existing = yield* transaction(
-      readPassChangeReplay(input, actor.accountId)
+      readPassChangeReplay(input, actor.accountId, newLoginEmail)
     );
     if (existing) return existing;
     const { holderAccountId, selection } = input.change;

@@ -35,6 +35,7 @@ import { orderIdSchema } from "@/features/order";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import { currencyCZK } from "@/shared/money/currencies";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
+import { overlapNewLogins } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
@@ -710,6 +711,77 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           expect(rows).toEqual([{ id: logins[0]?.id, named: logins[0]?.id }]);
         }
       });
+
+      const unlimited = {
+        tier: "open-space",
+        startDate: day(40),
+        coffee: false,
+      };
+      const reassignmentOf = (passId: string, holder: string) => ({
+        _tag: "reassign",
+        passId,
+        expectedHolderAccountId: holder,
+        expectedHolderVersion: 0,
+        recipientName: "Synthetic Recipient",
+      });
+
+      /** Changes that give a pass to an address, all of which succeed. */
+      const givingChanges = {
+        "an Entry pack grant": async () => ({
+          _tag: "grant",
+          selection: pack,
+          recipientName: "Synthetic Recipient",
+        }),
+        "an Unlimited grant": async () => ({
+          _tag: "grant",
+          selection: unlimited,
+          recipientName: "Synthetic Recipient",
+        }),
+        "an Entry pack reassignment": async () => {
+          const holder = await seedHolder();
+          const { passId } = await seedPass(holder.id, {
+            product: "entry-pack",
+            from: 0,
+            until: 50,
+          });
+          return reassignmentOf(passId, holder.id);
+        },
+        "an Unlimited reassignment": async () => {
+          const holder = await seedHolder();
+          return reassignmentOf(
+            await grantUnlimited(holder.email, 5),
+            holder.id
+          );
+        },
+      };
+
+      test.each(Object.entries(givingChanges))(
+        "answers %s sent twice at once with the one change it made",
+        async (_name, arrange) => {
+          const email = newAddress();
+          const request = {
+            requestId: crypto.randomUUID(),
+            reason: "Fixture change",
+            change: { ...(await arrange()), email },
+          };
+          const send = () => run(Effect.result(changePass(request, "en-US")));
+          const both = await overlapNewLogins(database.pool, () =>
+            Promise.all([send(), send()])
+          );
+
+          for (const answer of [...both, await send()]) {
+            expect(answer).toMatchObject({ success: { status: "completed" } });
+          }
+          const { rows } = await database.pool.query(
+            `select pass.holder_account_id as id from pass_purchases pass
+             join auth."user" login on login.id = pass.holder_account_id
+             where login.email = $1`,
+            [email]
+          );
+          expect(await loginsOf(email)).toHaveLength(1);
+          expect(rows).toEqual(await loginsOf(email));
+        }
+      );
     });
 
     describe("what the record of a pass change says", () => {

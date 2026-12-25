@@ -15,7 +15,10 @@ import {
   paymentAttempts,
 } from "../../../db/schema";
 import type { PassTransferProgress } from "../../../db/schema/pass-administration-changes";
-import { admitPassHolder } from "../../account/backend/customer-account-by-email";
+import {
+  admitPassHolder,
+  findPassHolderAccount,
+} from "../../account/backend/customer-account-by-email";
 import { type PassChangeRequest, passChangeSchema } from "./pass-change";
 
 export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
@@ -56,8 +59,30 @@ export const lockPassForChange = Effect.fn("lockPassForChange")(function* (
   return { order, purchase };
 });
 
+/**
+ * The change as asked, naming the login a new holder's address got meanwhile.
+ * A run that found none made up an account id, which no other run shares.
+ */
+const nameNewHolder = Effect.fnUntraced(function* (
+  change: PassChangeRequest["change"],
+  newLoginEmail: string | undefined
+) {
+  if (newLoginEmail === undefined || !("holderAccountId" in change))
+    return change;
+  const holderAccountId = yield* findPassHolderAccount(newLoginEmail);
+  return holderAccountId ? { ...change, holderAccountId } : change;
+});
+
+/**
+ * The record of a request that was sent before, or nothing for a new one.
+ * Read it inside the lock its first run records the change under.
+ */
 export const readPassChangeReplay = Effect.fn("readPassChangeReplay")(
-  function* (input: PassChangeRequest, actorAccountId: CustomerAccountId) {
+  function* (
+    input: PassChangeRequest,
+    actorAccountId: CustomerAccountId,
+    newLoginEmail?: string
+  ) {
     const { db } = yield* WorkspaceTransaction;
     const [change] = yield* db
       .select()
@@ -68,7 +93,10 @@ export const readPassChangeReplay = Effect.fn("readPassChangeReplay")(
       change.actorAccountId !== actorAccountId ||
       change.passId !== input.passId ||
       change.reason !== input.reason ||
-      !sameChange(change.change, input.change)
+      !sameChange(
+        change.change,
+        yield* nameNewHolder(input.change, newLoginEmail)
+      )
     )
       return yield* new PassChangeRefused({ reason: "changed" });
     if (change.completedAt) yield* reportReplayedAnswer;

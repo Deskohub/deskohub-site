@@ -274,7 +274,9 @@ glossary defines the customer account, reservation author, and tombstone.
   touches a login that existed. Until then, `choosePassHolder` answers whether
   the address has a login without creating one, and `admitPassHolder` creates
   it. The unique login email makes a second pass for the same new address wait
-  for the first to commit or roll back.
+  for the first to commit or roll back. The account id chosen for an address
+  without a login is private to one run, so `readPassChangeReplay` looks the
+  holder up by address again before it compares a repeated request.
 - The daily auth cleanup removes the login of a gift that ended unpaid
   (`unused-gift-logins.ts`): never verified, no records of its own, and every
   pass it holds unpaid, past its validity and without payment activity for

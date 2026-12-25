@@ -251,7 +251,7 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
     const actor = yield* CurrentAdministrator;
     return yield* Effect.gen(function* () {
       const replay = yield* transaction(
-        readPassChangeReplay(input, actor.accountId)
+        readPassChangeReplay(input, actor.accountId, newLoginEmail)
       );
       if (replay) return replay;
       if (

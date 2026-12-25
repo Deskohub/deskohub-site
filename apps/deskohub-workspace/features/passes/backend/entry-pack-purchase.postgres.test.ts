@@ -128,6 +128,7 @@ import { currencyCZK } from "@/shared/money/currencies";
 import { fixtureReservationAuthorId as accountId } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   holdPostgresTransaction,
+  overlapNewLogins,
   waitForAdvisoryLockWaiter,
 } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
@@ -3809,6 +3810,28 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         ).rowCount
       ).toBe(0);
+    });
+
+    test("answers a gift to a new address sent twice at once with one order", async () => {
+      const db = requireTestDatabase(database);
+      const holderEmail = testEmailAddress("pass-holder-sent-twice");
+      const begin = beginEntryPackPurchase({
+        orderId: orderIdSchema.make(crypto.randomUUID()),
+        product: { kind: "entry-pack", size: 10, tier: "reserved-desk" },
+        holderEmail,
+        locale: "en-US",
+      }).pipe(Effect.provide(Layer.merge(db.layer, purchaseServices)));
+
+      const [first, second] = await overlapNewLogins(db.pool, () =>
+        Promise.all([Effect.runPromise(begin), Effect.runPromise(begin)])
+      );
+
+      expect(second).toEqual(first);
+      const { rows } = await db.pool.query(
+        `select id from auth."user" where email = $1`,
+        [holderEmail]
+      );
+      expect(rows).toEqual([{ id: first.holderAccountId }]);
     });
 
     test("admission records the current terms and early-start consent", async () => {

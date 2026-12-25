@@ -82,7 +82,10 @@ import {
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
 import { fixtureReservationAuthorId } from "@/shared/testing/workspace-fixtures.test-utils";
-import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
+import {
+  overlapNewLogins,
+  waitForPostgresLockWaiter,
+} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
@@ -1965,30 +1968,39 @@ it("refuses a nameless recipient alike with no Dotypos record and with only an e
   }
 });
 
+/** A buyer whose gift goes to an address Dotypos has no customer for. */
+const giftToNewCustomerLayer = (
+  accountId: ReturnType<typeof newAccountId>,
+  buyerEmail: string,
+  holderEmail: string
+) => {
+  const { service } = makeUnlimitedDraftProvider();
+  return unlimitedNewDraftLayer(accountId, buyerEmail, {
+    ...service,
+    findCustomer: () => Effect.succeed({ _tag: "NotFound", matches: [] }),
+    createCustomer: () =>
+      Effect.succeed(
+        Schema.decodeUnknownSync(DotyposCustomerSchema)({
+          id: "457",
+          _cloudId: "1",
+          email: holderEmail,
+          firstName: "Fixture",
+          points: "0",
+          flags: "0",
+          display: true,
+          deleted: false,
+        })
+      ),
+  });
+};
+
 it("leaves no login behind when a gift to a new address is refused, and keeps one that was there", async () => {
   const accountId = newAccountId();
   const holderEmail = testEmailAddress("unlimited-refused-recipient");
-  const { service } = makeUnlimitedDraftProvider();
-  const layer = unlimitedNewDraftLayer(
+  const layer = giftToNewCustomerLayer(
     accountId,
     testEmailAddress("unlimited-refused-buyer"),
-    {
-      ...service,
-      findCustomer: () => Effect.succeed({ _tag: "NotFound", matches: [] }),
-      createCustomer: () =>
-        Effect.succeed(
-          Schema.decodeUnknownSync(DotyposCustomerSchema)({
-            id: "457",
-            _cloudId: "1",
-            email: holderEmail,
-            firstName: "Fixture",
-            points: "0",
-            flags: "0",
-            display: true,
-            deleted: false,
-          })
-        ),
-    }
+    holderEmail
   );
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -2031,6 +2043,44 @@ it("leaves no login behind when a gift to a new address is refused, and keeps on
       expect(yield* logins).toEqual([{ id: existing }]);
     }).pipe(Effect.provide(layer))
   );
+});
+
+it("answers a gift to a new address sent twice at once with one pass", async () => {
+  const testDatabase = requireTestDatabase(database);
+  const accountId = newAccountId();
+  const holderEmail = testEmailAddress("unlimited-sent-twice-recipient");
+  await Effect.runPromise(
+    testDatabase.db.insert(customerAccounts).values({ id: accountId })
+  );
+  const begin = beginUnlimitedPassPurchase({
+    orderId: orderIdSchema.make(crypto.randomUUID()),
+    locale: "en-US",
+    selection: {
+      tier: "reserved-desk",
+      startDate: date(getCurrentWorkspaceDate().add({ days: 2 })),
+    },
+    holderEmail,
+    recipientName: "Fixture Recipient",
+  }).pipe(
+    Effect.provide(
+      giftToNewCustomerLayer(
+        accountId,
+        testEmailAddress("unlimited-sent-twice-buyer"),
+        holderEmail
+      )
+    )
+  );
+
+  const [first, second] = await overlapNewLogins(testDatabase.pool, () =>
+    Promise.all([Effect.runPromise(begin), Effect.runPromise(begin)])
+  );
+
+  expect(second.id).toBe(first.id);
+  const { rows } = await testDatabase.pool.query(
+    `select id from auth."user" where email = $1`,
+    [holderEmail]
+  );
+  expect(rows).toEqual([{ id: first.holderAccountId }]);
 });
 
 async function checkDelayedContinue(

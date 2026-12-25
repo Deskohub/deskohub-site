@@ -116,7 +116,11 @@ export const applyPackAdjustment = Effect.fn("applyPackAdjustment")(function* (
     Effect.gen(function* () {
       const { db } = yield* WorkspaceTransaction;
       const locked = yield* lockPassForChange(input.passId);
-      const replay = yield* readPassChangeReplay(input, actor.accountId);
+      const replay = yield* readPassChangeReplay(
+        input,
+        actor.accountId,
+        newLoginEmail
+      );
       if (replay) return replay;
       yield* requireNoPendingPassChange(input.passId);
       const { purchase } = locked;
