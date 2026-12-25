@@ -116,7 +116,7 @@ export const readMarketingPreferences = Effect.fnUntraced(function* (
     preview,
     (client) => client.marketingPreferences({ management }),
     "protected-reservation"
-  ).pipe(Effect.flatMap(revalidateInvalidatedTagsAfterResponse));
+  ).pipe(revalidateInvalidatedTagsAfterResponse);
   return state satisfies MarketingPreferencesState;
 }, asMarketingFailure);
 

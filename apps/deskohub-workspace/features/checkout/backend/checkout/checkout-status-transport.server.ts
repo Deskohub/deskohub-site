@@ -6,7 +6,7 @@ import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/c
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { ReviewSandbox } from "@/features/review-accounts";
-import { expireInvalidatedTags } from "@/shared/backend/cache-invalidation";
+import { revalidateInvalidatedTagsAfterResponse } from "@/shared/backend/cache-invalidation";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -20,10 +20,10 @@ type Preview = Effect.Success<typeof checkoutBackend>["preview"];
 
 /**
  * The status page's order status read through `Checkout.refreshReservationStatus`.
- * The backend authorizes the caller and refreshes the order; Vercel then
- * expires the cache tags it invalidated, records its payment analytics, and
- * adds the reservation links. A review account's sandbox order, which the backend has no row for,
- * is read here.
+ * The backend authorizes the caller and refreshes the order; Vercel records
+ * its payment analytics, adds the reservation links, and refreshes the cache
+ * tags it invalidated after the response. A review account's sandbox order,
+ * which the backend has no row for, is read here.
  */
 export const loadCheckoutStatusRemotely = Effect.fn(
   "CheckoutStatusPage.loadRemotely"
@@ -53,7 +53,7 @@ export const loadCheckoutStatusRemotely = Effect.fn(
         release: { seatingMap },
       }),
     "protected-reservation"
-  ).pipe(Effect.flatMap(expireInvalidatedTags));
+  ).pipe(revalidateInvalidatedTagsAfterResponse);
   yield* capturePaymentAnalytics(result.analytics).pipe(
     withWorkspaceRequestContext(requestHeaders)
   );

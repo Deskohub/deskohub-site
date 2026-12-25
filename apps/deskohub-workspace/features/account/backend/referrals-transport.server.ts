@@ -50,7 +50,7 @@ export const referralOverviewWithTransport = Effect.fnUntraced(function* (
     preview,
     (client) => client.referralAccountSummary({ released, ...account }),
     "protected-reservation"
-  ).pipe(Effect.flatMap(revalidateInvalidatedTagsAfterResponse));
+  ).pipe(revalidateInvalidatedTagsAfterResponse);
   return yield* formatReferralOverview(summary);
 });
 

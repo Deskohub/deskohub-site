@@ -74,11 +74,15 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     ),
 }));
 const nextCache = await import("next/cache");
-const revalidateTag = mock(
-  (_tag: string, _profile: { readonly expire: number }) => undefined
-);
+const revalidateTag = mock((_tag: string, _profile: string) => undefined);
 const updateTag = mock((_tag: string) => undefined);
 mock.module("next/cache", () => ({ ...nextCache, revalidateTag, updateTag }));
+const afterResponse: Array<() => Promise<void>> = [];
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
+}));
 
 const releaseModule = await import(
   "@/features/checkout/backend/checkout/reservation-payment-transport.server"
@@ -199,6 +203,7 @@ const refuseEveryStep = (
 };
 
 beforeEach(() => {
+  afterResponse.length = 0;
   for (const spy of [
     captureAnalytics,
     fulfill,
@@ -208,6 +213,7 @@ beforeEach(() => {
   ]) {
     spy.mockClear();
   }
+  refresh.mockReset();
 });
 
 test.each([
@@ -274,34 +280,67 @@ test("delivers paid passes when analytics capture fails", async () => {
   expect(fulfill).toHaveBeenCalledWith([paidOrderId]);
 });
 
+/** Runs what the page left for after its response. */
+const respond = async () => {
+  for (const callback of afterResponse) await callback();
+};
+const settledRefresh = {
+  result: {
+    status: { status: "not_found" as const },
+    ...noEffects,
+    fulfillments: [orderId],
+  },
+  invalidated: [workspaceCacheTags.reservations],
+};
+
 test("re-reads the status after delivering a settled payment", async () => {
   refresh
-    .mockImplementationOnce(() =>
-      Effect.succeed({
-        result: {
-          status: { status: "not_found" },
-          ...noEffects,
-          fulfillments: [orderId],
-        },
-        invalidated: [workspaceCacheTags.reservations],
-      })
-    )
+    .mockImplementationOnce(() => Effect.succeed(settledRefresh))
     .mockImplementationOnce(() =>
       Effect.succeed({
         result: { status: { status: "sign_in" }, ...noEffects },
-        invalidated: [],
+        invalidated: [workspaceCacheTags.reservationRecords],
       })
     );
-  const answer = await run(
+  const status = await run(
     loadPassPurchaseStatusRemotely(orderId, "site", "en-US", undefined)
   );
-  expect(answer).toEqual({
-    result: { status: "sign_in" },
-    invalidated: [workspaceCacheTags.reservations],
-  });
+  expect(status).toEqual({ status: "sign_in" });
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(fulfill).toHaveBeenNthCalledWith(1, [orderId]);
+  expect(revalidateTag).not.toHaveBeenCalled();
+  await respond();
+  expect(revalidateTag.mock.calls).toEqual([
+    [workspaceCacheTags.reservations, "max"],
+    [workspaceCacheTags.reservationRecords, "max"],
+  ]);
 });
+
+test.each([
+  {
+    failure: "the second read fails",
+    fail: () =>
+      refresh.mockImplementationOnce(() => Effect.die("Backend unavailable")),
+  },
+  {
+    failure: "the delivery fails",
+    fail: () =>
+      fulfill.mockImplementationOnce(() => Effect.die("Delivery unavailable")),
+  },
+])(
+  "still refreshes a settled payment's tags when $failure",
+  async ({ fail }) => {
+    refresh.mockImplementationOnce(() => Effect.succeed(settledRefresh));
+    fail();
+    await expect(
+      run(loadPassPurchaseStatusRemotely(orderId, "site", "en-US", undefined))
+    ).rejects.toBeDefined();
+    await respond();
+    expect(revalidateTag.mock.calls).toEqual([
+      [workspaceCacheTags.reservations, "max"],
+    ]);
+  }
+);
 
 test("reads the status once when no payment settled", async () => {
   refresh.mockImplementationOnce(() =>
@@ -314,6 +353,8 @@ test("reads the status once when no payment settled", async () => {
     loadPassPurchaseStatusRemotely(orderId, "site", "en-US", undefined)
   );
   expect(refresh).toHaveBeenCalledTimes(1);
+  await respond();
+  expect(revalidateTag).not.toHaveBeenCalled();
 });
 
 test("updates the tags every step invalidated", async () => {
@@ -366,7 +407,7 @@ test("updates a payment's tags even when its delivery fails", async () => {
   expect(updateTag.mock.calls).toEqual([[workspaceCacheTags.reservations]]);
 });
 
-test("the status page expires the tags its refresh invalidated", async () => {
+test("the status page refreshes its tags after the response", async () => {
   const previous = process.env.WORKSPACE_PASSES_TRANSPORT;
   process.env.WORKSPACE_PASSES_TRANSPORT = "rpc";
   refresh.mockImplementationOnce(() =>
@@ -388,8 +429,10 @@ test("the status page expires the tags its refresh invalidated", async () => {
     else process.env.WORKSPACE_PASSES_TRANSPORT = previous;
   }
   expect(updateTag).not.toHaveBeenCalled();
+  expect(revalidateTag).not.toHaveBeenCalled();
+  await respond();
   expect(revalidateTag.mock.calls).toEqual([
-    [workspaceCacheTags.reservations, { expire: 1 }],
-    [workspaceCacheTags.reservationRecords, { expire: 1 }],
+    [workspaceCacheTags.reservations, "max"],
+    [workspaceCacheTags.reservationRecords, "max"],
   ]);
 });

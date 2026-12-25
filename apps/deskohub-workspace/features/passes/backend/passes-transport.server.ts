@@ -61,7 +61,7 @@ export const accountEntryPackHoldingsWithTransport = Effect.fnUntraced(
     return yield* withWorkspaceRpcClient(caller, preview, (client) =>
       client.accountEntryPacks()
     ).pipe(
-      Effect.flatMap(revalidateInvalidatedTagsAfterResponse),
+      revalidateInvalidatedTagsAfterResponse,
       Effect.map(
         (holdings): AccountEntryPackHoldings =>
           holdings === "unavailable"
@@ -116,7 +116,7 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
     return yield* withWorkspaceRpcClient(caller, preview, (client) =>
       client.accountUnlimitedPasses()
     ).pipe(
-      Effect.flatMap(revalidateInvalidatedTagsAfterResponse),
+      revalidateInvalidatedTagsAfterResponse,
       Effect.map(
         (holdings): AccountUnlimitedPassHoldings =>
           holdings.map(

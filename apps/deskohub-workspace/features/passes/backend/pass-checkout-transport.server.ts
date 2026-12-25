@@ -43,7 +43,10 @@ import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
+import {
+  revalidateInvalidatedTagsAfterResponse,
+  updateInvalidatedTags,
+} from "@/shared/backend/cache-invalidation";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -383,7 +386,8 @@ export type PassPurchaseStatusViewer = "buyer" | "site";
 /**
  * The pass purchase status through `PassesCheckout.refreshPurchaseStatus`.
  * Refreshing it can settle a payment, which the backend leaves here to
- * deliver.
+ * deliver. Each read's stale tags are refreshed after the response, even when
+ * a later step fails.
  */
 export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
   orderId: OrderId,
@@ -403,18 +407,13 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
         provider,
       }),
     "protected-reservation"
-  );
+  ).pipe(revalidateInvalidatedTagsAfterResponse);
   const first = yield* refresh;
-  yield* deliverPaymentEffects(first.result);
-  if (first.result.fulfillments.length === 0) {
-    return { result: first.result.status, invalidated: first.invalidated };
-  }
+  yield* deliverPaymentEffects(first);
+  if (first.fulfillments.length === 0) return first.status;
   // The refresh settled a payment that this deployment just delivered, so
   // the status page reads the delivered purchase.
   const delivered = yield* refresh;
-  yield* deliverPaymentEffects(delivered.result);
-  return {
-    result: delivered.result.status,
-    invalidated: [...first.invalidated, ...delivered.invalidated],
-  };
+  yield* deliverPaymentEffects(delivered);
+  return delivered.status;
 });

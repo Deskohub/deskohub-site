@@ -128,7 +128,7 @@ const remote = mock(
 const revalidate = mock(() => undefined);
 const update = mock((_tag: string) => undefined);
 const updatedTags: [string][] = invalidated.map((tag) => [tag]);
-const afterResponse: Array<() => void> = [];
+const afterResponse: Array<() => Promise<void>> = [];
 const cookieValues = new Map<string, string>();
 const cookieSet = mock(
   (name: string, value: string, options: { readonly maxAge?: number }) => {
@@ -160,7 +160,7 @@ mock.module("next/cache", () => ({
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({
   ...nextServer,
-  after: (callback: () => void) => afterResponse.push(callback),
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
 }));
 
 const anonymised: string[] = [];
@@ -242,7 +242,7 @@ describe("marketing preferences over the legal RPC", () => {
     });
     expect(callers[0]?.locale).toBe("cs-CZ");
     expect(revalidate).not.toHaveBeenCalled();
-    for (const callback of afterResponse) callback();
+    for (const callback of afterResponse) await callback();
     expect(revalidate).toHaveBeenCalledWith(
       workspaceCacheTags.reservations,
       "max"
@@ -367,6 +367,7 @@ describe("analytics consent over the legal RPC", () => {
       documentHash: getLegalDocumentVersion("cs-CZ", "privacy-policy"),
     });
     expect(anonymised).toEqual(["synthetic-account"]);
+    expect(update.mock.calls).toEqual(updatedTags);
   });
 
   test("a grant queues no anonymisation", async () => {

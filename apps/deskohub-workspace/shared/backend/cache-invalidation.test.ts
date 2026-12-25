@@ -24,11 +24,11 @@ mock.module("next/cache", () => ({
     record({ revalidateTag: tag, profile }),
   updateTag: (tag: string) => record({ updateTag: tag }),
 }));
-const afterResponse: Array<() => void> = [];
+const afterResponse: Array<() => Promise<void>> = [];
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({
   ...nextServer,
-  after: (callback: () => void) => afterResponse.push(callback),
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
 }));
 
 const {
@@ -52,7 +52,7 @@ const now = [
     calls: [{ updateTag: reservations }, { updateTag: reservationRecords }],
   },
   {
-    timing: "a page status refresh's",
+    timing: "a best-effort",
     refresh: expireInvalidatedTags<typeof answer.result>,
     calls: [
       { revalidateTag: reservations, profile: { expire: 1 } },
@@ -84,27 +84,58 @@ test.each(now)(
   }
 );
 
+const runAfterResponse = async () => {
+  for (const callback of afterResponse) await callback();
+};
+
 test("refreshes a page read's tags only after its response", async () => {
   expect(
-    await Effect.runPromise(revalidateInvalidatedTagsAfterResponse(answer))
+    await Effect.runPromise(
+      revalidateInvalidatedTagsAfterResponse(Effect.succeed(answer))
+    )
   ).toBe(answer.result);
   expect(refreshes).toEqual([]);
-  expect(afterResponse).toHaveLength(1);
 
-  for (const callback of afterResponse) callback();
+  await runAfterResponse();
   expect(refreshes).toEqual([
     { revalidateTag: reservations, profile: "max" },
     { revalidateTag: reservationRecords, profile: "max" },
   ]);
 });
 
-test.each([
-  ...now.map(({ timing, refresh }) => ({ timing, refresh })),
-  {
-    timing: "a page read's",
-    refresh: revalidateInvalidatedTagsAfterResponse<typeof answer.result>,
-  },
-])(
+test("registers a page read's refresh before the read answers", async () => {
+  const read = Promise.withResolvers<typeof answer>();
+  const page = Effect.runPromise(
+    revalidateInvalidatedTagsAfterResponse(Effect.promise(() => read.promise))
+  );
+  // The visitor leaves, so Next runs what was registered by then.
+  const left = runAfterResponse();
+  read.resolve(answer);
+
+  await Promise.all([page, left]);
+  expect(refreshes).toHaveLength(2);
+});
+
+test("refreshes nothing when a page read answers no stale tags", async () => {
+  expect(
+    await Effect.runPromise(
+      revalidateInvalidatedTagsAfterResponse(Effect.succeed(unchanged))
+    )
+  ).toBe(answer.result);
+  await runAfterResponse();
+  expect(refreshes).toEqual([]);
+});
+
+test("finishes the response's work when a page read fails", async () => {
+  const exit = await Effect.runPromiseExit(
+    revalidateInvalidatedTagsAfterResponse(Effect.fail("unavailable"))
+  );
+  expect(exit).toEqual(Exit.fail("unavailable"));
+  await runAfterResponse();
+  expect(refreshes).toEqual([]);
+});
+
+test.each(now)(
   "refreshes nothing when $timing answer staled nothing",
   async ({ refresh }) => {
     expect(await Effect.runPromise(refresh(unchanged))).toBe(answer.result);
@@ -113,7 +144,7 @@ test.each([
   }
 );
 
-test("keeps a page's status when Next refuses the refresh", async () => {
+test("keeps the result when Next refuses a best-effort refresh", async () => {
   refusal = new Error("Route rendered outside a request");
 
   expect(await Effect.runPromise(expireInvalidatedTags(answer))).toBe(

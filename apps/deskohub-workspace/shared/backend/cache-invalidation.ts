@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { CacheTagExpiryAdapter } from "@deskohub/workspace-backend/shared/cache-tag-expiry";
-import { Data, Effect } from "effect";
+import { Data, Effect, Exit } from "effect";
 import { revalidateTag, updateTag } from "next/cache";
 import { after } from "next/server";
 
@@ -57,26 +57,36 @@ export const updateInvalidatedTags = <A>({
   });
 
 /**
- * Marks a page read's stale tags after the response, because a page can't
- * refresh tags while it renders. The next visit still reads the old entry
- * while Next replaces it.
+ * Runs a page's read, then marks the tags it made stale after the response,
+ * because Next refuses to refresh tags while a page renders. The next visit
+ * still reads the old entry while Next replaces it.
+ *
+ * It registers with Next before the read, because Next also refuses the
+ * refresh when `after` is first called once the visitor has already left.
  */
-export const revalidateInvalidatedTagsAfterResponse = <A>({
-  result,
-  invalidated,
-}: InvalidatingAnswer<A>) =>
-  Effect.sync(() => {
-    if (invalidated.length > 0) {
-      after(() => {
-        for (const tag of invalidated) revalidateTag(tag, "max");
-      });
-    }
-    return result;
+export const revalidateInvalidatedTagsAfterResponse = <A, E, R>(
+  read: Effect.Effect<InvalidatingAnswer<A>, E, R>
+) =>
+  Effect.suspend(() => {
+    const stale = Promise.withResolvers<readonly string[]>();
+    after(async () => {
+      for (const tag of await stale.promise) revalidateTag(tag, "max");
+    });
+    return read.pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() =>
+          stale.resolve(Exit.isSuccess(exit) ? exit.value.invalidated : [])
+        )
+      ),
+      Effect.map(({ result }) => result)
+    );
   });
 
 /**
- * Expires stale tags without re-rendering the current page, for a page that
- * settles an order as it loads. A refresh Next refuses is logged and skipped.
+ * Expires an action's or route handler's stale tags without re-rendering the
+ * current page. A refresh Next refuses is logged and skipped, and Next refuses
+ * every one while a page renders, so a page read uses
+ * `revalidateInvalidatedTagsAfterResponse`.
  */
 export const expireInvalidatedTags = <A>({
   result,
