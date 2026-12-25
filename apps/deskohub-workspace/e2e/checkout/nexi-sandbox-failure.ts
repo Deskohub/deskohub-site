@@ -11,8 +11,8 @@ export const nexiSandboxFailureAnnotation = "nexi-sandbox-failure";
 /**
  * The diagnostic code of a case failure the Nexi sandbox itself showed: its
  * own error page, its rejected card save, its hosted page stuck
- * after a 5xx from Nexi during this payment, a payment session it never
- * answered for, or a payment it rejected on its page but still reports as
+ * after a 5xx from Nexi during this payment, a payment session it answered
+ * with a 5xx or never answered for, or a payment it rejected on its page but still reports as
  * under way. Everything else, including a timeout without such proof, is
  * `undefined`. The case still has not passed; the code only lets
  * the run go on to its other cases.
@@ -23,6 +23,7 @@ export const findNexiSandboxFailure = (error: unknown): string | undefined => {
   if (rejection) return rejection.diagnosticCode;
   const { diagnosticCode } = error;
   return diagnosticCode === "nexi_payment_session_unanswered" ||
+    diagnosticCode === "nexi_payment_session_unavailable" ||
     diagnosticCode === "nexi_rejected_payment_unsettled" ||
     parseNexiHostedPaymentDiagnosticCode(diagnosticCode)?.state ===
       "provider_server_error"

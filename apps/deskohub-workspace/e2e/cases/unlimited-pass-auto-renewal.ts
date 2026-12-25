@@ -33,7 +33,10 @@ import {
 } from "../browser";
 import { getWorkspaceE2EDateInterval } from "../capacity";
 import { completeNexiHostedPayment } from "../checkout/nexi-hosted-payment";
-import { submitPaymentAndWaitForHostedPage } from "../checkout/payment";
+import {
+  explainFailedPaymentStart,
+  submitPaymentAndWaitForHostedPage,
+} from "../checkout/payment";
 import { getConfig, getDatasourceConfig } from "../config";
 import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-payment-permit.service";
 import {
@@ -429,21 +432,24 @@ export const makeUnlimitedPassAutoRenewalCase = ({
               paymentStartedAt,
             }).pipe(
               Effect.andThen(
-                submitPaymentAndWaitForHostedPage({
-                  config,
-                  observeHandoffDocument: !!review,
-                  session,
-                  submitPayment: (activeSession) =>
-                    activeSession.use(
-                      "submit consented Unlimited payment",
-                      async (page) => {
-                        await orderAndPay(page)
-                          .filter({ visible: true })
-                          .click({ timeout: timeouts.browserAction });
-                        return page;
-                      }
-                    ),
-                })
+                explainFailedPaymentStart(
+                  orderId,
+                  submitPaymentAndWaitForHostedPage({
+                    config,
+                    observeHandoffDocument: !!review,
+                    session,
+                    submitPayment: (activeSession) =>
+                      activeSession.use(
+                        "submit consented Unlimited payment",
+                        async (page) => {
+                          await orderAndPay(page)
+                            .filter({ visible: true })
+                            .click({ timeout: timeouts.browserAction });
+                          return page;
+                        }
+                      ),
+                  })
+                )
               )
             ),
             id: "open-unlimited-nexi-payment",
