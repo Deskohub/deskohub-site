@@ -4,6 +4,7 @@ import { FetchHttpClient } from "effect/http";
 import {
   findNexiLookupOutage,
   isNexiLookupOutage,
+  isNexiVerificationOutage,
 } from "./nexi-payment-retry-refusal";
 
 // The app's log line of the failed action, as the preview's log returns it.
@@ -91,4 +92,27 @@ test("proves nothing without a log or the request's own ID", async () => {
       findNexiLookupOutage(access, { at, vercelId: undefined })
     )
   ).toBe(false);
+});
+
+test("blames Nexi for an unchecked notification only when Nexi didn't answer", () => {
+  const line = (
+    answer: Record<string, unknown>,
+    { message = "Nexi order lookup failed", operation = "nexiWebhook" } = {}
+  ) =>
+    `level=Error message="${message}" message="${JSON.stringify({
+      error: { _tag: "ExternalAPIError", ...answer },
+    }).replaceAll(
+      '"',
+      '\\"'
+    )}" boundary=route operation=${operation} method=POST`;
+
+  expect(isNexiVerificationOutage(line({ statusCode: 503 }))).toBe(true);
+  for (const other of [
+    line({ statusCode: 503, errorCode: "GW0001" }),
+    line({ statusCode: 401 }),
+    line({ statusCode: 503 }, { operation: "checkout.status.load" }),
+    line({ statusCode: 503 }, { message: "Webhook processing failed" }),
+  ]) {
+    expect(isNexiVerificationOutage(other)).toBe(false);
+  }
 });

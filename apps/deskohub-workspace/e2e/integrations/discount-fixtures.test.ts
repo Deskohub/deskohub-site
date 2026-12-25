@@ -32,6 +32,8 @@ test("seeds every fixture table with one statement in one transaction", async ()
     [],
     [],
     [],
+    // No unfinished payment reserves voucher credit.
+    [],
     // An earlier run still holds two active capacity-one uses.
     [[2]],
     // Earlier runs still hold part of the reuse voucher's credit.
@@ -50,6 +52,7 @@ test("seeds every fixture table with one statement in one transaction", async ()
     "insert into discounts",
     "delete from discount_targets",
     "insert into discount_targets",
+    "select from voucher_redemptions",
     "select from discount_code_redemptions",
     "select from voucher_redemptions",
     "insert into promotion_codes",
