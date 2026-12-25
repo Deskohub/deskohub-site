@@ -7,7 +7,7 @@ const answerRemovedOperation = HttpServerResponse.schemaJson(
 )(
   new CliServiceUnavailable({
     message:
-      "This command was removed because its one-time repair is finished. Run `dhw update`.",
+      "This command was removed because its one-time repair is finished. Run `dhw update`, or install dhw again if your version is 1.41.0 or older.",
   }),
   { status: 503 }
 ).pipe(Effect.orDie);
