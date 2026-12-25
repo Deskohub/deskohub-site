@@ -1,6 +1,7 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { isCardPaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import { getWorkspaceProductKey } from "@deskohub/workspace-domain/features/checkout/product-identity";
 import type { DiscountApplicationId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import {
@@ -461,7 +462,7 @@ const requireCardSettlementRefund = Effect.fnUntraced(function* (
   attempt: PaymentAttemptRow | undefined
 ) {
   const { db } = yield* WorkspaceTransaction;
-  if (attempt?.provider !== "nexi") {
+  if (!attempt || !isCardPaymentProvider(attempt.provider)) {
     return yield* lifecycleStateError(
       "markPaid",
       { type: "paymentAttemptId", id: input.id },
@@ -743,7 +744,7 @@ export class PaymentLifecycleRepository extends Context.Service<
       )(function* (
         input: PaymentAdmissionInput & {
           readonly publicPayment: PublicPayment;
-          readonly provider: "nexi" | "fio";
+          readonly provider: PaymentProvider | "fio";
           readonly providerOrderId?: string;
           readonly wake?: FioPollWake["Service"]["wake"];
         }
@@ -864,7 +865,9 @@ export class PaymentLifecycleRepository extends Context.Service<
                 orderId: input.orderId,
                 accountKey: input.publicPayment.accountKey,
                 expiresAt,
-                cardAttemptId: input.provider === "nexi" ? attempt.id : null,
+                cardAttemptId: isCardPaymentProvider(input.provider)
+                  ? attempt.id
+                  : null,
                 qrAttemptId: input.provider === "fio" ? attempt.id : null,
               });
               if (input.wake) yield* input.wake(input.publicPayment.accountKey);
@@ -931,19 +934,21 @@ export class PaymentLifecycleRepository extends Context.Service<
       });
 
       const createPendingProviderAttempt = (input: CardPaymentAdmission) => {
-        if (
-          input.publicPayment &&
-          input.provider === "nexi" &&
-          !input.retriedAttempt
-        ) {
-          const { publicPayment, orderId, amount, locale, providerOrderId } =
-            input;
+        if (input.publicPayment && !input.retriedAttempt) {
+          const {
+            publicPayment,
+            orderId,
+            amount,
+            locale,
+            provider,
+            providerOrderId,
+          } = input;
           const payment = {
             orderId,
             amount,
             locale,
             providerOrderId,
-            provider: "nexi" as const,
+            provider,
           };
           if (publicPayment.useAcceptedCommitment) {
             return admitPublicAttempt({ ...payment, publicPayment });

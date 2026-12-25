@@ -15,6 +15,10 @@ import {
   type CheckoutSummaryChangedKeys,
   getCheckoutSummaryChangedKeys,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
+import {
+  isCardPaymentProvider,
+  type PaymentProvider,
+} from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type { PriceVerdict } from "@deskohub/workspace-domain/features/checkout/price-verdict";
 import {
@@ -427,7 +431,7 @@ export function makeCheckoutServiceLayer({
           readonly locale: Locale;
         }) {
           const { attempt, reservation, expiresAt, locale } = input;
-          if (attempt.provider !== "nexi") {
+          if (!isCardPaymentProvider(attempt.provider)) {
             return paymentInProgress;
           }
           const page = yield* findReopenablePaymentPage({
@@ -521,7 +525,7 @@ export function makeCheckoutServiceLayer({
                     provider,
                     providerOrderId,
                   }: {
-                    readonly provider: "nexi" | "mock";
+                    readonly provider: PaymentProvider;
                     readonly providerOrderId: string;
                   }) =>
                     lifecycle.createPendingProviderAttempt({
@@ -1003,8 +1007,6 @@ export function makeCheckoutServiceLayer({
           const customer: PaymentCustomer = snapshot.delivery
             ? { ...customerDetails, email: snapshot.delivery.email }
             : customerDetails;
-          if ((yield* providers.selectForCustomer(customer)) !== "nexi")
-            return paymentInProgress;
           const session = yield* startPaymentSession({
             kind: "reservation",
             orderId,
