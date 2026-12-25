@@ -7,6 +7,7 @@ import {
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { makeReferralInvitationCandidate } from "@deskohub/workspace-backend/features/referrals/referral-candidates.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Logger, Predicate } from "effect";
@@ -39,7 +40,6 @@ import {
   connectWorkspacePostgresTestDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { makeReferralInvitationCandidate } from "./referral-benefits";
 import { ReferralInvitationLedger } from "./referral-invitation-ledger";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();

@@ -4,7 +4,7 @@ import { waitForAdvisoryLockWaiter } from "@/shared/testing/workspace-postgres-l
 /**
  * Resolves once a Postgres backend is blocked on the account advisory lock
  * for `account`, so lock tests prove a waiter exists instead of sleeping.
- * The key matches `withPostgresAdvisoryLock(["customer-account", account])`.
+ * The key matches `withPostgresAdvisoryLocks([["customer-account", account])`.
  */
 export const waitForAccountAdvisoryLockWait = (
   pool: Pick<Pool, "query">,

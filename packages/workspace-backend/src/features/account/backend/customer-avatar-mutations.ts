@@ -32,19 +32,6 @@ export type CustomerAvatarMutationResult =
   | { readonly status: "retryable" };
 
 /**
- * Uploads the avatar of the current session's account. The account comes
- * from the authoritative account standing, never from client-supplied state, and the
- * upload is independent of the profile form. A withheld avatar release
- * refuses before resolution or media work.
- */
-export const uploadCurrentCustomerAvatar = Effect.fn(
-  "account.uploadCurrentCustomerAvatar"
-)(function* (upload: CustomerAvatarUpload) {
-  const account = yield* admitCurrentAvatarMutation;
-  return yield* uploadAccountAvatar(account, upload);
-});
-
-/**
  * Removes the avatar of the current session's account. An uncertain removal
  * is retryable. A withheld avatar release refuses before resolution or media
  * work.

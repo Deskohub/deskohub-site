@@ -47,7 +47,7 @@ import {
   syntheticHoldExpiresAt,
   syntheticPayStateOrderId,
 } from "@/features/checkout/backend/checkout/signed-pay-state.test-utils";
-import { buildReservationQuote } from "@/features/checkout/reservation-quote";
+import { buildReservationQuote } from "@/features/checkout/reservation-quote.test-utils";
 import {
   canonicalPromotionCodeSchema,
   discountIdSchema,

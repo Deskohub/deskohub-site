@@ -7,14 +7,16 @@ import {
   makeManualInvoiceDocument,
 } from "@/features/accounting/invoice";
 import {
-  type ManualInvoicePayment,
   manualInvoiceInputSchema,
   normalizeManualInvoiceInput,
 } from "@/features/accounting/manual-invoice";
 
 const makeDocument = async (
   price: string,
-  payment: ManualInvoicePayment = { status: "due", date: "2026-09-01" }
+  payment: (typeof manualInvoiceInputSchema.Type)["payment"] = {
+    status: "due",
+    date: "2026-09-01",
+  }
 ) => {
   const input = Schema.decodeUnknownSync(manualInvoiceInputSchema)({
     invoiceId: "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb23",

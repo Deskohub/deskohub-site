@@ -19,7 +19,6 @@ import {
 import {
   type DeviceAnalyticsChoice,
   mirrorDeviceAnalyticsConsent,
-  recordBannerAnalyticsConsent,
   recordSignedInDeviceAnalyticsConsent,
   resolveSilentAnalyticsGrant,
   syncAppAnalyticsConsent,
@@ -173,36 +172,6 @@ describe("mirrorDeviceAnalyticsConsent", () => {
       ).toBe(false);
     }
     expect(mirrored).toEqual([]);
-  });
-});
-
-describe("recordBannerAnalyticsConsent", () => {
-  test("records the saved choice as a banner decision made now", async () => {
-    expect(
-      await run(
-        recordBannerAnalyticsConsent(
-          device(
-            consentCookie({
-              categories: ["necessary", "analytics"],
-              lastConsentTimestamp: "2026-11-02T09:30:00.000Z",
-              languageCode: "cs-CZ",
-            })
-          )
-        )
-      )
-    ).toBe(true);
-
-    expect(recorded).toEqual([
-      { accountId, decision: "grant", locale: "cs-CZ", source: "banner" },
-    ]);
-  });
-
-  test("records nothing without a saved choice under the current revision", async () => {
-    expect(await run(recordBannerAnalyticsConsent(device("")))).toBe(false);
-    expect(
-      await run(recordBannerAnalyticsConsent(device(preBindingCookie)))
-    ).toBe(false);
-    expect(recorded).toEqual([]);
   });
 });
 

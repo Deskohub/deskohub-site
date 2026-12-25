@@ -31,7 +31,6 @@ import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-s
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   getBookableUnlimitedStartMatrix,
-  getBookableUnlimitedStarts,
   withUnlimitedPassCapacity,
 } from "./unlimited-pass-capacity";
 import {
@@ -236,8 +235,7 @@ test("Reserved Desk excludes a window with free seats every day but no common de
     ],
   });
   const selection = { tier: "reserved-desk" } as const;
-  const bookable = await getBookableUnlimitedStarts({
-    selection,
+  const { "reserved-desk": bookable } = await getBookableUnlimitedStartMatrix({
     startsOn: startDate,
     endsBefore: nextDate.add({ days: 1 }),
   }).pipe(Effect.provide(services), Effect.runPromise);

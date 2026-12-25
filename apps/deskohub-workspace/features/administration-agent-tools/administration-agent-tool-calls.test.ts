@@ -18,8 +18,8 @@ import {
   type AdministrationDocument,
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
 import {
+  bindAdministrationAgentOperationTools,
   deriveAdministrationOperationTools,
-  makeAdministrationAgentTools,
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import {
   AdministrationApiClient,
@@ -228,8 +228,10 @@ const transport = (request: Request) => {
   return handleTestRequest(request);
 };
 
-const tools = makeAdministrationAgentTools(
-  deriveAdministrationOperationTools(TestApi)
+const tools = Array.from(
+  bindAdministrationAgentOperationTools(
+    deriveAdministrationOperationTools(TestApi)
+  ).values()
 );
 
 const caller: CustomerAgentCaller = {
