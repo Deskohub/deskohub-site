@@ -7,6 +7,7 @@ import {
   type DotyposReservationId,
   DotyposReservationIdSchema,
   DotyposService,
+  DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
@@ -44,6 +45,7 @@ import {
   holdOutcomeColumns,
 } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -124,7 +126,7 @@ const holdEndings = [
 
 /** What staff, the customer and the sweeps see of one booking per state. */
 const readBookings = async ({ db, layer }: Database) => {
-  const names = new Map<string, string>();
+  const names = new Map<WorkspaceReservationId, string>();
   for (const { name, columns } of holdEndings) {
     const bookings = reservationStates.flatMap((reservation) =>
       paymentStates.map((payment) => ({ reservation, payment }))
@@ -417,7 +419,7 @@ const readPassDays = async ({ db, layer, pool }: Database) => {
             serviceDate: plainDateStringSchema.make(
               `2027-04-${String(index + 1).padStart(2, "0")}`
             ),
-            passDayTableId: String(index),
+            passDayTableId: DotyposTableIdSchema.make(String(index)),
             passDayHoldRequestedAt: now,
             ...(reservation === "cancelled" && {
               dotyposReservationId: DotyposReservationIdSchema.make(

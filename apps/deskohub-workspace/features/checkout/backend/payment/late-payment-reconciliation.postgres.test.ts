@@ -32,6 +32,7 @@ import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   latePaymentRecoveries,
+  type PaymentAttemptUnpaidOutcome,
   paymentAttempts,
   reservationPaymentWindows,
   webhookEvents,
@@ -249,6 +250,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     readonly state: AttemptState;
     readonly provider?: "nexi" | "fio";
     readonly failureCode?: string;
+    readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome;
   }) => {
     const id = paymentAttemptIdSchema.make(crypto.randomUUID());
     const provider = input.provider ?? "nexi";
@@ -262,6 +264,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         providerOrderId: `order-${id}`,
         ...(provider === "nexi" && { securityToken: "synthetic-token" }),
         state: input.state,
+        unpaidOutcome: input.unpaidOutcome,
         failureCode:
           input.state === "failed" || input.state === "expired"
             ? (input.failureCode ?? "fixture_ended")
@@ -309,6 +312,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     input: Omit<Parameters<typeof insertBooking>[0], "payment"> & {
       readonly state?: "failed" | "expired";
       readonly failureCode?: string;
+      readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome;
     } = {}
   ) => {
     const state = input.state ?? "expired";
@@ -317,6 +321,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       reservationId,
       state,
       failureCode: input.failureCode,
+      unpaidOutcome: input.unpaidOutcome,
     });
     await activate(reservationId, attemptId);
     return { reservationId, attemptId };
@@ -328,6 +333,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       readonly paidByQr?: boolean;
       readonly cardState?: AttemptState;
       readonly failureCode?: string;
+      readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome;
     } = {}
   ) => {
     const payment = input.paidByQr ? "paid" : "expired";
@@ -336,12 +342,14 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       reservationId,
       state: input.cardState ?? "expired",
       failureCode: input.failureCode,
+      unpaidOutcome: input.unpaidOutcome,
     });
     const qrAttemptId = await insertAttempt({
       reservationId,
       provider: "fio",
       state: input.paidByQr ? "paid" : "expired",
       failureCode: input.failureCode,
+      unpaidOutcome: input.unpaidOutcome,
     });
     await run(
       db.insert(reservationPaymentWindows).values({
