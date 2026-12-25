@@ -1,7 +1,7 @@
 import "server-only";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import { authDatabasePool } from "@deskohub/workspace-backend/db/auth-database-pool";
+import { openAuthDatabasePool } from "@deskohub/workspace-backend/db/auth-database-pool";
 import {
   type WorkspaceAuthConfig as BackendAuthConfig,
   type WorkspaceAuthHookServices as BackendAuthHookServices,
@@ -153,6 +153,9 @@ const makeWorkspaceMagicLinkDelivery = () =>
       NODE_ENV: process.env.NODE_ENV,
     })
   );
+
+/** Better Auth's pool, opened once per process when this module loads. */
+const authDatabasePool = openAuthDatabasePool(env.DATABASE_URL);
 
 export const makeWorkspaceAuthDatabase = () =>
   drizzleAdapter(makeAuthDatabase(authDatabasePool), {

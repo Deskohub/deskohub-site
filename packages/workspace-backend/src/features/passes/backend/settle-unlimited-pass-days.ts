@@ -1,9 +1,7 @@
-import {
-  type DotyposCustomerId,
-  type DotyposReservation,
-  type DotyposReservationId,
-  DotyposService,
-  retryDotyposRead,
+import type {
+  DotyposCustomerId,
+  DotyposReservation,
+  DotyposReservationId,
 } from "@deskohub/dotypos";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -23,6 +21,7 @@ import {
 import type { LostPassDayReason } from "../../../db/schema/pass-administration-changes";
 import { decodeBookedStart } from "../../reservation/backend/booked-reservation";
 import { isAttachedPassDayBooking } from "./match-unlimited-pass-day-hold";
+import { readPassDayBookings } from "./read-pass-day-bookings";
 import { endReleasedPassDay } from "./unlimited-pass-day-transitions";
 
 export type PassDay = WorkspaceReservationRow & {
@@ -154,31 +153,6 @@ export const judgePassDayBooking = (
     ? { _tag: "passed" }
     : { _tag: "held", day, booking, bookedOn };
 };
-
-/** The live bookings of pass days by number. Fails when Dotypos cannot be read. */
-export const readPassDayBookings = Effect.fnUntraced(function* (
-  ids: readonly DotyposReservationId[],
-  /** `retried` when a brief Dotypos error must not end what the caller does. */
-  { retried = false }: { readonly retried?: boolean } = {}
-) {
-  const dotypos = yield* DotyposService;
-  if (ids.length === 0) return new Map<string, DotyposReservation>();
-  const list = dotypos.getReservationsByIds(ids, { concurrency: 1 });
-  const found = new Map(yield* retried ? retryDotyposRead(list) : list);
-  // A list can omit a booking. Only its own address proves it is gone.
-  for (const id of ids) {
-    if (found.has(id)) continue;
-    const booking = yield* dotypos.getReservationWithoutCustomer(id).pipe(
-      Effect.catchIf(
-        (error) =>
-          error._tag === "DotyposRejected" && error.reason === "not-found",
-        () => Effect.succeed(undefined)
-      )
-    );
-    if (booking) found.set(id, booking);
-  }
-  return found;
-});
 
 type LostPassDay = {
   readonly day: AttachedPassDay;
