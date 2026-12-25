@@ -29,6 +29,7 @@ import {
   PublicSafeActionError,
   type SafeActionFailure,
 } from "@/shared/utils/safe-action-client";
+import { reservationFailureMessage } from "./prepare-pay-state-form";
 
 export const checkoutRelease = Effect.fnUntraced(function* (
   operation: Parameters<typeof checkoutDiscountRelease>[0]
@@ -43,8 +44,6 @@ export const checkoutRelease = Effect.fnUntraced(function* (
     })),
   };
 });
-
-import { reservationFailureMessage } from "./prepare-pay-state-form";
 
 export const preparePayStateRemotely = Effect.fnUntraced(function* (
   submission: typeof payStateSubmissionSchema.Type,

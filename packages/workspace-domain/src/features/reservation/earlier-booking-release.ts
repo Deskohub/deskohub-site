@@ -13,13 +13,24 @@ export const earlierBookingReleaseOf = <Value>(
     : {};
 
 /**
- * Copies the release mark of `from`, if it has one, onto an answer to it. The
- * answer's type stays as it is: `earlierBookingReleaseOf` reads the mark.
+ * The answer with the release mark of `from`, if it has one. The mark goes on
+ * a copy: requests that wait for one lookup can fail with the same error, and
+ * only one of them may have released a booking. The answer's type stays as it
+ * is: `earlierBookingReleaseOf` reads the mark.
  */
 export const carryEarlierBookingRelease =
   <From>(from: From) =>
   <Answer extends object>(answer: Answer): Answer =>
-    Object.assign(answer, earlierBookingReleaseOf(from));
+    earlierBookingReleaseOf(from).earlierBookingReleased
+      ? Object.create(Object.getPrototypeOf(answer), {
+          ...Object.getOwnPropertyDescriptors(answer),
+          // V8 can't read a copied `stack` property, so its text is copied.
+          ...("stack" in answer && {
+            stack: { value: answer.stack, configurable: true, writable: true },
+          }),
+          earlierBookingReleased: { value: true, enumerable: true },
+        })
+      : answer;
 
 /**
  * Whether the selection itself is taken, so sending it again can't book it.
