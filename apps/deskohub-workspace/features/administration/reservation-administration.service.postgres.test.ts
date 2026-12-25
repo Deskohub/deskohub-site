@@ -10,6 +10,7 @@ import {
 } from "@deskohub/dotypos";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -1734,7 +1735,7 @@ describe.skipIf(!testDatabase)(
               `order-${paymentAttemptId}`
             ),
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
             amountValue: 29_000,
             amountExponent: 2,
             currency: "CZK",
@@ -2022,7 +2023,7 @@ describe.skipIf(!testDatabase)(
     test("a restored booking that was never delivered is not invoiced yet", async () => {
       const resent = await createResentReservation();
       await requireKit().query(
-        "update workspace_reservations set fulfillment_state = 'failed', fulfilled_at = null, fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed' where id = $1",
+        "update workspace_reservations set fulfillment_state = 'failed', fulfilled_at = null, fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_email_failed = true where id = $1",
         [resent.reservationId]
       );
       await makeCancellation().cancel(

@@ -4,6 +4,8 @@ import {
   NexiOperationIdSchema,
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import {
   and,
   asc,
@@ -801,6 +803,7 @@ const checkoutRowSelection = {
   last_provider_operation_id: paymentAttempts.lastProviderOperationId,
   last_provider_status: paymentAttempts.lastProviderStatus,
   payment_failure_code: paymentAttempts.failureCode,
+  payment_unpaid_outcome: paymentAttempts.unpaidOutcome,
   webhook_id: webhookEvents.id,
   webhook_provider: webhookEvents.provider,
   webhook_event_id: webhookEvents.eventId,
@@ -1125,9 +1128,6 @@ export const markPaymentTerminalForE2E = (
     );
   });
 
-const latePaymentAbandonmentFailureCode =
-  "payment_abandoned_after_provider_cutoff";
-
 export const releaseReservationForLatePaymentRecoveryE2E = (
   orderId: WorkspaceReservationId,
   paymentAttemptId: PaymentAttemptId,
@@ -1145,7 +1145,7 @@ export const releaseReservationForLatePaymentRecoveryE2E = (
             .update(paymentAttempts)
             .set({
               state: "expired",
-              failureCode: latePaymentAbandonmentFailureCode,
+              ...unpaidOutcomeColumns("abandoned"),
               updatedAt: now,
             })
             .where(
@@ -1164,7 +1164,7 @@ export const releaseReservationForLatePaymentRecoveryE2E = (
               paymentState: "expired",
               reservationHoldExpiredAt: now,
               reservationCancelledAt: now,
-              failureCode: latePaymentAbandonmentFailureCode,
+              ...holdOutcomeColumns("payment_abandoned"),
               updatedAt: now,
             })
             .where(

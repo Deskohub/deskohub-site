@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { m } from "./i18n";
 import {
   getReservationAccessErrorMessage,
@@ -20,7 +21,7 @@ import { getAdministrationReservationTimelineCopy } from "./reservation-timeline
 describe("reservation presentation", () => {
   test("shows the API's English status label on English routes", () => {
     const status = getAdministrationReservationStatus({
-      failureCode: "payment_abandoned_after_provider_cutoff",
+      ...holdOutcomeColumns("payment_abandoned"),
       fulfillmentState: "not_started",
       fulfilledAt: null,
       paymentState: "expired",

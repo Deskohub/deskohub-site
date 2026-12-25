@@ -60,7 +60,7 @@ driver recorded `authorizationRequested === false`. The runner checks that the
 tracked page and session belong to the newest Nexi attempt and that its
 Playwright-owned case context has no second payable tab. It closes that popup
 or replaces the hosted document in the checkout tab before retiring the
-still-pending attempt with `workspace_e2e_nexi_fallback_eligible`. When the
+still-pending attempt with the unpaid outcome `fallback_eligible`. When the
 runner cannot establish that control, the checkout fails. After marking the
 attempt, the runner proceeds immediately through ordinary Try Again and Pay
 to the mock session. A sandbox diagnostic stays distinct from an intentional

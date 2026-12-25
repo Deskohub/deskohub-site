@@ -473,6 +473,7 @@ describe.skipIf(!testDatabase)(
                 accessDeliveryRefreshAt: Temporal.Now.instant(),
                 ...(fulfillmentState === "failed" && {
                   fulfillmentFailedAt: Temporal.Now.instant(),
+                  fulfillmentEmailFailed: true,
                   fulfillmentFailureCode: "fulfillment_email_failed",
                 }),
                 ...(fulfillmentState === "awaiting_delivery" && {

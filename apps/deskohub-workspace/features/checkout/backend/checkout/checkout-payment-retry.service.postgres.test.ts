@@ -11,6 +11,7 @@ import {
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { eq } from "drizzle-orm";
@@ -58,7 +59,6 @@ import { AttemptPromotionCodesRepository } from "../repositories/attempt-promoti
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "../repositories/payment-attempt.repository";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
 import {
@@ -226,7 +226,7 @@ describe.skipIf(!testDatabase)(
             id: attempt.id,
             orderId: standaloneReservationOrderId(held.id),
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
           })
         )
       );
@@ -847,7 +847,7 @@ describe.skipIf(!testDatabase)(
         await run(
           db
             .update(paymentAttempts)
-            .set({ failureCode: paymentUnfinishedAtBankStepFailureCode })
+            .set(unpaidOutcomeColumns("bank_step_unfinished"))
             .where(eq(paymentAttempts.id, order.attemptId))
         );
         const askTheBank = mock(() => Effect.void);

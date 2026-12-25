@@ -1284,7 +1284,7 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
         "call reservations.claimCancellation(id=reservation-id, cause=late_payment)",
         "span dotyposHoldRelease.release",
         "call dotypos.cancelReservation(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=dotypos_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=dotypos_cancel_failed)",
       ]
     `);
   });

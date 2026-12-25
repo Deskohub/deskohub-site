@@ -1,8 +1,4 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import {
-  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type {
   OrderId,
@@ -23,7 +19,6 @@ import {
   OrderPaymentHandlers,
   type PaymentAdmissionDetailsFor,
 } from "./order-payment-handlers.service";
-
 import {
   type PaymentCustomer,
   type PaymentProvider,
@@ -32,6 +27,7 @@ import {
   type RetriedPaymentAttempt,
   type SavedCardPayment,
 } from "./payment-provider";
+import { unpaidOutcomeColumns } from "./unpaid-outcome";
 
 type AdmitHostedAttempt = (input: {
   readonly provider: PaymentProvider;
@@ -240,24 +236,24 @@ export const makeStartPaymentSession = (
                   );
                 return;
               }
-              const { failureCode } = cause.creationRejection;
+              const { creationRejection } = cause;
               const requestNotSent =
-                failureCode === NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE;
+                creationRejection.unpaidOutcome === "request_not_sent";
               const fallback =
                 requestNotSent &&
                 (yield* providers.selectForCustomer(input.customer, {
                   id: attempt.id,
                   provider,
                   state: "failed",
-                  failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+                  unpaidOutcome: "fallback_eligible",
                 })) === "mock";
               const transition = yield* handler.markTerminal({
                 id: attempt.id,
                 orderId: input.orderId,
                 state: "failed",
-                failureCode: fallback
-                  ? NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
-                  : failureCode,
+                ...(fallback
+                  ? unpaidOutcomeColumns("fallback_eligible")
+                  : creationRejection),
                 ...(providerStatus !== undefined && { providerStatus }),
                 ...(requestNotSent && {
                   fromAttemptStates: ["created"],
@@ -267,7 +263,7 @@ export const makeStartPaymentSession = (
               if (transition.changed) {
                 yield* analytics.paymentFailed({
                   attempt: transition.attempt,
-                  failureReason: failureCode,
+                  failureReason: creationRejection.failureCode,
                   timestamp: transition.timestamp,
                 });
               }

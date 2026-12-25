@@ -1,5 +1,4 @@
 export {
-  entryPackAttachCancellationFailureCode,
   type IWorkspaceReservationRepository,
   WorkspaceReservationRepository,
   WorkspaceReservationStateError,

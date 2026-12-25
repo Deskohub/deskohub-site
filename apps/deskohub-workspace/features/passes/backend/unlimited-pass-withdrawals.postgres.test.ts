@@ -669,7 +669,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       "reservation_state = 'creating_hold', dotypos_reservation_id = null, pass_day_hold_requested_at = now(), pass_day_hold_generation = uuid_generate_v7()";
     await setDay(
       "2027-03-31",
-      `${unknownBooking}, failure_code = 'ambiguous_pass_day_hold'`
+      `${unknownBooking}, failure_code = 'ambiguous_pass_day_hold', hold_outcome = 'ambiguous'`
     );
     await setDay("2027-03-31", `pass_day_hold_generation = '${generation}'`);
     await setDay("2027-04-01", unknownBooking);

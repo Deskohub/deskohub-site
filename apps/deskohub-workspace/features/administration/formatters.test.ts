@@ -202,7 +202,7 @@ describe("getAdministrationPaymentStatus", () => {
         {
           ...paidAttempt,
           state: "cancelled",
-          failureCode: "payment_abandoned_after_provider_cutoff",
+          abandoned: true,
         },
         "en-US"
       ).label

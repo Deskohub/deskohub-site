@@ -334,14 +334,13 @@ describe.skipIf(!testDatabase)(
           repository.recordHoldCleanupSkipped({
             id,
             holdExpiredAt: at(30),
-            failureCode: "provider_unavailable",
           })
         );
 
         const stored = await readReservation(id);
         expect(stored?.reservationState).toBe("held");
         expect(stored?.reservationHoldExpiredAt).toEqual(at(30));
-        expect(stored?.failureCode).toBe("provider_unavailable");
+        expect(stored?.holdOutcome).toBe("payment_unconfirmed");
       });
 
       test.each([
@@ -365,7 +364,6 @@ describe.skipIf(!testDatabase)(
             repository.recordHoldCleanupSkipped({
               id,
               holdExpiredAt: at(30),
-              failureCode: "provider_unavailable",
             })
           );
 

@@ -304,7 +304,6 @@ describe("ReservationFulfillment.recordDelivery", () => {
     expect(outcome).toBe("applied");
     expect(markDeliveryFailed).toHaveBeenCalledWith({
       customerEmailDeliveryId,
-      failureCode: "fulfillment_email_failed",
       failedAt,
     });
   });
@@ -354,6 +353,7 @@ describe("ReservationFulfillment.recordDelivery", () => {
               workspaceReservationFixture({
                 ...awaitingDeliveryReservation,
                 fulfillmentState: "failed",
+                fulfillmentEmailFailed: true,
                 fulfillmentFailureCode: "fulfillment_email_failed",
                 fulfillmentFailedAt: Temporal.Instant.from(
                   "2026-01-01T12:10:00.000Z"
@@ -405,7 +405,6 @@ describe("ReservationFulfillment.recordDelivery", () => {
     expect(outcome).toBe("applied");
     expect(markDeliveryFailed).toHaveBeenCalledWith({
       customerEmailDeliveryId,
-      failureCode: "fulfillment_email_failed",
       failedAt: reportedAt,
     });
   });
