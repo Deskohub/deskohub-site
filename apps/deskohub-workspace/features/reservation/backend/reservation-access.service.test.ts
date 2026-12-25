@@ -114,6 +114,8 @@ type HarnessOptions = {
   readonly inputLocale?: Locale;
   readonly reservation?: ReturnType<typeof makeReservation> | null;
   readonly reservationFails?: boolean;
+  /** Whether the customer withdrew from the booking, or that read fails. */
+  readonly withdrawn?: boolean | "unreadable";
   readonly providerReservation?: ReturnType<
     typeof makeProviderReservation
   > | null;
@@ -187,7 +189,13 @@ const runAccess = async (options: HarnessOptions = {}) => {
     Effect.provide(ReservationAccessService.Default),
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(WorkspaceReservationRepository, { findById }),
+        Layer.mock(WorkspaceReservationRepository, {
+          findById,
+          isWithdrawn: () =>
+            options.withdrawn === "unreadable"
+              ? Effect.fail(new Error("withdrawal lookup unavailable"))
+              : Effect.succeed(options.withdrawn ?? false),
+        }),
         Layer.mock(DotyposService, {
           getReservation,
           getTables: () => options.tables ?? Effect.succeed([]),
@@ -322,6 +330,29 @@ describe("ReservationAccessService", () => {
       });
       expect(result.getReservation).not.toHaveBeenCalled();
       expect(result.resolveCustomerAccessCode).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([
+    ["a page", undefined],
+    ["the account history", makeProviderReservation().reservation],
+  ] as const)(
+    "gives %s no code of a confirmed booking the customer withdrew from",
+    async (_label, liveRecord) => {
+      for (const [withdrawn, reason] of [
+        [true, "reservation-state"],
+        ["unreadable", "lookup-failed"],
+      ] as const) {
+        const result = await runAccess({
+          authorized: true,
+          withdrawn,
+          liveRecord,
+        });
+
+        expect(result.access).toEqual({ state: "unavailable", reason });
+        expect(result.getReservation).not.toHaveBeenCalled();
+        expect(result.resolveCustomerAccessCode).not.toHaveBeenCalled();
+      }
     }
   );
 

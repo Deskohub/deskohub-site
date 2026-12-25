@@ -356,7 +356,8 @@ export const reconcileUnlimitedPassReleases = Effect.fn(
               "cancelled",
               "hold_expired",
             ]),
-            sql`(${passPurchases.accessEndsOn} is null or ${workspaceReservations.serviceDate} >= ${passPurchases.accessEndsOn})`
+            sql`(${passPurchases.accessEndsOn} is null or ${workspaceReservations.serviceDate} >= ${passPurchases.accessEndsOn}
+              or ${workspaceReservations.reservationState} = 'cancelling')`
           )
         )
     )

@@ -1,15 +1,20 @@
-import type { DotyposReservation } from "@deskohub/dotypos";
+import type {
+  DotyposReservation,
+  DotyposReservationId,
+  DotyposService,
+} from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { readPassDayMarkers } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
-import { Effect, Array as EffectArray } from "effect";
+import { Effect, Array as EffectArray, Option } from "effect";
 import {
   getOccupancyWindow,
   type TableBooking,
   toTableBookings,
   workspaceBookingSeatCount,
 } from "../../checkout/backend/reservation/workspace-table-occupancy";
+import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 import {
   getUnobservedOpenSpaceMoveBookings,
   isTeamTableCapacityClaim,
@@ -25,11 +30,19 @@ import type { PendingPassDayCapacity } from "./pending-pass-day-capacity";
 type CapacityReservation = ReservationRecord &
   Pick<DotyposReservation, "_customerId" | "note">;
 
+/**
+ * Dotypos says where an attached booking sits. A local claim stands in for a
+ * booking that isn't attached yet, for a pass day the records omit, and for the
+ * table of a pass day staff left without one. Read the claims before the
+ * records, then pass both through `locateOmittedPassDays`.
+ */
 export const getCapacityInventory = (
   records: readonly CapacityReservation[],
   claims: {
     readonly passDayIntents: readonly PendingPassDayCapacity[];
     readonly localTableClaims: readonly LocalTableCapacityClaim[];
+    /** Which of the records are attached Team Tables. */
+    readonly teamTableReservationIds: ReadonlySet<DotyposReservationId>;
   },
   supersedeOrderId?: OrderId
 ) => {
@@ -40,7 +53,12 @@ export const getCapacityInventory = (
   );
   return {
     records: passDays.records,
-    exclusiveBookings: claims.localTableClaims.filter(isTeamTableCapacityClaim),
+    exclusiveBookings: [
+      ...claims.localTableClaims.filter(isTeamTableCapacityClaim),
+      ...toTableBookings(
+        records.filter(({ id }) => claims.teamTableReservationIds.has(id))
+      ).map((booking) => ({ ...booking, exclusive: true as const })),
+    ],
     unobservedBookings: [
       ...passDays.unobservedBookings,
       ...getUnobservedOpenSpaceMoveBookings(
@@ -94,31 +112,103 @@ const matchingProviderHolds = (
   EffectArray.dedupeWith(
     reservations.filter(
       (record) =>
-        (intent.providerReservationId === null ||
-          intent.providerReservationId === record.id) &&
         (record.status === "NEW" || record.status === "CONFIRMED") &&
-        matchesUnlimitedPassDayHold(record, hold)
+        (intent.providerReservationId === null
+          ? matchesUnlimitedPassDayHold(record, hold)
+          : intent.providerReservationId === record.id)
     ),
     (left, right) => left.id === right.id
   );
 
-/** Preserve an observed ambiguity even if a sibling lookup fails. */
-export const observePassDayInventory = <
+/**
+ * An attached pass day the listed records omit may have been moved or
+ * cancelled by staff, or the list may be wrong. Reads those days by number and
+ * drops the claim only of a day that is really elsewhere, so a day Dotypos
+ * can't account for keeps its seat.
+ */
+export const locateOmittedPassDays = Effect.fnUntraced(function* <
+  Reservation extends CapacityReservation,
+>(
+  readByIds: DotyposService["Service"]["getReservationsByIds"],
+  records: readonly Reservation[],
+  intents: readonly PendingPassDayCapacity[]
+) {
+  const listed = new Set(
+    records.flatMap(({ id, status }) =>
+      status === "NEW" || status === "CONFIRMED" ? [id] : []
+    )
+  );
+  const omitted = intents.flatMap(({ moveClaim, providerReservationId: id }) =>
+    // A move keeps its seat until it settles.
+    !moveClaim && id && !listed.has(id) ? [id] : []
+  );
+  if (omitted.length === 0) return { records, intents };
+  const located = yield* readByIds(omitted, { concurrency: 1 }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Omitted pass days could not be read", {
+        error,
+      }).pipe(Effect.as(new Map<DotyposReservationId, DotyposReservation>()))
+    )
+  );
+  const departed = new Set<DotyposReservationId | null>();
+  const present: DotyposReservation[] = [];
+  for (const intent of intents) {
+    const record =
+      intent.providerReservationId &&
+      !listed.has(intent.providerReservationId) &&
+      located.get(intent.providerReservationId);
+    if (!record || intent.moveClaim) continue;
+    const day = getOccupancyWindow(providerHold(intent).day.interval);
+    const { start, end } = decodeBookedReservation(record);
+    const isElsewhere =
+      record.status === "CANCELLED" ||
+      Option.exists(
+        Option.all({ start, end }),
+        (booked) =>
+          booked.start.epochMilliseconds >= day.endsAt ||
+          booked.end.epochMilliseconds <= day.startsAt
+      );
+    if (isElsewhere) departed.add(record.id);
+    else present.push(record);
+  }
+  return {
+    records: [...records, ...present],
+    intents: intents.filter(
+      ({ moveClaim, providerReservationId }) =>
+        moveClaim || !departed.has(providerReservationId)
+    ),
+  };
+});
+
+/**
+ * Reads the bookings and which of them are attached pass days and Team Tables.
+ * Preserves an observed ambiguity even if a sibling lookup fails.
+ */
+export const observeCapacityInventory = <
   Reservation extends CapacityReservation,
   E,
   R,
+  TeamTableError,
 >(
   repository: {
+    readonly selectTeamTableDotyposReservationIds: (
+      ids: readonly DotyposReservationId[]
+    ) => Effect.Effect<readonly DotyposReservationId[], TeamTableError>;
     readonly recordAmbiguousPassDayHolds: (
       holds: readonly UnboundPassDayHold[]
     ) => ReturnType<typeof recordAmbiguousPassDayHolds>;
   },
+  readReservationsByIds: DotyposService["Service"]["getReservationsByIds"],
   readReservations: Effect.Effect<readonly Reservation[], E, R>,
-  intents: readonly PendingPassDayCapacity[]
+  claimedDays: readonly PendingPassDayCapacity[]
 ) =>
   Effect.uninterruptibleMask(
     Effect.fnUntraced(function* (restore) {
-      const reservations = yield* restore(readReservations);
+      const { records: reservations, intents } = yield* restore(
+        Effect.flatMap(readReservations, (records) =>
+          locateOmittedPassDays(readReservationsByIds, records, claimedDays)
+        )
+      );
       const ambiguous: UnboundPassDayHold[] = [];
       const passDayIntents = intents.map((intent) => {
         const { passId, serviceDate, holdGeneration, holdRequestedAt } = intent;
@@ -143,7 +233,14 @@ export const observePassDayInventory = <
       if (ambiguous.length > 0) {
         yield* repository.recordAmbiguousPassDayHolds(ambiguous);
       }
-      return { reservations, passDayIntents };
+      const teamTableReservationIds = new Set(
+        yield* restore(
+          repository.selectTeamTableDotyposReservationIds(
+            reservations.map(({ id }) => id)
+          )
+        )
+      );
+      return { reservations, passDayIntents, teamTableReservationIds };
     })
   );
 
@@ -153,9 +250,14 @@ const getPassDayCapacityInventory = (
   intents: readonly PendingPassDayCapacity[],
   supersedeOrderId?: OrderId
 ) => {
+  const attachedIds = new Set(
+    intents.map(({ providerReservationId }) => providerReservationId)
+  );
   const passDayIds = new Set(
     reservations.flatMap((record) =>
-      record.unlimitedPassDay || readPassDayMarkers(record.note).length > 0
+      record.unlimitedPassDay ||
+      attachedIds.has(record.id) ||
+      readPassDayMarkers(record.note).length > 0
         ? [record.id]
         : []
     )
@@ -177,13 +279,21 @@ const getPassDayCapacityInventory = (
       !intent.holdAmbiguous && requested
         ? matchingProviderHolds(activeReservations, intent, hold)
         : [];
+    const visible = matches.length === 1 ? matches[0] : undefined;
+    // The member can still enter after staff clear the day's table, so it
+    // keeps its last known table until staff set another.
+    const [tableless] =
+      visible && !visible._tableId
+        ? toTableBookings([{ ...visible, _tableId: intent.tableId }])
+        : [];
     return {
       passId: intent.passId,
+      tableless,
       canSupersede:
         !intent.moveClaim &&
         !intent.holdAmbiguous &&
         (!requested || intent.providerReservationId !== null),
-      visible: matches.length === 1 ? matches[0] : undefined,
+      visible,
       booking: {
         ...getOccupancyWindow(hold.day.interval),
         tableId: intent.tableId,
@@ -198,11 +308,11 @@ const getPassDayCapacityInventory = (
         : []
     )
   );
-  const localBookings = claims.flatMap((claim) =>
-    claim.visible || (claim.passId === supersedeOrderId && claim.canSupersede)
-      ? []
-      : [claim.booking]
-  );
+  const localBookings = claims.flatMap((claim) => {
+    if (claim.passId === supersedeOrderId && claim.canSupersede) return [];
+    if (!claim.visible) return [claim.booking];
+    return claim.tableless ? [claim.tableless] : [];
+  });
   return {
     records: activeReservations.filter((record) => !excluded.has(record.id)),
     unobservedBookings: localBookings,

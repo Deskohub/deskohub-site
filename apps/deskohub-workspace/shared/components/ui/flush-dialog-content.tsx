@@ -6,10 +6,11 @@ import { DialogContent } from "./dialog";
 function FlushDialogContent({
   className,
   ...props
-}: React.ComponentProps<typeof DialogContent>) {
+}: Omit<React.ComponentProps<typeof DialogContent>, "bodyClassName">) {
   return (
     <DialogContent
-      className={cn("max-w-sm overflow-hidden p-0", className)}
+      bodyClassName="p-0"
+      className={cn("max-w-sm", className)}
       {...props}
     />
   );

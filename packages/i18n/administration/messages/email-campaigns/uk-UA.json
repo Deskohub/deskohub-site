@@ -1042,6 +1042,7 @@
   "emailCampaignsComposerOperationalReasonLabel": "Причина (внизу листа)",
   "emailCampaignsComposerPreheaderHint": "Більшість поштових скриньок показує його після теми.",
   "emailCampaignsComposerPreheaderLabel": "Текст попереднього перегляду",
+  "emailCampaignsComposerPurposeKept": "Принаймні однією мовою цей текст досі збігається з листом, з якого його взято, тому зберігає призначення цього листа. Щоб вибрати інше призначення, змініть текст усіма мовами.",
   "emailCampaignsComposerPurposeLabel": "Призначення",
   "emailCampaignsComposerPurposeMarketing": "Маркетингова",
   "emailCampaignsComposerPurposeMarketingDescription": "Лише клієнти зі згодою на маркетингові повідомлення. Кожен лист містить посилання для відписки.",

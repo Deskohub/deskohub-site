@@ -9,12 +9,13 @@ import { ReservationAuthorizationService } from "./reservation-authorization.ser
 import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 const implementation = Effect.gen(function* () {
-  const { findById } = yield* WorkspaceReservationRepository;
+  const { findById, isWithdrawn } = yield* WorkspaceReservationRepository;
   const authorization = yield* ReservationAuthorizationService;
   const dotypos = yield* DotyposService;
   const accessCodes = yield* WorkspaceCheckoutAccessCodeService;
   return makeReservationAccessReader({
     findById,
+    isWithdrawn,
     authorizeViewer: (input) =>
       authorization.authorizeViewer({
         ...input,

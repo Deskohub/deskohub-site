@@ -19,7 +19,7 @@ import {
   customerAccountIdSchema,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { User as BetterAuthUser } from "better-auth";
-import { Context, Data, Effect, Layer, Option, Ref, Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { retryDatabaseRead } from "../../../../db/retry-database-read";
 import {
   type CustomerAccountSession,
@@ -106,14 +106,19 @@ export class CustomerAgentTokenAuthority extends Context.Service<
   CustomerAgentAuthority
 >()("@deskohub-workspace/account/CustomerAgentTokenAuthority") {}
 
+/** Statuses below 500 that ask the caller to try again. */
+const retryableStatuses: ReadonlySet<number> = new Set([408, 425, 429]);
+
 /**
  * Whether Better Auth refused the request itself, such as an unknown token or
- * client. Its own failures, which surface as 5xx API errors, are not refusals.
+ * client. Its own failures, which surface as 5xx API errors, and its limits
+ * are not refusals.
  */
-export const isProviderRejection = (cause: unknown) =>
-  cause instanceof Error &&
-  cause.name === "APIError" &&
-  !(Number("statusCode" in cause ? cause.statusCode : undefined) >= 500);
+export const isProviderRejection = (cause: unknown) => {
+  if (!(cause instanceof Error) || cause.name !== "APIError") return false;
+  const status = Number("statusCode" in cause ? cause.statusCode : undefined);
+  return !(status >= 500 || retryableStatuses.has(status));
+};
 
 const invalidToken = () =>
   new CustomerAgentAuthorizationError({ reason: "invalid-token" });
@@ -138,31 +143,18 @@ const toScopes = (scope: string | undefined): ReadonlySet<AgentScope> =>
  * Validates the token, retrying a check that failed on a transient database
  * fault. A retried check can repeat its writes: a client metadata refetch and
  * the client row it updates, the resource seed, and deleting a token bound to
- * no consent, all idempotent. A refusal that follows such a fault reads as
- * unavailable: the provider refuses a token whose client metadata it started
- * refetching within the last second, and the token may be fine.
+ * no consent, all idempotent.
  */
 const verifyToken = Effect.fn("CustomerAgentAuthorization.verifyToken")(
-  function* (authority: CustomerAgentAuthority, accessToken: string) {
-    const attempts = yield* Ref.make(0);
-    return yield* Ref.update(attempts, (count) => count + 1).pipe(
-      Effect.andThen(
-        Effect.tryPromise(() => authority.validateAccessToken(accessToken))
-      ),
+  (authority: CustomerAgentAuthority, accessToken: string) =>
+    Effect.tryPromise(() => authority.validateAccessToken(accessToken)).pipe(
       retryDatabaseRead,
-      Effect.catch((rejection) =>
-        Ref.get(attempts).pipe(
-          Effect.flatMap((count) =>
-            Effect.fail(
-              count === 1 && isProviderRejection(rejection.cause)
-                ? invalidToken()
-                : unavailable("authentication.agent-token.verification")
-            )
-          )
-        )
+      Effect.mapError((rejection) =>
+        isProviderRejection(rejection.cause)
+          ? invalidToken()
+          : unavailable("authentication.agent-token.verification")
       )
-    );
-  }
+    )
 );
 
 /**

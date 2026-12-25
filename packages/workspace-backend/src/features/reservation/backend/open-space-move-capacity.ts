@@ -22,7 +22,6 @@ export type OpenSpaceMoveCapacityClaim = Omit<
 
 type TeamTableCapacityClaim = TableBooking & {
   readonly exclusive: true;
-  readonly reservationId: DotyposReservationId | null;
   readonly generation: null;
 };
 

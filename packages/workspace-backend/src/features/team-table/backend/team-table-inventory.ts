@@ -1,7 +1,7 @@
 import type { DotyposReservation } from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
-import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { storedCoworkReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
@@ -17,6 +17,7 @@ import {
 } from "../../../db/schema";
 import { noteNamesPaymentOrder } from "../../checkout/backend/reservation/order-reservation-note";
 import type { TableBooking } from "../../checkout/backend/reservation/workspace-table-occupancy";
+import { matchesUnlimitedPassDayHold } from "../../passes/backend/match-unlimited-pass-day-hold";
 import { movablePassDay } from "../../passes/backend/movable-pass-day";
 import { getCapacityInventory } from "../../passes/backend/pass-day-capacity-bookings";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
@@ -269,15 +270,19 @@ const makeInventory = Effect.gen(function* () {
           row.passDayTableId === tableId &&
           movablePassIds.has(row.id) &&
           ("note" in record
-            ? record.note
-                ?.split("\n")
-                .includes(
-                  formatPassDayMarker(
-                    row.passId,
-                    day,
-                    row.passDayHoldGeneration
-                  )
-                )
+            ? matchesUnlimitedPassDayHold(record, {
+                passId: row.passId,
+                customerId: row.dotyposCustomerId,
+                generation: row.passDayHoldGeneration,
+                day: {
+                  serviceDate: day,
+                  tableId: row.passDayTableId,
+                  interval: getCoworkReservationInterval(
+                    "open-space",
+                    serviceDate
+                  ),
+                },
+              })
             : record.unlimitedPassDay === true)
         ) {
           move = {

@@ -46,6 +46,7 @@ import {
   nexiSandboxRetryDelayMs,
 } from "../checkout/nexi-sandbox-retry";
 import {
+  explainFailedPaymentStart,
   getOrderStatusPageUrl,
   type HostedPaymentPage,
   submitPaymentAndWaitForHostedPage,
@@ -584,6 +585,7 @@ const openHostedCheckout = (
       ? observeNexiHostedNavigation(browser, launch)
       : launch;
   }).pipe(
+    (launch) => explainFailedPaymentStart(config, options.orderId, launch),
     Effect.map((hostedPaymentPage) => ({
       provider: hostedPaymentPage.provider,
       complete: (beforeAuthorization) =>
