@@ -1555,16 +1555,128 @@ describe.skipIf(!postgresDatabase)(
         expect(world.active()).toEqual([]);
       });
 
-      test("one that staff confirmed since stays booked", async () => {
-        const { refuseWith, cancels, hold, world } = await failCleanups();
-        refuseWith(null);
-        world.staffEdit({ status: "CONFIRMED" });
+      test.each([
+        ["confirmed", { status: "CONFIRMED" }],
+        [
+          "moved to another table",
+          { _tableId: DotyposTableIdSchema.make("t2") },
+        ],
+        ["moved to another time", { startDate: "2099-07-01T07:00:00.000Z" }],
+        ["gave other seats", { seats: "3" }],
+        ["wrote a note on", { note: "paid at desk" }],
+      ] as const)(
+        "one that staff %s stays booked and on their list, and is read once",
+        async (_, change) => {
+          const { refuseWith, cancels, hold, world } = await failCleanups();
+          refuseWith(null);
+          world.staffEdit(change);
+          const reads = () =>
+            world.requests.filter(
+              (operation) => operation === "getReservationWithoutCustomer"
+            ).length;
+          const readBefore = reads();
+
+          for (const hours of [25, 49, 73])
+            await world.sweep(after(hold, { hours }));
+
+          expect(cancels).toEqual([]);
+          expect(world.active()).toHaveLength(1);
+          expect(reads() - readBefore).toBe(1);
+          expect(await stored(hold)).toMatchObject({
+            reservationState: "cancellation_failed",
+            holdOutcome: "left_for_staff",
+          });
+          expect(await statusGroupOf(hold)).toBe("attention");
+        }
+      );
+
+      test("one that staff change while the sweep cancels it stays booked", async () => {
+        let edits = false;
+        const world = makeWorld([], (service) => ({
+          setReservationStatusIfMatches: (input) =>
+            Effect.suspend(() => {
+              if (!edits) return Effect.fail(refusal);
+              world.staffEdit({ _tableId: DotyposTableIdSchema.make("t2") });
+              return service.setReservationStatusIfMatches(input);
+            }),
+        }));
+        const request = await newRequest();
+        await world.hold(request).pipe(Effect.runPromise);
+        const hold = await onlyRowOf(request.booking.author);
+        await world.cleanUp(hold).pipe(Effect.flip, Effect.runPromise);
+        edits = true;
 
         await world.sweep(after(hold, { hours: 25 }));
 
-        expect(cancels).toEqual([]);
         expect(world.active()).toHaveLength(1);
-        expect(await statusGroupOf(hold)).toBe("attention");
+        expect((await stored(hold)).holdOutcome).toBe("left_for_staff");
+      });
+
+      test.each([
+        ["Workspace changed when the customer started to pay", -5, "cancelled"],
+        ["staff changed after its deadline", 5, "cancellation_failed"],
+      ] as const)(
+        "one whose payment failed and that %s",
+        async (_, minutes, reservationState) => {
+          const { refuseWith, hold, world } = await failCleanups();
+          refuseWith(null);
+          await postgres.db
+            .update(workspaceReservations)
+            .set({ paymentState: "failed" })
+            .where(eq(workspaceReservations.id, hold.id))
+            .pipe(Effect.runPromise);
+          const booking = requireValue(world.active()[0]);
+          world.dotypos.reservations.set(booking.id, {
+            ...booking,
+            versionDate: after(hold, { minutes }).toString(),
+          });
+
+          await world.sweep(after(hold, { hours: 25 }));
+
+          expect((await stored(hold)).reservationState).toBe(reservationState);
+        }
+      );
+
+      test("an unreadable old booking doesn't keep the others waiting", async () => {
+        const { refuseWith, hold, holds, world } = await failCleanups(2);
+        refuseWith(null);
+        await postgres.pool.query(
+          "update workspace_reservations set reservation_details = '{}' where id = $1",
+          [hold.id]
+        );
+
+        expect(await world.sweep(after(hold, { hours: 25 }))).toEqual({
+          cancelled: 1,
+          skipped: 0,
+          failed: 0,
+        });
+        expect((await stored(requireValue(holds[1]))).reservationState).toBe(
+          "cancelled"
+        );
+      });
+
+      test("a lost booking whose lookup keeps failing doesn't keep it waiting", async () => {
+        let refuses = true;
+        const world = makeWorld(["answered", "lost"], (service) => ({
+          setReservationStatusIfMatches: (input) =>
+            refuses
+              ? Effect.fail(refusal)
+              : service.setReservationStatusIfMatches(input),
+          listReservations: () => Effect.fail(unreachable),
+        }));
+        const request = await newRequest();
+        await world.hold(request).pipe(Effect.runPromise);
+        const hold = await onlyRowOf(request.booking.author);
+        await world.cleanUp(hold).pipe(Effect.flip, Effect.runPromise);
+        await loseReply(world, await newRequest());
+        refuses = false;
+
+        expect(await world.sweep(after(hold, { hours: 25 }))).toEqual({
+          cancelled: 1,
+          skipped: 0,
+          failed: 1,
+        });
+        expect((await stored(hold)).reservationState).toBe("cancelled");
       });
 
       test("bookings Dotypos always refuses don't keep the others waiting", async () => {

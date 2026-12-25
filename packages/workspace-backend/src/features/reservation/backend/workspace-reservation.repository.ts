@@ -779,7 +779,7 @@ export interface IWorkspaceReservationRepository {
     readonly id: WorkspaceReservationId;
     readonly claimedAt: Temporal.Instant;
     readonly failureCode: string;
-    readonly holdOutcome: "cancellation_owed" | null;
+    readonly holdOutcome: "cancellation_owed" | "left_for_staff" | null;
   }) => Effect.Effect<
     void,
     EffectDrizzleQueryError | WorkspaceReservationStateError
@@ -831,15 +831,12 @@ export interface IWorkspaceReservationRepository {
    * untried first: each try moves its hold to the back. Leaves out a
    * cancellation staff or the customer asked for, a hold left for staff, and
    * any booking that was confirmed, or has a payment open, received or under
-   * review.
+   * review. A row whose details can't be read is logged and passed over.
    */
   readonly selectFailedHoldReleases: (input: {
     readonly now: Temporal.Instant;
     readonly limit: number;
-  }) => Effect.Effect<
-    readonly WorkspaceReservation[],
-    EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
-  >;
+  }) => Effect.Effect<readonly WorkspaceReservation[], EffectDrizzleQueryError>;
   readonly selectExpiredHoldDotyposReservationIds: (input: {
     readonly now: Temporal.Instant;
   }) => Effect.Effect<readonly DotyposReservationId[], EffectDrizzleQueryError>;
@@ -2834,10 +2831,18 @@ export class WorkspaceReservationRepository extends Context.Service<
             )
             .limit(input.limit)
             .pipe(retryDatabaseRead);
-          return yield* Effect.forEach(
-            reservations,
-            decodeWorkspaceReservation
+          const readable = yield* Effect.forEach(reservations, (row) =>
+            decodeWorkspaceReservation(row).pipe(
+              Effect.tapError((cause) =>
+                Effect.logError("Failed hold release passed over: unreadable", {
+                  orderId: row.id,
+                  cause,
+                })
+              ),
+              Effect.option
+            )
           );
+          return readable.flatMap(Option.toArray);
         }),
         ...makeAvailabilityClaims(db),
         hasAttachedOpenSpaceMove: Effect.fn(

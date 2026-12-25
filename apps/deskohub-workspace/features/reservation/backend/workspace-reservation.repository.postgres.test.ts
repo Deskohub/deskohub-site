@@ -6,6 +6,7 @@ import {
   type DotyposCustomerId,
   DotyposCustomerIdSchema,
   DotyposReservationIdSchema,
+  DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import {
   AlgoPinSchema,
@@ -24,6 +25,8 @@ import {
   WorkspaceReservationSessionTakenError,
   WorkspaceReservationStateError,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { NodeCrypto } from "@effect/platform-node";
 import { and, asc, eq } from "drizzle-orm";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect";
@@ -79,6 +82,7 @@ describe.skipIf(!testDatabase)(
   () => {
     if (!testDatabase) return;
     const reservationIds: WorkspaceReservationId[] = [];
+    const passIds: string[] = [];
 
     afterAll(async () => {
       await testDatabase.pool.query(
@@ -100,6 +104,12 @@ describe.skipIf(!testDatabase)(
         "delete from workspace_reservations where id = any($1)",
         [reservationIds]
       );
+      for (const table of ["pass_purchases", "orders"]) {
+        await testDatabase.pool.query(
+          `delete from ${table} where id = any($1)`,
+          [passIds]
+        );
+      }
     });
 
     const run = <A, E>(
@@ -372,7 +382,27 @@ describe.skipIf(!testDatabase)(
            from payment_attempts where id = $1`,
           [transferred.attemptId, crypto.randomUUID()]
         );
+        const passId = crypto.randomUUID();
+        await testDatabase.pool.query(
+          `insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state)
+           values ($1, 'pass-purchase', '1', 'not_started', 'not_started')`,
+          [passId]
+        );
+        await testDatabase.pool.query(
+          `insert into pass_purchases
+             (id, buyer_account_id, holder_account_id, product, tier, status,
+              valid_from, valid_until, access_ends_on, quote, locale, created_at)
+           values ($1, $2, $2, 'unlimited', 'reserved-desk', 'void',
+             '1990-01-01', '1990-01-31', '1990-01-01', '{}', 'en-US', now())`,
+          [passId, fixtureReservationAuthorId]
+        );
+        passIds.push(passId);
         const left = [
+          await failedRelease({
+            passId: orderIdSchema.make(passId),
+            serviceDate: plainDateStringSchema.make("1990-01-02"),
+            passDayTableId: DotyposTableIdSchema.make("pass-table"),
+          }),
           transferred.id,
           await failedRelease({}, "pending"),
           await failedRelease({}, "paid"),
