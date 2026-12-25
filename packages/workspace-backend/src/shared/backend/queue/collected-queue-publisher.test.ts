@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import {
   collectQueuePublications,
+  publishPaymentPublications,
   publishQueuePublications,
+  requestPublishBudget,
   retryingQueuePublisher,
 } from "./collected-queue-publisher";
 import {
@@ -79,4 +82,32 @@ test("sends a message at once and tries again while the queue refuses it", async
     )
   );
   expect(attempts).toBe(3);
+});
+
+test("stops waiting for a queue that never answers", async () => {
+  const outcomes = await Effect.runPromise(
+    Effect.gen(function* () {
+      const paid = yield* Effect.forkChild(
+        Effect.exit(publishPaymentPublications([publication("order-1")]))
+      );
+      const other = yield* Effect.forkChild(
+        Effect.exit(publishQueuePublications([publication("order-2")]))
+      );
+      yield* TestClock.adjust(requestPublishBudget);
+      return {
+        paid: yield* Fiber.join(paid),
+        other: yield* Fiber.join(other),
+      };
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          Layer.succeed(QueuePublisher, { publish: () => Effect.never }),
+          TestClock.layer()
+        )
+      )
+    )
+  );
+  // A scheduled job makes up for the paid order's message.
+  expect(Exit.isSuccess(outcomes.paid)).toBe(true);
+  expect(Exit.isFailure(outcomes.other)).toBe(true);
 });

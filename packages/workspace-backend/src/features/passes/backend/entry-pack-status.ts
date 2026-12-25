@@ -118,6 +118,7 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
   let observation: "no_activity" | "unknown" | undefined;
   let checkedPayment = false;
   let confirmedUnpaid = false;
+  let declined = false;
   if (paymentState === "pending" && attempt?.provider === "nexi") {
     const finalization = yield* ProviderPaymentFinalizationService;
     const result = yield* finalization
@@ -148,6 +149,7 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
       verificationDeadline,
     });
     confirmedUnpaid = outcome === "confirmed_unpaid";
+    declined = outcome === "declined";
     checkedPayment = true;
   }
 
@@ -278,14 +280,18 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     return {
       ...details,
       status: "pending",
-      paymentPage:
-        page && "providerRedirectUrl" in page
-          ? page.providerRedirectUrl
-          : undefined,
+      ...(page &&
+        "providerRedirectUrl" in page && {
+          paymentPage: page.providerRedirectUrl,
+        }),
     } as const;
   }
-  const priorConfirmed = confirmedUnpaid && row.attempt?.id === attempt?.id;
-  if (row.attempt?.provider === "nexi" && !priorConfirmed) {
+  const isSameAttempt = row.attempt?.id === attempt?.id;
+  // Only a closed payment page allows another payment for the order; a
+  // declined card is reason enough to say the payment failed.
+  const priorConfirmed = confirmedUnpaid && isSameAttempt;
+  const priorDeclined = declined && isSameAttempt;
+  if (row.attempt?.provider === "nexi" && !priorConfirmed && !priorDeclined) {
     return { ...details, status: "checking" } as const;
   }
   const now = yield* currentInstant;
@@ -308,10 +314,11 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
       row.paymentState === "cancelled" || row.paymentState === "expired"
         ? row.paymentState
         : "failed",
-    retryPath,
-    ...(viewer === "buyer" &&
-      retryPath &&
-      row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    ...(retryPath && {
+      retryPath,
+      ...(viewer === "buyer" &&
+        row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    }),
   } as const;
 });
 

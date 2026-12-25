@@ -119,11 +119,12 @@ describe("LatePaymentVerificationService", () => {
           ...declined.provider,
           authorizedAmount: "0",
           capturedAmount: "0",
+          operationsHoldNoMoney: true,
         },
       },
     });
 
-    expect(await harness.run()).toBe("not_settled");
+    expect(await harness.run()).toBe("declined");
     expect(harness.spies.start).not.toHaveBeenCalled();
     expect(harness.spies.enqueue).not.toHaveBeenCalled();
   });

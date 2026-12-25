@@ -580,9 +580,10 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       );
 
       if (!attempt) {
-        yield* Effect.logWarning(
-          "Checkout status summary missing payment attempt"
-        );
+        // A payment that ended unpaid has no attempt to show.
+        yield* Effect.logWithLevel(
+          isEndedUnpaidPaymentState(reservation.paymentState) ? "Debug" : "Warn"
+        )("Checkout status summary missing payment attempt");
         return emptyReconstruction;
       }
       yield* Effect.annotateLogsScoped({

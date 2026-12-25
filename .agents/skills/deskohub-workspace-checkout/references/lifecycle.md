@@ -282,6 +282,12 @@ submission carries no prior attempt. Admission checks the submitted identity
 under the order lock and writes legal evidence in the same transaction as the
 new attempt. Stale approvals return the buyer to private status.
 
+A pass payment Nexi reports as failed with no money held (`declined` from
+`LatePaymentVerificationService`) shows as failed or cancelled, without a
+retry: Nexi's page may still take another card, and a payment there settles the
+same order. Only `confirmed_unpaid`, which Nexi never proves, offers a retry.
+An inconclusive answer stays `checking`.
+
 The mock payment page requires a session capability. Its database table holds
 the capability digest and the first approved or declined outcome, independently
 of the checkout attempt. The form redirects through the standard checkout
@@ -322,7 +328,7 @@ Never store the notification body, token, `customerInfo`, warnings, `additionalD
 
 Status-page and cleanup reconciliation go through provider payment finalization. After marking an attempt paid, or finding a paid order whose fulfillment is `not_started` or `processing`, it enqueues one `workspace-paid-fulfillment` message with idempotency key `paid-fulfillment:<orderId>`, and fulfills inline only when the enqueue is rejected. An order already in `awaiting_delivery`, `fulfilled`, or `failed` triggers no work from the status page.
 
-A payment step that already saved its result never fails because its follow-up can't be queued: `publishPaymentPublications` logs a refused paid-fulfillment or late-recovery message and leaves it to the five-minute sweeps. A booking a discount made free is confirmed this way too, so its customer isn't told that it failed. The Nexi webhook is different: it queues the message before it marks the event processed.
+A payment step that already saved its result never fails because its follow-up can't be queued: `publishPaymentPublications` logs a refused paid-fulfillment or late-recovery message and leaves it to the five-minute sweeps. One message gets `requestPublishBudget` (10 seconds) for all its tries on every surface, because the website gives up on a call after 25 seconds. A booking a discount made free is confirmed this way too, so its customer isn't told that it failed. The Nexi webhook is different: it queues the message before it marks the event processed.
 
 ## Hold cleanup
 
