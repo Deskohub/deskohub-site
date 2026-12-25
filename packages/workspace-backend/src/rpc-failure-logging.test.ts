@@ -63,7 +63,9 @@ import { WithdrawalRpcHandlers } from "./features/withdrawal/withdrawal-rpc-hand
 import {
   capturedCloudLog,
   databaseFailure,
+  databaseFailureCauses,
   expectNothingPersonal,
+  personal,
 } from "./shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "./workspace-rpc-handlers";
 
@@ -731,17 +733,16 @@ describe("a booking that failed after the earlier one was released", () => {
   const repriced = AdvertisedPriceMismatchError.inputMismatch();
   const released = { earlierBookingReleased: true } as const;
 
-  test.each([
-    ["a taken selection", taken, released, "unavailable"],
-    ["any other failure", repriced, released, "not_booked"],
-    ["any other failure without a release", repriced, {}, "unavailable"],
-  ] as const)("answers %s", async (_case, failure, release, reason) => {
+  const prepare = async (
+    failure: typeof taken | typeof repriced,
+    release: Partial<typeof released>
+  ) => {
     const booking = ReservationBooking.FromCapabilities;
     ReservationBooking.FromCapabilities = Layer.succeed(ReservationBooking, {
       book: () => Effect.fail(carryEarlierBookingRelease(release)(failure)),
     });
     try {
-      const { result } = await run(
+      return await run(
         (client) =>
           client("Checkout.preparePayState", {
             submission: {
@@ -754,8 +755,8 @@ describe("a booking that failed after the earlier one was released", () => {
                 entryTier: "open-space",
                 date: "2099-06-10",
                 coffee: false,
-                name: "Ada Lovelace",
-                email: testEmailAddress("ada"),
+                name: personal.name,
+                email: personal.email,
                 phone: "+420777777777",
                 billing: { purpose: "personal", invoice: "none" },
               },
@@ -763,13 +764,41 @@ describe("a booking that failed after the earlier one was released", () => {
           }),
         Number.POSITIVE_INFINITY
       );
-
-      expect(result).toMatchObject({
-        _tag: "Success",
-        success: { result: { status: "rejected", reason, ...release } },
-      });
     } finally {
       ReservationBooking.FromCapabilities = booking;
     }
+  };
+
+  test.each([
+    ["a taken selection", taken, released, "unavailable"],
+    ["any other failure", repriced, released, "not_booked"],
+    ["any other failure without a release", repriced, {}, "unavailable"],
+  ] as const)("answers %s", async (_case, failure, release, reason) => {
+    const { result } = await prepare(failure, release);
+
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: { result: { status: "rejected", reason, ...release } },
+    });
+  });
+
+  test("still logs what failed, and nothing private", async () => {
+    const failure = new AdvertisedPriceMismatchError({
+      reason: "invalid_token",
+      message: `No price for ${personal.email}`,
+      cause: databaseFailure(),
+    });
+
+    const { lines } = await prepare(failure, released);
+
+    const logged = lines.filter((line) =>
+      line.includes('"AdvertisedPriceMismatchError"')
+    );
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('"invalid_token"');
+    for (const cause of databaseFailureCauses) {
+      expect(logged[0]).toContain(`"${cause}"`);
+    }
+    expectNothingPersonal(lines);
   });
 });
