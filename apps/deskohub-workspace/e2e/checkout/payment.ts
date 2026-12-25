@@ -699,6 +699,10 @@ const readShownAlerts = (page: Page) =>
     .filter({ hasText: /\S/, visible: true })
     .allInnerTexts();
 
+const unexplainedPaymentStart = "read checkout payment alert";
+const isUnexplainedPaymentStart = ({ operation }: WorkspaceE2EError) =>
+  operation === unexplainedPaymentStart;
+
 /** Fails once the Pay page says why no payment started, naming no cause. */
 const failOnPayPageAlert = (
   session: E2EBrowserSession,
@@ -709,7 +713,7 @@ const failOnPayPageAlert = (
 ) =>
   pollUntil(
     session
-      .use("read checkout payment alert", async () => {
+      .use("read shown payment alert", async () => {
         const alerts = await readShownAlerts(checkoutPage);
         const onPayPage =
           parseUrl(checkoutPage.url())?.pathname ===
@@ -733,14 +737,14 @@ const failOnPayPageAlert = (
           `The Pay page refused to start the payment: ${redact(alert)}`,
           {
             diagnosticCode: "checkout_payment_not_started",
-            operation: "start checkout payment",
+            operation: unexplainedPaymentStart,
           }
         )
       )
     )
   );
 
-/** Names the cause of a payment start the Pay page's alert ended. */
+/** Names the cause of a payment start the Pay page's alert ended, once. */
 export const explainFailedPaymentStart = <A, R>(
   config: Pick<WorkspaceE2EConfig, "previewLogs">,
   orderId: string,
@@ -749,7 +753,7 @@ export const explainFailedPaymentStart = <A, R>(
 ) =>
   launch.pipe(
     Effect.catchIf(
-      (error) => error.diagnosticCode === "checkout_payment_not_started",
+      isUnexplainedPaymentStart,
       Effect.fnUntraced(function* (error: WorkspaceE2EError) {
         return yield* workspaceE2EError(error.message, {
           diagnosticCode: yield* explain(config, orderId),
@@ -882,23 +886,21 @@ const failOnUnansweredNexiSession = <A, R>(
     return yield* Effect.raceFirst(
       // The Pay page's alert comes with the answer; Nexi's silence explains it.
       launch.pipe(
-        Effect.catchIf(
-          (error) => error.diagnosticCode === "checkout_payment_not_started",
-          (error) =>
-            readCheckoutRow(orderId).pipe(
-              Effect.orElseSucceed(() => undefined),
-              Effect.flatMap((row) =>
-                Effect.fail(
-                  isNexiPaymentSessionUnanswered(
-                    observation,
-                    previousAttemptId,
-                    row
-                  )
-                    ? unansweredError
-                    : error
+        Effect.catchIf(isUnexplainedPaymentStart, (error) =>
+          readCheckoutRow(orderId).pipe(
+            Effect.orElseSucceed(() => undefined),
+            Effect.flatMap((row) =>
+              Effect.fail(
+                isNexiPaymentSessionUnanswered(
+                  observation,
+                  previousAttemptId,
+                  row
                 )
+                  ? unansweredError
+                  : error
               )
             )
+          )
         )
       ),
       unanswered.pipe(Effect.andThen(Effect.fail(unansweredError)))
@@ -950,12 +952,10 @@ export const submitPaymentWithConnectionFallback = (
         orderId,
         launch.pipe(
           // The Pay page's alert can come before the poll sees the attempt.
-          Effect.catchIf(
-            (error) => error.diagnosticCode === "checkout_payment_not_started",
-            (error) =>
-              Effect.flatMap(readConnectionFailure, (row) =>
-                row ? Effect.undefined : Effect.fail(error)
-              )
+          Effect.catchIf(isUnexplainedPaymentStart, (error) =>
+            Effect.flatMap(readConnectionFailure, (row) =>
+              row ? Effect.undefined : Effect.fail(error)
+            )
           )
         )
       ),

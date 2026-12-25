@@ -548,15 +548,11 @@ const openHostedCheckout = (
   const { config, data, openSession, outcome } = options;
   return Effect.flatMap(openSession, (browser) => {
     const launch = data.savedCard
-      ? explainFailedPaymentStart(
+      ? submitPaymentAndWaitForHostedPage({
           config,
-          options.orderId,
-          submitPaymentAndWaitForHostedPage({
-            config,
-            paymentProvider,
-            session: browser,
-          })
-        )
+          paymentProvider,
+          session: browser,
+        })
       : submitPaymentWithConnectionFallback(options.orderId, {
           config,
           paymentProvider,
@@ -566,6 +562,7 @@ const openHostedCheckout = (
       ? observeNexiHostedNavigation(browser, launch)
       : launch;
   }).pipe(
+    (launch) => explainFailedPaymentStart(config, options.orderId, launch),
     Effect.map((hostedPaymentPage) => ({
       provider: hostedPaymentPage.provider,
       complete: (onNexiAuthorizationRequested) =>
