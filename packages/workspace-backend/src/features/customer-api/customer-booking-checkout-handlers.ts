@@ -431,10 +431,16 @@ const answerPreparationFailure =
         // checkout token, so this is the server's failure.
         PayStateTokenError: (tokenFailure) =>
           unavailable(operation, tokenFailure),
-        CheckoutAttemptUnavailableError: () =>
-          Effect.fail(
-            new CustomerSelectionUnavailable({ reason: "checkout_conflict" })
-          ),
+        // One still in progress says nothing about the selection: the same
+        // request can go through soon.
+        CheckoutAttemptUnavailableError: ({ _tag, stillInProgress }) =>
+          stillInProgress
+            ? answerUnavailable(operation, { failure: _tag })
+            : Effect.fail(
+                new CustomerSelectionUnavailable({
+                  reason: "checkout_conflict",
+                })
+              ),
         AgentBookingPaymentInProgressError: () =>
           Effect.fail(
             new CustomerSelectionUnavailable({ reason: "checkout_conflict" })

@@ -90,7 +90,8 @@ export type ReservationCancellationCause =
  *
  * Checkout holds:
  * - `unconfirmed`: Dotypos never answered, so it may hold a booking;
- * - `replaced`: the same, and the customer has booked past it since;
+ * - `replaced`: the same, or a draft that never got a hold, and the customer
+ *   has booked past it since;
  * - `left_for_staff`: Dotypos bookings changed or repeat, so Workspace neither
  *   adopts nor cancels them;
  * - `entry_pack_unavailable`: the entry pack could not pay for the booking;

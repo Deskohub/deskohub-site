@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdvertisedPriceMismatchError } from "@deskohub/workspace-backend/features/checkout/backend/checkout/advertised-price-mismatch";
 import { EntryPackUnavailableError } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
+import { CheckoutAttemptUnavailableError } from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type CreateCustomerCheckout,
@@ -667,6 +668,29 @@ describe("createCheckout", () => {
         reason: "checkout_conflict",
         earlierBookingReleased: true,
       },
+    ],
+    [
+      "a try another request is still making a hold for",
+      () =>
+        Effect.fail(
+          new CheckoutAttemptUnavailableError({
+            reservation: workspaceReservationFixture({}),
+            stillInProgress: true,
+          })
+        ),
+      503,
+      { _tag: "CustomerServiceUnavailable" },
+    ],
+    [
+      "a try whose reservation ended",
+      () =>
+        Effect.fail(
+          new CheckoutAttemptUnavailableError({
+            reservation: workspaceReservationFixture({}),
+          })
+        ),
+      409,
+      { _tag: "CustomerSelectionUnavailable", reason: "checkout_conflict" },
     ],
     [
       "a pass that can't cover it after the earlier booking was released",
