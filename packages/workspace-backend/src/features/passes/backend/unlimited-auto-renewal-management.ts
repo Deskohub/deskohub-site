@@ -15,6 +15,7 @@ import { CustomerAccountSections } from "../../account/backend/customer-account-
 import { requireVerifiedSession } from "../../account/backend/verified-customer-session";
 import { sendUnlimitedAutoRenewalCancellationEmail } from "./unlimited-auto-renewal-cancellation-email";
 import { endRenewalForCustomer } from "./unlimited-auto-renewal-ledger";
+import { isRenewalChargeUnderWay } from "./unlimited-auto-renewals";
 
 const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
   function* (accountId: CustomerAccountId, orderId: OrderId) {
@@ -48,11 +49,20 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
             return { status: "already-cancelled" as const };
           const cancelledAt = yield* currentInstant;
           yield* endRenewalForCustomer(agreement.id, cancelledAt);
-          const [pass] = yield* db
-            .select()
-            .from(passPurchases)
-            .where(eq(passPurchases.id, agreement.currentPassId));
-          if (!pass) return yield* Effect.die("The renewing pass is missing.");
+          const [renewing] = yield* db
+            .select({
+              pass: passPurchases,
+              isChargeUnderWay: isRenewalChargeUnderWay(db),
+            })
+            .from(agreements)
+            .innerJoin(
+              passPurchases,
+              eq(passPurchases.id, agreements.currentPassId)
+            )
+            .where(eq(agreements.id, agreement.id));
+          if (!renewing)
+            return yield* Effect.die("The renewing pass is missing.");
+          const { pass, isChargeUnderWay } = renewing;
           const end = Temporal.PlainDate.from(
             pass.accessEndsOn ?? pass.validUntil
           );
@@ -64,8 +74,7 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
             lastPaidDay: plainDateStringSchema.make(
               end.subtract({ days: 1 }).toString()
             ),
-            // The agreement was open, so its charge isn't settled yet.
-            chargeUnderWay: agreement.chargeStartedAt !== null,
+            chargeUnderWay: isChargeUnderWay,
             locale: pass.locale,
           };
         })

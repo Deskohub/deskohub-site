@@ -38,30 +38,36 @@ export const isRenewablePass = and(
   eq(paymentAttempts.refundState, "not_required")
 );
 
-/** The agreement's charge was sent and Workspace doesn't know its result yet. */
-const isChargeUnderWay = (db: WorkspaceDatabaseClient) => {
+/**
+ * The agreement's charge has begun and can still buy a pass or be refunded: its
+ * result is unknown, or it is paid and the pass isn't active yet.
+ */
+export const isRenewalChargeUnderWay = (db: WorkspaceDatabaseClient) => {
   const renewalOrders = alias(orders, "renewal_orders");
-  return and(
+  const renewalPasses = alias(passPurchases, "renewal_passes");
+  return sql<boolean>`${and(
     isNotNull(agreements.chargeStartedAt),
     exists(
       db
         .select({ id: renewalOrders.id })
         .from(renewalOrders)
+        .innerJoin(renewalPasses, eq(renewalPasses.id, renewalOrders.id))
         .where(
           and(
             eq(renewalOrders.id, agreements.renewalOrderId),
-            eq(renewalOrders.paymentState, "pending")
+            inArray(renewalOrders.paymentState, ["pending", "paid"]),
+            eq(renewalPasses.status, "pending_payment")
           )
         )
     )
-  );
+  )}`;
 };
 
 /** Each agreement with the pass that renews next, its order and its payment. */
 export const selectRenewingPasses = (db: WorkspaceDatabaseClient) =>
   db
     .select({
-      isChargeUnderWay: sql<boolean>`${isChargeUnderWay(db)}`,
+      isChargeUnderWay: isRenewalChargeUnderWay(db),
       agreement: agreements,
       purchase: passPurchases,
       paidAttemptId: paymentAttempts.id,

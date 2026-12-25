@@ -85,7 +85,10 @@ import {
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,
 } from "./unlimited-pass-holds";
-import { recordUnlimitedPassOrder } from "./unlimited-pass-orders";
+import {
+  recordUnlimitedPassOrder,
+  requireUnlimitedPassWindow,
+} from "./unlimited-pass-orders";
 
 const customerId = DotyposCustomerIdSchema.make("901234");
 const tableId = DotyposTableIdSchema.make("42");
@@ -103,7 +106,7 @@ const table = Schema.decodeUnknownSync(DotyposTableSchema)({
 
 /** What the synthetic Dotypos, Nexi and mail server do next. A test changes it between runs. */
 type RenewalWorld = {
-  /** Dotypos reads fail, as in an outage. */
+  /** Dotypos reads and booking confirmations fail, as in an outage. */
   dotyposDown: boolean;
   /** Creating bookings fails after this many more succeed. */
   bookingsBeforeFailure: number | undefined;
@@ -186,6 +189,11 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
       whenUp(
         "getReservationsByIds",
         inMemory.service.getReservationsByIds(...args)
+      ),
+    setReservationStatusIf: (...args) =>
+      whenUp(
+        "setReservationStatusIf",
+        inMemory.service.setReservationStatusIf(...args)
       ),
     createReservation: (...args) =>
       Effect.suspend(() => {
@@ -382,6 +390,108 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     now = instant;
   };
 
+  /** An Unlimited order whose payment Nexi has confirmed. */
+  const orderPaidPass = Effect.fn("orderPaidPass")(function* (
+    startDate: PlainDate,
+    autoRenew: boolean
+  ) {
+    const { db, transaction } = yield* WorkspaceDatabase;
+    const start = Temporal.PlainDate.from(startDate);
+    const party = { accountId, customerId };
+    const product = { kind: "unlimited", tier: "reserved-desk" } as const;
+    const quote = {
+      product,
+      discountableSubtotal: price,
+      discountedSubtotal: price,
+      totalDiscount: currencyCZK(0),
+      discounts: [],
+    };
+    const orderId = orderIdSchema.make(crypto.randomUUID());
+    const purchase = yield* transaction(
+      requireUnlimitedPassWindow({
+        orderId,
+        holderAccountId: accountId,
+        validFrom: startDate,
+        validUntil: plainDate(start.add({ days: unlimitedPassDays })),
+      }).pipe(
+        Effect.andThen(
+          recordUnlimitedPassOrder({
+            orderId,
+            locale: "en-US",
+            autoRenew,
+            buyer: party,
+            holder: party,
+            createdAt: now,
+            selection: { startDate: plainDate(start), tier: "reserved-desk" },
+            quote,
+            days: Array.from({ length: unlimitedPassDays }, (_, offset) => ({
+              serviceDate: plainDate(start.add({ days: offset })),
+              tableId,
+            })),
+          })
+        )
+      )
+    );
+    const attemptId = paymentAttemptIdSchema.make(crypto.randomUUID());
+    yield* db.insert(paymentAttempts).values({
+      id: attemptId,
+      orderId: purchase.id,
+      provider: "nexi",
+      providerOrderId: attemptId,
+      state: "paid",
+      amountValue: price.value,
+      amountExponent: 2,
+      currency: "CZK",
+      updatedAt: now,
+    });
+    yield* transaction(
+      Effect.flatMap(AccountingDocumentSnapshots, (snapshots) =>
+        snapshots.recordPassPurchase({
+          paymentAttemptId: attemptId,
+          orderId: purchase.id,
+          dotyposCustomerId: customerId,
+          locale: purchase.locale,
+          amount: price,
+          snapshot: {
+            orderId: purchase.id,
+            dotyposCustomerId: customerId,
+            locale: purchase.locale,
+            supplier: workspaceAccountingSupplier,
+            buyer: { kind: "person", legalName: "Synthetic Buyer" },
+            billing: defaultReservationBillingSelection,
+            delivery: { email },
+            product,
+            serviceDate: purchase.validFrom,
+            quote,
+          },
+        })
+      )
+    );
+    return { purchase, attemptId };
+  });
+  type PaidPass = Effect.Success<ReturnType<typeof orderPaidPass>>;
+
+  const activatePass = Effect.fn("activatePass")(function* ({
+    purchase,
+    attemptId,
+  }: PaidPass) {
+    const { db } = yield* WorkspaceDatabase;
+    yield* createUnlimitedPassHolds(purchase);
+    yield* db
+      .update(orders)
+      .set({
+        paymentState: "paid",
+        activePaymentAttemptId: attemptId,
+        paidAt: now,
+      })
+      .where(eq(orders.id, purchase.id));
+    yield* settlePassPurchase(purchase.id);
+    yield* confirmUnlimitedPassDays(purchase);
+    const active = yield* settlePassPurchase(purchase.id, attemptId);
+    if (!active) throw new Error("The pass did not activate");
+    return active;
+  });
+
   const source = await run(
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
@@ -394,67 +504,11 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
         name: "Synthetic Buyer",
         emailVerified: true,
       });
-      const start = Temporal.PlainDate.from(firstDay);
-      const party = { accountId, customerId };
-      const product = { kind: "unlimited", tier: "reserved-desk" } as const;
-      const quote = {
-        product,
-        discountableSubtotal: price,
-        discountedSubtotal: price,
-        totalDiscount: currencyCZK(0),
-        discounts: [],
-      };
-      const purchase = yield* transaction(
-        recordUnlimitedPassOrder({
-          orderId: orderIdSchema.make(crypto.randomUUID()),
-          locale: "en-US",
-          autoRenew: true,
-          buyer: party,
-          holder: party,
-          createdAt: now,
-          selection: { startDate: plainDate(start), tier: "reserved-desk" },
-          quote,
-          days: Array.from({ length: unlimitedPassDays }, (_, offset) => ({
-            serviceDate: plainDate(start.add({ days: offset })),
-            tableId,
-          })),
-        })
+      const paid = yield* orderPaidPass(
+        plainDate(Temporal.PlainDate.from(firstDay)),
+        true
       );
-      const attemptId = paymentAttemptIdSchema.make(crypto.randomUUID());
-      yield* db.insert(paymentAttempts).values({
-        id: attemptId,
-        orderId: purchase.id,
-        provider: "nexi",
-        providerOrderId: attemptId,
-        state: "paid",
-        amountValue: price.value,
-        amountExponent: 2,
-        currency: "CZK",
-        updatedAt: now,
-      });
-      yield* transaction(
-        Effect.flatMap(AccountingDocumentSnapshots, (snapshots) =>
-          snapshots.recordPassPurchase({
-            paymentAttemptId: attemptId,
-            orderId: purchase.id,
-            dotyposCustomerId: customerId,
-            locale: purchase.locale,
-            amount: price,
-            snapshot: {
-              orderId: purchase.id,
-              dotyposCustomerId: customerId,
-              locale: purchase.locale,
-              supplier: workspaceAccountingSupplier,
-              buyer: { kind: "person", legalName: "Synthetic Buyer" },
-              billing: defaultReservationBillingSelection,
-              delivery: { email },
-              product,
-              serviceDate: purchase.validFrom,
-              quote,
-            },
-          })
-        )
-      );
+      const { purchase, attemptId } = paid;
       const disclosure = yield* readUnlimitedAutoRenewalDisclosure(purchase);
       if (!disclosure) throw new Error("Missing renewal disclosure");
       yield* transaction(
@@ -467,20 +521,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
           providerContractId: contractId,
         })
       );
-      yield* createUnlimitedPassHolds(purchase);
-      yield* db
-        .update(orders)
-        .set({
-          paymentState: "paid",
-          activePaymentAttemptId: attemptId,
-          paidAt: now,
-        })
-        .where(eq(orders.id, purchase.id));
-      yield* settlePassPurchase(purchase.id);
-      yield* confirmUnlimitedPassDays(purchase);
-      const active = yield* settlePassPurchase(purchase.id, attemptId);
-      if (!active) throw new Error("The pass did not activate");
-      return active;
+      return yield* activatePass(paid);
     })
   );
 
@@ -539,6 +580,9 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
         )
       );
     },
+    /** The customer buys and pays for a pass from `startDate`, without renewal. */
+    buy: (startDate: PlainDate) =>
+      run(Effect.flatMap(orderPaidPass(startDate, false), activatePass)),
     stop: (orderId: OrderId) => run(cancelSessionUnlimitedAutoRenewal(orderId)),
     renewals: () => run(listUnlimitedAutoRenewals(accountId)),
     /** The customer's passes, oldest period first. */

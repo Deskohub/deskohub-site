@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
-
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { CustomerAccountRepository } from "@deskohub/workspace-backend/features/account/backend/customer-account.repository";
 import { listPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import {
@@ -681,4 +681,79 @@ it(
     expect(renewal.charges).toHaveLength(0);
     expect(await activePasses(renewal)).toHaveLength(1);
   })
+);
+
+it.each([
+  { back: { hours: 1 }, period: "active", told: { customer: 0, staff: 0 } },
+  { back: { hours: 25 }, period: "void", told: { customer: 1, staff: 1 } },
+])(
+  "shows a paid charge under way after a stop until its pass is $period",
+  ({ back, period, told }) =>
+    scenario(async (renewal) => {
+      const { source, midnight, world, sent } = renewal;
+      await renewal.remind(source.validUntil);
+      world.nexi = "unreachable";
+      await renewal.tick(midnight(source.validUntil));
+      world.nexi = "paid";
+      world.dotyposDown = true;
+      await renewal.tick(midnight(source.validUntil, { minutes: 10 }));
+      expect((await renewal.passes())[1]).toMatchObject({
+        status: "pending_payment",
+        paymentState: "paid",
+      });
+
+      await renewal.stop(source.id);
+      expect((await renewal.renewals()).get(source.id)).toMatchObject({
+        status: "cancelled",
+        reason: "customer",
+        inProgress: true,
+      });
+      expect(JSON.stringify(sent.at(-1))).toContain(
+        m.unlimitedAutoRenewalCancelledUnderWayEmailBody(
+          {},
+          { locale: "en-US" }
+        )
+      );
+
+      world.dotyposDown = false;
+      const later = midnight(source.validUntil, back);
+      await renewal.tick(later);
+      await renewal.reconcile(later.add({ minutes: 6 }));
+      await renewal.tick(later.add({ minutes: 10 }));
+      expect((await renewal.passes())[1]?.status).toBe(period);
+      expect(
+        (await renewal.renewals()).get(source.id)?.inProgress
+      ).toBeUndefined();
+      expect(failureEmails(renewal)).toEqual(told);
+    })()
+);
+
+it.each([
+  { nexi: "unknown-order", day: 0, hours: [0, 1, 2] },
+  { nexi: "unreachable", day: 1, hours: [0, 25, 26] },
+] as const)(
+  "keeps a pass bought after a write-off ($nexi) and refunds the renewal charge found later",
+  ({ nexi, day, hours }) =>
+    scenario(async (renewal) => {
+      const { source, world } = renewal;
+      await renewal.remind(source.validUntil);
+      world.nexi = nexi;
+      await passHours(renewal, hours);
+      const bought = await renewal.buy(
+        plainDateStringSchema.make(
+          Temporal.PlainDate.from(source.validUntil)
+            .add({ days: day })
+            .toString()
+        )
+      );
+
+      world.nexi = "paid";
+      await passHours(renewal, [28, 30, 50]);
+      expect((await activePasses(renewal)).map(({ id }) => id)).toEqual([
+        source.id,
+        bought.id,
+      ]);
+      expect(await refundsDue(renewal)).toBe(1);
+      expect(renewal.charges).toHaveLength(1);
+    })()
 );
