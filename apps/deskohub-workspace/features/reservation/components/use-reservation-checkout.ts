@@ -51,10 +51,12 @@ export type CheckoutSubmission =
   | PreparedCheckout
   | { readonly status: "error"; readonly message: string };
 
-type UseReservationCheckoutOptions = {
+export type UseReservationCheckoutOptions = {
   readonly initialCheckoutSessionId?: CheckoutSessionId;
   readonly locale: Locale;
-  readonly onEntryPackUnavailable?: () => void;
+  readonly onEntryPackUnavailable?: (outcome: {
+    readonly earlierBookingReleased: boolean;
+  }) => void;
 };
 
 export function useReservationCheckout({
@@ -102,7 +104,9 @@ export function useReservationCheckout({
           "reason" in data &&
           data.reason === "entry_pack_unavailable"
         ) {
-          onEntryPackUnavailable();
+          onEntryPackUnavailable({
+            earlierBookingReleased: data.earlierBookingReleased === true,
+          });
           return;
         }
         setSubmissionError(data.message);

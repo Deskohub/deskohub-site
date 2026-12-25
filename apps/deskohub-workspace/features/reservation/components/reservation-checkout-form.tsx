@@ -46,7 +46,10 @@ import { ReservationPrivacyNotice } from "./reservation-privacy-notice";
 import { ReservationSelectionSummary } from "./reservation-selection-summary";
 import { ReservationSubmitSection } from "./reservation-submit-section";
 import { useCheckoutEmailVerification } from "./use-checkout-email-verification";
-import { useReservationCheckout } from "./use-reservation-checkout";
+import {
+  type UseReservationCheckoutOptions,
+  useReservationCheckout,
+} from "./use-reservation-checkout";
 import { useReservationCheckoutStep } from "./use-reservation-checkout-step";
 
 export type { ReservationFormSubmission } from "./reservation-checkout-form-submission";
@@ -99,7 +102,7 @@ type ReservationCheckoutFormProps<
   readonly getReservation: (data: Data) => ReservationOrderIssuanceData;
   readonly locale: Locale;
   readonly confirmSelection?: () => Promise<boolean>;
-  readonly onEntryPackUnavailable?: () => void;
+  readonly onEntryPackUnavailable?: UseReservationCheckoutOptions["onEntryPackUnavailable"];
   /** The space picked at the first step, summarized at the contact step. */
   readonly selectionSummary: CheckoutStatusSummaryPresentation;
   /** The family the form books, and its selection values from link parameters. */
@@ -494,9 +497,9 @@ export function ReservationCheckoutForm<
     locale,
     onEntryPackUnavailable:
       onEntryPackUnavailable &&
-      (() => {
+      ((outcome) => {
         checkoutStep.goTo("selection");
-        onEntryPackUnavailable();
+        onEntryPackUnavailable(outcome);
       }),
   });
   const isSubmissionActiveRef = useRef(false);

@@ -6593,6 +6593,10 @@
           "_tag": {
             "type": "string",
             "enum": ["CustomerServiceUnavailable"]
+          },
+          "earlierBookingReleased": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag"],
@@ -6956,6 +6960,10 @@
           "_tag": {
             "type": "string",
             "enum": ["CustomerQuoteExpired"]
+          },
+          "earlierBookingReleased": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag"],

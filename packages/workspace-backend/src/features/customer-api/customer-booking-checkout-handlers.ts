@@ -24,6 +24,10 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
+import {
+  carryEarlierBookingRelease,
+  earlierBookingReleaseOf,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -301,7 +305,7 @@ const resolveCheckoutSelection = Effect.fn(
  * form's input, and prepared with the site's services.
  */
 const createCheckout = Effect.fn("customerApi.createCheckout")(function* <
-  Unavailable,
+  Unavailable extends object,
 >(
   payload: CreateCustomerCheckout | CreateCustomerTeamTableCheckout,
   selection: QuoteSelection,
@@ -402,21 +406,18 @@ const toOfficePeopleAnswer = (rejection: OfficePeopleRejection) =>
     })
   );
 
-/** The space is taken; says so when the earlier booking is gone as well. */
-const answerSelectionTaken = ({
-  earlierBookingReleased,
-}: {
-  readonly earlierBookingReleased?: true;
-}) =>
+/** The space is taken. */
+const answerSelectionTaken = () =>
   Effect.fail(
-    new CustomerSelectionUnavailable({
-      reason: "availability_changed",
-      ...(earlierBookingReleased && { earlierBookingReleased }),
-    })
+    new CustomerSelectionUnavailable({ reason: "availability_changed" })
   );
 
+/** Answers a failed preparation, saying whether it lost the earlier booking. */
 const answerPreparationFailure =
-  <Unavailable>(operation: string, offeringUnavailable: () => Unavailable) =>
+  <Unavailable extends object>(
+    operation: string,
+    offeringUnavailable: () => Unavailable
+  ) =>
   (failure: PreparationFailure) =>
     Match.value(failure).pipe(
       Match.tags({
@@ -465,7 +466,8 @@ const answerPreparationFailure =
         answerUnavailable(operation, {
           failure: "_tag" in failure ? failure._tag : "checkout-preparation",
         })
-      )
+      ),
+      Effect.mapError((answer) => carryEarlierBookingRelease(failure)(answer))
     );
 
 /**
@@ -482,9 +484,12 @@ const toCheckoutStart = (
 > =>
   Match.value(prepared).pipe(
     Match.discriminatorsExhaustive("status")({
-      error: () =>
+      error: (conflict) =>
         Effect.fail(
-          new CustomerSelectionUnavailable({ reason: "checkout_conflict" })
+          new CustomerSelectionUnavailable({
+            reason: "checkout_conflict",
+            ...earlierBookingReleaseOf(conflict),
+          })
         ),
       ready: (ready) =>
         "reviewSandbox" in ready

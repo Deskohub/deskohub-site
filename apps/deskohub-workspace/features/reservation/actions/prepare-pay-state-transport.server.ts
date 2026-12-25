@@ -2,6 +2,7 @@ import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recove
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
+import { earlierBookingReleaseOf } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
 import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
@@ -28,6 +29,7 @@ import {
   PublicSafeActionError,
   type SafeActionFailure,
 } from "@/shared/utils/safe-action-client";
+import { reservationFailureMessage } from "./prepare-pay-state-form";
 
 export const checkoutRelease = Effect.fnUntraced(function* (
   operation: Parameters<typeof checkoutDiscountRelease>[0]
@@ -149,18 +151,24 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
       : result;
   }
   if (result.reason === "entry_pack_unavailable") {
-    return yield* new EntryPackUnavailableError({});
+    return yield* new EntryPackUnavailableError(
+      earlierBookingReleaseOf(result)
+    );
   }
   const messages = {
-    unavailable: result.earlierBookingReleased
-      ? m.reservationEditUnavailableReleased
-      : m.reservationErrorMessage,
+    unavailable: m.reservationErrorMessage,
+    not_booked: m.reservationErrorMessage,
     undeliverable: m.contactValidationEmailUndeliverable,
     unauthenticated: m.accountSessionExpired,
     deletion_pending: m.accountDeletionPendingError,
   };
   return yield* new PublicSafeActionError({
-    message: messages[result.reason]({}, { locale }),
+    message: reservationFailureMessage({
+      reason: messages[result.reason]({}, { locale }),
+      taken: result.reason === "unavailable",
+      failure: result,
+      locale,
+    }),
   });
 });
 

@@ -7,6 +7,7 @@ import {
   startReservationResultSchema,
 } from "@deskohub/workspace-domain/features/agent-tools/start-reservation.schema";
 import { BookingSelectionRejected } from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
+import { earlierBookingReleaseOf } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Duration, Effect, Match, Schema } from "effect";
 import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
@@ -160,17 +161,26 @@ const readBookingContact = CustomerAccountContactService.pipe(
   )
 );
 
-const toStartReservationError = (
-  error: Effect.Error<ReturnType<typeof prepareAgentPayState>>
-) =>
+type PreparationFailure = Effect.Error<ReturnType<typeof prepareAgentPayState>>;
+
+const toStartReservationError = (error: PreparationFailure) =>
+  reportingRelease(error, toPreparationError(error));
+
+/** Tells the assistant when the call released the customer's earlier booking. */
+const reportingRelease = <From>(from: From, error: AgentToolError) =>
+  earlierBookingReleaseOf(from).earlierBookingReleased
+    ? error.afterEarlierBookingRelease()
+    : error;
+
+const toPreparationError = (error: PreparationFailure) =>
   Match.value(error).pipe(
     Match.tag(
       "WorkspaceTableUnavailableError",
-      AgentToolError.selectionUnavailable
+      AgentToolError.refused("selection_unavailable")
     ),
     Match.tag(
       "TableAssignmentUnavailableError",
-      AgentToolError.selectionUnavailable
+      AgentToolError.refused("selection_unavailable")
     ),
     Match.tag("EntryPackUnavailableError", (cause) =>
       AgentToolError.refused("entry_pack_unavailable")(cause)
@@ -227,8 +237,13 @@ const toStartReservationResult = ({
     Match.discriminatorsExhaustive("status")({
       // The hold creation claim lost to another submission that holds no
       // reusable reservation.
-      error: () =>
-        Effect.fail(AgentToolError.refused("reservation_conflict")()),
+      error: (conflict) =>
+        Effect.fail(
+          reportingRelease(
+            conflict,
+            AgentToolError.refused("reservation_conflict")()
+          )
+        ),
       ready: (ready) => Effect.succeed({ ready, priceChanged: false }),
       pricing_changed: (ready) => Effect.succeed({ ready, priceChanged: true }),
     }),

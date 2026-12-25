@@ -423,6 +423,22 @@ describe("start_reservation", () => {
     }
   );
 
+  test.each([
+    ["EntryPackUnavailableError", "entry_pack_unavailable"],
+    ["AdvertisedPriceMismatchError", "reservation_conflict"],
+    ["DotyposUnavailable", "reservation_unavailable"],
+  ])(
+    "tells the assistant why %s failed and that the earlier booking is gone",
+    async (_tag, code) => {
+      prepared = { fail: { _tag, earlierBookingReleased: true } };
+
+      expect(await start(cowork())).toMatchObject({
+        _tag: "Failure",
+        failure: { details: { code, earlier_booking_released: true } },
+      });
+    }
+  );
+
   test("maps a pending payment to payment_in_progress", async () => {
     prepared = {
       fail: new AgentBookingPaymentInProgressError({

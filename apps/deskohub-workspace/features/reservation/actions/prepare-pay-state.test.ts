@@ -2108,6 +2108,52 @@ describe("prepareWorkspacePayState", () => {
     expect(scenario.result?.status).toBe("error");
   });
 
+  test("keeps the release of the earlier booking when no booking comes of it", async () => {
+    const released = { earlierBookingReleased: true } as const;
+    const contended = await runReusableReservationScenario({
+      holdForAttempt: mock(() =>
+        Effect.succeed({ kind: "contended", ...released })
+      ),
+    });
+    expect(contended.result).toMatchObject({ status: "error", ...released });
+  });
+
+  test("tells only the request that released a booking so when two share a failure", async () => {
+    const released = { earlierBookingReleased: true } as const;
+    // Requests that wait for one calendar lookup all fail with its error.
+    const shared = new DiscountAffirmationUnavailableError({
+      message: "Discount affirmation unavailable.",
+      discountIds: [],
+    });
+    const failRepricing = (release: Partial<typeof released>) =>
+      runReusableReservationScenario({
+        holdForAttempt: mock(() =>
+          Effect.succeed({
+            kind: "reused",
+            reservation: makeReusableReservation({
+              dotyposCustomerId: "conflict-customer-id",
+            }),
+            checkoutSessionId: "session-id",
+            pricedFor: "conflict-customer-id",
+            ...release,
+          })
+        ),
+        serverCaller: true,
+        quoteForCustomer: mock((quoteCall: CustomerQuoteCall) =>
+          quoteCall.dotyposCustomerId === "conflict-customer-id"
+            ? Effect.fail(shared)
+            : Effect.succeed(quoteAdvertisedDiscounts(quoteCall))
+        ),
+      });
+
+    const releasing = await failRepricing(released);
+    const other = await failRepricing({});
+
+    expect(releasing.error).toMatchObject({ _tag: shared._tag, ...released });
+    expect(other.error).toBe(shared);
+    expect(other.error).not.toHaveProperty("earlierBookingReleased");
+  });
+
   test("records a form opt-in against the resolved customer as an initial grant from the reservation form", async () => {
     const existingReservation = makeReusableReservation();
     const result = await runReusableReservationScenario({

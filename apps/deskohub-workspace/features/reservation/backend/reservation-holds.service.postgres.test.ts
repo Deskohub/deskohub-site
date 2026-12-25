@@ -1901,6 +1901,7 @@ describe.skipIf(!postgresDatabase)(
           reservationId: requireValue(replacement).id,
           checkoutSessionId: sessionId,
           reservationHoldExpiresAt: expect.any(Temporal.Instant),
+          earlierBookingReleased: true,
         });
         expectStoredHoldDeadline(hold, replacement);
         expect(holds.dotypos.getReservationStatus.mock.calls).toEqual([
@@ -1974,6 +1975,23 @@ describe.skipIf(!postgresDatabase)(
           reservationState: "cancelled",
           cancellationCause: "checkout_superseded",
         });
+      });
+
+      test("says the earlier booking is gone when Dotypos doesn't take the new one", async () => {
+        const { holds, next } = await holdInSession();
+        holds.dotypos.createReservation.mockImplementationOnce(() =>
+          Effect.fail(dotyposUnavailable("createReservation"))
+        );
+
+        expect(await holds.holdFailure(next)).toMatchObject({
+          _tag: "DotyposUnavailable",
+          earlierBookingReleased: true,
+        });
+
+        // The same attempt books it, and it releases nothing this time.
+        const hold = await holds.holdForAttempt(next);
+        expect(hold.kind).toBe("created");
+        expect(hold).not.toHaveProperty("earlierBookingReleased");
       });
 
       test("claims no release when the earlier booking stays held", async () => {
@@ -2124,6 +2142,7 @@ describe.skipIf(!postgresDatabase)(
           reservationId: requireValue(replacement).id,
           checkoutSessionId: ownSessionId,
           reservationHoldExpiresAt: expect.any(Temporal.Instant),
+          earlierBookingReleased: true,
         });
         expectStoredHoldDeadline(hold, replacement);
         expect(replacement?.checkoutSessionKey).toBe(
@@ -2974,6 +2993,7 @@ describe.skipIf(!postgresDatabase)(
           reservationId: requireValue(replacement).id,
           checkoutSessionId: sessionId,
           reservationHoldExpiresAt: expect.any(Temporal.Instant),
+          earlierBookingReleased: true,
         });
         expectStoredHoldDeadline(hold, replacement);
         expect(replacement?.checkoutSessionKey).toBe(

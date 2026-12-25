@@ -21,7 +21,7 @@ const errors = [
   AgentToolError.unavailable("offerings_unavailable")(null),
   AgentToolError.serviceUnavailable(),
   AgentToolError.refused("profile_incomplete")(),
-  AgentToolError.selectionUnavailable({}),
+  AgentToolError.refused("selection_unavailable")(),
   AgentToolError.refused("reservation_conflict")(),
   AgentToolError.refused("payment_in_progress")(),
   AgentToolError.refused("account_unavailable")(),
@@ -99,10 +99,13 @@ describe("toAgentToolErrorResult", () => {
   });
 });
 
-test("publishes that a taken selection released the earlier booking", () => {
-  const released = AgentToolError.selectionUnavailable({
-    earlierBookingReleased: true,
-  });
+test.each([
+  AgentToolError.refused("selection_unavailable")(),
+  AgentToolError.refused("entry_pack_unavailable")(),
+  AgentToolError.refused("reservation_conflict")(),
+  AgentToolError.unavailable("reservation_unavailable")(null),
+])("publishes that $code released the earlier booking", (error) => {
+  const released = error.afterEarlierBookingRelease();
   const result = toAgentToolErrorResult(released.details, "en-US");
 
   // Clients may refuse a field the tool didn't publish.
@@ -113,6 +116,6 @@ test("publishes that a taken selection released the earlier booking", () => {
   ).not.toThrow();
   expect(result.error).toMatchObject({ earlier_booking_released: true });
   expect(result.error.message).not.toBe(
-    getAgentToolErrorMessage({ code: "selection_unavailable" }, "en-US")
+    getAgentToolErrorMessage(error.details, "en-US")
   );
 });
