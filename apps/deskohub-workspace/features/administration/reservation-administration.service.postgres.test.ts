@@ -45,7 +45,7 @@ import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fu
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import {
   LatePaymentRecoveryRepository,
-  latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterRequestedCancellationFailureCode,
 } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -1838,7 +1838,7 @@ describe.skipIf(!testDatabase)(
       const after = await readLatePayment(order);
       expect(after.recovery).toMatchObject({
         state: "refund_required",
-        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        failureCode: latePaymentAfterRequestedCancellationFailureCode,
         recoveredDotyposReservationId: null,
       });
       expect(after.recovery.completedAt).not.toBeNull();
@@ -1882,7 +1882,7 @@ describe.skipIf(!testDatabase)(
         });
         expect(after.recovery).toMatchObject({
           state: "refund_required",
-          failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+          failureCode: latePaymentAfterRequestedCancellationFailureCode,
         });
         expect(after.attempt).toMatchObject({
           state: "paid",

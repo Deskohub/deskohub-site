@@ -571,7 +571,7 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
         "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
         "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
         "call reservations.findById(reservation-id)",
-        "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
+        "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_requested_cancellation, completedAt=<Instant>)",
       ]
     `);
     }
@@ -2159,7 +2159,7 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
       )
     ).toEqual([
       "call dotypos.cancelReservation(replacement-id)",
-      "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
+      "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_requested_cancellation, completedAt=<Instant>)",
     ]);
   });
 

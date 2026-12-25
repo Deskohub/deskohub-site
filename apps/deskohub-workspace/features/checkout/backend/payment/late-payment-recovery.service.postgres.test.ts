@@ -44,7 +44,7 @@ import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.s
 import { UnpaidHoldRelease } from "../holds/unpaid-hold-release.service";
 import {
   LatePaymentRecoveryRepository,
-  latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterRequestedCancellationFailureCode,
 } from "../repositories/late-payment-recovery.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
 import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
@@ -358,7 +358,7 @@ describe.skipIf(!testDatabase)(
       );
       expect(recovery).toMatchObject({
         state: "refund_required",
-        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        failureCode: latePaymentAfterRequestedCancellationFailureCode,
         recoveredDotyposReservationId: null,
       });
       expect(attempt).toMatchObject({ state: "paid", refundState: "required" });

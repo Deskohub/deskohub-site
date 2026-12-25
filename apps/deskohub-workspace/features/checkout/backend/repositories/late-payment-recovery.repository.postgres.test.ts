@@ -47,7 +47,7 @@ import {
   LatePaymentRecoveryCancelledError,
   LatePaymentRecoveryRepository,
   LatePaymentRecoveryStateError,
-  latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterRequestedCancellationFailureCode,
   reusableHoldMinimumRemaining,
 } from "./late-payment-recovery.repository";
 
@@ -864,7 +864,7 @@ describe.skipIf(!testDatabase)(
           repository.requireRefund({
             paymentAttemptId: checkout.paymentAttemptId,
             workspaceReservationId: checkout.reservationId,
-            failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+            failureCode: latePaymentAfterRequestedCancellationFailureCode,
             completedAt: Temporal.Now.instant(),
           })
         );
@@ -877,7 +877,7 @@ describe.skipIf(!testDatabase)(
         });
         expect(after.recoveries[0]).toMatchObject({
           state: "refund_required",
-          failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+          failureCode: latePaymentAfterRequestedCancellationFailureCode,
         });
       }
     );

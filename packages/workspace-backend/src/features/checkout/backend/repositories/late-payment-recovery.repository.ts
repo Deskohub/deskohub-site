@@ -115,9 +115,9 @@ export class LatePaymentRecoveryCancelledError extends Data.TaggedError(
   readonly message: string;
 }> {}
 
-/** Why a late payment is refunded after an operator cancelled its reservation. */
-export const latePaymentAfterAdministrationCancellationFailureCode =
-  "late_payment_after_administration_cancellation";
+/** Why a late payment is refunded after staff or a withdrawal cancelled its reservation. */
+export const latePaymentAfterRequestedCancellationFailureCode =
+  "late_payment_after_requested_cancellation";
 
 /** Why a payment is refunded after its unfinished bank step cost the booking. */
 export const latePaymentAfterUnfinishedBankStepFailureCode =
@@ -734,7 +734,7 @@ export const refundRecoveriesForCancellation = Effect.fnUntraced(function* (
         paymentAttemptId: recovery.paymentAttemptId,
         workspaceReservationId: recovery.workspaceReservationId,
         state: "refund_required",
-        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        failureCode: latePaymentAfterRequestedCancellationFailureCode,
         completedAt,
       },
       recovery

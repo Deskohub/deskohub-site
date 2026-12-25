@@ -663,7 +663,7 @@ describe("LatePaymentRecoveryService settlement decisions", () => {
     expect(harness.events).toEqual(["settle:refund_required"]);
     expect(harness.spies.requireRefund).toHaveBeenCalledWith(
       expect.objectContaining({
-        failureCode: "late_payment_after_administration_cancellation",
+        failureCode: "late_payment_after_requested_cancellation",
       })
     );
   });

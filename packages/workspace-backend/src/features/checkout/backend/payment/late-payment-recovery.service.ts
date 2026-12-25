@@ -40,7 +40,7 @@ import {
   type ClaimedLatePaymentRecovery,
   isReusableHold,
   LatePaymentRecoveryRepository,
-  latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterRequestedCancellationFailureCode,
   latePaymentAfterUnfinishedBankStepFailureCode,
   latePaymentMoneyReturnedFailureCode,
   type ReturnedLatePaymentMoney,
@@ -136,7 +136,7 @@ const unrecoverablePaymentFailureCode = (input: {
     return "late_payment_superseded_attempt";
   }
   if (isCancelledOnRequest(input.reservation)) {
-    return latePaymentAfterAdministrationCancellationFailureCode;
+    return latePaymentAfterRequestedCancellationFailureCode;
   }
   return null;
 };
@@ -488,7 +488,7 @@ export class LatePaymentRecoveryService extends Context.Service<
                 compensateReplacement("late_payment_entry_pack_unavailable"),
               LatePaymentRecoveryCancelledError: () =>
                 compensateReplacement(
-                  latePaymentAfterAdministrationCancellationFailureCode
+                  latePaymentAfterRequestedCancellationFailureCode
                 ),
             }),
             Effect.catch(
