@@ -649,7 +649,7 @@ describe("LatePaymentRecoveryService settlement decisions", () => {
       reservation: {
         ...currentHeldReservation,
         reservationState: "cancelled",
-        failureCode: "admin_forced_payment_cancellation",
+        cancellationCause: "operator",
       },
       originalStatus: "CANCELLED",
     });

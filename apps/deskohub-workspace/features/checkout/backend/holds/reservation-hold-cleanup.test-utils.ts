@@ -34,6 +34,7 @@ export const pendingNexiAttemptFixture = (
     lastWebhookEventId: null,
     lastProviderOperationId: null,
     lastProviderStatus: null,
+    unpaidOutcome: null,
     failureCode: null,
     providerOrderCreatedAt: null,
     createdAt: timestamp,
