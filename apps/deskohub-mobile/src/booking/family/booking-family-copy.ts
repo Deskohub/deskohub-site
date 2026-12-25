@@ -1,7 +1,4 @@
-import type {
-  CustomerAvailability,
-  CustomerReservationFamily,
-} from "@deskohub/workspace-customer-api";
+import type { CustomerAvailability } from "@deskohub/workspace-customer-api";
 import { Match } from "effect";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import type { AppLocale } from "../../i18n/app-locale";
@@ -13,16 +10,6 @@ import {
   formatShortPragueDate,
   pragueTimeAt,
 } from "../ui/prague-date-format";
-
-export const familyTitle = (
-  family: CustomerReservationFamily,
-  locale: AppLocale
-) =>
-  ({
-    cowork: m.booking_family_cowork_title,
-    "meeting-room": m.booking_family_meeting_room_title,
-    office: m.booking_family_office_title,
-  })[family]({}, { locale });
 
 /** The sentence for a failed booking catalog read. */
 export const bookingQueryMessage = (

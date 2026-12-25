@@ -4,8 +4,6 @@ import {
   AccessWindowState,
   accessWindowOf,
   accessWindowState,
-  Countdown,
-  countdownOf,
 } from "./access-window";
 
 const start = DateTime.makeUnsafe("2026-11-08T09:00:00.000Z");
@@ -61,34 +59,5 @@ describe("accessWindowOf", () => {
         accessEndsAt: "soon",
       })
     ).toEqual(Option.none());
-  });
-});
-
-describe("countdownOf", () => {
-  test("shows days and hours from a day on", () => {
-    expect(
-      countdownOf(Duration.sum(Duration.days(2), Duration.hours(5)))
-    ).toEqual(Countdown.Days({ days: 2, hours: 5 }));
-  });
-
-  test("shows hours and minutes under a day", () => {
-    expect(countdownOf(Duration.minutes(23 * 60 + 59))).toEqual(
-      Countdown.Hours({ hours: 23, minutes: 59 })
-    );
-  });
-
-  test("shows minutes and seconds under an hour", () => {
-    expect(countdownOf(Duration.seconds(45 * 60 + 12))).toEqual(
-      Countdown.Minutes({ minutes: 45, seconds: 12 })
-    );
-  });
-
-  test("rounds a part second up, so a running countdown never reads zero", () => {
-    expect(countdownOf(Duration.millis(300))).toEqual(
-      Countdown.Seconds({ seconds: 1 })
-    );
-    expect(countdownOf(Duration.millis(59_001))).toEqual(
-      Countdown.Minutes({ minutes: 1, seconds: 0 })
-    );
   });
 });

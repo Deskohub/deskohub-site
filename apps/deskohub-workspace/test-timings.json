@@ -1452,7 +1452,6 @@
     "shared/backend/email/posthog-delivery-tracking-observer.test.ts": 118,
     "shared/backend/email/posthog-email-deliveries.repository.postgres.test.ts": 1179,
     "shared/backend/email/posthog-email-delivery-polling.postgres.test.ts": 1764,
-    "shared/backend/email/resend-webhook.config.test.ts": 58,
     "shared/backend/google-cloud/google-access-token.test.ts": 66,
     "shared/backend/logging/censorship.test.ts": 145,
     "shared/backend/logging/database-query-logger.test.ts": 55,

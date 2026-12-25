@@ -53,15 +53,6 @@ const hiddenSpinner = "transparent";
 /** How far the first content overlaps the masthead's navy band. */
 const mastheadOverlap = 40;
 
-/**
- * Starts a tab root's content below the masthead's navy overlap, for content
- * that doesn't open with a card (such as a section header), whose text would
- * otherwise sit on the navy band.
- */
-export function MastheadClearance() {
-  return <View aria-hidden style={styles.clearance} />;
-}
-
 /** A view's frame within the scrolled content. */
 export interface ContentBox {
   readonly x: number;
@@ -530,7 +521,6 @@ const styles = StyleSheet.create({
   overlapping: { paddingTop: 0 },
   belowBand: { paddingTop: space.lg },
   // The overlap less the gap the content's column adds after it.
-  clearance: { height: mastheadOverlap - space.md },
   coveredFooter: { opacity: 0 },
   pinned: { position: "absolute" },
   belowPinned: {

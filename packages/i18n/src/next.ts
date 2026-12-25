@@ -1,10 +1,5 @@
 import type { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 import {
-  type LocaleConfig,
-  resolveLocaleFromPolicy,
-  resolvePreferredLocale,
-} from "./core";
-import {
   getLocaleFromPathname,
   pathnameHasLocale,
   replaceLocaleInPathname,
@@ -15,9 +10,6 @@ type LocaleList<Locale extends string> = readonly Locale[];
 
 type RequestHeadersLike = Pick<Headers, "get">;
 type RequestPathnameLike = { nextUrl: { pathname: string } };
-type RequestCookiesLike = {
-  cookies: { get: (name: string) => { value: string } | undefined };
-};
 type ResponseCookiesLike = {
   cookies: {
     set: (name: string, value: string, options?: LocaleCookieOptions) => void;
@@ -63,13 +55,6 @@ export function getLocaleFromRequestPathname<Locale extends string>(
   return getLocaleFromPathname(request.nextUrl.pathname, locales);
 }
 
-export function readLocaleCookie(
-  request: RequestCookiesLike,
-  cookieName: string
-): string | undefined {
-  return request.cookies.get(cookieName)?.value;
-}
-
 type LocaleCookieOptions = {
   path?: string;
   sameSite?: "strict" | "lax" | "none";
@@ -84,38 +69,6 @@ export function setLocaleCookie<Locale extends string>(
   response.cookies.set(cookieName, locale, {
     path: options.path ?? "/",
     sameSite: options.sameSite ?? "lax",
-  });
-}
-
-type ResolveRequestLocaleOptions<Locale extends string> = {
-  request: RequestPathnameLike &
-    RequestCookiesLike & { headers: RequestHeadersLike };
-  localeConfig: LocaleConfig<Locale>;
-  localeCookieName: string;
-};
-
-export function resolveRequestLocale<Locale extends string>({
-  request,
-  localeConfig,
-  localeCookieName,
-}: ResolveRequestLocaleOptions<Locale>): Locale {
-  const localeFromUrl = getLocaleFromPathname(
-    request.nextUrl.pathname,
-    localeConfig.locales
-  );
-  const localeFromCookie = readLocaleCookie(request, localeCookieName);
-  const localeFromPreferredLanguage = resolvePreferredLocale({
-    headerValue: request.headers.get("accept-language"),
-    locales: localeConfig.locales,
-    preferredLanguageToLocale: localeConfig.preferredLanguageToLocale,
-  });
-
-  return resolveLocaleFromPolicy({
-    localeFromUrl,
-    localeFromCookie,
-    localeFromPreferredLanguage,
-    locales: localeConfig.locales,
-    fallbackLocale: localeConfig.baseLocale,
   });
 }
 
@@ -165,30 +118,3 @@ export function readPathnameHeader(
 ): string | undefined {
   return headers.get(headerName) ?? undefined;
 }
-
-export type MiddlewareRequestLike = {
-  headers: Headers;
-  nextUrl: { pathname: string };
-};
-
-export function withPathnameHeaderOnRequest<
-  Locale extends string,
-  RequestLike extends MiddlewareRequestLike,
->(
-  request: RequestLike,
-  locales: LocaleList<Locale>,
-  headerName?: string
-): RequestLike {
-  const headers = createPathnameHeaders(request.headers, {
-    pathname: request.nextUrl.pathname,
-    locales,
-    headerName,
-  });
-
-  return Object.assign({}, request, { headers });
-}
-
-export type MiddlewareHandler = (
-  request: NextRequest,
-  event: NextFetchEvent
-) => Promise<Response | undefined> | Response | undefined;

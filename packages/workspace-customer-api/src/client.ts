@@ -2,12 +2,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { CustomerAuthApi } from "./customer-auth-api";
 import { customerApiClientHeader } from "./customer-session";
-import {
-  WorkspaceCustomerApi,
-  WorkspaceCustomerApiWithTeamTable,
-} from "./workspace-customer-api";
-
-export { customerApiClientHeader } from "./customer-session";
+import { WorkspaceCustomerApiWithTeamTable } from "./workspace-customer-api";
 
 export type CustomerApiClientOptions = {
   /** The Workspace origin, such as `https://workspace.deskohub.cz`. */
@@ -37,19 +32,10 @@ const clientTransform =
     );
 
 /**
- * A typed client of the Workspace customer API. Every request carries the
- * customer API client header. Requires an `HttpClient`, such as
- * `FetchHttpClient.layer`.
+ * A typed client of the Workspace customer API, with Team Table discovery,
+ * booking and management. Every request carries the customer API client
+ * header. Requires an `HttpClient`, such as `FetchHttpClient.layer`.
  */
-export const makeWorkspaceCustomerApiClient = (
-  options: CustomerApiClientOptions
-) =>
-  HttpApiClient.make(WorkspaceCustomerApi, {
-    baseUrl: options.baseUrl,
-    transformClient: clientTransform(options),
-  });
-
-/** A typed client that includes Team Table discovery, booking and management. */
 export const makeWorkspaceCustomerApiClientWithTeamTable = (
   options: CustomerApiClientOptions
 ) =>

@@ -14,13 +14,13 @@ file($name, $body) where {
   not $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/db/(?:workspace-locks|workspace-lock-ledger|postgres-advisory-lock)\.ts$",
   not $name <: r".*apps/deskohub-workspace/(?:e2e|scripts)/.*",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
-  $body <: r"(?is).*(?:\bpg_(?:try_)?advisory_|\block_timeout\b|\bpostgresAdvisoryTransactionLockStatement\b|\bwithPostgresAdvisoryLocks?\b).*",
+  $body <: r"(?is).*(?:\bpg_(?:try_)?advisory_|\block_timeout\b|\bpostgresAdvisoryTransactionLockStatement\b|\bwithPostgresAdvisoryLocks\b).*",
   $body <: contains bubble or {
     or { JsStringLiteralExpression(), JsTemplateExpression() } as $span where {
       $span <: r"(?is).*(?:\bpg_(?:try_)?advisory_\w*lock\w*|\block_timeout\b).*"
     },
     JsReferenceIdentifier() as $span where {
-      $span <: r"^(?:postgresAdvisoryTransactionLockStatement|withPostgresAdvisoryLocks?)$"
+      $span <: r"^(?:postgresAdvisoryTransactionLockStatement|withPostgresAdvisoryLocks)$"
     }
   } where {
     register_diagnostic(

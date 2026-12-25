@@ -228,7 +228,6 @@ export {
 } from "./avatar";
 export {
   CacheInvalidationRequest,
-  cloudinaryImageTag,
   cloudinarySearchTag,
   Mutation,
   WorkspaceCacheTag,
