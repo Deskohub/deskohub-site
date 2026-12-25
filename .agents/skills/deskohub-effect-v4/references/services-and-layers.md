@@ -43,6 +43,8 @@ Treat services, providers, repositories, and external clients as Effect capabili
 - Resolve capabilities while you construct the consuming service, and close over them so public methods take domain input only.
 - Let `Default` require dependencies from Context. Provide live dependencies in `Live` and swap in test Layers in tests.
 - Use Effect's `HttpClient` for outbound HTTP. Provide the `FetchHttpClient` Layer at the closest adapter that owns the external call, so upstream services don't inherit the `HttpClient` requirement. In tests, provide a test client or fetch through a Layer instead of passing `fetch` as a parameter.
+- A Workspace website call to the backend goes through `withWorkspaceRpcClient`. In a new test, provide `suppliedWorkspaceRpcClient({ ... })` from `shared/testing/workspace-rpc-client.test-utils.ts` instead of replacing the module.
+- Refresh the cache tags of a backend answer with the step in `shared/backend/cache-invalidation.ts` that fits the caller: `updateInvalidatedTags` in a Server Action, `revalidateInvalidatedTagsAfterResponse` in a page read, `expireInvalidatedTags` on a page that settles an order, and `expireInvalidatedTagsNow` in a webhook. Put it directly after the call, before work that can fail.
 - Import platform modules as namespaces from their barrel: `import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"`, `import { HttpApi, HttpApiEndpoint } from "effect/http-api"` or `import { SqlError } from "effect/sql"`. Don't deep-import paths such as `effect/http/HttpClient`.
 
 ## Call external providers
