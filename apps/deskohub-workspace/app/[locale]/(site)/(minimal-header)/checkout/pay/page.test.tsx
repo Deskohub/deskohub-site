@@ -74,6 +74,11 @@ mock.module(
     readPublicPayStatePayment: () => Effect.sync(() => publicPayment),
   })
 );
+const syntheticAccount = {
+  accountKey: "synthetic-account",
+  accountNumber: "123",
+  bankCode: "0600",
+};
 const paymentAccountModule = await import(
   "@/features/checkout/backend/checkout/public-reservation-payment-account"
 );
@@ -87,7 +92,11 @@ mock.module(
     publicReservationPaymentAccountServices: Layer.unwrap(
       Effect.sync(() =>
         Layer.merge(
-          FioAccounts.Default,
+          Layer.succeed(FioAccounts, {
+            getReceivingAccount: () => undefined,
+            getDefaultReceivingAccount: () => syntheticAccount,
+            getReceivingAccountDisplay: () => syntheticAccount,
+          }),
           paymentAccountModule.QrPaymentsReleaseGate.fromDecision(
             qrPaymentsEnabled
           )

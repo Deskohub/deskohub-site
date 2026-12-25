@@ -20,7 +20,7 @@
 A reservation page restored from signed Pay state shows availability as it will be after supersession:
 
 - Carry the signed restoration context separately from the public selection query. Never accept a client-authored reservation ID as the exclusion.
-- Exclude only that checkout's verified current replaceable hold, after confirming in the inventory snapshot that it's still Dotypos `NEW`. Keep every other reservation and Calendar limitation.
+- Exclude only that checkout's verified current replaceable hold, after confirming in the inventory snapshot that it's still Dotypos `NEW`. `PayableCheckout.findReplaceableHold` finds it for the page and for the availability RPC, by the rule checkout supersedes with. Keep every other reservation and Calendar limitation.
 - Keep `ensureAvailable` and table assignment structurally unable to receive an exclusion. Submission cancels the old hold, then runs the full availability check before creating the replacement.
 
 ## Pay page outages
@@ -104,6 +104,8 @@ Booking modes:
 ## Pay page and provider tab
 
 One payment button activation starts checkout (`features/checkout/components/checkout-pay-page.tsx`). When both methods are available, the Pay page shows the signed total above separate card and QR buttons. QR opens the Workspace status page with transfer instructions.
+
+`getOrderPaymentMethods` (`order-payment-methods.ts`) decides whether an order takes QR or a saved card. The Pay page and the submission both ask it, so change the rule there and never repeat it in a page. Release switches, the provider mode and a pending price review are checked apart. The app offers no QR. It lists the account's saved cards itself, so a payment retry whose order refuses them says so in `details.savedCardsUnavailable`.
 
 1. Only when the action returns a hosted provider session, open the hosted page in a new tab while activation remains, mark the original tab as owner in tab-local session storage, and navigate it to status.
 2. If the browser blocks the tab or activation has expired, navigate the current tab to the provider.

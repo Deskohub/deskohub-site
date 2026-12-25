@@ -328,8 +328,9 @@ export class PayableCheckout extends Context.Service<
                     reservations.hasLatePayment(reservation.id)
                   )
                 ),
-                Effect.catchTag("CheckoutUnavailableError", () =>
-                  Effect.undefined
+                Effect.catchTag(
+                  "CheckoutUnavailableError",
+                  () => Effect.undefined
                 )
               )
           ),

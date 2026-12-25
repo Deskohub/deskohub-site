@@ -268,7 +268,7 @@ describe("reviewView", () => {
     );
     expect(viewOf(review).offersSavedCards).toBe(false);
 
-    const accepting = run(review.state, CheckoutEvent.AcceptPriceChange());
+    const accepting = run(review.state, CheckoutEvent.AcceptPrice());
     const accepted = run(
       accepting.state,
       CheckoutEvent.PriceAccepted({
