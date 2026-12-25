@@ -10,7 +10,6 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdvertisedPriceMismatchError } from "@deskohub/workspace-backend/features/checkout/backend/checkout/advertised-price-mismatch";
 import { EntryPackUnavailableError } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
-import { carryEarlierBookingRelease } from "@deskohub/workspace-backend/features/reservation/backend/earlier-booking-release";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type CreateCustomerCheckout,
@@ -18,6 +17,7 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
+import { carryEarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Layer, Option, Schema } from "effect";

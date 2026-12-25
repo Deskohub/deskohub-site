@@ -1,8 +1,8 @@
-import { earlierBookingReleaseOf } from "@deskohub/workspace-backend/features/reservation/backend/earlier-booking-release";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
+import { earlierBookingReleaseOf } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
 import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";

@@ -100,7 +100,7 @@ export function CoworkEntryPackUnavailable({
   return (
     <div
       className={cn(
-        "relative flex items-start gap-4 rounded-3xl border p-5 text-navy-blue sm:p-6",
+        "relative flex flex-col items-start gap-4 rounded-3xl border p-5 text-navy-blue sm:flex-row sm:p-6",
         invalidLink
           ? "border-navy-blue/10 bg-white/75 pe-10"
           : "border-sunset-yellow/60 bg-sunset-yellow/15"
@@ -109,7 +109,7 @@ export function CoworkEntryPackUnavailable({
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-navy-blue/8">
         <AlertTriangle aria-hidden className="size-5" />
       </span>
-      <div className="space-y-2">
+      <div className="min-w-0 max-w-full space-y-2">
         <p className="text-lg leading-tight">
           {m.coworkEntryPackInvalid({}, { locale })}
         </p>
@@ -119,7 +119,7 @@ export function CoworkEntryPackUnavailable({
             : reason}
         </p>
         {!invalidLink && (
-          <Button onClick={onClear} type="button" variant="secondary">
+          <Button onClick={onClear} type="button" variant="secondary" wrap>
             {m.coworkEntryPackPayByCardInstead({}, { locale })}
           </Button>
         )}

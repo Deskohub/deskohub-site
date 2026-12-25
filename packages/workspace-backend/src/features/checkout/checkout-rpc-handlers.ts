@@ -3,6 +3,10 @@ import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/ch
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import {
+  earlierBookingReleaseOf,
+  isSelectionTaken,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
+import {
   Caller,
   CheckoutRpcs,
   PayStateRejected,
@@ -18,10 +22,6 @@ import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
-import {
-  earlierBookingReleaseOf,
-  isSelectionTaken,
-} from "../reservation/backend/earlier-booking-release";
 import { prepareWorkspacePayState } from "../reservation/backend/reservation-booking.service";
 import { PayState, signedPayStateSchema } from "./backend/checkout/pay-state";
 import {

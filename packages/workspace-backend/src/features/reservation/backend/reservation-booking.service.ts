@@ -21,6 +21,10 @@ import {
 } from "@deskohub/workspace-domain/features/checkout/price-verdict";
 import { getReservationQuoteDiscount } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 import { getCheckoutDetails } from "@deskohub/workspace-domain/features/checkout/schemas/checkout-details";
+import {
+  carryEarlierBookingRelease,
+  earlierBookingReleaseOf,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { ReservationPrePaymentOutcome } from "@deskohub/workspace-domain/features/reservation/reservation-analytics";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -97,10 +101,6 @@ import {
 } from "./booking-agent";
 import { BookingDeviceConsent } from "./booking-device-consent";
 import { BookingMarketingConsent } from "./booking-marketing-consent";
-import {
-  carryEarlierBookingRelease,
-  earlierBookingReleaseOf,
-} from "./earlier-booking-release";
 import { resolveEntryPackBooking } from "./entry-pack-booking";
 import {
   getOfficeAccessEndsAt,

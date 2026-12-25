@@ -1,6 +1,6 @@
 "use server";
 
-import { earlierBookingReleaseOf } from "@deskohub/workspace-backend/features/reservation/backend/earlier-booking-release";
+import { earlierBookingReleaseOf } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { env } from "@/env";

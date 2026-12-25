@@ -24,6 +24,10 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
+import {
+  carryEarlierBookingRelease,
+  earlierBookingReleaseOf,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -59,10 +63,6 @@ import {
   resolveBookingQuoteSelection,
   withEarlySetup,
 } from "../reservation/backend/booking-selection";
-import {
-  carryEarlierBookingRelease,
-  earlierBookingReleaseOf,
-} from "../reservation/backend/earlier-booking-release";
 import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-booking-quote";
 import type { OfficePeopleRejection } from "../reservation/backend/office-people-submission";
 import { preparePayStateInputSchema } from "../reservation/prepare-pay-state.schema";

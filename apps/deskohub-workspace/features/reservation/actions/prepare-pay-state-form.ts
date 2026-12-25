@@ -1,7 +1,7 @@
 import {
   earlierBookingReleaseOf,
   isSelectionTaken,
-} from "@deskohub/workspace-backend/features/reservation/backend/earlier-booking-release";
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { Effect, Match } from "effect";
 import { type Locale, m } from "@/features/i18n";
 import type { prepareWorkspacePayState } from "@/features/reservation/backend/reservation-booking.service";

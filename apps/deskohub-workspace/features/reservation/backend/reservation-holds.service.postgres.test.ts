@@ -2142,6 +2142,7 @@ describe.skipIf(!postgresDatabase)(
           reservationId: requireValue(replacement).id,
           checkoutSessionId: ownSessionId,
           reservationHoldExpiresAt: expect.any(Temporal.Instant),
+          earlierBookingReleased: true,
         });
         expectStoredHoldDeadline(hold, replacement);
         expect(replacement?.checkoutSessionKey).toBe(
@@ -2992,6 +2993,7 @@ describe.skipIf(!postgresDatabase)(
           reservationId: requireValue(replacement).id,
           checkoutSessionId: sessionId,
           reservationHoldExpiresAt: expect.any(Temporal.Instant),
+          earlierBookingReleased: true,
         });
         expectStoredHoldDeadline(hold, replacement);
         expect(replacement?.checkoutSessionKey).toBe(

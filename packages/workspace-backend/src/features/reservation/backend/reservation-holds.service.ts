@@ -23,6 +23,10 @@ import {
   checkoutDetailsLogFields,
 } from "@deskohub/workspace-domain/features/checkout/schemas/checkout-details";
 import type { ValidOfficePeople } from "@deskohub/workspace-domain/features/office/office-people";
+import {
+  carryEarlierBookingRelease,
+  type EarlierBookingRelease,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { NormalizedReservationOrder } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -89,10 +93,6 @@ import {
   type BookingAgent,
   deriveAgentCheckoutAttemptId,
 } from "./booking-agent";
-import {
-  carryEarlierBookingRelease,
-  type EarlierBookingRelease,
-} from "./earlier-booking-release";
 import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
 import { findSupersedableHold } from "./reservation-supersession";
 import {

@@ -7,6 +7,7 @@ import {
   startReservationResultSchema,
 } from "@deskohub/workspace-domain/features/agent-tools/start-reservation.schema";
 import { BookingSelectionRejected } from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
+import { earlierBookingReleaseOf } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Duration, Effect, Match, Schema } from "effect";
 import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
@@ -14,7 +15,6 @@ import { CustomerAccountContactService } from "../account/backend/customer-accou
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import { prepareAgentPayState } from "../reservation/backend/agent-booking";
 import { withEarlySetup } from "../reservation/backend/booking-selection";
-import { earlierBookingReleaseOf } from "../reservation/backend/earlier-booking-release";
 import { buildEntryPackHoldAdvertisement } from "../reservation/backend/entry-pack-booking-quote";
 import {
   agentToolLocaleField,
