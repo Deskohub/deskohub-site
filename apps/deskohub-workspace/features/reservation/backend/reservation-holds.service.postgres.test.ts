@@ -2503,37 +2503,44 @@ describe.skipIf(!postgresDatabase)(
           return separate.reservationId;
         };
 
-        test("refunds a booking whose edit failed, and leaves the other alone", async () => {
-          const booking = await bookWithLateMoney();
-          const { edit, ensureAvailable, payment, previous, recover, spots } =
-            booking;
-          const separate = await bookSeparately(booking);
-          const before = await rowOf(separate);
-          ensureAvailable.mockImplementationOnce(() =>
-            Effect.fail(
-              new WorkspaceTableUnavailableError({
-                date: "2099-06-10",
-                reservation: { kind: "cowork", entryTier: "open-space" },
-              })
-            )
-          );
-          await edit().pipe(Effect.flip, Effect.runPromise);
+        test.each([true, false])(
+          "refunds a booking whose edit failed and touches no other (separate booking: %s)",
+          async (hasSeparate) => {
+            const booking = await bookWithLateMoney();
+            const { edit, ensureAvailable, payment, previous, recover, spots } =
+              booking;
+            const separate = hasSeparate
+              ? await bookSeparately(booking)
+              : undefined;
+            const before = separate && (await rowOf(separate));
+            ensureAvailable.mockImplementationOnce(() =>
+              Effect.fail(
+                new WorkspaceTableUnavailableError({
+                  date: "2099-06-10",
+                  reservation: { kind: "cowork", entryTier: "open-space" },
+                })
+              )
+            );
+            await edit().pipe(Effect.flip, Effect.runPromise);
 
-          expect(await recover().pipe(Effect.runPromise)).toBe(
-            "refund_required"
-          );
+            expect(await recover().pipe(Effect.runPromise)).toBe(
+              "refund_required"
+            );
 
-          expect(await rowOf(previous.id)).toMatchObject({
-            reservationState: "cancelled",
-            cancellationCause: "checkout_superseded",
-            paymentState: "paid",
-          });
-          expect((await paymentOf(payment)).attempt.refundState).toBe(
-            "required"
-          );
-          expect(await rowOf(separate)).toEqual(before);
-          expect(spots()).toEqual([requireValue(before?.dotyposReservationId)]);
-        });
+            expect(await rowOf(previous.id)).toMatchObject({
+              reservationState: "cancelled",
+              cancellationCause: "checkout_superseded",
+              paymentState: "paid",
+            });
+            expect((await paymentOf(payment)).attempt.refundState).toBe(
+              "required"
+            );
+            expect(separate && (await rowOf(separate))).toEqual(before);
+            expect(spots()).toEqual(
+              before ? [requireValue(before.dotyposReservationId)] : []
+            );
+          }
+        );
 
         test("recovers a booking nobody edited", async () => {
           const booking = await bookWithLateMoney();
