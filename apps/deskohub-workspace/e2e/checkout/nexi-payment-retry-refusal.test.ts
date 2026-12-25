@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import {
   findNexiLookupOutage,
   isNexiLookupOutage,
@@ -32,15 +33,54 @@ test("blames Nexi for a refused retry only when Nexi couldn't answer for the pay
   }
 });
 
-test("proves nothing without a log or the request's own ID", async () => {
-  const at = Temporal.Instant.from("2026-11-02T10:00:00Z");
-  const access = {
-    baseUrl: "https://deskohub-workspace-site-synthetic.vercel.app",
-    expectedHost: "deskohub-workspace-site-synthetic.vercel.app",
-    vercelProjectId: "workspace-preview-project",
-    vercelToken: "synthetic-token",
-  };
+const at = Temporal.Instant.from("2026-11-02T10:00:00Z");
+const access = {
+  baseUrl: "https://deskohub-workspace-site-synthetic.vercel.app",
+  expectedHost: "deskohub-workspace-site-synthetic.vercel.app",
+  vercelProjectId: "workspace-preview-project",
+  vercelToken: "synthetic-token",
+};
 
+test.each([
+  ["this request", "fra1::iad1::request-synthetic", true],
+  ["another request", "fra1::iad1::request-other", false],
+])("takes only the log of %s", async (_case, vercelId, outage) => {
+  const fetch = Object.assign(
+    async (input: URL | RequestInfo) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return Response.json(
+        url.hostname === "api.vercel.com"
+          ? {
+              id: "dpl-synthetic",
+              ownerId: "team-synthetic",
+              projectId: access.vercelProjectId,
+            }
+          : {
+              hasMoreRows: false,
+              rows: [
+                {
+                  deploymentId: "dpl-synthetic",
+                  logs: [{ message: failureLine({ statusCode: 503 }) }],
+                  requestId: "request-synthetic",
+                  timestamp: "2026-11-02T10:00:01.000Z",
+                },
+              ],
+            }
+      );
+    },
+    { preconnect: () => {} }
+  );
+
+  expect(
+    await Effect.runPromise(
+      findNexiLookupOutage(access, { at, vercelId }, 200).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetch)
+      )
+    )
+  ).toBe(outage);
+});
+
+test("proves nothing without a log or the request's own ID", async () => {
   expect(
     await Effect.runPromise(
       findNexiLookupOutage(undefined, { at, vercelId: "fra1::synthetic" })

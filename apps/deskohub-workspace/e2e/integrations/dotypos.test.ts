@@ -191,7 +191,7 @@ test("the cleanup adapter reads convergence from the overlapping-interval listin
 // Drops the first connections before it answers, as Dotypos did in clean-ups.
 const cancelAgainst = async (
   dropped: number,
-  answer: { readonly status: number }
+  answer: { readonly status: number } | "dropped"
 ) => {
   const requests: string[] = [];
   let remaining = dropped;
@@ -204,7 +204,13 @@ const cancelAgainst = async (
       return;
     }
     const signIn = path === "/signin/token";
-    response.writeHead(signIn ? 200 : answer.status, {
+    if (!signIn && answer === "dropped") {
+      request.socket.destroy();
+      return;
+    }
+    response.writeHead(signIn || answer === "dropped" ? 200 : answer.status, {
+      // Bun's fetch repeats a request itself when a reused connection drops.
+      connection: "close",
       "content-type": "application/json",
     });
     response.end(signIn ? '{"accessToken":"access-token"}' : "{}");
@@ -244,6 +250,13 @@ test("a clean-up gives up on a Dotypos that stays away or refuses", async () => 
   const refused = await cancelAgainst(0, { status: 400 });
   expect(refused.succeeded).toBe(false);
   expect(refused.requests).toHaveLength(2);
+});
+
+test("a clean-up doesn't repeat a cancellation that may have gone through", async () => {
+  const uncertain = await cancelAgainst(0, "dropped");
+
+  expect(uncertain.succeeded).toBe(false);
+  expect(uncertain.requests).toHaveLength(2);
 });
 
 test("the reservation-transition fixture does not leave unknown confirmed referral history", async () => {
