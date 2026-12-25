@@ -765,7 +765,7 @@ export const validateInternalPostgres = (
     return row;
   });
 
-const checkoutRowSelection = {
+export const checkoutRowSelection = {
   reservation_id: workspaceReservations.id,
   checkout_session_key: workspaceReservations.checkoutSessionKey,
   checkout_attempt_key: workspaceReservations.checkoutAttemptKey,

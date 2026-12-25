@@ -43,6 +43,11 @@ test.each([
     { statusCode: 503, unrecognizedErrorCode: "XY0001" },
     "nexi_payment_session_refused",
   ],
+  // A reason names something wrong with the request, whatever the code.
+  [
+    { statusCode: 500, reason: "invalid.merchant-url" },
+    "nexi_payment_session_refused",
+  ],
   [{ statusCode: 421 }, "nexi_payment_session_refused"],
   [{ _tag: "NetworkError" }, undefined],
 ] as const)("explains a page creation that failed with %p", (error, code) => {
