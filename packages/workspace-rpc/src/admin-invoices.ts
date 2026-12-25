@@ -1,5 +1,6 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { administrationSources } from "@deskohub/workspace-admin-api/administration-source";
+import { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
 import {
   AdministrationDotyposCustomerId,
   AdministrationInvoiceId,
@@ -8,10 +9,7 @@ import {
 import { Temporal } from "@js-temporal/polyfill";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
-import {
-  AdminCustomerSearchQuery,
-  AdminReservationProduct,
-} from "./admin-customers";
+import { AdminReservationProduct } from "./admin-customers";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
@@ -609,7 +607,7 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
     ]),
   }),
   Rpc.make("AdminInvoices.searchInvoiceCustomers", {
-    payload: AdminCustomerSearchQuery,
+    payload: AdministrationCustomerSearchQuery,
     success: Schema.Array(AdminInvoiceCustomer),
     error: AdminInvoicesUnavailable,
   }),

@@ -1,3 +1,4 @@
+import type { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
 import {
   Cause,
   Context,
@@ -40,7 +41,6 @@ import type {
   AdminCustomerListRequest,
   AdminCustomerRequest,
   AdminCustomerReservationsRequest,
-  AdminCustomerSearchQuery,
 } from "./admin-customers";
 import type {
   AdminDiscountCodeRequest,
@@ -587,7 +587,7 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminCustomerListRequest.Type
       ) => withBackendFailures(client("AdminCustomers.listCustomers", payload)),
       searchAdministrationCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(client("AdminCustomers.searchCustomers", payload)),
       getAdministrationCustomer: (payload: typeof AdminCustomerRequest.Type) =>
@@ -794,7 +794,7 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.createInvoice", payload)),
       searchAdministrationInvoiceCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(
           client("AdminInvoices.searchInvoiceCustomers", payload)

@@ -9,6 +9,7 @@ import {
   AdministrationVoucherId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api/identifiers";
+import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
 import { Temporal } from "@js-temporal/polyfill";
 import { Effect, Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -19,12 +20,6 @@ import { CallerContext, RequireAdministrator } from "./caller";
 // The admin API package's root pulls i18n and server modules into the RPC
 // bundle, so the discount mutation contract is restated here under the same
 // brands and checks. admin-discounts.test.ts keeps it in step with the API.
-
-const AdministrationMoney = Schema.Struct({
-  value: Schema.Number,
-  exponent: Schema.Number,
-  currency: Schema.String,
-});
 
 const AdministrationInstant = Schema.String.check(
   Schema.makeFilter((value) => {

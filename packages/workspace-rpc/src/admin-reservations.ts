@@ -4,6 +4,7 @@ import {
   AdministrationDotyposTableId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api/identifiers";
+import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -419,11 +420,7 @@ export const AdminReservationAccessMutationResult = Schema.Struct({
 
 /** What Nexi already refunded of a reservation an administrator restores. */
 export const AdminRestorationRefundedPayment = Schema.Struct({
-  amount: Schema.Struct({
-    value: Schema.Number,
-    exponent: Schema.Number,
-    currency: Schema.String,
-  }),
+  amount: AdministrationMoney,
   coverage: Schema.Literals(["full", "partial"]),
 });
 

@@ -3,6 +3,7 @@ import {
   AdministrationInvoiceId,
   AdministrationPaymentAttemptId,
 } from "@deskohub/workspace-admin-api/identifiers";
+import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
 import { Temporal } from "@js-temporal/polyfill";
 import { Effect, Schema } from "effect";
 
@@ -105,12 +106,6 @@ export const AdministrationReservationListStatusFilter = Schema.Literals([
 ]);
 export type AdministrationReservationListStatusFilter =
   typeof AdministrationReservationListStatusFilter.Type;
-
-const AdministrationMoney = Schema.Struct({
-  value: Schema.Number,
-  exponent: Schema.Number,
-  currency: Schema.String,
-});
 
 const withdrawalSettlement = Schema.Literals([
   "settled",

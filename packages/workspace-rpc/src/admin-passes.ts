@@ -7,6 +7,10 @@ import {
   AdministrationTrimmedDotyposTableId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api/identifiers";
+import {
+  AdministrationPaymentAttemptState,
+  AdministrationPaymentRefundState,
+} from "@deskohub/workspace-admin-api/payment-attempts";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
@@ -250,17 +254,10 @@ export const AdminPassDetail = Schema.Struct({
   attempts: Schema.Array(
     Schema.Struct({
       id: AdministrationPaymentAttemptId,
-      state: Schema.Literals([
-        "created",
-        "pending",
-        "paid",
-        "failed",
-        "cancelled",
-        "expired",
-      ]),
+      state: AdministrationPaymentAttemptState,
       provider: Schema.Literals(["nexi", "mock", "fio", "internal"]),
       providerOrderId: Schema.NullOr(Schema.String),
-      refundState: Schema.Literals(["not_required", "required", "refunded"]),
+      refundState: AdministrationPaymentRefundState,
       refundTargetValue: Schema.NullOr(Schema.Int),
       refundedAmountValue: Schema.NullOr(Schema.Int),
       refundedAt: Schema.NullOr(Instant),

@@ -6,8 +6,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./administration-source": "./src/administration-source.ts",
+    "./calendar-date": "./src/calendar-date.ts",
     "./cowork-booking-link": "./src/cowork-booking-link.ts",
+    "./customers": "./src/customers.ts",
     "./identifiers": "./src/identifiers.ts",
+    "./money": "./src/money.ts",
+    "./payment-attempts": "./src/payment-attempts.ts",
     "./site-time-zone": "./src/site-time-zone.ts"
   },
   "scripts": {

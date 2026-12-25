@@ -186,6 +186,12 @@ export {
   makeCliAuthenticationVerifier,
 } from "./cli-authentication-crypto";
 export {
+  AdministrationCustomerMarketingConsent,
+  type AdministrationCustomerMarketingConsent as AdministrationCustomerMarketingConsentType,
+  AdministrationCustomerSearchQuery,
+  type AdministrationCustomerSearchQuery as AdministrationCustomerSearchQueryType,
+} from "./customers";
+export {
   DatePeriod,
   type DatePeriod as DatePeriodType,
   DatePeriodUnit,
@@ -527,6 +533,10 @@ export {
   type AdministrationWorkspaceReservationId as AdministrationWorkspaceReservationIdType,
 } from "./identifiers";
 export {
+  AdministrationMoney,
+  type AdministrationMoney as AdministrationMoneyType,
+} from "./money";
+export {
   type OperationInvoke,
   type OperationRequest,
   operationGroupHandlers,
@@ -582,8 +592,6 @@ export {
   type AdministrationCustomerDetail as AdministrationCustomerDetailType,
   AdministrationCustomerDiscountCodeCreateInput,
   type AdministrationCustomerDiscountCodeCreateInput as AdministrationCustomerDiscountCodeCreateInputType,
-  AdministrationCustomerMarketingConsent,
-  type AdministrationCustomerMarketingConsent as AdministrationCustomerMarketingConsentType,
   AdministrationCustomerPage,
   type AdministrationCustomerPage as AdministrationCustomerPageType,
   AdministrationCustomerProfile,
@@ -596,8 +604,6 @@ export {
   type AdministrationCustomerReservationPage as AdministrationCustomerReservationPageType,
   AdministrationCustomerReservationsQuery,
   type AdministrationCustomerReservationsQuery as AdministrationCustomerReservationsQueryType,
-  AdministrationCustomerSearchQuery,
-  type AdministrationCustomerSearchQuery as AdministrationCustomerSearchQueryType,
   AdministrationCustomerSearchResult,
   type AdministrationCustomerSearchResult as AdministrationCustomerSearchResultType,
   AdministrationCustomerSummary,
@@ -697,8 +703,6 @@ export {
   type AdministrationInvoiceSort as AdministrationInvoiceSortType,
   AdministrationLegacyUsername,
   type AdministrationLegacyUsername as AdministrationLegacyUsernameType,
-  AdministrationMoney,
-  type AdministrationMoney as AdministrationMoneyType,
   AdministrationNexiOperation,
   type AdministrationNexiOperation as AdministrationNexiOperationType,
   AdministrationNexiOrder,

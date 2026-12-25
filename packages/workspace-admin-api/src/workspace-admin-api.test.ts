@@ -16,6 +16,7 @@ import {
   readOperation,
 } from "./administration-operation";
 import { AdministrationCampaignLocale } from "./campaign-locale-and-purpose";
+import { AdministrationCustomerSearchQuery } from "./customers";
 import {
   DhwVersion,
   MinimumDhwVersion,
@@ -38,7 +39,6 @@ import {
   AdministrationCustomerProfile,
   AdministrationCustomerQuery,
   AdministrationCustomerReservationsQuery,
-  AdministrationCustomerSearchQuery,
   AdministrationDiscountCode,
   AdministrationDiscountCodeClaim,
   AdministrationDiscountDashboard,

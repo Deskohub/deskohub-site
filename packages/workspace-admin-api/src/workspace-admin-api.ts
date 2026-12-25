@@ -24,6 +24,10 @@ import {
 import { administrationSources } from "./administration-source";
 import { administrationCalendarDate } from "./calendar-date";
 import {
+  AdministrationCustomerMarketingConsent,
+  AdministrationCustomerSearchQuery,
+} from "./customers";
+import {
   DhwVersion,
   MinimumDhwVersion,
   OutdatedDhwRefusal,
@@ -50,6 +54,11 @@ import {
   AdministrationWorkspaceReservationId,
   uuidSchema,
 } from "./identifiers";
+import { AdministrationMoney } from "./money";
+import {
+  AdministrationPaymentAttemptState,
+  AdministrationPaymentRefundState,
+} from "./payment-attempts";
 import {
   AdministrationReservationAuditPage,
   AdministrationReservationAuditQuery,
@@ -1172,24 +1181,10 @@ export const AdministrationOverview = Schema.Struct({
 });
 export type AdministrationOverview = typeof AdministrationOverview.Type;
 
-export const AdministrationMoney = Schema.Struct({
-  value: Schema.Number,
-  exponent: Schema.Number,
-  currency: Schema.String,
-});
-export type AdministrationMoney = typeof AdministrationMoney.Type;
-
 export const AdministrationPaymentAttempt = Schema.Struct({
   id: AdministrationPaymentAttemptId,
-  state: Schema.Literals([
-    "created",
-    "pending",
-    "paid",
-    "failed",
-    "cancelled",
-    "expired",
-  ]),
-  refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  state: AdministrationPaymentAttemptState,
+  refundState: AdministrationPaymentRefundState,
   providerOrderId: Schema.NullOr(AdministrationNexiOrderId),
   providerLabel: Schema.String,
   stateLabel: Schema.String,
@@ -1340,14 +1335,7 @@ export type AdministrationNexiOrder = typeof AdministrationNexiOrder.Type;
 export const AdministrationOrderLink = Schema.Struct({
   paymentAttemptId: AdministrationPaymentAttemptId,
   reservationId: AdministrationWorkspaceReservationId,
-  state: Schema.Literals([
-    "created",
-    "pending",
-    "paid",
-    "failed",
-    "cancelled",
-    "expired",
-  ]),
+  state: AdministrationPaymentAttemptState,
   stateLabel: Schema.String,
   amount: AdministrationMoney,
   attemptCreatedAt: Schema.String,
@@ -1368,7 +1356,7 @@ export const AdministrationPassOrderLink = Schema.Struct({
   passId: AdministrationPassId,
   /** The status the administration website shows, refunds included. */
   statusLabel: Schema.String,
-  refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  refundState: AdministrationPaymentRefundState,
   /** What the payment owes back once a refund is required; null without one. */
   refundTarget: Schema.NullOr(AdministrationMoney),
   /** Total Nexi reports as refunded; set only when `refundState` is `refunded`. */
@@ -2184,16 +2172,6 @@ export const AdministrationCustomerQuery = Schema.Struct({
 export type AdministrationCustomerQuery =
   typeof AdministrationCustomerQuery.Type;
 
-export const AdministrationCustomerSearchQuery = Schema.Struct({
-  query: Schema.Trim.check(
-    Schema.isMinLength(2),
-    Schema.isMaxLength(100),
-    Schema.isPattern(/^[^|;]+$/)
-  ),
-});
-export type AdministrationCustomerSearchQuery =
-  typeof AdministrationCustomerSearchQuery.Type;
-
 export const AdministrationExternalCustomer = Schema.Struct({
   id: AdministrationDotyposCustomerId,
   displayName: Schema.String,
@@ -2220,15 +2198,6 @@ export const AdministrationCustomerTransaction = Schema.Struct({
 });
 export type AdministrationCustomerTransaction =
   typeof AdministrationCustomerTransaction.Type;
-
-export const AdministrationCustomerMarketingConsent = Schema.Struct({
-  documentHash: Schema.String,
-  locale: Schema.String,
-  grantedAt: Schema.String,
-  withdrawnAt: Schema.NullOr(Schema.String),
-});
-export type AdministrationCustomerMarketingConsent =
-  typeof AdministrationCustomerMarketingConsent.Type;
 
 export const AdministrationCustomerActivity = Schema.Struct({
   reservations: Schema.Array(AdministrationReservationSummary),
