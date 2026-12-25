@@ -64,11 +64,9 @@ import {
   type AdministrationReservationActivityDate,
   type AdministrationReservationSummary,
   type AdministrationSortDirection,
-  excludeReservationFamily,
   getReservationActivityRange,
   getReservationProductLabel,
   getReservationTypeLabel,
-  type ReservationFamilyExclusion,
   type SafeReservationRow,
   safePaymentAttemptSelection,
   safeReservationSelection,
@@ -90,7 +88,7 @@ const customerReservationPageSize = 10;
 const customerActivityReservationLimit = 24;
 const customerActivityTransactionLimit = 50;
 
-export type CustomerReservationsInput = ReservationFamilyExclusion & {
+export type CustomerReservationsInput = {
   readonly customerId: DotyposCustomerId;
   readonly page?: number;
 };
@@ -444,10 +442,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
   const loadCustomerReservations = Effect.fn(
     "AdministrationService.loadCustomerReservations"
   )(function* (input: CustomerReservationsInput) {
-    const where = and(
-      eq(workspaceReservations.dotyposCustomerId, input.customerId),
-      excludeReservationFamily(input.excludedType)
-    );
+    const where = eq(workspaceReservations.dotyposCustomerId, input.customerId);
     const countRows = yield* db
       .select({ value: count() })
       .from(workspaceReservations)
@@ -478,7 +473,6 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
     "AdministrationService.loadCustomerActivity"
   )(function* <E = never>(
     customerId: DotyposCustomerId,
-    options?: ReservationFamilyExclusion,
     policy: ProviderReadPolicy<E> = degradeProviderRead
   ) {
     const { attemptRowsWithSentinel, marketingConsentRows, recentRows } =
@@ -487,12 +481,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
           recentRows: db
             .select(safeReservationSelection)
             .from(workspaceReservations)
-            .where(
-              and(
-                eq(workspaceReservations.dotyposCustomerId, customerId),
-                excludeReservationFamily(options?.excludedType)
-              )
-            )
+            .where(eq(workspaceReservations.dotyposCustomerId, customerId))
             .orderBy(desc(workspaceReservations.updatedAt))
             .limit(customerActivityReservationLimit + 1)
             .pipe(Effect.flatMap(StoredReservationDetails.decodeRows)),
@@ -544,9 +533,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
       marketingConsentRows[0]
     );
 
-    // A family filter can hide every reservation while payments and totals
-    // still belong in the customer's activity.
-    if (recentRows.length === 0 && options?.excludedType === undefined) {
+    if (recentRows.length === 0) {
       return {
         reservations: [],
         reservationHistoryTruncated: false,
@@ -773,7 +760,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
     loadCustomerActivityStrict: Effect.fn(
       "AdministrationService.loadCustomerActivityStrict"
     )((customerId: DotyposCustomerId) =>
-      loadCustomerActivity(customerId, undefined, failProviderRead)
+      loadCustomerActivity(customerId, failProviderRead)
     ),
     loadCustomerReservationActivity,
   };
