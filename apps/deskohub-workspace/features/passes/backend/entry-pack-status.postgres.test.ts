@@ -121,7 +121,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         readonly recover?: (
           id: OrderId
         ) => Effect.Effect<
-          "recovery_started" | "confirmed_unpaid" | "not_settled"
+          "recovery_started" | "confirmed_unpaid" | "declined" | "not_settled"
         >;
       } = {}
     ) =>
@@ -325,6 +325,28 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         invitation: "sent",
         claimed: true,
       });
+    });
+
+    test("tells the buyer a declined payment failed, without offering another payment", async () => {
+      const failed = await seedOrder({ paymentState: "failed" });
+      const declined = await view(failed.orderId, {
+        recover: () => Effect.succeed("declined"),
+      });
+      expect(declined).toMatchObject({ status: "failed" });
+      expect(declined).toMatchObject({ retryPath: undefined });
+
+      const cancelled = await seedOrder({ paymentState: "cancelled" });
+      expect(
+        await view(cancelled.orderId, {
+          recover: () => Effect.succeed("declined"),
+        })
+      ).toMatchObject({ status: "cancelled", retryPath: undefined });
+
+      expect(
+        await view(failed.orderId, {
+          recover: () => Effect.succeed("not_settled"),
+        })
+      ).toMatchObject({ status: "checking" });
     });
 
     test("reads the recorded refund after checking for a late capture", async () => {

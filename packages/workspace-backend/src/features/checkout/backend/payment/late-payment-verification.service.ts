@@ -15,6 +15,11 @@ import {
 
 type LatePaymentVerificationResult =
   | "confirmed_unpaid"
+  /**
+   * The provider reports a payment that failed and holds no money. Its page
+   * may still take another one.
+   */
+  | "declined"
   | "not_applicable"
   | "not_verifiable"
   | "not_settled"
@@ -102,6 +107,9 @@ export class LatePaymentVerificationService extends Context.Service<
         if (verification.status !== "success") {
           if (verification.closedWithoutPayment) {
             return "confirmed_unpaid" as const;
+          }
+          if (verification.status === "failure" && !verification.mayHoldMoney) {
+            return "declined" as const;
           }
           return "not_settled" as const;
         }

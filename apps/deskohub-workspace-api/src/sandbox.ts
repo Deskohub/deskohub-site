@@ -1,6 +1,5 @@
 import "./temporal";
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
-import { WorkspaceContainerTelemetryLive } from "@deskohub/workspace-telemetry";
 import { Config, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { BundledAgentToolViewDocuments } from "./agent-tool-view-documents";
@@ -51,7 +50,7 @@ const sandbox = Layer.unwrap(
 runWorkspaceServer(
   sandbox.pipe(
     Layer.provide(
-      Layer.merge(WorkspaceHttpServer, WorkspaceContainerTelemetryLive)
+      Layer.merge(WorkspaceHttpServer, WorkspaceServerTelemetryLive)
     )
   )
 );

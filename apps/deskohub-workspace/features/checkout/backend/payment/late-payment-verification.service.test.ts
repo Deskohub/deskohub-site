@@ -123,7 +123,7 @@ describe("LatePaymentVerificationService", () => {
       },
     });
 
-    expect(await harness.run()).toBe("not_settled");
+    expect(await harness.run()).toBe("declined");
     expect(harness.spies.start).not.toHaveBeenCalled();
     expect(harness.spies.enqueue).not.toHaveBeenCalled();
   });
