@@ -39,7 +39,9 @@ import {
   query,
 } from "./administration-operation-port";
 import { NoInput } from "./campaign-operations";
+import { CliSessionId } from "./cli-sessions";
 import { DhwVersion, MinimumDhwVersion } from "./dhw-version";
+import { AdministrationAccountId } from "./identifiers";
 import {
   bareRequest,
   bodyRequest,
@@ -58,14 +60,12 @@ import {
   servesOperation,
 } from "./operation-endpoints";
 import {
-  AdministrationAccountId,
   AdministrationActionRecord,
   AdministrationAuthentication,
   administrationOperationGroupCheckingDhwFirst,
   CliClientCompatibility,
   CliInputInvalid,
   CliMutationRequestId,
-  CliSessionId,
   CurrentAdministrationCaller,
 } from "./workspace-admin-api";
 

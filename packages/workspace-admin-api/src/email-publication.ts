@@ -35,7 +35,7 @@ import {
   EmailImageSource,
   EmailValueDefinition,
 } from "./emails";
-import type { AdministrationStoredDiscountId } from "./workspace-admin-api";
+import type { AdministrationStoredDiscountId } from "./identifiers";
 
 type DraftComponent = NonNullable<EmailDraft["structure"]>[number];
 type DraftTranslation = NonNullable<EmailDraft["translations"]>[string];

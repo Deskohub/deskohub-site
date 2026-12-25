@@ -1,16 +1,16 @@
-import type { HttpApiEndpoint } from "effect/http-api";
-import { HttpApi, type HttpApiGroup } from "effect/http-api";
+import {
+  HttpApi,
+  type HttpApiEndpoint,
+  type HttpApiGroup,
+} from "effect/http-api";
 import { AdminCliAdministratorsApi } from "./administrators";
 import {
   AdminCliAutomationsApi,
   AdminCliCampaignsApi,
 } from "./campaign-operation-endpoints";
-import {
-  AdminCliAdministrationApi,
-  AdminCliApi,
-  type AdministrationDiscountMutation,
-  type AdministrationReservationAccessMutation,
-} from "./workspace-admin-api";
+import type { AdministrationDiscountMutation } from "./discounts";
+import type { AdministrationReservationAccessMutation } from "./reservations";
+import { AdminCliAdministrationApi, AdminCliApi } from "./workspace-admin-api";
 
 export const WorkspaceAdminApi = HttpApi.make("workspaceAdminApi")
   .add(AdminCliApi)

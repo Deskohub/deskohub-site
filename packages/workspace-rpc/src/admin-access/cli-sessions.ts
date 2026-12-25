@@ -1,53 +1,17 @@
+import {
+  AdministrationActorEmail,
+  AdministrationActorName,
+  CliAuthenticationCode,
+  CliBuildTarget,
+  CliClientName,
+  CliSession,
+  CliSessionId,
+} from "@deskohub/workspace-admin-api/cli-sessions";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "../cache-tags";
 import { CallerContext, RequireAdministrator } from "../caller";
 import { cliSessionLifetimeSchema } from "./cli-session-lifetime";
-
-// The Admin CLI wire schemas, mirrored so this contract bundles without the
-// admin API package; the brands match, so values pass between the two.
-const base64UrlSecret = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_-]{43}$/)
-);
-const uuid = Schema.String.check(
-  Schema.isPattern(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-  )
-);
-const CliAuthenticationCode = base64UrlSecret
-  .pipe(Schema.brand("CliAuthenticationCode"))
-  .annotate({ identifier: "CliAuthenticationCode", credential: true });
-const CliSessionId = uuid.pipe(Schema.brand("CliSessionId"));
-const CliClientName = Schema.Trim.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(80)
-);
-const CliBuildTarget = Schema.Literals([
-  "development",
-  "darwin-arm64",
-  "darwin-x64",
-  "linux-arm64",
-  "linux-x64-baseline",
-]);
-const CliSession = Schema.Struct({
-  id: CliSessionId,
-  approvedBy: Schema.NullOr(
-    Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(80)).pipe(
-      Schema.brand("AdministrationActorName")
-    )
-  ),
-  approvedByEmail: Schema.NullOr(
-    Schema.Trim.check(Schema.isNonEmpty()).pipe(
-      Schema.brand("AdministrationActorEmail")
-    )
-  ),
-  clientName: CliClientName,
-  cliVersion: Schema.String,
-  buildTarget: CliBuildTarget,
-  createdAt: Schema.String,
-  lastUsedAt: Schema.String,
-  expiresAt: Schema.NullOr(Schema.String),
-});
 
 /** The Admin CLI storage couldn't serve the operation. */
 export class AdminCliUnavailable extends Schema.TaggedError<AdminCliUnavailable>()(
@@ -85,6 +49,9 @@ export type CliApprovalRequest = typeof CliApprovalRequest.Type;
 /** One of the administrator's CLI sessions, with its lifecycle. */
 export const CliSessionAdministrationItem = Schema.Struct({
   ...CliSession.fields,
+  approvedBy: Schema.NullOr(AdministrationActorName),
+  approvedByEmail: Schema.NullOr(AdministrationActorEmail),
+  expiresAt: Schema.NullOr(Schema.String),
   revokedAt: Schema.NullOr(Schema.String),
   status: Schema.Literals(["active", "expired", "revoked"]),
 });

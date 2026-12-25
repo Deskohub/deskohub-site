@@ -1,3 +1,8 @@
+import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
+import {
+  AdministrationPaymentAttemptState,
+  AdministrationPaymentRefundState,
+} from "@deskohub/workspace-admin-api/payment-attempts";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
@@ -65,12 +70,6 @@ export const FioManualRefundRequest = Schema.Struct({
   settlementId: SettlementId,
 });
 
-const Money = Schema.Struct({
-  value: Schema.Number,
-  exponent: Schema.Number,
-  currency: Schema.String,
-});
-
 /** A Nexi payment operation as Nexi reports it. */
 export const NexiStaffOperation = Schema.Struct({
   orderId: Schema.optional(Schema.String),
@@ -99,21 +98,14 @@ export const NexiStaffOrder = Schema.Struct({
 /** The local payment attempt behind a Nexi order, as staff see it. */
 const staffOrderPayment = {
   paymentAttemptId: Schema.String,
-  state: Schema.Literals([
-    "created",
-    "pending",
-    "paid",
-    "failed",
-    "cancelled",
-    "expired",
-  ]),
-  refundState: Schema.Literals(["not_required", "required", "refunded"]),
+  state: AdministrationPaymentAttemptState,
+  refundState: AdministrationPaymentRefundState,
   /** The hold cleanup gave up on the payment after the local payment window. */
   abandoned: Schema.optionalKey(Schema.Boolean),
   failureCode: Schema.NullOr(Schema.String),
-  amount: Money,
-  refundTarget: Schema.NullOr(Money),
-  refundedAmount: Schema.NullOr(Money),
+  amount: AdministrationMoney,
+  refundTarget: Schema.NullOr(AdministrationMoney),
+  refundedAmount: Schema.NullOr(AdministrationMoney),
   refundedAt: Schema.NullOr(Schema.String),
   attemptCreatedAt: Schema.String,
   providerOrderCreatedAt: Schema.NullOr(Schema.String),

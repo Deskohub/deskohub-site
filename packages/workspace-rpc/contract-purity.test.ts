@@ -16,6 +16,14 @@ const allowedDependencies = new Set([
 const forbidden =
   /^(?:node:|bun:|server-only$|(?:bun|effect-rpc-baseline|next|react|react-dom|better-auth|jose|drizzle-orm|pg|postgres)(?:\/|$)|@\/|@(?:better-auth|google-cloud|vercel)\/|@deskohub\/(?!(?:i18n\/locale-registry$|cache-tag-hash$|(?:standard-schema|workspace-admin-api|workspace-customer-api)(?:\/|$)))|(?:.*\/)?apps\/)/;
 
+/**
+ * The administration API's root declares its HTTP endpoints. The contract
+ * imports the module of the shape it shares instead; a type import is erased.
+ */
+const forbiddenAtRuntime = new RegExp(
+  `${forbidden.source}|^@deskohub/workspace-admin-api$`
+);
+
 type DependencyMap = Readonly<Record<string, string>>;
 
 interface PackageDependencies {
@@ -77,7 +85,7 @@ test("the RPC and testing exports bundle without server or provider modules", as
       {
         name: "workspace-rpc-contract",
         setup(build) {
-          build.onResolve({ filter: forbidden }, (args) => {
+          build.onResolve({ filter: forbiddenAtRuntime }, (args) => {
             throw new Error(
               `Import ${args.path} reached from ${args.importer}`
             );

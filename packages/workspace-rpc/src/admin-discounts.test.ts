@@ -1,10 +1,7 @@
 import { expect, test } from "bun:test";
 import * as AdminApi from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
-import {
-  AdminDiscountMutation,
-  AdminDiscountMutationResult,
-} from "./admin-discounts";
+import { AdminDiscountMutation } from "./admin-discounts";
 
 const decode = <Value>(schema: Schema.Decoder<unknown>, value: Value) => {
   const result = Schema.decodeUnknownOption(schema)(value);
@@ -120,31 +117,4 @@ test("mirrors the admin API's discount mutations outside pass targets", () => {
       decode(AdminApi.AdministrationDiscountMutation, mutation)
     );
   }
-});
-
-test("mirrors the admin API's discount mutation result", () => {
-  for (const { fields } of AdminApi.AdministrationDiscountMutation.members) {
-    const kind = fields.kind.literal;
-    for (const result of [
-      { kind, createdDiscountId: discountId, createdCodeId: "code-1" },
-      {
-        kind,
-        createdDiscountId: null,
-        createdCodeId: null,
-        createdVoucherId: "v-1",
-      },
-      { kind, createdDiscountId: "not-a-uuid", createdCodeId: null },
-    ]) {
-      expect(decode(AdminDiscountMutationResult, result)).toEqual(
-        decode(AdminApi.AdministrationDiscountMutationResult, result)
-      );
-    }
-  }
-  expect(
-    decode(AdminDiscountMutationResult, {
-      kind: "unknown-kind",
-      createdDiscountId: null,
-      createdCodeId: null,
-    })
-  ).toBe("rejected");
 });
