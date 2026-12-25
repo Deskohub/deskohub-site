@@ -12,6 +12,12 @@ type ConfirmedAccountDecision = Parameters<
   typeof visitorConsent.applyAccountDecision
 >[0] & { readonly accountId: CustomerAccountId };
 
+/** The account the latest session check verified, if any. */
+export const verifiedAccount = (): CustomerAccountId | undefined => {
+  const identity = getAnalyticsAccountIdentity();
+  return identity.status === "authenticated" ? identity.accountId : undefined;
+};
+
 /**
  * Call it as a request that may answer with an account's analytics decision
  * is sent. The returned function applies the confirmed decision to this
