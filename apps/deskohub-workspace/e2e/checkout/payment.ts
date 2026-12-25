@@ -732,12 +732,12 @@ const failOnPayPageAlert = (
 
 /**
  * Why the app could not open a payment page, from the status it stored on
- * the attempt. Only a server error without a Nexi error code, or Nexi's
- * silence for the app's whole request limit, is Nexi's own failure: every
- * creation refused in the outage of 2026-12-24 and 25 stored a bare 503. A
- * code names what Nexi found wrong with the request, even in a 5xx, so that
- * and a 4xx are most likely about what the app sent. Everything else is the
- * app's.
+ * the attempt. Only a server error without any error code, or Nexi's silence
+ * for the app's whole request limit, counts as Nexi's own failure. A code can
+ * name something wrong with the request, even in a 5xx, so that and a 4xx
+ * stop the run. Everything else is the app's. The 503s of the outage of
+ * 2026-12-24 and 25 had no code we recognise; whether they had another one
+ * wasn't recorded.
  */
 export const classifyFailedPaymentStart = (
   attempt:

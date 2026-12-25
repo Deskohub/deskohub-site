@@ -4063,6 +4063,19 @@ describe("CheckoutService", () => {
       }),
       "hpp_create_http_421_GW0001",
     ],
+    // Codes outside Nexi's documented ones, as the Nexi client names them.
+    ...(["XY0001", "unrecognized"] as const).map(
+      (unrecognizedErrorCode) =>
+        [
+          new ExternalAPIError({
+            service: "Nexi",
+            operation: "createHostedPaymentPage",
+            statusCode: 503,
+            unrecognizedErrorCode,
+          }),
+          `hpp_create_http_503_${unrecognizedErrorCode}`,
+        ] as const
+    ),
     [
       new ExternalAPIError({
         service: "Nexi",
