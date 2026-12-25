@@ -149,6 +149,11 @@ const paymentAnalyticsAttempt = Schema.Struct({
   }),
 });
 
+/**
+ * Payment analytics for the website to record. The backend now sends its own
+ * and answers every booking payment with an empty list; the field stays while
+ * a website can still meet a backend from before that.
+ */
 export const PaymentAnalytics = Schema.Union([
   Schema.Struct({
     kind: Schema.Literals(["started", "completed"]),
@@ -309,9 +314,8 @@ const NexiWebhookResult = Schema.Struct({
 
 /**
  * The backend publishes any queued work even when it refuses a Nexi
- * notification. The caller still records analytics captured before refusal.
- * `unsupported_order_kind` means the backend had no handler and wrote
- * nothing. Every current order kind settles on the backend.
+ * notification. `unsupported_order_kind` means the backend had no handler and
+ * wrote nothing. Every current order kind settles on the backend.
  */
 export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()(
   "NexiWebhookRefused",

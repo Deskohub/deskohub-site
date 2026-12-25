@@ -1,4 +1,6 @@
+import { classifyAgentTraffic } from "@deskohub/workspace-domain/shared/agent-traffic/agent-traffic";
 import {
+  type AnonymousCaller,
   Caller,
   CallerContext,
   CampaignUnsubscribeRejected,
@@ -8,7 +10,16 @@ import {
   EmailPreferencesRpcs,
   MarketingManagementAccessToken,
 } from "@deskohub/workspace-rpc";
-import { Cause, Clock, Effect, Exit, Layer, Match, References } from "effect";
+import {
+  Cause,
+  Clock,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  References,
+} from "effect";
 import {
   resolveRpcSession,
   WorkspaceSessionAuthority,
@@ -17,6 +28,7 @@ import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/c
 import { exchangeCapability } from "./features/reservation/backend/exchange-capability";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
 import { logUnavailableFailure } from "./shared/answer-unavailable";
+import { CurrentAgentTraffic } from "./shared/backend/workspace-request-context";
 
 /**
  * Logs why a call crashed: its client only learns that it did. A crash beside
@@ -28,6 +40,18 @@ const logCrash = <A, E, R>(call: Effect.Effect<A, E, R>) =>
       ? Effect.logError("RPC call crashed", { cause })
       : Effect.void
   );
+
+/** The agent traffic of the website's visitor, as the website classifies it. */
+const callerAgentTraffic = ({
+  signatureAgent,
+  userAgent,
+}: Pick<AnonymousCaller, "signatureAgent" | "userAgent">) =>
+  classifyAgentTraffic({
+    get: (name) =>
+      name === "signature-agent"
+        ? (signatureAgent ?? null)
+        : Option.getOrNull(userAgent),
+  });
 
 export const CallerContextLive = Layer.effect(
   CallerContext,
@@ -41,6 +65,10 @@ export const CallerContextLive = Layer.effect(
           (session) =>
             effect.pipe(
               Effect.provideService(Caller, { ...caller, session }),
+              Effect.provideService(
+                CurrentAgentTraffic,
+                callerAgentTraffic(caller)
+              ),
               Effect.annotateSpans({ correlationId: caller.correlationId })
             )
         ).pipe(

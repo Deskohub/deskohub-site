@@ -19,6 +19,7 @@ import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
+import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import { CheckoutService } from "./backend/checkout/checkout.service";
 import type { CheckoutError } from "./backend/checkout/checkout-error";
@@ -44,6 +45,7 @@ import {
   type PaymentRelease,
 } from "./checkout-release-decision";
 
+/** Records payment analytics in `events`, for `sendPaymentAnalytics`. */
 export const paymentAnalytics = (
   events: (typeof WebhookPaymentAnalytics.Type)[]
 ): ICheckoutAnalytics => {
@@ -150,20 +152,21 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
         )(result.changedKeys);
         return {
           checkout: { ...result, freshSummary, changedKeys },
-          analytics,
+          analytics: [],
           forgetReferral: false,
         };
       }
       return {
         checkout: result,
-        analytics,
+        analytics: [],
         forgetReferral:
           input.referralCode !== undefined && referral.value === undefined,
       };
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
       Effect.tap(() => publishPaymentPublications(publications)),
-      orPayStateRejected
+      orPayStateRejected,
+      sendPaymentAnalytics(analytics)
     )
   );
 });
@@ -177,7 +180,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
   const reservationId = workspaceReservationIdSchema.make(input.orderId);
   const release = yield* decideReleaseForCaller(decidePaymentRelease);
   const respond = <Checkout>(checkout: Checkout) =>
-    Effect.succeed({ checkout, analytics });
+    Effect.succeed({ checkout, analytics: [] });
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const mode = yield* checkoutPaymentMode(input.provider);
@@ -207,7 +210,8 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
     }).pipe(
       Effect.provide(runtime(input, release, analytics, publications)),
       Effect.tap(() => publishPaymentPublications(publications)),
-      orPayStateRejected
+      orPayStateRejected,
+      sendPaymentAnalytics(analytics)
     )
   );
 });

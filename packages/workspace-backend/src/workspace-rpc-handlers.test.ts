@@ -23,6 +23,7 @@ import { RpcTest } from "effect/rpc";
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
 import { openReservationAccessCookie } from "./features/reservation/backend/reservation-access-cookie";
 import { createReservationAccessToken } from "./features/reservation/backend/reservation-access-token";
+import { CurrentAgentTraffic } from "./shared/backend/workspace-request-context";
 import {
   capturedCloudLog,
   crash,
@@ -173,6 +174,64 @@ test("serves the first email preferences slice through RpcTest", async () => {
     expect(JSON.stringify(events)).not.toContain(value);
   }
 });
+
+test.each([
+  ["a browser", {}, { category: "unclassified" }],
+  [
+    "an agent its user agent names",
+    { userAgent: "Claude-User/1.0" },
+    { category: "ai_user_agent", name: "claude" },
+  ],
+  [
+    "an agent that signs its requests",
+    { signatureAgent: '"https://chatgpt.com"' },
+    { category: "ai_user_agent", name: "chatgpt" },
+  ],
+] as const)(
+  "handles a call under the agent traffic of %s",
+  async (_, agent: {
+    userAgent?: string;
+    signatureAgent?: string;
+  }, traffic) => {
+    let seen: unknown;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* RpcTest.makeClient(EmailPreferencesRpcs);
+        yield* client["EmailPreferences.openPreferences"]({ token });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            WorkspaceRpcHandlers.pipe(
+              Layer.provide(
+                Layer.mock(CampaignUnsubscribeService)({
+                  openPreferences: () =>
+                    Effect.map(CurrentAgentTraffic, (current) => {
+                      seen = current;
+                      return "b".repeat(43);
+                    }),
+                })
+              )
+            ),
+            CallerContextLive,
+            layerCallerContextClient({
+              correlationId: crypto.randomUUID(),
+              locale: "cs-CZ",
+              clientAddress: Option.none(),
+              userAgent: Option.some(
+                agent.userAgent ?? "Mozilla/5.0 (KHTML, like Gecko)"
+              ),
+              ...(agent.signatureAgent && {
+                signatureAgent: agent.signatureAgent,
+              }),
+            })
+          )
+        )
+      )
+    );
+    expect(seen).toEqual(traffic);
+  }
+);
 
 test("exchanges a link through RPC for a cookie bound to its reservation and locale", async () => {
   const orderId = workspaceReservationIdSchema.make("synthetic-order");

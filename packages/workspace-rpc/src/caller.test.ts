@@ -18,6 +18,22 @@ const headers = Headers.fromInput({
   "x-deskohub-locale": "cs-CZ",
 });
 
+test("carries the request's Signature-Agent, commas and all", async () => {
+  const caller = {
+    correlationId,
+    locale: "cs-CZ",
+    clientAddress: Option.none(),
+    userAgent: Option.some(userAgent),
+    signatureAgent: 'sig1="https://chatgpt.com", sig2="https://example.test"',
+  } as const;
+
+  expect(
+    await Effect.runPromise(
+      Effect.flatMap(encodeCallerHeaders(caller), decodeCallerHeaders)
+    )
+  ).toEqual(caller);
+});
+
 describe("caller header decoding", () => {
   test("decodes the anonymous caller and ignores ambient HTTP headers", async () => {
     const caller = await Effect.runPromise(
@@ -156,6 +172,19 @@ describe("the caller's analytics consent", () => {
     expect(encoded[consentHeader]).toBeDefined();
     const decoded = await Effect.runPromise(decodeCallerHeaders(encoded));
     expect(decoded.analyticsConsent).toEqual(analyticsConsent);
+  });
+
+  test("travels beside the agent's name", async () => {
+    const both = {
+      ...caller,
+      signatureAgent: '"https://agent.example.test"',
+      analyticsConsent: { visitorId: "synthetic-visitor" },
+    };
+    expect(
+      await Effect.runPromise(
+        Effect.flatMap(encodeCallerHeaders(both), decodeCallerHeaders)
+      )
+    ).toEqual(both);
   });
 
   test("is absent unless the device consented", async () => {
