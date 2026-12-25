@@ -60,5 +60,6 @@
   "reservationPaymentRetryCancelled": "This reservation was cancelled, so it can't be paid any more.",
   "reservationPaymentRetryEnded": "The time of this reservation has already passed. Choose a new time to book again.",
   "reservationPaymentRetryUnavailable": "This reservation can't be paid again. Start a new one, or contact us if you need help.",
+  "reservationEditUnavailableReleased": "Your new choice is no longer available, and your earlier booking has been released. Choose another option and book again.",
   "reservationErrorMessage": "Checkout could not be started. Please check your details and try again."
 }

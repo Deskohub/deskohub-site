@@ -635,6 +635,23 @@ describe("createCheckout", () => {
       { _tag: "CustomerSelectionUnavailable", reason: "availability_changed" },
     ],
     [
+      "a table taken after the earlier booking was released",
+      () =>
+        Effect.fail(
+          new WorkspaceTableUnavailableError({
+            date: "2099-08-04",
+            reservation: { kind: "cowork", entryTier: "open-space" },
+            earlierBookingReleased: true,
+          })
+        ),
+      409,
+      {
+        _tag: "CustomerSelectionUnavailable",
+        reason: "availability_changed",
+        earlierBookingReleased: true,
+      },
+    ],
+    [
       "an unknown Calendar discount",
       () =>
         Effect.fail(

@@ -68,9 +68,16 @@ type AgentToolErrorDetails =
       readonly latest: string;
     }
   | {
+      readonly code: "selection_unavailable";
+      readonly earlier_booking_released?: true;
+    }
+  | {
       readonly code: Exclude<
         AgentToolErrorCode,
-        "invalid_input" | "date_out_of_range" | "administration_failed"
+        | "invalid_input"
+        | "date_out_of_range"
+        | "selection_unavailable"
+        | "administration_failed"
       >;
     };
 
@@ -93,7 +100,6 @@ const publicErrorCodes = [
 /** The codes only signed-in tools fail with: account and booking failures. */
 const signedInErrorCodes = [
   "profile_incomplete",
-  "selection_unavailable",
   "reservation_conflict",
   "payment_in_progress",
   "reservation_unavailable",
@@ -142,10 +148,24 @@ const makeAgentToolErrorResultSchema = <
   });
 
 /** The failed-call result of any tool. */
-export const agentToolErrorResultSchema = makeAgentToolErrorResultSchema([
-  ...publicErrorCodes,
-  ...signedInErrorCodes,
-]);
+export const agentToolErrorResultSchema = Schema.Struct({
+  error: Schema.Union([
+    ...makeAgentToolErrorResultSchema([
+      ...publicErrorCodes,
+      ...signedInErrorCodes,
+    ]).fields.error.members,
+    Schema.Struct({
+      code: Schema.Literal("selection_unavailable"),
+      earlier_booking_released: Schema.optionalKey(
+        Schema.Literal(true).annotate({
+          description:
+            "The customer's earlier unpaid booking was released to make this change, so nothing is held now.",
+        })
+      ),
+      message: agentToolErrorMessageField,
+    }),
+  ]),
+});
 
 /**
  * The failed-call result a public tool publishes: it never reports account
@@ -254,7 +274,6 @@ export class AgentToolError extends Data.TaggedError("AgentToolError")<{
       code: Extract<
         AgentToolErrorCode,
         | "profile_incomplete"
-        | "selection_unavailable"
         | "entry_pack_unavailable"
         | "reservation_conflict"
         | "payment_in_progress"
@@ -264,6 +283,18 @@ export class AgentToolError extends Data.TaggedError("AgentToolError")<{
     ) =>
     (cause?: unknown) =>
       new AgentToolError({ details: { code }, cause });
+
+  /** The selection is taken; `earlierBookingReleased` when a change lost it. */
+  static selectionUnavailable = (cause: {
+    readonly earlierBookingReleased?: true;
+  }) =>
+    new AgentToolError({
+      details: {
+        code: "selection_unavailable",
+        ...(cause.earlierBookingReleased && { earlier_booking_released: true }),
+      },
+      cause,
+    });
 
   /**
    * The administration API refused or failed the operation with a typed
@@ -308,8 +339,10 @@ export const getAgentToolErrorMessage = (
         m.agentToolErrorServiceUnavailable({}, { locale }),
       profile_incomplete: () =>
         m.agentToolErrorProfileIncomplete({}, { locale }),
-      selection_unavailable: () =>
-        m.agentToolErrorSelectionUnavailable({}, { locale }),
+      selection_unavailable: ({ earlier_booking_released }) =>
+        earlier_booking_released
+          ? m.reservationEditUnavailableReleased({}, { locale })
+          : m.agentToolErrorSelectionUnavailable({}, { locale }),
       entry_pack_unavailable: () =>
         m.coworkEntryPackUnavailableDescription({}, { locale }),
       reservation_conflict: () =>

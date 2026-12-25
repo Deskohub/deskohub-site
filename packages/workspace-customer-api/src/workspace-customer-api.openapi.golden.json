@@ -6975,6 +6975,10 @@
           "entryPackUnavailable": {
             "type": "boolean",
             "enum": [true]
+          },
+          "earlierBookingReleased": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag", "reason"],

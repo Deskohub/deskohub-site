@@ -403,6 +403,26 @@ describe("start_reservation", () => {
     });
   });
 
+  test.each([
+    "WorkspaceTableUnavailableError",
+    "TableAssignmentUnavailableError",
+  ])(
+    "tells the assistant that %s cost the customer their earlier booking",
+    async (_tag) => {
+      prepared = { fail: { _tag, earlierBookingReleased: true } };
+
+      expect(await start(cowork())).toMatchObject({
+        _tag: "Failure",
+        failure: {
+          details: {
+            code: "selection_unavailable",
+            earlier_booking_released: true,
+          },
+        },
+      });
+    }
+  );
+
   test("maps a pending payment to payment_in_progress", async () => {
     prepared = {
       fail: new AgentBookingPaymentInProgressError({

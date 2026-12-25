@@ -884,6 +884,9 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     const recordedCancellation =
       (reservation.reservationState === "cancelled" &&
         reservation.cancellationCause === "operator") ||
+      // Replaced for good, whatever became of the new booking.
+      (paymentEndedUnpaid &&
+        reservation.cancellationCause === "checkout_superseded") ||
       (!paymentEndedUnpaid &&
         (reservation.reservationState === "cancelled" ||
           reservation.reservationState === "hold_expired"));

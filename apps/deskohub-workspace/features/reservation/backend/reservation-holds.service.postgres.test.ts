@@ -57,6 +57,10 @@ import { LatePaymentRecoveryService } from "@/features/checkout/backend/payment/
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
+import {
+  TableAssignmentUnavailableError,
+  type WorkspaceTableAssignmentService,
+} from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import {
   type CheckoutAttemptId,
@@ -276,6 +280,9 @@ describe.skipIf(!postgresDatabase)(
       const ensureAvailable: Mock<
         WorkspaceAvailabilityService["Service"]["ensureAvailable"]
       > = options.ensureAvailable ?? mock(() => Effect.void);
+      const assignTableId: Mock<
+        WorkspaceTableAssignmentService["Service"]["assignTableId"]
+      > = mock(() => Effect.succeed(DotyposTableIdSchema.make("table-id")));
       const analytics = recordCheckoutAnalytics();
       const { observeReservations } = options;
       const reservations = WorkspaceReservationRepository.Default.pipe(
@@ -319,8 +326,7 @@ describe.skipIf(!postgresDatabase)(
               Layer.provide(Layer.merge(postgres.layer, provider))
             ),
             WorkspaceTableAssignmentServiceMock({
-              assignTableId: () =>
-                Effect.succeed(DotyposTableIdSchema.make("table-id")),
+              assignTableId,
             }),
             Layer.mock(ReservationHoldCleanupScheduleService, {
               enqueueCleanup,
@@ -338,6 +344,7 @@ describe.skipIf(!postgresDatabase)(
       return {
         dotypos,
         ensureAvailable,
+        assignTableId,
         enqueueCleanup,
         /** The `reservation started` events captured, by reservation id. */
         reservationsStarted: () =>
@@ -1931,7 +1938,12 @@ describe.skipIf(!postgresDatabase)(
 
         const failure = await holds.holdFailure(next);
 
-        expect(failure).toBe(unavailable);
+        expect(failure).toMatchObject({
+          _tag: "WorkspaceTableUnavailableError",
+          date: unavailable.date,
+          reservation: unavailable.reservation,
+          earlierBookingReleased: true,
+        });
         expect(holds.dotypos.cancelReservation.mock.calls).toEqual([
           [requireValue(previous.dotyposReservationId)],
         ]);
@@ -1939,6 +1951,51 @@ describe.skipIf(!postgresDatabase)(
         expect(rows.map((row) => [row.id, row.reservationState])).toEqual([
           [previous.id, "cancelled"],
         ]);
+      });
+
+      test("says the earlier booking is gone when the new one finds no table", async () => {
+        const { author, holds, previous, next } = await holdInSession();
+        holds.assignTableId.mockImplementationOnce(() =>
+          Effect.fail(
+            new TableAssignmentUnavailableError({
+              requiredTags: [],
+              message: "No table",
+            })
+          )
+        );
+
+        expect(await holds.holdFailure(next)).toMatchObject({
+          _tag: "TableAssignmentUnavailableError",
+          earlierBookingReleased: true,
+        });
+        expect(
+          (await rowsOf(author)).find(({ id }) => id === previous.id)
+        ).toMatchObject({
+          reservationState: "cancelled",
+          cancellationCause: "checkout_superseded",
+        });
+      });
+
+      test("claims no release when the earlier booking stays held", async () => {
+        const { holds, next } = await holdInSession();
+        holds.dotypos.cancelReservation.mockImplementationOnce(() =>
+          Effect.fail(dotyposUnavailable("cancelReservation"))
+        );
+        holds.ensureAvailable.mockImplementationOnce(() =>
+          Effect.fail(
+            new WorkspaceTableUnavailableError({
+              date: "2099-06-10",
+              reservation: { kind: "cowork", entryTier: "open-space" },
+            })
+          )
+        );
+
+        const failure = await holds.holdFailure(next);
+
+        expect(failure).toMatchObject({
+          _tag: "WorkspaceTableUnavailableError",
+        });
+        expect(failure).not.toHaveProperty("earlierBookingReleased");
       });
 
       test("moves into the attempt's own session instead of cancelling a hold whose payment started", async () => {
@@ -2845,6 +2902,43 @@ describe.skipIf(!postgresDatabase)(
           reservationState: "held",
           paymentState: "paid",
         });
+      });
+
+      test("tells the agent when a taken selection cost the client's rotated hold", async () => {
+        const author = await newAuthor();
+        const holds = makeHolds();
+        const clientId = "https://agent.example/client";
+        const sessionId = newSessionId();
+        const customer = syntheticDotyposCustomerId();
+        const request = (selection: string) =>
+          holdRequest({
+            author,
+            sessionId,
+            customer,
+            agent: agentOf(clientId, selection),
+          });
+        const paid = await holds.holdForAttempt(request("paid"));
+        if (paid.kind !== "created") throw new Error("Expected a hold");
+        await setPaymentState(paid.reservationId, "paid");
+        await holds.holdForAttempt(request("rotated"));
+        holds.ensureAvailable.mockImplementationOnce(() =>
+          Effect.fail(
+            new WorkspaceTableUnavailableError({
+              date: "2099-06-10",
+              reservation: { kind: "cowork", entryTier: "open-space" },
+            })
+          )
+        );
+
+        expect(await holds.holdFailure(request("next"))).toMatchObject({
+          _tag: "WorkspaceTableUnavailableError",
+          earlierBookingReleased: true,
+        });
+        expect(
+          (await rowsOf(author)).filter(
+            ({ reservationState }) => reservationState === "held"
+          )
+        ).toHaveLength(1);
       });
 
       test("supersedes the client's previous selection in its session", async () => {

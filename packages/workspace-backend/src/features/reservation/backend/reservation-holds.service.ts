@@ -41,6 +41,7 @@ import {
   Layer,
   Match,
   Predicate,
+  Ref,
   Schedule,
   Schema,
 } from "effect";
@@ -68,6 +69,7 @@ import {
 } from "../../checkout/backend/reservation/dotypos-reservation.adapter";
 import {
   getWorkspaceReservationInterval,
+  TableAssignmentUnavailableError,
   WorkspaceTableAssignmentService,
 } from "../../checkout/backend/reservation/workspace-table-assignment.service";
 import {
@@ -140,6 +142,9 @@ type ReservationHoldRequest = {
     readonly sealed: SealedOfficePeople;
   };
 };
+
+/** Set once the attempt releases a booking the customer already had. */
+type ReleaseRecord = { readonly releasedEarlier: Ref.Ref<boolean> };
 
 /** Where the attempt's hold stands once the request returns. */
 export type ReservationHold =
@@ -325,7 +330,7 @@ const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
     request.teamTableCapacity ||
     !recheckTeamTableAuthority
   )
-    return yield* holdForAttempt(request);
+    return yield* holdReportingRelease(request);
   return yield* withTeamTableBookingCapacity(
     {
       reservation,
@@ -334,13 +339,45 @@ const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
     },
     (teamTableCapacity) =>
       recheckTeamTableAuthority.pipe(
-        Effect.andThen(holdForAttempt({ ...request, teamTableCapacity }))
+        Effect.andThen(holdReportingRelease({ ...request, teamTableCapacity }))
       )
   );
 });
 
-const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
+/**
+ * Holds the attempt's selection. A selection that turns out to be taken says
+ * whether the attempt had already released the customer's earlier booking.
+ */
+const holdReportingRelease = Effect.fnUntraced(function* (
   request: ReservationHoldRequest
+) {
+  const releasedEarlier = yield* Ref.make(false);
+  return yield* holdForAttempt({ ...request, releasedEarlier }).pipe(
+    Effect.catchTags({
+      WorkspaceTableUnavailableError: Effect.fnUntraced(function* (error) {
+        if (!(yield* Ref.get(releasedEarlier))) return yield* error;
+        const { date, reservation } = error;
+        return yield* new WorkspaceTableUnavailableError({
+          date,
+          reservation,
+          earlierBookingReleased: true,
+        });
+      }),
+      TableAssignmentUnavailableError: Effect.fnUntraced(function* (error) {
+        if (!(yield* Ref.get(releasedEarlier))) return yield* error;
+        const { requiredTags, message } = error;
+        return yield* new TableAssignmentUnavailableError({
+          requiredTags,
+          message,
+          earlierBookingReleased: true,
+        });
+      }),
+    })
+  );
+});
+
+const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
+  request: ReservationHoldRequest & ReleaseRecord
 ) {
   const { booking } = request;
   const reservation = request.reservation;
@@ -380,6 +417,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
           selectionKey: booking.agent.selectionKey,
           followsReservationId: checkout.followsReservationId,
         },
+        request,
         request.teamTableCapacity
       );
     }
@@ -387,6 +425,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
       checkoutSessionId: checkout.checkoutSessionId,
       checkoutAttemptId: checkout.checkoutAttemptId,
       reservation,
+      releasedEarlier: request.releasedEarlier,
       ...(request.teamTableCapacity && {
         teamTableCapacity: request.teamTableCapacity,
       }),
@@ -1092,6 +1131,7 @@ type ReservationDraftRequest = {
   readonly checkoutSessionId: CheckoutSessionId;
   readonly checkoutAttemptId: CheckoutAttemptId;
   readonly reservation: NormalizedReservationOrder;
+  readonly releasedEarlier: ReleaseRecord["releasedEarlier"];
   readonly entryPack?: EntryPackRedemption;
   readonly people?: ValidOfficePeople;
   readonly teamTableCapacity?: TeamTableBookingCapacity;
@@ -1678,6 +1718,8 @@ const supersedeSessionReservation = Effect.fnUntraced(function* (input: {
     });
   }
 
+  yield* Ref.set(request.releasedEarlier, true);
+
   const cancelledAt = Temporal.Now.instant();
   return yield* availability
     .ensureAvailable(request.reservation, { allowPassDayMove: true })
@@ -1965,7 +2007,11 @@ const findRotatedAgentHolds = Effect.fnUntraced(function* (
 
 const supersedeRotatedAgentHolds = Effect.fn(
   "preparePayState.supersedeRotatedAgentHolds"
-)(function* (input: AgentHoldScope, capacity?: TeamTableBookingCapacity) {
+)(function* (
+  input: AgentHoldScope,
+  { releasedEarlier }: ReleaseRecord,
+  capacity?: TeamTableBookingCapacity
+) {
   const rotatedHolds = yield* findRotatedAgentHolds(input);
   const unpaidHoldRelease = yield* UnpaidHoldRelease;
   yield* Effect.forEach(
@@ -2000,6 +2046,7 @@ const supersedeRotatedAgentHolds = Effect.fn(
         );
       }
       if (Predicate.hasProperty(released, "released")) {
+        yield* Ref.set(releasedEarlier, true);
         yield* Effect.logInfo(
           "Agent client's hold in a rotated checkout session superseded",
           { reservationId: hold.id }

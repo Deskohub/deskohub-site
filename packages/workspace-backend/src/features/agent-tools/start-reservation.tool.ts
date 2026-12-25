@@ -164,11 +164,13 @@ const toStartReservationError = (
   error: Effect.Error<ReturnType<typeof prepareAgentPayState>>
 ) =>
   Match.value(error).pipe(
-    Match.tag("WorkspaceTableUnavailableError", (cause) =>
-      AgentToolError.refused("selection_unavailable")(cause)
+    Match.tag(
+      "WorkspaceTableUnavailableError",
+      AgentToolError.selectionUnavailable
     ),
-    Match.tag("TableAssignmentUnavailableError", (cause) =>
-      AgentToolError.refused("selection_unavailable")(cause)
+    Match.tag(
+      "TableAssignmentUnavailableError",
+      AgentToolError.selectionUnavailable
     ),
     Match.tag("EntryPackUnavailableError", (cause) =>
       AgentToolError.refused("entry_pack_unavailable")(cause)

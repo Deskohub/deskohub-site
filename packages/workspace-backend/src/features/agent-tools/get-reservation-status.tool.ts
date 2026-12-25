@@ -44,7 +44,7 @@ const outputSchema = Schema.Struct({
     checkoutStatusKinds.filter((kind) => kind !== "not_found")
   ).annotate({
     description:
-      "created: held, not paid yet. pending: payment in progress. payment_pending_delayed: the payment is still unconfirmed and may yet confirm the reservation, so don't start another one meanwhile. paid_*: paid and being confirmed. fulfilled: confirmed, also while new access details are sent after a change (see fulfillment_status). payment_failed, cancelled, expired: not booked. reservation_cancelled: the reservation was cancelled independently of its payment status. late_payment_*: a payment that arrived after the hold expired or was replaced is being checked or will be refunded; it does not pay for a newer reservation.",
+      "created: held, not paid yet. pending: payment in progress. payment_pending_delayed: the payment is still unconfirmed and may yet confirm the reservation, so don't start another one meanwhile. paid_*: paid and being confirmed. fulfilled: confirmed, also while new access details are sent after a change (see fulfillment_status). payment_failed, cancelled, expired: not booked. reservation_cancelled: the reservation was cancelled independently of its payment status, or a later change to the booking released it; it can't be paid any more. late_payment_*: a payment that arrived after the hold expired or was replaced is being checked or will be refunded; it does not pay for a newer reservation.",
   }),
   payment_status: Schema.Literals(paymentStates),
   fulfillment_status: Schema.Literals(fulfillmentStates).annotate({
