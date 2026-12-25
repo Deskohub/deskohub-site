@@ -206,13 +206,23 @@ export type NexiHostedPageState =
       readonly enabled: boolean;
       readonly kind: "control";
     }
-  | { readonly kind: "card-entry"; readonly ready: boolean }
+  | {
+      readonly kind: "card-entry";
+      /** Nexi's own 5xx explains why the form is stuck. */
+      readonly providerServerError: boolean;
+      readonly ready: boolean;
+    }
   | { readonly kind: "unknown"; readonly providerServerError: boolean }
   | { readonly kind: "snapshot-unavailable" };
 
 export type NexiHostedPageObservation = {
   // Card-data saves Nexi rejected since the driver started this payment.
   readonly cardDataRejections: number;
+  /** What Nexi's server failed at for the card form, in this payment. */
+  readonly cardFormFaults: {
+    readonly browserCheckFailed: boolean;
+    readonly failedFields: readonly string[];
+  };
   /** Nexi didn't deliver the script of the challenge page it opened last. */
   readonly challengeScriptMissing: boolean;
   readonly isReturnUrl: boolean;
@@ -275,8 +285,16 @@ export const classifyNexiHostedPage = (
     // from a slow transition.
     if (observation.cardDataRejections > 0)
       return { kind: "card-submission-rejected" };
+    const { browserCheckFailed, failedFields } = observation.cardFormFaults;
     return {
       kind: "card-entry",
+      providerServerError:
+        browserCheckFailed ||
+        requiredNexiCardFields.some(
+          (field, index) =>
+            cardFields[index] === undefined &&
+            failedFields.includes(field.toUpperCase())
+        ),
       ready: cardFields.every((field) => field?.enabled === true),
     };
   }
@@ -329,6 +347,7 @@ export const toNexiHostedPageStateCode = (
     case "control":
       return `${state.control}_${state.enabled ? "enabled" : "disabled"}`;
     case "card-entry":
+      if (state.providerServerError) return "provider_server_error";
       return state.ready ? "card_entry_ready" : "card_entry_incomplete";
     case "unknown":
       return state.providerServerError ? "provider_server_error" : "unknown";
@@ -352,6 +371,8 @@ export const describeNexiHostedPageState = (state: NexiHostedPageState) => {
     case "control":
       return `Nexi ${state.control} control is ${state.enabled ? "enabled" : "disabled"}`;
     case "card-entry":
+      if (state.providerServerError)
+        return "Nexi card form is stuck after a Nexi server error";
       return state.ready
         ? "Nexi card form is ready"
         : "Nexi card form is not ready";

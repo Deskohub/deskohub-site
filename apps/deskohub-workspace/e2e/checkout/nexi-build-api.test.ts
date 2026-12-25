@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   countNexiServerErrors,
+  findNexiCardFormFaults,
   formatNexiBuildFailureCodes,
   formatNexiBuildFailureLine,
   lacksNexiChallengeScript,
@@ -126,4 +127,29 @@ test("notices only a rejection Nexi took on the challenge page opened last", () 
   expect(took(opened, rejected.replace("200", "500"))).toBe(false);
   expect(took(opened, rejected.replace("/reject", "/authorize"))).toBe(false);
   expect(took(rejected)).toBe(false);
+});
+
+test("reads what Nexi's server failed at for the card form from its last answers", () => {
+  const field = (status: number, id: string) =>
+    `${status} GET ${sandbox}/fe/build/field_settings/${id}`;
+  const check = (status: number) =>
+    `${status} GET ${sandbox}/fe/build/check_gdi_result`;
+
+  expect(
+    findNexiCardFormFaults(
+      [
+        field(503, "EXPIRATION_DATE"),
+        field(503, "CARD_NUMBER"),
+        field(200, "CARD_NUMBER"),
+        field(404, "SECURITY_CODE"),
+        "503 GET https://workspace.example.test/fe/build/field_settings/CARDHOLDER_NAME",
+        check(200),
+        check(503),
+      ].join("\n")
+    )
+  ).toEqual({ browserCheckFailed: true, failedFields: ["EXPIRATION_DATE"] });
+  expect(findNexiCardFormFaults([check(500), check(200)].join("\n"))).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+  });
 });

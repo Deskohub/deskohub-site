@@ -9,6 +9,7 @@ import {
   isTerminalNexiHostedPageState,
   type NexiHostedPageObservation,
   parseNexiSnapshot,
+  toNexiHostedPageStateCode,
 } from "./nexi-hosted-page";
 
 // Shape of the Nexi XPay sandbox card page as Playwright reports it from the
@@ -64,6 +65,7 @@ const observe = (
   overrides: Partial<NexiHostedPageObservation> = {}
 ): NexiHostedPageObservation => ({
   cardDataRejections: 0,
+  cardFormFaults: { browserCheckFailed: false, failedFields: [] },
   challengeScriptMissing: false,
   isReturnUrl: false,
   responses: [],
@@ -218,13 +220,18 @@ test("counts only failed card-data saves as rejections", () => {
 test("classifies the card form, including the inert form after a rejected save", () => {
   expect(classifyNexiHostedPage(observe())).toEqual({
     kind: "card-entry",
+    providerServerError: false,
     ready: true,
   });
   expect(
     classifyNexiHostedPage(
       observe({ snapshot: cardFormSnapshot({ fieldsDisabled: true }) })
     )
-  ).toEqual({ kind: "card-entry", ready: false });
+  ).toEqual({
+    kind: "card-entry",
+    providerServerError: false,
+    ready: false,
+  });
 
   const rejected = classifyNexiHostedPage(
     observe({
@@ -318,4 +325,37 @@ test("blames a missing Nexi script only for a blank page of Nexi's own", () => {
   expect(
     kind({ url: "https://workspace.example.test/en-US/checkout/pay" })
   ).toBe("snapshot-unavailable");
+});
+
+test("blames Nexi for a stuck card form only for what its own server failed at", () => {
+  const withoutExpiry = cardFormSnapshot().replace(
+    'textbox "Expiration date"',
+    "generic"
+  );
+  const code = (
+    cardFormFaults: Partial<NexiHostedPageObservation["cardFormFaults"]>,
+    snapshot = cardFormSnapshot()
+  ) =>
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          cardFormFaults: {
+            browserCheckFailed: false,
+            failedFields: [],
+            ...cardFormFaults,
+          },
+          snapshot,
+        })
+      )
+    );
+
+  expect(code({ failedFields: ["EXPIRATION_DATE"] }, withoutExpiry)).toBe(
+    "provider_server_error"
+  );
+  // Another field failed, or the failed one is there after all.
+  expect(code({ failedFields: ["CARD_NUMBER"] }, withoutExpiry)).toBe(
+    "card_entry_incomplete"
+  );
+  expect(code({ failedFields: ["EXPIRATION_DATE"] })).toBe("card_entry_ready");
+  expect(code({ browserCheckFailed: true })).toBe("provider_server_error");
 });
