@@ -1,4 +1,5 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { cardPaymentProviders } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
@@ -121,7 +122,7 @@ export const markPaymentAttemptPaid = Effect.fn("paymentAttempts.markPaid")(
             inArray(paymentAttempts.state, ["created", "pending", "paid"]),
             sharedCard?.windowEligible
               ? and(
-                  eq(paymentAttempts.provider, "nexi"),
+                  inArray(paymentAttempts.provider, cardPaymentProviders),
                   isNotNull(paymentAttempts.securityToken),
                   inArray(paymentAttempts.state, [
                     "failed",

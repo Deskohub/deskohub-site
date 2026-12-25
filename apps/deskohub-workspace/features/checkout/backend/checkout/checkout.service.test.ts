@@ -24,6 +24,10 @@ import { PaymentLifecycleStateError } from "@deskohub/workspace-backend/features
 import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
+  cardPaymentProviders,
+  type PaymentProvider,
+} from "@deskohub/workspace-domain/features/checkout/payment-provider";
+import {
   type NormalizedCoworkReservationOrder,
   normalizedCoworkReservationOrderSchema,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
@@ -654,6 +658,8 @@ type CheckoutHarnessOptions = {
   >;
   readonly createHostedPaymentPage?: Mock<CreateHostedPage>;
   readonly connectionFallback?: boolean;
+  /** The provider that takes every card payment of this checkout. */
+  readonly cardProvider?: PaymentProvider;
   readonly run?: Mock<ReservationFulfillment["Service"]["run"]>;
   readonly accountAuthority?: CustomerAccountSectionsFixture;
   readonly savedCardId?: string;
@@ -703,6 +709,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
   });
   const attachedAttempt = {
     ...createdAttempt,
+    provider: options.cardProvider ?? createdAttempt.provider,
     state: "pending" as const,
     providerOrderCreatedAt: testInstant(),
     securityToken: "provider-security-token",
@@ -968,11 +975,18 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
               PaymentProviders,
               Effect.map(PaymentProviders, (providers) => ({
                 ...providers,
-                selectForCustomer: (customer, retry) =>
-                  options.connectionFallback &&
-                  retry?.unpaidOutcome === "fallback_eligible"
+                ...(options.cardProvider && {
+                  forAttempt: () => providers.forAttempt("nexi"),
+                }),
+                selectForCustomer: (customer, retry) => {
+                  if (options.cardProvider) {
+                    return Effect.succeed(options.cardProvider);
+                  }
+                  return options.connectionFallback &&
+                    retry?.unpaidOutcome === "fallback_eligible"
                     ? Effect.succeed("mock")
-                    : providers.selectForCustomer(customer, retry),
+                    : providers.selectForCustomer(customer, retry);
+                },
               }))
             ).pipe(
               Layer.provide(
@@ -1227,8 +1241,10 @@ describe("CheckoutService", () => {
     readonly now: Temporal.Instant;
     readonly expiresAt?: Temporal.Instant;
     readonly observe: () => Effect.Effect<PaymentPageProviderObservation>;
+    readonly cardProvider?: PaymentProvider;
   }) =>
     createCheckoutHarness({
+      cardProvider: input.cardProvider,
       orderId: "0198c1a2-6bf7-7d9a-8a46-a6b0969e4dc6",
       resumePayment: "card",
       resumeNow: input.now,
@@ -1243,22 +1259,26 @@ describe("CheckoutService", () => {
       },
     });
 
-  test("reopens the existing shared card page when the provider order shows no activity", async () => {
-    const harness = await createSharedCardResume({
-      now: testInstant("2026-06-01T10:20:00Z"),
-      observe: () => Effect.succeed("no_activity"),
-    });
+  test.each(cardPaymentProviders)(
+    "reopens the existing shared %s card page when the provider order shows no activity",
+    async (cardProvider) => {
+      const harness = await createSharedCardResume({
+        cardProvider,
+        now: testInstant("2026-06-01T10:20:00Z"),
+        observe: () => Effect.succeed("no_activity"),
+      });
 
-    expect(await Effect.runPromise(harness.effect)).toMatchObject({
-      status: "redirect",
-      orderId: "0198c1a2-6bf7-7d9a-8a46-a6b0969e4dc6",
-      redirectUrl: "https://payments.example/hosted",
-    });
-    expect(harness.observePaymentPage).toHaveBeenCalledTimes(1);
-    expect(harness.affirm).toHaveBeenCalledTimes(0);
-    expect(harness.recordLegalEvidence).toHaveBeenCalledTimes(0);
-    expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(0);
-  });
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        orderId: "0198c1a2-6bf7-7d9a-8a46-a6b0969e4dc6",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      expect(harness.observePaymentPage).toHaveBeenCalledTimes(1);
+      expect(harness.affirm).toHaveBeenCalledTimes(0);
+      expect(harness.recordLegalEvidence).toHaveBeenCalledTimes(0);
+      expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(0);
+    }
+  );
 
   test("does not reopen or replace the shared card page after the provider records payment or refusal", async () => {
     const harness = await createSharedCardResume({
@@ -1322,15 +1342,21 @@ describe("CheckoutService", () => {
     expect(harness.observePaymentPage).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["signed checkout", "status"] as const)(
-    "checks the activity of a concurrently attached card during %s",
-    async (entry) => {
+  test.each([
+    ["signed checkout", "nexi"],
+    ["signed checkout", "mock"],
+    ["status", "nexi"],
+    ["status", "mock"],
+  ] as const)(
+    "checks the activity of a concurrently attached card during %s with %s",
+    async (entry, cardProvider) => {
       const orderId = workspaceReservationIdSchema.make(
         "0198c1a2-dcf5-7a11-8a92-665b1184ae7b"
       );
       const accepted = makeAttempt({ orderId, id: "existing-attempt" });
       const harness = await createCheckoutHarness({
         orderId,
+        cardProvider,
         concurrentCardAdmission: true,
         startPayment:
           entry === "signed checkout"
