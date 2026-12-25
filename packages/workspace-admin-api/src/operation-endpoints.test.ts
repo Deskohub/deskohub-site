@@ -39,6 +39,7 @@ import {
   query,
 } from "./administration-operation-port";
 import { NoInput } from "./campaign-operations";
+import { CliSessionId } from "./cli-sessions";
 import { DhwVersion, MinimumDhwVersion } from "./dhw-version";
 import { AdministrationAccountId } from "./identifiers";
 import {
@@ -65,7 +66,6 @@ import {
   CliClientCompatibility,
   CliInputInvalid,
   CliMutationRequestId,
-  CliSessionId,
   CurrentAdministrationCaller,
 } from "./workspace-admin-api";
 

@@ -1,5 +1,4 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
-import { Temporal } from "@js-temporal/polyfill";
 import { Context, Effect, Option, Schema, Struct } from "effect";
 import type { HttpMethod } from "effect/http";
 import {
@@ -23,6 +22,14 @@ import {
 } from "./administration-operation";
 import { administrationSources } from "./administration-source";
 import { administrationCalendarDate } from "./calendar-date";
+import {
+  base64UrlSecretSchema,
+  CliAuthenticationCode,
+  CliBuildTarget,
+  CliClientName,
+  CliSession,
+  CliSessionId,
+} from "./cli-sessions";
 import {
   AdministrationCustomerMarketingConsent,
   AdministrationCustomerSearchQuery,
@@ -61,7 +68,6 @@ import {
   AdministrationWorkspaceReservationId,
   uuidSchema,
 } from "./identifiers";
-import { AdministrationInstant } from "./instant";
 import {
   AdministrationCreatedInvoice,
   AdministrationInvoiceArchiveResult,
@@ -120,18 +126,13 @@ import {
   reservationWithdrawalSummary,
 } from "./reservations";
 import { fieldWithDefault, nullableField } from "./response-fields";
-import { WORKSPACE_SITE_TIME_ZONE } from "./site-time-zone";
+import {
+  AdministrationStandaloneAccessCodeCleanupTarget,
+  AdministrationStandaloneAccessCodeCreateRequest,
+  AdministrationStandaloneAccessCodeCreationOutcome,
+} from "./standalone-access-codes";
 
 export const WORKSPACE_ADMIN_API_VERSION = "v1" as const;
-
-const base64UrlSecretSchema = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_-]{43}$/)
-);
-
-export const CliAuthenticationCode = base64UrlSecretSchema
-  .pipe(Schema.brand("CliAuthenticationCode"))
-  .annotate({ identifier: "CliAuthenticationCode", credential: true });
-export type CliAuthenticationCode = typeof CliAuthenticationCode.Type;
 
 export const CliAuthenticationVerifier = base64UrlSecretSchema
   .pipe(Schema.brand("CliAuthenticationVerifier"))
@@ -153,11 +154,6 @@ export const CliAccessToken = base64UrlSecretSchema
   .annotate({ identifier: "CliAccessToken", credential: true });
 export type CliAccessToken = typeof CliAccessToken.Type;
 
-export const CliSessionId = uuidSchema
-  .pipe(Schema.brand("CliSessionId"))
-  .annotate({ identifier: "CliSessionId" });
-export type CliSessionId = typeof CliSessionId.Type;
-
 export const AdministrationAssistantConnectionId = uuidSchema
   .pipe(Schema.brand("AdministrationAssistantConnectionId"))
   .annotate({
@@ -173,40 +169,6 @@ export const CliMutationRequestId = uuidSchema
   .annotate({ identifier: "CliMutationRequestId", changeKey: true });
 export type CliMutationRequestId = typeof CliMutationRequestId.Type;
 
-export const AdministrationStandaloneAccessCodeAttemptId = uuidSchema
-  .pipe(Schema.brand("StandaloneAccessCodeAttemptId"))
-  .annotate({
-    identifier: "AdministrationStandaloneAccessCodeAttemptId",
-    description:
-      "Client-supplied identifier that keeps standalone access-code creation idempotent across retries.",
-  });
-export type AdministrationStandaloneAccessCodeAttemptId =
-  typeof AdministrationStandaloneAccessCodeAttemptId.Type;
-
-export const AdministrationStandaloneAccessCodeName = Schema.Trim.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(60)
-)
-  .pipe(Schema.brand("StandaloneAccessCodeName"))
-  .annotate({
-    identifier: "AdministrationStandaloneAccessCodeName",
-    description:
-      "Trimmed access label of at most 60 characters, matching the lock provider's access-name bound.",
-  });
-export type AdministrationStandaloneAccessCodeName =
-  typeof AdministrationStandaloneAccessCodeName.Type;
-
-export const AdministrationStandaloneAccessCodeCleanupTarget = Schema.Struct({
-  attemptId: AdministrationStandaloneAccessCodeAttemptId,
-  name: AdministrationStandaloneAccessCodeName,
-}).annotate({
-  identifier: "AdministrationStandaloneAccessCodeCleanupTarget",
-  description:
-    "The single ambiguous standalone access-code creation attempt the operator must inspect in the lock provider, identified by attempt id and stored access-code name; a later confirmation names this exact attempt.",
-});
-export type AdministrationStandaloneAccessCodeCleanupTarget =
-  typeof AdministrationStandaloneAccessCodeCleanupTarget.Type;
-
 export const AdministrationLegacyUsername = Schema.Trim.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(80)
@@ -219,54 +181,6 @@ export const AdministrationLegacyUsername = Schema.Trim.check(
   });
 export type AdministrationLegacyUsername =
   typeof AdministrationLegacyUsername.Type;
-
-export const AdministrationActorEmail = Schema.Trim.check(Schema.isNonEmpty())
-  .pipe(Schema.brand("AdministrationActorEmail"))
-  .annotate({
-    identifier: "AdministrationActorEmail",
-    description:
-      "Login email of the administrator account that approved or performed an action, as it was at that time.",
-  });
-export type AdministrationActorEmail = typeof AdministrationActorEmail.Type;
-
-const maxActorNameLength = 80;
-
-export const AdministrationActorName = Schema.Trim.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(maxActorNameLength)
-)
-  .pipe(Schema.brand("AdministrationActorName"))
-  .annotate({
-    identifier: "AdministrationActorName",
-    description:
-      "Short name of the administrator that approved an action: the account email, shortened to 80 characters, or the Basic-auth username from servers that predate administrator accounts.",
-  });
-export type AdministrationActorName = typeof AdministrationActorName.Type;
-
-/** The account email as an actor name, ending in an ellipsis when too long. */
-export const toAdministrationActorName = (email: AdministrationActorEmail) =>
-  AdministrationActorName.make(
-    email.length <= maxActorNameLength
-      ? email
-      : `${email.slice(0, maxActorNameLength - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
-  );
-
-export const CLI_BUILD_TARGETS = [
-  "development",
-  "darwin-arm64",
-  "darwin-x64",
-  "linux-arm64",
-  "linux-x64-baseline",
-] as const;
-
-export const CliBuildTarget = Schema.Literals(CLI_BUILD_TARGETS);
-export type CliBuildTarget = typeof CliBuildTarget.Type;
-
-export const CliClientName = Schema.Trim.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(80)
-);
-export type CliClientName = typeof CliClientName.Type;
 
 export const AdminCliInfo = Schema.Struct({
   apiVersion: Schema.Literal(WORKSPACE_ADMIN_API_VERSION),
@@ -336,30 +250,6 @@ export const ExchangeCliGrant = Schema.Struct({
   verifier: CliAuthenticationVerifier,
 });
 export type ExchangeCliGrant = typeof ExchangeCliGrant.Type;
-
-export const CliSession = Schema.Struct({
-  id: CliSessionId,
-  /**
-   * Released dhw versions cap the approver at 80 characters and read null as a
-   * legacy session, so this stays a short name.
-   */
-  approvedBy: Schema.NullOr(AdministrationActorName).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
-  ),
-  /** Null only from servers that predate administrator accounts. */
-  approvedByEmail: Schema.NullOr(AdministrationActorEmail).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
-  ),
-  clientName: CliClientName,
-  cliVersion: Schema.String,
-  buildTarget: CliBuildTarget,
-  createdAt: Schema.String,
-  lastUsedAt: Schema.String,
-  expiresAt: Schema.NullOr(Schema.String).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
-  ),
-});
-export type CliSession = typeof CliSession.Type;
 
 export class CurrentCliSession extends Context.Service<
   CurrentCliSession,
@@ -1189,165 +1079,6 @@ export const reservationAccessMutationOperations = {
     AdministrationOperationBehavior["Service"]
   >,
 };
-
-const isWholeHourLocalTime = (dateTime: Temporal.PlainDateTime) =>
-  dateTime.minute === 0 &&
-  dateTime.second === 0 &&
-  dateTime.millisecond === 0 &&
-  dateTime.microsecond === 0 &&
-  dateTime.nanosecond === 0;
-
-const isWorkspaceSiteLocalWholeHourDateTime = (value: string) => {
-  try {
-    const dateTime = Temporal.PlainDateTime.from(value);
-    if (dateTime.toString({ smallestUnit: "minute" }) !== value) return false;
-    if (!isWholeHourLocalTime(dateTime)) return false;
-    const resolved = dateTime.toZonedDateTime(WORKSPACE_SITE_TIME_ZONE);
-    return resolved.toPlainDateTime().equals(dateTime);
-  } catch {
-    return false;
-  }
-};
-
-export const AdministrationWorkspaceSiteLocalWholeHourDateTime =
-  Schema.String.check(
-    Schema.makeFilter(isWorkspaceSiteLocalWholeHourDateTime, {
-      description:
-        "A site-local wall-clock date-time on the whole hour without an offset. Nonexistent spring-forward times are rejected; ambiguous fall-back times resolve to the earlier occurrence.",
-    })
-  )
-    .pipe(Schema.brand("WorkspaceSiteLocalDateTime"))
-    .annotate({
-      identifier: "AdministrationWorkspaceSiteLocalWholeHourDateTime",
-      description: `Site-local whole-hour wall-clock date-time interpreted in ${WORKSPACE_SITE_TIME_ZONE}.`,
-    });
-export type AdministrationWorkspaceSiteLocalWholeHourDateTime =
-  typeof AdministrationWorkspaceSiteLocalWholeHourDateTime.Type;
-
-const toWorkspaceSiteInstant = (
-  value: AdministrationWorkspaceSiteLocalWholeHourDateTime
-) =>
-  Temporal.PlainDateTime.from(value)
-    .toZonedDateTime(WORKSPACE_SITE_TIME_ZONE)
-    .toInstant();
-
-export const ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS = 1;
-export const ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS = 672;
-
-export const isStandaloneAccessCodeWindowWithinContractDuration = ({
-  startsAt,
-  endsAt,
-}: {
-  readonly startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-  readonly endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-}) => {
-  const start = toWorkspaceSiteInstant(startsAt);
-  const end = toWorkspaceSiteInstant(endsAt);
-  const elapsedHours =
-    Number(end.epochNanoseconds - start.epochNanoseconds) / 3_600_000_000_000;
-
-  return (
-    Temporal.Instant.compare(end, start) > 0 &&
-    Number.isInteger(elapsedHours) &&
-    elapsedHours >=
-      ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS &&
-    elapsedHours <= ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS
-  );
-};
-
-const administrationStandaloneAccessCodeWindow = Schema.makeFilter<{
-  readonly startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-  readonly endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-}>(isStandaloneAccessCodeWindowWithinContractDuration);
-
-export const AdministrationStandaloneAccessCodePin = Schema.String.check(
-  Schema.isPattern(/^[0-9]{7,9}$/)
-)
-  .pipe(Schema.brand("StandaloneAccessCodePin"))
-  .annotate({
-    identifier: "AdministrationStandaloneAccessCodePin",
-    description:
-      "Seven-to-nine-digit access PIN, disclosed only by the created outcome.",
-    credential: true,
-  });
-export type AdministrationStandaloneAccessCodePin =
-  typeof AdministrationStandaloneAccessCodePin.Type;
-
-export const AdministrationProviderCredentialId = Schema.NonEmptyString.pipe(
-  Schema.brand("ProviderCredentialId")
-).annotate({
-  identifier: "AdministrationProviderCredentialId",
-  description: "Opaque credential identifier assigned by the access provider.",
-});
-export type AdministrationProviderCredentialId =
-  typeof AdministrationProviderCredentialId.Type;
-
-export const AdministrationStandaloneAccessCodeResult = Schema.Struct({
-  attemptId: AdministrationStandaloneAccessCodeAttemptId,
-  providerCredentialId: AdministrationProviderCredentialId,
-  name: AdministrationStandaloneAccessCodeName,
-  startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime,
-  endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime,
-  issuedAt: AdministrationInstant,
-}).annotate({
-  identifier: "AdministrationStandaloneAccessCodeResult",
-  description:
-    "PIN-free safe result metadata for a standalone access-code creation attempt.",
-});
-export type AdministrationStandaloneAccessCodeResult =
-  typeof AdministrationStandaloneAccessCodeResult.Type;
-
-export const AdministrationStandaloneAccessCodeCreateInput = Schema.Struct({
-  name: AdministrationStandaloneAccessCodeName,
-  startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime,
-  endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime,
-})
-  .check(administrationStandaloneAccessCodeWindow)
-  .annotate({
-    identifier: "AdministrationStandaloneAccessCodeCreateInput",
-    description:
-      "Strict standalone access-code creation request; site-local times are interpreted in the Workspace site time zone.",
-  });
-export type AdministrationStandaloneAccessCodeCreateInput =
-  typeof AdministrationStandaloneAccessCodeCreateInput.Type;
-
-export const AdministrationStandaloneAccessCodeCreateRequest = Schema.Struct({
-  attemptId: AdministrationStandaloneAccessCodeAttemptId.annotateKey({
-    changeKey: true,
-  }),
-  input: AdministrationStandaloneAccessCodeCreateInput,
-  providerCredentialRemovedAttemptId: Schema.optionalKey(
-    AdministrationStandaloneAccessCodeAttemptId
-  ),
-}).annotate({
-  identifier: "AdministrationStandaloneAccessCodeCreateRequest",
-  description:
-    "CLI standalone access-code creation request; the client-generated attempt identifier is also the CLI mutation-ledger request identifier. The provider-credential-removed confirmation names the exact earlier attempt the operator verified as removed or absent.",
-});
-export type AdministrationStandaloneAccessCodeCreateRequest =
-  typeof AdministrationStandaloneAccessCodeCreateRequest.Type;
-
-const AdministrationStandaloneAccessCodeCreatedOutcome = Schema.Struct({
-  ...AdministrationStandaloneAccessCodeResult.fields,
-  outcome: Schema.Literal("created"),
-  pin: AdministrationStandaloneAccessCodePin,
-});
-
-const AdministrationStandaloneAccessCodeAlreadyCreatedOutcome = Schema.Struct({
-  ...AdministrationStandaloneAccessCodeResult.fields,
-  outcome: Schema.Literal("already-created"),
-});
-
-export const AdministrationStandaloneAccessCodeCreationOutcome = Schema.Union([
-  AdministrationStandaloneAccessCodeCreatedOutcome,
-  AdministrationStandaloneAccessCodeAlreadyCreatedOutcome,
-]).annotate({
-  identifier: "AdministrationStandaloneAccessCodeCreationOutcome",
-  description:
-    "Standalone access-code creation outcome; the created variant discloses the one-time PIN, the already-created replay variant structurally cannot.",
-});
-export type AdministrationStandaloneAccessCodeCreationOutcome =
-  typeof AdministrationStandaloneAccessCodeCreationOutcome.Type;
 
 /**
  * The customer account that made a reservation for someone else: its own

@@ -15,15 +15,17 @@ import {
   HttpApiGroup,
 } from "effect/http-api";
 import { AdminCliCampaignsApi } from "./campaign-operation-endpoints";
+import { CliSessionId } from "./cli-sessions";
 import { AdministrationAccountId } from "./identifiers";
+import {
+  AdministrationStandaloneAccessCodeCreateRequest,
+  AdministrationStandaloneAccessCodeCreationOutcome,
+} from "./standalone-access-codes";
 import {
   AdminCliAdministrationApi,
   AdministrationActionRecord,
   AdministrationAuthentication,
-  AdministrationStandaloneAccessCodeCreateRequest,
-  AdministrationStandaloneAccessCodeCreationOutcome,
   CliClientCompatibility,
-  CliSessionId,
   CurrentAdministrationCaller,
 } from "./workspace-admin-api";
 
