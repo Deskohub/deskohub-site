@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Fiber, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { toWorkspaceE2EError, WorkspaceE2EError } from "../errors";
 import { withinWorkspaceE2EDeadline } from "../polling";
 import { workspaceE2ETimeouts } from "../timeouts";
-import { reloadDeviceUntilMirrored } from "./analytics-preference";
+import {
+  recoverRateLimitedSession,
+  reloadDeviceUntilMirrored,
+} from "./analytics-preference";
 
 const origin = "https://workspace.test";
 const operation = "sign in analytics preference device";
@@ -270,5 +273,54 @@ describe("analytics preference device sign-in reload", () => {
     expect(failure.operation).toBe(operation);
     // Better Auth's 10-second window stands in for the missing header.
     expect(reloadTimes).toEqual([0, 3000, 13_000]);
+  });
+});
+
+describe("recoverRateLimitedSession", () => {
+  const recover = async (reads: readonly MirrorResponse[]) => {
+    let signIns = 0;
+    let waitedMs = 0;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          recoverRateLimitedSession(reads, () =>
+            Effect.gen(function* () {
+              signIns += 1;
+              waitedMs = yield* Clock.currentTimeMillis;
+            })
+          )
+        );
+        yield* TestClock.adjust("1 minute");
+        yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    return { signIns, waitedMs };
+  };
+  const answered = fakeResponse(fakeRequest({}), {
+    path: "/api/auth/get-session",
+    status: 200,
+  });
+
+  test("signs in again after the delay when the last read was rate limited", async () => {
+    expect(await recover([answered, rateLimitedSessionRead("7")])).toEqual({
+      signIns: 1,
+      waitedMs: 7_000,
+    });
+  });
+
+  test.each([
+    ["the last read was answered", [rateLimitedSessionRead("7"), answered]],
+    ["the page read no session", []],
+    [
+      "the read failed otherwise",
+      [
+        fakeResponse(fakeRequest({}), {
+          path: "/api/auth/get-session",
+          status: 500,
+        }),
+      ],
+    ],
+  ])("leaves the device as it is when %s", async (_case, reads) => {
+    expect((await recover(reads)).signIns).toBe(0);
   });
 });

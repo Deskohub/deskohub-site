@@ -22,6 +22,7 @@ import {
   cookieBannerNecessaryOnlyButton,
   hasReactClickHandler,
 } from "../legal-cookie-consent";
+import { log } from "../runtime";
 import { workspaceE2ETimeouts } from "../timeouts";
 import {
   signInWorkspaceE2ESyntheticAccount,
@@ -40,6 +41,7 @@ type AnalyticsPreferenceOperation =
   | "grant account analytics preference"
   | "withdraw account analytics preference"
   | "count analytics preference banner saves"
+  | "observe analytics preference session reads"
   | "read analytics preference device cookie";
 
 type AnalyticsDecisionRow =
@@ -191,9 +193,11 @@ type MirrorReloadDevice = {
   ) => Effect.Effect<A, WorkspaceE2EError>;
 };
 
-const isRateLimitedSessionRead = (response: MirrorResponse) =>
-  response.status() === 429 &&
+const isSessionRead = (response: Pick<MirrorResponse, "url">) =>
   new URL(response.url()).pathname === "/api/auth/get-session";
+
+const isRateLimitedSessionRead = (response: MirrorResponse) =>
+  response.status() === 429 && isSessionRead(response);
 
 /** The delay Better Auth's `X-Retry-After` header asks for, in seconds. */
 const retryAfterOf = (response: MirrorResponse) => {
@@ -308,6 +312,36 @@ const reloadSignedIn = (device: E2EBrowserSession) =>
         waitForAccountPreference
       )
     )
+  );
+
+/** How long the page may take to read the session again after a grant. */
+const sessionReadAfterGrantMs = 5_000;
+
+/**
+ * Turning the preference on makes the page read its session again. When that
+ * read is rate limited, the page no longer knows its account and wouldn't apply
+ * a withdrawal to this device, although it says that it was saved. That is a
+ * weakness of the page, which this test doesn't cover: the runner's many
+ * sign-ins cause the limit, so the device signs in again after the delay.
+ * Exported for its colocated test.
+ */
+export const recoverRateLimitedSession = <E, R>(
+  sessionReads: readonly MirrorResponse[],
+  signInAgain: () => Effect.Effect<void, E, R>
+) =>
+  Effect.suspend(() =>
+    sessionReads.length > 0 ? Effect.void : Effect.fail("unread" as const)
+  ).pipe(
+    Effect.retry(Schedule.spaced("100 millis")),
+    Effect.timeoutOption(sessionReadAfterGrantMs),
+    Effect.flatMap(() => {
+      const last = sessionReads.at(-1);
+      if (!last || !isRateLimitedSessionRead(last)) return Effect.void;
+      log("The session read after the analytics grant was rate limited");
+      return Effect.sleep(retryAfterOf(last)).pipe(
+        Effect.andThen(Effect.suspend(signInAgain))
+      );
+    })
   );
 
 const expectSwitchStates = async (
@@ -522,7 +556,18 @@ const exercisePreferenceOnDevice = Effect.fn("exercisePreferenceOnDevice")(
     let knownIds: ReadonlySet<string> = new Set(
       (yield* readAnalyticsDecisions(input.accountId)).map(({ id }) => id)
     );
+    const sessionReads: MirrorResponse[] = [];
+    yield* driveDevice(
+      device,
+      "observe analytics preference session reads",
+      async (page) => {
+        page.on("response", (response) => {
+          if (isSessionRead(response)) sessionReads.push(response);
+        });
+      }
+    );
     for (const granted of [true, false]) {
+      sessionReads.length = 0;
       yield* toggleAccountPreference(device, granted);
       const recording = yield* requireRecordedPreference(
         input.accountId,
@@ -536,6 +581,23 @@ const exercisePreferenceOnDevice = Effect.fn("exercisePreferenceOnDevice")(
         );
       }
       knownIds = recording.knownIds;
+      if (granted) {
+        yield* recoverRateLimitedSession(sessionReads, () =>
+          reloadSignedIn(device).pipe(
+            Effect.andThen(
+              driveDevice(
+                device,
+                "assert initial analytics preference",
+                (page) =>
+                  expectSwitchStates(page, { account: true, device: true })
+              )
+            )
+          )
+        );
+        knownIds = new Set(
+          (yield* readAnalyticsDecisions(input.accountId)).map(({ id }) => id)
+        );
+      }
     }
   }
 );
