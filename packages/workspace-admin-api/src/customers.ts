@@ -10,6 +10,13 @@ export const AdministrationCustomerSearchQuery = Schema.Struct({
 export type AdministrationCustomerSearchQuery =
   typeof AdministrationCustomerSearchQuery.Type;
 
+/** Whether a customer search found one customer, none or several. */
+export const AdministrationCustomerSearchOutcome = Schema.Literals([
+  "matched",
+  "not-found",
+  "ambiguous",
+]);
+
 export const AdministrationCustomerMarketingConsent = Schema.Struct({
   documentHash: Schema.String,
   locale: Schema.String,

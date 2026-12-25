@@ -115,6 +115,24 @@ export const AdministrationInvoiceDeliveryState = Schema.Literals([
   "failed",
 ]);
 
+/** How far the emails about an issued invoice got, per audience. */
+export const AdministrationInvoiceDelivery = Schema.Struct({
+  customer: AdministrationInvoiceDeliveryState,
+  internal: AdministrationInvoiceDeliveryState,
+});
+
+/** One line of an issued invoice, its price already formatted. */
+export const AdministrationInvoiceLine = Schema.Struct({
+  description: Schema.String,
+  price: Schema.String,
+});
+
+/** Whether an invoice still stands. */
+export const AdministrationInvoiceState = Schema.Literals([
+  "live",
+  "cancelled",
+]);
+
 export const AdministrationInvoicePaymentStatus = Schema.Literals([
   "paid",
   "issued",

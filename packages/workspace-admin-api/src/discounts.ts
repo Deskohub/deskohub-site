@@ -64,6 +64,12 @@ export const AdministrationCanonicalPromotionCode = Schema.String.check(
 export type AdministrationCanonicalPromotionCode =
   typeof AdministrationCanonicalPromotionCode.Type;
 
+/** A stored discount's customer-facing name in each language. */
+export const AdministrationStoredDiscountLabels = Schema.Struct({
+  "en-US": Schema.String,
+  "cs-CZ": Schema.String,
+});
+
 const administrationDiscountLabel = Schema.Trim.check(Schema.isNonEmpty());
 
 export const AdministrationDiscountLabels = Schema.Struct({

@@ -104,6 +104,31 @@ export const AdministrationReservationLifecycleStage = Schema.Literals([
 export type AdministrationReservationLifecycleStage =
   typeof AdministrationReservationLifecycleStage.Type;
 
+export const AdministrationReservationLifecycleTone = Schema.Literals([
+  "attention",
+  "neutral",
+  "positive",
+]);
+
+export const AdministrationTimelineTone = Schema.Literals([
+  "neutral",
+  "positive",
+  "warning",
+]);
+
+/** Whether a reservation is for the customer personally or their business. */
+export const AdministrationReservationPurpose = Schema.Literals([
+  "personal",
+  "business",
+]);
+
+/** A Dotypos booking's own status. */
+export const AdministrationBookingStatus = Schema.Literals([
+  "NEW",
+  "CONFIRMED",
+  "CANCELLED",
+]);
+
 export const AdministrationDiscountApplication = Schema.Struct({
   id: AdministrationDiscountApplicationId,
   label: Schema.String,
@@ -176,6 +201,12 @@ export const AdministrationWithdrawalRetryResult = Schema.Struct({
 export type AdministrationWithdrawalRetryResult =
   typeof AdministrationWithdrawalRetryResult.Type;
 
+/** What Nexi already refunded of a reservation, in total. */
+export const AdministrationRefundedPayment = Schema.Struct({
+  amount: AdministrationMoney,
+  coverage: Schema.Literals(["full", "partial"]),
+});
+
 /** What restoring a cancelled reservation would do. */
 export const AdministrationReservationRestoration = Schema.Struct({
   /** The cancellation email reached the customer; a restoration email can follow. */
@@ -192,12 +223,7 @@ export const AdministrationReservationRestoration = Schema.Struct({
   /** Some payment awaits a refund Nexi hasn't recorded; restoring clears it. */
   clearsRefundRequirement: Schema.Boolean,
   /** What Nexi already refunded, in total; null when nothing was refunded. */
-  refundedPayment: Schema.NullOr(
-    Schema.Struct({
-      amount: AdministrationMoney,
-      coverage: Schema.Literals(["full", "partial"]),
-    })
-  ),
+  refundedPayment: Schema.NullOr(AdministrationRefundedPayment),
 });
 export type AdministrationReservationRestoration =
   typeof AdministrationReservationRestoration.Type;

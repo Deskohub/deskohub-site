@@ -1,6 +1,7 @@
 import { administrationCalendarDate } from "@deskohub/workspace-admin-api/calendar-date";
 import {
   AdministrationCustomerMarketingConsent,
+  AdministrationCustomerSearchOutcome,
   AdministrationCustomerSearchQuery,
 } from "@deskohub/workspace-admin-api/customers";
 import {
@@ -18,6 +19,7 @@ import {
 } from "@deskohub/workspace-admin-api/payment-attempts";
 import {
   AdministrationReservationFamily,
+  AdministrationReservationPurpose,
   AdministrationReservationSortDirection,
   AdministrationReservationStatusGroup,
 } from "@deskohub/workspace-admin-api/reservations";
@@ -105,7 +107,7 @@ export const AdminCustomerPage = Schema.Struct({
 });
 
 export const AdminCustomerSearchResult = Schema.Struct({
-  kind: Schema.Literals(["matched", "not-found", "ambiguous"]),
+  kind: AdministrationCustomerSearchOutcome,
   customers: Schema.Array(AdminCustomerView),
 });
 
@@ -202,7 +204,7 @@ export const AdminReservationSummary = Schema.Struct({
   type: AdministrationReservationFamily,
   product: AdminReservationProduct,
   typeLabel: Schema.String,
-  purpose: Schema.NullOr(Schema.Literals(["personal", "business"])),
+  purpose: Schema.NullOr(AdministrationReservationPurpose),
   status: Schema.Struct({
     group: AdministrationReservationStatusGroup,
     code: ReservationStatusCode,

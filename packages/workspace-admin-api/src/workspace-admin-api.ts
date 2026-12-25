@@ -32,6 +32,7 @@ import {
 } from "./cli-sessions";
 import {
   AdministrationCustomerMarketingConsent,
+  AdministrationCustomerSearchOutcome,
   AdministrationCustomerSearchQuery,
 } from "./customers";
 import {
@@ -47,6 +48,7 @@ import {
   AdministrationDiscountMutationResult,
   AdministrationPromotionClaimState,
   AdministrationServiceDate,
+  AdministrationStoredDiscountLabels,
   AdministrationWorkspaceProductTarget,
 } from "./discounts";
 import {
@@ -79,10 +81,12 @@ import {
   AdministrationInvoiceCreationDefaults,
   AdministrationInvoiceCustomerAddress,
   AdministrationInvoiceCustomerInput,
-  AdministrationInvoiceDeliveryState,
+  AdministrationInvoiceDelivery,
+  AdministrationInvoiceLine,
   AdministrationInvoicePaymentStatus,
   AdministrationInvoiceRetryResult,
   AdministrationInvoiceSort,
+  AdministrationInvoiceState,
 } from "./invoices";
 import { AdministrationMoney } from "./money";
 import {
@@ -92,6 +96,8 @@ import {
   AdministrationPassWithdrawalRetryResult,
 } from "./passes";
 import {
+  AdministrationOperationProviderStatus,
+  AdministrationOrderProviderStatus,
   AdministrationPaymentAttemptState,
   AdministrationPaymentRefundState,
 } from "./payment-attempts";
@@ -101,6 +107,7 @@ import {
 } from "./reservation-audit";
 import {
   AdministrationBookingReferences,
+  AdministrationBookingStatus,
   AdministrationDiscountApplication,
   AdministrationOverviewMetric,
   AdministrationReservationAccessGrant,
@@ -111,7 +118,9 @@ import {
   AdministrationReservationDotyposCancellation,
   AdministrationReservationFamily,
   AdministrationReservationLifecycleStage,
+  AdministrationReservationLifecycleTone,
   AdministrationReservationListStatusFilter,
+  AdministrationReservationPurpose,
   AdministrationReservationReferences,
   AdministrationReservationRestoration,
   AdministrationReservationRestorationInput,
@@ -121,6 +130,7 @@ import {
   AdministrationReservationSortDirection,
   AdministrationReservationStatusGroup,
   AdministrationReservationWithdrawal,
+  AdministrationTimelineTone,
   AdministrationUnsettledPayment,
   AdministrationWithdrawalRetryResult,
   reservationWithdrawalSummary,
@@ -637,10 +647,7 @@ export const AdministrationInvoiceListItem = Schema.Struct({
       "The pass the invoice was issued for. When set, the invoice's source is that pass purchase, even though source reads legacy.",
   }),
   actor: Schema.NullOr(Schema.String),
-  delivery: Schema.Struct({
-    customer: AdministrationInvoiceDeliveryState,
-    internal: AdministrationInvoiceDeliveryState,
-  }),
+  delivery: AdministrationInvoiceDelivery,
   needsAttention: Schema.Boolean,
   /** Null while the invoice is live, and from servers that predate cancellation. */
   cancellation: nullableField(AdministrationInvoiceCancellation),
@@ -685,9 +692,7 @@ export const AdministrationInvoiceDetail = Schema.Struct({
   dueDate: Schema.NullOr(administrationCalendarDate),
   paidOn: Schema.NullOr(administrationCalendarDate),
   variableSymbol: Schema.NullOr(Schema.String),
-  lines: Schema.Array(
-    Schema.Struct({ description: Schema.String, price: Schema.String })
-  ),
+  lines: Schema.Array(AdministrationInvoiceLine),
   buyer: AdministrationInvoiceBuyer,
   pdfUrl: Schema.String,
   /** Null once the invoice is cancelled, and from servers that predate cancellation. */
@@ -838,7 +843,7 @@ export const AdministrationReservationSummary = Schema.Struct({
   date: Schema.NullOr(Schema.String),
   type: AdministrationReservationFamily,
   typeLabel: Schema.String,
-  purpose: Schema.NullOr(Schema.Literals(["personal", "business"])).pipe(
+  purpose: Schema.NullOr(AdministrationReservationPurpose).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
   ),
   status: Schema.Struct({
@@ -872,7 +877,7 @@ export const AdministrationBookingSummary = Schema.Struct({
   startsAt: Schema.String,
   endsAt: Schema.String,
   seats: Schema.String,
-  status: Schema.Literals(["NEW", "CONFIRMED", "CANCELLED"]),
+  status: AdministrationBookingStatus,
   statusLabel: Schema.String,
   tableId: Schema.NullOr(AdministrationDotyposTableId),
   tableName: Schema.NullOr(Schema.String),
@@ -976,12 +981,7 @@ export const AdministrationOrder = Schema.Struct({
   orderId: AdministrationNexiOrderId,
   provider: Schema.NullOr(AdministrationNexiOrder),
   providerAvailable: Schema.Boolean,
-  providerStatus: Schema.Literals([
-    "available",
-    "not_found",
-    "not_returned",
-    "unavailable",
-  ]),
+  providerStatus: AdministrationOrderProviderStatus,
   link: Schema.NullOr(AdministrationOrderLink),
   passLink: nullableField(AdministrationPassOrderLink),
 });
@@ -1031,7 +1031,7 @@ export const AdministrationOperationDetail = Schema.Struct({
   operationId: AdministrationNexiOperationId,
   operation: Schema.NullOr(AdministrationNexiOperation),
   providerAvailable: Schema.Boolean,
-  providerStatus: Schema.Literals(["available", "not_found", "unavailable"]),
+  providerStatus: AdministrationOperationProviderStatus,
   linkedReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
   linkedPassId: nullableField(AdministrationPassId),
 });
@@ -1042,7 +1042,7 @@ export const AdministrationReservationLifecycle = Schema.Struct({
   currentStage: AdministrationReservationLifecycleStage,
   label: Schema.String,
   reachedStages: Schema.Array(AdministrationReservationLifecycleStage),
-  tone: Schema.Literals(["attention", "neutral", "positive"]),
+  tone: AdministrationReservationLifecycleTone,
 });
 export type AdministrationReservationLifecycle =
   typeof AdministrationReservationLifecycle.Type;
@@ -1052,7 +1052,7 @@ export const AdministrationTimelineItem = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   occurredAt: Schema.String,
-  tone: Schema.Literals(["neutral", "positive", "warning"]),
+  tone: AdministrationTimelineTone,
   href: Schema.optional(Schema.String),
 });
 export type AdministrationTimelineItem = typeof AdministrationTimelineItem.Type;
@@ -1138,11 +1138,12 @@ export const AdministrationReservationDetail = Schema.Struct({
       id: AdministrationInvoiceId,
       invoiceNumber: Schema.String,
       /** `live` is cancelled with the reservation. */
-      state: Schema.Literals(["live", "cancelled"]),
+      state: AdministrationInvoiceState,
       /** Hidden from the Admin UI; it stays readable through the API. */
       archived: Schema.Boolean,
       /** `owed`: cancelling emails the customer a cancellation notice. */
-      customerNotice: Schema.Literals(["owed", "not_owed"]),
+      customerNotice:
+        AdministrationInvoiceCancellationPlan.fields.customerNotice,
     })
   ),
   /** False from servers that predate restoring reservations. */
@@ -1200,7 +1201,7 @@ export type AdministrationExternalCustomer =
   typeof AdministrationExternalCustomer.Type;
 
 export const AdministrationCustomerSearchResult = Schema.Struct({
-  kind: Schema.Literals(["matched", "not-found", "ambiguous"]),
+  kind: AdministrationCustomerSearchOutcome,
   customers: Schema.Array(AdministrationExternalCustomer),
 });
 export type AdministrationCustomerSearchResult =
@@ -1465,10 +1466,7 @@ export const discountMutationOperations = {
 
 export const AdministrationDiscount = Schema.Struct({
   id: AdministrationStoredDiscountId,
-  labels: Schema.Struct({
-    "en-US": Schema.String,
-    "cs-CZ": Schema.String,
-  }),
+  labels: AdministrationStoredDiscountLabels,
   adjustment: AdministrationDiscountAdjustment,
   products: Schema.Array(AdministrationWorkspaceProductTarget),
   codeCount: Schema.Number,

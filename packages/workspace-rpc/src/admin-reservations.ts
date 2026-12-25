@@ -4,11 +4,17 @@ import {
   AdministrationDotyposTableId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api/identifiers";
-import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
+import {
+  AdministrationInvoiceCancellation,
+  AdministrationInvoiceCancellationPlan,
+  AdministrationInvoiceState,
+} from "@deskohub/workspace-admin-api/invoices";
 import {
   AdministrationBookingReferences,
+  AdministrationBookingStatus,
   AdministrationDiscountApplication,
   AdministrationOverviewMetric,
+  AdministrationRefundedPayment,
   AdministrationReservationAccessGrant,
   AdministrationReservationAccessMutation,
   AdministrationReservationActivity,
@@ -17,6 +23,7 @@ import {
   AdministrationReservationDotyposCancellation,
   AdministrationReservationFamily,
   AdministrationReservationLifecycleStage,
+  AdministrationReservationLifecycleTone,
   AdministrationReservationListStatusFilter,
   AdministrationReservationReferences,
   AdministrationReservationRestoration,
@@ -26,6 +33,7 @@ import {
   AdministrationReservationSort,
   AdministrationReservationSortDirection,
   AdministrationReservationWithdrawal,
+  AdministrationTimelineTone,
   AdministrationUnsettledPayment,
   AdministrationWithdrawalRetryResult,
 } from "@deskohub/workspace-admin-api/reservations";
@@ -139,7 +147,7 @@ export const AdminBookingSummary = Schema.Struct({
   startsAt: Schema.String,
   endsAt: Schema.String,
   seats: Schema.String,
-  status: Schema.Literals(["NEW", "CONFIRMED", "CANCELLED"]),
+  status: AdministrationBookingStatus,
   statusLabel: Schema.String,
   tableId: Schema.NullOr(AdministrationDotyposTableId),
   tableName: Schema.NullOr(Schema.String),
@@ -252,7 +260,7 @@ export const AdminTimelineItem = Schema.Struct({
   title: Schema.String,
   description: Schema.String,
   occurredAt: Schema.String,
-  tone: Schema.Literals(["neutral", "positive", "warning"]),
+  tone: AdministrationTimelineTone,
   href: Schema.optionalKey(Schema.TemplateLiteral(["#", Schema.String])),
 });
 
@@ -295,7 +303,7 @@ const AdminReservationLifecycle = Schema.Struct({
   ]),
   label: Schema.String,
   reachedStages: Schema.Array(AdministrationReservationLifecycleStage),
-  tone: Schema.Literals(["attention", "neutral", "positive"]),
+  tone: AdministrationReservationLifecycleTone,
 });
 
 const AdminReservationOperatorNotice = Schema.Struct({
@@ -314,12 +322,12 @@ const AdminReservationOperatorNotice = Schema.Struct({
 const AdminReservationInvoice = Schema.Struct({
   id: InvoiceId,
   invoiceNumber: InvoiceNumber,
-  state: Schema.Literals(["live", "cancelled"]),
+  state: AdministrationInvoiceState,
   cancellationCause: Schema.NullOr(
-    Schema.Literals(["invoice_cancellation", "reservation_cancellation"])
+    AdministrationInvoiceCancellation.fields.cause
   ),
   archived: Schema.Boolean,
-  customerNotice: Schema.Literals(["owed", "not_owed"]),
+  customerNotice: AdministrationInvoiceCancellationPlan.fields.customerNotice,
 });
 
 /** A Workspace reservation with everything its Admin UI page shows. */
@@ -403,12 +411,6 @@ export const AdminReservationAccessMutationResult = Schema.Struct({
   grantState: AdministrationReservationAccessGrant.fields.state,
 });
 
-/** What Nexi already refunded of a reservation an administrator restores. */
-export const AdminRestorationRefundedPayment = Schema.Struct({
-  amount: AdministrationMoney,
-  coverage: Schema.Literals(["full", "partial"]),
-});
-
 /** Why a cancellation or restore stopped, for the operator's language. */
 export const AdminReservationRefusalReason = Schema.Literals([
   "not_found",
@@ -448,7 +450,7 @@ export class AdminReservationMutationRefused extends Schema.TaggedError<AdminRes
       "restoration_failed",
     ]),
     reason: AdminReservationRefusalReason,
-    refundedPayment: Schema.optionalKey(AdminRestorationRefundedPayment),
+    refundedPayment: Schema.optionalKey(AdministrationRefundedPayment),
   }
 ) {}
 
