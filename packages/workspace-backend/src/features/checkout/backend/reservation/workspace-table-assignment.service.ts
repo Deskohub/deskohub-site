@@ -236,410 +236,424 @@ export class WorkspaceTableAssignmentService extends Context.Service<
   WorkspaceTableAssignmentService,
   IWorkspaceTableAssignmentService
 >()("@deskohub-workspace/checkout/WorkspaceTableAssignmentService") {
+  /**
+   * Makes room for a booking by moving an Unlimited pass day to another table
+   * when the caller allows it and passes are released.
+   */
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const dotypos = yield* DotyposService;
-      const workspaceReservations = yield* WorkspaceReservationRepository;
-      const moves = yield* Effect.serviceOption(PassDayMoves);
-      const passGate = yield* Effect.serviceOption(CoworkPassesReleaseGate);
-
-      const loadInventory = Effect.fn(
-        "WorkspaceTableAssignmentService.loadInventory"
-      )(function* (window: OccupancyWindow) {
-        const dates = getTouchedWorkspaceDateBounds({
-          startsAt: Temporal.Instant.fromEpochMilliseconds(window.startsAt),
-          endsAt: Temporal.Instant.fromEpochMilliseconds(window.endsAt),
-        });
-        // Read local intents before provider reservations so an attaching
-        // pass day remains visible on at least one side of the handover.
-        const [passDayIntents, localTableClaims] = yield* Effect.all([
-          workspaceReservations.selectPendingPassDayCapacity(dates),
-          workspaceReservations.selectLocalTableCapacity(dates),
-        ]);
-        const concurrency = yield* workspaceStatementConcurrency;
-        const reads = yield* Effect.all(
-          {
-            tables: dotypos.getTables(),
-            observations: observeCapacityInventory(
-              workspaceReservations,
-              dotypos.getReservationsByIds,
-              dotypos.listActiveReservationsOverlapping(
-                getOccupancyWindowDates(window)
-              ),
-              passDayIntents
-            ),
-            expiredDotyposReservationIds: workspaceReservations
-              .selectExpiredHoldDotyposReservationIds({
-                now: Temporal.Now.instant(),
-              })
-              .pipe(
-                Effect.tapError((cause) =>
-                  Effect.logWarning(
-                    "Workspace table assignment expired hold filter failed",
-                    { cause }
-                  )
-                ),
-                Effect.orElseSucceed((): readonly DotyposReservationId[] => [])
-              ),
-          },
-          { concurrency, mode: "result" }
-        );
-        const observations = yield* Effect.fromResult(reads.observations);
-        return {
-          ...observations,
-          localTableClaims,
-          tables: yield* Effect.fromResult(reads.tables),
-          expiredDotyposReservationIds: yield* Effect.fromResult(
-            reads.expiredDotyposReservationIds
-          ),
-        };
-      });
-
-      const assignTableId = Effect.fn(
-        "WorkspaceTableAssignmentService.assignTableId"
-      )(
-        (
-          reservation: WorkspaceTableAssignmentReservation,
-          options?: { readonly allowPassDayMove: true }
-        ) =>
-          Effect.succeed({ reservation }).pipe(
-            Effect.let("assignment", ({ reservation }) =>
-              getReservationAssignment(reservation)
-            ),
-            Effect.let("seats", ({ reservation }) =>
-              getWorkspaceReservationSeats(reservation)
-            ),
-            Effect.tap(({ assignment }) =>
-              Effect.logInfo("Workspace table assignment started", {
-                requiredTags: assignment.requiredTags,
-              })
-            ),
-            Effect.bind("occupancyWindow", ({ reservation }) =>
-              Effect.map(
-                getWorkspaceOccupiedInterval(reservation),
-                getOccupancyWindow
-              )
-            ),
-            Effect.bind("inventory", ({ occupancyWindow }) =>
-              loadInventory(occupancyWindow)
-            ),
-            Effect.let("activeReservations", ({ inventory }) =>
-              excludeDotyposReservationsById(
-                inventory.reservations,
-                inventory.expiredDotyposReservationIds
-              )
-            ),
-            Effect.tap(({ inventory }) =>
-              Effect.logInfo("Workspace table assignment inventory loaded", {
-                reservationCount: inventory.reservations.length,
-                tableCount: inventory.tables.length,
-              })
-            ),
-            Effect.let(
-              "occupancyByTableId",
-              ({ activeReservations, occupancyWindow, inventory }) =>
-                getTableBookingOccupancyById(
-                  getBookingsWithCapacityClaims(activeReservations, inventory),
-                  occupancyWindow
-                )
-            ),
-            Effect.bind(
-              "rankingOccupancyByTableId",
-              ({ assignment, inventory, occupancyByTableId }) =>
-                assignment.scoreCoworkOpenSpaceCapacity
-                  ? getReservedDeskScoringOccupancyById(
-                      inventory.tables,
-                      occupancyByTableId
-                    )
-                  : Effect.succeed(occupancyByTableId)
-            ),
-            Effect.tap(({ occupancyByTableId }) =>
-              Effect.logDebug("Workspace table occupancy calculated", {
-                occupancyByTableId: Object.fromEntries(occupancyByTableId),
-              })
-            ),
-            Effect.let("matchingTables", ({ assignment, inventory }) =>
-              getWorkspaceTableCandidatesByPredicate(
-                inventory.tables,
-                assignment.isCandidateTable
-              )
-            ),
-            Effect.bind(
-              "matchingTable",
-              ({
-                assignment,
-                seats,
-                inventory,
-                matchingTables,
-                occupancyByTableId,
-                rankingOccupancyByTableId,
-              }) =>
-                (assignment.selectTable ?? selectWorkspaceTableFromCandidates)(
-                  matchingTables,
-                  inventory.tables,
-                  occupancyByTableId,
-                  seats,
-                  requiresEmptyTable(reservation.kind),
-                  rankingOccupancyByTableId
-                )
-            ),
-            Effect.bind(
-              "availableTable",
-              Effect.fnUntraced(function* ({
-                assignment,
-                matchingTable,
-                matchingTables,
-                inventory,
-                occupancyWindow,
-                seats,
-              }) {
-                if (
-                  matchingTable ||
-                  matchingTables.length === 0 ||
-                  !options?.allowPassDayMove ||
-                  Option.isNone(moves) ||
-                  Option.isNone(passGate) ||
-                  !inventory.passDayIntents.some(
-                    ({ movableReservationId }) => movableReservationId
-                  ) ||
-                  !(yield* passGate.value.isOpen)
-                )
-                  return matchingTable;
-                const { first, last } = getTouchedWorkspaceDateBounds({
-                  startsAt: Temporal.Instant.fromEpochMilliseconds(
-                    occupancyWindow.startsAt
-                  ),
-                  endsAt: Temporal.Instant.fromEpochMilliseconds(
-                    occupancyWindow.endsAt
-                  ),
-                });
-                // The replacement needs room for the whole pass day, even when
-                // the ordinary booking touches only part of that day.
-                const full = yield* loadInventory({
-                  startsAt: getOccupancyWindow(first).startsAt,
-                  endsAt: getOccupancyWindow(last).endsAt,
-                });
-                const active = excludeDotyposReservationsById(
-                  full.reservations,
-                  full.expiredDotyposReservationIds
-                );
-                const bookings = getBookingsWithCapacityClaims(active, full);
-                const candidates = yield* Effect.fromResult(
-                  decodeTableCandidates(
-                    getWorkspaceTableCandidatesByPredicate(
-                      full.tables,
-                      assignment.isCandidateTable
-                    )
-                  )
-                );
-                const move = planPassDayMove({
-                  sources: findMovablePassDays(
-                    active,
-                    full.passDayIntents,
-                    getWorkspaceDate(yield* currentInstant)
-                  ),
-                  bookings,
-                  tables: full.tables,
-                  candidates,
-                  window: occupancyWindow,
-                  occupancy: getTableBookingOccupancyById(
-                    bookings,
-                    occupancyWindow
-                  ),
-                  seats,
-                  requireEmpty: requiresEmptyTable(reservation.kind),
-                });
-                if (
-                  !move ||
-                  !(yield* moves.value
-                    .move(move)
-                    .pipe(
-                      Effect.catch((cause) =>
-                        Effect.logWarning(
-                          "Unlimited pass day move was not completed",
-                          { cause }
-                        ).pipe(Effect.as(false))
-                      )
-                    ))
-                )
-                  return undefined;
-                // Recheck before allocating. Dotypos can reopen the old
-                // reservation independently of the Workspace capacity lock.
-                const refreshed = yield* loadInventory(occupancyWindow);
-                const remaining = excludeDotyposReservationsById(
-                  refreshed.reservations,
-                  refreshed.expiredDotyposReservationIds
-                );
-                const selectTable =
-                  assignment.selectTable ?? selectWorkspaceTableFromCandidates;
-                return yield* selectTable(
-                  getWorkspaceTableCandidatesByPredicate(
-                    refreshed.tables,
-                    assignment.isCandidateTable
-                  ),
-                  refreshed.tables,
-                  getTableBookingOccupancyById(
-                    getBookingsWithCapacityClaims(remaining, refreshed),
-                    occupancyWindow
-                  ),
-                  seats,
-                  requiresEmptyTable(reservation.kind)
-                );
-              })
-            ),
-            Effect.bind("matchingTableId", ({ availableTable, ...state }) =>
-              validateTableAssignment({
-                ...state,
-                matchingTable: availableTable,
-              })
-            ),
-            Effect.tap(({ matchingTableId }) =>
-              Effect.logDebug("Workspace table assigned", {
-                matchingTableId,
-              })
-            ),
-            Effect.map(({ matchingTableId }) => matchingTableId),
-            Effect.scoped,
-            Effect.annotateLogs(getReservationLogAnnotations(reservation))
-          )
-      );
-
-      const assignEmptyTeamTable = Effect.fn(
-        "WorkspaceTableAssignmentService.assignEmptyTeamTable"
-      )(function* (reservation: TableReservationDetails) {
-        const interval = yield* getWorkspaceReservationInterval(reservation);
-        const window = getOccupancyWindow(interval);
-        const inventory = yield* loadInventory(window);
-        const active = excludeDotyposReservationsById(
-          inventory.reservations,
-          inventory.expiredDotyposReservationIds
-        );
-        const plan = yield* Effect.fromResult(
-          planTeamTable({
-            tables: inventory.tables,
-            bookings: getUnclassifiedTeamTableBookings(active, inventory),
-            window: {
-              startsAt: Temporal.Instant.from(interval.startsAt),
-              endsAt: Temporal.Instant.from(interval.endsAt),
-            },
-            seats: reservation.seats,
-            now: yield* currentInstant,
-          })
-        );
-        const assignment = getReservationAssignment(reservation);
-        return yield* validateTableAssignment({
-          assignment,
-          matchingTable: inventory.tables.find(
-            ({ id }) => id === plan?.tableId
-          ),
-          matchingTables: getWorkspaceTableCandidatesByPredicate(
-            inventory.tables,
-            assignment.isCandidateTable
-          ),
-        });
-      });
-
-      const getAssignedTableAvailability = Effect.fn(
-        "WorkspaceTableAssignmentService.getAssignedTableAvailability"
-      )(
-        function* (input: {
-          readonly reservation: ReservationRecord;
-          readonly kind: WorkspaceReservationKind;
-        }) {
-          const booking = getRequestedTableBooking(input.reservation);
-          if (Option.isNone(booking)) {
-            yield* Effect.logWarning(
-              "Workspace assigned table has no readable table hold"
-            );
-            return "unavailable" as const;
-          }
-
-          const inventory = yield* loadInventory(booking.value);
-          const table = inventory.tables.find(
-            ({ id, enabled, display }) =>
-              id === booking.value.tableId &&
-              enabled === true &&
-              display === true
-          );
-          if (!table) {
-            yield* Effect.logInfo(
-              "Workspace assigned table is no longer an active visible table"
-            );
-            return "unavailable" as const;
-          }
-
-          const otherReservations = excludeDotyposReservationsById(
-            inventory.reservations,
-            input.reservation.id === undefined
-              ? inventory.expiredDotyposReservationIds
-              : [
-                  ...inventory.expiredDotyposReservationIds,
-                  input.reservation.id,
-                ]
-          );
-          if (input.kind === "table") {
-            const plan = yield* Effect.fromResult(
-              planTeamTable({
-                tables: [table],
-                bookings: getUnclassifiedTeamTableBookings(
-                  otherReservations,
-                  inventory
-                ),
-                window: {
-                  startsAt: Temporal.Instant.fromEpochMilliseconds(
-                    booking.value.startsAt
-                  ),
-                  endsAt: Temporal.Instant.fromEpochMilliseconds(
-                    booking.value.endsAt
-                  ),
-                },
-                seats: booking.value.seats,
-                now: yield* currentInstant,
-              })
-            );
-            return plan ? ("available" as const) : ("unavailable" as const);
-          }
-          const occupancyByTableId = getTableBookingOccupancyById(
-            getBookingsWithCapacityClaims(otherReservations, inventory),
-            booking.value
-          );
-          const seatCapacity = yield* getWorkspaceTableSeatCapacity(table);
-          const available = hasCandidateCapacity(
-            [{ table, seatCapacity }],
-            occupancyByTableId,
-            booking.value.seats,
-            requiresEmptyTable(input.kind)
-          );
-          yield* Effect.logInfo(
-            "Workspace assigned table availability checked",
-            {
-              available,
-              occupancy: occupancyByTableId.get(table.id) ?? 0,
-              seatCapacity,
-            }
-          );
-          return available ? ("available" as const) : ("unavailable" as const);
-        },
-        (effect, input) =>
-          effect.pipe(
-            Effect.annotateLogs({
-              dotyposReservationId: input.reservation.id,
-              tableId: input.reservation._tableId,
-              reservationKind: input.kind,
-            })
-          )
-      );
-
-      return {
-        assignTableId: (reservation, options) =>
-          reservation.kind === "table"
-            ? assignEmptyTeamTable(reservation)
-            : assignTableId(reservation, options),
-        getAssignedTableAvailability,
-      } satisfies IWorkspaceTableAssignmentService;
+      const moves = yield* PassDayMoves;
+      const gate = yield* CoworkPassesReleaseGate;
+      return yield* makeTableAssignment(Option.some({ moves, gate }));
     })
   );
+
+  /**
+   * Leaves every pass day on its table, for work that books an order's own
+   * table again or changes a booking for an administrator.
+   */
+  static WithoutPassDayMoves = Layer.effect(
+    this,
+    makeTableAssignment(Option.none())
+  );
+}
+
+/** What moves an Unlimited pass day to another table to make room. */
+type PassDayRelocation = {
+  readonly moves: PassDayMoves["Service"];
+  readonly gate: CoworkPassesReleaseGate["Service"];
+};
+
+function makeTableAssignment(passDays: Option.Option<PassDayRelocation>) {
+  return Effect.gen(function* () {
+    const dotypos = yield* DotyposService;
+    const workspaceReservations = yield* WorkspaceReservationRepository;
+
+    const loadInventory = Effect.fn(
+      "WorkspaceTableAssignmentService.loadInventory"
+    )(function* (window: OccupancyWindow) {
+      const dates = getTouchedWorkspaceDateBounds({
+        startsAt: Temporal.Instant.fromEpochMilliseconds(window.startsAt),
+        endsAt: Temporal.Instant.fromEpochMilliseconds(window.endsAt),
+      });
+      // Read local intents before provider reservations so an attaching
+      // pass day remains visible on at least one side of the handover.
+      const [passDayIntents, localTableClaims] = yield* Effect.all([
+        workspaceReservations.selectPendingPassDayCapacity(dates),
+        workspaceReservations.selectLocalTableCapacity(dates),
+      ]);
+      const concurrency = yield* workspaceStatementConcurrency;
+      const reads = yield* Effect.all(
+        {
+          tables: dotypos.getTables(),
+          observations: observeCapacityInventory(
+            workspaceReservations,
+            dotypos.getReservationsByIds,
+            dotypos.listActiveReservationsOverlapping(
+              getOccupancyWindowDates(window)
+            ),
+            passDayIntents
+          ),
+          expiredDotyposReservationIds: workspaceReservations
+            .selectExpiredHoldDotyposReservationIds({
+              now: Temporal.Now.instant(),
+            })
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning(
+                  "Workspace table assignment expired hold filter failed",
+                  { cause }
+                )
+              ),
+              Effect.orElseSucceed((): readonly DotyposReservationId[] => [])
+            ),
+        },
+        { concurrency, mode: "result" }
+      );
+      const observations = yield* Effect.fromResult(reads.observations);
+      return {
+        ...observations,
+        localTableClaims,
+        tables: yield* Effect.fromResult(reads.tables),
+        expiredDotyposReservationIds: yield* Effect.fromResult(
+          reads.expiredDotyposReservationIds
+        ),
+      };
+    });
+
+    const assignTableId = Effect.fn(
+      "WorkspaceTableAssignmentService.assignTableId"
+    )(
+      (
+        reservation: WorkspaceTableAssignmentReservation,
+        options?: { readonly allowPassDayMove: true }
+      ) =>
+        Effect.succeed({ reservation }).pipe(
+          Effect.let("assignment", ({ reservation }) =>
+            getReservationAssignment(reservation)
+          ),
+          Effect.let("seats", ({ reservation }) =>
+            getWorkspaceReservationSeats(reservation)
+          ),
+          Effect.tap(({ assignment }) =>
+            Effect.logInfo("Workspace table assignment started", {
+              requiredTags: assignment.requiredTags,
+            })
+          ),
+          Effect.bind("occupancyWindow", ({ reservation }) =>
+            Effect.map(
+              getWorkspaceOccupiedInterval(reservation),
+              getOccupancyWindow
+            )
+          ),
+          Effect.bind("inventory", ({ occupancyWindow }) =>
+            loadInventory(occupancyWindow)
+          ),
+          Effect.let("activeReservations", ({ inventory }) =>
+            excludeDotyposReservationsById(
+              inventory.reservations,
+              inventory.expiredDotyposReservationIds
+            )
+          ),
+          Effect.tap(({ inventory }) =>
+            Effect.logInfo("Workspace table assignment inventory loaded", {
+              reservationCount: inventory.reservations.length,
+              tableCount: inventory.tables.length,
+            })
+          ),
+          Effect.let(
+            "occupancyByTableId",
+            ({ activeReservations, occupancyWindow, inventory }) =>
+              getTableBookingOccupancyById(
+                getBookingsWithCapacityClaims(activeReservations, inventory),
+                occupancyWindow
+              )
+          ),
+          Effect.bind(
+            "rankingOccupancyByTableId",
+            ({ assignment, inventory, occupancyByTableId }) =>
+              assignment.scoreCoworkOpenSpaceCapacity
+                ? getReservedDeskScoringOccupancyById(
+                    inventory.tables,
+                    occupancyByTableId
+                  )
+                : Effect.succeed(occupancyByTableId)
+          ),
+          Effect.tap(({ occupancyByTableId }) =>
+            Effect.logDebug("Workspace table occupancy calculated", {
+              occupancyByTableId: Object.fromEntries(occupancyByTableId),
+            })
+          ),
+          Effect.let("matchingTables", ({ assignment, inventory }) =>
+            getWorkspaceTableCandidatesByPredicate(
+              inventory.tables,
+              assignment.isCandidateTable
+            )
+          ),
+          Effect.bind(
+            "matchingTable",
+            ({
+              assignment,
+              seats,
+              inventory,
+              matchingTables,
+              occupancyByTableId,
+              rankingOccupancyByTableId,
+            }) =>
+              (assignment.selectTable ?? selectWorkspaceTableFromCandidates)(
+                matchingTables,
+                inventory.tables,
+                occupancyByTableId,
+                seats,
+                requiresEmptyTable(reservation.kind),
+                rankingOccupancyByTableId
+              )
+          ),
+          Effect.bind(
+            "availableTable",
+            Effect.fnUntraced(function* ({
+              assignment,
+              matchingTable,
+              matchingTables,
+              inventory,
+              occupancyWindow,
+              seats,
+            }) {
+              if (
+                matchingTable ||
+                matchingTables.length === 0 ||
+                !options?.allowPassDayMove ||
+                Option.isNone(passDays) ||
+                !inventory.passDayIntents.some(
+                  ({ movableReservationId }) => movableReservationId
+                ) ||
+                !(yield* passDays.value.gate.isOpen)
+              )
+                return matchingTable;
+              const { first, last } = getTouchedWorkspaceDateBounds({
+                startsAt: Temporal.Instant.fromEpochMilliseconds(
+                  occupancyWindow.startsAt
+                ),
+                endsAt: Temporal.Instant.fromEpochMilliseconds(
+                  occupancyWindow.endsAt
+                ),
+              });
+              // The replacement needs room for the whole pass day, even when
+              // the ordinary booking touches only part of that day.
+              const full = yield* loadInventory({
+                startsAt: getOccupancyWindow(first).startsAt,
+                endsAt: getOccupancyWindow(last).endsAt,
+              });
+              const active = excludeDotyposReservationsById(
+                full.reservations,
+                full.expiredDotyposReservationIds
+              );
+              const bookings = getBookingsWithCapacityClaims(active, full);
+              const candidates = yield* Effect.fromResult(
+                decodeTableCandidates(
+                  getWorkspaceTableCandidatesByPredicate(
+                    full.tables,
+                    assignment.isCandidateTable
+                  )
+                )
+              );
+              const move = planPassDayMove({
+                sources: findMovablePassDays(
+                  active,
+                  full.passDayIntents,
+                  getWorkspaceDate(yield* currentInstant)
+                ),
+                bookings,
+                tables: full.tables,
+                candidates,
+                window: occupancyWindow,
+                occupancy: getTableBookingOccupancyById(
+                  bookings,
+                  occupancyWindow
+                ),
+                seats,
+                requireEmpty: requiresEmptyTable(reservation.kind),
+              });
+              if (
+                !move ||
+                !(yield* passDays.value.moves
+                  .move(move)
+                  .pipe(
+                    Effect.catch((cause) =>
+                      Effect.logWarning(
+                        "Unlimited pass day move was not completed",
+                        { cause }
+                      ).pipe(Effect.as(false))
+                    )
+                  ))
+              )
+                return undefined;
+              // Recheck before allocating. Dotypos can reopen the old
+              // reservation independently of the Workspace capacity lock.
+              const refreshed = yield* loadInventory(occupancyWindow);
+              const remaining = excludeDotyposReservationsById(
+                refreshed.reservations,
+                refreshed.expiredDotyposReservationIds
+              );
+              const selectTable =
+                assignment.selectTable ?? selectWorkspaceTableFromCandidates;
+              return yield* selectTable(
+                getWorkspaceTableCandidatesByPredicate(
+                  refreshed.tables,
+                  assignment.isCandidateTable
+                ),
+                refreshed.tables,
+                getTableBookingOccupancyById(
+                  getBookingsWithCapacityClaims(remaining, refreshed),
+                  occupancyWindow
+                ),
+                seats,
+                requiresEmptyTable(reservation.kind)
+              );
+            })
+          ),
+          Effect.bind("matchingTableId", ({ availableTable, ...state }) =>
+            validateTableAssignment({
+              ...state,
+              matchingTable: availableTable,
+            })
+          ),
+          Effect.tap(({ matchingTableId }) =>
+            Effect.logDebug("Workspace table assigned", {
+              matchingTableId,
+            })
+          ),
+          Effect.map(({ matchingTableId }) => matchingTableId),
+          Effect.scoped,
+          Effect.annotateLogs(getReservationLogAnnotations(reservation))
+        )
+    );
+
+    const assignEmptyTeamTable = Effect.fn(
+      "WorkspaceTableAssignmentService.assignEmptyTeamTable"
+    )(function* (reservation: TableReservationDetails) {
+      const interval = yield* getWorkspaceReservationInterval(reservation);
+      const window = getOccupancyWindow(interval);
+      const inventory = yield* loadInventory(window);
+      const active = excludeDotyposReservationsById(
+        inventory.reservations,
+        inventory.expiredDotyposReservationIds
+      );
+      const plan = yield* Effect.fromResult(
+        planTeamTable({
+          tables: inventory.tables,
+          bookings: getUnclassifiedTeamTableBookings(active, inventory),
+          window: {
+            startsAt: Temporal.Instant.from(interval.startsAt),
+            endsAt: Temporal.Instant.from(interval.endsAt),
+          },
+          seats: reservation.seats,
+          now: yield* currentInstant,
+        })
+      );
+      const assignment = getReservationAssignment(reservation);
+      return yield* validateTableAssignment({
+        assignment,
+        matchingTable: inventory.tables.find(({ id }) => id === plan?.tableId),
+        matchingTables: getWorkspaceTableCandidatesByPredicate(
+          inventory.tables,
+          assignment.isCandidateTable
+        ),
+      });
+    });
+
+    const getAssignedTableAvailability = Effect.fn(
+      "WorkspaceTableAssignmentService.getAssignedTableAvailability"
+    )(
+      function* (input: {
+        readonly reservation: ReservationRecord;
+        readonly kind: WorkspaceReservationKind;
+      }) {
+        const booking = getRequestedTableBooking(input.reservation);
+        if (Option.isNone(booking)) {
+          yield* Effect.logWarning(
+            "Workspace assigned table has no readable table hold"
+          );
+          return "unavailable" as const;
+        }
+
+        const inventory = yield* loadInventory(booking.value);
+        const table = inventory.tables.find(
+          ({ id, enabled, display }) =>
+            id === booking.value.tableId && enabled === true && display === true
+        );
+        if (!table) {
+          yield* Effect.logInfo(
+            "Workspace assigned table is no longer an active visible table"
+          );
+          return "unavailable" as const;
+        }
+
+        const otherReservations = excludeDotyposReservationsById(
+          inventory.reservations,
+          input.reservation.id === undefined
+            ? inventory.expiredDotyposReservationIds
+            : [...inventory.expiredDotyposReservationIds, input.reservation.id]
+        );
+        if (input.kind === "table") {
+          const plan = yield* Effect.fromResult(
+            planTeamTable({
+              tables: [table],
+              bookings: getUnclassifiedTeamTableBookings(
+                otherReservations,
+                inventory
+              ),
+              window: {
+                startsAt: Temporal.Instant.fromEpochMilliseconds(
+                  booking.value.startsAt
+                ),
+                endsAt: Temporal.Instant.fromEpochMilliseconds(
+                  booking.value.endsAt
+                ),
+              },
+              seats: booking.value.seats,
+              now: yield* currentInstant,
+            })
+          );
+          return plan ? ("available" as const) : ("unavailable" as const);
+        }
+        const occupancyByTableId = getTableBookingOccupancyById(
+          getBookingsWithCapacityClaims(otherReservations, inventory),
+          booking.value
+        );
+        const seatCapacity = yield* getWorkspaceTableSeatCapacity(table);
+        const available = hasCandidateCapacity(
+          [{ table, seatCapacity }],
+          occupancyByTableId,
+          booking.value.seats,
+          requiresEmptyTable(input.kind)
+        );
+        yield* Effect.logInfo("Workspace assigned table availability checked", {
+          available,
+          occupancy: occupancyByTableId.get(table.id) ?? 0,
+          seatCapacity,
+        });
+        return available ? ("available" as const) : ("unavailable" as const);
+      },
+      (effect, input) =>
+        effect.pipe(
+          Effect.annotateLogs({
+            dotyposReservationId: input.reservation.id,
+            tableId: input.reservation._tableId,
+            reservationKind: input.kind,
+          })
+        )
+    );
+
+    return {
+      assignTableId: (reservation, options) =>
+        reservation.kind === "table"
+          ? assignEmptyTeamTable(reservation)
+          : assignTableId(reservation, options),
+      getAssignedTableAvailability,
+    } satisfies IWorkspaceTableAssignmentService;
+  });
 }
 
 const getReservationAssignment = (

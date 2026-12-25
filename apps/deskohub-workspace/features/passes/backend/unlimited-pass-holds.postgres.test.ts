@@ -855,7 +855,7 @@ for (const firstObservation of [
                 kind: "cowork",
               })
           ).pipe(
-            Effect.provide(WorkspaceTableAssignmentService.Default),
+            Effect.provide(WorkspaceTableAssignmentService.WithoutPassDayMoves),
             Effect.provideService(DotyposService, {
               ...service,
               getTables: () =>
@@ -891,7 +891,9 @@ for (const firstObservation of [
                 reservation: originalReservation,
                 kind: "cowork",
               })
-          ).pipe(Effect.provide(WorkspaceTableAssignmentService.Default));
+          ).pipe(
+            Effect.provide(WorkspaceTableAssignmentService.WithoutPassDayMoves)
+          );
           expect(unavailable).toBe("unavailable");
         } else if (firstObservation === "live capacity") {
           yield* getBookableUnlimitedStarts({

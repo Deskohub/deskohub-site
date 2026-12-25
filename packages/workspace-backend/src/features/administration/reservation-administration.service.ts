@@ -783,7 +783,7 @@ export class ReservationAdministrationService extends Context.Service<
           Layer.provide(AccountingSnapshotKeyService.Default)
         ),
         ReservationAccessService.LiveOverDatabase,
-        WorkspaceTableAssignmentService.Default.pipe(
+        WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
           Layer.provide(WorkspaceReservationRepository.Default),
           Layer.provide(WorkspaceDotyposLayer)
         )

@@ -42,6 +42,7 @@ import {
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -338,7 +339,11 @@ describe.skipIf(!testDatabase)(
       );
       const layer = Layer.mergeAll(
         CheckoutPaymentRetryService.Default.pipe(
-          Layer.provide(PaymentRetryHoldService.Default),
+          Layer.provide(
+            PaymentRetryHoldService.Default.pipe(
+              Layer.provide(unusedTeamTableHolds)
+            )
+          ),
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(ReservationAuthorizationService, {
@@ -372,6 +377,7 @@ describe.skipIf(!testDatabase)(
           )
         ),
         LatePaymentRecoveryService.Default.pipe(
+          Layer.provide(unusedTeamTableHolds),
           Layer.provide(latePaymentMoneyAnswering())
         ),
         payableCheckoutFromReservations

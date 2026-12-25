@@ -1,4 +1,5 @@
 import "@/shared/polyfills/temporal";
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import "@/shared/testing/workspace-test-env";
 
@@ -233,6 +234,7 @@ describe("ReservationHoldCleanupService", () => {
       }).pipe(
         Effect.provide(
           ReservationHoldCleanupService.Default.pipe(
+            Layer.provide(noSharedPaymentWindow),
             Layer.provide(UnpaidHoldRelease.Default),
             Layer.provide(makeRecordingAdvisoryLock().layer),
             Layer.provide(
@@ -329,6 +331,7 @@ describe("ReservationHoldCleanupService", () => {
     }).pipe(
       Effect.provide(
         ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(makeRecordingAdvisoryLock().layer),
           Layer.provide(
@@ -431,6 +434,7 @@ describe("ReservationHoldCleanupService", () => {
     }).pipe(
       Effect.provide(
         ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(makeRecordingAdvisoryLock().layer),
           Layer.provide(
@@ -547,6 +551,7 @@ describe("ReservationHoldCleanupService", () => {
     }).pipe(
       Effect.provide(
         ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(makeRecordingAdvisoryLock().layer),
           Layer.provide(

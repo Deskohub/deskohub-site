@@ -30,6 +30,7 @@ import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/c
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -190,7 +191,9 @@ describe.skipIf(!testDatabase)(
       );
       return Layer.mergeAll(
         ReservationHoldCleanupService.Default,
-        LatePaymentRecoveryService.Default
+        LatePaymentRecoveryService.Default.pipe(
+          Layer.provide(unusedTeamTableHolds)
+        )
       ).pipe(
         Layer.provide(UnpaidHoldRelease.Default),
         Layer.provide(
