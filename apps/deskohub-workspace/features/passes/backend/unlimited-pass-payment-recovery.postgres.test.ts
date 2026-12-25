@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import assert from "node:assert/strict";
 import {
   DotyposCustomerIdSchema,
   DotyposRejected,
@@ -62,6 +63,7 @@ import {
   passPurchases,
   paymentAttempts,
   unlimitedAutoRenewalAuthorizations,
+  workspaceReservations,
 } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -1683,9 +1685,10 @@ it("requires a full refund if the holder is tombstoned during provider confirmat
   let confirmations = 0;
   const services = servicesFor({
     ...provider.service,
-    confirmReservation: (id) =>
-      provider.service.confirmReservation(id).pipe(
+    setReservationStatusIf: (input) =>
+      provider.service.setReservationStatusIf(input).pipe(
         Effect.tap(() => {
+          if (input.status !== "CONFIRMED") return Effect.void;
           confirmations++;
           return confirmations === 1 ? tombstoneHolder : Effect.void;
         })
@@ -1742,12 +1745,14 @@ for (const timing of ["before", "during"] as const) {
     let confirmations = 0;
     const services = servicesFor({
       ...provider.service,
-      confirmReservation: () =>
+      setReservationStatusIf: (input) =>
         Effect.gen(function* () {
+          if (input.status === "CANCELLED")
+            return yield* provider.service.setReservationStatusIf(input);
           confirmations += 1;
           yield* TestClock.setTime(endsAt.epochMilliseconds);
           return yield* new DotyposRejected({
-            operation: "confirmReservation",
+            operation: "setReservationStatusIf",
             reason: "invalid-response",
           });
         }),
@@ -2296,6 +2301,23 @@ it("reconciles only the service dates after access ends on a withdrawn pass", as
       ).toBe(true);
       expect((yield* readState(purchase.id)).purchase?.status).toBe(
         "withdrawn"
+      );
+
+      // An interrupted release had claimed a day staff have since moved back
+      // to a date the member keeps.
+      const [kept] = days;
+      assert(kept?.dotyposReservationId);
+      yield* db
+        .update(workspaceReservations)
+        .set({ reservationState: "cancelling" })
+        .where(eq(workspaceReservations.id, kept.id));
+      expect(yield* reconcileUnlimitedPassReleases({ now, limit: 2 })).toBe(1);
+      expect(yield* reconcileUnlimitedPassReleases({ now, limit: 2 })).toBe(0);
+      expect((yield* readUnlimitedPassDays(purchase.id))[0]).toMatchObject({
+        reservationState: "confirmed",
+      });
+      expect(provider.reservations.get(kept.dotyposReservationId)?.status).toBe(
+        "CONFIRMED"
       );
     }).pipe(Effect.provide(servicesFor(provider.service)))
   );

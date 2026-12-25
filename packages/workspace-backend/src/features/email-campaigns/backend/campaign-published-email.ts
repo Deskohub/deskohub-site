@@ -455,7 +455,8 @@ const publishedByArchiving = sql`${emailVersions.publishedAt} <= greatest(coales
  * nothing its library email publishes later is its text. An editable
  * campaign's email republished with another purpose no longer matches until
  * an administrator unlinks it and links it again, since the purpose decides
- * whether consent is required.
+ * whether consent is required. `getLinkedCampaignContent` still reads the
+ * text such a campaign keeps.
  */
 export const getLinkedCampaignEmails = Effect.fn("getLinkedCampaignEmails")(
   function* (db: WorkspaceDatabaseClient, campaigns: readonly CampaignRow[]) {
@@ -592,3 +593,41 @@ export const getLinkedCampaignEmail = (
   getLinkedCampaignEmails(db, [campaign]).pipe(
     Effect.map((publications) => publications.get(campaign.id))
   );
+
+/** One-off campaigns are editable in Draft, automated ones until archived. */
+export const isEditableCampaign = ({ delivery, status }: CampaignRow) =>
+  delivery === "automated" ? status !== "archived" : status === "draft";
+
+/**
+ * The texts of the campaign's library email, which the campaign keeps when
+ * it's unlinked or copied. An editable campaign whose email no longer
+ * matches, because it was republished with another purpose, keeps the last
+ * ones published with the campaign's own. None for a campaign with its own
+ * text, or an email that isn't written text.
+ */
+export const getLinkedCampaignContent = Effect.fn("getLinkedCampaignContent")(
+  function* (
+    db: WorkspaceDatabaseClient,
+    campaign: CampaignRow,
+    linked: { readonly document: EmailDocument } | undefined
+  ) {
+    if (linked) return writtenCampaignContent(linked.document);
+    if (campaign.emailId === null || !isEditableCampaign(campaign))
+      return Option.none<CampaignLocalizedContent>();
+    const [last] = yield* db
+      .select({ document: emailVersions.document })
+      .from(emailVersions)
+      .where(
+        and(
+          eq(emailVersions.emailId, campaign.emailId),
+          sql`${emailVersions.document}->>'purpose' = ${campaign.purpose}`
+        )
+      )
+      .orderBy(desc(emailVersions.versionNumber))
+      .limit(1);
+    return Option.fromUndefinedOr(last).pipe(
+      Option.flatMap(({ document }) => decodePublishedDocument(document)),
+      Option.flatMap(writtenCampaignContent)
+    );
+  }
+);

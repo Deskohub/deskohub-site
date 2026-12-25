@@ -1011,6 +1011,7 @@
   "emailCampaignsComposerOperationalReasonLabel": "Footer reason",
   "emailCampaignsComposerPreheaderHint": "Most inboxes show it after the subject.",
   "emailCampaignsComposerPreheaderLabel": "Preview text",
+  "emailCampaignsComposerPurposeKept": "In at least one language, this text is still the one from the email it came from, so it keeps that email’s purpose. To choose another purpose, change the text in every language.",
   "emailCampaignsComposerPurposeLabel": "Purpose",
   "emailCampaignsComposerPurposeMarketing": "Marketing",
   "emailCampaignsComposerPurposeMarketingDescription": "Only customers with marketing consent. Every email links to unsubscribe.",

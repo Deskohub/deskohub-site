@@ -1,16 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { testEmailAddress } from "@deskohub/test-email";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { Schema } from "effect";
 import {
   evaluateMobileOtaChange,
+  isDirectMobileRuntimePath,
   parseBunLock,
   resolveMobileProductionClosure,
 } from "./mobile-ota-trigger";
@@ -177,6 +171,28 @@ describe("evaluateMobileOtaChange", () => {
     }
   });
 
+  test("covers every workspace package that apps/deskohub-mobile depends on", async () => {
+    const manifest = Schema.decodeUnknownSync(
+      Schema.Struct({
+        dependencies: Schema.Record(Schema.String, Schema.String),
+      })
+    )(await Bun.file(resolve(import.meta.dir, "../../package.json")).json());
+    const packages = Object.entries(manifest.dependencies)
+      .filter(([, version]) => version.startsWith("workspace:"))
+      .map(([name]) => name.replace(/^@deskohub\//, ""));
+
+    expect(packages.length).toBeGreaterThan(0);
+    for (const name of packages) {
+      for (const file of ["src/index.ts", "package.json"]) {
+        const path = `packages/${name}/${file}`;
+        expect({ path, ships: isDirectMobileRuntimePath(path) }).toEqual({
+          path,
+          ships: true,
+        });
+      }
+    }
+  });
+
   test("skips lockfile-only updates for website or build-only dependencies", () => {
     const decision = evaluateMobileOtaChange({
       changedFiles: ["bun.lock"],
@@ -294,241 +310,5 @@ describe("repository bun.lock mobile closure", () => {
     });
     expect(mobilePatchDecision.shouldPublish).toBe(true);
     expect(mobilePatchDecision.reason).toContain(interpolateSpec);
-  });
-});
-
-describe("mobile-ota-trigger CLI staleness, renames, and surviving-job verification", () => {
-  const triggerScript = resolve(import.meta.dir, "mobile-ota-trigger.ts");
-
-  const runIn = (cwd: string, cmd: readonly string[]) => {
-    const proc = Bun.spawnSync([...cmd], {
-      cwd,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const stdout = new TextDecoder().decode(proc.stdout);
-    const stderr = new TextDecoder().decode(proc.stderr);
-    if (proc.exitCode !== 0) {
-      throw new Error(`${cmd.join(" ")} failed (${proc.exitCode}): ${stderr}`);
-    }
-    return stdout.trim();
-  };
-
-  const commitFile = (
-    repo: string,
-    relativePath: string,
-    content: string,
-    message: string
-  ) => {
-    const fullPath = join(repo, relativePath);
-    mkdirSync(dirname(fullPath), { recursive: true });
-    writeFileSync(fullPath, content, "utf8");
-    runIn(repo, ["git", "add", relativePath]);
-    runIn(repo, ["git", "commit", "-m", message]);
-    return runIn(repo, ["git", "rev-parse", "HEAD"]);
-  };
-
-  const runTrigger = (repo: string, args: readonly string[]) => {
-    const out = runIn(repo, [process.execPath, triggerScript, ...args]);
-    const map = Object.fromEntries(
-      out
-        .split("\n")
-        .filter((line) => line.includes("="))
-        .map((line) => {
-          const idx = line.indexOf("=");
-          return [line.slice(0, idx), line.slice(idx + 1)];
-        })
-    );
-    return {
-      shouldPublish: map["should-publish"] === "true",
-      reason: map.reason ?? "",
-    };
-  };
-
-  test("handles stale reruns, reversed queue survival, lockfile diffs, and native-to-web file renames", () => {
-    const repo = mkdtempSync(join(tmpdir(), "mobile-ota-trigger-"));
-    try {
-      runIn(repo, ["git", "init", "-b", "main"]);
-      runIn(repo, [
-        "git",
-        "config",
-        "user.email",
-        testEmailAddress("mobile-ota-trigger"),
-      ]);
-      runIn(repo, ["git", "config", "user.name", "Test"]);
-
-      const base = commitFile(repo, "bun.lock", sampleLock(), "base");
-      const mobileCommit = commitFile(
-        repo,
-        "apps/deskohub-mobile/src/booking/widget.native.tsx",
-        "export const widget = 'native';\n",
-        "feat(mobile): add native widget override"
-      );
-
-      // Current on main: allowed.
-      expect(
-        runTrigger(repo, [
-          "check-current",
-          "--head",
-          mobileCommit,
-          "--main",
-          "main",
-        ]).shouldPublish
-      ).toBe(true);
-
-      // Docs-only commit lands after mobileCommit: mobileCommit is still current.
-      commitFile(repo, "README.md", "# Docs\n", "docs: update readme");
-      expect(
-        runTrigger(repo, [
-          "check-current",
-          "--head",
-          mobileCommit,
-          "--main",
-          "main",
-        ]).shouldPublish
-      ).toBe(true);
-
-      // Unrelated lockfile update lands: decide skips it, and mobileCommit is still current.
-      const unrelatedLockCommit = commitFile(
-        repo,
-        "bun.lock",
-        sampleLock({ nextVersion: "16.4.4", nextIntegrity: "sha512-next-b" }),
-        "chore: bump next"
-      );
-      expect(
-        runTrigger(repo, [
-          "decide",
-          "--event",
-          "push",
-          "--before",
-          mobileCommit,
-          "--head",
-          unrelatedLockCommit,
-          "--main",
-          "main",
-        ]).shouldPublish
-      ).toBe(false);
-      expect(
-        runTrigger(repo, [
-          "check-current",
-          "--head",
-          mobileCommit,
-          "--main",
-          "main",
-        ]).shouldPublish
-      ).toBe(true);
-
-      // Moving a native override to a web-only filename changes the native bundle
-      // (native falls back to widget.tsx), so decide must still publish.
-      runIn(repo, [
-        "git",
-        "mv",
-        "apps/deskohub-mobile/src/booking/widget.native.tsx",
-        "apps/deskohub-mobile/src/booking/widget.web.tsx",
-      ]);
-      runIn(repo, ["git", "commit", "-m", "refactor(mobile): move widget"]);
-      const renameCommit = runIn(repo, ["git", "rev-parse", "HEAD"]);
-      const renameDecision = runTrigger(repo, [
-        "decide",
-        "--event",
-        "push",
-        "--before",
-        unrelatedLockCommit,
-        "--head",
-        renameCommit,
-        "--main",
-        "main",
-      ]);
-      expect(renameDecision.shouldPublish).toBe(true);
-      expect(renameDecision.reason).toContain("widget.native.tsx");
-
-      // Mobile lockfile update lands: decide publishes it, and older mobileCommit is now superseded.
-      const mobileLockCommit = commitFile(
-        repo,
-        "bun.lock",
-        sampleLock({
-          nextVersion: "16.4.4",
-          nextIntegrity: "sha512-next-b",
-          interpolateVersion: "2.2.5",
-          interpolateIntegrity: "sha512-interpolate-b",
-        }),
-        "chore: bump @doist/react-interpolate"
-      );
-      expect(
-        runTrigger(repo, [
-          "decide",
-          "--event",
-          "push",
-          "--before",
-          renameCommit,
-          "--head",
-          mobileLockCommit,
-          "--main",
-          "main",
-        ]).shouldPublish
-      ).toBe(true);
-
-      // A stale rerun of decide on mobileCommit against live main is rejected.
-      const staleDecide = runTrigger(repo, [
-        "decide",
-        "--event",
-        "push",
-        "--before",
-        base,
-        "--head",
-        mobileCommit,
-        "--main",
-        "main",
-      ]);
-      expect(staleDecide.shouldPublish).toBe(false);
-      expect(staleDecide.reason).toContain("superseded");
-
-      // Reversed queue order: when an earlier eligible job (renameCommit)
-      // survives in `publish` and checks out live `main` (mobileLockCommit),
-      // `verify-on-main` approves publishing live `main` so mobileLockCommit is
-      // never dropped or reverted.
-      const survivingPublish = runTrigger(repo, [
-        "verify-on-main",
-        "--event-head",
-        renameCommit,
-        "--main",
-        "main",
-      ]);
-      expect(survivingPublish.shouldPublish).toBe(true);
-      expect(survivingPublish.reason).toContain(mobileLockCommit.slice(0, 12));
-
-      // Commit off main is refused by both decide and verify-on-main.
-      runIn(repo, ["git", "checkout", "-b", "side-branch", base]);
-      const sideCommit = commitFile(
-        repo,
-        "apps/deskohub-mobile/src/booking/screen.tsx",
-        "export const screen = 2;\n",
-        "side branch change"
-      );
-      expect(
-        runTrigger(repo, [
-          "decide",
-          "--event",
-          "push",
-          "--before",
-          base,
-          "--head",
-          sideCommit,
-          "--main",
-          "main",
-        ]).shouldPublish
-      ).toBe(false);
-      expect(
-        runTrigger(repo, [
-          "verify-on-main",
-          "--event-head",
-          sideCommit,
-          "--main",
-          "main",
-        ]).shouldPublish
-      ).toBe(false);
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
   });
 });

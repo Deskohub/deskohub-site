@@ -46,6 +46,10 @@ export const ReservationWriteInvalidation = Layer.effect(
       updateReservation: expiringOccupancy(dotypos.updateReservation),
       cancelReservation: expiringOccupancy(dotypos.cancelReservation),
       confirmReservation: expiringRecords(dotypos.confirmReservation),
+      setReservationStatusIf: (input) =>
+        (input.status === "CANCELLED" ? expiringOccupancy : expiringRecords)(
+          () => dotypos.setReservationStatusIf(input)
+        )(),
       restoreCancelledReservation: expiringOccupancy(
         dotypos.restoreCancelledReservation
       ),

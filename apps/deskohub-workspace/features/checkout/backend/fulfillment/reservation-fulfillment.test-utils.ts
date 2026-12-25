@@ -17,6 +17,7 @@ import { withCoworkProductFields } from "@/features/reservation/cowork-reservati
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
+import type { PaidFulfillmentProgress } from "./fulfillment-ledger.repository";
 
 export const fulfillmentReservationId =
   workspaceReservationIdSchema.make("reservation-id");
@@ -40,6 +41,15 @@ export const fulfillmentOrderFixture = (
       ...overrides,
     })
   );
+
+/** The progress of a claimed booking that still stands when its email goes out. */
+export const standingBookingProgress = {
+  paymentState: "paid",
+  reservationState: "confirmed",
+  fulfillmentState: "processing",
+  latePaymentRecoveryState: null,
+  withdrawn: false,
+} as const satisfies PaidFulfillmentProgress;
 
 export const fulfillmentDetailsFixture = (
   order: WorkspaceReservation,

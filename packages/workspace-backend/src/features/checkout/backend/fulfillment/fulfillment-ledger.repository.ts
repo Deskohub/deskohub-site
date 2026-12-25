@@ -13,6 +13,7 @@ import {
   lt,
   lte,
   ne,
+  not,
   notExists,
   or,
   sql,
@@ -28,6 +29,7 @@ import {
   workspaceReservations,
 } from "../../../../db/schema";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
+import { isWithdrawnReservation } from "../../../reservation/backend/withdrawn-reservation";
 import {
   decodeOptionalWorkspaceReservation,
   ensureUpdated,
@@ -79,6 +81,8 @@ export interface PaidFulfillmentProgress
   > {
   /** The unrecovered recovery of the active payment attempt, if any. */
   readonly latePaymentRecoveryState: LatePaymentRecoveryState | null;
+  /** Its customer withdrew from it, so nothing more is sent. */
+  readonly withdrawn: boolean;
 }
 
 export const fulfillmentEmailFailureCode = "fulfillment_email_failed";
@@ -201,7 +205,8 @@ export interface IFulfillmentLedger {
  * state in the checkout lifecycle reference.
  *
  * A claim retakes a `processing` run whose `updatedAt` is at or before
- * `staleProcessingBefore`, never an `awaiting_delivery` one. `markFulfilled`
+ * `staleProcessingBefore`, never an `awaiting_delivery` one or a booking its
+ * customer withdrew from. `markFulfilled`
  * and `markFulfillmentFailed` fence on state alone, not on the claim, so a
  * stalled run that was reclaimed can still settle it. Change that only
  * together with the invoice delivery lease's fence.
@@ -265,6 +270,7 @@ export class FulfillmentLedger extends Context.Service<
                   "confirmed",
                 ]),
                 isOutsideLatePaymentRecovery(),
+                not(isWithdrawnReservation),
                 or(
                   inArray(workspaceReservations.fulfillmentState, [
                     "not_started",
@@ -293,6 +299,7 @@ export class FulfillmentLedger extends Context.Service<
                 reservationState: workspaceReservations.reservationState,
                 fulfillmentState: workspaceReservations.fulfillmentState,
                 latePaymentRecoveryState: latePaymentRecoveries.state,
+                withdrawn: sql<boolean>`${isWithdrawnReservation}`,
               })
               .from(workspaceReservations)
               .leftJoin(
@@ -637,7 +644,8 @@ export class FulfillmentLedger extends Context.Service<
                     "processing",
                   ]),
                   lte(workspaceReservations.updatedAt, input.updatedBefore),
-                  isOutsideLatePaymentRecovery()
+                  isOutsideLatePaymentRecovery(),
+                  not(isWithdrawnReservation)
                 )
               )
               .orderBy(

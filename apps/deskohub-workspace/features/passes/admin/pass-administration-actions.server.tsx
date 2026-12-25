@@ -299,7 +299,14 @@ export async function PassAdministrationAudit({
     reassign: m.passActionsReassign,
     validity: m.passActionsValidity,
   };
+  const lostDayNotices = [
+    ["givenAway", m.passActionsBookingsGivenAway],
+    ["cancelled", m.passActionsBookingsCancelled],
+    ["passed", m.passActionsBookingsPassed],
+  ] as const;
   if (!audit.length) return null;
+  const formatDates = (dates: readonly string[]) =>
+    dates.map((date) => formatAdministrationPlainDate(date, locale)).join(", ");
   return (
     <section
       className="space-y-3 rounded-xl border p-4"
@@ -332,18 +339,22 @@ export async function PassAdministrationAudit({
             )}
             {!!event.transferProgress?.conflicts.length && (
               <AdministrationAlert status="error">
-                {m.passActionsTransferConflict(
-                  {
-                    dates: event.transferProgress.conflicts
-                      .map((date) =>
-                        formatAdministrationPlainDate(date, locale)
-                      )
-                      .join(", "),
-                  },
+                {m.passActionsBookingConflict(
+                  { dates: formatDates(event.transferProgress.conflicts) },
                   { locale }
                 )}
               </AdministrationAlert>
             )}
+            {lostDayNotices.map(([reason, message]) => {
+              const dates = event.transferProgress?.[reason];
+              return (
+                !!dates?.length && (
+                  <AdministrationAlert key={reason} status="warning">
+                    {message({ dates: formatDates(dates) }, { locale })}
+                  </AdministrationAlert>
+                )
+              );
+            })}
           </li>
         ))}
       </ul>

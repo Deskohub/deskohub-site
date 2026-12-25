@@ -31,7 +31,10 @@ import { makeReservationAccessAuthorization } from "./backend/read-access-author
 import { getReservationAccessCookieName } from "./backend/reservation-access-cookie";
 import { makeReservationAccessReader } from "./backend/reservation-access-reader";
 import { getReservationInvitationCookieName } from "./backend/reservation-invitation-capability";
-import { findWorkspaceReservationById } from "./backend/workspace-reservation-lookup";
+import {
+  findWorkspaceReservationById,
+  isWorkspaceReservationWithdrawn,
+} from "./backend/workspace-reservation-lookup";
 
 const accessCodes = ReservationAccessService.Default.pipe(
   Layer.provide(
@@ -95,6 +98,7 @@ export const ReservationAccessRpcHandlers = ReservationAccessRpcs.toLayer(
             return yield* makeReservationAccessReader({
               authorizeViewer,
               findById: findWorkspaceReservationById,
+              isWithdrawn: isWorkspaceReservationWithdrawn,
               dotypos,
               accessCodes,
             }).getAccess({

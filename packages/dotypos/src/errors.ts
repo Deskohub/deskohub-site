@@ -8,6 +8,7 @@ export const DotyposOperation = Schema.Literals([
   "updateReservation",
   "cancelReservation",
   "setReservationStatusIfMatches",
+  "setReservationStatusIf",
   "reassignReservationCustomerIfMatches",
   "confirmReservation",
   "restoreCancelledReservation",

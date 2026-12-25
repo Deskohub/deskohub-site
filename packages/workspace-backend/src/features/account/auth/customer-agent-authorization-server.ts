@@ -1,4 +1,4 @@
-import { cimd } from "@better-auth/cimd";
+import { type CimdOptions, cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { getOAuthProviderApi } from "@better-auth/oauth-provider";
@@ -44,6 +44,24 @@ export type CustomerAgentClientMetadataTransport =
  * discloses it.
  */
 export const customerAgentRefreshTokenReuseSeconds = 30;
+
+/**
+ * Seconds after its last validation that a known agent still works while its
+ * metadata document can't be fetched. A day covers an outage of the agent's
+ * host. It is safe because the copy is one this server validated, holds no
+ * grant, and only delays picking up a changed or withdrawn document; the
+ * token, consent, and account are still checked on every request.
+ */
+const customerAgentMetadataStaleSeconds = 24 * 60 * 60;
+
+/**
+ * Why an agent's metadata document gave no client, and whether the stored
+ * copy was used instead.
+ */
+export type CustomerAgentResolutionFailure = Pick<
+  Parameters<NonNullable<CimdOptions["onClientResolutionFailed"]>>[0],
+  "reason" | "servedStoredClient"
+>;
 
 const decodeResourceMetadata = Schema.decodeUnknownSync(
   Schema.Record(Schema.String, Schema.Json)
@@ -139,6 +157,7 @@ const decodeAuthorizationParameters = Schema.decodeUnknownOption(
 export const makeCustomerAgentAuthorizationPlugins = ({
   resource,
   clientMetadataTransport = fetchClientMetadataResource,
+  onClientResolutionFailed,
 }: {
   /** The canonical URL of this deployment's customer MCP server. */
   readonly resource: string;
@@ -147,6 +166,9 @@ export const makeCustomerAgentAuthorizationPlugins = ({
    * public-address Node transport; tests inject a stub instead of the network.
    */
   readonly clientMetadataTransport?: CustomerAgentClientMetadataTransport;
+  readonly onClientResolutionFailed?: (
+    failure: CustomerAgentResolutionFailure
+  ) => Promise<void>;
 }) => {
   const scopes = [...agentScopes, offlineAccessAgentScope];
   const mcpProvider = mcp({
@@ -244,6 +266,9 @@ export const makeCustomerAgentAuthorizationPlugins = ({
     cimd({
       fetchClientMetadataResource: clientMetadataTransport,
       metadataProfile: "mcp-2026-07-28",
+      metadataStaleIfError: customerAgentMetadataStaleSeconds,
+      onClientResolutionFailed: ({ reason, servedStoredClient }) =>
+        onClientResolutionFailed?.({ reason, servedStoredClient }),
     }),
     accessTokenVerification,
   ] as const;

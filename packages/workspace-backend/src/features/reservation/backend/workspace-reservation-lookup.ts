@@ -1,12 +1,13 @@
 import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { withCoworkProductFields } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   WorkspaceDatabase,
   type WorkspaceDatabaseClient,
 } from "../../../db/database.service";
+import { retryDatabaseRead } from "../../../db/retry-database-read";
 import {
   type WorkspaceReservationRow,
   workspaceReservations,
@@ -15,6 +16,7 @@ import {
   decodeRow,
   type WithStoredReservationDetails,
 } from "./stored-reservation-details";
+import { isWithdrawnReservation } from "./withdrawn-reservation";
 
 const withReservationKindFields = (
   reservation: WithStoredReservationDetails<WorkspaceReservationRow>
@@ -54,6 +56,37 @@ export const findWorkspaceReservationByIdWithDatabase = Effect.fn(
   },
   (effect, reservationId) => effect.pipe(Effect.annotateLogs({ reservationId }))
 );
+
+/** Which of them their customer withdrew from (`isWithdrawnReservation`). */
+export const findWithdrawnReservationsWithDatabase = Effect.fn(
+  "workspaceReservations.findWithdrawn"
+)(function* (
+  ids: ReadonlyArray<WorkspaceReservationId>,
+  db: WorkspaceDatabaseClient
+) {
+  if (ids.length === 0) return new Set<WorkspaceReservationId>();
+  const withdrawn = yield* db
+    .select({ id: workspaceReservations.id })
+    .from(workspaceReservations)
+    .where(
+      and(inArray(workspaceReservations.id, [...ids]), isWithdrawnReservation)
+    );
+  return new Set(withdrawn.map(({ id }) => id));
+});
+
+/** Whether its customer withdrew from it (`isWithdrawnReservation`). */
+export const isWorkspaceReservationWithdrawnWithDatabase = (
+  id: WorkspaceReservationId,
+  db: WorkspaceDatabaseClient
+) =>
+  findWithdrawnReservationsWithDatabase([id], db).pipe(
+    Effect.map((withdrawn) => withdrawn.has(id))
+  );
+
+export const isWorkspaceReservationWithdrawn = (id: WorkspaceReservationId) =>
+  Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+    isWorkspaceReservationWithdrawnWithDatabase(id, db).pipe(retryDatabaseRead)
+  );
 
 export const findWorkspaceReservationById = (id: WorkspaceReservationId) =>
   Effect.flatMap(WorkspaceDatabase, ({ db }) =>

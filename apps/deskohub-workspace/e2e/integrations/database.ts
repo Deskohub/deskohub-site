@@ -53,6 +53,7 @@ import type {
 import type { LegalEvidenceAcknowledgements } from "@/features/checkout/legal-evidence";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import type { VoucherId } from "@/features/discounts/persistence-contracts";
+import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { matchesExpectedReservationDetails } from "../checkout/reservation-details";
@@ -833,6 +834,33 @@ const readCheckoutRowFromDatabase = (
       .where(eq(workspaceReservations.id, orderId))
       .limit(1)
   ).pipe(Effect.map((rows) => rows[0]));
+
+/** The order's newest payment attempt, for a booking or a pass. */
+export const readLatestPaymentStart = Effect.fnUntraced(function* (
+  orderId: string
+) {
+  const { db } = yield* E2EDatabase;
+  const [attempt] = yield* runRetrySafeDatabaseOperation(
+    "read payment start",
+    db
+      .select({
+        payment_attempt_id: paymentAttempts.id,
+        payment_attempt_created_at: paymentAttempts.createdAt,
+        provider: paymentAttempts.provider,
+        security_token: paymentAttempts.securityToken,
+        payment_attempt_state: paymentAttempts.state,
+      })
+      .from(paymentAttempts)
+      .where(eq(paymentAttempts.orderId, orderIdSchema.make(orderId)))
+      .orderBy(desc(paymentAttempts.createdAt), desc(paymentAttempts.id))
+      .limit(1)
+  );
+  return attempt;
+});
+
+export type PaymentStartRow = NonNullable<
+  Effect.Success<ReturnType<typeof readLatestPaymentStart>>
+>;
 
 export const readCheckoutRow = (
   orderId: WorkspaceReservationId
