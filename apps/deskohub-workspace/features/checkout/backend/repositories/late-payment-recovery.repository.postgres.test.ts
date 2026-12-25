@@ -713,9 +713,7 @@ describe.skipIf(!testDatabase)(
       });
 
       expect(
-        await run((repository) =>
-          repository.hasNewerActiveReservation(original.reservationId)
-        )
+        await run((repository) => repository.isReplaced(original.reservationId))
       ).toBe(false);
 
       // The session allows one active reservation, so release the earlier
@@ -734,9 +732,7 @@ describe.skipIf(!testDatabase)(
       });
 
       expect(
-        await run((repository) =>
-          repository.hasNewerActiveReservation(original.reservationId)
-        )
+        await run((repository) => repository.isReplaced(original.reservationId))
       ).toBe(true);
     });
 
@@ -1180,7 +1176,7 @@ describe.skipIf(!testDatabase)(
     test("an unknown reservation has no newer checkout-session reservation", async () => {
       expect(
         await run((repository) =>
-          repository.hasNewerActiveReservation(
+          repository.isReplaced(
             workspaceReservationIdSchema.make(crypto.randomUUID())
           )
         )

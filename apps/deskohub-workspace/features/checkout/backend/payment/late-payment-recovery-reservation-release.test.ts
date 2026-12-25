@@ -233,7 +233,7 @@ const makeRecoveryHarness = (options: {
             Effect.sync(() => ({ ...recovery, state: recoveryState }))
           ),
           claim: spies.claim,
-          hasNewerActiveReservation: mock(() =>
+          isReplaced: mock(() =>
             Effect.sync(
               () => (options.newerReservation ?? false) || settlementAttempted
             )

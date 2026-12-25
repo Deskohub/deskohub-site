@@ -137,7 +137,7 @@ const buildWebhookEffect = async (
               start: mock(() => Effect.die("unused")),
               findByPaymentAttemptId: mock(() => Effect.die("unused")),
               claim: mock(() => Effect.die("unused")),
-              hasNewerActiveReservation: mock(() => Effect.die("unused")),
+              isReplaced: mock(() => Effect.die("unused")),
               completeUsingOriginalReservation: mock(() =>
                 Effect.die("unused")
               ),

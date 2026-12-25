@@ -474,9 +474,7 @@ export class LatePaymentRecoveryService extends Context.Service<
             Effect.catchTag(
               "LatePaymentRecoveryStateError",
               Effect.fn(function* (cause) {
-                const superseded = yield* recoveries.hasNewerActiveReservation(
-                  reservation.id
-                );
+                const superseded = yield* recoveries.isReplaced(reservation.id);
                 if (!superseded) return yield* cause;
                 yield* compensateReplacement("late_payment_newer_reservation");
               })
@@ -746,9 +744,7 @@ export class LatePaymentRecoveryService extends Context.Service<
           );
         }
         return {
-          newerReservation: yield* recoveries.hasNewerActiveReservation(
-            reservation.id
-          ),
+          newerReservation: yield* recoveries.isReplaced(reservation.id),
         };
       });
 
@@ -786,9 +782,7 @@ export class LatePaymentRecoveryService extends Context.Service<
           );
         }
 
-        let newerReservation = yield* recoveries.hasNewerActiveReservation(
-          reservation.id
-        );
+        let newerReservation = yield* recoveries.isReplaced(reservation.id);
 
         // Only a hold that never passed its deadline was never offered to
         // other customers as free inventory, so only it skips the normal

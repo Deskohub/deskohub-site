@@ -220,8 +220,8 @@ export interface ILatePaymentRecoveryRepository {
     ClaimedLatePaymentRecovery | null,
     EffectDrizzleQueryError
   >;
-  /** Whether the reservation was replaced, as `isReplaced` tells. */
-  readonly hasNewerActiveReservation: (
+  /** Whether another booking took this reservation's place. */
+  readonly isReplaced: (
     workspaceReservationId: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   readonly completeUsingOriginalReservation: (
@@ -498,16 +498,16 @@ export class LatePaymentRecoveryRepository extends Context.Service<
             return claimed ?? null;
           }
         ),
-        hasNewerActiveReservation: Effect.fn(
-          "LatePaymentRecoveryRepository.hasNewerActiveReservation"
-        )(function* (workspaceReservationId) {
-          const [reservation] = yield* db
-            .select()
-            .from(workspaceReservations)
-            .where(eq(workspaceReservations.id, workspaceReservationId))
-            .limit(1);
-          return reservation ? yield* isReplaced(db, reservation) : false;
-        }),
+        isReplaced: Effect.fn("LatePaymentRecoveryRepository.isReplaced")(
+          function* (workspaceReservationId) {
+            const [reservation] = yield* db
+              .select()
+              .from(workspaceReservations)
+              .where(eq(workspaceReservations.id, workspaceReservationId))
+              .limit(1);
+            return reservation ? yield* isReplaced(db, reservation) : false;
+          }
+        ),
         completeUsingOriginalReservation: Effect.fn(
           "LatePaymentRecoveryRepository.completeUsingOriginalReservation"
         )((input) =>
