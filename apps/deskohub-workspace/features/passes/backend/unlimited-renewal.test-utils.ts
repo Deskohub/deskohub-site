@@ -418,7 +418,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
           recordUnlimitedPassOrder({
             orderId,
             locale: "en-US",
-            autoRenew,
+            ...(autoRenew && { autoRenew: true as const }),
             buyer: party,
             holder: party,
             createdAt: now,
