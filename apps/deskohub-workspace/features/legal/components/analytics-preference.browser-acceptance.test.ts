@@ -99,54 +99,55 @@ const signedInSession = () => ({
 test.skipIf(!chromiumAvailable).each([
   { failure: "is rate limited", fail: "429" },
   { failure: "loses its connection", fail: "offline" },
-])("a withdrawal stops analytics on the device although the session check $failure", async ({
-  fail,
-}) => {
-  if (!browser) throw new Error("The browser has not been launched.");
-  const context = await browser.newContext();
-  try {
-    let checksFail = false;
-    let failedChecks = 0;
-    await context.route(`${harnessOrigin}/**`, (route) => {
-      const { pathname } = new URL(route.request().url());
-      if (pathname !== "/api/auth/get-session") {
-        return route.fulfill({
-          body: '<!doctype html><html lang="en"><div id="root"></div></html>',
-          contentType: "text/html",
-        });
-      }
-      if (!checksFail) return route.fulfill({ json: signedInSession() });
-      failedChecks += 1;
-      return fail === "429"
-        ? route.fulfill({ json: {}, status: 429 })
-        : route.abort("connectionfailed");
-    });
-    const page = await context.newPage();
-    const firstCheck = page.waitForResponse("**/api/auth/get-session**");
-    await page.goto(`${harnessOrigin}/`);
-    await page.addScriptTag({ content: script, type: "module" });
-    await firstCheck;
+])(
+  "a withdrawal stops analytics on the device although the session check $failure",
+  async ({ fail }) => {
+    if (!browser) throw new Error("The browser has not been launched.");
+    const context = await browser.newContext();
+    try {
+      let checksFail = false;
+      let failedChecks = 0;
+      await context.route(`${harnessOrigin}/**`, (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname !== "/api/auth/get-session") {
+          return route.fulfill({
+            body: '<!doctype html><html lang="en"><div id="root"></div></html>',
+            contentType: "text/html",
+          });
+        }
+        if (!checksFail) return route.fulfill({ json: signedInSession() });
+        failedChecks += 1;
+        return fail === "429"
+          ? route.fulfill({ json: {}, status: 429 })
+          : route.abort("connectionfailed");
+      });
+      const page = await context.newPage();
+      const firstCheck = page.waitForResponse("**/api/auth/get-session**");
+      await page.goto(`${harnessOrigin}/`);
+      await page.addScriptTag({ content: script, type: "module" });
+      await firstCheck;
 
-    checksFail = true;
-    await accountSwitch(page).click();
-    await expectInBrowser(deviceSwitch(page)).toBeChecked();
-    // Returning to the tab checks the session again, which now fails.
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expectInBrowser.poll(() => failedChecks).toBeGreaterThan(0);
-    await page.waitForLoadState("networkidle");
+      checksFail = true;
+      await accountSwitch(page).click();
+      await expectInBrowser(deviceSwitch(page)).toBeChecked();
+      // Returning to the tab checks the session again, which now fails.
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expectInBrowser.poll(() => failedChecks).toBeGreaterThan(0);
+      await page.waitForLoadState("networkidle");
 
-    await expectInBrowser(accountSwitch(page)).toBeEnabled();
-    await accountSwitch(page).click();
-    await expectInBrowser(accountSwitch(page)).toBeEnabled();
-    await expectInBrowser(accountSwitch(page)).not.toBeChecked();
-    await expectInBrowser(deviceSwitch(page)).not.toBeChecked();
-    const [saved] = (await context.cookies()).filter(
-      ({ name }) => name === "cc_cookie"
-    );
-    expect(decodeURIComponent(saved?.value ?? "")).toContain(
-      '"categories":["necessary"]'
-    );
-  } finally {
-    await context.close();
+      await expectInBrowser(accountSwitch(page)).toBeEnabled();
+      await accountSwitch(page).click();
+      await expectInBrowser(accountSwitch(page)).toBeEnabled();
+      await expectInBrowser(accountSwitch(page)).not.toBeChecked();
+      await expectInBrowser(deviceSwitch(page)).not.toBeChecked();
+      const [saved] = (await context.cookies()).filter(
+        ({ name }) => name === "cc_cookie"
+      );
+      expect(decodeURIComponent(saved?.value ?? "")).toContain(
+        '"categories":["necessary"]'
+      );
+    } finally {
+      await context.close();
+    }
   }
-});
+);
