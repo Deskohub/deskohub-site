@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { reservationIdForOrder } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { ConfigProvider, Effect, Exit, Fiber } from "effect";
+import { ConfigProvider, Effect, Exit, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { capturedCloudLog } from "../../shared/testing/cloud-log-fixtures";
@@ -43,7 +43,7 @@ const publishTo = (answers: readonly CloudTasksAnswer[]) => {
     { preconnect: globalThis.fetch.preconnect }
   );
   const publishing = paidFulfillmentTopic.publish({ orderId }).pipe(
-    Effect.provide(containerPaymentChannel.publisher),
+    Effect.provide(Layer.merge(containerPaymentChannel.publisher, log)),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(
       ConfigProvider.layer(
@@ -55,8 +55,7 @@ const publishTo = (answers: readonly CloudTasksAnswer[]) => {
           WORKSPACE_DEPLOYMENT_STAGE: "production",
         })
       )
-    ),
-    Effect.provide(log)
+    )
   );
   return { given, messages, lines, publishing };
 };
