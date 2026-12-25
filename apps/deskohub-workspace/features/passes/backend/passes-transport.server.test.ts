@@ -294,11 +294,19 @@ test.each([
 );
 
 test("reads unlimited passes over RPC and shows none for a refused session", async () => {
+  afterResponse.length = 0;
+  revalidate.mockClear();
+  unlimitedRead.mockImplementationOnce(() =>
+    Effect.succeed({ result: [unlimitedPass], invalidated })
+  );
   expect(
     await Effect.runPromise(
       withRequest(accountUnlimitedPassHoldingsWithTransport("en-US"))
     )
   ).toEqual([unlimitedPass]);
+  expect(revalidate).not.toHaveBeenCalled();
+  for (const callback of afterResponse) callback();
+  expect(revalidate.mock.calls).toEqual(invalidated.map((tag) => [tag, "max"]));
 
   unlimitedRead.mockImplementationOnce(() =>
     Effect.fail(new CallerUnauthenticated())

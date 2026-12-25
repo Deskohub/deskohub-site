@@ -74,11 +74,11 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     ),
 }));
 const nextCache = await import("next/cache");
-mock.module("next/cache", () => ({
-  ...nextCache,
-  revalidateTag: mock(() => undefined),
-  updateTag: mock(() => undefined),
-}));
+const revalidateTag = mock(
+  (_tag: string, _profile: { readonly expire: number }) => undefined
+);
+const updateTag = mock((_tag: string) => undefined);
+mock.module("next/cache", () => ({ ...nextCache, revalidateTag, updateTag }));
 
 const releaseModule = await import(
   "@/features/checkout/backend/checkout/reservation-payment-transport.server"
@@ -199,7 +199,13 @@ const refuseEveryStep = (
 };
 
 beforeEach(() => {
-  for (const spy of [captureAnalytics, fulfill, refresh]) {
+  for (const spy of [
+    captureAnalytics,
+    fulfill,
+    refresh,
+    revalidateTag,
+    updateTag,
+  ]) {
     spy.mockClear();
   }
 });
@@ -213,6 +219,7 @@ test.each([
   for (const step of Object.values(steps)) {
     expect(await run(step())).toEqual({ status: "signed_out" });
   }
+  expect(updateTag).not.toHaveBeenCalled();
 });
 
 // On this deployment a review account has no Dotypos customer, so Continue
@@ -307,4 +314,82 @@ test("reads the status once when no payment settled", async () => {
     loadPassPurchaseStatusRemotely(orderId, "site", "en-US", undefined)
   );
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+test("updates the tags every step invalidated", async () => {
+  const checkout = { status: "paid", statusUrl: "/passes/status" } as const;
+  const invalidated = [
+    workspaceCacheTags.reservations,
+    workspaceCacheTags.reservationRecords,
+  ];
+  beginEntryPack.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: { checkout: { status: "signed_out" } },
+      invalidated,
+    })
+  );
+  beginUnlimited.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: { checkout: { status: "signed_out" } },
+      invalidated,
+    })
+  );
+  reprice.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: { checkout: { status: "signed_out" } },
+      invalidated,
+    })
+  );
+  pay.mockImplementationOnce(() =>
+    Effect.succeed({ result: { checkout, ...noEffects }, invalidated })
+  );
+  for (const step of Object.values(steps)) {
+    updateTag.mockClear();
+    await run(step());
+    expect(updateTag.mock.calls).toEqual(invalidated.map((tag) => [tag]));
+  }
+});
+
+test("updates a payment's tags even when its delivery fails", async () => {
+  pay.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        checkout: { status: "paid", statusUrl: "/passes/status" },
+        analytics: [],
+        fulfillments: [paidOrderId],
+      },
+      invalidated: [workspaceCacheTags.reservations],
+    })
+  );
+  fulfill.mockImplementationOnce(() => Effect.die("Delivery unavailable"));
+  await expect(run(steps.pay())).rejects.toBeDefined();
+  expect(updateTag.mock.calls).toEqual([[workspaceCacheTags.reservations]]);
+});
+
+test("the status page expires the tags its refresh invalidated", async () => {
+  const previous = process.env.WORKSPACE_PASSES_TRANSPORT;
+  process.env.WORKSPACE_PASSES_TRANSPORT = "rpc";
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: { status: { status: "not_found" }, ...noEffects },
+      invalidated: [
+        workspaceCacheTags.reservations,
+        workspaceCacheTags.reservationRecords,
+      ],
+    })
+  );
+  try {
+    const { loadEntryPackStatusPage } = await import("./entry-pack-status");
+    expect(
+      await loadEntryPackStatusPage(orderId, new Headers(), "en-US")
+    ).toEqual({ status: "not_found" });
+  } finally {
+    if (previous === undefined) delete process.env.WORKSPACE_PASSES_TRANSPORT;
+    else process.env.WORKSPACE_PASSES_TRANSPORT = previous;
+  }
+  expect(updateTag).not.toHaveBeenCalled();
+  expect(revalidateTag.mock.calls).toEqual([
+    [workspaceCacheTags.reservations, { expire: 1 }],
+    [workspaceCacheTags.reservationRecords, { expire: 1 }],
+  ]);
 });
