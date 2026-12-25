@@ -57,7 +57,7 @@ import {
 } from "./backend/payment/order-payment-handlers.service";
 import {
   type PaymentProviderAdapter,
-  type PaymentProviderError,
+  PaymentProviderError,
   PaymentProviders,
 } from "./backend/payment/payment-provider";
 import { makeStartPaymentSession } from "./backend/payment/payment-session";
@@ -342,6 +342,36 @@ test("maps an unavailable spot and other checkout errors to typed outcomes", asy
   });
 });
 
+test("says that a payment page can be asked for again unless the provider refused it", async () => {
+  for (const [error, expected] of [
+    [
+      new PaymentProviderError({ message: "down" }),
+      { paymentPageUnavailable: true },
+    ],
+    [
+      new PaymentProviderError({
+        message: "refused",
+        creationRejection: { failureCode: "nexi_hpp_create_failed" },
+      }),
+      {},
+    ],
+  ] as const) {
+    submitOutcome = () =>
+      Effect.fail(
+        new CheckoutError({
+          code: "checkout_failed",
+          message: "failed",
+          cause: error,
+        })
+      );
+    expect((await submit()).result.checkout).toEqual({
+      status: "rejected",
+      reason: "checkout_failed",
+      ...expected,
+    });
+  }
+});
+
 test("logs why a checkout failed, and no refusal the answer already explains", async () => {
   const failed = capturedCloudLog();
   submitOutcome = () =>
@@ -455,6 +485,8 @@ test.each([
         beforeAttempt: Effect.void,
       }).pipe(
         Effect.scoped,
+        // Only an attempt without a page can meet this one.
+        Effect.catchTag("HostedPaymentOrderExistsError", Effect.die),
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(PaymentProviders, {

@@ -43,6 +43,7 @@ import {
   getPayStateBinding,
 } from "./pay-state-contract";
 import { withPayStateHoldExpiry } from "./pay-state-hold-deadline";
+import { isUnopenedPaymentAttempt } from "./reusable-payment-attempt";
 
 /**
  * A reservation that holds its booking until its stored deadline, under the
@@ -178,16 +179,25 @@ export class PayableCheckout extends Context.Service<
             return yield* refuse("payment_ended");
           }
 
-          const retriedAttempt =
+          const newestAttempt =
             binding.kind === "order"
               ? yield* paymentAttempts.findNewestForReservation(reservation.id)
               : null;
-          const attemptRefusal = findPayStateAttemptRefusal(
-            binding,
-            reservation,
-            retriedAttempt?.id ?? null
-          );
+          // The retry this state paid has no page yet, so the state may still
+          // open it; it starts no other payment.
+          const opensUnopenedAttempt =
+            newestAttempt !== null &&
+            newestAttempt.id === reservation.activePaymentAttemptId &&
+            isUnopenedPaymentAttempt(newestAttempt, yield* currentInstant);
+          const attemptRefusal = opensUnopenedAttempt
+            ? undefined
+            : findPayStateAttemptRefusal(
+                binding,
+                reservation,
+                newestAttempt?.id ?? null
+              );
           if (attemptRefusal) return yield* refuse(attemptRefusal);
+          const retriedAttempt = opensUnopenedAttempt ? null : newestAttempt;
           // An order-bound state carries no raw session id: only the order's
           // stored session key is known.
           if (binding.kind === "session") {

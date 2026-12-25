@@ -45,6 +45,7 @@ import {
   nexiSandboxRetryDelayMs,
 } from "../checkout/nexi-sandbox-retry";
 import {
+  explainFailedPaymentStart,
   getOrderStatusPageUrl,
   type HostedPaymentPage,
   submitPaymentAndWaitForHostedPage,
@@ -571,11 +572,14 @@ const openHostedCheckout = (
   return Effect.flatMap(openSession, (browser) => {
     const launch =
       data.savedCard || options.realProviderOnly
-        ? submitPaymentAndWaitForHostedPage({
-            config,
-            paymentProvider,
-            session: browser,
-          })
+        ? explainFailedPaymentStart(
+            options.orderId,
+            submitPaymentAndWaitForHostedPage({
+              config,
+              paymentProvider,
+              session: browser,
+            })
+          )
         : submitPaymentWithConnectionFallback(options.orderId, {
             config,
             paymentProvider,

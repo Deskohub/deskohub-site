@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
-import { NexiService } from "@deskohub/nexi";
+import { ExternalAPIError, NetworkError, NexiService } from "@deskohub/nexi";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import type { LatePaymentRecoveryState, PaymentState } from "@/db/schema";
@@ -23,6 +23,8 @@ const makeHarness = (options: {
   readonly paymentState?: PaymentState;
   readonly existingRecoveryState?: LatePaymentRecoveryState;
   readonly verification?: ReturnType<typeof verification>;
+  readonly attempt?: typeof expiredAttempt;
+  readonly getOrder?: NexiService["Service"]["getOrder"];
 }) => {
   const spies = {
     start: mock<LatePaymentRecoveryRepository["Service"]["start"]>((input) =>
@@ -47,7 +49,7 @@ const makeHarness = (options: {
             }),
         }),
         Layer.mock(PaymentAttemptRepository, {
-          findById: () => Effect.succeed(expiredAttempt),
+          findById: () => Effect.succeed(options.attempt ?? expiredAttempt),
         }),
         Layer.mock(LatePaymentRecoveryRepository, {
           findByPaymentAttemptId: () =>
@@ -65,6 +67,7 @@ const makeHarness = (options: {
           Layer.provide(
             Layer.mock(NexiService, {
               verifyPaymentOutcome: spies.verifyPaymentOutcome,
+              ...(options.getOrder && { getOrder: options.getOrder }),
             })
           )
         )
@@ -155,6 +158,47 @@ describe("LatePaymentVerificationService", () => {
     expect(harness.spies.verifyPaymentOutcome).not.toHaveBeenCalled();
     expect(harness.spies.start).not.toHaveBeenCalled();
   });
+
+  test.each<[string, NexiService["Service"]["getOrder"], string]>([
+    [
+      "is unpaid once Nexi holds no order for it",
+      () =>
+        Effect.fail(
+          new ExternalAPIError({
+            service: "Nexi",
+            operation: "getOrder",
+            statusCode: 404,
+          })
+        ),
+      "confirmed_unpaid",
+    ],
+    [
+      "stays undecided while Nexi holds its order",
+      ({ orderId }) => Effect.succeed({ orderId, operations: [] }),
+      "not_verifiable",
+    ],
+    [
+      "stays undecided while Nexi can't be asked",
+      () => Effect.fail(new NetworkError({ message: "network" })),
+      "provider_verification_failed",
+    ],
+  ])(
+    "an attempt that ended without a page %s",
+    async (_case, getOrder, outcome) => {
+      const harness = makeHarness({
+        attempt: {
+          ...expiredAttempt,
+          securityToken: null,
+          providerRedirectUrl: null,
+        },
+        getOrder,
+      });
+
+      expect(await harness.run()).toBe(outcome);
+      expect(harness.spies.verifyPaymentOutcome).not.toHaveBeenCalled();
+      expect(harness.spies.start).not.toHaveBeenCalled();
+    }
+  );
 
   for (const paymentState of ["not_started", "pending", "paid"] as const) {
     test(`ignores a ${paymentState} reservation`, async () => {

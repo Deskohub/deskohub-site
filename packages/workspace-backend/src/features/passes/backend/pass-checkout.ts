@@ -29,6 +29,7 @@ import { Effect, Option, Schema } from "effect";
 import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { logAccountOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
+import { PaymentProviderError } from "../../checkout/backend/payment/payment-provider";
 import {
   isCheckoutRefusal,
   logCheckoutRefusal,
@@ -84,6 +85,7 @@ type CheckoutRefusal =
       readonly status: "purchase_error";
       readonly reason: EntryPackPurchaseError["reason"];
       readonly replacedByNewerPurchase?: true;
+      readonly paymentPageUnavailable?: true;
     }
   | { readonly status: "signed_out" };
 
@@ -345,7 +347,18 @@ export const payPassCheckout = Effect.fn("passes.payPassCheckout")(function* (
         };
       }
       return result;
-    })
+    }).pipe(
+      Effect.catchIf(
+        (error) =>
+          error instanceof PaymentProviderError && error.pageCanBeAskedForAgain,
+        (error) =>
+          Effect.as(logUnavailableFailure("purchase_error", error), {
+            status: "purchase_error" as const,
+            reason: "unavailable" as const,
+            paymentPageUnavailable: true as const,
+          })
+      )
+    )
   );
 });
 
