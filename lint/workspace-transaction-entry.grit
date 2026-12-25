@@ -29,7 +29,9 @@ file($name, $body) where {
       $body <: r"(?s).*(?:(?:\.|\*/)\s*|//[^\n]*\n\s*|\[\s*['\"`])(?:transaction|withTransaction)\b.*",
       $body <: contains bubble or {
         `$receiver.transaction`,
+        `$receiver?.transaction`,
         `$receiver.withTransaction`,
+        `$receiver?.withTransaction`,
         JsComputedMemberExpression() as $access where {
           $access <: r"(?s).*\[\s*['\"`](?:transaction|withTransaction)['\"`]\s*\]$"
         }
@@ -44,7 +46,7 @@ file($name, $body) where {
     and {
       $name <: r".*(?:apps/deskohub-workspace/(?:app|features|shared)|packages/workspace-backend/src)/.*",
       not $name <: r".*packages/workspace-backend/src/db/.*",
-      $body <: r"(?s).*\{[^}]*\btransaction\b[^}]*\}\s*(?:[:=]|/[/*]).*",
+      $body <: r"(?s).*\{[^}]*\btransaction\b[^}]*\}.*",
       $body <: contains bubble JsVariableDeclarator() as $span where {
         $span <: r"(?s)^\{[^}]*\btransaction\b[^}]*\}.*",
         not $span <: r"(?s)^\{[^}]*\}\s*=\s*yield\s*\*\s*WorkspaceDatabase\s*$",
