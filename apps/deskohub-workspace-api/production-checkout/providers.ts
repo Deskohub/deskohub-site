@@ -420,7 +420,7 @@ type CloudTask = {
   readonly topic: string;
   readonly name: string;
   readonly url: string;
-  readonly body: Buffer;
+  readonly body: string;
   readonly payload: Json;
   readonly scheduledFor: number | undefined;
   readonly email: string;
@@ -493,7 +493,7 @@ const answerCloudTasks: Handler = async (exchange) => {
   const task = json().task as Json;
   const request = task.httpRequest as Json;
   const token = request.oidcToken as Json;
-  const body = Buffer.from(String(request.body), "base64");
+  const body = Buffer.from(String(request.body), "base64").toString("utf8");
   const behavior = behaviors.get(queueId) ?? { kind: "accept" };
   if (behavior.kind === "refuse") {
     behaviors.set(
@@ -520,7 +520,7 @@ const answerCloudTasks: Handler = async (exchange) => {
     name,
     url: String(request.url),
     body,
-    payload: JSON.parse(body.toString("utf8")) as Json,
+    payload: JSON.parse(body) as Json,
     scheduledFor,
     email: String(token.serviceAccountEmail),
     audience: String(token.audience),
