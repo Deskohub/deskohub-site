@@ -72,6 +72,8 @@ export const workspaceReservationFixture = (
     fulfillmentFailedAt: null,
     failureCode: null,
     fulfillmentFailureCode: null,
+    fulfillmentEmailFailed: false,
+    holdOutcome: null,
     createdAt,
     updatedAt: createdAt,
     productTier: "open-space",
