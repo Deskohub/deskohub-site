@@ -42,6 +42,7 @@ Treat services, providers, repositories, and external clients as Effect capabili
 
 - Resolve capabilities while you construct the consuming service, and close over them so public methods take domain input only.
 - Let `Default` require dependencies from Context. Provide live dependencies in `Live` and swap in test Layers in tests.
+- Require a capability with `yield* Foo` when its absence would change behavior, so an assembly that leaves it out fails the type check. Use `Effect.serviceOption` only where absence is itself an answer, such as whether a transaction is open or an agent is booking. When an assembly may leave a capability out on purpose, name that as its own static Layer, as `WorkspaceTableAssignmentService.WithoutPassDayMoves` does. List a payment or hold requirement in `required-services.typecheck.ts`.
 - Use Effect's `HttpClient` for outbound HTTP. Provide the `FetchHttpClient` Layer at the closest adapter that owns the external call, so upstream services don't inherit the `HttpClient` requirement. In tests, provide a test client or fetch through a Layer instead of passing `fetch` as a parameter.
 - Import platform modules as namespaces from their barrel: `import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"`, `import { HttpApi, HttpApiEndpoint } from "effect/http-api"` or `import { SqlError } from "effect/sql"`. Don't deep-import paths such as `effect/http/HttpClient`.
 
