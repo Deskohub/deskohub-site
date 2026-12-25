@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import {
   DotyposCustomerIdSchema,
+  DotyposCustomerSchema,
   type DotyposOperation,
   DotyposReservationIdSchema,
   type DotyposService,
@@ -24,6 +25,7 @@ import {
   type AdministrationOperationReference,
   CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
+import { removeUnusedGiftLogins } from "@deskohub/workspace-backend/features/account/backend/auth/unused-gift-logins";
 import { AdministrationActionLog } from "@deskohub/workspace-backend/features/admin-cli/administration-action-log.service";
 import { recordAdministrationAction } from "@deskohub/workspace-backend/features/admin-cli/administration-action-record";
 import { changePass } from "@deskohub/workspace-backend/features/passes/admin/change-pass";
@@ -120,6 +122,21 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
     const dotypos = DotyposServiceMock({
       ...service,
+      // Every seeded holder is linked, so only a new address is looked up.
+      findCustomer: () => Effect.succeed({ _tag: "NotFound", matches: [] }),
+      createCustomer: ({ email, firstName }) =>
+        Effect.succeed(
+          Schema.decodeUnknownSync(DotyposCustomerSchema)({
+            id: "4173",
+            _cloudId: "1",
+            email,
+            firstName,
+            points: "0",
+            flags: "0",
+            display: true,
+            deleted: false,
+          })
+        ),
       createReservation: (input) =>
         whenUp(
           "createReservation",
@@ -865,6 +882,67 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(
           new Set(liveBookings(passId).map(({ _customerId }) => _customerId))
         ).toEqual(new Set([holder.customerId]));
+      });
+    });
+
+    describe("the login of a recipient who had none", () => {
+      const newRecipient = () => {
+        const id = crypto.randomUUID();
+        const email = testEmailAddress(`pass-recovery-new-${id.slice(0, 8)}`);
+        return {
+          email,
+          login: async () =>
+            (await one(`select id from auth."user" where email = $1`, email))
+              ?.id,
+        };
+      };
+      const cleanUp = (after: Temporal.DurationLike) =>
+        run(removeUnusedGiftLogins(later(after)));
+
+      test("goes a month after their grant failed, not while it can be retried", async () => {
+        const recipient = newRecipient();
+        losesCreate = "without-booking";
+        const { passId, status } = await change({
+          _tag: "grant",
+          email: recipient.email,
+          recipientName: "Synthetic Recipient",
+          selection: { tier: "open-space", startDate: day(5), coffee: false },
+        });
+        expect(status).toBe("pending");
+        expect(await recipient.login()).toBeDefined();
+        expect(await cleanUp({ hours: 24 * 60 })).toBe(0);
+
+        await sweep({ hours: 25 });
+        expect(await outcomeOf(passId)).toEqual(failed);
+        expect(await cleanUp({ hours: 24 * 30 })).toBe(0);
+        expect(await recipient.login()).toBeDefined();
+        expect(await cleanUp({ hours: 24 * 32 })).toBe(1);
+        expect(await recipient.login()).toBeUndefined();
+      });
+
+      test("goes a month after the reassignment to them failed", async () => {
+        const { holder, passId } = await holding();
+        const recipient = newRecipient();
+        isDown = (operation) =>
+          operation === "reassignReservationCustomerIfMatches";
+        const { status } = await change({
+          _tag: "reassign",
+          passId,
+          email: recipient.email,
+          recipientName: "Synthetic Recipient",
+          expectedHolderAccountId: holder.id,
+          expectedHolderVersion: 0,
+        });
+        expect(status).toBe("pending");
+        expect(await cleanUp({ hours: 24 * 60 })).toBe(0);
+
+        // The pass starts before Dotypos is back.
+        isDown = () => false;
+        await sweep({ hours: 24 * 6 });
+        expect(await outcomeOf(passId)).toEqual(failed);
+        expect(await cleanUp({ hours: 24 * 37 })).toBe(1);
+        expect(await recipient.login()).toBeUndefined();
+        expect(await passOf(passId)).toMatchObject({ holder: holder.id });
       });
     });
 

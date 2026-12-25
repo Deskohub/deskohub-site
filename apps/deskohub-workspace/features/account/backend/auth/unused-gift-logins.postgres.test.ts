@@ -439,6 +439,249 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await standing(account.accountId)).toEqual(kept);
     });
 
+    /** What staff asked for with a pass, and how it ended. */
+    const insertChange = async (
+      passId: string,
+      change: {
+        readonly _tag: "grant" | "reassign";
+        readonly holderAccountId: CustomerAccountId;
+        readonly expectedHolderAccountId?: CustomerAccountId;
+      },
+      {
+        requestedAt = longAgo,
+        failedAt = requestedAt,
+        completedAt = null,
+      }: {
+        readonly requestedAt?: Temporal.Instant;
+        readonly failedAt?: Temporal.Instant | null;
+        readonly completedAt?: Temporal.Instant | null;
+      } = {}
+    ) => {
+      await query(
+        `insert into pass_administration_changes (request_id, pass_id,
+           actor_account_id, actor_account_email, reason, change, requested_at,
+           failed_at, completed_at)
+         values (gen_random_uuid(), $1, $2, $3, 'fixture', $4, $5, $6, $7)`,
+        [
+          passId,
+          buyer,
+          testEmailAddress("gift-administrator"),
+          change,
+          requestedAt.toString(),
+          failedAt?.toString() ?? null,
+          completedAt?.toString() ?? null,
+        ]
+      );
+    };
+    type ChangeOutcome = Parameters<typeof insertChange>[2];
+
+    /** The login of a new recipient whose Unlimited grant failed in Dotypos. */
+    const failedGrant = async (outcome?: ChangeOutcome) => {
+      // The pass itself would still be valid.
+      const gift = await abandonedGift({
+        product: "unlimited",
+        paymentState: "complimentary",
+        status: "void",
+        validUntil: "2099-01-01",
+      });
+      await setOrder(
+        `fulfillment_state = 'failed', fulfillment_failed_at = updated_at,
+         fulfillment_failure_code = 'admin_pass_days_unavailable'`
+      )(gift);
+      await insertChange(
+        gift.orderId,
+        { _tag: "grant", holderAccountId: gift.accountId },
+        outcome
+      );
+      return gift;
+    };
+
+    /** The login of a new recipient whom a pass was not reassigned to. */
+    const failedReassignment = async (outcome?: ChangeOutcome) => {
+      const recipient = await insertRecipient();
+      // The buyer keeps the pass.
+      const orderId = await insertGift(buyer, {
+        product: "unlimited",
+        status: "active",
+      });
+      await insertChange(
+        orderId,
+        {
+          _tag: "reassign",
+          expectedHolderAccountId: buyer,
+          holderAccountId: recipient.accountId,
+        },
+        outcome
+      );
+      return { ...recipient, orderId };
+    };
+
+    const failedChanges = {
+      grant: failedGrant,
+      reassignment: failedReassignment,
+    };
+
+    describe.each(Object.entries(failedChanges))(
+      "the login a failed %s created",
+      (_change, arrange) => {
+        test("is removed, and the record of the change stays", async () => {
+          const recipient = await arrange();
+
+          expect(await runSweep()).toMatchObject({ unusedGiftLogins: 1 });
+
+          expect(await standing(recipient.accountId)).toEqual(removed);
+          expect(await standing(buyer)).toEqual(kept);
+          const { rows } = await query(
+            "select change->>'holderAccountId' as id from pass_administration_changes where pass_id = $1",
+            [recipient.orderId]
+          );
+          expect(rows).toEqual([{ id: recipient.accountId }]);
+        });
+
+        test("is removed once the change failed 30 days ago", async () => {
+          const due = await arrange({
+            failedAt: now.subtract({ hours: 24 * 30 }),
+          });
+          const early = await arrange({
+            failedAt: now.subtract({ hours: 24 * 30 - 1 }),
+          });
+
+          await runSweep();
+
+          expect(await standing(due.accountId)).toEqual(removed);
+          expect(await standing(early.accountId)).toEqual(kept);
+        });
+
+        test.each(
+          Object.entries({
+            "while the change can still be retried": () =>
+              arrange({ failedAt: null }),
+            "when it was there before the change": () =>
+              arrange({ requestedAt: longAgo.add({ hours: 1 }) }),
+            "once it was verified": async () => {
+              const recipient = await arrange();
+              await setLogin("email_verified = true")(recipient);
+              return recipient;
+            },
+            "once it has a session": async () => {
+              const recipient = await arrange();
+              await reasonsToKeep["a session"](recipient);
+              return recipient;
+            },
+            "once it has a booking": async () => {
+              const recipient = await arrange();
+              await reasonsToKeep["a booking"](recipient);
+              return recipient;
+            },
+            "when it holds another pass": async () => {
+              const recipient = await arrange();
+              await insertGift(recipient.accountId, { status: "active" });
+              return recipient;
+            },
+            "when an unpaid gift to it can still be paid": async () => {
+              const recipient = await arrange();
+              await insertGift(recipient.accountId, {
+                validUntil: "2099-01-01",
+              });
+              return recipient;
+            },
+            "when another change to it can still be retried": async () => {
+              const recipient = await arrange();
+              const pass = await insertGift(buyer, { status: "active" });
+              await insertChange(
+                pass,
+                { _tag: "reassign", holderAccountId: recipient.accountId },
+                { failedAt: null }
+              );
+              return recipient;
+            },
+            "when another change to it failed recently": async () => {
+              const recipient = await arrange();
+              const pass = await insertGift(buyer, { status: "active" });
+              await insertChange(
+                pass,
+                { _tag: "reassign", holderAccountId: recipient.accountId },
+                { failedAt: now.subtract({ hours: 24 }) }
+              );
+              return recipient;
+            },
+            "when it held a pass before": async () => {
+              const recipient = await arrange();
+              const pass = await insertGift(buyer, { status: "active" });
+              await insertChange(
+                pass,
+                {
+                  _tag: "reassign",
+                  expectedHolderAccountId: recipient.accountId,
+                  holderAccountId: buyer,
+                },
+                { failedAt: null, completedAt: longAgo }
+              );
+              return recipient;
+            },
+          })
+        )("stays %s", async (_reason, arrangeKept) => {
+          const recipient = await arrangeKept();
+          expect(await runSweep()).toMatchObject({ unusedGiftLogins: 0 });
+          expect(await standing(recipient.accountId)).toEqual(kept);
+        });
+
+        test("stays when a new pass names it during a run", async () => {
+          const recipient = await arrange();
+          const nextPass = await insertGift(buyer, { status: "active" });
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const { transaction } = yield* WorkspaceDatabase;
+              const held = yield* Deferred.make<void>();
+              const commit = yield* Deferred.make<void>();
+              const next = yield* transaction(
+                Effect.gen(function* () {
+                  const { db } = yield* WorkspaceTransaction;
+                  expect(
+                    yield* holdPassHolderAccount(recipient.accountId)
+                  ).toBe(true);
+                  yield* db
+                    .update(passPurchases)
+                    .set({ holderAccountId: recipient.accountId })
+                    .where(eq(passPurchases.id, nextPass));
+                  yield* Deferred.succeed(held, undefined);
+                  yield* Deferred.await(commit);
+                })
+              ).pipe(Effect.forkChild({ startImmediately: true }));
+              yield* Deferred.await(held);
+              const run = yield* sweep.pipe(
+                Effect.forkChild({ startImmediately: true })
+              );
+              yield* Effect.promise(() => waitForWaiters(1));
+              yield* Deferred.succeed(commit, undefined);
+              yield* Fiber.join(next);
+              expect(yield* Fiber.join(run)).toMatchObject({
+                unusedGiftLogins: 0,
+              });
+            }).pipe(Effect.scoped, Effect.provide(database().layer))
+          );
+          expect(await standing(recipient.accountId)).toEqual(kept);
+        });
+      }
+    );
+
+    test("keeps the login of a failed grant whose bookings aren't released", async () => {
+      const recipient = await failedGrant();
+      await Effect.runPromise(
+        workspaceFixtures(database().db).reservation({
+          stage: { reservation: "held" },
+          author: buyer,
+          overrides: {
+            passId: recipient.orderId,
+            serviceDate: plainDateStringSchema.make("2026-06-01"),
+            passDayTableId: DotyposTableIdSchema.make("fixture-table"),
+          },
+        })
+      );
+      await runSweep();
+      expect(await standing(recipient.accountId)).toEqual(kept);
+    });
+
     test("waits until the pass ended 30 workspace days ago", async () => {
       const due = await abandonedGift({ validUntil: "2026-11-01" });
       const early = await abandonedGift({ validUntil: "2026-11-02" });
