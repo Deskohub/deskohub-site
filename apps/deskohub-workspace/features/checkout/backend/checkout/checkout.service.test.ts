@@ -4646,6 +4646,55 @@ describe("CheckoutService", () => {
           createdAt: testInstant(),
           updatedAt: testInstant(),
         });
+    const zeroTotal = buildCoworkReservationQuote(zeroTotalReservation, {
+      discountQuote: zeroTotalQuote,
+    });
+    const openPayment = makeAttempt({
+      id: "open-payment",
+      orderId: workspaceReservationIdSchema.make(orderId),
+      state: "pending",
+      securityToken: "open-payment-token",
+      providerRedirectUrl: "https://payments.example/open-payment",
+    });
+    const payingOverrides = {
+      ...reservationOverrides,
+      paymentState: "pending",
+      activePaymentAttemptId: openPayment.id,
+    } as const;
+
+    test("pays again with a saved card after the earlier payment ended", async () => {
+      const endedPayment = makeAttempt({
+        id: "ended-payment",
+        orderId: workspaceReservationIdSchema.make(orderId),
+        state: "failed",
+      });
+      const harness = await createCheckoutHarness({
+        orderId,
+        savedCardId,
+        useRealPayableCheckout: true,
+        payStateToken: buildPayStateToken({
+          orderId,
+          retriedAttemptId: endedPayment.id,
+        }),
+        reservationOverrides: {
+          ...reservationOverrides,
+          paymentState: "failed",
+        },
+        accountAuthority: { session: {} },
+        findContract: contract("active"),
+      });
+      harness.findNewestAttempt.mockImplementation(() =>
+        Effect.succeed(endedPayment)
+      );
+
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      expect(harness.attachHostedPaymentPage).toHaveBeenCalledWith(
+        expect.objectContaining({ providerRedirectUrl: null })
+      );
+    });
 
     test("binds the author's active card under lock and keeps its page out of shared links", async () => {
       const lockProbe = { held: false };
@@ -4711,6 +4760,35 @@ describe("CheckoutService", () => {
       ["unknown card", { findContract: () => Effect.succeed(null) }],
       ["removed card", { findContract: contract("removed") }],
       ["QR transfer", { startPayment: { method: "qr" } }],
+      [
+        "an order whose payment page is open",
+        {
+          reservationOverrides: payingOverrides,
+          activeAttempt: openPayment,
+          findContract: contract("active"),
+        },
+      ],
+      [
+        "an order another press opened a payment page for meanwhile",
+        {
+          lockedReservationOverrides: payingOverrides,
+          activeAttempt: openPayment,
+          findContract: contract("active"),
+        },
+      ],
+      [
+        "an order with nothing left to pay",
+        {
+          acceptedQuote: zeroTotal,
+          affirm: mock(() =>
+            Effect.succeed({
+              quote: zeroTotal,
+              commitment: fullyDiscountedCommitment,
+            })
+          ),
+          findContract: contract("active"),
+        },
+      ],
       [
         "an agent's booking",
         {
