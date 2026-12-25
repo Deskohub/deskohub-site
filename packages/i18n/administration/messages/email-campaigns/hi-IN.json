@@ -974,6 +974,7 @@
   "emailCampaignsComposerOperationalReasonLabel": "फ़ुटर में कारण",
   "emailCampaignsComposerPreheaderHint": "ज़्यादातर email इनबॉक्स इसे विषय के बाद दिखाते हैं।",
   "emailCampaignsComposerPreheaderLabel": "प्रीव्यू टेक्स्ट",
+  "emailCampaignsComposerPurposeKept": "कम से कम एक भाषा में यह टेक्स्ट अब भी उसी email जैसा है जिससे इसे लिया गया है, इसलिए इसका उद्देश्य भी वही रहता है। दूसरा उद्देश्य चुनने के लिए टेक्स्ट को सभी भाषाओं में बदलें।",
   "emailCampaignsComposerPurposeLabel": "उद्देश्य",
   "emailCampaignsComposerPurposeMarketing": "मार्केटिंग",
   "emailCampaignsComposerPurposeMarketingDescription": "केवल वे ग्राहक, जिन्होंने मार्केटिंग संदेशों के लिए सहमति दी है। हर email में सदस्यता छोड़ने का लिंक होता है।",

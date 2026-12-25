@@ -179,10 +179,6 @@ export const countNexiCardDataRejections = (
       response.status >= 400
   ).length;
 
-export const countNexiServerErrors = (
-  responses: readonly NexiBuildResponse[]
-) => responses.filter(({ status }) => status >= 500).length;
-
 export const formatNexiBuildFailures = (
   responses: readonly NexiBuildResponse[]
 ) => {
@@ -203,6 +199,7 @@ export type NexiHostedPageState =
   | { readonly kind: "returned" }
   | { readonly kind: "provider-error-page" }
   | { readonly kind: "provider-failure-page" }
+  | { readonly kind: "provider-script-missing" }
   | { readonly kind: "card-submission-rejected" }
   | {
       readonly control: NexiHostedControl;
@@ -216,9 +213,11 @@ export type NexiHostedPageState =
 export type NexiHostedPageObservation = {
   // Card-data saves Nexi rejected since the driver started this payment.
   readonly cardDataRejections: number;
+  /** Nexi didn't deliver the script of the challenge page it opened last. */
+  readonly challengeScriptMissing: boolean;
   readonly isReturnUrl: boolean;
   readonly responses: readonly NexiBuildResponse[];
-  // Nexi's 5xx answers since the driver started this payment.
+  // 5xx answers of Nexi's own hosts since the driver started this payment.
   readonly serverErrors: number;
   readonly snapshot: string;
   readonly url?: string;
@@ -249,7 +248,12 @@ export const classifyNexiHostedPage = (
   if (observation.isReturnUrl) return { kind: "returned" };
   if (isNexiErrorPageUrl(observation.url))
     return { kind: "provider-error-page" };
-  if (!observation.snapshot.trim()) return { kind: "snapshot-unavailable" };
+  if (!observation.snapshot.trim())
+    return observation.challengeScriptMissing &&
+      observation.url !== undefined &&
+      isNexiHostedPaymentUrl(observation.url)
+      ? { kind: "provider-script-missing" }
+      : { kind: "snapshot-unavailable" };
 
   const nodes = parseNexiSnapshot(observation.snapshot);
   if (hasHeading(nodes, providerErrorPageHeadings))
@@ -305,6 +309,7 @@ export const isNexiHostedPaymentUrl = (url: string): boolean =>
 export const isTerminalNexiHostedPageState = (state: NexiHostedPageState) =>
   state.kind === "provider-error-page" ||
   state.kind === "provider-failure-page" ||
+  state.kind === "provider-script-missing" ||
   state.kind === "card-submission-rejected";
 
 export const toNexiHostedPageStateCode = (
@@ -317,6 +322,8 @@ export const toNexiHostedPageStateCode = (
       return "provider_error_page";
     case "provider-failure-page":
       return "provider_failure_page";
+    case "provider-script-missing":
+      return "provider_script_missing";
     case "card-submission-rejected":
       return "card_submission_rejected";
     case "control":
@@ -338,6 +345,8 @@ export const describeNexiHostedPageState = (state: NexiHostedPageState) => {
       return "Nexi rendered its payment error page";
     case "provider-failure-page":
       return "Nexi rendered its generic failure page";
+    case "provider-script-missing":
+      return "Nexi's challenge page is blank because Nexi did not deliver its script";
     case "card-submission-rejected":
       return "Nexi rejected the card-data save and left the card form inert";
     case "control":

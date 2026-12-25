@@ -64,9 +64,13 @@ export class UnlimitedPassWithdrawals extends Context.Service<
             .where(
               and(
                 eq(workspaceReservations.passId, passPurchases.id),
-                gte(
-                  workspaceReservations.serviceDate,
-                  passPurchases.accessEndsOn
+                or(
+                  gte(
+                    workspaceReservations.serviceDate,
+                    passPurchases.accessEndsOn
+                  ),
+                  // Staff moved the day past the cutoff before it was released.
+                  eq(workspaceReservations.reservationState, "cancelling")
                 ),
                 or(
                   // The release worker uses hold_expired when no provider hold was made.

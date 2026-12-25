@@ -27,7 +27,6 @@ import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "../../reservation/backend/workspace-reservation.service";
-import { WithdrawalRepository } from "../../withdrawal/backend/withdrawal.repository";
 import {
   InvitationResendRefused,
   ReservationInvitations,
@@ -60,7 +59,6 @@ const makeNoticeWorker = Effect.gen(function* () {
   const invites = yield* ReservationInvitees;
   const reservations = yield* WorkspaceReservationService;
   const orders = yield* WorkspaceReservationRepository;
-  const withdrawals = yield* WithdrawalRepository;
   const renderer = yield* ReservationInvitations;
   const transport = yield* ReservationInviteeNoticeTransport;
   const { ring } = yield* SealedStateKeys;
@@ -92,6 +90,12 @@ const makeNoticeWorker = Effect.gen(function* () {
         minutes: Math.min(2 ** Math.min(notice.attemptCount, 6), 60),
       }),
     });
+
+  /** Ends a notice that must not go out, or not again when it may be out already. */
+  const drop = (notice: Notice): DispatchOutcome =>
+    notice.requestStartedAt === null
+      ? { status: "skipped" }
+      : { status: "uncertain", reason: "not-replayable" };
 
   const restoredAccess = Effect.fnUntraced(function* (input: {
     readonly notice: typeof reservationInviteeNotices.$inferSelect;
@@ -145,9 +149,7 @@ const makeNoticeWorker = Effect.gen(function* () {
         !notice.explicitResend &&
         Temporal.Instant.compare(reservation.reservedUntil, now) <= 0)
     ) {
-      return requestStartedAt === null
-        ? { status: "skipped" }
-        : { status: "uncertain", reason: "not-replayable" };
+      return drop(notice);
     }
     const invitee = { ...candidate.value, email: candidate.value.email };
     const access =
@@ -235,10 +237,12 @@ const makeNoticeWorker = Effect.gen(function* () {
     now: Temporal.Instant,
     remaining: number,
     load: Effect.Effect<
-      {
-        readonly reservation: WorkspaceReservationDetails;
-        readonly candidate: Option.Option<ReservationInvitee>;
-      } | null,
+      | {
+          readonly reservation: WorkspaceReservationDetails;
+          readonly candidate: Option.Option<ReservationInvitee>;
+        }
+      | "withdrawn"
+      | null,
       unknown
     >
   ) {
@@ -252,11 +256,12 @@ const makeNoticeWorker = Effect.gen(function* () {
     const outcome: DispatchOutcome = expired
       ? { status: "uncertain", reason: "replay-expired" }
       : yield* load.pipe(
-          Effect.flatMap((booking) =>
-            booking
-              ? deliver(notice, booking.reservation, booking.candidate, now)
-              : Effect.succeed({ status: "retry" } as const)
-          ),
+          Effect.flatMap((booking) => {
+            if (booking === null)
+              return Effect.succeed({ status: "retry" } as const);
+            if (booking === "withdrawn") return Effect.succeed(drop(notice));
+            return deliver(notice, booking.reservation, booking.candidate, now);
+          }),
           Effect.timeout(Math.min(remaining, 8_000)),
           Effect.catch(() => Effect.succeed({ status: "retry" } as const))
         );
@@ -382,6 +387,13 @@ const makeNoticeWorker = Effect.gen(function* () {
           now,
           deadline - Date.now(),
           Effect.gen(function* () {
+            // A withdrawal is never undone, so nothing but the cancellation is
+            // news to a guest. Its own notice follows once the booking ends.
+            if (
+              notice.kind !== "cancellation" &&
+              (yield* orders.isWithdrawn(reservationId))
+            )
+              return "withdrawn" as const;
             if (notice.kind === "invitation") {
               const order = yield* orders.findById(reservationId);
               if (
@@ -395,11 +407,6 @@ const makeNoticeWorker = Effect.gen(function* () {
                     order.reservationDetails.kind !== "table")
                 )
                   return null;
-                const withdrawal = yield* withdrawals.findByContract({
-                  kind: "reservation",
-                  id: reservationId,
-                });
-                if (Option.isSome(withdrawal)) return null;
               }
             }
             const reservation =

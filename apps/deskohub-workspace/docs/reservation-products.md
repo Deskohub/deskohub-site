@@ -144,6 +144,16 @@ To make room on a future Prague date, Workspace can reassign unseated Open Space
 
 Availability includes a Team Table slot only when a table is clear or every blocker can be moved. Checkout checks live availability again and places the Team Table hold only after the moves have cleared its table. Reassignment preserves the Open Space booking, payment, and door code.
 
+Staff can change a held or confirmed booking directly in Dotypos. Workspace then follows the table, time, and seats shown there: a moved Team Table or Unlimited day blocks only its new table, and a cancelled booking frees its table. Automatic reassignment leaves alone any Unlimited day whose table, hours, or seats staff changed, or whose Workspace reference staff removed from the note. If staff clear an Unlimited day's table, the day keeps its last table until staff set another, because the member can still enter.
+
+A member whose Unlimited day staff moved to another table keeps access for that day. If staff move the day to another date, cancel it, or give it to another customer, access for the original day stops.
+
+Every change to a membership starts by reading the live Dotypos booking of each of its days. A day ends when its booking was cancelled, its date has passed, or staff gave it to another customer. Workspace never cancels or confirms a booking that belongs to another customer: the change goes on without that day. The membership's change history names every day that ended this way, and why. Giving a booking back to the member does not restore its day. If Dotypos cannot be read, the change stays pending. A refused extension ends no day.
+
+Cancelling or shortening a membership then cancels the days booked in Dotypos on or after the date it ends. The date shown in Dotypos decides: a day staff moved past the end is cancelled, and a day staff moved to an earlier date the member keeps stays booked. Workspace keeps following a day that stays, so a later cancellation, shortening, withdrawal, or change of holder includes it, and extending the membership over its original date does not book that day again while its booking is held. When a membership ends before it starts, all its days are cancelled.
+
+An extension that cannot finish cancels every booking it made, wherever staff moved it, and leaves the bookings the member already had. If staff cancel one of the days an extension relies on before it finishes, the extension fails. When Workspace cannot tell which booking it made, or cannot finish releasing a day, the change stays pending and its history names the days staff must check in Dotypos until they are resolved.
+
 ## Cross-family rules
 
 - The customer confirmation email contains a protected link to the dedicated reservation access page, never the door PIN itself. Once an authorized paid, locally and live-confirmed reservation has an issued PIN, the access page displays it together with the exact reservation access span, including any selected early setup. Igloohome's programmed AlgoPIN bounds alone determine when the lock accepts the code; there is no local display time gate, and display never extends the reserved use of the space. Payment redirects and fulfillment recovery remain on the separate reservation status page.

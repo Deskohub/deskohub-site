@@ -8,6 +8,7 @@ import type { PassTier } from "@deskohub/workspace-domain/features/passes/pass-o
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
+  type AnyColumn,
   and,
   count,
   eq,
@@ -16,6 +17,7 @@ import {
   isNull,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { Data, Effect } from "effect";
@@ -49,11 +51,16 @@ export type EntryPackWithdrawalCancellation = {
   readonly submittedOn: PlainDate;
 };
 
-/** Paid bookings through the withdrawal date are retained. Unspent holds end. */
+/**
+ * Paid bookings through the withdrawal date are retained. Unspent holds end.
+ * Takes one withdrawal's values, or its columns in a query over many.
+ */
 export const isEntryPackClaimCancelledByWithdrawal = ({
   passId,
   submittedOn,
-}: EntryPackWithdrawalCancellation) =>
+}:
+  | EntryPackWithdrawalCancellation
+  | { readonly passId: AnyColumn; readonly submittedOn: SQL }) =>
   and(
     eq(passEntryClaims.passId, passId),
     or(

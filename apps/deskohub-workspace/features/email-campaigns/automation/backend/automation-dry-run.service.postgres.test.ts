@@ -2647,7 +2647,12 @@ describe.skipIf(!testDatabase)(
           maxFiresPerHour: 1,
           firesMoreThanHourly: false,
         });
-        expect(dryRun.emails.map(({ locale }) => locale)).toEqual(["cs-CZ"]);
+        expect(dryRun.emails).toEqual([
+          expect.objectContaining({
+            locale: "cs-CZ",
+            preheader: "Co je nového",
+          }),
+        ]);
 
         const rows = new Map(
           (await rowsOf(started.previewId)).map((row) => [
@@ -2938,6 +2943,8 @@ describe.skipIf(!testDatabase)(
         expect(dryRun.status).toBe("completed");
         expect(dryRun.emails.map(({ locale }) => locale)).toContain("cs-CZ");
         for (const email of dryRun.emails) {
+          // The email has no preview line, so the report names none.
+          expect(email).not.toHaveProperty("preheader");
           expect(email.html).toContain(emailDiscountSampleCode);
           expect(email.text).toContain(emailDiscountSampleCode);
         }
@@ -3117,7 +3124,9 @@ describe.skipIf(!testDatabase)(
           }
           const wire = Schema.encodeSync(AutomationDryRunWire)(report);
           expect(wire.emails).toHaveLength(campaignLocales.length);
-          expect(wire.emails[0]).not.toHaveProperty("preheader");
+          expect(wire.emails.map(({ preheader }) => preheader)).toEqual(
+            report.emails.map(({ preheader }) => preheader)
+          );
           await query(
             db
               .update(customerMarketingConsents)

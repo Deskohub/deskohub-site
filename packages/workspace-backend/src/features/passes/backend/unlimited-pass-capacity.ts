@@ -1,4 +1,8 @@
-import type { DotyposTableId } from "@deskohub/dotypos";
+import {
+  type DotyposReservationId,
+  DotyposService,
+  type DotyposTableId,
+} from "@deskohub/dotypos";
 import {
   type WorkspaceProductMonitorOption,
   workspaceProductMonitorOptions,
@@ -36,7 +40,7 @@ import {
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import {
   getBookingsWithCapacityClaims,
-  observePassDayInventory,
+  observeCapacityInventory,
 } from "./pass-day-capacity-bookings";
 
 export type UnlimitedPassCapacitySelection =
@@ -85,8 +89,15 @@ const getCapacityQuery = (
 const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
   dates: Arr.NonEmptyReadonlyArray<Temporal.PlainDate>,
   now: Temporal.Instant,
-  supersedeOrderId?: OrderId
+  {
+    supersedeOrderId,
+    lostReservationIds,
+  }: {
+    readonly supersedeOrderId?: OrderId;
+    readonly lostReservationIds?: ReadonlySet<DotyposReservationId>;
+  } = {}
 ) {
+  const dotypos = yield* DotyposService;
   const inventory = yield* makeProviderInventory;
   const workspaceReservations = yield* WorkspaceReservationRepository;
   const first = Arr.headNonEmpty(dates);
@@ -101,8 +112,9 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
   const reads = yield* Effect.all(
     {
       tables: inventory.tables,
-      observations: observePassDayInventory(
+      observations: observeCapacityInventory(
         workspaceReservations,
+        dotypos.getReservationsByIds,
         inventory.listActiveReservationsOverlapping({
           startDate: new Date(
             getOccupancyWindow(
@@ -115,7 +127,11 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
             ).endsAt
           ),
         }),
-        intents
+        intents.filter(
+          ({ providerReservationId }) =>
+            !providerReservationId ||
+            !lostReservationIds?.has(providerReservationId)
+        )
       ),
       limitations: inventory.listLimitations({
         from: first.toString(),
@@ -137,7 +153,11 @@ const loadUnlimitedInventory = Effect.fn("loadUnlimitedInventory")(function* (
     ),
     bookings: getBookingsWithCapacityClaims(
       excludeDotyposReservationsById(observations.reservations, expiredIds),
-      { passDayIntents: observations.passDayIntents, localTableClaims },
+      {
+        passDayIntents: observations.passDayIntents,
+        localTableClaims,
+        teamTableReservationIds: observations.teamTableReservationIds,
+      },
       supersedeOrderId
     ),
   };
@@ -260,11 +280,7 @@ export const getBookableUnlimitedStarts = Effect.fn(
   const { dayCount, dates } = yield* getStartRangeDates(input);
   if (!dayCount || !Arr.isReadonlyArrayNonEmpty(dates)) return [];
   const now = Temporal.Now.instant();
-  const inventory = yield* loadUnlimitedInventory(
-    dates,
-    now,
-    input.supersedeOrderId
-  );
+  const inventory = yield* loadUnlimitedInventory(dates, now, input);
   const { days } = yield* evaluateUnlimitedCapacity(
     input.selection,
     dates,
@@ -282,7 +298,7 @@ export const getBookableUnlimitedStartMatrix = Effect.fn(
   const now = Temporal.Now.instant();
   const inventory =
     dayCount && Arr.isReadonlyArrayNonEmpty(dates)
-      ? yield* loadUnlimitedInventory(dates, now, input.supersedeOrderId)
+      ? yield* loadUnlimitedInventory(dates, now, input)
       : undefined;
   const read = (selection: UnlimitedPassCapacitySelection) =>
     inventory
@@ -316,7 +332,8 @@ const getPassDates = (startDate: Temporal.PlainDate) =>
 const allocateUnlimitedPass = Effect.fn("allocateUnlimitedPass")(function* (
   selection: UnlimitedPassCapacitySelection,
   dates: readonly Temporal.PlainDate[],
-  preferredDeskId?: DotyposTableId
+  preferredDeskId?: DotyposTableId,
+  lostReservationIds?: ReadonlySet<DotyposReservationId>
 ) {
   if (!Arr.isReadonlyArrayNonEmpty(dates)) {
     return yield* new UnlimitedPassCapacityUnavailable({
@@ -325,7 +342,9 @@ const allocateUnlimitedPass = Effect.fn("allocateUnlimitedPass")(function* (
     });
   }
   const now = Temporal.Now.instant();
-  const inventory = yield* loadUnlimitedInventory(dates, now);
+  const inventory = yield* loadUnlimitedInventory(dates, now, {
+    lostReservationIds,
+  });
   const { tables, days } = yield* evaluateUnlimitedCapacity(
     selection,
     dates,
@@ -431,14 +450,22 @@ export const withUnlimitedPassCapacityForDates = <A, E, R>(
     selection,
     dates,
     preferredDeskId,
+    lostReservationIds,
   }: {
     readonly selection: UnlimitedPassCapacitySelection;
     readonly dates: readonly Temporal.PlainDate[];
     readonly preferredDeskId?: DotyposTableId;
+    /** Bookings of days `save` ends, which keep no seat of their own. */
+    readonly lostReservationIds?: ReadonlySet<DotyposReservationId>;
   },
   save: (plan: UnlimitedPassCapacityPlan) => Effect.Effect<A, E, R>
 ) =>
-  allocateUnlimitedPass(selection, dates, preferredDeskId).pipe(
+  allocateUnlimitedPass(
+    selection,
+    dates,
+    preferredDeskId,
+    lostReservationIds
+  ).pipe(
     Effect.flatMap(save),
     WorkspaceLockSections.reservationCapacity(dates)
   );

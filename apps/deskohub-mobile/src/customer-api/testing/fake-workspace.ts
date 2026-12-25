@@ -1020,8 +1020,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
         )
         .handle("getWithdrawalQuote", ({ params }) =>
           Effect.andThen(
-            Effect.promise(
-              () => workspace.withdrawalQuoteDelay ?? Promise.resolve()
+            Effect.andThen(
+              linkedAccount,
+              Effect.promise(
+                () => workspace.withdrawalQuoteDelay ?? Promise.resolve()
+              )
             ),
             Effect.suspend(() => {
               const answer = workspace.withdrawalFor(params.orderId);
@@ -1033,8 +1036,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
         )
         .handle("withdrawFromReservation", ({ params, payload }) =>
           Effect.andThen(
-            Effect.promise(
-              () => workspace.withdrawalDelay ?? Promise.resolve()
+            Effect.andThen(
+              linkedAccount,
+              Effect.promise(
+                () => workspace.withdrawalDelay ?? Promise.resolve()
+              )
             ),
             Effect.suspend(
               (): Effect.Effect<

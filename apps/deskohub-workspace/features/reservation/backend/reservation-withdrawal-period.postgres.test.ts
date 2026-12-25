@@ -30,10 +30,16 @@ import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
-/** An office booked from tomorrow for three days. */
 const now = Temporal.Now.instant();
-const reservedFrom = now.add({ hours: 24 });
-const reservedUntil = reservedFrom.add({ hours: 72 });
+/** An office booked for three days, from tomorrow or over since yesterday. */
+const upcoming = {
+  reservedFrom: now.add({ hours: 24 }),
+  reservedUntil: now.add({ hours: 96 }),
+};
+const used = {
+  reservedFrom: now.subtract({ hours: 96 }),
+  reservedUntil: now.subtract({ hours: 24 }),
+};
 const details = { kind: "office", seats: 1, dayCount: 3 } as const;
 
 const ago = (days: number) =>
@@ -46,6 +52,7 @@ describe.skipIf(!testDatabase)(
     const { db, pool } = testDatabase;
     const reservationIds: WorkspaceReservationId[] = [];
     const accountIds: CustomerAccountId[] = [];
+    const intervals = new Map<WorkspaceReservationId, typeof upcoming>();
 
     afterAll(async () => {
       await pool.query(
@@ -68,13 +75,15 @@ describe.skipIf(!testDatabase)(
           LegalEvidenceEventRepository.Default,
           PaymentAttemptRepository.Default,
           Layer.mock(ReservationBookingDetails, {
-            read: ({ dotyposReservationId, reservationDetails }) => {
-              if (!dotyposReservationId) throw new Error("No Dotypos booking.");
+            read: ({ id, dotyposReservationId, reservationDetails }) => {
+              const interval = intervals.get(id);
+              if (!dotyposReservationId || !interval) {
+                throw new Error("No Dotypos booking.");
+              }
               return Effect.succeed({
                 dotyposReservationId,
                 reservationDetails,
-                reservedFrom,
-                reservedUntil,
+                ...interval,
                 seats: 1,
               });
             },
@@ -102,7 +111,17 @@ describe.skipIf(!testDatabase)(
     ) => Effect.runPromise(effect.pipe(Effect.provide(services)));
 
     /** A paid booking whose confirmation was sent and not yet reported. */
-    const bookAwaitingDelivery = async (paidAt: Temporal.Instant) => {
+    const bookAwaitingDelivery = async (
+      paidAt: Temporal.Instant,
+      {
+        interval = upcoming,
+        earlyStart = false,
+      }: {
+        readonly interval?: typeof upcoming;
+        /** The customer asked for the service within the withdrawal period. */
+        readonly earlyStart?: boolean;
+      } = {}
+    ) => {
       const accountId = await Effect.runPromise(
         workspaceFixtures(db).customerAccount()
       );
@@ -122,6 +141,7 @@ describe.skipIf(!testDatabase)(
         })
       );
       reservationIds.push(id);
+      intervals.set(id, interval);
       const [attempt] = await Effect.runPromise(
         db
           .insert(paymentAttempts)
@@ -155,12 +175,13 @@ describe.skipIf(!testDatabase)(
           acceptedAt: paidAt,
           locale: "en-US",
           source: paymentSubmitLegalEvidenceSource,
-          acknowledgements: {},
+          acknowledgements: earlyStart ? { earlyPerformanceConsent: true } : {},
         })
       );
       return {
         accountId,
         id,
+        interval,
         deliveryId: reservation.activeCustomerEmailDeliveryId,
       };
     };
@@ -180,9 +201,11 @@ describe.skipIf(!testDatabase)(
     const readStanding = ({
       accountId,
       id,
+      interval,
     }: {
       readonly accountId: CustomerAccountId;
       readonly id: WorkspaceReservationId;
+      readonly interval: typeof upcoming;
     }) =>
       run(
         Effect.gen(function* () {
@@ -199,8 +222,7 @@ describe.skipIf(!testDatabase)(
                   ...row,
                   id,
                   reservationDetails: details,
-                  reservedFrom,
-                  reservedUntil,
+                  ...interval,
                 },
               ],
             });
@@ -233,6 +255,25 @@ describe.skipIf(!testDatabase)(
         quoted: cutoff(deliveredAt),
       });
     });
+
+    test.each([
+      { earlyStart: true, eligible: false },
+      { earlyStart: false, eligible: true },
+    ])(
+      "offers a used booking within the period only without an early-start request (requested: $earlyStart)",
+      async ({ earlyStart, eligible }) => {
+        const booking = await bookAwaitingDelivery(ago(6), {
+          interval: used,
+          earlyStart,
+        });
+        const deliveredAt = ago(5);
+        await run(reportDelivered(booking.deliveryId, deliveredAt));
+        expect(await readStanding(booking)).toEqual({
+          listed: { eligible, periodEndsAt: cutoff(deliveredAt) },
+          quoted: eligible ? cutoff(deliveredAt) : "performance_started",
+        });
+      }
+    );
 
     test("ends when the period since an early delivery is over", async () => {
       const booking = await bookAwaitingDelivery(ago(40));

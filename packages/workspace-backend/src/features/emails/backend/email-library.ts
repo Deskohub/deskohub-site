@@ -3,6 +3,7 @@ import {
   EmailDraft,
   type EmailId,
   type EmailValueSnapshot,
+  SavedEmailDraft,
 } from "@deskohub/workspace-admin-api";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { discounts } from "@deskohub/workspace-backend/db/schema";
@@ -29,7 +30,7 @@ export const emailDraftToJson = (draft: EmailDraft) =>
   );
 
 /** A draft Workspace RPC carried as JSON. */
-export const emailDraftFromJson = Schema.decodeUnknownEffect(EmailDraft);
+export const emailDraftFromJson = Schema.decodeUnknownEffect(SavedEmailDraft);
 
 /** The reusable emails that aren't archived, by title, with their latest published version. */
 export const listReusableEmails = Effect.flatMap(WorkspaceDatabase, ({ db }) =>
@@ -71,7 +72,7 @@ export const readReusableEmail = Effect.fn("readReusableEmail")(function* (
   return Option.some({
     emailId,
     title: email.title,
-    draft: email.draft,
+    draft: yield* emailDraftFromJson(email.draft),
     publishedVersion: published?.versionNumber ?? null,
     publishedImageSources: published
       ? emailImages(published.document).map(({ source }) => source)

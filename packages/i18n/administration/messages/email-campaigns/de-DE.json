@@ -974,6 +974,7 @@
   "emailCampaignsComposerOperationalReasonLabel": "Grund in der Fußzeile",
   "emailCampaignsComposerPreheaderHint": "Die meisten E-Mail-Postfächer zeigen ihn nach dem Betreff an.",
   "emailCampaignsComposerPreheaderLabel": "Vorschautext",
+  "emailCampaignsComposerPurposeKept": "In mindestens einer Sprache stimmt dieser Text noch mit der E-Mail überein, aus der er stammt, und behält deshalb deren Zweck. Ein anderer Zweck lässt sich erst auswählen, wenn der Text in allen Sprachen geändert ist.",
   "emailCampaignsComposerPurposeLabel": "Zweck",
   "emailCampaignsComposerPurposeMarketing": "Marketing",
   "emailCampaignsComposerPurposeMarketingDescription": "Nur Kunden mit Marketing-Einwilligung. Jede E-Mail enthält einen Link zum Abbestellen.",

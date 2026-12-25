@@ -14,6 +14,7 @@ import {
   CampaignBodyNode as CampaignBodyNodeSchema,
   campaignBodyFormatVersion,
 } from "../../body/campaign-body-document";
+import { campaignBodySchema } from "../../body/campaign-body-extensions";
 import {
   type CampaignBodyIssue,
   campaignBodyIssues,
@@ -113,12 +114,38 @@ export const campaignComposerFieldsFromCampaign = (
   ),
 });
 
-/** The locale has any text, so saving keeps it as campaign content. */
-export const hasLocaleContent = (fields: CampaignComposerLocaleFields) =>
+/** The locale has a subject, a preheader or a body. */
+export const hasLocaleText = (fields: CampaignComposerLocaleFields) =>
   fields.subject.trim().length > 0 ||
   fields.preheader.trim().length > 0 ||
-  fields.operationalReason.trim().length > 0 ||
   !isCampaignBodyEmpty(fields.body);
+
+/** The locale has anything written, so saving keeps it as campaign content. */
+export const hasLocaleContent = (fields: CampaignComposerLocaleFields) =>
+  hasLocaleText(fields) || fields.operationalReason.trim().length > 0;
+
+/**
+ * Whether one locale's subject, preheader and body read the same. Bodies
+ * compare as the editor reads them: it spells out attributes a stored body
+ * leaves out, so undoing an edit doesn't bring back the same JSON.
+ */
+export const isSameLocaleText = (
+  a: CampaignComposerLocaleFields,
+  b: CampaignComposerLocaleFields
+) =>
+  a.subject.trim() === b.subject.trim() &&
+  a.preheader.trim() === b.preheader.trim() &&
+  campaignBodySchema
+    .nodeFromJSON(a.body)
+    .eq(campaignBodySchema.nodeFromJSON(b.body));
+
+/** Whether one locale reads the same, down to its operational reason. */
+export const isSameLocaleContent = (
+  a: CampaignComposerLocaleFields,
+  b: CampaignComposerLocaleFields
+) =>
+  a.operationalReason.trim() === b.operationalReason.trim() &&
+  isSameLocaleText(a, b);
 
 /**
  * The locales the composer edits. An audience restricted to one locale needs
