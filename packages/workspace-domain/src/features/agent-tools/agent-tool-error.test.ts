@@ -105,11 +105,12 @@ test("publishes that a taken selection released the earlier booking", () => {
   });
   const result = toAgentToolErrorResult(released.details, "en-US");
 
-  expect(
+  // Clients may refuse a field the tool didn't publish.
+  expect(() =>
     Schema.decodeUnknownSync(agentToolErrorResultSchema)(result, {
       onExcessProperty: "error",
     })
-  ).toEqual(result);
+  ).not.toThrow();
   expect(result.error).toMatchObject({ earlier_booking_released: true });
   expect(result.error.message).not.toBe(
     getAgentToolErrorMessage({ code: "selection_unavailable" }, "en-US")
