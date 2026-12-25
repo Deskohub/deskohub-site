@@ -116,7 +116,7 @@ const createOnceMoreAfterFault = <A>(
   create.pipe(
     Effect.catchIf(
       (error) => error.creationFaulted === true,
-      Effect.fnUntraced(function* (error) {
+      Effect.fnUntraced(function* (error: PaymentProviderError) {
         const found = yield* holdsOrder.pipe(Effect.orElseSucceed(() => true));
         if (found) return yield* error;
         yield* Effect.logWarning(

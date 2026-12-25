@@ -1044,7 +1044,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
       if (unopenedAttempt) {
         // The payment keeps the consent, price and claims it was admitted
         // with; the buyer still has to accept the current terms.
-        yield* paymentConsent;
+        yield* Effect.asVoid(paymentConsent);
         const contact = yield* readContact;
         return yield* sessions
           .start({
