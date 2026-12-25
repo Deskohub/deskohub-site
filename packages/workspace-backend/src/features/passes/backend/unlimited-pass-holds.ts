@@ -5,11 +5,6 @@ import {
 } from "@deskohub/dotypos";
 import { passValidityEnd } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
 import {
-  ambiguousPassDayHoldCode,
-  givenAwayPassDayCode,
-  rejectedPassDayHoldCode,
-} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
-import {
   type PassTier,
   unlimitedPassDays,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
@@ -25,6 +20,7 @@ import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Data, Effect, Array as EffectArray, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { type passPurchases, workspaceReservations } from "../../../db/schema";
+import { holdOutcomeColumns } from "../../reservation/backend/hold-outcome";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
 import {
   hasUnlimitedPassDayMarker,
@@ -270,14 +266,12 @@ export const attemptUnlimitedPassHolds = Effect.fn("attemptUnlimitedPassHolds")(
     const { matches } = yield* observePassDayHolds(
       purchase,
       rows.filter(
-        (row) =>
-          !row.dotyposReservationId &&
-          row.failureCode !== ambiguousPassDayHoldCode
+        (row) => !row.dotyposReservationId && row.holdOutcome !== "ambiguous"
       ),
       booked && spanOf(rows)
     );
     const attachHold = Effect.fnUntraced(function* (row: PassDay) {
-      if (row.failureCode === ambiguousPassDayHoldCode) {
+      if (row.holdOutcome === "ambiguous") {
         return yield* new UnlimitedPassHoldsUnavailable({
           reason: "unfinished",
         });
@@ -354,7 +348,7 @@ export const attemptUnlimitedPassHolds = Effect.fn("attemptUnlimitedPassHolds")(
                   yield* db
                     .update(workspaceReservations)
                     .set({
-                      failureCode: rejectedPassDayHoldCode,
+                      ...holdOutcomeColumns("rejected"),
                       reservationState: "hold_expired",
                       reservationHoldExpiredAt: failedAt,
                       updatedAt: failedAt,
@@ -484,11 +478,11 @@ const isBookingNeverMade = (
  * a booking it leaves out may still hold a seat.
  */
 const findBookingToRelease = (
-  { failureCode }: PassDay,
+  { holdOutcome }: PassDay,
   bookings: readonly DotyposReservation[]
 ) => {
   if (bookings.length <= 1)
-    return failureCode === ambiguousPassDayHoldCode ? undefined : bookings[0];
+    return holdOutcome === "ambiguous" ? undefined : bookings[0];
   const live = bookings.filter(({ status }) => status !== "CANCELLED");
   return live.length <= 1 ? (live[0] ?? bookings[0]) : undefined;
 };
@@ -623,7 +617,7 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
       isReleased(day, day.serviceDate)
     );
     const observable = unattached.filter(
-      ({ failureCode }) => failureCode !== ambiguousPassDayHoldCode
+      ({ holdOutcome }) => holdOutcome !== "ambiguous"
     );
     const checkedAt = yield* currentInstant;
     const lookup = yield* Effect.result(
@@ -638,7 +632,7 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
       unattached.filter(
         (day) =>
           day.passDayHoldRequestedAt &&
-          (day.failureCode === ambiguousPassDayHoldCode || observed)
+          (day.holdOutcome === "ambiguous" || observed)
       )
     );
     const releaseUnattached = Effect.fnUntraced(function* (day: PassDay) {
@@ -666,7 +660,7 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
           ]);
         // Both lookups answered, and neither showed a booking.
         const isMissing =
-          day.failureCode !== ambiguousPassDayHoldCode &&
+          day.holdOutcome !== "ambiguous" &&
           marked !== undefined &&
           bookings.length === 0;
         return isMissing && isBookingNeverMade(day, checkedAt)
@@ -739,7 +733,7 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
         if (givenAway.length === 0) return;
         yield* db
           .update(workspaceReservations)
-          .set({ failureCode: givenAwayPassDayCode })
+          .set({ ...holdOutcomeColumns("given_away") })
           .where(
             and(
               eq(workspaceReservations.passId, purchase.id),

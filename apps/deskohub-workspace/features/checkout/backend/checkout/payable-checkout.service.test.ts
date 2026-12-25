@@ -8,6 +8,7 @@ import {
   DotyposReservationIdSchema,
   DotyposService,
 } from "@deskohub/dotypos";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
@@ -20,7 +21,6 @@ import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -135,7 +135,7 @@ const runPayableCheckout = <A, E>(
                 now
               ),
               state: "failed",
-              failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+              ...unpaidOutcomeColumns("fallback_eligible"),
             }),
         }),
         TestSealedStateKeys
@@ -295,7 +295,7 @@ describe("PayableCheckout.reconfirm", () => {
           id: retriedAttemptId,
           provider: "nexi",
           state: "failed",
-          failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+          unpaidOutcome: "fallback_eligible",
         },
       },
     });

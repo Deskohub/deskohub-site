@@ -66,7 +66,6 @@ import {
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   type CheckoutReservationStatusKind,
@@ -859,8 +858,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       .findNewestForReservation(reservation.id)
       .pipe(
         Effect.map(
-          (attempt) =>
-            attempt?.failureCode === paymentUnfinishedAtBankStepFailureCode
+          (attempt) => attempt?.unpaidOutcome === "bank_step_unfinished"
         )
       );
 

@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 import { meetingRoomEmailDetails } from "@/emails/_components/reservation-email-details";
 import { renderWorkspaceEmailDetailsText } from "@/emails/workspace-email-detail";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import {
   formatReservationDisplayDate,
@@ -672,7 +671,7 @@ const restartSandboxRejectedPayment = (
       state.checkoutRow = yield* retireRejectedAttempt(
         orderId,
         paymentAttemptId,
-        NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+        { fallback: true }
       );
       yield* openPage(browser, config, statusPageUrl, {
         timeoutMs: config.timeouts.browserNavigation,

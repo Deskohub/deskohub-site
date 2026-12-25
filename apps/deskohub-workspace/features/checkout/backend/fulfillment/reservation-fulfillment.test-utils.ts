@@ -106,6 +106,7 @@ export const bouncedReservationFixture = (
   fulfillmentState: "failed",
   fulfilledAt: null,
   fulfillmentFailedAt: failedAt,
+  fulfillmentEmailFailed: true,
   fulfillmentFailureCode: "fulfillment_email_failed",
   updatedAt: Temporal.Now.instant(),
 });
@@ -118,5 +119,7 @@ export const deliveredReservationFixture = (
   fulfillmentState: "fulfilled",
   fulfilledAt,
   fulfillmentFailureCode: null,
+  fulfillmentEmailFailed: false,
+  holdOutcome: null,
   updatedAt: Temporal.Now.instant(),
 });

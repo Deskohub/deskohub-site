@@ -93,7 +93,6 @@ import {
   WorkspaceTableUnavailableError,
 } from "./workspace-availability.service";
 import {
-  entryPackAttachCancellationFailureCode,
   type IWorkspaceReservationRepository,
   WorkspaceReservationRepository,
   WorkspaceReservationStateError,
@@ -1490,7 +1489,7 @@ describe.skipIf(!postgresDatabase)(
         const [failed] = await rowsOf(author);
         expect(failed).toMatchObject({
           reservationState: "cancellation_failed",
-          failureCode: entryPackAttachCancellationFailureCode,
+          holdOutcome: "cancellation_owed",
           dotyposReservationId: dotypos.createdHolds[0],
         });
         const cleanup = ReservationHoldCleanupService.Default.pipe(
@@ -1570,7 +1569,7 @@ describe.skipIf(!postgresDatabase)(
         expect((await sweep()).failed).toBeGreaterThanOrEqual(1);
         expect(await rowOf(failed.id)).toMatchObject({
           reservationState: "cancellation_failed",
-          failureCode: entryPackAttachCancellationFailureCode,
+          holdOutcome: "cancellation_owed",
         });
         expect((await sweep()).cancelled).toBeGreaterThanOrEqual(1);
         expect(await rowOf(failed.id)).toMatchObject({

@@ -68,7 +68,7 @@ export type AdministrationOverview = AdministrationReservationOverview & {
 
 type AdministrationOverviewRow = Pick<
   WorkspaceReservationRow,
-  | "failureCode"
+  | "holdOutcome"
   | "fulfilledAt"
   | "fulfillmentState"
   | "paymentState"
@@ -236,7 +236,7 @@ export const makeAdministrationOverviewReads = Effect.gen(function* () {
       .select({
         id: workspaceReservations.dotyposReservationId,
         customerId: workspaceReservations.dotyposCustomerId,
-        failureCode: workspaceReservations.failureCode,
+        holdOutcome: workspaceReservations.holdOutcome,
         fulfillmentState: workspaceReservations.fulfillmentState,
         fulfilledAt: workspaceReservations.fulfilledAt,
         paymentState: workspaceReservations.paymentState,

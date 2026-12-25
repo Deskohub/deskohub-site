@@ -29,6 +29,7 @@ import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payme
 import { PaymentProviders } from "../../checkout/backend/payment/payment-provider";
 import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "../../checkout/backend/payment/provider-payment-finalization.service";
+import { unpaidOutcomeColumns } from "../../checkout/backend/payment/unpaid-outcome";
 import {
   isProviderPaymentAttempt,
   toPaymentAttempt,
@@ -270,7 +271,7 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             orderId,
             id: paymentAttemptId,
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
             fromAttemptStates: ["pending"],
           });
         }

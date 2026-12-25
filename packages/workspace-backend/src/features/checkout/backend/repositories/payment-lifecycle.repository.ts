@@ -1,7 +1,6 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { getWorkspaceProductKey } from "@deskohub/workspace-domain/features/checkout/product-identity";
 import type { DiscountApplicationId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import {
@@ -25,6 +24,7 @@ import {
   WorkspaceDatabase,
   WorkspaceTransaction,
 } from "../../../../db/database.service";
+import type { PaymentAttemptUnpaidOutcome } from "../../../../db/schema";
 import {
   discountApplications,
   discountCodeRedemptions,
@@ -62,12 +62,17 @@ import {
   lockEntryPackForPayment,
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
+import { explainedFailureColumns } from "../../../reservation/backend/hold-outcome";
 import { FioPollWake } from "../fio/fio-poll-wake.service";
 import { newestPaymentAttemptsFirst } from "../newest-payment-attempt";
 import type {
   PaymentProvider,
   RetriedPaymentAttempt,
 } from "../payment/payment-provider";
+import {
+  explainedEndingColumns,
+  unpaidOutcomeColumns,
+} from "../payment/unpaid-outcome";
 import {
   type PaymentAttempt,
   toPaymentAttempt,
@@ -87,7 +92,6 @@ import {
   type NonTerminalPaymentAttemptState,
   PaymentLifecycleStateError,
   type PaymentLifecycleTransition,
-  paymentUnfinishedAtBankStepFailureCode,
   publicPaymentWindowExpiredFailureCode,
 } from "./payment-lifecycle-state";
 import { PaymentTerminalTransitions } from "./payment-terminal-transitions";
@@ -247,20 +251,19 @@ export interface IPaymentLifecycleRepository {
   /**
    * Expire both exposed methods and release the order's accepted claims once.
    * A payment that still arrives on either is recovered, or only refunded when
-   * `failureCode` says the bank step stayed unfinished.
+   * the customer left the bank step unfinished.
    */
   readonly expirePublicPaymentWindow: (input: {
     readonly orderId: OrderId;
     readonly checkedAt: Temporal.Instant;
-    readonly failureCode?:
-      | typeof publicPaymentWindowExpiredFailureCode
-      | typeof paymentUnfinishedAtBankStepFailureCode;
+    readonly bankStepUnfinished?: boolean;
   }) => Effect.Effect<boolean, PaymentLifecycleRepositoryError>;
   readonly markTerminal: (input: {
     readonly id: PaymentAttemptId;
     readonly orderId: OrderId;
     readonly state: "failed" | "cancelled" | "expired";
     readonly failureCode: string;
+    readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
     readonly webhookEventId?: string;
     readonly providerOperationId?: string;
     readonly providerStatus?: string;
@@ -376,12 +379,17 @@ const admitLatePublicSettlement = Effect.fnUntraced(function* (
     return attempt ? toPaymentAttempt(attempt) : undefined;
   }
 
+  const bankStepUnfinished = eq(
+    paymentAttempts.unpaidOutcome,
+    "bank_step_unfinished"
+  );
   const [attempt] = yield* db
     .update(paymentAttempts)
     .set({
       state: "expired",
       // Recovery only refunds an attempt cleanup gave up on.
-      failureCode: sql`case when ${paymentAttempts.failureCode} = ${paymentUnfinishedAtBankStepFailureCode} then ${paymentAttempts.failureCode} else ${publicPaymentWindowExpiredFailureCode} end`,
+      failureCode: sql`case when ${bankStepUnfinished} then ${paymentAttempts.failureCode} else ${publicPaymentWindowExpiredFailureCode} end`,
+      unpaidOutcome: sql`case when ${bankStepUnfinished} then ${paymentAttempts.unpaidOutcome} end`,
       updatedAt: input.paidAt,
     })
     .where(
@@ -478,7 +486,7 @@ const requireCardSettlementRefund = Effect.fnUntraced(function* (
       ...(!alreadyPaid && {
         state: "paid",
         refundState: "required",
-        failureCode: null,
+        ...explainedEndingColumns(null),
         updatedAt: input.paidAt,
       }),
     })
@@ -620,7 +628,7 @@ export class PaymentLifecycleRepository extends Context.Service<
                 .select({
                   id: paymentAttempts.id,
                   state: paymentAttempts.state,
-                  failureCode: paymentAttempts.failureCode,
+                  unpaidOutcome: paymentAttempts.unpaidOutcome,
                 })
                 .from(paymentAttempts)
                 .where(
@@ -635,9 +643,8 @@ export class PaymentLifecycleRepository extends Context.Service<
                 reservation.activePaymentAttemptId !== null ||
                 newest?.id !== input.retriedAttempt.id ||
                 !isEndedUnpaidPaymentState(newest.state) ||
-                (input.retriedAttempt.failureCode ===
-                  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE &&
-                  newest.failureCode !== NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE)
+                (input.retriedAttempt.unpaidOutcome === "fallback_eligible" &&
+                  newest.unpaidOutcome !== "fallback_eligible")
               ) {
                 return yield* new PaymentLifecycleStateError({
                   operation:
@@ -1099,7 +1106,7 @@ export class PaymentLifecycleRepository extends Context.Service<
                 activePaymentAttemptId: attemptRow.id,
                 paymentState: "paid",
                 paidAt,
-                failureCode: null,
+                ...explainedFailureColumns(null),
                 updatedAt: paidAt,
               })
               .where(
@@ -1374,7 +1381,7 @@ export class PaymentLifecycleRepository extends Context.Service<
                 .set({
                   paymentState: "paid",
                   paidAt: input.paidAt,
-                  failureCode: null,
+                  ...explainedFailureColumns(null),
                   updatedAt: input.paidAt,
                 })
                 .where(
@@ -1515,11 +1522,14 @@ export class PaymentLifecycleRepository extends Context.Service<
       )(function* ({
         orderId,
         checkedAt,
-        failureCode = publicPaymentWindowExpiredFailureCode,
+        bankStepUnfinished,
       }: Parameters<
         IPaymentLifecycleRepository["expirePublicPaymentWindow"]
       >[0]) {
         const workspaceReservationId = reservationIdForOrder(orderId);
+        const ending = bankStepUnfinished
+          ? unpaidOutcomeColumns("bank_step_unfinished")
+          : explainedEndingColumns(publicPaymentWindowExpiredFailureCode);
         return yield* transaction(
           Effect.gen(function* () {
             const [window] = yield* db
@@ -1571,7 +1581,7 @@ export class PaymentLifecycleRepository extends Context.Service<
               .update(paymentAttempts)
               .set({
                 state: "expired",
-                failureCode,
+                ...ending,
                 updatedAt: checkedAt,
               })
               .where(
@@ -1584,7 +1594,7 @@ export class PaymentLifecycleRepository extends Context.Service<
               .update(workspaceReservations)
               .set({
                 paymentState: "expired",
-                failureCode,
+                ...explainedFailureColumns(ending.failureCode),
                 updatedAt: checkedAt,
               })
               .where(eq(workspaceReservations.id, workspaceReservationId));
@@ -1592,7 +1602,7 @@ export class PaymentLifecycleRepository extends Context.Service<
               yield* releaseWindowClaims(
                 reservation.activePaymentAttemptId,
                 checkedAt,
-                failureCode
+                ending.failureCode
               );
             }
             return true;

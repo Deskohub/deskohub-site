@@ -36,16 +36,6 @@ export class PaymentLifecycleStateError extends Data.TaggedError(
 
 export const publicPaymentWindowExpiredFailureCode =
   "public_payment_window_expired";
-export const paymentAbandonedAfterProviderCutoffFailureCode =
-  "payment_abandoned_after_provider_cutoff";
-/**
- * Cleanup ended an attempt the bank neither confirmed nor refused and released
- * its hold. A payment that still arrives on it is only ever refunded, so the
- * attempt keeps this code, not the reservation, whose own code changes when
- * the release fails.
- */
-export const paymentUnfinishedAtBankStepFailureCode =
-  "payment_unfinished_at_bank_step";
 
 export interface PaymentLifecycleTransition {
   readonly attempt: PaymentAttempt;

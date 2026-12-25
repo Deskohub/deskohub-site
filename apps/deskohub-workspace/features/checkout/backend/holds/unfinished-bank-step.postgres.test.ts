@@ -13,6 +13,8 @@ import {
   type NexiOrderAnswer,
   nexiAnswering,
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -319,7 +321,7 @@ describe.skipIf(!testDatabase)(
           reservation: {
             reservationState: "held",
             paymentState: "pending",
-            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+            ...holdOutcomeColumns("payment_unconfirmed"),
           },
           attempt: { state: "pending" },
         });
@@ -343,7 +345,7 @@ describe.skipIf(!testDatabase)(
           },
           attempt: {
             state: "expired",
-            failureCode: "payment_unfinished_at_bank_step",
+            ...unpaidOutcomeColumns("bank_step_unfinished"),
           },
         });
       });
@@ -398,10 +400,10 @@ describe.skipIf(!testDatabase)(
           expect(cancelReservation).not.toHaveBeenCalled();
           const { reservation, attempt } = await read(booking);
           expect(attempt.state).toBe("pending");
-          // This code shows staff that the payment needs review.
+          // This outcome shows staff that the payment needs review.
           expect(reservation).toMatchObject({
             reservationState: "held",
-            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+            ...holdOutcomeColumns("payment_unconfirmed"),
           });
         }
       );

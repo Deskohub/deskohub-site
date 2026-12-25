@@ -6,10 +6,6 @@ import {
 import { hasOpenSpaceMoveMarker } from "@deskohub/workspace-domain/features/reservation/open-space-move-marker";
 import { Effect } from "effect";
 import type { WorkspaceReservation } from "../../../reservation/backend/workspace-reservation.repository";
-import {
-  replacedHoldCreationCode,
-  unconfirmedHoldCreationCode,
-} from "../../../reservation/backend/workspace-reservation.repository";
 import { noteNamesPaymentOrder } from "../reservation/order-reservation-note";
 
 /**
@@ -31,8 +27,8 @@ export const isUnconfirmedHoldCreation = (
   !reservation.dotyposReservationId &&
   !reservation.passId &&
   reservation.reservationDetails.kind !== "table" &&
-  (reservation.failureCode === unconfirmedHoldCreationCode ||
-    reservation.failureCode === replacedHoldCreationCode ||
+  (reservation.holdOutcome === "unconfirmed" ||
+    reservation.holdOutcome === "replaced" ||
     Temporal.Instant.compare(
       reservation.updatedAt.add(interruptedHoldCreationAfter),
       now

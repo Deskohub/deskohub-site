@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import {
   retakeReturnedEntryPackClaim,
   returnSpentEntryPackClaim,
@@ -22,10 +23,6 @@ import { testAccountingStorage } from "@/features/accounting/backend/accounting-
 import { quoteCoworkEntryPack } from "@/features/checkout/backend/checkout/cowork-checkout-pricing";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
-import {
-  paymentAbandonedAfterProviderCutoffFailureCode,
-  paymentUnfinishedAtBankStepFailureCode,
-} from "@/features/checkout/backend/repositories/payment-lifecycle-state";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { loadCoworkCustomerPasses } from "@/features/cowork/backend/cowork-customer-passes";
 import {
@@ -646,10 +643,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               id: attempt.id,
               orderId,
               state: outcome === "failed" ? "failed" : "expired",
-              failureCode: {
-                failed: "nexi_payment_failed",
-                abandoned: paymentAbandonedAfterProviderCutoffFailureCode,
-                unfinished: paymentUnfinishedAtBankStepFailureCode,
+              ...{
+                failed: { failureCode: "nexi_payment_failed" },
+                abandoned: unpaidOutcomeColumns("abandoned"),
+                unfinished: unpaidOutcomeColumns("bank_step_unfinished"),
               }[outcome],
             })).attempt;
           }

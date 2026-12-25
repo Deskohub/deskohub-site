@@ -11,7 +11,6 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import {
   type ExpectedReservationHold,
-  entryPackAttachCancellationFailureCode,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
   type WorkspaceReservationStateError,
@@ -448,9 +447,8 @@ export class UnpaidHoldRelease extends Context.Service<
             liveStatus:
               policy.liveStatus === "require_new" ? "require_new" : "unchecked",
             failureCode: policy.failureCode,
-            ...(claimed.reservation.failureCode ===
-              entryPackAttachCancellationFailureCode && {
-              retryFailureCode: entryPackAttachCancellationFailureCode,
+            ...(claimed.reservation.holdOutcome === "cancellation_owed" && {
+              owesCancellation: true,
             }),
           })
           .pipe(

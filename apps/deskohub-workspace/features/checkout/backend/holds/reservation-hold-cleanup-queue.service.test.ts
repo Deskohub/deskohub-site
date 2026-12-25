@@ -828,6 +828,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
     expect(kept.markCancellationFailed).toHaveBeenCalledWith({
       id: "order-id",
       claimedAt: makeReservation().updatedAt,
+      holdOutcome: null,
       failureCode: "dotypos_cancel_failed",
     });
 
@@ -856,6 +857,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
     expect(unreadable.markCancellationFailed).toHaveBeenCalledWith({
       id: "order-id",
       claimedAt: makeReservation().updatedAt,
+      holdOutcome: null,
       failureCode: "dotypos_cancel_failed",
     });
   });

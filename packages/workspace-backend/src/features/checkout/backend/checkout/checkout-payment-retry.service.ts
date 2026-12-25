@@ -36,7 +36,6 @@ import {
   type PaymentAttempt,
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   findOrderCoworkStay,
@@ -387,7 +386,7 @@ export const makeCheckoutPaymentRetry = <R>(
         }
         // Money that still arrives on it is only refunded, and the provider
         // may show it open for good, so it is never asked.
-        if (attempt.failureCode === paymentUnfinishedAtBankStepFailureCode) {
+        if (attempt.unpaidOutcome === "bank_step_unfinished") {
           return refused("details_unavailable");
         }
         const snapshot = yield* snapshots

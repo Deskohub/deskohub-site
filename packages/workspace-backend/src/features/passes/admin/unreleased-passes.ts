@@ -1,5 +1,4 @@
 import type { AdministrationUnreleasedPassType } from "@deskohub/workspace-admin-api";
-import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   and,
   asc,
@@ -92,7 +91,7 @@ const readRecordedDays = Effect.fnUntraced(function* (
       reason: sql<UnreleasedPassDay["reason"]>`case
         when ${workspaceReservations.dotyposReservationId} is not null
           or ${workspaceReservations.passDayHoldRequestedAt} is null then 'not-cancelled'
-        when ${workspaceReservations.failureCode} = ${ambiguousPassDayHoldCode} then 'two-bookings'
+        when ${workspaceReservations.holdOutcome} = 'ambiguous' then 'two-bookings'
         else 'booking-not-found' end`,
     })
     .from(workspaceReservations)

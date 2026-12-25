@@ -193,6 +193,8 @@ export const AdminPaymentAttempt = Schema.Struct({
   provider: Schema.Literals(["nexi", "mock", "fio", "internal"]),
   providerLabel: Schema.String,
   stateLabel: Schema.String,
+  /** The hold cleanup gave up on the payment after the local payment window. */
+  abandoned: Schema.optionalKey(Schema.Boolean),
   failureCode: Schema.NullOr(Schema.String),
   amount: AdministrationMoney,
   refundTarget: Schema.NullOr(AdministrationMoney),

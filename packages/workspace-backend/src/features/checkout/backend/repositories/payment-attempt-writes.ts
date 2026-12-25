@@ -8,9 +8,11 @@ import {
   WorkspaceDatabase,
   WorkspaceTransaction,
 } from "../../../../db/database.service";
+import type { PaymentAttemptUnpaidOutcome } from "../../../../db/schema";
 import { type PaymentAttemptRow, paymentAttempts } from "../../../../db/schema";
 import { postgresUuidV7 } from "../../../../db/uuid-v7";
 import type { PaymentProvider } from "../payment/payment-provider";
+import { explainedEndingColumns } from "../payment/unpaid-outcome";
 import { toPaymentAttempt } from "./payment-attempt.repository";
 import {
   type NonTerminalPaymentAttemptState,
@@ -108,7 +110,7 @@ export const markPaymentAttemptPaid = Effect.fn("paymentAttempts.markPaid")(
               lastProviderOperationId: input.providerOperationId,
               lastProviderStatus: input.providerStatus,
             }),
-        failureCode: null,
+        ...explainedEndingColumns(null),
         updatedAt: input.paidAt,
       })
       .where(
@@ -142,6 +144,7 @@ export const markPaymentAttemptTerminal = Effect.fn(
   input: AttemptSettlement & {
     readonly state: "failed" | "cancelled" | "expired";
     readonly failureCode: string;
+    readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
     readonly fromAttemptStates: readonly NonTerminalPaymentAttemptState[];
     readonly requireTransition?: boolean;
     readonly terminalAt: Temporal.Instant;
@@ -153,6 +156,7 @@ export const markPaymentAttemptTerminal = Effect.fn(
     .set({
       state: input.state,
       failureCode: input.failureCode,
+      unpaidOutcome: input.unpaidOutcome ?? null,
       lastWebhookEventId: input.webhookEventId,
       lastProviderOperationId: input.providerOperationId,
       lastProviderStatus: input.providerStatus,

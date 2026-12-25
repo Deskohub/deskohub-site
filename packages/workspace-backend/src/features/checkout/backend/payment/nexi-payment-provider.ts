@@ -14,10 +14,7 @@ import {
   NexiService,
   summarizeNexiReturns,
 } from "@deskohub/nexi";
-import {
-  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import {
   hasProviderPaymentActivity,
   hasProviderPaymentMoney,
@@ -30,6 +27,7 @@ import {
   PaymentProviderError,
   type PaymentVerification,
 } from "./payment-provider";
+import { unpaidOutcomeColumns } from "./unpaid-outcome";
 
 const moneyReturnedByOutcome = {
   kept: undefined,
@@ -134,9 +132,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
                   cause,
                   creationFailureStatus: getCreationFailureStatus(cause),
                   ...(requestNotSent && {
-                    creationRejection: {
-                      failureCode: NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-                    },
+                    creationRejection: unpaidOutcomeColumns("request_not_sent"),
                   }),
                   ...(rejected && {
                     creationRejection: {
