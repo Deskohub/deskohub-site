@@ -58,5 +58,7 @@ export const preparePayStateResponseSchema = Schema.Union([
       "unauthenticated",
       "deletion_pending",
     ]),
+    /** The selection is taken, and the customer's earlier booking was released. */
+    earlierBookingReleased: Schema.optionalKey(Schema.Literal(true)),
   }),
 ]);

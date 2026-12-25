@@ -169,6 +169,10 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
               Effect.as({
                 status: "rejected" as const,
                 reason: "unavailable" as const,
+                ...("earlierBookingReleased" in cause &&
+                  cause.earlierBookingReleased && {
+                    earlierBookingReleased: true as const,
+                  }),
               })
             )
           ),

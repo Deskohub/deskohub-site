@@ -21,7 +21,7 @@ const errors = [
   AgentToolError.unavailable("offerings_unavailable")(null),
   AgentToolError.serviceUnavailable(),
   AgentToolError.refused("profile_incomplete")(),
-  AgentToolError.refused("selection_unavailable")(),
+  AgentToolError.selectionUnavailable({}),
   AgentToolError.refused("reservation_conflict")(),
   AgentToolError.refused("payment_in_progress")(),
   AgentToolError.refused("account_unavailable")(),
@@ -97,4 +97,22 @@ describe("toAgentToolErrorResult", () => {
       );
     }
   });
+});
+
+test("publishes that a taken selection released the earlier booking", () => {
+  const released = AgentToolError.selectionUnavailable({
+    earlierBookingReleased: true,
+  });
+  const result = toAgentToolErrorResult(released.details, "en-US");
+
+  // Clients may refuse a field the tool didn't publish.
+  expect(() =>
+    Schema.decodeUnknownSync(agentToolErrorResultSchema)(result, {
+      onExcessProperty: "error",
+    })
+  ).not.toThrow();
+  expect(result.error).toMatchObject({ earlier_booking_released: true });
+  expect(result.error.message).not.toBe(
+    getAgentToolErrorMessage({ code: "selection_unavailable" }, "en-US")
+  );
 });

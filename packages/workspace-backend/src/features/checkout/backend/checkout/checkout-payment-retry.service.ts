@@ -72,8 +72,9 @@ export { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
  * selection again is the way on. The order is `paid`; its payment is still
  * open or under way (`payment_in_progress`); a `late_payment` of it is being
  * checked; another booking in its checkout `superseded` it; its reservation
- * was cancelled for another reason than its unpaid hold
- * (`reservation_cancelled`) or has ended (`reservation_ended`); its details
+ * was cancelled for another reason than its unpaid hold, such as an edit that
+ * booked nothing new (`reservation_cancelled`), or has ended
+ * (`reservation_ended`); its details
  * can't be rebuilt from the records that own them, it was payable by QR too,
  * whose one payment window admits no retry, its hold was given up after an
  * unfinished bank step, or its Entry pack can't cover it again
@@ -328,9 +329,7 @@ export const makeCheckoutPaymentRetry = <R>(
         ) {
           return undefined;
         }
-        return order.cancellationCause === "checkout_superseded"
-          ? "superseded"
-          : "reservation_cancelled";
+        return "reservation_cancelled";
       });
 
       /**

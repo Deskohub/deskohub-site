@@ -129,6 +129,36 @@ test(
   dhwRunTimeout
 );
 
+test.each(["cowork", "status"])(
+  "customer checkout %s neither changes a booking nor offers to pay one",
+  async (operation) => {
+    const requests: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        requests.push(new URL(request.url).pathname);
+        return new Response(null, { status: 403 });
+      },
+    });
+    try {
+      const run = await runDhw(["customer", "checkout", operation, "--json"], {
+        workspace: server.url.origin,
+      });
+      expect(run.exitCode).toBe(0);
+      const { status, url } = JSON.parse(run.stdout);
+      expect(status).toBe("customer_action_required");
+      // The website shows whether the order can still be paid.
+      expect(new URL(url).pathname).not.toContain("/checkout");
+      expect(requests).toEqual([]);
+      expect(run.egress).toEqual([]);
+    } finally {
+      server.stop(true);
+    }
+  },
+  dhwRunTimeout
+);
+
 test.each([
   ["cowork", "/reservation/cowork"],
   ["meeting-room", "/reservation/meeting-room"],
