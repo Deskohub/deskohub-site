@@ -200,6 +200,7 @@ const endHold = async (orderId: string) => {
 
 /** Well before the website gives up on a call. */
 const promptAnswerMs = 15_000;
+const postHogSendTimeMs = 12_000;
 const timed = async <A>(run: () => Promise<A>) => {
   const startedAt = Date.now();
   const value = await run();
@@ -207,6 +208,19 @@ const timed = async <A>(run: () => Promise<A>) => {
 };
 
 const scenarios: Readonly<Record<string, Scenario>> = {
+  // First, while the services haven't read their release switches yet.
+  "paid while PostHog is down": async (surface) => {
+    analytics.setDown(true);
+    const booking = await startBooking(surface);
+    const webhook = await notify(nexi.notification(nexi.pay(booking.payment)));
+    await queue.settled();
+    const returned = await booking.returns();
+    const records = await booking.records();
+    // Long enough for the services to give up on sending their events.
+    await pause(postHogSendTimeMs);
+    analytics.setDown(false);
+    return { answers: { webhook, returned }, records };
+  },
   "paid, then Nexi's webhook": async (surface) => {
     const booking = await startBooking(surface);
     const capture = nexi.pay(booking.payment);
@@ -424,6 +438,31 @@ const scenarios: Readonly<Record<string, Scenario>> = {
     const returned = await surface.passStatus(customer, orderId);
     return {
       answers: { webhook, returned },
+      records: await recordsOf(customer, orderId),
+    };
+  },
+  "pass cancelled by the customer": async (surface) => {
+    const customer = await signedInCustomer();
+    const payment = await surface.buyPass(customer);
+    const orderId = await orderOf(payment);
+    const webhook = await notify(nexi.notification(nexi.cancel(payment)));
+    const returned = await surface.passStatus(customer, orderId);
+    return {
+      answers: { webhook, returned },
+      records: await recordsOf(customer, orderId),
+    };
+  },
+  "pass declined, then paid with another card": async (surface) => {
+    const customer = await signedInCustomer();
+    const payment = await surface.buyPass(customer);
+    const orderId = await orderOf(payment);
+    await notify(nexi.notification(nexi.decline(payment)));
+    const declined = await surface.passStatus(customer, orderId);
+    const webhook = await notify(nexi.notification(nexi.pay(payment)));
+    await queue.settled();
+    const returned = await surface.passStatus(customer, orderId);
+    return {
+      answers: { declined, webhook, returned },
       records: await recordsOf(customer, orderId),
     };
   },

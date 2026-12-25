@@ -79,6 +79,12 @@ const paidPass = {
   followUps: [],
   emails: 1,
 };
+const unpaidPass = (outcome: string) => ({
+  payments: [`${outcome}/not_required`],
+  spots: [],
+  followUps: [],
+  emails: 0,
+});
 const refusedWebhook = [
   "webhooks: Queue message could not be published",
   "webhooks: RPC call answered as unavailable",
@@ -88,6 +94,10 @@ const refusedWebhook = [
 const expectations: Readonly<
   Record<string, (surface: SurfaceName) => Expectation>
 > = {
+  "paid while PostHog is down": () => ({
+    answers: { webhook: 200, returned: confirmed },
+    records: paidOnce,
+  }),
   "paid, then Nexi's webhook": (surface) => ({
     answers: { returned: waiting, webhook: 200, later: confirmed },
     records: paidOnce,
@@ -201,29 +211,25 @@ const expectations: Readonly<
       "api: Queue message could not be published",
     ],
   }),
-  "follow-up queue hangs, then the scheduled sweep": (surface) =>
-    surface === "app"
-      ? {
-          answers: {
-            returned: confirmed,
-            prompt: true,
-            sweep: 200,
-            later: confirmedLate,
-          },
-          records: paidByScheduledJob,
-          analytics: paidEvents(surface),
-          errors: [
+  "follow-up queue hangs, then the scheduled sweep": (surface) => ({
+    answers: {
+      // The app's call books the spot itself when it can't queue the follow-up.
+      returned: surface === "app" ? confirmed : waiting,
+      prompt: true,
+      sweep: 200,
+      later: confirmedLate,
+    },
+    records: paidByScheduledJob,
+    analytics: paidEvents(surface),
+    errors: [
+      ...(surface === "app"
+        ? [
             "api: Paid order fulfillment could not be enqueued; fulfilling inline",
-            "api: Queue message could not be published",
-          ],
-        }
-      : {
-          // The website may give up on the call before the publication does,
-          // so what the call answered isn't certain.
-          answers: { sweep: 200, later: confirmedLate },
-          records: paidByScheduledJob,
-          analytics: paidEvents(surface),
-        },
+          ]
+        : []),
+      "api: Queue message could not be published",
+    ],
+  }),
   "follow-up queue refuses the webhook's follow-up": (surface) => ({
     answers: { refused: 500, redelivered: 200, later: confirmed },
     records: paidOnce,
@@ -239,14 +245,20 @@ const expectations: Readonly<
     records: paidPass,
   }),
   "pass declined": () => ({
-    // Nexi's payment page still accepts another card.
-    answers: { webhook: 200, returned: { status: "checking" } },
-    records: {
-      payments: ["failed/not_required"],
-      spots: [],
-      followUps: [],
-      emails: 0,
+    answers: { webhook: 200, returned: { status: "failed" } },
+    records: unpaidPass("failed"),
+  }),
+  "pass cancelled by the customer": () => ({
+    answers: { webhook: 200, returned: { status: "cancelled" } },
+    records: unpaidPass("cancelled"),
+  }),
+  "pass declined, then paid with another card": () => ({
+    answers: {
+      declined: { status: "failed" },
+      webhook: 200,
+      returned: { status: "paid" },
     },
+    records: paidPass,
   }),
   "pass, Nexi's webhook twice before the customer returns": () => ({
     answers: { webhook: [200, 200], returned: { status: "paid" } },
@@ -259,7 +271,10 @@ interface LoggedError {
   readonly text: string;
 }
 
-/** A service's errors, and whatever it wrote that isn't a log entry. */
+/** Expected whenever a booking's payment ended without money. */
+const falseAlarm = "Checkout status summary missing payment attempt";
+
+/** A service's errors, its false alarms, and whatever it wrote that isn't a log entry. */
 const readErrors = (service: string, log: string): LoggedError[] =>
   log
     .split("\n")
@@ -269,7 +284,9 @@ const readErrors = (service: string, log: string): LoggedError[] =>
         return [{ at: 0, text: `${service} wrote: ${line}` }];
       }
       const { severity, time, timestamp, message } = JSON.parse(line);
-      return severity === "ERROR" || severity === "CRITICAL"
+      return severity === "ERROR" ||
+        severity === "CRITICAL" ||
+        message === falseAlarm
         ? [
             {
               at: Date.parse(timestamp ?? time),
