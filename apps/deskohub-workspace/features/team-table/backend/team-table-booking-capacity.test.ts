@@ -8,6 +8,7 @@ import { Effect, Layer, Result } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
+import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   instantStringSchema,
@@ -67,6 +68,7 @@ test.each(["complete", "unsettled"] as const)(
             withLocks: (keys, effect) =>
               Effect.sync(() => calls.push(keys)).pipe(Effect.andThen(effect)),
           }),
+          Layer.mock(WorkspaceReservationRepository, {}),
           Layer.mock(OpenSpaceTableMoves, {
             repackInCapacitySection: ({ moves }) =>
               Effect.gen(function* () {

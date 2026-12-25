@@ -1,6 +1,6 @@
 import { EmailRecipientDomainService } from "@deskohub/email/backend/recipient-domain.service";
 import { isEarlyPerformanceRequestRequired } from "@deskohub/workspace-domain/features/legal/early-performance";
-import { Duration, Effect, Layer, Option } from "effect";
+import { Duration, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
@@ -48,10 +48,7 @@ import { PublishedMarketingConsentLedger } from "../legal/backend/published-mark
 import { publishedPaymentDocuments } from "../legal/published-payment-documents";
 import { MeetingRoomReleaseGateForRun } from "../meeting-room/backend/meeting-room-release-gate-run";
 import { OfficeReleaseGateForRun } from "../office/backend/office-release-gate-run";
-import {
-  CoworkPassesReleaseGate,
-  CoworkPassesReleaseGateForRun,
-} from "../passes/backend/cowork-passes-release-gate";
+import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { PassDayMoves } from "../passes/backend/unlimited-pass-day-moves";
 import {
@@ -77,7 +74,6 @@ import { ReviewSandboxHolds } from "../review-accounts/backend/review-sandbox-ho
 import { OpenSpaceTableMoves } from "../team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "../team-table/backend/team-table-hold-claims";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
-import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
 import { TeamTableReleaseGateForRun } from "../team-table/backend/team-table-release-gate-run";
 import {
   CustomerBookingCatalogLayers,
@@ -114,25 +110,6 @@ const paymentDocuments = publishedPaymentDocuments(
   )
 );
 
-/** Availability gates read from the gates in scope; an absent gate is closed. */
-const availabilityGates = Layer.effect(
-  AvailabilityGates,
-  Effect.gen(function* () {
-    const coworkPasses = yield* Effect.serviceOption(CoworkPassesReleaseGate);
-    const teamTable = yield* Effect.serviceOption(TeamTableReleaseGate);
-    return {
-      coworkPasses: Option.match(coworkPasses, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-      teamTable: Option.match(teamTable, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-    };
-  })
-);
-
 const payableCheckout = PayableCheckout.Default.pipe(
   Layer.provide(
     Layer.merge(PaymentAttemptRepository.Default, ContainerDotypos)
@@ -147,7 +124,7 @@ const availabilityService = WorkspaceAvailabilityLive.pipe(
       ContainerAvailabilityInventory,
       AvailabilityClaims.Default,
       TeamTableInventory.Default,
-      availabilityGates,
+      AvailabilityGates.FromReleaseGates,
       containerCalendarLimitations(ContainerCheckoutGoogleCalendar)
     )
   ),

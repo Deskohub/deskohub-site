@@ -26,6 +26,7 @@ import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/res
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
+import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-services.test-utils";
 import {
   holdPostgresTransaction,
   waitForAdvisoryLockWaiter,
@@ -189,7 +190,9 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
       );
       return Layer.mergeAll(
         WorkspaceTableAssignmentService.Default,
-        WorkspaceAvailabilityService.Default
+        WorkspaceAvailabilityService.Default.pipe(
+          Layer.provide(unreleasedTeamTables)
+        )
       ).pipe(
         Layer.provideMerge(PassDayMoves.Default),
         Layer.provide(AdvisoryAvailabilityInventory.Provider),
