@@ -5,26 +5,26 @@ language js(typescript, jsx)
 // `yield* WorkspaceDatabase` (db/database.service.ts). It wraps the Drizzle
 // client's own `transaction`, provides `WorkspaceTransaction` and runs the
 // effect one step at a time. This rejects:
-// - in the backend outside db/, and in the website's app/, features/ and shared/,
-//   tests and test-utils included (db/ is the database layer; e2e/ and
+// - in the backend outside db/, in its API host, and in the website's app/,
+//   features/ and shared/, tests and test-utils included (db/ is the database layer; e2e/ and
 //   scripts/ own other clients), every member
 //   access `.transaction` or `.withTransaction`, called or not, whatever
 //   the receiver, and
 //   destructuring `transaction` from anything but `yield* WorkspaceDatabase`.
 //   A test about the raw client suppresses it with a reason;
-// - anywhere in the website or the backend, tests included, building or providing
-//   `WorkspaceTransaction`, and building `WorkspaceDatabase` with `of` or a
+// - anywhere in the website, the backend or its API host, tests included,
+//   building or providing `WorkspaceTransaction`, and building `WorkspaceDatabase` with `of` or a
 //   literal: use `WorkspaceDatabase.make(db)`. Test files are not
 //   type-checked, so only this rule stops a hand-built service there.
 file($name, $body) where {
-  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/db/database\.service\.ts$",
   $body <: r"(?s).*(?:ransaction|WorkspaceDatabase).*",
   // Each part first looks for text all its matches contain, so most of the many
   // files that only use the wrapper aren't searched.
   any {
     and {
-      $name <: r".*(?:apps/deskohub-workspace/(?:app|features|shared)|packages/workspace-backend/src)/.*",
+      $name <: r".*(?:apps/deskohub-workspace/(?:app|features|shared)|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*",
       not $name <: r".*packages/workspace-backend/src/db/.*",
       $body <: r"(?s).*(?:(?:\.|\*/)\s*|//[^\n]*\n\s*|\[\s*['\"`])(?:transaction|withTransaction)\b.*",
       $body <: contains bubble or {
@@ -44,7 +44,7 @@ file($name, $body) where {
       }
     },
     and {
-      $name <: r".*(?:apps/deskohub-workspace/(?:app|features|shared)|packages/workspace-backend/src)/.*",
+      $name <: r".*(?:apps/deskohub-workspace/(?:app|features|shared)|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*",
       not $name <: r".*packages/workspace-backend/src/db/.*",
       $body <: r"(?s).*\{[^}]*\btransaction\b[^}]*\}.*",
       $body <: contains bubble JsVariableDeclarator() as $span where {

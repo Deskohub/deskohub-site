@@ -27,6 +27,7 @@ import {
   unlimitedAutoRenewalReminderEmailSubject,
 } from "../../../emails/unlimited-auto-renewal-reminder";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 
 const reminderMetadata = Schema.Struct({
   orderId: orderIdSchema,
@@ -80,7 +81,7 @@ export const sendUnlimitedAutoRenewalReminderEmail = Effect.fn(
       orderId: input.orderId,
       paymentAttemptId: input.paymentAttemptId,
       renewalOn: input.renewalOn,
-      deploymentEnvironment: process.env.VERCEL_ENV ?? "development",
+      deploymentEnvironment: yield* deploymentStageConfig.pipe(Effect.orDie),
     }),
     sensitiveContent: true,
   });

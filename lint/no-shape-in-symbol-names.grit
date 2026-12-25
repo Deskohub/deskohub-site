@@ -3,7 +3,7 @@ language js(typescript, jsx)
 
 // ponytail: direct syntax only; use Biome JS plugins when they expose scope/type APIs.
 file($name, $body) where {
-  $name <: r".*(?:apps/deskohub-workspace/(?:(?:app|db|emails|features|scripts|shared)/.*|[^/]+)|packages/workspace-backend/src/.*)\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace/(?:(?:app|db|emails|features|scripts|shared)/.*|[^/]+)|(?:apps/deskohub-workspace-api|packages/workspace-backend)/src/.*)\.(?:ts|tsx)$",
   $body <: r"(?s).*[sS][hH][aA][pP][eE].*",
   $body <: contains bubble {
     or {
