@@ -16,26 +16,15 @@ import {
   AdministrationPaymentAttemptState,
   AdministrationPaymentRefundState,
 } from "@deskohub/workspace-admin-api/payment-attempts";
+import {
+  AdministrationReservationFamily,
+  AdministrationReservationSortDirection,
+  AdministrationReservationStatusGroup,
+} from "@deskohub/workspace-admin-api/reservations";
 import { AdministrationWithdrawalSettlement } from "@deskohub/workspace-admin-api/withdrawals";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext, RequireAdministrator } from "./caller";
-
-const AdministrationReservationFamily = Schema.Literals([
-  "cowork",
-  "meeting-room",
-  "office",
-  "table",
-]);
-
-const AdministrationReservationSortDirection = Schema.Literals(["asc", "desc"]);
-
-const AdministrationReservationStatusGroup = Schema.Literals([
-  "attention",
-  "in_progress",
-  "complete",
-  "cancelled",
-]);
 
 const PositiveInt = Schema.Number.check(
   Schema.isInt(),

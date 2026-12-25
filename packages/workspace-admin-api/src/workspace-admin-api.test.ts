@@ -33,6 +33,11 @@ import {
 } from "./identifiers";
 import { AdministrationInvoiceCreateInput } from "./invoices";
 import {
+  AdministrationOverviewMetric,
+  AdministrationReservationAccessGrant,
+  AdministrationReservationAccessMutation,
+} from "./reservations";
+import {
   AdminCliInfo,
   AdministrationActionRecord,
   AdministrationActorEmail,
@@ -50,10 +55,7 @@ import {
   AdministrationOperation,
   AdministrationOrder,
   AdministrationOverview,
-  AdministrationOverviewMetric,
   AdministrationPaymentAttempt,
-  AdministrationReservationAccessGrant,
-  AdministrationReservationAccessMutation,
   AdministrationReservationDetail,
   AdministrationReservationLookupQuery,
   AdministrationReservationQuery,

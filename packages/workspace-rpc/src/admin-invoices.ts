@@ -24,10 +24,13 @@ import {
   AdministrationInvoiceSort,
 } from "@deskohub/workspace-admin-api/invoices";
 import { AdministrationPassProduct } from "@deskohub/workspace-admin-api/passes";
+import {
+  AdministrationReservationFamily,
+  AdministrationReservationSortDirection,
+} from "@deskohub/workspace-admin-api/reservations";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AdminReservationProduct } from "./admin-customers";
-import { AdministrationReservationSortDirection } from "./admin-reservation-contract";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
@@ -215,7 +218,7 @@ export const AdminInvoiceRetryResult = Schema.Struct({
 /** The reservation cancelled with the invoice, as its confirmation names it. */
 export const AdminInvoiceCancelledReservation = Schema.Struct({
   reservationId: AdministrationWorkspaceReservationId,
-  type: Schema.Literals(["cowork", "meeting-room", "office", "table"]),
+  type: AdministrationReservationFamily,
   product: AdminReservationProduct,
   date: Schema.NullOr(Schema.String),
   startsAt: Schema.NullOr(Schema.String),

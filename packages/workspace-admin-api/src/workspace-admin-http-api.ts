@@ -8,11 +8,11 @@ import {
   AdminCliAutomationsApi,
   AdminCliCampaignsApi,
 } from "./campaign-operation-endpoints";
+import type { AdministrationReservationAccessMutation } from "./reservations";
 import {
   AdminCliAdministrationApi,
   AdminCliApi,
   type AdministrationDiscountMutation,
-  type AdministrationReservationAccessMutation,
 } from "./workspace-admin-api";
 
 export const WorkspaceAdminApi = HttpApi.make("workspaceAdminApi")

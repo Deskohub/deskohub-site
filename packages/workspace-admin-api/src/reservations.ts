@@ -1,38 +1,22 @@
+import { Schema } from "effect";
+import { administrationCalendarDate } from "./calendar-date";
 import {
   AdministrationDiscountApplicationId,
+  AdministrationDotyposCustomerId,
+  AdministrationDotyposReservationId,
   AdministrationInvoiceId,
   AdministrationPaymentAttemptId,
-} from "@deskohub/workspace-admin-api/identifiers";
-import { AdministrationInvoiceNotices } from "@deskohub/workspace-admin-api/invoices";
-import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
-import { Temporal } from "@js-temporal/polyfill";
-import { Effect, Schema } from "effect";
-
-// The admin API package's root pulls i18n and server modules into the RPC
-// bundle, so the reservation contract is restated here under the same brands
-// and checks. admin-reservation-contract.test.ts keeps it in step with the API.
-
-const isCalendarDate = (value: string) => {
-  try {
-    return Temporal.PlainDate.from(value).toString() === value;
-  } catch {
-    return false;
-  }
-};
-
-const administrationCalendarDate = Schema.String.check(
-  Schema.makeFilter(isCalendarDate, {
-    description: "A calendar date in YYYY-MM-DD format.",
-  })
-).annotate({ format: "date" });
-
-const fieldWithDefault = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
-  schema.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(value)));
-
-const nullableField = <S extends Schema.Top>(schema: S) =>
-  Schema.NullOr(schema).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null))
-  );
+  AdministrationWorkspaceReservationId,
+} from "./identifiers";
+import { AdministrationInvoiceNotices } from "./invoices";
+import { AdministrationMoney } from "./money";
+import { AdministrationUnsettledPaymentProblem } from "./payment-attempts";
+import { fieldWithDefault, nullableField } from "./response-fields";
+import {
+  AdministrationWithdrawalRetryOutcome,
+  AdministrationWithdrawalSettlement,
+  AdministrationWithdrawalStep,
+} from "./withdrawals";
 
 export const AdministrationOverviewMetric = Schema.Struct({
   completed: Schema.Number,
@@ -42,7 +26,6 @@ export const AdministrationOverviewMetric = Schema.Struct({
 export type AdministrationOverviewMetric =
   typeof AdministrationOverviewMetric.Type;
 
-/** A count the overview reports, or `unavailable` when it couldn't. */
 export const AdministrationReservationSort = Schema.Literals([
   "created",
   "date",
@@ -59,10 +42,16 @@ export const AdministrationReservationSortDirection = Schema.Literals([
 export type AdministrationReservationSortDirection =
   typeof AdministrationReservationSortDirection.Type;
 
-/**
- * Who cancelled an invoice, when, through which channel and why, and the
- * corrective document (credit note) that reverses it.
- */
+export const AdministrationReservationStatusGroup = Schema.Literals([
+  "attention",
+  "in_progress",
+  "complete",
+  "cancelled",
+]);
+export type AdministrationReservationStatusGroup =
+  typeof AdministrationReservationStatusGroup.Type;
+
+/** The reservation product families. */
 export const AdministrationReservationFamily = Schema.Literals([
   "cowork",
   "meeting-room",
@@ -73,12 +62,14 @@ export type AdministrationReservationFamily =
   typeof AdministrationReservationFamily.Type;
 
 /** The reservation states an admin list or campaign audience can filter by. */
-const AdministrationReservationStatusFilter = Schema.Literals([
+export const AdministrationReservationStatusFilter = Schema.Literals([
   "in_progress",
   "complete",
   "cancelled",
   "needs_refund",
 ]);
+export type AdministrationReservationStatusFilter =
+  typeof AdministrationReservationStatusFilter.Type;
 
 /**
  * The reservation states an admin list can filter by: every shared state,
@@ -95,15 +86,9 @@ export const AdministrationReservationListStatusFilter = Schema.Literals([
 export type AdministrationReservationListStatusFilter =
   typeof AdministrationReservationListStatusFilter.Type;
 
-const withdrawalSettlement = Schema.Literals([
-  "settled",
-  "in_progress",
-  "needs_attention",
-]);
-
-const reservationWithdrawalSummary = Schema.Struct({
+export const reservationWithdrawalSummary = Schema.Struct({
   refundAmount: AdministrationMoney,
-  settlement: withdrawalSettlement,
+  settlement: AdministrationWithdrawalSettlement,
 });
 
 export const AdministrationReservationLifecycleStage = Schema.Literals([
@@ -166,23 +151,6 @@ export const AdministrationReservationAccessMutation = Schema.Union([
 export type AdministrationReservationAccessMutation =
   typeof AdministrationReservationAccessMutation.Type;
 
-/** Each reservation-access mutation as an administration operation. */
-const administrationWithdrawalStep = Schema.Struct({
-  step: Schema.Literals([
-    "receipt",
-    "operator_notice",
-    "contract_cancellation",
-  ]),
-  status: Schema.Literals(["done", "failed", "pending"]),
-  doneAt: Schema.NullOr(Schema.String),
-  attempts: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isGreaterThanOrEqualTo(0)
-  ),
-  failureCode: Schema.NullOr(Schema.String),
-  retryAt: Schema.NullOr(Schema.String),
-});
-
 export const AdministrationReservationWithdrawal = Schema.Struct({
   ...reservationWithdrawalSummary.fields,
   submittedAt: Schema.String,
@@ -196,19 +164,13 @@ export const AdministrationReservationWithdrawal = Schema.Struct({
       total: Schema.Number,
     }),
   ]),
-  steps: Schema.Array(administrationWithdrawalStep),
+  steps: Schema.Array(AdministrationWithdrawalStep),
 });
 export type AdministrationReservationWithdrawal =
   typeof AdministrationReservationWithdrawal.Type;
 
-/** `in_progress` means this attempt could not acquire or keep the claim. */
 export const AdministrationWithdrawalRetryResult = Schema.Struct({
-  outcome: Schema.Literals([
-    "settled",
-    "failed",
-    "already_settled",
-    "in_progress",
-  ]),
+  outcome: AdministrationWithdrawalRetryOutcome,
   withdrawal: AdministrationReservationWithdrawal,
 });
 export type AdministrationWithdrawalRetryResult =
@@ -260,14 +222,7 @@ export const AdministrationReservationRestorationOwed = Schema.Struct({
  */
 export const AdministrationUnsettledPayment = Schema.Struct({
   paymentAttemptId: AdministrationPaymentAttemptId,
-  /**
-   * `not_captured`: Nexi holds the money without charging it. `mismatch`: what
-   * Nexi reports differs from the payment Workspace asked for, such as its
-   * amount. `partly_refunded`: Nexi returned only part of it. A closed list to
-   * released readers, which reject the whole reservation for a problem they
-   * don't know.
-   */
-  problem: Schema.Literals(["not_captured", "mismatch", "partly_refunded"]),
+  problem: AdministrationUnsettledPaymentProblem,
 }).annotate({
   description:
     "A card payment that ended unpaid in Workspace while Nexi still holds money of it. It pays for nothing here, so the operator has to return the money in Nexi: when problem is not_captured, by cancelling the authorization; when it is mismatch, by cancelling or refunding the payment after comparing its order with the reservation; when it is partly_refunded, by refunding the rest. Workspace asks Nexi again about every hour and drops the payment from this list once Nexi reports the money returned.",
@@ -380,6 +335,10 @@ export const AdministrationReservationRestorationResult = Schema.Struct({
 export type AdministrationReservationRestorationResult =
   typeof AdministrationReservationRestorationResult.Type;
 
+/**
+ * Reservations per day over the last 365 days, counting every Workspace-linked
+ * live reservation, including new and cancelled ones.
+ */
 export const AdministrationReservationActivity = Schema.Struct({
   from: administrationCalendarDate,
   to: administrationCalendarDate,
@@ -396,4 +355,27 @@ export const AdministrationReservationActivity = Schema.Struct({
 export type AdministrationReservationActivity =
   typeof AdministrationReservationActivity.Type;
 
-/** A customer's completed reservations per day over the last 365 days. */
+/** The records a Dotypos booking belongs to. */
+export const AdministrationBookingReferences = Schema.Struct({
+  bookingId: AdministrationDotyposReservationId,
+  customerId: Schema.NullOr(AdministrationDotyposCustomerId),
+  workspaceReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
+});
+
+/** The records a reservation is held under. */
+export const AdministrationReservationReferences = Schema.Struct({
+  workspaceReservationId: AdministrationWorkspaceReservationId,
+  dotyposReservationId: Schema.NullOr(AdministrationDotyposReservationId),
+  customerId: AdministrationDotyposCustomerId,
+});
+
+/** A cancellation staff made in Dotypos, for the operator to finish. */
+export const AdministrationReservationDotyposCancellation = Schema.Struct({
+  /** The booking's Dotypos version, to send back when finishing. */
+  bookingUpdatedAt: Schema.NullOr(Schema.String),
+  /**
+   * Workspace first saw the cancellation after the booked day, so staff
+   * must say whether it was made before the day ended.
+   */
+  asksCancelledInTime: Schema.Boolean,
+});
