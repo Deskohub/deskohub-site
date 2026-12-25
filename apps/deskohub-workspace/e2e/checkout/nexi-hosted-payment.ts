@@ -26,6 +26,7 @@ import type { CheckoutData } from "../types";
 import { isCheckoutStatusUrl } from "../urls";
 import {
   countNexiServerErrors,
+  findNexiCardFormFaults,
   lacksNexiChallengeScript,
   parseNexiBuildResponses,
 } from "./nexi-build-api";
@@ -59,6 +60,8 @@ const continueAbsentAfterMs = 15_000;
 type NexiHostedPaymentSession = {
   // Card-data rejections already in the session log before this payment.
   readonly cardDataRejectionBaseline: number;
+  // The session log before this payment.
+  readonly earlierLog: string;
   readonly isReturnUrl: (url: string | undefined) => boolean;
   readonly serverErrorBaseline: number;
   readonly session: E2EBrowserSession;
@@ -103,6 +106,7 @@ export const completeNexiHostedPayment = <R = never>({
       cardDataRejectionBaseline: countNexiCardDataRejections(
         parseNexiBuildResponses(earlierLog)
       ),
+      earlierLog,
       isReturnUrl,
       serverErrorBaseline: countNexiServerErrors(earlierLog),
       session,
@@ -206,6 +210,12 @@ const observeNexiHostedPage = (
       cardDataRejections: Math.max(
         0,
         countNexiCardDataRejections(responses) - page.cardDataRejectionBaseline
+      ),
+      cardFormFaults: findNexiCardFormFaults(
+        // The log drops its oldest lines once it is full.
+        networkLog.startsWith(page.earlierLog)
+          ? networkLog.slice(page.earlierLog.length)
+          : networkLog
       ),
       challengeScriptMissing: lacksNexiChallengeScript(networkLog),
       isReturnUrl,

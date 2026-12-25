@@ -77,25 +77,56 @@ export const countNexiServerErrors = (responseLog: string) =>
     .filter(({ status }) => status >= 500).length;
 
 /**
- * Whether the 3-D Secure page Nexi's sandbox opened last got no script from
- * Nexi. That page only renders through its script, so it stays blank.
+ * The card fields Nexi's own server failed to set up, and whether its browser
+ * check, which follows Continue, ended in a 5xx.
  */
-export const lacksNexiChallengeScript = (responseLog: string) => {
+export const findNexiCardFormFaults = (responseLog: string) => {
+  const responses = parseResponses(responseLog).filter(({ url }) =>
+    isNexiBuildApiUrl(url)
+  );
+  const lastStatus = new Map(
+    responses.map(({ status, url }) => [url.pathname, status])
+  );
+  const failed = (path: string) => (lastStatus.get(path) ?? 0) >= 500;
+  return {
+    browserCheckFailed: failed("/fe/build/check_gdi_result"),
+    failedFields: [...nexiHostedFieldIds].filter((id) =>
+      failed(`/fe/build/field_settings/${id}`)
+    ),
+  };
+};
+
+// Nexi's answers since its sandbox opened the last 3-D Secure page.
+const parseLastChallenge = (responseLog: string) => {
   const responses = parseResponses(responseLog).filter(isNexiHost);
   const opened = responses.findLastIndex(({ url }) =>
     /^\/authorization-stub\/ui\/threeds\/one\/[^/]+\/auth$/.test(url.pathname)
   );
-  return (
-    opened >= 0 &&
-    responses
-      .slice(opened)
-      .some(
-        ({ status, url }) =>
-          status >= 400 &&
-          /^\/authorization-stub\/ui\/static\/js\/[^/]+\.js$/.test(url.pathname)
+  return opened < 0 ? [] : responses.slice(opened);
+};
+
+/**
+ * Whether the 3-D Secure page Nexi's sandbox opened last got no script from
+ * Nexi. That page only renders through its script, so it stays blank.
+ */
+export const lacksNexiChallengeScript = (responseLog: string) =>
+  parseLastChallenge(responseLog).some(
+    ({ status, url }) =>
+      status >= 400 &&
+      /^\/authorization-stub\/ui\/static\/js\/[^/]+\.js$/.test(url.pathname)
+  );
+
+/** Whether Nexi's sandbox took "Authentication failed" on that page. */
+export const tookNexiChallengeRejection = (responseLog: string) =>
+  parseLastChallenge(responseLog).some(
+    ({ method, status, url }) =>
+      method === "POST" &&
+      status >= 200 &&
+      status < 300 &&
+      /^\/npg-be-authorization-stub\/api\/public\/threeds\/one\/[^/]+\/auth\/reject$/.test(
+        url.pathname
       )
   );
-};
 
 // Nexi explains a rejected hosted-field call only in its response body. Keep
 // only fields at known paths whose values have a provider-code shape that

@@ -4,6 +4,7 @@ import {
   type Mock,
   mock,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import {
@@ -14,7 +15,12 @@ import {
   DotyposUnavailable,
   dotyposApiTimeoutDefaultMilliseconds,
 } from "@deskohub/dotypos";
-import { ExternalAPIError, NetworkError, NexiService } from "@deskohub/nexi";
+import {
+  ExternalAPIError,
+  NetworkError,
+  NexiRuntimeConfig,
+  NexiService,
+} from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
@@ -83,6 +89,7 @@ import {
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { getNexiRequestTimeoutMilliseconds } from "@/shared/backend/config/nexi.config";
+import { WorkspaceLoggerLive } from "@/shared/backend/logging/censorship";
 import { expectScalarLogAnnotations } from "@/shared/testing/log-annotations.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
@@ -3868,6 +3875,63 @@ describe("CheckoutService", () => {
     expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
     expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
   });
+
+  // Only the real client builds the error Nexi's answer turns into, and only
+  // the real logger reads all of it.
+  test.each([
+    ["an empty body", ""],
+    ["an HTML page", "<html><body>Jana Synthetic</body></html>"],
+  ])(
+    "answers the customer and logs one line when Nexi fails with %s",
+    async (_case, body) => {
+      const nexiServer = Bun.serve({
+        port: 0,
+        fetch: () => new Response(body, { status: 503 }),
+      });
+      const lines: string[] = [];
+      const error = spyOn(console, "error").mockImplementation((line) => {
+        lines.push(String(line));
+      });
+      try {
+        const harness = await createCheckoutHarness({
+          orderId: "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54",
+          createHostedPaymentPage: mock<CreateHostedPage>((input) =>
+            NexiService.use((nexi) => nexi.createHostedPaymentPage(input)).pipe(
+              Effect.provide(
+                NexiService.Live.pipe(
+                  Layer.provide(
+                    Layer.succeed(NexiRuntimeConfig, {
+                      baseUrl: nexiServer.url.origin,
+                      apiKey: "synthetic-key",
+                      apiTimeout: 1000,
+                    })
+                  )
+                )
+              )
+            )
+          ),
+        });
+
+        expect(
+          await Effect.runPromise(
+            Effect.flip(harness.effect).pipe(
+              Effect.provide(WorkspaceLoggerLive)
+            )
+          )
+        ).toMatchObject({ _tag: "CheckoutError", code: "checkout_failed" });
+      } finally {
+        error.mockRestore();
+        await nexiServer.stop(true);
+      }
+
+      const failures = lines.filter((line) =>
+        line.includes("Nexi hosted payment page request failed")
+      );
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toContain('\\"statusCode\\":503');
+      expect(lines.join("\n")).not.toMatch(/Jana|<html>|synthetic-key/);
+    }
+  );
 
   test("marks HPP provider-create failures atomically for the reservation", async () => {
     const createHostedPaymentPage = mock(() =>

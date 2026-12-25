@@ -1,4 +1,4 @@
-import { Predicate } from "effect";
+import { Predicate, Result } from "effect";
 
 export const CENSORED_LOG_VALUE = "[REDACTED]";
 
@@ -70,9 +70,13 @@ const trustedErrorTypes = new Set([
  * or DOM error name; `"unclassified"` for every other value.
  */
 export const classifyErrorType = <T>(error: T): string => {
-  let type: unknown;
-  if (Predicate.hasProperty(error, "_tag")) type = error._tag;
-  else if (Predicate.hasProperty(error, "name")) type = error.name;
+  // Reading a foreign error can throw, through an accessor or a proxy.
+  const type = Result.getOrUndefined(
+    Result.try((): unknown => {
+      if (Predicate.hasProperty(error, "_tag")) return error._tag;
+      return Predicate.hasProperty(error, "name") ? error.name : undefined;
+    })
+  );
 
   return Predicate.isString(type) && trustedErrorTypes.has(type)
     ? type

@@ -26,6 +26,7 @@ const defaultPollIntervalMs = 5_000;
 type WorkspaceE2EVercelLogEntry = {
   readonly id: string;
   readonly message: string;
+  readonly requestId: string;
   readonly timestampInMs: number;
   readonly truncated: boolean;
 };
@@ -256,6 +257,7 @@ const runLogQuery = (
           ...row.logs.map((log, logIndex) => ({
             id: `${row.requestId}:${logIndex}`,
             message: log.message,
+            requestId: row.requestId,
             timestampInMs: row.timestampInMs,
             truncated: row.messageTruncated || log.messageTruncated,
           }))
@@ -284,28 +286,31 @@ const runLogQuery = (
     })
   );
 
-/** The preview's log lines that contain `search`, asked for once. */
-export const queryPreviewLogMessages = Effect.fn(
-  "vercelLogRetrieval.queryMessages"
-)(function* (
-  access: PreviewLogAccess,
-  search: string,
-  since: Date,
-  timeoutMs: number
-) {
-  const deployment = yield* resolveVercelDeployment(
-    accountVercelAccess(access),
-    timeoutMs
-  );
-  const entries = yield* runLogQuery(
-    access,
-    deployment,
-    search,
-    since,
-    timeoutMs
-  );
-  return entries.map(({ message }) => message);
-});
+/**
+ * The preview's log lines of the requests that contain `search`, asked for
+ * once. A line's `requestId` ends its response's `x-vercel-id` header.
+ */
+export const queryPreviewLogLines = Effect.fn("vercelLogRetrieval.queryLines")(
+  function* (
+    access: PreviewLogAccess,
+    search: string,
+    since: Date,
+    timeoutMs: number
+  ) {
+    const deployment = yield* resolveVercelDeployment(
+      accountVercelAccess(access),
+      timeoutMs
+    );
+    const entries = yield* runLogQuery(
+      access,
+      deployment,
+      search,
+      since,
+      timeoutMs
+    );
+    return entries.map(({ message, requestId }) => ({ message, requestId }));
+  }
+);
 
 type PreviewE2ELogLineParseResult =
   | { readonly kind: "match"; readonly text: string }

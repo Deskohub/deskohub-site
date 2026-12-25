@@ -695,6 +695,7 @@ const restartSandboxRejectedPayment = (
       afterSandboxRejection: true,
       label: "sandbox-rejected payment",
       orderId,
+      previewLogs: config.previewLogs,
       session: browser,
       timeouts: config.timeouts,
     });
