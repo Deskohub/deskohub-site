@@ -109,10 +109,7 @@ describe("payment presentation", () => {
     ] as const satisfies readonly (readonly [PaymentAttemptState, unknown])[];
     for (const [state, message] of expected) {
       expect(
-        getAdministrationPaymentStateLabel(
-          { failureCode: null, state },
-          "en-US"
-        )
+        getAdministrationPaymentStateLabel({ abandoned: false, state }, "en-US")
       ).toBe(message({}, { locale: "en-US" }));
     }
   });
@@ -123,9 +120,7 @@ describe("payment presentation", () => {
       state: "cancelled",
     } as const;
     expect(isAbandonedPayment(payment)).toBe(true);
-    expect(isAbandonedPayment({ failureCode: "provider_declined" })).toBe(
-      false
-    );
+    expect(isAbandonedPayment({ abandoned: false })).toBe(false);
     expect(getAdministrationPaymentStateLabel(payment, "en-US")).toBe(
       m.administrationPaymentStateAbandoned({}, { locale: "en-US" })
     );
