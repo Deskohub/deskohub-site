@@ -10781,6 +10781,10 @@
           },
           "billing": {
             "$ref": "#/components/schemas/CustomerPaymentRetryBilling"
+          },
+          "savedCardsUnavailable": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["bookingFor", "contact", "billing"],

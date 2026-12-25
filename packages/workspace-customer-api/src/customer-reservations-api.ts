@@ -368,9 +368,9 @@ export type CustomerReservationHistory = typeof CustomerReservationHistory.Type;
  * Where an order is between checkout and the booked reservation. `created`:
  * held, not paid yet; `pending`: payment in progress; `paid_*`: paid and
  * being confirmed; `fulfilled`: confirmed; `payment_failed`, `cancelled`,
- * `expired`: not booked; `late_payment_*`: a payment after the hold expired
- * is being checked or refunded. `*_delayed` asks the customer to wait longer
- * than usual.
+ * `expired`: not booked; `late_payment_*`: a payment that arrived after the
+ * hold expired or was replaced is being checked or will be refunded.
+ * `*_delayed` asks the customer to wait longer than usual.
  */
 export const CustomerOrderStatus = Schema.Literals([
   "created",
@@ -729,6 +729,11 @@ export const CustomerPaymentRetryDetails = Schema.Struct({
   bookingFor: Schema.Literals(["self", "someone-else"]),
   contact: Schema.Struct({ name: Schema.String, email: Schema.String }),
   billing: CustomerPaymentRetryBilling,
+  /**
+   * The order takes only a card entered on the payment page, so don't offer
+   * the account's saved cards: an order an AI agent booked refuses them.
+   */
+  savedCardsUnavailable: Schema.optionalKey(Schema.Literal(true)),
 }).annotate({ identifier: "CustomerPaymentRetryDetails" });
 export type CustomerPaymentRetryDetails =
   typeof CustomerPaymentRetryDetails.Type;

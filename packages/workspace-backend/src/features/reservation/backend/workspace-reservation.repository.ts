@@ -110,7 +110,7 @@ import {
   appendReservationAuditEvent,
   type ReservationAuditAttempt,
 } from "./reservation-audit";
-import { supersedableReservationPaymentStates } from "./reservation-supersession";
+import { isSupersedableRow } from "./reservation-supersession";
 import {
   decodeRows,
   encode,
@@ -377,7 +377,7 @@ export interface IWorkspaceReservationRepository {
   >;
   /**
    * The account's holds through one agent client that a new booking may
-   * still supersede: held, with no payment pending or completed.
+   * still supersede (`reservation-supersession.ts`).
    */
   readonly findSupersedableByAgentClient: (input: {
     readonly authorAccountId: CustomerAccountId;
@@ -1752,11 +1752,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                   input.authorAccountId
                 ),
                 eq(workspaceReservations.agentClientId, input.agentClientId),
-                eq(workspaceReservations.reservationState, "held"),
-                inArray(
-                  workspaceReservations.paymentState,
-                  supersedableReservationPaymentStates
-                )
+                isSupersedableRow
               )
             )
             .orderBy(
@@ -2185,17 +2181,7 @@ export class WorkspaceReservationRepository extends Context.Service<
               cancellationCause: "checkout_superseded",
               updatedAt: Temporal.Now.instant(),
             })
-            .where(
-              and(
-                eq(workspaceReservations.id, id),
-                isNull(workspaceReservations.passId),
-                eq(workspaceReservations.reservationState, "held"),
-                inArray(
-                  workspaceReservations.paymentState,
-                  supersedableReservationPaymentStates
-                )
-              )
-            )
+            .where(and(eq(workspaceReservations.id, id), isSupersedableRow))
             .returning();
           return yield* decodeOptionalWorkspaceReservation(claimed);
         }),

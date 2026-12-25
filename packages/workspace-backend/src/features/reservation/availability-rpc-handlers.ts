@@ -17,13 +17,15 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { isRejectedToken } from "../../shared/sealed-state-error";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
+import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
 import { readFaqOccupancyStats } from "../faq/backend/faq-occupancy";
 import { readOfficeReservationSeatCapacity } from "../office/backend/office-reservation-capacity";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
 import { AvailabilityClaims } from "./backend/availability-claims";
 import { AdvisoryAvailabilityInventory } from "./backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "./backend/google-calendar-workspace-limitations.service";
-import { resolveAvailabilityReplacement } from "./backend/replacement-availability";
 import { toReservationRecord } from "./backend/reservation-record";
 import {
   AvailabilityGates,
@@ -34,6 +36,7 @@ import {
   type WorkspaceAvailabilityOccupancyExclusion,
   WorkspaceAvailabilityService,
 } from "./backend/workspace-availability.service";
+import { verifyReplacementOccupancyExclusion } from "./backend/workspace-availability-loads";
 
 type AvailabilityQueryContext = {
   readonly replacementToken?: string;
@@ -112,6 +115,11 @@ export const checkoutReservationAvailabilityRuntime = availabilityRuntime(
   calendarLimitations(ContainerCheckoutGoogleCalendar)
 );
 
+const replacementServices = PayableCheckout.Default.pipe(
+  Layer.provide(PaymentAttemptRepository.Default),
+  Layer.provideMerge(SealedStateKeys.Default)
+);
+
 const queryAvailability = <A, E>(
   kind: WorkspaceReservationKind,
   input: AvailabilityQueryContext,
@@ -124,7 +132,10 @@ const queryAvailability = <A, E>(
   return Effect.gen(function* () {
     const service = yield* WorkspaceAvailabilityService;
     const replacement = input.replacementToken
-      ? resolveAvailabilityReplacement(kind, input.replacementToken)
+      ? verifyReplacementOccupancyExclusion({
+          kind,
+          replacementToken: input.replacementToken,
+        }).pipe(Effect.provide(replacementServices))
       : Effect.undefined;
     const exclusion = yield* input.requireReplacementLookup
       ? replacement.pipe(

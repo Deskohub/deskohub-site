@@ -89,7 +89,7 @@ import {
   deriveAgentCheckoutAttemptId,
 } from "./booking-agent";
 import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
-import { supersedableReservationPaymentStates } from "./reservation-supersession";
+import { findSupersedableHold } from "./reservation-supersession";
 import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
@@ -917,12 +917,6 @@ const wasNeverHeld = (reservation: WorkspaceReservation) =>
       reservation.reservationHoldExpiresAt
     ) >= 0);
 
-const mustRotateCheckoutSession = (reservation: WorkspaceReservation) =>
-  reservation.reservationState !== "held" ||
-  !supersedableReservationPaymentStates.some(
-    (paymentState) => paymentState === reservation.paymentState
-  );
-
 /** One request's claim on a draft's hold creation. */
 type HoldCreationClaim = {
   readonly id: WorkspaceReservationId;
@@ -1260,12 +1254,9 @@ const getSessionReservationAction = (
   )
     return "adopt";
   if (isSessionReservationPending(reservation)) return "wait";
-  if (
-    mustRotateCheckoutSession(reservation) ||
-    isAnotherAccountsReservation(reservation, authorAccountId)
-  )
+  if (isAnotherAccountsReservation(reservation, authorAccountId))
     return "rotate";
-  return "supersede";
+  return findSupersedableHold(reservation) ? "supersede" : "rotate";
 };
 
 type DraftAttemptSelection = Pick<
@@ -1594,8 +1585,7 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
   }
   if (
     existingAttempt.reservationState === "draft" ||
-    (isReusableSubmissionReservation(existingAttempt) &&
-      !mustRotateCheckoutSession(existingAttempt))
+    isReusableSubmissionReservation(existingAttempt)
   ) {
     return {
       kind: "prepared",
@@ -1612,7 +1602,7 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
     });
   }
 
-  if (mustRotateCheckoutSession(existingAttempt)) {
+  if (!findSupersedableHold(existingAttempt)) {
     return yield* leaveReservationSession(input);
   }
 
@@ -1939,9 +1929,9 @@ export const getAgentHoldBookedAt = (reservation: WorkspaceReservation) =>
  * starts a new attempt. The agent session's current hold is superseded as
  * usual, but once that session's reservation can't be superseded, such as a
  * paid one, every new request rotates into a fresh session, which would leave
- * the client's previous hold open beside the new one. A hold with a pending
- * or completed payment is never cancelled, nor is another client's or another
- * account's.
+ * the client's previous hold open beside the new one. Only a hold
+ * `reservation-supersession.ts` lets go is cancelled, never another client's
+ * or another account's.
  */
 type AgentHoldScope = {
   readonly authorAccountId: CustomerAccountId;

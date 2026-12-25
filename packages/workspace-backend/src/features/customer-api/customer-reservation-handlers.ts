@@ -853,6 +853,9 @@ const answerPaymentRetry = (preparation: PaymentRetryPreparation) =>
             bookingFor: details.bookingFor,
             contact: details.contact,
             billing: toPaymentRetryBilling(details.billing),
+            ...(details.savedCardsUnavailable && {
+              savedCardsUnavailable: true as const,
+            }),
           },
         }),
       not_found: () => Effect.fail(new CustomerReservationNotFound()),

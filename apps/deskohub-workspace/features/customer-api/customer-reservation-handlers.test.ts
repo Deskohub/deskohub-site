@@ -1260,6 +1260,18 @@ describe("retryPayment", () => {
     expect(prepare).toHaveBeenCalledWith({ orderId, locale: "cs-CZ" });
   });
 
+  test("passes on that the order refuses saved cards", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: answering(
+        await ready(undefined, { ...retryDetails, savedCardsUnavailable: true })
+      ),
+    });
+
+    const response = await api.handle(customerApiRequest(retryPayment));
+
+    expect((await response.json()).details.savedCardsUnavailable).toBe(true);
+  });
+
   test.each([
     {
       case: "no invoice",
