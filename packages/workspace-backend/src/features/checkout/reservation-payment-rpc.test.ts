@@ -485,6 +485,8 @@ test.each([
         beforeAttempt: Effect.void,
       }).pipe(
         Effect.scoped,
+        // Only an attempt without a page can meet this one.
+        Effect.catchTag("HostedPaymentOrderExistsError", Effect.die),
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(PaymentProviders, {
