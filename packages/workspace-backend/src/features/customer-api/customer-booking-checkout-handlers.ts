@@ -402,6 +402,19 @@ const toOfficePeopleAnswer = (rejection: OfficePeopleRejection) =>
     })
   );
 
+/** The space is taken; says so when the earlier booking is gone as well. */
+const answerSelectionTaken = ({
+  earlierBookingReleased,
+}: {
+  readonly earlierBookingReleased?: true;
+}) =>
+  Effect.fail(
+    new CustomerSelectionUnavailable({
+      reason: "availability_changed",
+      ...(earlierBookingReleased && { earlierBookingReleased }),
+    })
+  );
+
 const answerPreparationFailure =
   <Unavailable>(operation: string, offeringUnavailable: () => Unavailable) =>
   (failure: PreparationFailure) =>
@@ -429,14 +442,8 @@ const answerPreparationFailure =
           Effect.fail(
             new CustomerAccountLinkRequired({ reason: "profile-missing" })
           ),
-        WorkspaceTableUnavailableError: () =>
-          Effect.fail(
-            new CustomerSelectionUnavailable({ reason: "availability_changed" })
-          ),
-        TableAssignmentUnavailableError: () =>
-          Effect.fail(
-            new CustomerSelectionUnavailable({ reason: "availability_changed" })
-          ),
+        WorkspaceTableUnavailableError: answerSelectionTaken,
+        TableAssignmentUnavailableError: answerSelectionTaken,
         OfficeReservationsDisabledError: () =>
           Effect.fail(offeringUnavailable()),
         TeamTableReservationsDisabledError: () =>

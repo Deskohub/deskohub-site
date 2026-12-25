@@ -9,6 +9,7 @@ import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/check
 import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { checkoutStatusTraits } from "@/features/checkout/checkout-status-kind";
 import { InviteeEmail } from "@/features/office/office-people";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
@@ -2154,6 +2155,30 @@ describe("CheckoutStatusService retry selection", () => {
       });
       expect("retrySelection" in result).toBe(false);
       expect("paymentPageReopenable" in result).toBe(false);
+    }
+  );
+
+  test.each(["failed", "cancelled", "expired"] as const)(
+    "offers no payment of a replaced booking after a %s payment",
+    async (paymentState) => {
+      const result = await getStatusFor({
+        reservation: makeReservation({
+          reservationState: "cancelled",
+          cancellationCause: "checkout_superseded",
+          paymentState,
+        }),
+      });
+
+      expect(result).toMatchObject({
+        status: "reservation_cancelled",
+        paymentStatus: paymentState,
+      });
+      expect(
+        checkoutStatusTraits[result.status].offersPaymentRetryInPlace
+      ).toBe(false);
+      expect(checkoutStatusTraits[result.status].offersNewReservation).toBe(
+        true
+      );
     }
   );
 

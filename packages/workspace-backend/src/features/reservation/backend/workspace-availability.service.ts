@@ -140,6 +140,8 @@ export class WorkspaceTableUnavailableError extends Data.TaggedError(
 )<{
   readonly date: string;
   readonly reservation: WorkspaceAvailabilityUnavailableTarget;
+  /** The attempt had already released the customer's earlier booking. */
+  readonly earlierBookingReleased?: true;
 }> {}
 
 type CoworkWorkspaceAvailabilityEnsureQuery = Extract<

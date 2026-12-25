@@ -152,7 +152,9 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
     return yield* new EntryPackUnavailableError({});
   }
   const messages = {
-    unavailable: m.reservationErrorMessage,
+    unavailable: result.earlierBookingReleased
+      ? m.reservationEditUnavailableReleased
+      : m.reservationErrorMessage,
     undeliverable: m.contactValidationEmailUndeliverable,
     unauthenticated: m.accountSessionExpired,
     deletion_pending: m.accountDeletionPendingError,

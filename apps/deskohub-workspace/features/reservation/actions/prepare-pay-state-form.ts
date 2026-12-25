@@ -61,6 +61,9 @@ export const toReservationFormError =
           }
           return m.reservationErrorMessage({}, { locale: input.locale });
         }),
+        Match.when({ earlierBookingReleased: true }, () =>
+          m.reservationEditUnavailableReleased({}, { locale: input.locale })
+        ),
         Match.orElse(() =>
           m.reservationErrorMessage({}, { locale: input.locale })
         )

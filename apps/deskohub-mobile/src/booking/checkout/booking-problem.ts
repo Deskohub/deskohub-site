@@ -59,6 +59,7 @@ export type CheckoutFailure =
 export type CheckoutRestartReason =
   | "hold_expired"
   | "availability_changed"
+  | "earlier_booking_released"
   | "entry_pack_unavailable"
   | "checkout_conflict"
   | "quote_expired"
@@ -139,8 +140,16 @@ export const bookingProblem = (failure: CheckoutFailure): BookingProblem =>
     CustomerTeamTableUnavailable: () => restart("offering_unavailable"),
     CustomerCheckoutDetailsInvalid: ({ field }) =>
       BookingProblem.DetailsInvalid({ field: Option.fromUndefinedOr(field) }),
-    CustomerSelectionUnavailable: ({ reason, entryPackUnavailable }) =>
-      restart(entryPackUnavailable ? "entry_pack_unavailable" : reason),
+    CustomerSelectionUnavailable: ({
+      reason,
+      entryPackUnavailable,
+      earlierBookingReleased,
+    }) => {
+      if (entryPackUnavailable) return restart("entry_pack_unavailable");
+      return restart(
+        earlierBookingReleased ? "earlier_booking_released" : reason
+      );
+    },
     CustomerQuoteExpired: () => restart("quote_expired"),
     CustomerAccountLinkRequired: ({ reason }) =>
       BookingProblem.Blocked({ reason }),

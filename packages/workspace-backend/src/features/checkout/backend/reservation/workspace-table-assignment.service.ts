@@ -201,6 +201,8 @@ export class TableAssignmentUnavailableError extends Data.TaggedError(
 )<{
   readonly requiredTags: readonly string[];
   readonly message: string;
+  /** The attempt had already released the customer's earlier booking. */
+  readonly earlierBookingReleased?: true;
 }> {}
 
 export interface IWorkspaceTableAssignmentService {

@@ -113,8 +113,10 @@ const getToolErrorMessage = (
           { locale }
         ),
       rate_limited: () => m.bookingWidgetErrorRateLimited({}, { locale }),
-      selection_unavailable: () =>
-        m.bookingWidgetErrorSelectionUnavailable({}, { locale }),
+      selection_unavailable: ({ earlier_booking_released }) =>
+        earlier_booking_released
+          ? m.reservationEditUnavailableReleased({}, { locale })
+          : m.bookingWidgetErrorSelectionUnavailable({}, { locale }),
       entry_pack_unavailable: () =>
         m.coworkEntryPackUnavailableDescription({}, { locale }),
       profile_incomplete: () =>
