@@ -23,6 +23,7 @@ import {
   unlimitedAutoRenewalCancellationEmailSubject,
 } from "../../../emails/unlimited-auto-renewal-cancellation";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 
 const cancellationMetadata = Schema.Struct({
   orderId: orderIdSchema,
@@ -66,7 +67,7 @@ export const sendUnlimitedAutoRenewalCancellationEmail = Effect.fn(
     ...emailKindTags(unlimitedAutoRenewalCancellationEmailKind, {
       orderId: input.orderId,
       paymentAttemptId: input.paymentAttemptId,
-      deploymentEnvironment: process.env.VERCEL_ENV ?? "development",
+      deploymentEnvironment: yield* deploymentStageConfig.pipe(Effect.orDie),
     }),
     sensitiveContent: true,
   });
