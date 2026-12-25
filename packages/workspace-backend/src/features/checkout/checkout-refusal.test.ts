@@ -5,9 +5,13 @@ import {
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import { SealedStateTokenError } from "../../shared/sealed-state-error";
 import { databaseFailure } from "../../shared/testing/cloud-log-fixtures";
+import { DiscountAffirmationUnavailableError } from "../discounts/errors";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
 import { AdvertisedPriceMismatchError } from "./backend/checkout/advertised-price-mismatch";
-import { CheckoutError } from "./backend/checkout/checkout-error";
+import {
+  CheckoutError,
+  CheckoutRefused,
+} from "./backend/checkout/checkout-error";
 import { isCheckoutRefusal } from "./checkout-refusal";
 
 const checkoutError = (cause?: unknown) =>
@@ -26,7 +30,10 @@ const spotTaken = new WorkspaceTableUnavailableError({
 test("reads what the customer can act on as a refusal", () => {
   const refusals = [
     spotTaken,
-    checkoutError(),
+    new CheckoutRefused({
+      code: "checkout_failed",
+      message: "Synthetic refusal",
+    }),
     checkoutError(spotTaken),
     AdvertisedPriceMismatchError.inputMismatch(),
     tokenError("expired"),
@@ -39,6 +46,11 @@ test("reads what the customer can act on as a refusal", () => {
 test("reads what the customer can't act on as a failure", () => {
   const failures = [
     databaseFailure(),
+    checkoutError(),
+    new DiscountAffirmationUnavailableError({
+      message: "Synthetic outage",
+      discountIds: [],
+    }),
     checkoutError(databaseFailure()),
     checkoutError(checkoutError(databaseFailure())),
     tokenError("missing-secret"),

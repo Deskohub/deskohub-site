@@ -127,10 +127,10 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
         verificationDeadline,
       })
       .pipe(
-        Effect.catch(() =>
-          Effect.logWarning("Entry pack payment refresh failed").pipe(
-            Effect.as(undefined)
-          )
+        Effect.catch((cause) =>
+          Effect.logWarning("Entry pack payment refresh failed", {
+            cause,
+          }).pipe(Effect.as(undefined))
         )
       );
     checkedPayment = true;

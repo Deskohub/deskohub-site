@@ -27,6 +27,9 @@ import { CurrentAgentTraffic } from "./shared/backend/workspace-request-context"
 import {
   capturedCloudLog,
   crash,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
   expectNothingPersonal,
 } from "./shared/testing/cloud-log-fixtures";
 import {
@@ -301,7 +304,9 @@ test("exchanges a link through RPC for a cookie bound to its reservation and loc
 });
 
 /** Unsubscribes over a service whose call ends as `outcome`. */
-const unsubscribeOver = async (outcome: Effect.Effect<never>) => {
+const unsubscribeOver = async (
+  outcome: ReturnType<typeof CampaignUnsubscribeService.Service.unsubscribe>
+) => {
   const { lines, layer } = capturedCloudLog();
   const exit = await Effect.runPromise(
     RpcTest.makeClient(EmailPreferencesRpcs).pipe(
@@ -348,4 +353,21 @@ test("logs a crashed call's nested causes and still crashes it", async () => {
     '"rpcMethod":"EmailPreferences.unsubscribeOneClick"'
   );
   expectNothingPersonal(lines);
+});
+
+test("logs an email preferences call that couldn't be read once, with its causes", async () => {
+  const { exit, lines } = await unsubscribeOver(Effect.fail(databaseFailure()));
+
+  expect(exit).toMatchObject({
+    _tag: "Failure",
+    cause: { reasons: [{ _tag: "Die" }] },
+  });
+  expectFailureLogged(
+    lines.filter((line) => !line.includes("rpc_outcome")),
+    {
+      rpc: "EmailPreferences.unsubscribeOneClick",
+      answer: "EmailPreferencesUnavailable",
+      causes: databaseFailureCauses,
+    }
+  );
 });

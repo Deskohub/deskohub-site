@@ -26,7 +26,13 @@ import {
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option, Schema } from "effect";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
+import { logAccountOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
+import {
+  isCheckoutRefusal,
+  logCheckoutRefusal,
+} from "../../checkout/checkout-refusal";
 import { findOrderKind } from "../../order/backend/order-kind";
 import {
   findOwnedPassPurchaseOrder,
@@ -37,6 +43,7 @@ import {
   beginEntryPackPurchase,
   displayPassPurchasePrice,
   EntryPackPurchaseError,
+  failPassPurchase,
   payForEntryPack,
   repriceEntryPackPurchase,
 } from "./entry-pack-purchase";
@@ -109,7 +116,9 @@ const checkoutOutcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         );
       }
       return error instanceof CustomerAccountAccessError
-        ? Effect.succeed({ status: "signed_out" })
+        ? Effect.as(logAccountOutage("signed_out", error), {
+            status: "signed_out",
+          })
         : Effect.fail(error);
     })
   );
@@ -241,9 +250,7 @@ export const beginEntryPackCheckout = Effect.fn(
         session.accountId,
         "entry-pack"
       );
-      if (!owned) {
-        return yield* new EntryPackPurchaseError({ reason: "unavailable" });
-      }
+      if (!owned) return yield* failPassPurchase("created-order-missing");
       if (hasPassPurchasePaymentStarted(owned.order)) {
         return {
           status: "status" as const,
@@ -470,9 +477,11 @@ export const beginUnlimitedCheckout = Effect.fn(
         Effect.catchIf(
           () => retiredPredecessorOrderIds.length > 0,
           (error) =>
-            Effect.logWarning(
-              "Unlimited pass Continue failed after retirement",
-              { error }
+            // The buyer's earlier orders are already retired, so the step
+            // answers instead of failing.
+            (isCheckoutRefusal(error)
+              ? logCheckoutRefusal(error)
+              : logUnavailableFailure("purchase_error", error)
             ).pipe(
               Effect.as({
                 status: "purchase_error" as const,

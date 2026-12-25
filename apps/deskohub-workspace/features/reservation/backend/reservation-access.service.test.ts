@@ -16,7 +16,13 @@ import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-
+import {
+  capturedCloudLog,
+  databaseFailure,
+  databaseFailureCauses,
+  expectNothingPersonal,
+  personal,
+} from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
 import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -113,6 +119,7 @@ type HarnessOptions = {
   /** When the request arrives; long after every reservation by default. */
   readonly at?: Temporal.Instant;
   readonly authorized?: boolean;
+  readonly authorizationFails?: boolean;
   readonly viewer?: "customer" | "invitee";
   readonly inputLocale?: Locale;
   readonly reservation?: ReturnType<typeof makeReservation> | null;
@@ -135,6 +142,7 @@ type HarnessOptions = {
 };
 
 const runAccess = async (options: HarnessOptions = {}) => {
+  const log = capturedCloudLog();
   const { ReservationAccessService } = await import(
     "./reservation-access.service"
   );
@@ -154,7 +162,7 @@ const runAccess = async (options: HarnessOptions = {}) => {
   });
   const findById = mock(() =>
     options.reservationFails
-      ? Effect.fail(new Error("reservation lookup unavailable"))
+      ? Effect.fail(databaseFailure())
       : Effect.succeed(
           options.reservation === undefined
             ? makeReservation()
@@ -163,7 +171,7 @@ const runAccess = async (options: HarnessOptions = {}) => {
   );
   const getReservation = mock(() =>
     options.providerFails
-      ? Effect.fail(new Error("provider unavailable"))
+      ? Effect.fail(databaseFailure())
       : Effect.succeed(
           Option.some(options.providerReservation ?? makeProviderReservation())
         )
@@ -196,7 +204,7 @@ const runAccess = async (options: HarnessOptions = {}) => {
           findById,
           isWithdrawn: () =>
             options.withdrawn === "unreadable"
-              ? Effect.fail(new Error("withdrawal lookup unavailable"))
+              ? Effect.fail(databaseFailure())
               : Effect.succeed(options.withdrawn ?? false),
         }),
         Layer.mock(DotyposService, {
@@ -207,13 +215,15 @@ const runAccess = async (options: HarnessOptions = {}) => {
         Layer.succeed(ReservationAuthorizationService, {
           isAuthorized,
           authorizeViewer: (input) =>
-            isAuthorized(input).pipe(
-              Effect.map((authorized) =>
-                authorized
-                  ? Option.some(options.viewer ?? "customer")
-                  : Option.none()
-              )
-            ),
+            options.authorizationFails
+              ? Effect.fail(databaseFailure())
+              : isAuthorized(input).pipe(
+                  Effect.map((authorized) =>
+                    authorized
+                      ? Option.some(options.viewer ?? "customer")
+                      : Option.none()
+                  )
+                ),
         })
       )
     ),
@@ -223,11 +233,15 @@ const runAccess = async (options: HarnessOptions = {}) => {
           .epochMilliseconds
       ).pipe(Effect.andThen(effect)),
     Effect.provide(TestClock.layer()),
+    Effect.provide(log.layer),
     Effect.runPromise
   );
 
   return {
     access,
+    problems: log.lines.filter((line) =>
+      ["ERROR", "WARNING"].includes(JSON.parse(line).severity)
+    ),
     findById,
     getReservation,
     isAuthorized,
@@ -683,6 +697,70 @@ describe("ReservationAccessService", () => {
       state: "unavailable",
       reason: "lookup-failed",
     });
+  });
+
+  test.each<readonly [string, HarnessOptions]>([
+    ["authorization", { authorizationFails: true }],
+    ["reservation read", { reservationFails: true }],
+    ["withdrawal read", { withdrawn: "unreadable" }],
+    ["provider read", { providerFails: true }],
+    [
+      "code issuance",
+      {
+        resolver: () =>
+          Effect.fail(
+            new ReservationAccessIssuanceError({
+              reservationId: orderId,
+              outcome: "rejected",
+              message: personal.accessCode,
+              cause: databaseFailure(),
+            })
+          ),
+      },
+    ],
+  ])(
+    "logs why the %s failed, without the link or anything personal",
+    async (_, options) => {
+      const accessToken = await createAccessToken();
+      const { access, problems } = await runAccess({
+        authorized: true,
+        accessToken,
+        ...options,
+      });
+
+      expect(access).toEqual({ state: "unavailable", reason: "lookup-failed" });
+      expect(problems).toHaveLength(1);
+      expect(JSON.parse(problems[0] ?? "")).toMatchObject({
+        severity: "ERROR",
+        details: [{ answer: "lookup-failed" }],
+      });
+      for (const cause of databaseFailureCauses) {
+        expect(problems[0]).toContain(`"${cause}"`);
+      }
+      expect(problems[0]).not.toContain(accessToken);
+      expectNothingPersonal(problems);
+    }
+  );
+
+  test("logs no error for a refused issuance or one already running", async () => {
+    for (const refusal of [
+      { refusal: "reservation-ended" },
+      { provisioning: "in_progress" },
+    ] as const) {
+      const { problems } = await runAccess({
+        authorized: true,
+        resolver: () =>
+          Effect.fail(
+            new ReservationAccessIssuanceError({
+              reservationId: orderId,
+              outcome: "uncertain",
+              message: "refused",
+              ...refusal,
+            })
+          ),
+      });
+      expect(problems).toEqual([]);
+    }
   });
 
   describe("with a live record", () => {

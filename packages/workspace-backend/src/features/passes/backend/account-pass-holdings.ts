@@ -198,10 +198,10 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
       passes: listHeldUnlimitedPasses(accountId),
       now: currentInstant,
       autoRenewals: listUnlimitedAutoRenewals(accountId).pipe(
-        catchRecoverableCause(() =>
-          Effect.logWarning("account.unlimited-auto-renewals.unavailable").pipe(
-            Effect.as("unavailable" as const)
-          )
+        catchRecoverableCause((cause) =>
+          Effect.logWarning("account.unlimited-auto-renewals.unavailable", {
+            cause,
+          }).pipe(Effect.as("unavailable" as const))
         )
       ),
     },

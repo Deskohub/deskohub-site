@@ -47,6 +47,7 @@ import {
   passPurchases,
   unlimitedAutoRenewalAuthorizations,
 } from "../../../db/schema";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {
   ensurePassHolderAccount,
@@ -125,6 +126,23 @@ export class EntryPackPurchaseError extends Data.TaggedError(
   /** With `holds-unavailable`: the buyer's newer purchase ended this one. */
   readonly replacedByNewerPurchase?: true;
 }> {}
+
+class PassPurchaseFault extends Data.TaggedError("PassPurchaseFault")<{
+  readonly code:
+    | "created-order-missing"
+    | "entry-count-missing"
+    | "payment-handler-missing";
+}> {}
+
+/**
+ * Fails a purchase the buyer did nothing to stop. The buyer gets the same
+ * `unavailable` as for a refusal, so the fault is logged here.
+ */
+export const failPassPurchase = (code: PassPurchaseFault["code"]) =>
+  Effect.andThen(
+    logUnavailableFailure("unavailable", new PassPurchaseFault({ code })),
+    Effect.fail(new EntryPackPurchaseError({ reason: "unavailable" }))
+  );
 
 const decodeBilling = Schema.decodeEffect(reservationBillingSelectionSchema, {
   onExcessProperty: "error",
@@ -389,7 +407,7 @@ const readOwnedPayablePass = Effect.fn("readOwnedPayablePass")(function* (
     };
   }
   if (purchase.entryCount === null) {
-    return yield* new EntryPackPurchaseError({ reason: "unavailable" });
+    return yield* failPassPurchase("entry-count-missing");
   }
   const product = {
     kind: "entry-pack",
@@ -771,8 +789,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
   const accounts = yield* CustomerAccountSections;
   const handlers = yield* OrderPaymentHandlers;
   const handler = handlers.byKind["pass-purchase"];
-  if (!handler)
-    return yield* new EntryPackPurchaseError({ reason: "unavailable" });
+  if (!handler) return yield* failPassPurchase("payment-handler-missing");
 
   // Recovery can take the order section for fulfillment. Verify before
   // holding the account section, then fence the result to the same attempt.

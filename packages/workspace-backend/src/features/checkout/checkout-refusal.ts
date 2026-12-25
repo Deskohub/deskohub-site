@@ -4,7 +4,10 @@ import { Effect, Predicate } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { isRejectedToken } from "../../shared/sealed-state-error";
 import { AdvertisedPriceMismatchError } from "./backend/checkout/advertised-price-mismatch";
-import { CheckoutError } from "./backend/checkout/checkout-error";
+import {
+  CheckoutError,
+  CheckoutRefused,
+} from "./backend/checkout/checkout-error";
 
 /**
  * The errors that say the customer can't have what they asked for: a date or
@@ -17,7 +20,6 @@ const refusalTags: ReadonlySet<unknown> = new Set([
   "AvailabilityQueryInvalid",
   "CheckoutAttemptUnavailableError",
   "CheckoutUnavailableError",
-  "DiscountAffirmationUnavailableError",
   "EntryPackPurchaseError",
   "EntryPackUnavailableError",
   "OfficePeopleRejectedError",
@@ -37,16 +39,21 @@ const refusalTags: ReadonlySet<unknown> = new Set([
 
 /**
  * Whether a checkout step was refused rather than failed. A `CheckoutError`
- * or a mismatched price takes the side of the error behind it; one without any
- * is a refusal, although `checkout_failed` then doesn't say why.
+ * or a price token that didn't open takes the side of the error behind it; a
+ * `CheckoutError` without one is a fault, as an unclassified error is.
  */
-export const isCheckoutRefusal = <E>(error: E): boolean =>
-  error instanceof CheckoutError ||
-  error instanceof AdvertisedPriceMismatchError
-    ? error.cause === undefined || isCheckoutRefusal(error.cause)
-    : isRejectedToken(error) ||
-      isCustomerAccountRefusal(error) ||
-      (Predicate.hasProperty(error, "_tag") && refusalTags.has(error._tag));
+export const isCheckoutRefusal = <E>(error: E): boolean => {
+  if (error instanceof CheckoutRefused) return true;
+  if (error instanceof AdvertisedPriceMismatchError) {
+    return error.reason === "input_mismatch" || isCheckoutRefusal(error.cause);
+  }
+  if (error instanceof CheckoutError) return isCheckoutRefusal(error.cause);
+  return (
+    isRejectedToken(error) ||
+    isCustomerAccountRefusal(error) ||
+    (Predicate.hasProperty(error, "_tag") && refusalTags.has(error._tag))
+  );
+};
 
 /**
  * Logs a refusal whose answer doesn't tell the customer, or support, why. The
