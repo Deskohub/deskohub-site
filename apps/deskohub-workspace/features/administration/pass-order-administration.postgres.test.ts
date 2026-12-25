@@ -11,6 +11,7 @@ import {
 import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { StaffOrder } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import type { PaymentAttemptUnpaidOutcome } from "@/db/schema";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -31,6 +32,7 @@ type Attempt = {
   readonly provider?: "nexi" | "fio" | "internal";
   readonly state?: "pending" | "paid" | "failed" | "expired";
   readonly failureCode?: string;
+  readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome;
   readonly refundState?: "required" | "refunded";
   readonly refundedAmountValue?: number;
   readonly value?: number;
@@ -99,15 +101,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await database.pool.query(
           `insert into payment_attempts
             (order_id, provider, provider_order_id, state, failure_code,
-             refund_state, refunded_amount_value, refunded_at,
+             unpaid_outcome, refund_state, refunded_amount_value, refunded_at,
              amount_value, amount_exponent, currency, created_at)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 2, 'CZK', $10)`,
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 2, 'CZK', $11)`,
           [
             passId,
             provider,
             provider === "internal" ? null : attempt.providerOrderId,
             attempt.state ?? "paid",
             attempt.failureCode ?? null,
+            attempt.unpaidOutcome ?? null,
             attempt.refundState ?? "not_required",
             refunded,
             refunded === null ? null : "2001-08-20T10:00:00Z",

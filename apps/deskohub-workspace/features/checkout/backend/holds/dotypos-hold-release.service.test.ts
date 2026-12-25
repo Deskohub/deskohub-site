@@ -157,7 +157,7 @@ describe("DotyposHoldRelease.release", () => {
       [
         "span dotyposHoldRelease.release",
         "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=checkout_supersession_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=checkout_supersession_cancel_failed)",
       ]
     `);
   });
@@ -174,7 +174,7 @@ describe("DotyposHoldRelease.release", () => {
       [
         "span dotyposHoldRelease.release",
         "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=checkout_supersession_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=checkout_supersession_cancel_failed)",
       ]
     `);
   });
@@ -190,7 +190,7 @@ describe("DotyposHoldRelease.release", () => {
       [
         "span dotyposHoldRelease.release",
         "call dotypos.cancelReservation(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=dotypos_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=dotypos_cancel_failed)",
       ]
     `);
   });
@@ -223,7 +223,7 @@ describe("DotyposHoldRelease.release", () => {
         "span dotyposHoldRelease.release",
         "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
         "call dotypos.setReservationStatusIfMatches(reservationId=dotypos-reservation-id, expectedBooking=<Object>, expectedNoteLine=Synthetic hold, expectedCurrentStatus=NEW, status=CANCELLED)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=dotypos_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=dotypos_cancel_failed)",
         "Error Reservation cancellation failure marker failed (orderId=reservation-id, failureCode=dotypos_cancel_failed, cause=<EffectDrizzleQueryError>) {} in dotyposHoldRelease.release",
       ]
     `);
