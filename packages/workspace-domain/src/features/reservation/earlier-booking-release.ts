@@ -12,10 +12,13 @@ export const earlierBookingReleaseOf = <Value>(
     ? { earlierBookingReleased: true }
     : {};
 
-/** Copies the release mark of `from`, if it has one, onto an answer to it. */
+/**
+ * Copies the release mark of `from`, if it has one, onto an answer to it. The
+ * answer's type stays as it is: `earlierBookingReleaseOf` reads the mark.
+ */
 export const carryEarlierBookingRelease =
   <From>(from: From) =>
-  <Answer extends object>(answer: Answer): Answer & EarlierBookingRelease =>
+  <Answer extends object>(answer: Answer): Answer =>
     Object.assign(answer, earlierBookingReleaseOf(from));
 
 /**

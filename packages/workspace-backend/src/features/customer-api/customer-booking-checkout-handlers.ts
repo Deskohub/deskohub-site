@@ -305,7 +305,7 @@ const resolveCheckoutSelection = Effect.fn(
  * form's input, and prepared with the site's services.
  */
 const createCheckout = Effect.fn("customerApi.createCheckout")(function* <
-  Unavailable,
+  Unavailable extends object,
 >(
   payload: CreateCustomerCheckout | CreateCustomerTeamTableCheckout,
   selection: QuoteSelection,
@@ -414,7 +414,10 @@ const answerSelectionTaken = () =>
 
 /** Answers a failed preparation, saying whether it lost the earlier booking. */
 const answerPreparationFailure =
-  <Unavailable>(operation: string, offeringUnavailable: () => Unavailable) =>
+  <Unavailable extends object>(
+    operation: string,
+    offeringUnavailable: () => Unavailable
+  ) =>
   (failure: PreparationFailure) =>
     Match.value(failure).pipe(
       Match.tags({
@@ -464,7 +467,7 @@ const answerPreparationFailure =
           failure: "_tag" in failure ? failure._tag : "checkout-preparation",
         })
       ),
-      Effect.mapError(carryEarlierBookingRelease(failure))
+      Effect.mapError((answer) => carryEarlierBookingRelease(failure)(answer))
     );
 
 /**

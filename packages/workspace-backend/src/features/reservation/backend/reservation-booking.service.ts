@@ -1047,7 +1047,9 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
                 stableLink: Option.isSome(bookingAgent),
               }),
           }),
-          Effect.mapError(carryEarlierBookingRelease(hold))
+          Effect.mapError((failure) =>
+            carryEarlierBookingRelease(hold)(failure)
+          )
         );
       });
       return reservation.kind === "table"
