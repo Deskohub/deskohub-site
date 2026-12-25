@@ -24,6 +24,18 @@ export const holdOutcomeColumns = <Outcome extends ReservationHoldOutcome>(
 ) => ({ holdOutcome, failureCode: failureCodes[holdOutcome] });
 
 /**
+ * The columns that record a draft the customer has booked past. Dotypos never
+ * held anything for it, unlike a `replaced` creation it didn't answer.
+ */
+export const replacedDraftColumns = {
+  holdOutcome: "replaced",
+  failureCode: "draft_without_hold_replaced",
+} as const satisfies {
+  holdOutcome: ReservationHoldOutcome;
+  failureCode: string;
+};
+
+/**
  * The columns that record a failure nothing depends on, or with null that
  * there is none. Either ends the outcome recorded before.
  */
