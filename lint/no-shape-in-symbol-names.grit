@@ -14,8 +14,11 @@ file($name, $body) where {
       TsIdentifierBinding() as $symbol
     } where {
       $symbol <: r"^#?[A-Za-z_$][A-Za-z0-9_$]*[sS][hH][aA][pP][eE][A-Za-z0-9_$]*$",
-      // Field names of email value definitions already saved with sent emails.
-      not $symbol <: r"^customer(?:Sort)?Shape$",
+      // The backend's field names of email value definitions already saved with sent emails.
+      not {
+        $filename <: r".*packages/workspace-backend/src/.*",
+        $symbol <: r"^customer(?:Sort)?Shape$"
+      },
       register_diagnostic(
         span = $symbol,
         message = "[anti-slop/no-shape-in-symbol-names] Do not use shape in symbol names.",

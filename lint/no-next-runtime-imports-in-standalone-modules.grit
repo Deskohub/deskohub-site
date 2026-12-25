@@ -9,7 +9,7 @@ language js(typescript, jsx)
 file($name, $body) where {
   any {
     and {
-      $name <: r".*(?:apps/deskohub-workspace/(?:db/database\.service|features/accounting/backend/accounting-snapshot-key\.service)|packages/workspace-backend/src/(?:db/database\.service|features/account/auth/auth-options))\.ts$",
+      $name <: r".*(?:apps/deskohub-workspace/(?:db/database\.service|features/accounting/backend/accounting-snapshot-key\.service)|packages/workspace-backend/src/(?:db/database\.service|features/account/auth/auth-options|features/accounting/accounting-snapshot-key\.service))\.ts$",
       $body <: contains bubble {
         JsModuleSource() as $source where {
           $source <: r"^['\"](?:@/env|(?:\.\.?/)+env|server-only)['\"]$",
