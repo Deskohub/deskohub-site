@@ -1,5 +1,6 @@
 "use server";
 
+import { earlierBookingReleaseOf } from "@deskohub/workspace-backend/features/reservation/backend/earlier-booking-release";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { env } from "@/env";
@@ -31,6 +32,7 @@ import {
 } from "./prepare-pay-state.schema";
 import { getPreparePayStateDeadline } from "./prepare-pay-state-deadline";
 import {
+  reservationFailureMessage,
   toReservationFormError,
   verifyReservationFormHuman,
 } from "./prepare-pay-state-form";
@@ -109,12 +111,26 @@ const preparePayStateAction = defineWorkspaceAction(
     },
     (effect, input) =>
       effect.pipe(
-        Effect.catchTag("EntryPackUnavailableError", () =>
+        Effect.catchTag("EntryPackUnavailableError", (failure) =>
           Effect.succeed({
             status: "error" as const,
             reason: "entry_pack_unavailable" as const,
             message: m.reservationErrorMessage({}, { locale: input.locale }),
+            ...earlierBookingReleaseOf(failure),
           })
+        ),
+        Effect.map((result) =>
+          result.status === "error"
+            ? {
+                ...result,
+                message: reservationFailureMessage({
+                  reason: result.message,
+                  taken: false,
+                  failure: result,
+                  locale: input.locale,
+                }),
+              }
+            : result
         )
       )
   )

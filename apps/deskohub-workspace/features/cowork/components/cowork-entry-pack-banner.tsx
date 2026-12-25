@@ -83,14 +83,20 @@ export function CoworkEntryPackBanner({
 }
 
 export function CoworkEntryPackUnavailable({
+  earlierBookingReleased,
   invalidLink,
   locale,
   onClear,
 }: {
+  /** The refused booking had already released the customer's earlier one. */
+  readonly earlierBookingReleased: boolean;
   readonly invalidLink: boolean;
   readonly locale: Locale;
   readonly onClear: () => void;
 }) {
+  const reason = invalidLink
+    ? m.coworkEntryPackInvalidLinkDescription({}, { locale })
+    : m.coworkEntryPackUnavailableDescription({}, { locale });
   return (
     <div
       className={cn(
@@ -108,9 +114,9 @@ export function CoworkEntryPackUnavailable({
           {m.coworkEntryPackInvalid({}, { locale })}
         </p>
         <p className="text-sm leading-6 text-navy-blue/75">
-          {invalidLink
-            ? m.coworkEntryPackInvalidLinkDescription({}, { locale })
-            : m.coworkEntryPackUnavailableDescription({}, { locale })}
+          {earlierBookingReleased
+            ? m.reservationFailedReleased({ reason }, { locale })
+            : reason}
         </p>
         {!invalidLink && (
           <Button onClick={onClear} type="button" variant="secondary">

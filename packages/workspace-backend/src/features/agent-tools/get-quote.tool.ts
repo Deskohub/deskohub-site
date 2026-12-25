@@ -54,7 +54,7 @@ const quoteOrdinaryBooking = Effect.fn("agentTools.getQuote")(
                 Match.value(cause).pipe(
                   Match.tag(
                     "WorkspaceTableUnavailableError",
-                    AgentToolError.selectionUnavailable
+                    AgentToolError.refused("selection_unavailable")
                   ),
                   Match.tag(
                     "TeamTableAvailabilityClosed",

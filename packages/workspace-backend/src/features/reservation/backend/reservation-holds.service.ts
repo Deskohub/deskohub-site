@@ -69,7 +69,6 @@ import {
 } from "../../checkout/backend/reservation/dotypos-reservation.adapter";
 import {
   getWorkspaceReservationInterval,
-  TableAssignmentUnavailableError,
   WorkspaceTableAssignmentService,
 } from "../../checkout/backend/reservation/workspace-table-assignment.service";
 import {
@@ -90,6 +89,10 @@ import {
   type BookingAgent,
   deriveAgentCheckoutAttemptId,
 } from "./booking-agent";
+import {
+  carryEarlierBookingRelease,
+  type EarlierBookingRelease,
+} from "./earlier-booking-release";
 import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
 import { findSupersedableHold } from "./reservation-supersession";
 import {
@@ -345,35 +348,29 @@ const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
 });
 
 /**
- * Holds the attempt's selection. A selection that turns out to be taken says
- * whether the attempt had already released the customer's earlier booking.
+ * Holds the attempt's selection. The hold, or the failure, says whether the
+ * attempt had already released the customer's earlier booking.
  */
 const holdReportingRelease = Effect.fnUntraced(function* (
   request: ReservationHoldRequest
 ) {
   const releasedEarlier = yield* Ref.make(false);
-  return yield* holdForAttempt({ ...request, releasedEarlier }).pipe(
-    Effect.catchTags({
-      WorkspaceTableUnavailableError: Effect.fnUntraced(function* (error) {
-        if (!(yield* Ref.get(releasedEarlier))) return yield* error;
-        const { date, reservation } = error;
-        return yield* new WorkspaceTableUnavailableError({
-          date,
-          reservation,
-          earlierBookingReleased: true,
-        });
-      }),
-      TableAssignmentUnavailableError: Effect.fnUntraced(function* (error) {
-        if (!(yield* Ref.get(releasedEarlier))) return yield* error;
-        const { requiredTags, message } = error;
-        return yield* new TableAssignmentUnavailableError({
-          requiredTags,
-          message,
-          earlierBookingReleased: true,
-        });
-      }),
-    })
+  const release = Ref.get(releasedEarlier).pipe(
+    Effect.map(
+      (released): EarlierBookingRelease =>
+        released ? { earlierBookingReleased: true } : {}
+    )
   );
+  const hold = yield* holdForAttempt({ ...request, releasedEarlier }).pipe(
+    Effect.catch((failure) =>
+      release.pipe(
+        Effect.flatMap((mark) =>
+          Effect.fail(carryEarlierBookingRelease(mark)(failure))
+        )
+      )
+    )
+  );
+  return { ...hold, ...(yield* release) };
 });
 
 const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (

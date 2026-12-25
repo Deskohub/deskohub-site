@@ -33,13 +33,14 @@ import { passEntryClaims } from "../../../db/schema/pass-entry-claims";
 import { passPurchases } from "../../../db/schema/pass-purchases";
 import { workspaceReservations } from "../../../db/schema/workspace-reservations";
 import { WorkspaceLocks } from "../../../db/workspace-locks";
+import type { EarlierBookingRelease } from "../../reservation/backend/earlier-booking-release";
 import { hasClaimablePassOrder } from "./entry-pack-payment-eligibility";
 import { pendingPassChange } from "./pending-pass-change";
 import { getUnlimitedPassCoverageTiers } from "./unlimited-pass-window";
 
 export class EntryPackUnavailableError extends Data.TaggedError(
   "EntryPackUnavailableError"
-)<Record<string, never>> {}
+)<EarlierBookingRelease> {}
 
 export type EntryPackRedemption = {
   readonly passId: OrderId;

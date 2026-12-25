@@ -1,3 +1,4 @@
+import { earlierBookingReleaseOf } from "@deskohub/workspace-backend/features/reservation/backend/earlier-booking-release";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
@@ -42,6 +43,8 @@ export const checkoutRelease = Effect.fnUntraced(function* (
     })),
   };
 });
+
+import { reservationFailureMessage } from "./prepare-pay-state-form";
 
 export const preparePayStateRemotely = Effect.fnUntraced(function* (
   submission: typeof payStateSubmissionSchema.Type,
@@ -149,18 +152,24 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
       : result;
   }
   if (result.reason === "entry_pack_unavailable") {
-    return yield* new EntryPackUnavailableError({});
+    return yield* new EntryPackUnavailableError(
+      earlierBookingReleaseOf(result)
+    );
   }
   const messages = {
-    unavailable: result.earlierBookingReleased
-      ? m.reservationEditUnavailableReleased
-      : m.reservationErrorMessage,
+    unavailable: m.reservationErrorMessage,
+    not_booked: m.reservationErrorMessage,
     undeliverable: m.contactValidationEmailUndeliverable,
     unauthenticated: m.accountSessionExpired,
     deletion_pending: m.accountDeletionPendingError,
   };
   return yield* new PublicSafeActionError({
-    message: messages[result.reason]({}, { locale }),
+    message: reservationFailureMessage({
+      reason: messages[result.reason]({}, { locale }),
+      taken: result.reason === "unavailable",
+      failure: result,
+      locale,
+    }),
   });
 });
 

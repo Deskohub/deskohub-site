@@ -28,7 +28,12 @@ let cleanup = false;
 let forgetReferral = false;
 let analytics = false;
 let replyDelay = 0;
-let rejection: { readonly earlierBookingReleased?: true } | undefined;
+let rejection:
+  | {
+      readonly reason?: "not_booked" | "entry_pack_unavailable";
+      readonly earlierBookingReleased?: true;
+    }
+  | undefined;
 const publish = mock(() => Effect.succeed("published" as const));
 
 mock.module("server-only", () => ({}));
@@ -271,6 +276,7 @@ test("keeps a late successful RPC reply when the analytics lookup stalls", async
 });
 
 test("tells an edit that lost the earlier booking apart from any other refusal", async () => {
+  const released = { earlierBookingReleased: true } as const;
   const messageOf = async (answer: NonNullable<typeof rejection>) => {
     rejection = answer;
     const failure = await Effect.runPromise(Effect.flip(book()));
@@ -278,7 +284,22 @@ test("tells an edit that lost the earlier booking apart from any other refusal",
     return failure.message;
   };
 
-  expect(await messageOf({ earlierBookingReleased: true })).not.toBe(
-    await messageOf({})
-  );
+  const messages = [
+    await messageOf({}),
+    await messageOf(released),
+    await messageOf({ reason: "not_booked", ...released }),
+  ];
+  expect(new Set(messages).size).toBe(3);
+});
+
+test("keeps the release of a booking its pass couldn't cover", async () => {
+  rejection = {
+    reason: "entry_pack_unavailable",
+    earlierBookingReleased: true,
+  };
+
+  expect(await Effect.runPromise(Effect.flip(book()))).toMatchObject({
+    _tag: "EntryPackUnavailableError",
+    earlierBookingReleased: true,
+  });
 });

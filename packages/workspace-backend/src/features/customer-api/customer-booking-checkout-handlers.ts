@@ -59,6 +59,10 @@ import {
   resolveBookingQuoteSelection,
   withEarlySetup,
 } from "../reservation/backend/booking-selection";
+import {
+  carryEarlierBookingRelease,
+  earlierBookingReleaseOf,
+} from "../reservation/backend/earlier-booking-release";
 import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-booking-quote";
 import type { OfficePeopleRejection } from "../reservation/backend/office-people-submission";
 import { preparePayStateInputSchema } from "../reservation/prepare-pay-state.schema";
@@ -402,19 +406,13 @@ const toOfficePeopleAnswer = (rejection: OfficePeopleRejection) =>
     })
   );
 
-/** The space is taken; says so when the earlier booking is gone as well. */
-const answerSelectionTaken = ({
-  earlierBookingReleased,
-}: {
-  readonly earlierBookingReleased?: true;
-}) =>
+/** The space is taken. */
+const answerSelectionTaken = () =>
   Effect.fail(
-    new CustomerSelectionUnavailable({
-      reason: "availability_changed",
-      ...(earlierBookingReleased && { earlierBookingReleased }),
-    })
+    new CustomerSelectionUnavailable({ reason: "availability_changed" })
   );
 
+/** Answers a failed preparation, saying whether it lost the earlier booking. */
 const answerPreparationFailure =
   <Unavailable>(operation: string, offeringUnavailable: () => Unavailable) =>
   (failure: PreparationFailure) =>
@@ -465,7 +463,8 @@ const answerPreparationFailure =
         answerUnavailable(operation, {
           failure: "_tag" in failure ? failure._tag : "checkout-preparation",
         })
-      )
+      ),
+      Effect.mapError(carryEarlierBookingRelease(failure))
     );
 
 /**
@@ -482,9 +481,12 @@ const toCheckoutStart = (
 > =>
   Match.value(prepared).pipe(
     Match.discriminatorsExhaustive("status")({
-      error: () =>
+      error: (conflict) =>
         Effect.fail(
-          new CustomerSelectionUnavailable({ reason: "checkout_conflict" })
+          new CustomerSelectionUnavailable({
+            reason: "checkout_conflict",
+            ...earlierBookingReleaseOf(conflict),
+          })
         ),
       ready: (ready) =>
         "reviewSandbox" in ready

@@ -97,6 +97,10 @@ import {
 } from "./booking-agent";
 import { BookingDeviceConsent } from "./booking-device-consent";
 import { BookingMarketingConsent } from "./booking-marketing-consent";
+import {
+  carryEarlierBookingRelease,
+  earlierBookingReleaseOf,
+} from "./earlier-booking-release";
 import { resolveEntryPackBooking } from "./entry-pack-booking";
 import {
   getOfficeAccessEndsAt,
@@ -1028,6 +1032,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
               Effect.succeed({
                 status: "error" as const,
                 message: reservationErrorMessage(input.locale),
+                ...earlierBookingReleaseOf(hold),
               }),
             created: (created) =>
               toReadyResult({
@@ -1041,7 +1046,8 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
                 referralCustomer: referralCustomerFor(dotyposCustomerId),
                 stableLink: Option.isSome(bookingAgent),
               }),
-          })
+          }),
+          Effect.mapError(carryEarlierBookingRelease(hold))
         );
       });
       return reservation.kind === "table"

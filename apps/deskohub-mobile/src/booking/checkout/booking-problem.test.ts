@@ -85,6 +85,33 @@ const cases: ReadonlyArray<readonly [string, CheckoutFailure, BookingProblem]> =
       BookingProblem.Restart({ reason: "quote_expired" }),
     ],
     [
+      "Entry pack that can't cover a change",
+      new CustomerSelectionUnavailable({
+        reason: "availability_changed",
+        entryPackUnavailable: true,
+        earlierBookingReleased: true,
+      }),
+      BookingProblem.Restart({ reason: "entry_pack_unavailable_released" }),
+    ],
+    [
+      "checkout conflict that lost the earlier booking",
+      new CustomerSelectionUnavailable({
+        reason: "checkout_conflict",
+        earlierBookingReleased: true,
+      }),
+      BookingProblem.Restart({ reason: "checkout_conflict_released" }),
+    ],
+    [
+      "quote expired after the earlier booking was released",
+      new CustomerQuoteExpired({ earlierBookingReleased: true }),
+      BookingProblem.Restart({ reason: "quote_expired_released" }),
+    ],
+    [
+      "service unavailable after the earlier booking was released",
+      new CustomerServiceUnavailable({ earlierBookingReleased: true }),
+      BookingProblem.Retryable({ kind: "service_unavailable_released" }),
+    ],
+    [
       "account link required",
       new CustomerAccountLinkRequired({ reason: "support-required" }),
       BookingProblem.Blocked({ reason: "support-required" }),

@@ -2108,6 +2108,42 @@ describe("prepareWorkspacePayState", () => {
     expect(scenario.result?.status).toBe("error");
   });
 
+  test("keeps the release of the earlier booking when no booking comes of it", async () => {
+    const released = { earlierBookingReleased: true } as const;
+    const contended = await runReusableReservationScenario({
+      holdForAttempt: mock(() =>
+        Effect.succeed({ kind: "contended", ...released })
+      ),
+    });
+    expect(contended.result).toMatchObject({ status: "error", ...released });
+
+    const repriced = await runReusableReservationScenario({
+      holdForAttempt: mock(() =>
+        Effect.succeed({
+          kind: "reused",
+          reservation: makeReusableReservation({
+            dotyposCustomerId: "conflict-customer-id",
+          }),
+          checkoutSessionId: "session-id",
+          pricedFor: "conflict-customer-id",
+          ...released,
+        })
+      ),
+      serverCaller: true,
+      quoteForCustomer: mock((quoteCall: CustomerQuoteCall) =>
+        quoteCall.dotyposCustomerId === "conflict-customer-id"
+          ? Effect.fail(
+              new DiscountAffirmationUnavailableError({
+                message: "Discount affirmation unavailable.",
+                discountIds: [],
+              })
+            )
+          : Effect.succeed(quoteAdvertisedDiscounts(quoteCall))
+      ),
+    });
+    expect(repriced.error).toMatchObject(released);
+  });
+
   test("records a form opt-in against the resolved customer as an initial grant from the reservation form", async () => {
     const existingReservation = makeReusableReservation();
     const result = await runReusableReservationScenario({

@@ -62,5 +62,6 @@
   "reservationPaymentRetryEnded": "Termín téhle rezervace už uplynul. Pro novou rezervaci vyber jiný termín.",
   "reservationPaymentRetryUnavailable": "Tuhle rezervaci už nejde znovu zaplatit. Vytvoř si novou, nebo se nám ozvi, když budeš potřebovat pomoc.",
   "reservationEditUnavailableReleased": "Tvůj nový výběr už není volný a předchozí rezervaci jsme uvolnili. Vyber jinou možnost a rezervuj znovu.",
+  "reservationFailedReleased": "{reason} Tvou předchozí rezervaci jsme uvolnili.",
   "reservationErrorMessage": "Platbu se nepodařilo spustit. Zkontroluj prosím údaje a zkus to znovu."
 }

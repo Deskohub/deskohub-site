@@ -18,6 +18,10 @@ import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
+import {
+  earlierBookingReleaseOf,
+  isSelectionTaken,
+} from "../reservation/backend/earlier-booking-release";
 import { prepareWorkspacePayState } from "../reservation/backend/reservation-booking.service";
 import { PayState, signedPayStateSchema } from "./backend/checkout/pay-state";
 import {
@@ -140,42 +144,51 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
               : logUnavailableFailure("unavailable", error)
           ),
           Effect.catchTags({
-            EntryPackUnavailableError: () =>
+            EntryPackUnavailableError: (failure) =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason: "entry_pack_unavailable" as const,
+                ...earlierBookingReleaseOf(failure),
               }),
             UndeliverableContactEmailError: () =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason: "undeliverable" as const,
               }),
-            CustomerAccountAccessError: ({ reason, linkReason }) =>
+            CustomerAccountAccessError: (failure) =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason:
-                  reason === "unauthenticated"
+                  failure.reason === "unauthenticated"
                     ? ("unauthenticated" as const)
-                    : customerAccountRejection(reason, linkReason),
+                    : customerAccountRejection(
+                        failure.reason,
+                        failure.linkReason
+                      ),
+                ...earlierBookingReleaseOf(failure),
               }),
           }),
-          Effect.catch((cause) =>
-            (isCheckoutRefusal(cause)
-              ? Effect.logWarning("Reservation preparation was rejected", {
-                  cause,
-                })
-              : logUnavailableFailure("unavailable", cause)
+          Effect.catch((cause) => {
+            const release = earlierBookingReleaseOf(cause);
+            return (
+              isCheckoutRefusal(cause)
+                ? Effect.logWarning("Reservation preparation was rejected", {
+                    cause,
+                  })
+                : logUnavailableFailure("unavailable", cause)
             ).pipe(
               Effect.as({
                 status: "rejected" as const,
-                reason: "unavailable" as const,
-                ...("earlierBookingReleased" in cause &&
-                  cause.earlierBookingReleased && {
-                    earlierBookingReleased: true as const,
-                  }),
+                // A website from before this reason would call the selection
+                // taken; it shows its usual message for a reason it can't read.
+                reason:
+                  release.earlierBookingReleased && !isSelectionTaken(cause)
+                    ? ("not_booked" as const)
+                    : ("unavailable" as const),
+                ...release,
               })
-            )
-          ),
+            );
+          }),
           Effect.flatMap((result) =>
             Schema.encodeEffect(preparePayStateAnalyticsSchema)(events).pipe(
               Effect.map((analytics) => ({
