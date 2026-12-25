@@ -5,11 +5,8 @@ import {
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer } from "effect";
-import {
-  answerFailure,
-  logUnavailableFailure,
-} from "../../shared/answer-unavailable";
+import { Effect, Layer } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -37,6 +34,7 @@ import { PaymentRetryProviderCheck } from "./backend/checkout/payment-retry-prov
 import { PaymentRetryHoldService } from "./backend/holds/payment-retry-hold.service";
 import type { ReservationHoldCleanupScheduleService } from "./backend/holds/reservation-hold-cleanup-queue.service";
 import { UnpaidHoldRelease } from "./backend/holds/unpaid-hold-release.service";
+import { testPaymentsAllowed } from "./backend/payment/payment-provider-selection";
 import { AttemptPromotionCodesRepository } from "./backend/repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
@@ -121,24 +119,10 @@ export const paymentRetryServices = <
           checkoutProviderLookup(mockPayments).pipe(
             Effect.map(({ lookup }) => lookup)
           ),
-          Config.String("WORKSPACE_DEPLOYMENT_STAGE")
-            .pipe(
-              Config.withDefault(""),
-              Effect.map(
-                (stage) =>
-                  stage === "preview" &&
-                  mockPayments &&
-                  connectionFallback === true
-              )
-            )
-            .pipe(
-              Effect.catch((error) =>
-                Effect.as(
-                  logUnavailableFailure("connection-fallback-off", error),
-                  false
-                )
-              )
-            )
+          Effect.map(
+            testPaymentsAllowed,
+            (allowed) => allowed && mockPayments && connectionFallback === true
+          )
         ),
         AttemptPromotionCodesRepository.Default,
         QrPaymentRepository.Default,

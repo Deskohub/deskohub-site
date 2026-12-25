@@ -47,7 +47,10 @@ import {
 } from "./backend/checkout/checkout-error";
 import type { PublicReservationPaymentAccount } from "./backend/checkout/public-reservation-payment-window";
 import { FioAccounts } from "./backend/fio/fio-accounts.service";
+import { publishFioPollJob } from "./backend/fio/fio-poll-queue";
 import type { PaidFulfillmentQueueError } from "./backend/fulfillment/paid-fulfillment-queue.service";
+import { paidFulfillmentTopic } from "./backend/fulfillment/paid-fulfillment-queue-publication";
+import { latePaymentRecoveryTopic } from "./backend/payment/late-payment-recovery-queue.service";
 import {
   type HandlersByKind,
   OrderPaymentHandlers,
@@ -120,12 +123,10 @@ mock.module("./checkout-payment-runtime", () => ({
             : undefined,
       }),
       Layer.succeed(Resume, {
-        resume: runtime
-          .publishFioPollWake({
-            accountKey: "synthetic-account",
-            deliveryId: "delivery-1",
-          })
-          .pipe(Effect.as({ status: "qr_pending" as const })),
+        resume: publishFioPollJob({
+          accountKey: "synthetic-account",
+          deliveryId: "delivery-1",
+        }).pipe(Effect.as({ status: "qr_pending" as const })),
       })
     ),
 }));
@@ -256,8 +257,8 @@ beforeEach(() => {
 test("publishes zero-total fulfillment and late-payment recovery itself instead of returning them", async () => {
   submitOutcome = () =>
     Effect.gen(function* () {
-      yield* runtime.enqueuePaidFulfillment({ orderId });
-      yield* runtime.enqueueLatePaymentRecovery({
+      yield* paidFulfillmentTopic.publish({ orderId });
+      yield* latePaymentRecoveryTopic.publish({
         paymentAttemptId: attempt.id,
       });
       const analytics = yield* CheckoutAnalytics;
@@ -284,12 +285,16 @@ test("publishes zero-total fulfillment and late-payment recovery itself instead 
     {
       topic: "workspace-paid-fulfillment",
       message: { orderId },
-      options: { idempotencyKey: `paid-fulfillment:${orderId}` },
+      options: expect.objectContaining({
+        idempotencyKey: `paid-fulfillment:${orderId}`,
+      }),
     },
     {
       topic: "workspace-late-payment-recovery",
       message: { paymentAttemptId: attempt.id },
-      options: { idempotencyKey: `late-payment-recovery:${attempt.id}` },
+      options: expect.objectContaining({
+        idempotencyKey: `late-payment-recovery:${attempt.id}`,
+      }),
     },
   ]);
   // The website records what a reply lists, so the backend, which already
@@ -534,8 +539,8 @@ const submitWithQueueDown = async () => {
 test("keeps a saved free booking when its follow-up messages cannot be published", async () => {
   submitOutcome = () =>
     Effect.gen(function* () {
-      yield* runtime.enqueuePaidFulfillment({ orderId });
-      yield* runtime.enqueueLatePaymentRecovery({
+      yield* paidFulfillmentTopic.publish({ orderId });
+      yield* latePaymentRecoveryTopic.publish({
         paymentAttemptId: attempt.id,
       });
       return {
@@ -561,7 +566,7 @@ test("rejects the submission when a message no job sends again cannot be publish
     Effect.gen(function* () {
       const analytics = yield* CheckoutAnalytics;
       yield* analytics.paymentStarted({ attempt, timestamp });
-      yield* runtime.publishFioPollWake({
+      yield* publishFioPollJob({
         accountKey: "synthetic-account",
         deliveryId: "delivery-1",
       });
@@ -669,7 +674,7 @@ test.each([
       {
         topic: "workspace-fio-account-poll",
         message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
-        options: { idempotencyKey: "delivery-1" },
+        options: expect.objectContaining({ idempotencyKey: "delivery-1" }),
       },
     ]);
   }

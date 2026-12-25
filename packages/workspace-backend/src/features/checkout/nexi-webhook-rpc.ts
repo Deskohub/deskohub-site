@@ -2,12 +2,14 @@ import {
   NexiWebhookRefused,
   type NexiWebhookRequest,
   nexiWebhookFailures,
-  type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
-import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
-import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
+import {
+  paymentAnalytics,
+  type RecordedPaymentAnalytics,
+  sendPaymentAnalytics,
+} from "./backend/analytics/captured-payment-analytics";
 import {
   NexiWebhookProcessingError,
   NexiWebhookService,
@@ -16,25 +18,7 @@ import { PaymentRefundService } from "./backend/payment/payment-refund.service";
 import { PaymentRefundRepository } from "./backend/repositories/payment-refund.repository";
 import { WebhookEventRepository } from "./backend/repositories/webhook-event.repository";
 import { paymentSettlementRuntime } from "./checkout-payment-runtime";
-import { paymentAnalytics } from "./reservation-payment-rpc";
 import { answerWebhookFailure, webhookFailure } from "./webhook-failure";
-
-type RecordedAnalytics = typeof WebhookPaymentAnalytics.Type;
-
-/** Records the payment analytics a webhook produces, abandonment included. */
-export const webhookAnalytics = (
-  events: RecordedAnalytics[]
-): ICheckoutAnalytics => ({
-  ...paymentAnalytics(events),
-  paymentAbandoned: ({ attempt, timestamp }) =>
-    Effect.sync(() => {
-      events.push({
-        kind: "abandoned",
-        attempt,
-        timestamp: timestamp.toString(),
-      });
-    }),
-});
 
 const failureOf = (errorCode: string) =>
   nexiWebhookFailures.find(
@@ -55,7 +39,7 @@ const failureOf = (errorCode: string) =>
 export const processNexiWebhookRpc = Effect.fnUntraced(function* (
   input: typeof NexiWebhookRequest.Type
 ) {
-  const analytics: RecordedAnalytics[] = [];
+  const analytics: RecordedPaymentAnalytics[] = [];
   const webhook = NexiWebhookService.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -68,7 +52,7 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
     Layer.provide(
       paymentSettlementRuntime({
         provider: "nexi",
-        analytics: webhookAnalytics(analytics),
+        analytics: paymentAnalytics(analytics),
       })
     )
   );
