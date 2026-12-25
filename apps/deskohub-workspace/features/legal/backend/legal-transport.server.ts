@@ -2,8 +2,6 @@ import "server-only";
 
 import type { MarketingManagementCookieWrite } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
-import { revalidateTag, updateTag } from "next/cache";
-import { after } from "next/server";
 import { AnalyticsPersonAnonymisation } from "@/features/account/backend/analytics-person-anonymisation";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { anonymisePerson } from "@/features/account/backend/person-anonymisation.server";
@@ -13,6 +11,10 @@ import {
 } from "@/features/account/customer-account";
 import type { Locale } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
+import {
+  revalidateInvalidatedTagsAfterResponse,
+  updateInvalidatedTags,
+} from "@/shared/backend/cache-invalidation";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { legalBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -79,21 +81,6 @@ const applyCookieWrites = (
     )
   ).pipe(Effect.provide(MarketingManagementCookies.Default));
 
-/** Expires the remote operation's cache tags from a Server Action. */
-const updateTags = (invalidated: ReadonlyArray<string>) =>
-  Effect.sync(() => {
-    for (const tag of invalidated) updateTag(tag);
-  });
-
-/** Expires the remote read's cache tags after the page's response. */
-const revalidateTagsAfterResponse = (invalidated: ReadonlyArray<string>) =>
-  Effect.sync(() => {
-    if (invalidated.length === 0) return;
-    after(() => {
-      for (const tag of invalidated) revalidateTag(tag, "max");
-    });
-  });
-
 /**
  * Keeps a marketing-preferences failure, and reports any other, such as an
  * unreachable backend, as the preferences being unavailable.
@@ -124,14 +111,13 @@ export const readMarketingPreferences = Effect.fnUntraced(function* (
 
   const management = yield* presentedManagement;
   const caller = yield* customerCaller(locale);
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const state = yield* withWorkspaceRpcClient(
     caller,
     preview,
     (client) => client.marketingPreferences({ management }),
     "protected-reservation"
-  );
-  yield* revalidateTagsAfterResponse(invalidated);
-  return result satisfies MarketingPreferencesState;
+  ).pipe(Effect.flatMap(revalidateInvalidatedTagsAfterResponse));
+  return state satisfies MarketingPreferencesState;
 }, asMarketingFailure);
 
 /** Saves the marketing choice for the authority the form was rendered for. */
@@ -147,7 +133,7 @@ export const saveMarketingPreferences = Effect.fnUntraced(function* (
 
   const management = yield* presentedManagement;
   const caller = yield* customerCaller(input.locale);
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  return yield* withWorkspaceRpcClient(
     caller,
     preview,
     (client) =>
@@ -163,9 +149,7 @@ export const saveMarketingPreferences = Effect.fnUntraced(function* (
         ),
       }),
     "protected-reservation"
-  );
-  yield* updateTags(invalidated);
-  return result;
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
 }, asMarketingFailure);
 
 /** The remote caller and presented credentials for a management change. */
@@ -184,10 +168,7 @@ const remoteManagement = Effect.fnUntraced(function* (
 });
 
 /** Applies a remote management change's cookies and cache tags. */
-const settleRemoteManagement = Effect.fnUntraced(function* <Outcome>({
-  result,
-  invalidated,
-}: {
+const settleRemoteManagement = Effect.fnUntraced(function* <Outcome>(answer: {
   readonly result: {
     readonly outcome: Outcome;
     readonly cookieWrites: ReadonlyArray<
@@ -196,9 +177,9 @@ const settleRemoteManagement = Effect.fnUntraced(function* <Outcome>({
   };
   readonly invalidated: ReadonlyArray<string>;
 }) {
-  yield* applyCookieWrites(result.cookieWrites);
-  yield* updateTags(invalidated);
-  return result.outcome;
+  yield* applyCookieWrites(answer.result.cookieWrites);
+  const { outcome } = yield* updateInvalidatedTags(answer);
+  return outcome;
 });
 
 /** Exchanges the pending e-mail link for a management session. */
@@ -292,7 +273,7 @@ export const saveAccountAnalyticsPreference = Effect.fnUntraced(
       );
     }
     const caller = yield* customerCaller(input.locale);
-    const { result, invalidated } = yield* withWorkspaceRpcClient(
+    const result = yield* withWorkspaceRpcClient(
       caller,
       preview,
       (client) =>
@@ -302,8 +283,7 @@ export const saveAccountAnalyticsPreference = Effect.fnUntraced(
           documentHash: getLegalDocumentVersion(input.locale, "privacy-policy"),
         }),
       "protected-reservation"
-    );
-    yield* updateTags(invalidated);
+    ).pipe(Effect.flatMap(updateInvalidatedTags));
     if (result.status === "signed-out") return Option.none();
     const accountId = yield* Schema.decodeEffect(customerAccountIdSchema)(
       result.accountId
@@ -340,7 +320,7 @@ export const recordDeviceAnalyticsConsent = Effect.fnUntraced(
       locale: input.locale,
     });
     const caller = yield* customerCaller(input.locale);
-    const { result, invalidated } = yield* withWorkspaceRpcClient(
+    const result = yield* withWorkspaceRpcClient(
       caller,
       preview,
       (client) =>
@@ -358,8 +338,7 @@ export const recordDeviceAnalyticsConsent = Effect.fnUntraced(
           ),
         }),
       "protected-reservation"
-    );
-    yield* updateTags(invalidated);
+    ).pipe(Effect.flatMap(updateInvalidatedTags));
     return Option.map(Option.fromNullishOr(result.withdrawnAt), (instant) =>
       Temporal.Instant.from(instant)
     );

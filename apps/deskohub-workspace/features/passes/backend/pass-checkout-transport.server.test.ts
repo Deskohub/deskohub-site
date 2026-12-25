@@ -292,11 +292,11 @@ test("re-reads the status after delivering a settled payment", async () => {
         invalidated: [],
       })
     );
-  const status = await run(
+  const answer = await run(
     loadPassPurchaseStatusRemotely(orderId, "site", "en-US", undefined)
   );
-  expect(status).toEqual({
-    status: { status: "sign_in" },
+  expect(answer).toEqual({
+    result: { status: "sign_in" },
     invalidated: [workspaceCacheTags.reservations],
   });
   expect(refresh).toHaveBeenCalledTimes(2);

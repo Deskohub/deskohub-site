@@ -6,8 +6,6 @@ import {
   CallerUnauthenticated,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
-import { revalidateTag, updateTag } from "next/cache";
-import { after } from "next/server";
 import {
   customerAccountUnavailable,
   type LinkedCustomerAccount,
@@ -15,6 +13,10 @@ import {
 import type { Locale } from "@/features/i18n";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { ReferralSignupIntentRepository } from "@/features/referrals/signup-intent.repository";
+import {
+  revalidateInvalidatedTagsAfterResponse,
+  updateInvalidatedTags,
+} from "@/shared/backend/cache-invalidation";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { referralsBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -43,18 +45,13 @@ export const referralOverviewWithTransport = Effect.fnUntraced(function* (
 
   const caller = yield* referralCaller(baseLocale);
   const released = yield* ReferralReleaseGate.isOpen;
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const summary = yield* withWorkspaceRpcClient(
     caller,
     preview,
     (client) => client.referralAccountSummary({ released, ...account }),
     "protected-reservation"
-  );
-  if (invalidated.length > 0) {
-    after(() => {
-      for (const tag of invalidated) revalidateTag(tag, "max");
-    });
-  }
-  return yield* formatReferralOverview(result);
+  ).pipe(Effect.flatMap(revalidateInvalidatedTagsAfterResponse));
+  return yield* formatReferralOverview(summary);
 });
 
 const noticeUnavailable = () =>
@@ -79,14 +76,12 @@ export const acknowledgeReferralNoticeWithTransport = Effect.fnUntraced(
     }
 
     const caller = yield* referralCaller(locale);
-    const { result, invalidated } = yield* withWorkspaceRpcClient(
+    return yield* withWorkspaceRpcClient(
       caller,
       preview,
       (client) => client.acknowledgeSignupReferralNotice({ released: true }),
       "protected-reservation"
-    );
-    for (const tag of invalidated) updateTag(tag);
-    return result;
+    ).pipe(Effect.flatMap(updateInvalidatedTags));
   },
   Effect.catchTags({
     BackendUnavailable: noticeUnavailable,

@@ -6,7 +6,7 @@ import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/c
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { ReviewSandbox } from "@/features/review-accounts";
-import { expireCacheTag } from "@/shared/backend/cache-invalidation";
+import { expireInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -41,7 +41,7 @@ export const loadCheckoutStatusRemotely = Effect.fn(
     Effect.provide(SeatingMapReleaseGate.Live)
   );
   const provider = yield* checkoutPaymentProviderMode;
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const result = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(requestHeaders, locale),
     preview,
     (client) =>
@@ -53,8 +53,7 @@ export const loadCheckoutStatusRemotely = Effect.fn(
         release: { seatingMap },
       }),
     "protected-reservation"
-  );
-  yield* Effect.forEach(invalidated, expireCacheTag, { discard: true });
+  ).pipe(Effect.flatMap(expireInvalidatedTags));
   yield* capturePaymentAnalytics(result.analytics).pipe(
     withWorkspaceRequestContext(requestHeaders)
   );

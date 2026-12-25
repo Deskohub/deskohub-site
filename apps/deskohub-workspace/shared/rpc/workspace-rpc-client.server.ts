@@ -21,6 +21,7 @@ import {
 import { getVercelOidcToken } from "@vercel/oidc";
 import {
   Config,
+  Context,
   type Duration,
   Effect,
   Layer,
@@ -200,30 +201,68 @@ export const RequestCaller = {
 
 export const workspaceRpcCaller = RequestCaller.request;
 
-/** Each inbound request gets its own client scope and caller headers. */
+export type WorkspaceRpcClient = Effect.Success<
+  ReturnType<typeof makeWorkspaceRpcClient>
+>;
+
+/** Runs one call against a client connected for its caller. */
+interface IWorkspaceRpcConnection {
+  readonly use: <A, E>(
+    caller: AnonymousCaller,
+    preview: WorkspacePreviewBinding | undefined,
+    call: (client: WorkspaceRpcClient) => Effect.Effect<A, E>
+  ) => Effect.Effect<A, E | BackendUnavailable | PreviewBackendUnavailable>;
+}
+
+/**
+ * How the website reaches the Workspace backend: over its authenticated RPC
+ * transport, unless a test supplies its own client. Each call gets its own
+ * client scope and caller headers.
+ */
+export const WorkspaceRpcConnection =
+  Context.Reference<IWorkspaceRpcConnection>(
+    "@deskohub-workspace/WorkspaceRpcConnection",
+    {
+      defaultValue: () => ({
+        use: Effect.fnUntraced(function* <A, E>(
+          caller: AnonymousCaller,
+          preview: WorkspacePreviewBinding | undefined,
+          call: (client: WorkspaceRpcClient) => Effect.Effect<A, E>
+        ) {
+          const { audience, ...auth } = yield* authenticatedWorkspaceBackend;
+          const target = preview
+            ? yield* previewBackendTarget(audience, preview)
+            : { url: audience };
+          const transport = layerWorkspaceRpcProtocol({
+            ...target,
+            ...auth,
+          }).pipe(Layer.provide(FetchHttpClient.layer));
+          return yield* makeWorkspaceRpcClient().pipe(
+            Effect.flatMap(call),
+            Effect.scoped,
+            Effect.provide(
+              Layer.merge(transport, layerCallerContextClient(caller))
+            )
+          );
+        }),
+      }),
+    }
+  );
+
+/**
+ * Runs one backend call for this request: over a fresh or cacheable fetch, as
+ * `policy` says, within its deadline, with any defect as an unavailable backend.
+ */
 export const withWorkspaceRpcClient = <A, E>(
   caller: AnonymousCaller,
   preview: WorkspacePreviewBinding | undefined,
-  use: (
-    client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>
-  ) => Effect.Effect<A, E>,
+  use: (client: WorkspaceRpcClient) => Effect.Effect<A, E>,
   policy: "standard" | "protected-reservation" | "availability" = "standard",
   previewDeadline?: Duration.Input
 ) => {
-  const call = Effect.gen(function* () {
-    const { audience, ...auth } = yield* authenticatedWorkspaceBackend;
-    const target = preview
-      ? yield* previewBackendTarget(audience, preview)
-      : { url: audience };
-    const transport = layerWorkspaceRpcProtocol({ ...target, ...auth }).pipe(
-      Layer.provide(FetchHttpClient.layer)
-    );
-    return yield* makeWorkspaceRpcClient().pipe(
-      Effect.flatMap(use),
-      Effect.scoped,
-      Effect.provide(Layer.merge(transport, layerCallerContextClient(caller)))
-    );
-  }).pipe(
+  const call = Effect.flatMap(WorkspaceRpcConnection, (connection) =>
+    connection.use(caller, preview, use)
+  ).pipe(
     Effect.provideService(FetchHttpClient.RequestInit, {
       cache: policy === "protected-reservation" ? "no-store" : undefined,
     }),

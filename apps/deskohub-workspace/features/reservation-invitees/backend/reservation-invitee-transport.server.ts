@@ -6,7 +6,7 @@ import { readReservationAccessCookie } from "@/features/reservation/backend/rese
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { ReservationInviteeId } from "@/features/reservation-invitees/reservation-invitee";
-import { expireCacheTag } from "@/shared/backend/cache-invalidation";
+import { expireInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { reservationInviteesBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -60,14 +60,12 @@ const callInvitees = <A, E>(
 ) =>
   Effect.gen(function* () {
     const headers = yield* currentRequestHeaders;
-    const { result, invalidated } = yield* withWorkspaceRpcClient(
+    return yield* withWorkspaceRpcClient(
       RequestCaller.protectedReservation(headers, locale),
       preview,
       call,
       "protected-reservation"
-    );
-    yield* Effect.forEach(invalidated, expireCacheTag, { discard: true });
-    return result;
+    ).pipe(Effect.flatMap(expireInvalidatedTags));
   });
 
 /** Adds invitees to the reservation the caller may manage. */

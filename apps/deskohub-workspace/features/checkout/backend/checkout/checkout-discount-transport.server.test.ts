@@ -3,13 +3,16 @@ import "@/shared/testing/workspace-test-env";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import {
   BackendUnavailable,
+  type WorkspaceCacheTag,
+  workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Result, type Schema } from "effect";
 import { DiscountReleaseGateService } from "@/features/discounts/discount-release-gate.service";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
+import { suppliedWorkspaceRpcClient } from "@/shared/testing/workspace-rpc-client.test-utils";
 
 const updateTag = mock((_tag: string) => undefined);
 const nextCache = await import("next/cache");
@@ -25,20 +28,13 @@ afterAll(() => {
   DiscountReleaseGateService.Live = originalGates;
 });
 
-let answer: Effect.Effect<unknown, unknown> = Effect.die("unset");
-const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
-mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
-  ...rpcModule,
-  withWorkspaceRpcClient: (
-    _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
-    _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
-    run: (client: {
-      applyDiscountCode: () => Effect.Effect<unknown, unknown>;
-      clearDiscountCode: () => Effect.Effect<unknown, unknown>;
-    }) => Effect.Effect<unknown, unknown>
-  ) =>
-    run({ applyDiscountCode: () => answer, clearDiscountCode: () => answer }),
-}));
+let answer: Effect.Effect<
+  {
+    readonly result: Schema.JsonObject;
+    readonly invalidated: readonly WorkspaceCacheTag[];
+  },
+  BackendUnavailable
+> = Effect.die("unset");
 
 const { applyRemoteDiscountCode, clearRemoteDiscountCode } = await import(
   "./checkout-discount-transport.server"
@@ -62,7 +58,11 @@ const run = (change: keyof typeof changes) =>
       Effect.provide(
         Layer.mergeAll(
           ReferralReleaseGate.fromDecision(true),
-          Layer.mock(RememberedReferral, {})
+          Layer.mock(RememberedReferral, {}),
+          suppliedWorkspaceRpcClient({
+            applyDiscountCode: () => answer,
+            clearDiscountCode: () => answer,
+          })
         )
       )
     )
@@ -78,8 +78,8 @@ test.each(["apply", "clear"] as const)(
     answer = Effect.succeed({
       result: { status: "synthetic-unknown-status" },
       invalidated: [
-        workspaceCacheTags.reservations,
-        workspaceCacheTags.reservationRecords,
+        workspaceCacheTag(workspaceCacheTags.reservations),
+        workspaceCacheTag(workspaceCacheTags.reservationRecords),
       ],
     });
 
