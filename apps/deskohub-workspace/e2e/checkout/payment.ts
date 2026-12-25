@@ -768,7 +768,7 @@ export const explainFailedPaymentStart = <A, R>(
   launch.pipe(
     Effect.catchIf(
       (error) => error.diagnosticCode === "checkout_payment_not_started",
-      Effect.fnUntraced(function* (error) {
+      Effect.fnUntraced(function* (error: WorkspaceE2EError) {
         const attempt = yield* readLatestPaymentStart(orderId).pipe(
           Effect.orElseSucceed(() => undefined)
         );
