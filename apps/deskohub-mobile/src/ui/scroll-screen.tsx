@@ -520,7 +520,6 @@ const styles = StyleSheet.create({
   },
   overlapping: { paddingTop: 0 },
   belowBand: { paddingTop: space.lg },
-  // The overlap less the gap the content's column adds after it.
   coveredFooter: { opacity: 0 },
   pinned: { position: "absolute" },
   belowPinned: {

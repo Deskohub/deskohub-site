@@ -54,8 +54,6 @@ import {
   AdministrationReservationAccessMutation,
   AdministrationReservationDetail,
   AdministrationReservationLookupQuery,
-  AdministrationReservationProductDetailsBackfillBatch,
-  AdministrationReservationProductDetailsBackfillInput,
   AdministrationReservationQuery,
   AdministrationReservationSummary,
   AdministrationStandaloneAccessCodeCreateInput,
@@ -797,54 +795,6 @@ describe("administration contract", () => {
       [{ kind: "table" }, { kind: "table" }],
     ]) {
       expect(() => decodeProducts(products)).toThrow();
-    }
-  });
-
-  test("decodes strict reservation product-details backfill batches", () => {
-    const decodeInput = Schema.decodeUnknownSync(
-      AdministrationReservationProductDetailsBackfillInput,
-      administrationInputParseOptions
-    );
-    expect(decodeInput({ dryRun: true, after: null })).toEqual({
-      dryRun: true,
-      after: null,
-    });
-    expect(() => decodeInput({ dryRun: true })).toThrow();
-    expect(() =>
-      decodeInput({ dryRun: false, after: null, limit: 10 })
-    ).toThrow();
-
-    const decodeBatch = Schema.decodeUnknownSync(
-      AdministrationReservationProductDetailsBackfillBatch
-    );
-    const batch = {
-      updated: 1,
-      alreadyComplete: 2,
-      unresolved: [
-        {
-          reservationId: "reservation-a",
-          family: "meeting-room",
-          reason: "interval_not_in_catalog",
-        },
-      ],
-      nextCursor: "reservation-b",
-    };
-    expect<unknown>(decodeBatch(batch)).toEqual(batch);
-    for (const unresolved of [
-      {
-        reservationId: "reservation-a",
-        family: "cowork",
-        reason: "dotypos_seats_invalid",
-      },
-      {
-        reservationId: "reservation-a",
-        family: "office",
-        reason: "note_unparsed",
-      },
-    ]) {
-      expect(() =>
-        decodeBatch({ ...batch, unresolved: [unresolved] })
-      ).toThrow();
     }
   });
 

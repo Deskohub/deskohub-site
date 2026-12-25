@@ -112,10 +112,7 @@ import {
   ReservationAdministrationService,
 } from "@/features/administration/reservation-administration.service";
 import { getAdministrationOverviewDateRanges } from "@/features/administration/reservation-date-range";
-import {
-  AdministratorRoster,
-  LegacyAdministratorBackfill,
-} from "@/features/administrators";
+import { AdministratorRoster } from "@/features/administrators";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
@@ -136,10 +133,6 @@ import {
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { featureFlagsByCohort } from "@/features/feature-flags/backend/release-cohorts.test-utils";
-import {
-  ReservationProductDetailsBackfill,
-  type ReservationProductDetailsBackfillBatch,
-} from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessService } from "@/features/reservation-access";
@@ -197,10 +190,6 @@ const UnusedAdministrationService = Layer.mock(AdministrationService, {});
 const UnusedReservationAdministration = Layer.mock(
   ReservationAdministrationService,
   {}
-);
-const UnusedReservationProductDetailsBackfill = Layer.succeed(
-  ReservationProductDetailsBackfill,
-  { runBatch: () => Effect.die("not expected") }
 );
 const UnusedReservationAccessAdministration = Layer.mock(
   ReservationAccessAdministration,
@@ -323,7 +312,6 @@ const callAdministrationApi = <A, E>(
     Effect.provide(ClaimEveryCliMutation),
     Effect.provide(services.invoices ?? UnusedInvoiceAdministration),
     Effect.provide(services.reservations ?? UnusedReservationAdministration),
-    Effect.provide(UnusedReservationProductDetailsBackfill),
     Effect.provide(services.discounts ?? UnusedDiscountAdministration),
     Effect.provide(services.customers ?? UnusedAdministrationCustomerDirectory),
     Effect.provide(SessionAdministratorAuthentication),
@@ -796,10 +784,8 @@ describe("Workspace Admin API", () => {
       DiscountMutationSettlement.Live,
       Layer.mock(AdministrationService, {}),
       Layer.mock(AdministratorRoster, {}),
-      Layer.mock(LegacyAdministratorBackfill, {}),
       Layer.mock(CampaignOperations, {}),
       UnusedReservationAdministration,
-      UnusedReservationProductDetailsBackfill,
       UnusedWithdrawalService,
       UnusedReservationAccessAdministration,
       UnusedDiscountAdministration,
@@ -891,64 +877,6 @@ describe("Workspace Admin API", () => {
         [...order, order[0]].map((instance) => callerOf(instance).channel)
       );
     }
-  });
-
-  test("runs one product-details backfill batch with the requested options", async () => {
-    const requests: unknown[] = [];
-    const batch: ReservationProductDetailsBackfillBatch = {
-      updated: 2,
-      alreadyComplete: 1,
-      unresolved: [
-        {
-          reservationId: workspaceReservationIdSchema.make("reservation-b"),
-          family: "office",
-          reason: "dotypos_seats_invalid",
-        },
-      ],
-      nextCursor: workspaceReservationIdSchema.make("reservation-c"),
-    };
-    const backfill = Layer.succeed(ReservationProductDetailsBackfill, {
-      runBatch: (input) => {
-        requests.push(input);
-        return Effect.succeed(batch);
-      },
-    });
-
-    const result = await Effect.gen(function* () {
-      const client = yield* HttpApiTest.groups(WorkspaceAdminApi, [
-        "administration",
-      ]);
-      return yield* client.administration.backfillReservationProductDetails({
-        payload: {
-          dryRun: true,
-          after: AdministrationWorkspaceReservationId.make("reservation-a"),
-        },
-      });
-    }).pipe(
-      Effect.provide(AdminCliAdministrationApiHandlers),
-      Effect.provide(DiscountMutationSettlement.Live),
-      Effect.provide(UnusedWithdrawalService),
-      Effect.provide(GrantedAdministrator),
-      Effect.provide(AuthorizedCliRequest),
-      Effect.provide(UnusedStandaloneAccessCodeAdministration),
-      Effect.provide(ClaimEveryCliMutation),
-      Effect.provide(UnusedInvoiceAdministration),
-      Effect.provide(UnusedReservationAdministration),
-      Effect.provide(backfill),
-      Effect.provide(UnusedDiscountAdministration),
-      Effect.provide(UnusedAdministrationCustomerDirectory),
-      Effect.provide(SessionAdministratorAuthentication),
-      Effect.provide(Layer.mock(AdministrationService, {})),
-      Effect.provide(UnusedReservationAccessAdministration),
-      Effect.provide(CliClientCompatibilityLive),
-      Effect.provide(UnrecordedAdministrationActions),
-      Effect.provide(NodeHttpServer.layerHttpServices),
-      Effect.scoped,
-      Effect.runPromise
-    );
-
-    expect(requests).toEqual([{ dryRun: true, after: "reservation-a" }]);
-    expect(result).toEqual(batch);
   });
 
   test("shows Team Table discount targets to assistants and keeps the released CLI view readable", async () => {
@@ -1087,7 +1015,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(ClaimEveryCliMutation),
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
@@ -1406,7 +1333,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(ClaimEveryCliMutation),
       Effect.provide(UnusedAdministrationService),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
@@ -1570,7 +1496,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedStandaloneAccessCodeAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
@@ -1699,7 +1624,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(authentication),
       Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
@@ -1823,7 +1747,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(authentication),
       Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
@@ -1883,7 +1806,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedStandaloneAccessCodeAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(discounts),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
@@ -2873,9 +2795,7 @@ describe("customer and reservation administration endpoints", () => {
             DiscountMutationSettlement.Live,
             UnusedAdministrationService,
             Layer.mock(AdministratorRoster, {}),
-            Layer.mock(LegacyAdministratorBackfill, {}),
             Layer.mock(CampaignOperations, {}),
-            UnusedReservationProductDetailsBackfill,
             UnusedWithdrawalService,
             UnusedReservationAccessAdministration,
             UnusedDiscountAdministration,
@@ -3056,7 +2976,6 @@ describe("standalone access-code CLI endpoint", () => {
       Effect.provide(idempotency),
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(authentication),

@@ -40,18 +40,16 @@ export type AdministrationOperationReference = `${string}.${string}`;
 
 /**
  * How a caller shows what a destructive operation would change before it
- * runs: the same endpoint with `dryRun: true`, or read operations that show
- * the current state. The read operations take the operation's own
- * arguments, under the names in `arguments` where theirs differ.
+ * runs: read operations that show the current state. They take the
+ * operation's own arguments, under the names in `arguments` where theirs
+ * differ.
  */
-export type AdministrationOperationPreview =
-  | { readonly _tag: "DryRun" }
-  | {
-      readonly _tag: "Read";
-      readonly operations: Arr.NonEmptyReadonlyArray<AdministrationOperationReference>;
-      /** `{ <read operation's argument>: <this operation's argument> }`. */
-      readonly arguments?: Readonly<Record<string, string>> | undefined;
-    };
+export type AdministrationOperationPreview = {
+  readonly _tag: "Read";
+  readonly operations: Arr.NonEmptyReadonlyArray<AdministrationOperationReference>;
+  /** `{ <read operation's argument>: <this operation's argument> }`. */
+  readonly arguments?: Readonly<Record<string, string>> | undefined;
+};
 
 /**
  * An endpoint annotation describing what its operation does, so every
@@ -117,8 +115,6 @@ export const destructiveOperation = <
   kind: "destructive",
   ...options,
 });
-
-export const dryRunPreview: AdministrationOperationPreview = { _tag: "DryRun" };
 
 export const readPreview = (
   ...operations: Arr.NonEmptyReadonlyArray<AdministrationOperationReference>

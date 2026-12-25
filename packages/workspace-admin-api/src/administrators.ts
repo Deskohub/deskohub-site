@@ -4,13 +4,11 @@ import { administrationInputParseOptions } from "./administration-input-parse-op
 import {
   AdministrationOperationBehavior,
   destructiveOperation,
-  dryRunPreview,
   readOperation,
   readPreview,
 } from "./administration-operation";
 import {
   AdministrationAccountId,
-  AdministrationLegacyUsername,
   administrationOperationGroup,
   CliMutationRejected,
   CliResourceNotFound,
@@ -68,38 +66,6 @@ export const AdministrationAdministratorRevocationResult = Schema.Struct({
 export type AdministrationAdministratorRevocationResult =
   typeof AdministrationAdministratorRevocationResult.Type;
 
-export const AdministrationLegacyAdministratorBackfillInput = Schema.Struct({
-  /** The Basic-auth username whose records move to the account. */
-  legacyUsername: AdministrationLegacyUsername,
-  email: AdministrationAccountEmail,
-  /** Report what would change without writing. */
-  dryRun: Schema.Boolean,
-});
-export type AdministrationLegacyAdministratorBackfillInput =
-  typeof AdministrationLegacyAdministratorBackfillInput.Type;
-
-/** How one table's legacy-username records relate to the target account. */
-export const AdministrationLegacyActorRecordCounts = Schema.Struct({
-  /** Records linked to the account, or that a dry run would link. */
-  linked: Schema.Int,
-  alreadyLinked: Schema.Int,
-  /** Records already linked to a different account, left unchanged. */
-  linkedToOtherAccount: Schema.Int,
-});
-export type AdministrationLegacyActorRecordCounts =
-  typeof AdministrationLegacyActorRecordCounts.Type;
-
-export const AdministrationLegacyAdministratorBackfillResult = Schema.Struct({
-  dryRun: Schema.Boolean,
-  /** `granted` in a dry run means the run would grant the role. */
-  administratorRole: Schema.Literals(["granted", "already_granted"]),
-  cliSessions: AdministrationLegacyActorRecordCounts,
-  manualInvoices: AdministrationLegacyActorRecordCounts,
-  standaloneAccessCodeEvents: AdministrationLegacyActorRecordCounts,
-});
-export type AdministrationLegacyAdministratorBackfillResult =
-  typeof AdministrationLegacyAdministratorBackfillResult.Type;
-
 const administratorsPreview = readPreview("administrators.listAdministrators");
 
 export const AdminCliAdministratorsApi = HttpApiGroup.make("administrators")
@@ -140,21 +106,5 @@ export const AdminCliAdministratorsApi = HttpApiGroup.make("administrators")
       AdministrationOperationBehavior,
       destructiveOperation({ idempotent: true, preview: administratorsPreview })
     )
-  )
-  .add(
-    HttpApiEndpoint.post(
-      "backfillLegacyAdministrator",
-      "/administrators/legacy-backfill",
-      {
-        payload: AdministrationLegacyAdministratorBackfillInput,
-        success: AdministrationLegacyAdministratorBackfillResult,
-        error: [CliResourceNotFound.schema, CliServiceUnavailable.schema],
-      }
-    )
-      .annotate(HttpApi.PayloadParseOptions, administrationInputParseOptions)
-      .annotate(
-        AdministrationOperationBehavior,
-        destructiveOperation({ idempotent: true, preview: dryRunPreview })
-      )
   )
   .pipe(administrationOperationGroup);

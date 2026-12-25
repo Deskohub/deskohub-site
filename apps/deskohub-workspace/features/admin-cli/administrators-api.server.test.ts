@@ -4,8 +4,6 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   AdministrationAccountId,
-  type AdministrationLegacyAdministratorBackfillResultType,
-  AdministrationLegacyUsername,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -13,11 +11,6 @@ import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Layer } from "effect";
 import { HttpApiTest } from "effect/http-api";
 import { AdministratorRoster } from "@/features/administrators/backend/administrator-roster.service";
-import {
-  LegacyAdministratorAccountNotFound,
-  LegacyAdministratorBackfill,
-  LegacyAdministratorBackfillError,
-} from "@/features/administrators/backend/legacy-administrator-backfill.service";
 import { AdminCliAdministratorsApiHandlers } from "./administrators-api.server";
 import {
   authorizedCliRequest,
@@ -28,21 +21,6 @@ import {
 import { CliClientCompatibilityLive } from "./cli-client-version";
 
 const AuthorizedCliRequest = authorizedCliRequest();
-
-const input = {
-  legacyUsername: AdministrationLegacyUsername.make("admin"),
-  email: testEmailAddress("legacy-administrator"),
-  dryRun: true,
-};
-
-const counts = { linked: 1, alreadyLinked: 2, linkedToOtherAccount: 0 };
-const result: AdministrationLegacyAdministratorBackfillResultType = {
-  dryRun: true,
-  administratorRole: "granted",
-  cliSessions: counts,
-  manualInvoices: counts,
-  standaloneAccessCodeEvents: counts,
-};
 
 const administratorsClient = HttpApiTest.groups(WorkspaceAdminApi, [
   "administrators",
@@ -60,11 +38,9 @@ const callAdministrators = <A, E>(
   call: (client: AdministratorsClient) => Effect.Effect<A, E>,
   {
     roster = {},
-    run = () => notUnderTest,
     bearer = AuthorizedCliRequest,
   }: {
     readonly roster?: Partial<AdministratorRoster["Service"]>;
-    readonly run?: LegacyAdministratorBackfill["Service"]["run"];
     readonly bearer?: typeof AuthorizedCliRequest;
   } = {}
 ) =>
@@ -74,25 +50,13 @@ const callAdministrators = <A, E>(
     Effect.provide(AdminCliAdministratorsApiHandlers),
     Effect.provide(bearer),
     Effect.provide(
-      Layer.mergeAll(
-        Layer.succeed(AdministratorRoster, { ...unusedRoster, ...roster }),
-        Layer.succeed(LegacyAdministratorBackfill, { run })
-      )
+      Layer.succeed(AdministratorRoster, { ...unusedRoster, ...roster })
     ),
     Effect.provide(CliClientCompatibilityLive),
     Effect.provide(UnrecordedAdministrationActions),
     Effect.provide(NodeHttpServer.layerHttpServices),
     Effect.scoped,
     Effect.runPromise
-  );
-
-const callBackfill = (
-  run: LegacyAdministratorBackfill["Service"]["run"],
-  bearer = AuthorizedCliRequest
-) =>
-  callAdministrators(
-    (client) => client.backfillLegacyAdministrator({ payload: input }),
-    { run, bearer }
   );
 
 const targetAccountId = AdministrationAccountId.make("account-target");
@@ -104,62 +68,26 @@ const storageFailure = new EffectDrizzleQueryError({
 });
 
 describe("administrators admin API", () => {
-  test("runs the legacy administrator backfill with the requested input", async () => {
-    const requests: unknown[] = [];
+  test("rejects an invalid CLI session before the roster is read", async () => {
+    let reads = 0;
 
-    const outcome = await callBackfill((request) => {
-      requests.push(request);
-      return Effect.succeed(result);
-    });
+    const outcome = await callAdministrators(
+      (client) => client.listAdministrators({}),
+      {
+        roster: {
+          list: Effect.sync(() => {
+            reads += 1;
+            return [];
+          }),
+        },
+        bearer: UnauthorizedCliRequest,
+      }
+    );
 
-    expect(requests).toEqual([input]);
-    expect(outcome).toMatchObject({ _tag: "Success", success: result });
-  });
-
-  test("rejects an invalid CLI session before the backfill runs", async () => {
-    const requests: unknown[] = [];
-
-    const outcome = await callBackfill((request) => {
-      requests.push(request);
-      return Effect.succeed(result);
-    }, UnauthorizedCliRequest);
-
-    expect(requests).toEqual([]);
+    expect(reads).toBe(0);
     expect(outcome).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "CliSessionUnauthorized" },
-    });
-  });
-
-  test("reports a missing account as not found", async () => {
-    const outcome = await callBackfill(() =>
-      Effect.fail(
-        new LegacyAdministratorAccountNotFound({
-          message: "No active account signs in with that email.",
-        })
-      )
-    );
-
-    expect(outcome).toMatchObject({
-      _tag: "Failure",
-      failure: {
-        _tag: "CliResourceNotFound",
-        message: "No active account signs in with that email.",
-      },
-    });
-  });
-
-  test("reports a storage failure as unavailable without its cause", async () => {
-    const outcome = await callBackfill(() =>
-      Effect.fail(LegacyAdministratorBackfillError.storage(new Error("boom")))
-    );
-
-    expect(outcome).toMatchObject({
-      _tag: "Failure",
-      failure: {
-        _tag: "CliServiceUnavailable",
-        message: "The administration API is temporarily unavailable.",
-      },
     });
   });
 

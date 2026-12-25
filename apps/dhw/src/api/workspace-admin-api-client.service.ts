@@ -60,8 +60,6 @@ import {
   type AdministrationInvoicePageType,
   type AdministrationInvoiceQueryType,
   type AdministrationInvoiceRetryResultType,
-  type AdministrationLegacyAdministratorBackfillInputType,
-  type AdministrationLegacyAdministratorBackfillResultType,
   type AdministrationNexiOperationIdType,
   type AdministrationNexiOrderIdType,
   type AdministrationOperationDetailType,
@@ -83,8 +81,6 @@ import {
   type AdministrationReservationDetailType,
   type AdministrationReservationLookupResultType,
   type AdministrationReservationPageType,
-  type AdministrationReservationProductDetailsBackfillBatchType,
-  type AdministrationReservationProductDetailsBackfillInputType,
   type AdministrationReservationQueryType,
   type AdministrationReservationRestorationInputType,
   type AdministrationReservationRestorationResultType,
@@ -225,13 +221,6 @@ interface IWorkspaceAdminApiClient {
     | CliSessionUnauthorized
     | CliServiceUnavailable
   >;
-  readonly backfillReservationProductDetails: (
-    accessToken: Redacted.Redacted<CliAccessTokenType>,
-    input: AdministrationReservationProductDetailsBackfillInputType
-  ) => Effect.Effect<
-    AdministrationReservationProductDetailsBackfillBatchType,
-    CliApiRequestError | CliSessionUnauthorized | CliServiceUnavailable
-  >;
   readonly listAdministrators: (
     accessToken: Redacted.Redacted<CliAccessTokenType>
   ) => Effect.Effect<
@@ -256,16 +245,6 @@ interface IWorkspaceAdminApiClient {
     AdministrationAdministratorRevocationResultType,
     | CliApiRequestError
     | CliMutationRejected
-    | CliSessionUnauthorized
-    | CliServiceUnavailable
-  >;
-  readonly backfillLegacyAdministrator: (
-    accessToken: Redacted.Redacted<CliAccessTokenType>,
-    input: AdministrationLegacyAdministratorBackfillInputType
-  ) => Effect.Effect<
-    AdministrationLegacyAdministratorBackfillResultType,
-    | CliApiRequestError
-    | CliResourceNotFound
     | CliSessionUnauthorized
     | CliServiceUnavailable
   >;
@@ -1131,22 +1110,6 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.mapError(sanitizeSessionError)
         )
     ),
-    backfillReservationProductDetails: Effect.fn(
-      "WorkspaceAdminApiClient.backfillReservationProductDetails"
-    )(
-      (
-        accessToken: Redacted.Redacted<CliAccessTokenType>,
-        input: AdministrationReservationProductDetailsBackfillInputType
-      ) =>
-        makeClient(accessToken).pipe(
-          Effect.flatMap((authorized) =>
-            authorized.administration.backfillReservationProductDetails({
-              payload: input,
-            })
-          ),
-          Effect.mapError(sanitizeSessionError)
-        )
-    ),
     listAdministrators: Effect.fn("WorkspaceAdminApiClient.listAdministrators")(
       (accessToken: Redacted.Redacted<CliAccessTokenType>) =>
         makeClient(accessToken).pipe(
@@ -1182,22 +1145,6 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
             })
           ),
           Effect.mapError(sanitizeRejectedError)
-        )
-    ),
-    backfillLegacyAdministrator: Effect.fn(
-      "WorkspaceAdminApiClient.backfillLegacyAdministrator"
-    )(
-      (
-        accessToken: Redacted.Redacted<CliAccessTokenType>,
-        input: AdministrationLegacyAdministratorBackfillInputType
-      ) =>
-        makeClient(accessToken).pipe(
-          Effect.flatMap((authorized) =>
-            authorized.administrators.backfillLegacyAdministrator({
-              payload: input,
-            })
-          ),
-          Effect.mapError(sanitizeResourceError)
         )
     ),
     cancelReservation: Effect.fn("WorkspaceAdminApiClient.cancelReservation")(

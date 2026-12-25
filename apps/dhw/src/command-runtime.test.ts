@@ -118,10 +118,6 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     operation: "administration.retryPassWithdrawal",
   },
   {
-    args: ["reservations", "backfill-product-details"],
-    operation: "administration.backfillReservationProductDetails",
-  },
-  {
     args: ["reservations", "refresh-access", reservationId],
     operation: "administration.mutateReservationAccess.reissue",
   },
@@ -204,17 +200,6 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     reads: {
       listAdministrators: () => Effect.succeed({ administrators: [] }),
     },
-  },
-  {
-    args: [
-      "administrators",
-      "backfill-legacy",
-      "--legacy-username",
-      "legacy-confirmation-test",
-      "--email",
-      testEmailAddress("confirmation-test-administrator"),
-    ],
-    operation: "administrators.backfillLegacyAdministrator",
   },
   {
     args: ["campaigns", "audiences", "archive", campaignAudienceId],
