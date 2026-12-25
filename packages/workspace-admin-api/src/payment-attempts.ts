@@ -14,3 +14,16 @@ export const AdministrationPaymentRefundState = Schema.Literals([
   "required",
   "refunded",
 ]);
+
+/**
+ * Why Nexi still holds money of a payment that ended unpaid. `not_captured`:
+ * Nexi holds the money without charging it. `mismatch`: what Nexi reports
+ * differs from the payment Workspace asked for, such as its amount.
+ * `partly_refunded`: Nexi returned only part of it. A closed list to released
+ * readers, which reject the whole record for a problem they don't know.
+ */
+export const AdministrationUnsettledPaymentProblem = Schema.Literals([
+  "not_captured",
+  "mismatch",
+  "partly_refunded",
+]);

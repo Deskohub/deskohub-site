@@ -8,16 +8,28 @@ import {
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api/identifiers";
 import {
+  AdministrationHeldPassChange,
+  AdministrationPassProduct,
+  AdministrationPassWithdrawal,
+  AdministrationPassWithdrawalDay,
+} from "@deskohub/workspace-admin-api/passes";
+import {
   AdministrationPaymentAttemptState,
   AdministrationPaymentRefundState,
+  AdministrationUnsettledPaymentProblem,
 } from "@deskohub/workspace-admin-api/payment-attempts";
+import {
+  AdministrationWithdrawalRetryOutcome,
+  AdministrationWithdrawalSettlement,
+  AdministrationWithdrawalStep,
+} from "@deskohub/workspace-admin-api/withdrawals";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
-// The domain package stays outside the contract, so the identifiers it
-// brands are restated here under the same brands.
+// The domain package stays outside the contract, so what only the domain
+// brands is restated here under the same brands.
 const PassLegalEvidenceEventId = Schema.NonEmptyString.pipe(
   Schema.brand("LegalEvidenceEventId")
 );
@@ -34,7 +46,6 @@ const PassMoney = Schema.Struct({
   currency: Schema.String,
 });
 
-const PassProduct = Schema.Literals(["entry-pack", "unlimited"]);
 const PassTier = Schema.Literals([
   "open-space",
   "reserved-desk",
@@ -62,7 +73,7 @@ const PassStatus = Schema.Literals([
 
 /** Which passes the administrator lists, and the page to show. */
 export const AdminPassListRequest = Schema.Struct({
-  product: Schema.optionalKey(PassProduct),
+  product: Schema.optionalKey(AdministrationPassProduct),
   tier: Schema.optionalKey(PassTier),
   status: Schema.optionalKey(PassStatus),
   source: Schema.optionalKey(
@@ -93,7 +104,7 @@ const AdminPassParty = Schema.Struct({
 /** A pass as the Admin UI lists it. */
 export const AdminPassSummary = Schema.Struct({
   id: AdministrationPassId,
-  product: PassProduct,
+  product: AdministrationPassProduct,
   tier: PassTier,
   entryCount: Schema.NullOr(Schema.Literals([5, 10])),
   entriesLeft: Schema.NullOr(Schema.Int),
@@ -123,19 +134,13 @@ export const AdminPassRequest = Schema.Struct({ passId: AdministrationPassId });
 
 const PassWithdrawalProduct = {
   passId: AdministrationPassId,
-  product: PassProduct,
+  product: AdministrationPassProduct,
 };
 
 /** A day whose booking is still in Dotypos, why, and where to find it there. */
 const UnreleasedPassDay = Schema.Struct({
   date: PassDate,
-  reason: Schema.Literals([
-    "not-cancelled",
-    "moved-to-kept-day",
-    "two-bookings",
-    "booking-not-found",
-    "desk-move",
-  ]),
+  reason: AdministrationPassWithdrawalDay.fields.reason,
   bookedOn: Schema.Array(PassDate),
 });
 
@@ -144,15 +149,11 @@ export const AdminPassWithdrawal = Schema.Struct({
   ...PassWithdrawalProduct,
   submittedAt: Instant,
   refundAmount: PassMoney,
-  settlement: Schema.Literals(["settled", "in_progress", "needs_attention"]),
+  settlement: AdministrationWithdrawalSettlement,
   steps: Schema.Array(
     Schema.Struct({
-      step: Schema.Literals([
-        "receipt",
-        "operator_notice",
-        "contract_cancellation",
-      ]),
-      status: Schema.Literals(["done", "failed", "pending"]),
+      step: AdministrationWithdrawalStep.fields.step,
+      status: AdministrationWithdrawalStep.fields.status,
       doneAt: Schema.NullOr(Instant),
       attempts: Schema.Int,
       failureCode: Schema.NullOr(Schema.String),
@@ -160,9 +161,7 @@ export const AdminPassWithdrawal = Schema.Struct({
     })
   ),
   isHeldUp: Schema.Boolean,
-  blocker: Schema.NullOr(
-    Schema.Literals(["pass-change", "dotypos-unavailable"])
-  ),
+  blocker: AdministrationPassWithdrawal.fields.blocker,
   days: Schema.Array(UnreleasedPassDay),
   givenAwayDays: Schema.Array(
     Schema.Struct({ date: PassDate, bookedOn: Schema.Array(PassDate) })
@@ -183,8 +182,8 @@ export const AdminHeldPassChanges = Schema.Struct({
   changes: Schema.Array(
     Schema.Struct({
       passId: AdministrationPassId,
-      product: PassProduct,
-      change: Schema.Literals(["grant", "reassign", "validity", "cancel"]),
+      product: AdministrationPassProduct,
+      change: AdministrationHeldPassChange.fields.change,
       requestedAt: Instant,
       lastAttemptAt: Schema.NullOr(Instant),
       isBeingUndone: Schema.Boolean,
@@ -213,12 +212,7 @@ export const AdminUnreleasedPasses = Schema.Struct({
 
 /** What retrying a pass withdrawal did, and how it stands now. */
 export const AdminPassWithdrawalRetryResult = Schema.Struct({
-  outcome: Schema.Literals([
-    "settled",
-    "failed",
-    "already_settled",
-    "in_progress",
-  ]),
+  outcome: AdministrationWithdrawalRetryOutcome,
   withdrawal: AdminPassWithdrawal,
 });
 
@@ -270,9 +264,7 @@ export const AdminPassDetail = Schema.Struct({
        * it doesn't. Absent from a backend that predates it.
        */
       unsettledProblem: Schema.optionalKey(
-        Schema.NullOr(
-          Schema.Literals(["not_captured", "mismatch", "partly_refunded"])
-        )
+        Schema.NullOr(AdministrationUnsettledPaymentProblem)
       ),
     })
   ),
@@ -381,7 +373,7 @@ export const AdminReservationPassLinksRequest = Schema.Struct({
 /** The pass each reservation was booked on; reservations without one are left out. */
 export const AdminReservationPassLink = Schema.Struct({
   reservationId: AdministrationWorkspaceReservationId,
-  product: PassProduct,
+  product: AdministrationPassProduct,
   passId: AdministrationPassId,
 });
 

@@ -16,6 +16,7 @@ import {
   AdministrationPaymentAttemptState,
   AdministrationPaymentRefundState,
 } from "@deskohub/workspace-admin-api/payment-attempts";
+import { AdministrationWithdrawalSettlement } from "@deskohub/workspace-admin-api/withdrawals";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext, RequireAdministrator } from "./caller";
@@ -198,11 +199,7 @@ export const AdminReservationSummary = Schema.Struct({
     Schema.Struct({
       refundAmount: AdministrationMoney,
       refundAmountDue: AdministrationMoney,
-      settlement: Schema.Literals([
-        "settled",
-        "in_progress",
-        "needs_attention",
-      ]),
+      settlement: AdministrationWithdrawalSettlement,
     })
   ),
   dotyposReservationId: Schema.NullOr(AdministrationDotyposReservationId),

@@ -11,8 +11,10 @@
     "./customers": "./src/customers.ts",
     "./identifiers": "./src/identifiers.ts",
     "./money": "./src/money.ts",
+    "./passes": "./src/passes.ts",
     "./payment-attempts": "./src/payment-attempts.ts",
-    "./site-time-zone": "./src/site-time-zone.ts"
+    "./site-time-zone": "./src/site-time-zone.ts",
+    "./withdrawals": "./src/withdrawals.ts"
   },
   "scripts": {
     "lint": "biome check .",

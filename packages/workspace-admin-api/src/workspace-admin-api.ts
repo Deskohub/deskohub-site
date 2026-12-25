@@ -56,8 +56,15 @@ import {
 } from "./identifiers";
 import { AdministrationMoney } from "./money";
 import {
+  AdministrationHeldPassChanges,
+  AdministrationHeldPassWithdrawals,
+  AdministrationPassProduct,
+  AdministrationPassWithdrawalRetryResult,
+} from "./passes";
+import {
   AdministrationPaymentAttemptState,
   AdministrationPaymentRefundState,
+  AdministrationUnsettledPaymentProblem,
 } from "./payment-attempts";
 import {
   AdministrationReservationAuditPage,
@@ -65,6 +72,11 @@ import {
 } from "./reservation-audit";
 import { fieldWithDefault, nullableField } from "./response-fields";
 import { WORKSPACE_SITE_TIME_ZONE } from "./site-time-zone";
+import {
+  AdministrationWithdrawalRetryOutcome,
+  AdministrationWithdrawalSettlement,
+  AdministrationWithdrawalStep,
+} from "./withdrawals";
 
 export const WORKSPACE_ADMIN_API_VERSION = "v1" as const;
 
@@ -844,13 +856,6 @@ export const AdministrationInvoiceCancellation = Schema.Struct({
 export type AdministrationInvoiceCancellation =
   typeof AdministrationInvoiceCancellation.Type;
 
-/** The products a pass purchase sells. */
-export const AdministrationPassProduct = Schema.Literals([
-  "entry-pack",
-  "unlimited",
-]);
-export type AdministrationPassProduct = typeof AdministrationPassProduct.Type;
-
 /** What cancelling a live invoice would do; the server rechecks it. */
 export const AdministrationInvoiceCancellationPlan = Schema.Struct({
   /** `owed`: the invoice was sent to the customer, who gets a cancellation notice. */
@@ -1203,15 +1208,9 @@ export const AdministrationPaymentAttempt = Schema.Struct({
 export type AdministrationPaymentAttempt =
   typeof AdministrationPaymentAttempt.Type;
 
-const withdrawalSettlement = Schema.Literals([
-  "settled",
-  "in_progress",
-  "needs_attention",
-]);
-
 const reservationWithdrawalSummary = Schema.Struct({
   refundAmount: AdministrationMoney,
-  settlement: withdrawalSettlement,
+  settlement: AdministrationWithdrawalSettlement,
 });
 
 export const AdministrationReservationSummary = Schema.Struct({
@@ -1725,22 +1724,6 @@ export const AdministrationReservationAuthor = Schema.Union([
 export type AdministrationReservationAuthor =
   typeof AdministrationReservationAuthor.Type;
 
-const administrationWithdrawalStep = Schema.Struct({
-  step: Schema.Literals([
-    "receipt",
-    "operator_notice",
-    "contract_cancellation",
-  ]),
-  status: Schema.Literals(["done", "failed", "pending"]),
-  doneAt: Schema.NullOr(Schema.String),
-  attempts: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isGreaterThanOrEqualTo(0)
-  ),
-  failureCode: Schema.NullOr(Schema.String),
-  retryAt: Schema.NullOr(Schema.String),
-});
-
 export const AdministrationReservationWithdrawal = Schema.Struct({
   ...reservationWithdrawalSummary.fields,
   submittedAt: Schema.String,
@@ -1754,154 +1737,17 @@ export const AdministrationReservationWithdrawal = Schema.Struct({
       total: Schema.Number,
     }),
   ]),
-  steps: Schema.Array(administrationWithdrawalStep),
+  steps: Schema.Array(AdministrationWithdrawalStep),
 });
 export type AdministrationReservationWithdrawal =
   typeof AdministrationReservationWithdrawal.Type;
 
-/** `in_progress` means this attempt could not acquire or keep the claim. */
-const withdrawalRetryOutcome = Schema.Literals([
-  "settled",
-  "failed",
-  "already_settled",
-  "in_progress",
-]);
-
 export const AdministrationWithdrawalRetryResult = Schema.Struct({
-  outcome: withdrawalRetryOutcome,
+  outcome: AdministrationWithdrawalRetryOutcome,
   withdrawal: AdministrationReservationWithdrawal,
 });
 export type AdministrationWithdrawalRetryResult =
   typeof AdministrationWithdrawalRetryResult.Type;
-
-/**
- * A day whose booking a pass withdrawal hasn't ended yet, and why:
- * `not-cancelled`, Dotypos hasn't cancelled it; `moved-to-kept-day`, staff
- * moved it to `bookedOn`, a date the customer keeps; `two-bookings`, Dotypos
- * has more than one booking for it; `booking-not-found`, Workspace asked for
- * a booking and can't find it; `desk-move`, its move to another table hasn't
- * finished.
- */
-export const AdministrationPassWithdrawalDay = Schema.Struct({
-  date: Schema.String,
-  reason: Schema.Literals([
-    "not-cancelled",
-    "moved-to-kept-day",
-    "two-bookings",
-    "booking-not-found",
-    "desk-move",
-  ]),
-  /**
-   * Where to find the day's booking in Dotypos: the date it has there now, which
-   * staff may have changed. Two for two bookings; none when not known.
-   */
-  bookedOn: Schema.Array(Schema.String),
-});
-export type AdministrationPassWithdrawalDay =
-  typeof AdministrationPassWithdrawalDay.Type;
-
-/** A customer's withdrawal from a pass, and what holds it up. */
-export const AdministrationPassWithdrawal = Schema.Struct({
-  passId: AdministrationPassId,
-  product: Schema.Literals(["entry-pack", "unlimited"]),
-  submittedAt: Schema.String,
-  refundAmount: AdministrationMoney,
-  settlement: withdrawalSettlement,
-  steps: Schema.Array(administrationWithdrawalStep),
-  /** It should have finished by now, so staff need to look at it. */
-  isHeldUp: Schema.Boolean,
-  /**
-   * `pass-change`, an unfinished administrator change to the pass goes first;
-   * `dotypos-unavailable`, Dotypos can't be read, so `days` is unknown.
-   */
-  blocker: Schema.NullOr(
-    Schema.Literals(["pass-change", "dotypos-unavailable"])
-  ),
-  days: Schema.Array(AdministrationPassWithdrawalDay),
-  /**
-   * Days staff gave to another customer in Dotypos; their bookings stay, on the
-   * `bookedOn` date. It is empty when not known.
-   */
-  givenAwayDays: Schema.Array(
-    Schema.Struct({
-      date: Schema.String,
-      bookedOn: Schema.Array(Schema.String),
-    })
-  ),
-});
-export type AdministrationPassWithdrawal =
-  typeof AdministrationPassWithdrawal.Type;
-
-/** The oldest held-up pass withdrawals; `total` counts all of them. */
-export const AdministrationHeldPassWithdrawals = Schema.Struct({
-  total: Schema.Number,
-  withdrawals: Schema.Array(AdministrationPassWithdrawal),
-});
-export type AdministrationHeldPassWithdrawals =
-  typeof AdministrationHeldPassWithdrawals.Type;
-
-/**
- * An administrator's change to a pass that should have finished by now.
- * Workspace keeps trying it, and finishes or undoes it by itself.
- */
-export const AdministrationHeldPassChange = Schema.Struct({
-  passId: AdministrationPassId,
-  product: Schema.Literals(["entry-pack", "unlimited"]),
-  change: Schema.Literals(["grant", "reassign", "validity", "cancel"]),
-  requestedAt: Schema.String,
-  /** When Workspace last tried; null when it never did. */
-  lastAttemptAt: Schema.NullOr(Schema.String),
-  /** The change can't be made any more, so what it did is being taken back. */
-  isBeingUndone: Schema.Boolean,
-  /** The dates whose Dotypos bookings hold it up; none when not known. */
-  days: Schema.Array(Schema.String),
-  /**
-   * Entry pack bookings cancelled in Dotypos after which nothing shows whether
-   * that was before the end of `day`. The change waits until an operator
-   * answers while cancelling the reservation.
-   */
-  undecidedBookings: Schema.Array(
-    Schema.Struct({ reservationId: Schema.String, day: Schema.String })
-  ),
-});
-export type AdministrationHeldPassChange =
-  typeof AdministrationHeldPassChange.Type;
-
-/**
- * An Unlimited pass that was never paid or was cancelled, whose Dotypos
- * bookings should have been cancelled by now. A day with `two-bookings` waits
- * until staff cancel all but one of them in Dotypos. `bookedOn` is empty while
- * Dotypos can't be read.
- */
-export const AdministrationUnreleasedPass = Schema.Struct({
-  passId: AdministrationPassId,
-  validFrom: Schema.String,
-  days: Schema.Array(AdministrationPassWithdrawalDay),
-});
-export type AdministrationUnreleasedPass =
-  typeof AdministrationUnreleasedPass.Type;
-
-/**
- * The oldest held-up pass changes, and the ended passes that still have
- * bookings; each `total` counts all of them.
- */
-export const AdministrationHeldPassChanges = Schema.Struct({
-  total: Schema.Number,
-  changes: Schema.Array(AdministrationHeldPassChange),
-  unreleased: Schema.Struct({
-    total: Schema.Number,
-    passes: Schema.Array(AdministrationUnreleasedPass),
-  }),
-});
-export type AdministrationHeldPassChanges =
-  typeof AdministrationHeldPassChanges.Type;
-
-export const AdministrationPassWithdrawalRetryResult = Schema.Struct({
-  outcome: withdrawalRetryOutcome,
-  withdrawal: AdministrationPassWithdrawal,
-});
-export type AdministrationPassWithdrawalRetryResult =
-  typeof AdministrationPassWithdrawalRetryResult.Type;
 
 /** What restoring a cancelled reservation would do. */
 export const AdministrationReservationRestoration = Schema.Struct({
@@ -1949,14 +1795,7 @@ export const AdministrationReservationRestorationOwed = Schema.Struct({
  */
 export const AdministrationUnsettledPayment = Schema.Struct({
   paymentAttemptId: AdministrationPaymentAttemptId,
-  /**
-   * `not_captured`: Nexi holds the money without charging it. `mismatch`: what
-   * Nexi reports differs from the payment Workspace asked for, such as its
-   * amount. `partly_refunded`: Nexi returned only part of it. A closed list to
-   * released readers, which reject the whole reservation for a problem they
-   * don't know.
-   */
-  problem: Schema.Literals(["not_captured", "mismatch", "partly_refunded"]),
+  problem: AdministrationUnsettledPaymentProblem,
 }).annotate({
   description:
     "A card payment that ended unpaid in Workspace while Nexi still holds money of it. It pays for nothing here, so the operator has to return the money in Nexi: when problem is not_captured, by cancelling the authorization; when it is mismatch, by cancelling or refunding the payment after comparing its order with the reservation; when it is partly_refunded, by refunding the rest. Workspace asks Nexi again about every hour and drops the payment from this list once Nexi reports the money returned.",
