@@ -23,7 +23,7 @@ language js(typescript, jsx)
 // ended runs and campaigns in every status as fixtures, and constraint tests
 // write invalid states on purpose.
 file($name, $body) where {
-  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
   $body <: r"(?is).*(?:emailCampaign(?:s|AutomationRuns)|email_campaign(?:s|_automation_runs)|appendAutomationRunEndings).*",
   $body <: contains bubble or {
