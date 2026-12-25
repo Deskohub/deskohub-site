@@ -1,4 +1,5 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { isCardPaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import {
   isEndedUnpaidPaymentState,
   type OrderId,
@@ -119,7 +120,11 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
   let checkedPayment = false;
   let confirmedUnpaid = false;
   let declined = false;
-  if (paymentState === "pending" && attempt?.provider === "nexi") {
+  if (
+    paymentState === "pending" &&
+    attempt &&
+    isCardPaymentProvider(attempt.provider)
+  ) {
     const finalization = yield* ProviderPaymentFinalizationService;
     const result = yield* finalization
       .finalizePendingProviderPayment({
@@ -139,7 +144,8 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     if (result === "provider_verification_failed") observation = "unknown";
   } else if (
     isEndedUnpaidPaymentState(paymentState) &&
-    attempt?.provider === "nexi" &&
+    attempt &&
+    isCardPaymentProvider(attempt.provider) &&
     attempt.refundState === "not_required"
   ) {
     const verification = yield* LatePaymentVerificationService;
@@ -291,7 +297,12 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
   // declined card is reason enough to say the payment failed.
   const priorConfirmed = confirmedUnpaid && isSameAttempt;
   const priorDeclined = declined && isSameAttempt;
-  if (row.attempt?.provider === "nexi" && !priorConfirmed && !priorDeclined) {
+  if (
+    row.attempt &&
+    isCardPaymentProvider(row.attempt.provider) &&
+    !priorConfirmed &&
+    !priorDeclined
+  ) {
     return { ...details, status: "checking" } as const;
   }
   const now = yield* currentInstant;
