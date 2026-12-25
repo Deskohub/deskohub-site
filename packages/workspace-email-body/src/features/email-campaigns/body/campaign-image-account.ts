@@ -1,8 +1,6 @@
 import { campaignImageFolderRoot } from "@deskohub/workspace-domain/features/email-campaigns/campaign-image-storage";
 import { Config, Effect, Option } from "effect";
 
-export { campaignImageFolder } from "@deskohub/workspace-domain/features/email-campaigns/campaign-image-storage";
-
 /**
  * The Cloudinary account campaign images must come from, read from config
  * when a body is decoded. Scripts and CLI contracts run without it, and their

@@ -1,10 +1,13 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { EmailProviders, NetworkError } from "@deskohub/email";
+import {
+  type EmailProvider,
+  EmailProviders,
+  NetworkError,
+} from "@deskohub/email";
 import {
   EmailConfigTag,
-  type EmailProvider,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
 import { makeEmailProviderFake } from "@deskohub/email/testing";

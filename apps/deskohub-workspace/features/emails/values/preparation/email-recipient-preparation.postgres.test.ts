@@ -23,12 +23,9 @@ import { EmailRecipientPersistence } from "@/features/emails/backend/email-recip
 import { locales } from "@/features/i18n";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { CustomerValues } from "../customer/customer-values.service";
-import { emailDiscountSampleCode } from "../discount/email-discount-value";
 import { EmailDiscountValues } from "../discount/email-discount-values.service";
 import { EmailRecipientPreparation } from "./email-recipient-preparation.service";
 import { EmailPreparationRetry } from "./email-value-generation";
-import { EmailValueSamples } from "./email-value-samples.service";
-import { syntheticEmailCustomer } from "./synthetic-email-customer";
 
 const database =
   await createWorkspacePostgresSuiteDatabase("email_preparation");
@@ -139,8 +136,7 @@ describe.skipIf(!database)(
           Layer.mergeAll(EmailDiscountValues.Default, countedCustomerValues)
         )
       ),
-      EmailDiscountValues.Default,
-      EmailValueSamples.Default.pipe(Layer.provide(countedCustomerValues))
+      EmailDiscountValues.Default
     ).pipe(Layer.provideMerge(persistence), Layer.provideMerge(database.layer));
     const run = (effect) =>
       Effect.runPromise(
@@ -820,54 +816,6 @@ describe.skipIf(!database)(
       expect(sealed).toMatchObject({
         state: winner.state,
         unavailableReason: null,
-      });
-    });
-
-    test("samples generate preview values without storing, issuing or reading a real customer", async () => {
-      const { version } = await publishEmail(
-        draftFor({ discountId: await seedDiscount() })
-      );
-      const count = async () =>
-        (
-          await pool.query(
-            `select (select count(*) from promotion_codes) as codes,
-                    (select count(*) from email_preparations) as preparations,
-                    (select count(*) from email_value_snapshots) as snapshots,
-                    (select count(*) from email_discount_issuances) as issuances`
-          )
-        ).rows[0];
-      const before = await count();
-      const sample = await run(
-        Effect.flatMap(EmailValueSamples, (samples) =>
-          samples.sample({
-            document: version.document,
-            locale: "cs-CZ",
-            recipient: { _tag: "Synthetic" },
-          })
-        )
-      );
-      expect(sample).toMatchObject({ _tag: "Ready" });
-      expect([...sample.values.keys()]).toEqual([contact, offer]);
-      expect(sample.values.get(contact)).toEqual({
-        _tag: "Resolved",
-        value: syntheticEmailCustomer("cs-CZ").profile?.customer.email,
-      });
-      expect(sample.values.get(offer).value.code).toBe(emailDiscountSampleCode);
-      expect(sourceCalls).toBe(0);
-      expect(await count()).toEqual(before);
-
-      const missingLanguage = await run(
-        Effect.flatMap(EmailValueSamples, (samples) =>
-          samples.sample({
-            document: version.document,
-            locale: "fr-FR",
-            recipient: { _tag: "Synthetic" },
-          })
-        )
-      );
-      expect(missingLanguage).toMatchObject({
-        _tag: "Skipped",
-        reason: "missing-language",
       });
     });
   }

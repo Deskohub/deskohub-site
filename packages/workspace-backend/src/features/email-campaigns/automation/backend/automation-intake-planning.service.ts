@@ -63,14 +63,6 @@ export type AutomationIntakePlan = {
   readonly unitsPlanned: number;
 };
 
-/** The plan when nothing was due. */
-export const emptyAutomationIntakePlan: AutomationIntakePlan = {
-  withdrawnRuns: 0,
-  eventsMatched: 0,
-  eventsProcessed: 0,
-  unitsPlanned: 0,
-};
-
 /** The most unplanned events one planner run matches (§5.5). */
 const intakeBatchSize = 2000;
 
