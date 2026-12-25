@@ -117,16 +117,3 @@ export const readAdministrationCustomerReservationActivity = (
     (client) =>
       client.getAdministrationCustomerReservationActivity({ customerId })
   );
-
-/** One page of a customer's reservations. */
-export const listAdministrationCustomerReservations = (
-  locale: SupportedLocale,
-  input: { readonly customerId: DotyposCustomerId; readonly page: number }
-) =>
-  withAdministrationTransport(
-    locale,
-    Effect.flatMap(AdministrationService, (administration) =>
-      administration.loadCustomerReservations(input)
-    ).pipe(Effect.provide(AdministrationService.Live)),
-    (client) => client.listAdministrationCustomerReservations(input)
-  );

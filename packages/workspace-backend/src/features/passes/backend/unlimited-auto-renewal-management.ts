@@ -21,7 +21,7 @@ import {
   unlimitedRenewalIntentOpen,
 } from "./unlimited-auto-renewals";
 
-const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
+export const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
   function* (accountId: CustomerAccountId, orderId: OrderId) {
     const accounts = yield* CustomerAccountSections;
     const { db, transaction } = yield* WorkspaceDatabase;
@@ -99,15 +99,6 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
     );
   }
 );
-
-export const cancelUnlimitedAutoRenewal = Effect.fn(
-  "cancelUnlimitedAutoRenewal"
-)(function* (accountId: CustomerAccountId, orderId: OrderId) {
-  const result = yield* stopUnlimitedAutoRenewal(accountId, orderId);
-  return result.status === "unavailable"
-    ? ("unavailable" as const)
-    : ("cancelled" as const);
-});
 
 /**
  * Stops the verified session's own Unlimited Pass renewal and sends a

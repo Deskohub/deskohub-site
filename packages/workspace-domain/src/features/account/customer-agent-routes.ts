@@ -7,8 +7,6 @@ import {
   offlineAccessAgentScope,
 } from "./agent-scopes";
 
-export { customerAgentConsentPath } from "./customer-agent-sign-in-routes";
-
 /** The customer MCP server's path on every Workspace host. */
 export const customerMcpServerPath = "/api/mcp";
 

@@ -29,16 +29,14 @@ import {
   type ReservationBillingSelectionInput,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import {
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
   normalizedOpenSpaceCoworkReservationOrderSchema,
   normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import {
-  normalizedOfficeReservationOrderSchema,
   type OfficeReservationOrderInput,
   officeAdvertisedPriceReservationSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";

@@ -58,5 +58,3 @@ export const emptyBusinessBillingSelection = {
     address: { line1: "", city: "", postalCode: "", country: "CZ" },
   },
 } as const satisfies ReservationBillingSelectionInput;
-
-export { getReservationInvoiceBuyer } from "./reservation-invoice-buyer";

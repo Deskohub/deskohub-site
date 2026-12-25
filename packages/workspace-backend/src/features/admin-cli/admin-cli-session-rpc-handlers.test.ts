@@ -4,6 +4,7 @@ import {
   CliAuthenticationCode,
   CliSessionId,
 } from "@deskohub/workspace-admin-api";
+import type { CliApprovalRequest } from "@deskohub/workspace-rpc";
 import {
   AdminCliSessionRpcs,
   layerCallerContextClient,
@@ -26,7 +27,6 @@ import { AccountRoleGrants } from "../administrators/backend/account-role-grants
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { AdminCliSessionHandlers } from "./admin-cli-session-rpc-handlers";
 import {
-  type CliApprovalRequest,
   CliApprovalUnavailableError,
   CliAuthentication,
 } from "./cli-authentication.service";

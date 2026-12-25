@@ -13,10 +13,7 @@ import {
   type CurrentAdministrationCaller,
 } from "@deskohub/workspace-admin-api";
 import { AdministrationAgentDocuments } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
-import {
-  administrationOperationTools,
-  makeAdministrationAgentTools,
-} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
+import { administrationToolsByReference } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import {
   AdministrationApiClient,
   AdministrationApiTransport,
@@ -739,9 +736,9 @@ describe("administration tools through the assistant API", () => {
     grant: grantOf({}),
   };
   test("lists the administrator's sessions when the container has no checkout keys", async () => {
-    const tool = makeAdministrationAgentTools(
-      administrationOperationTools
-    ).find(({ name }) => name === "admin_list_sessions");
+    const tool = Array.from(administrationToolsByReference.values()).find(
+      ({ name }) => name === "admin_list_sessions"
+    );
     if (tool === undefined) throw new Error("No list sessions tool.");
 
     const assistant = makeAssistantServices();
@@ -786,9 +783,9 @@ describe("administration tools through the assistant API", () => {
     ]);
   });
 
-  const backfillTool = makeAdministrationAgentTools(
-    administrationOperationTools
-  ).find(({ name }) => name === "admin_backfill_reservation_product_details");
+  const backfillTool = Array.from(administrationToolsByReference.values()).find(
+    ({ name }) => name === "admin_backfill_reservation_product_details"
+  );
   if (backfillTool === undefined) throw new Error("No backfill tool.");
 
   const callBackfill = (handler: Handler, args: Schema.Json) =>
@@ -875,9 +872,9 @@ describe("administration tools through the assistant API", () => {
     expect(callers.map(({ channel }) => channel)).toEqual([assistantChannel]);
   });
 
-  const restoreTool = makeAdministrationAgentTools(
-    administrationOperationTools
-  ).find(({ name }) => name === "admin_restore_reservation");
+  const restoreTool = Array.from(administrationToolsByReference.values()).find(
+    ({ name }) => name === "admin_restore_reservation"
+  );
   if (restoreTool === undefined) throw new Error("No restore tool.");
 
   const callRestore = (handler: Handler, args: Schema.Json) =>
@@ -981,7 +978,7 @@ describe("invoice cancellation tools through the assistant API", () => {
     accessToken: assistantToken,
     grant: grantOf({}),
   };
-  const tools = makeAdministrationAgentTools(administrationOperationTools);
+  const tools = Array.from(administrationToolsByReference.values());
   const invoiceId = Schema.decodeUnknownSync(AdministrationInvoiceId)(
     "01980000-0000-7000-8000-0000000000f1"
   );

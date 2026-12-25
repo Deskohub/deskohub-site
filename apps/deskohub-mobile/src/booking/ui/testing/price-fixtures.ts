@@ -7,6 +7,7 @@ import type {
 } from "@deskohub/workspace-customer-api";
 import type { OfficeOffering } from "../../selection/office-selection";
 import { czk, sampleBookableDates } from "../../testing/sample-booking-catalog";
+import type { PriceLine } from "../price-breakdown";
 
 /**
  * Synthetic pricing responses for tests and the booking gallery, shaped as
@@ -224,3 +225,9 @@ export const priceFixtures = {
   officeSixSeats,
   officeSixSeatsDiscounted,
 } as const satisfies Record<string, PriceFixture>;
+
+/** A line's amount with its sign: a reduction is negative. */
+export const priceLineAmount = (line: PriceLine): Money =>
+  line._tag === "Reduction"
+    ? { ...line.amount, value: -Math.abs(line.amount.value) }
+    : line.amount;

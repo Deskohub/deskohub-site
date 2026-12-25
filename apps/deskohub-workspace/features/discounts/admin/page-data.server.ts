@@ -14,7 +14,6 @@ import {
   readCustomerVoucherCreation,
   readDiscountCode,
   readDiscountCodesPage,
-  readDiscountDashboard,
   readDiscountSalesPage,
   readDiscountVoucher,
   readDiscountVouchersPage,
@@ -54,20 +53,6 @@ const readNotice = (searchParams: DiscountAdminSearchParams) =>
   Effect.promise(() => searchParams).pipe(
     Effect.map(({ notice, status }) =>
       notice && isNoticeStatus(status) ? { message: notice, status } : undefined
-    )
-  );
-
-export const loadDiscountAdminPageData = (
-  searchParams: DiscountAdminSearchParams
-) =>
-  runDiscountAdministration(
-    "discount-administration.load",
-    Effect.all(
-      {
-        dashboard: Effect.flatMap(requestLocale, readDiscountDashboard),
-        notice: readNotice(searchParams),
-      },
-      { concurrency: "unbounded" }
     )
   );
 
@@ -111,15 +96,6 @@ export const loadDiscountAdminVouchersPageData = (
       },
       { concurrency: "unbounded" }
     )
-  );
-
-export const loadDiscountAdminShellPageData = (
-  searchParams: DiscountAdminSearchParams
-) =>
-  runAdministrationPage(
-    "discount-administration.load-shell",
-    Effect.all({ notice: readNotice(searchParams) }),
-    Layer.empty
   );
 
 export const loadDiscountAdminCodePageData = (

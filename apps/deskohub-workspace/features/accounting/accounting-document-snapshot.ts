@@ -4,7 +4,6 @@ export {
   accountingDocumentIdentitySchema,
   accountingDocumentSnapshotSchema,
   coworkAccountingDocumentSnapshotSchema,
-  decodeStoredAccountingDocumentSnapshot,
   encodeStoredAccountingDocumentSnapshot,
   meetingRoomAccountingDocumentSnapshotSchema,
   officeAccountingDocumentSnapshotSchema,

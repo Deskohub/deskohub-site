@@ -107,7 +107,7 @@ import { settlePassPurchase } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { readPassCheckoutHandoff } from "./pass-checkout-handoff";
 import { unlimitedConfirmationDeliveryReports } from "./pass-confirmation-delivery";
-import { getBookableUnlimitedStarts } from "./unlimited-pass-capacity";
+import { getBookableUnlimitedStartMatrix } from "./unlimited-pass-capacity";
 import {
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,
@@ -896,10 +896,9 @@ for (const firstObservation of [
           );
           expect(unavailable).toBe("unavailable");
         } else if (firstObservation === "live capacity") {
-          yield* getBookableUnlimitedStarts({
+          yield* getBookableUnlimitedStartMatrix({
             startsOn: start,
             endsBefore: start.add({ days: 1 }),
-            selection: { tier: "reserved-desk" },
           });
         } else if (firstObservation === "expired create") {
           const { db } = yield* WorkspaceDatabase;

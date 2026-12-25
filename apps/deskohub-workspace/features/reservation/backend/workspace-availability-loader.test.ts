@@ -2,7 +2,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { ReservationAvailabilityQueryRejected } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { CheckoutUnavailableError } from "@/features/checkout/backend/checkout/checkout-unavailable";

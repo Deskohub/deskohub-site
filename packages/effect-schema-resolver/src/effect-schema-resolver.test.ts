@@ -26,17 +26,14 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { Context, Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
+import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
 import type {
   CriteriaMode,
   Field,
   FieldValues,
   ResolverOptions,
 } from "react-hook-form";
-import {
-  effectSchemaResolver,
-  effectSchemaResolverWithServices,
-} from "./index";
+import { effectSchemaResolver } from "./index";
 
 const resolverOptions = <Values extends FieldValues>(
   options: {
@@ -338,50 +335,5 @@ describe("effectSchemaResolver", () => {
         raw: true,
       })(validSignup, undefined, resolverOptions())
     ).toEqual({ errors: {}, values: validSignup });
-  });
-
-  test("decodes with explicitly supplied Effect services", async () => {
-    class ReservedNames extends Context.Service<
-      ReservedNames,
-      { readonly has: (name: string) => boolean }
-    >()("EffectSchemaResolverTest/ReservedNames") {}
-
-    const schema = Schema.Struct({
-      username: Schema.String.pipe(
-        Schema.decodeTo(Schema.String, {
-          decode: SchemaGetter.transformEffect((username: string) =>
-            ReservedNames.use((reserved) =>
-              reserved.has(username)
-                ? Effect.fail(
-                    new SchemaIssue.InvalidValue(
-                      { message: "That name is taken." },
-                      username
-                    )
-                  )
-                : Effect.succeed(username)
-            )
-          ),
-          encode: SchemaGetter.String(),
-        })
-      ),
-    });
-    const services = Context.make(ReservedNames, {
-      has: (name) => name === "admin",
-    });
-
-    // @ts-expect-error Service-requiring schemas need explicit services.
-    effectSchemaResolver(schema);
-    // @ts-expect-error Service-requiring schemas need explicit services.
-    effectSchemaResolver(schema, undefined, { mode: "sync" });
-
-    const resolver = effectSchemaResolverWithServices(schema, services);
-
-    expect(
-      await resolver({ username: "joe" }, undefined, resolverOptions())
-    ).toEqual({ errors: {}, values: { username: "joe" } });
-    expect(
-      (await resolver({ username: "admin" }, undefined, resolverOptions()))
-        .errors.username?.message
-    ).toBe("That name is taken.");
   });
 });

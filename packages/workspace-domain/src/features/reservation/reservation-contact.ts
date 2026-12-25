@@ -22,9 +22,6 @@ export const reservationContactValidationCodes = {
   phoneInvalid: "contact_phone_invalid",
 } as const;
 
-export type ReservationContactValidationCode =
-  (typeof reservationContactValidationCodes)[keyof typeof reservationContactValidationCodes];
-
 export type ContactValidationMessages = {
   readonly nameMinimum: string;
   readonly nameMaximum: string;
@@ -75,9 +72,6 @@ export const makeNormalizedReservationContactSchema = ({
   });
 
 const reservationContactSchemas = makeReservationContactSchemas();
-
-/** A contact name, trimmed; issues carry {@link reservationContactValidationCodes}. */
-export const reservationContactNameSchema = reservationContactSchemas.name;
 
 /** A contact email, trimmed; issues carry {@link reservationContactValidationCodes}. */
 export const reservationContactEmailSchema = reservationContactSchemas.email;

@@ -10,10 +10,7 @@ import {
   CloudinaryWebhookValidationError,
 } from "./errors";
 
-export {
-  type CloudinaryConfig,
-  makeCloudinaryRuntimeConfigLayer,
-} from "./config";
+export { makeCloudinaryRuntimeConfigLayer } from "./config";
 
 export interface VerifiedCloudinaryWebhook {
   readonly payload: unknown;

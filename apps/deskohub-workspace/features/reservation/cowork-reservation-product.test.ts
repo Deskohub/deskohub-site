@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { coworkReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { coworkReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-pricing";
+import {
+  getCoworkReservationProductIssues,
+  normalizeCoworkReservationProduct,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 import { Result, Schema, SchemaAST } from "effect";
 import {
   type WorkspaceCoworkProductTier,
@@ -8,7 +12,6 @@ import {
   workspaceProductMonitorOptions,
 } from "@/features/checkout/product-catalog";
 import {
-  coworkReservationProductSchema,
   getWorkspaceCoworkProductKey,
   normalizedCoworkReservationProductSchema,
   storedCoworkReservationDetailsSchema,
@@ -16,13 +19,6 @@ import {
   workspaceCoworkProductKeySchema,
 } from "./cowork-reservation-product";
 
-const parseProduct = Schema.decodeUnknownSync(coworkReservationProductSchema, {
-  onExcessProperty: "error",
-});
-const safeParseProduct = Schema.decodeUnknownResult(
-  coworkReservationProductSchema,
-  { onExcessProperty: "error" }
-);
 const safeParseNormalizedProduct = Schema.decodeUnknownResult(
   normalizedCoworkReservationProductSchema,
   { onExcessProperty: "error" }
@@ -105,7 +101,7 @@ describe("cowork reservation product", () => {
 
   test("normalizes reserved-desk coffee once at the product boundary", () => {
     expect(
-      parseProduct({
+      normalizeCoworkReservationProduct({
         entryTier: "reserved-desk",
         coffee: false,
       })
@@ -116,28 +112,36 @@ describe("cowork reservation product", () => {
   });
 
   test("keeps Open Space coffee optional and rejects monitor options", () => {
-    expect(parseProduct({ entryTier: "open-space", coffee: true })).toEqual({
+    expect(
+      normalizeCoworkReservationProduct({
+        entryTier: "open-space",
+        coffee: true,
+      })
+    ).toEqual({
       entryTier: "open-space",
       coffee: true,
     });
-    expect(parseProduct({ entryTier: "open-space", coffee: false })).toEqual({
+    expect(
+      normalizeCoworkReservationProduct({
+        entryTier: "open-space",
+        coffee: false,
+      })
+    ).toEqual({
       entryTier: "open-space",
       coffee: false,
     });
     expect(
-      Result.isFailure(
-        safeParseProduct({
-          entryTier: "open-space",
-          coffee: true,
-          monitorOption: "2x27-qhd",
-        })
-      )
-    ).toBe(true);
+      getCoworkReservationProductIssues({
+        entryTier: "open-space",
+        coffee: true,
+        monitorOption: "2x27-qhd",
+      })
+    ).toMatchObject([{ path: ["monitorOption"] }]);
   });
 
   test("keeps the reserved-desk workstation addon optional", () => {
     expect(
-      parseProduct({
+      normalizeCoworkReservationProduct({
         entryTier: "reserved-desk",
         coffee: false,
         monitorOption: "2x27-qhd",
@@ -147,12 +151,15 @@ describe("cowork reservation product", () => {
       coffee: true,
       monitorOption: "2x27-qhd",
     });
-    expect(parseProduct({ entryTier: "reserved-desk", coffee: false })).toEqual(
-      {
+    expect(
+      normalizeCoworkReservationProduct({
         entryTier: "reserved-desk",
-        coffee: true,
-      }
-    );
+        coffee: false,
+      })
+    ).toEqual({
+      entryTier: "reserved-desk",
+      coffee: true,
+    });
   });
 
   test("rejects noncanonical normalized product data", () => {

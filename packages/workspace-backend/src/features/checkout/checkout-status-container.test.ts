@@ -4,17 +4,16 @@ import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import type { CheckoutStatusService } from "./backend/checkout/checkout-status.service";
-import {
-  ContainerCheckoutStatus,
-  type ContainerCheckoutStatusRequirements,
-} from "./checkout-status-container";
+import { ContainerCheckoutStatus } from "./checkout-status-container";
 
 type Allowed =
   | WorkspaceDatabase
   | WorkspaceDatabaseAdvisoryLock
   | ReviewAccounts;
 
-const onlyAllowed: [ContainerCheckoutStatusRequirements] extends [Allowed]
+const onlyAllowed: [Layer.Services<typeof ContainerCheckoutStatus>] extends [
+  Allowed,
+]
   ? true
   : false = true;
 

@@ -3,11 +3,7 @@ import type { Money } from "../../shared/money/money";
 import type { OrderId } from "../order/order";
 import { entryPackCheckoutPath } from "./routes";
 
-export {
-  entryPackCheckoutPath,
-  getPassPurchaseStatusPath,
-  unlimitedPassCheckoutPath,
-} from "./routes";
+export { getPassPurchaseStatusPath } from "./routes";
 export { unlimitedCheckoutPredecessorLimit } from "./unlimited-pass-checkout";
 
 export const getEntryPackPayPath = (

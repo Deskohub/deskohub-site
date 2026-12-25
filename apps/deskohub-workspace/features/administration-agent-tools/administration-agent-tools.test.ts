@@ -17,15 +17,15 @@ import {
 } from "@deskohub/workspace-admin-api";
 import {
   administrationOperationTools,
+  administrationToolsByReference,
   deriveAdministrationOperationTools,
-  makeAdministrationAgentTools,
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
-const agentTools = makeAdministrationAgentTools(administrationOperationTools);
+const agentTools = Array.from(administrationToolsByReference.values());
 
 const inputJsonSchema = (name: string) => {
   const tool = agentTools.find((candidate) => candidate.name === name);

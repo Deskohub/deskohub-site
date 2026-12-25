@@ -3,7 +3,6 @@ import { Option, Schema } from "effect";
 import {
   formatPhoneNumber,
   isPhoneNumber,
-  isPhoneRegion,
   parsePhoneNumber,
   phoneNumberParts,
   phoneNumberSchema,
@@ -36,8 +35,6 @@ const nationalPhones = [
   ["050 123 4567", "UA", "+380501234567"],
   ["0905 123 456", "SK", "+421905123456"],
 ] as const;
-
-const regions = ["CZ", "DE", "UA", "SK", "US", "VN", "IN"] as const;
 
 describe("the default region", () => {
   test.each(nationalPhones)(
@@ -80,15 +77,6 @@ describe("the default region", () => {
       Option.getOrNull(parsePhoneNumber("+420777123456", "XX"))
     ).toBe("+420777123456");
     expect(isPhoneNumber("+420777123456", "XX")).toBe(true);
-  });
-
-  test("names the regions that have a numbering plan", () => {
-    for (const region of regions) {
-      expect(isPhoneRegion(region)).toBe(true);
-    }
-    for (const region of ["XX", "cz", "", "CZE"]) {
-      expect(isPhoneRegion(region)).toBe(false);
-    }
   });
 });
 

@@ -1,30 +1,26 @@
 import { DotyposCustomerIdSchema as dotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { isLocale } from "@deskohub/i18n/paraglide/runtime";
+import { testEmailAddress } from "@deskohub/test-email";
 import {
   AdministrationCustomerDetail,
   requiredEmailLocale,
 } from "@deskohub/workspace-admin-api";
+import {
+  CustomerValueMissing,
+  CustomerValueSource,
+} from "@deskohub/workspace-backend/features/emails/customer-value-source";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
-import { Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { CustomerValues } from "../customer/customer-values.service";
 
-/** The synthetic customer's identifier. No Dotypos customer has it. */
-export const syntheticEmailCustomerId =
-  dotyposCustomerIdSchema.make("sample-customer");
-
-/**
- * The fictional customer whose data fills previews, test sends, and dry runs
- * that do not name a real customer, with its product named in the email's
- * language as a real customer's is. It contains no personal data.
- */
-export const syntheticEmailCustomer = (
-  locale: string
-): AdministrationCustomerDetail =>
+/** A fictional customer, with its product named in the email's language as a real customer's is. */
+const syntheticEmailCustomer = (locale: string): AdministrationCustomerDetail =>
   Schema.decodeSync(AdministrationCustomerDetail)({
     profile: {
       customer: {
-        id: syntheticEmailCustomerId,
+        id: dotyposCustomerIdSchema.make("sample-customer"),
         displayName: "Sample Customer",
-        email: "sample.customer@example.com",
+        email: testEmailAddress("sample-customer"),
         phone: null,
         discountGroupId: null,
       },
@@ -51,3 +47,19 @@ export const syntheticEmailCustomer = (
       marketingConsent: null,
     },
   });
+
+/** Resolves customer values against the fictional customer. */
+export const syntheticCustomerValues = CustomerValues.Delivery.pipe(
+  Layer.provide(
+    Layer.succeed(CustomerValueSource, {
+      profile: ({ locale }) =>
+        Effect.fromNullishOr(syntheticEmailCustomer(locale).profile).pipe(
+          Effect.mapError(
+            () => new CustomerValueMissing({ reason: "customer-not-found" })
+          )
+        ),
+      activity: ({ locale }) =>
+        Effect.succeed(syntheticEmailCustomer(locale).activity),
+    })
+  )
+);

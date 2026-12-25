@@ -53,7 +53,6 @@ import {
   paramsFieldRequest,
   paramsQueryRequest,
   paramsRequest,
-  queryRequest,
   type SelfNamedOperations,
   type ServedOperationOptions,
   servesOperation,
@@ -130,6 +129,28 @@ const noteOperations = defineOperations({
   }),
 });
 type NoteOperations = typeof noteOperations;
+
+/** A read without path parameters, its input the query. */
+const queryRequest = <
+  const Name extends string,
+  Input extends Schema.Top,
+  Output extends Schema.Top,
+  const Path extends HttpRouter.PathInput,
+  const Errors extends ReadonlyArray<Schema.Top>,
+>(
+  operation: {
+    readonly name: Name;
+    readonly input: Input;
+    readonly output: Output;
+  },
+  path: Path,
+  errors: Errors
+) =>
+  [
+    operation.name,
+    path,
+    { query: operation.input, success: operation.output, error: errors },
+  ] as const;
 
 const noteErrors = [CliInputInvalid.schema] as const;
 

@@ -69,7 +69,7 @@ const decodePublishedCleanup = (
 
 const runProcessMessage = async (
   message: Parameters<
-    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
+    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils").deliverScheduledHoldCleanup
   >[0],
   input: {
     readonly findById?: IWorkspaceReservationRepository["findById"];
@@ -80,8 +80,8 @@ const runProcessMessage = async (
   const { ReservationHoldCleanupService } = await import(
     "./reservation-hold-cleanup.service"
   );
-  const { processReservationHoldCleanupScheduleMessage } = await import(
-    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
+  const { deliverScheduledHoldCleanup } = await import(
+    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils"
   );
   const { WorkspaceReservationRepository } = await import(
     "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
@@ -98,7 +98,7 @@ const runProcessMessage = async (
     }),
   ]);
 
-  const result = await processReservationHoldCleanupScheduleMessage(
+  const result = await deliverScheduledHoldCleanup(
     message,
     input.now ?? now
   ).pipe(
@@ -128,7 +128,7 @@ const runProcessMessage = async (
  */
 const deliverToCleanup = async (
   payload: Parameters<
-    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
+    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils").deliverScheduledHoldCleanup
   >[0],
   reservation: WorkspaceReservation,
   deliveredAt: Temporal.Instant
@@ -143,8 +143,8 @@ const deliverToCleanup = async (
   const { PaymentLifecycleRepository } = await import(
     "../repositories/payment-lifecycle.repository"
   );
-  const { processReservationHoldCleanupScheduleMessage } = await import(
-    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
+  const { deliverScheduledHoldCleanup } = await import(
+    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils"
   );
   const { WorkspaceReservationRepository } = await import(
     "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
@@ -160,10 +160,7 @@ const deliverToCleanup = async (
     IWorkspaceReservationRepository["claimCancellation"]
   >(() => Effect.succeed({ ...reservation, reservationState: "cancelling" }));
   const lock = makeRecordingAdvisoryLock();
-  const result = await processReservationHoldCleanupScheduleMessage(
-    payload,
-    deliveredAt
-  ).pipe(
+  const result = await deliverScheduledHoldCleanup(payload, deliveredAt).pipe(
     Effect.provide(
       ReservationHoldCleanupService.Default.pipe(
         Layer.provide(noSharedPaymentWindow),
@@ -752,10 +749,10 @@ describe("ReservationHoldCleanupScheduleService", () => {
     const { PaymentLifecycleRepository } = await import(
       "../repositories/payment-lifecycle.repository"
     );
-    const {
-      processReservationHoldCleanupScheduleMessage,
-      reservationHoldCleanupRedelivery,
-    } = await import(
+    const { deliverScheduledHoldCleanup } = await import(
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils"
+    );
+    const { reservationHoldCleanupRedelivery } = await import(
       "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { WorkspaceReservationRepository } = await import(
@@ -779,10 +776,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
     ) => {
       const cancelReservation = mock(() => Effect.void);
       const markCancellationFailed = mock(() => Effect.void);
-      const delivery = processReservationHoldCleanupScheduleMessage(
-        duePayload,
-        dueNow
-      ).pipe(
+      const delivery = deliverScheduledHoldCleanup(duePayload, dueNow).pipe(
         Effect.provide(
           ReservationHoldCleanupService.Default.pipe(
             Layer.provide(noSharedPaymentWindow),

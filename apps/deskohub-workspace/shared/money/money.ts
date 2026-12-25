@@ -1,11 +1,9 @@
 export {
   formatMoney,
   type Money,
-  MoneyPrecisionError,
   MoneyUnitMismatch,
   moneyCodec,
   moneyEquals,
-  moneyFromBigDecimal,
   moneyMajorAmount,
   moneyShareRoundedUp,
   moneyToBigDecimal,

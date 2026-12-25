@@ -1,9 +1,7 @@
 export {
   decodeTableSeatCapacity,
-  hasAvailableWorkspaceTableCandidate,
   InvalidDotyposTableSeats,
   isDisplayableWorkspaceTable,
-  isWorkspaceCoworkHistoricalTableCandidate,
   isWorkspaceCoworkTableCandidate,
   selectOpenSpaceTableFromCandidates,
   selectWorkspaceTableFromCandidates,

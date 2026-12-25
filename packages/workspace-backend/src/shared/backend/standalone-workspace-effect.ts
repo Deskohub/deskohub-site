@@ -1,8 +1,6 @@
 import { Cause, Effect, Exit, type Layer, ManagedRuntime } from "effect";
 import { currentStandaloneObservability } from "./standalone-workspace-observability";
 
-export { setStandaloneWorkspaceObservability } from "./standalone-workspace-observability";
-
 let built:
   | {
       readonly observability: Layer.Layer<never>;

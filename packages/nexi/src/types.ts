@@ -70,9 +70,6 @@ export const NexiContractFrequencyDaysSchema = Schema.Int.check(
 export type NexiContractFrequencyDays = Schema.Schema.Type<
   typeof NexiContractFrequencyDaysSchema
 >;
-export const nexiContractFrequencyDays = Schema.decodeUnknownSync(
-  NexiContractFrequencyDaysSchema
-);
 
 export const NexiAmountSchema = Schema.Struct({
   amount: Schema.String.check(
@@ -101,10 +98,6 @@ export const NexiWebhookOperationSchema = Schema.Struct({
   description:
     "Official Nexi webhook operation payload fields required by Deskohub payment processing.",
 });
-
-export type NexiWebhookOperation = Schema.Schema.Type<
-  typeof NexiWebhookOperationSchema
->;
 
 export const NexiWebhookNotificationSchema = Schema.Struct({
   eventId: Schema.optional(NexiWebhookEventIdSchema),
@@ -427,14 +420,6 @@ export interface CreateMerchantInitiatedPaymentInput {
   readonly amount: NexiAmount;
   readonly customerReference?: NexiCustomerReference;
   readonly customField?: string;
-}
-
-/** An accepted MIT request may still be pending and must be reconciled by order ID. */
-export interface CreateMerchantInitiatedPaymentResult {
-  /** Accepted for processing, which still requires order reconciliation. */
-  readonly status: "submitted";
-  readonly orderId: NexiOrderId;
-  readonly operation?: NexiOperation;
 }
 
 export interface HostedPaymentCustomer {

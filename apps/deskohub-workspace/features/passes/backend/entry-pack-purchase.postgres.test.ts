@@ -31,9 +31,14 @@ import { findOrderKind } from "@deskohub/workspace-backend/features/order/backen
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { payPassCheckout } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
+import {
+  entryPackConfirmationDeliveryReports,
+  unlimitedConfirmationDeliveryReports,
+} from "@deskohub/workspace-backend/features/passes/backend/pass-confirmation-delivery";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { readPassEarlyPerformanceConsent } from "@deskohub/workspace-backend/features/passes/backend/pass-withdrawal-payment";
 import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
+import { makeReferralInvitationCandidate } from "@deskohub/workspace-backend/features/referrals/referral-candidates.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
@@ -113,10 +118,8 @@ import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id"
 import type { DiscountCandidate } from "@/features/discounts/provider";
 import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
-import { makeReferralInvitationCandidate } from "@/features/referrals/referral-benefits";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
-import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
 import {
   resendEmailEvent,
@@ -3389,9 +3392,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           }),
         });
         return Effect.runPromise(
-          ingestDeliveryReport(request, deliveryReportHandlers).pipe(
-            Effect.provide(webhookServices)
-          )
+          ingestDeliveryReport(request, [
+            entryPackConfirmationDeliveryReports,
+            unlimitedConfirmationDeliveryReports,
+          ]).pipe(Effect.provide(webhookServices))
         );
       };
       const purchaseNotCurrent = {

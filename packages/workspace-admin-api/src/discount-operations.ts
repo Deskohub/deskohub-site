@@ -16,4 +16,3 @@ export const discountOperations = defineOperations({
     ledger: true,
   }),
 });
-export type DiscountOperations = typeof discountOperations;

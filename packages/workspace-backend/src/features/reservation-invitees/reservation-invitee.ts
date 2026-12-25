@@ -1,8 +1,6 @@
-export {
-  type ReservationInviteeId,
-  type ReservationInviteeKeyId,
-  reservationInviteeIdSchema,
-  reservationInviteeKeyIdSchema,
+export type {
+  ReservationInviteeId,
+  ReservationInviteeKeyId,
 } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
 
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";

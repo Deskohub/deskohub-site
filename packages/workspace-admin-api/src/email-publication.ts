@@ -67,8 +67,7 @@ type DraftSelectionProblem = Exclude<
 
 /**
  * Why a draft can't be published yet. Each problem names its place so the
- * editor can mark it; `englishEmailDocumentProblem` words it for the
- * administration API. Unused value definitions never produce a problem.
+ * editor can mark it. Unused value definitions never produce a problem.
  */
 export type EmailDocumentProblem = Data.TaggedEnum<{
   PurposeMissing: Record<never, never>;
@@ -137,61 +136,6 @@ export type EmailDocumentProblem = Data.TaggedEnum<{
   DocumentInvalid: Record<never, never>;
 }>;
 export const EmailDocumentProblem = Data.taggedEnum<EmailDocumentProblem>();
-
-const where = (at: EmailContentLocation): string =>
-  [
-    at.field === "text" || at.field === "component"
-      ? (at.componentId ?? at.field)
-      : at.field,
-    at.textKey && at.field === "text" ? `text ${at.textKey}` : undefined,
-    at.locale,
-  ]
-    .filter(Boolean)
-    .join(", ");
-
-/** The problem in English, as the administration API and `dhw` report it. */
-export const englishEmailDocumentProblem = (
-  problem: EmailDocumentProblem
-): string =>
-  EmailDocumentProblem.$match(problem, {
-    PurposeMissing: () => "Purpose is required.",
-    TemplateMissing: () => "Template is required.",
-    BodyEmpty: () => "Body is empty.",
-    ComponentIdDuplicate: ({ componentId }) =>
-      `Duplicate component id: ${componentId}.`,
-    ComponentIncomplete: ({ index, componentId, field }) =>
-      `Component ${componentId ?? `#${index + 1}`} needs ${field}.`,
-    DestinationInvalid: ({ componentId, field }) =>
-      `${componentId} ${field} must be an https:// or mailto: URL without spaces.`,
-    OfferBookingLinkInvalid: ({ componentId }) =>
-      `Offer ${componentId} needs a Workspace cowork booking link to prefill a discount code.`,
-    ImageSourceInvalid: ({ componentId }) =>
-      `Image ${componentId} must be an https:// URL without spaces.`,
-    ValueNameDuplicate: ({ name }) => `Duplicate value name: ${name}.`,
-    ValueNameInvalid: ({ name }) =>
-      `Invalid value name: ${name || "(empty)"}. Use lowercase letters, digits and underscores, starting with a letter.`,
-    ValueIncomplete: ({ name, field }) => `Value ${name} needs ${field}.`,
-    CustomerSelectionInvalid: ({ name, reason }) =>
-      `Invalid customer selection: ${name} (${reason}).`,
-    LanguageMissing: ({ locale }) => `Missing language: ${locale}.`,
-    SubjectEmpty: ({ locale }) => `Empty subject: ${locale}.`,
-    TextMissing: ({ locale, textKey }) => `Missing text ${textKey}: ${locale}.`,
-    TextEmpty: ({ locale, textKey }) => `Empty text ${textKey}: ${locale}.`,
-    ValueUnknown: ({ name, at }) => `Unknown value ${name} (${where(at)}).`,
-    ValueReferenceIncomplete: ({ at }) =>
-      `A value reference needs a value (${where(at)}).`,
-    ValueReferenceInvalid: ({ name, at }) =>
-      `Invalid scalar value ${name} (${where(at)}).`,
-    FormattingNotAllowed: ({ at }) =>
-      `Formatting and links are not allowed here (${where(at)}).`,
-    LinkUnknown: ({ link, at }) => `Unknown link ${link} (${where(at)}).`,
-    ComponentValueMismatch: ({ componentId, name, expected }) =>
-      `Component ${componentId} requires a ${expected} value: ${name}.`,
-    ComponentFieldsRequired: ({ name }) => `Record fields required: ${name}.`,
-    ComponentFieldInvalid: ({ name }) => `Unselected component field: ${name}.`,
-    ListSortInvalid: ({ name }) => `Unselected list sort field: ${name}.`,
-    DocumentInvalid: () => "The email doesn't match the publication schema.",
-  });
 
 /** A translated text a component renders: rich texts take formatting and links. */
 export type EmailComponentText = {
@@ -1162,12 +1106,6 @@ function valueReferenceProblems(
 const isMalformedField = (field: readonly string[] | undefined): boolean =>
   field !== undefined &&
   (field.length === 0 || field.some((segment) => !segment));
-
-/** English descriptions of every problem that blocks publishing `document`. */
-export const emailPublicationProblems = (
-  document: EmailDocument
-): readonly string[] =>
-  emailDraftProblems(document).map(englishEmailDocumentProblem);
 
 /**
  * Decodes a stored draft into the version publication creates, at every
