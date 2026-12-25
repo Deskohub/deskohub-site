@@ -1,5 +1,7 @@
 import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
 import {
+  AdministrationOperationProviderStatus,
+  AdministrationOrderProviderStatus,
   AdministrationPaymentAttemptState,
   AdministrationPaymentRefundState,
 } from "@deskohub/workspace-admin-api/payment-attempts";
@@ -132,12 +134,7 @@ export const StaffOrder = Schema.Struct({
   orderId: Schema.String,
   provider: Schema.NullOr(NexiStaffOrder),
   providerAvailable: Schema.Boolean,
-  providerStatus: Schema.Literals([
-    "available",
-    "not_found",
-    "not_returned",
-    "unavailable",
-  ]),
+  providerStatus: AdministrationOrderProviderStatus,
   link: Schema.NullOr(StaffOrderLink),
   /** Absent from a backend that predates pass orders in this list. */
   passLink: Schema.optionalKey(Schema.NullOr(StaffPassOrderLink)),
@@ -221,11 +218,7 @@ export class AdminPaymentsRpcs extends RpcGroup.make(
       operationId: Schema.String,
       operation: Schema.NullOr(NexiStaffOperation),
       providerAvailable: Schema.Boolean,
-      providerStatus: Schema.Literals([
-        "available",
-        "not_found",
-        "unavailable",
-      ]),
+      providerStatus: AdministrationOperationProviderStatus,
       linkedReservationId: Schema.NullOr(Schema.String),
       linkedPassId,
     }),

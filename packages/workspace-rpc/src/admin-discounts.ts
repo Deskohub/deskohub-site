@@ -8,6 +8,7 @@ import {
   AdministrationDiscountMutationResult,
   AdministrationDiscountUpdateInput,
   AdministrationPromotionClaimState,
+  AdministrationStoredDiscountLabels,
   AdministrationWorkspaceProductTarget,
 } from "@deskohub/workspace-admin-api/discounts";
 import {
@@ -36,11 +37,6 @@ const ServiceDate = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)
 ).pipe(Schema.brand("PlainDate"));
 
-const DiscountLabels = Schema.Struct({
-  "en-US": Schema.String,
-  "cs-CZ": Schema.String,
-});
-
 const PassTier = Schema.Literals([
   "open-space",
   "reserved-desk",
@@ -67,7 +63,7 @@ const ProductTarget = Schema.Union([
 
 export const AdminDiscount = Schema.Struct({
   id: AdministrationStoredDiscountId,
-  labels: DiscountLabels,
+  labels: AdministrationStoredDiscountLabels,
   adjustment: AdministrationDiscountAdjustment,
   products: Schema.Array(ProductTarget),
   codeCount: Schema.Number,
@@ -146,7 +142,7 @@ const AudienceCustomer = Schema.Struct({
 export const AdminDiscountCodeDetail = Schema.Struct({
   code: AdminDiscountCode,
   discountLabel: Schema.String,
-  discountLabels: DiscountLabels,
+  discountLabels: AdministrationStoredDiscountLabels,
   customers: Schema.Array(AudienceCustomer),
   claims: Schema.Array(AdminDiscountCodeClaim),
 });
@@ -200,7 +196,7 @@ export const AdminCustomerDiscountSections = Schema.Struct({
       ...AdminDiscountCode.fields,
       discountAdjustment: AdministrationDiscountAdjustment,
       discountLabel: Schema.String,
-      discountLabels: DiscountLabels,
+      discountLabels: AdministrationStoredDiscountLabels,
       eligible: Schema.Boolean,
     })
   ),
@@ -216,7 +212,7 @@ export const AdminCustomerCodeCreation = Schema.Struct({
   discounts: Schema.Array(
     Schema.Struct({
       id: AdministrationStoredDiscountId,
-      labels: DiscountLabels,
+      labels: AdministrationStoredDiscountLabels,
     })
   ),
 });
