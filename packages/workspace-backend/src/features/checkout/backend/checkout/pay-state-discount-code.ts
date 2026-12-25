@@ -19,6 +19,7 @@ import type {
 import { normalizeSubmittedPromotionCode } from "@deskohub/workspace-domain/features/discounts/promotion-code";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Match, Option } from "effect";
+import { logUnavailableFailure } from "../../../../shared/answer-unavailable";
 import { ReferralService } from "../../../referrals/referral.service";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import { CheckoutPricingService } from "./checkout-pricing.service";
@@ -345,7 +346,11 @@ const applyPromotionCode = Effect.fnUntraced(
     return priced;
   },
   (effect, entry) => {
-    const unchecked = () => keepUncheckedCode(entry);
+    const unchecked = <E>(failure: E) =>
+      Effect.andThen(
+        logUnavailableFailure("unavailable", failure),
+        keepUncheckedCode(entry)
+      );
     return effect.pipe(
       Effect.catchTags({
         DotyposUnavailable: unchecked,
@@ -394,7 +399,12 @@ export const applyDiscountCodeToPayState = Effect.fn(
     const referrals = yield* ReferralService;
     const codeKind = yield* referrals
       .lookupCodeKind({ code: submittedCode })
-      .pipe(Effect.orElseSucceed(() => undefined));
+      .pipe(
+        Effect.tapError((failure) =>
+          logUnavailableFailure("unavailable", failure)
+        ),
+        Effect.orElseSucceed(() => undefined)
+      );
     const entry = { input, state, submittedCode };
     if (codeKind === undefined) return yield* keepUncheckedCode(entry);
     return yield* codeKind.kind === "referral"

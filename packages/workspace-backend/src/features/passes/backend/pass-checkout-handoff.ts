@@ -8,7 +8,9 @@ import { entryPackProductSchema } from "@deskohub/workspace-domain/features/pass
 import { unlimitedPassSelectionSchema } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import { reservationContactEmailSchema } from "@deskohub/workspace-domain/features/reservation/reservation-contact";
 import { Effect, Schema } from "effect";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { makeSealedState } from "../../../shared/sealed-state";
+import { isRejectedToken } from "../../../shared/sealed-state-error";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { canonicalPromotionCodeSchema } from "../../discounts/contracts";
 import { readOwnedPassPurchaseStatusPath } from "./entry-pack-order";
@@ -58,9 +60,14 @@ export const readPassCheckoutHandoff = Effect.fn("passes.readCheckoutHandoff")(
   function* (token: string) {
     const actor = yield* CurrentCustomerAccount;
     const { accountId } = yield* actor.requireActive;
-    const handoff = yield* checkoutHandoff
-      .open(token)
-      .pipe(Effect.orElseSucceed(() => undefined));
+    const handoff = yield* checkoutHandoff.open(token).pipe(
+      Effect.tapError((failure) =>
+        isRejectedToken(failure)
+          ? Effect.void
+          : logUnavailableFailure("handoff-unreadable", failure)
+      ),
+      Effect.orElseSucceed(() => undefined)
+    );
     if (handoff?.buyerAccountId !== accountId) return undefined;
     return handoff;
   }

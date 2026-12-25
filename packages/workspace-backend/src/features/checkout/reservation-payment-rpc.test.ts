@@ -4,6 +4,7 @@ import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
@@ -32,6 +33,7 @@ import {
   databaseFailure,
   databaseFailureCauses,
   expectNothingPersonal,
+  personal,
 } from "../../shared/testing/cloud-log-fixtures";
 import { onlyReleased } from "../feature-flags/backend/fixed-release-switches.test-utils";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
@@ -39,13 +41,28 @@ import {
   CheckoutAnalytics,
   type ICheckoutAnalytics,
 } from "./backend/analytics/checkout-analytics.service";
-import { CheckoutError } from "./backend/checkout/checkout-error";
+import {
+  CheckoutError,
+  CheckoutRefused,
+} from "./backend/checkout/checkout-error";
 import type { PublicReservationPaymentAccount } from "./backend/checkout/public-reservation-payment-window";
 import { FioAccounts } from "./backend/fio/fio-accounts.service";
 import { publishFioPollJob } from "./backend/fio/fio-poll-queue";
 import type { PaidFulfillmentQueueError } from "./backend/fulfillment/paid-fulfillment-queue.service";
 import { paidFulfillmentTopic } from "./backend/fulfillment/paid-fulfillment-queue-publication";
 import { latePaymentRecoveryTopic } from "./backend/payment/late-payment-recovery-queue.service";
+import {
+  type HandlersByKind,
+  OrderPaymentHandlers,
+} from "./backend/payment/order-payment-handlers.service";
+import {
+  type PaymentProviderAdapter,
+  type PaymentProviderError,
+  PaymentProviders,
+} from "./backend/payment/payment-provider";
+import { makeStartPaymentSession } from "./backend/payment/payment-session";
+import type { PaymentAttempt } from "./backend/repositories/payment-attempt.repository";
+import type { PaymentLifecycleRepositoryError } from "./backend/repositories/payment-lifecycle.repository";
 import { recordSentPaymentAnalytics } from "./sent-payment-analytics.test-utils";
 
 const orderId = workspaceReservationIdSchema.make(
@@ -65,7 +82,11 @@ const timestamp = Temporal.Instant.from("2099-07-01T09:30:00Z");
 
 type Outcome = Effect.Effect<
   unknown,
-  CheckoutError | PaidFulfillmentQueueError | QueueMessageSendError,
+  | CheckoutError
+  | PaidFulfillmentQueueError
+  | PaymentLifecycleRepositoryError
+  | PaymentProviderError
+  | QueueMessageSendError,
   CheckoutAnalytics | CacheInvalidation | QueuePublisher
 >;
 let submitOutcome: () => Outcome = () =>
@@ -310,7 +331,7 @@ test("maps an unavailable spot and other checkout errors to typed outcomes", asy
   });
   submitOutcome = () =>
     Effect.fail(
-      new CheckoutError({
+      new CheckoutRefused({
         code: "legal_consent_required",
         message: "Consent missing.",
       })
@@ -344,7 +365,7 @@ test("logs why a checkout failed, and no refusal the answer already explains", a
   const refused = capturedCloudLog();
   submitOutcome = () =>
     Effect.fail(
-      new CheckoutError({
+      new CheckoutRefused({
         code: "legal_consent_required",
         message: "Consent missing.",
       })
@@ -352,6 +373,115 @@ test("logs why a checkout failed, and no refusal the answer already explains", a
   await submit(refused);
   expect(refused.lines).toEqual([]);
 });
+
+const storedAttempt: PaymentAttempt = {
+  id: attempt.id,
+  workspaceReservationId: orderId,
+  orderId: orderIdSchema.make(orderId),
+  provider: "nexi",
+  providerOrderId: null,
+  securityToken: null,
+  state: "created",
+  refundState: "not_required",
+  refundTargetValue: null,
+  refundedAmountValue: null,
+  refundedAt: null,
+  refundCheckedAt: null,
+  amount: attempt.amount,
+  providerRedirectUrl: null,
+  lastWebhookEventId: null,
+  lastProviderOperationId: null,
+  lastProviderStatus: null,
+  failureCode: null,
+  providerOrderCreatedAt: null,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+};
+const unused = () => Effect.die(new Error("The payment used its order"));
+const unusedPaymentHandler: NonNullable<HandlersByKind["reservation"]> = {
+  load: unused,
+  markPaid: unused,
+  markTerminal: unused,
+  fulfill: unused,
+  scheduleFulfillment: unused,
+  resumeRecovery: unused,
+  startRecovery: unused,
+  admitProvider: unused,
+  admitInternal: unused,
+  attachProviderSession: unused,
+  recordSessionFailure: unused,
+};
+
+test.each([
+  ["the provider answers for another order", "synthetic-other-order", "nexi"],
+  ["the stored attempt is another provider's", "synthetic-order", "mock"],
+] as const)(
+  "logs an error when %s, and gives the same answer",
+  async (_, answeredOrder, attemptProvider) => {
+    const providerOrderId = "synthetic-order";
+    const url = () => Effect.succeed("https://workspace.invalid/return");
+    const provider = {
+      unconfirmedSessionFailureCode: "nexi_hpp_create_unconfirmed",
+      prepareSession: () =>
+        Effect.succeed({
+          providerOrderId,
+          create: Effect.succeed({
+            providerOrderId: answeredOrder,
+            securityToken: personal.token,
+            hostedPage: `https://nexi.invalid/${personal.token}`,
+          }),
+        }),
+      lookup: unused,
+      verify: unused,
+    } satisfies PaymentProviderAdapter;
+    submitOutcome = () =>
+      makeStartPaymentSession(
+        url,
+        url
+      )({
+        kind: "reservation",
+        orderId: orderIdSchema.make(orderId),
+        amount: attempt.amount,
+        locale: "cs-CZ",
+        customer: { name: personal.name },
+        correlationId: "synthetic",
+        admitProvider: () =>
+          Effect.succeed({
+            ...storedAttempt,
+            provider: attemptProvider,
+            providerOrderId,
+          }),
+        beforeAttempt: Effect.void,
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(PaymentProviders, {
+              activeProviders: ["nexi"],
+              selectForCustomer: () => Effect.succeed("nexi"),
+              forAttempt: () => provider,
+            }),
+            Layer.succeed(OrderPaymentHandlers, {
+              byKind: { reservation: unusedPaymentHandler },
+              forOrder: unused,
+            })
+          )
+        )
+      );
+    const log = capturedCloudLog();
+    expect((await submit(log)).result.checkout).toEqual({
+      status: "rejected",
+      reason: "checkout_failed",
+    });
+    const problems = log.lines.filter((line) =>
+      ["ERROR", "WARNING"].includes(JSON.parse(line).severity)
+    );
+    expect(problems).toHaveLength(1);
+    expect(JSON.parse(problems[0] ?? "").severity).toBe("ERROR");
+    expect(problems[0]).toContain('"CheckoutError"');
+    expectNothingPersonal(log.lines);
+  }
+);
 
 test("tells the caller to forget a referral the checkout consumed", async () => {
   expect((await submit()).result.forgetReferral).toBe(false);

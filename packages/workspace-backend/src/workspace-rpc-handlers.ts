@@ -30,13 +30,18 @@ import { ReviewAccounts } from "./features/review-accounts/backend/review-accoun
 import { logUnavailableFailure } from "./shared/answer-unavailable";
 import { CurrentAgentTraffic } from "./shared/backend/workspace-request-context";
 
+/** A crash whose reason is already logged and must not reach the website. */
+class LoggedCrash extends Error {}
+
 /**
  * Logs why a call crashed: its client only learns that it did. A crash beside
  * a failure is on the line that `answerFailure` logs for the failure.
  */
 const logCrash = <A, E, R>(call: Effect.Effect<A, E, R>) =>
   Effect.tapCause(call, (cause) =>
-    Cause.hasDies(cause) && !Cause.hasFails(cause)
+    Cause.hasDies(cause) &&
+    !Cause.hasFails(cause) &&
+    !(Cause.squash(cause) instanceof LoggedCrash)
       ? Effect.logError("RPC call crashed", { cause })
       : Effect.void
   );
@@ -94,7 +99,7 @@ const campaignRpc = <A, E extends { readonly _tag: string }, R>(
       Match.orElse(() =>
         Effect.andThen(
           logUnavailableFailure("EmailPreferencesUnavailable", error),
-          Effect.die(new Error("Email preferences are unavailable"))
+          Effect.die(new LoggedCrash("Email preferences are unavailable"))
         )
       )
     )
