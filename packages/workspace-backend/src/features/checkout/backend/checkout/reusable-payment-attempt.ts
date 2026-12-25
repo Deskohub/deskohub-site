@@ -1,10 +1,32 @@
 import type { PaymentPageProviderObservation } from "@deskohub/workspace-domain/features/checkout/payment-page-provider-observation";
 import { getPaymentAttemptAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
-import type { PaymentAttempt } from "../repositories/payment-attempt.repository";
+import {
+  isProviderPaymentAttempt,
+  type PaymentAttempt,
+  type ProviderPaymentAttempt,
+} from "../repositories/payment-attempt.repository";
 
 /** An attempt whose provider session hasn't settled or ended. */
 export const isReusableAttemptState = (state: PaymentAttempt["state"]) =>
   state === "created" || state === "pending";
+
+/**
+ * Whether the attempt's page creation finished without a page: its failure is
+ * recorded and no session was attached. The page's address exists only in the
+ * creation's answer, so nobody can pay it, and it can be created again for
+ * the same provider order (`startPaymentSession`'s `unopenedAttempt`). While
+ * no failure is recorded, the request may still be under way.
+ */
+export const isUnopenedPaymentAttempt = (
+  attempt: PaymentAttempt,
+  now: Temporal.Instant,
+  cutoff = getPaymentAttemptAbandonmentCutoff(attempt)
+): attempt is ProviderPaymentAttempt =>
+  isProviderPaymentAttempt(attempt) &&
+  attempt.state === "created" &&
+  attempt.securityToken === null &&
+  attempt.lastProviderStatus !== null &&
+  Temporal.Instant.compare(now, cutoff) < 0;
 
 /**
  * The stored hosted payment page of an attempt that hasn't settled or ended,

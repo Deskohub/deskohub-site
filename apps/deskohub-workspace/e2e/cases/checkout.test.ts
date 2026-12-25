@@ -7,10 +7,13 @@ import {
 } from "@deskohub/dotypos";
 import type { Customer } from "@deskohub/dotypos/generated";
 import { testEmailAddress } from "@deskohub/test-email";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
+import type { E2EBrowserSession } from "../browser-session";
 import { makeCoworkCheckoutData } from "../checkout/data";
 import { decideNexiSandboxRetry } from "../checkout/nexi-sandbox-retry";
 import { preparedReservationForm } from "../checkout/reservation-form-preparation";
@@ -23,6 +26,7 @@ import {
   workspaceE2EError,
   workspaceE2ETimeoutError,
 } from "../errors";
+import { E2EDatabase } from "../integrations/database.service";
 import { workspaceE2ETimeouts } from "../timeouts";
 import type { CheckoutData, CheckoutFlowState, CheckoutRow } from "../types";
 import {
@@ -677,10 +681,9 @@ describe("Nexi sandbox payment restart", () => {
     expect(events).toEqual(["restart"]);
   });
 
-  // The connection fallback watches the attempt in the database before it
-  // submits, and that watch is what moves a payment to mock. The database here
-  // is unopened and the pay page unreadable, so a launch with the fallback dies
-  // at the database and one without it fails at the page.
+  // The Pay page refuses the payment, and the stored attempt says that Nexi
+  // never got the request. A launch with the connection fallback goes on from
+  // there, to a status page this session can't open; one without it fails.
   const launchPayment = async (
     launch: "start-checkout-payment" | "start-checkout-payment-retry",
     realProviderOnly: boolean
@@ -690,6 +693,34 @@ describe("Nexi sandbox payment restart", () => {
       paymentProvider: "fallback" as const,
     };
     const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
+    const refusedAttempt = await makeRecordingWorkspaceDatabase();
+    refusedAttempt.setRows([
+      [
+        [
+          "nexi",
+          null,
+          "failed",
+          NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+          "fallback_eligible",
+        ],
+      ],
+    ]);
+    const payPage: Parameters<Parameters<E2EBrowserSession["use"]>[1]>[0] =
+      Object.create({
+        url: () => `${config.baseUrl}/en-US/reservation/cowork/pay`,
+      });
+    const refusingPayPage: E2EBrowserSession = {
+      ...unreadableBrowserSession,
+      use: (label, drive) =>
+        label === "read browser URL"
+          ? Effect.promise(() => drive(payPage))
+          : Effect.fail(
+              workspaceE2EError("refused", {
+                diagnosticCode: "checkout_payment_not_started",
+                operation: label,
+              })
+            ),
+    };
     const { complete, restart } = {
       complete: () => Effect.fail(sandboxRejection()),
       restart: () => Effect.succeed(true),
@@ -699,8 +730,10 @@ describe("Nexi sandbox payment restart", () => {
         {
           config,
           data,
-          openSession: Effect.succeed(unreadableBrowserSession),
-          orderId: workspaceReservationIdSchema.make("order-id"),
+          openSession: Effect.succeed(refusingPayPage),
+          orderId: workspaceReservationIdSchema.make(
+            "018f0b50-0000-7000-8000-000000000001"
+          ),
           realProviderOnly,
           runStep: (step) => step.execute,
           state: { data },
@@ -715,15 +748,13 @@ describe("Nexi sandbox payment restart", () => {
       ).pipe(
         Effect.provide(
           Layer.mergeAll(
-            unopenedE2EDatabase,
+            Layer.succeed(E2EDatabase, { db: refusedAttempt.db }),
             makeWorkspaceE2EHostedPaymentPermitRecorder().layer
           )
         )
       )
     );
-    return Exit.isFailure(exit) && Cause.hasDies(exit.cause)
-      ? "connection fallback"
-      : Option.getOrUndefined(failureOf(exit) ?? Option.none())?.operation;
+    return Option.getOrUndefined(failureOf(exit) ?? Option.none());
   };
 
   test.each([
@@ -732,16 +763,17 @@ describe("Nexi sandbox payment restart", () => {
   ] as const)(
     "launches a real-provider-only payment without the mock connection fallback at %s",
     async (launch) => {
-      expect(await launchPayment(launch, true)).toBe(
-        "read checkout pay page URL"
-      );
+      expect(await launchPayment(launch, true)).toMatchObject({
+        diagnosticCode: "checkout_payment_not_started",
+        operation: "start checkout payment",
+      });
     }
   );
 
   test("keeps the connection fallback for the other cases", async () => {
-    expect(await launchPayment("start-checkout-payment", false)).toBe(
-      "connection fallback"
-    );
+    expect(
+      (await launchPayment("start-checkout-payment", false))?.operation
+    ).toBe("open browser page");
   });
 
   test("leaves a mock checkout failure outside the Nexi restart path", async () => {

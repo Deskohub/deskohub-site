@@ -1,5 +1,6 @@
 import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { submitReservation } from "@deskohub/workspace-backend/features/checkout/backend/checkout/submit-reservation";
+import { PaymentProviderError } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { Effect, Match } from "effect";
 import type { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
 import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
@@ -29,7 +30,10 @@ export const submitWorkspaceReservation = (
 
 export const checkoutSubmissionError = (
   locale: SubmitReservationInput["locale"],
-  error: CheckoutError
+  error: CheckoutError,
+  /** The payment page couldn't be opened; paying again asks for it anew. */
+  paymentPageUnavailable = error.cause instanceof PaymentProviderError &&
+    error.cause.pageCanBeAskedForAgain
 ) =>
   new PublicSafeActionError({
     message: Match.value(error.code).pipe(
@@ -62,7 +66,11 @@ export const checkoutSubmissionError = (
                 reservation: unavailable.reservation,
               })
           ),
-          Match.orElse(() => m.reservationErrorMessage({}, { locale }))
+          Match.orElse(() =>
+            paymentPageUnavailable
+              ? m.checkoutStatusOpenPaymentPageError({}, { locale })
+              : m.reservationErrorMessage({}, { locale })
+          )
         )
       ),
       // Other callers tell missing consents apart; the site

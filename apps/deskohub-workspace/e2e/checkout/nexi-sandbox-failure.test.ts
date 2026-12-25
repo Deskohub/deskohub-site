@@ -19,6 +19,7 @@ test("recognizes the failures the Nexi sandbox itself shows", () => {
     "nexi_hosted_continue_card_submission_rejected",
     "nexi_hosted_continue_provider_server_error",
     "nexi_payment_session_unanswered",
+    "nexi_payment_session_unavailable",
     "nexi_rejected_payment_unsettled",
   ] as const) {
     expect(findNexiSandboxFailure(failureWith(code))).toBe(code);
@@ -29,6 +30,8 @@ test("leaves every other failure to stop the run", () => {
   for (const error of [
     failureWith(),
     failureWith("nexi_hosted_continue_card_entry_incomplete"),
+    failureWith("nexi_payment_session_refused"),
+    failureWith("checkout_payment_not_started"),
     workspaceE2ETimeoutError("start payment"),
     new Error("nexi_hosted_continue_provider_error_page"),
     undefined,

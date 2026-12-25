@@ -359,10 +359,11 @@ SweepExpires ==
 \* with no refund due, and the provider proves it closed without payment
 \* (late-payment-verification.service.ts confirmed_unpaid). The retry becomes
 \* the active attempt and the void pass returns to pending_payment.
-\* The production Nexi adapter never sets closedWithoutPayment, so this retry
-\* is unreachable with Nexi today; only a synthetic provider offers it. The
-\* model keeps it, with the earlier page still able to capture, to check the
-\* admit guard and the superseded-capture refund for a provider that does.
+\* With Nexi, only an attempt that ended without a page is proven so, by an
+\* order lookup that finds nothing. The production adapter never sets
+\* closedWithoutPayment for an attempt whose page opened; only a synthetic
+\* provider does. The model keeps that case, with the earlier page still able
+\* to capture, to check the admit guard and the superseded-capture refund.
 \* The provider lookup and admit collapse into one step.
 CustomerRetries ==
   /\ kind = "pack"
