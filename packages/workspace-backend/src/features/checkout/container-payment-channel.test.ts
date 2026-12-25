@@ -5,6 +5,7 @@ import { reservationIdForOrder } from "@deskohub/workspace-domain/features/reser
 import { ConfigProvider, Effect, Exit, Fiber } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+import { capturedCloudLog } from "../../shared/testing/cloud-log-fixtures";
 import { paidFulfillmentTopic } from "./backend/fulfillment/paid-fulfillment-queue-publication";
 import {
   boundRequestFulfillment,
@@ -16,20 +17,27 @@ const orderId = reservationIdForOrder(
   orderIdSchema.make("01a24fb1-f37f-75c0-a1e4-8189ed2a94ca")
 );
 
-type CloudTasksAnswer = 200 | 503 | "hangs";
+type CloudTasksAnswer = 200 | 503 | "already exists" | "hangs";
 
 /** Publishes one message to a Cloud Tasks that gives `answers` in turn. */
 const publishTo = (answers: readonly CloudTasksAnswer[]) => {
   const given: CloudTasksAnswer[] = [];
+  const messages: unknown[] = [];
+  const { lines, layer: log } = capturedCloudLog();
   const fetch = Object.assign(
-    async (url: RequestInfo | URL) => {
+    async (url: RequestInfo | URL, init?: RequestInit) => {
       if (new URL(String(url)).hostname === "metadata.google.internal") {
         return Response.json({ access_token: "test-token", expires_in: 3600 });
       }
       const answer = answers[given.length] ?? 200;
       given.push(answer);
-      return answer === "hangs"
-        ? new Promise<Response>(() => undefined)
+      messages.push(JSON.parse(await new Response(init?.body).text()));
+      if (answer === "hangs") return new Promise<Response>(() => undefined);
+      return answer === "already exists"
+        ? Response.json(
+            { error: { code: 409, status: "ALREADY_EXISTS" } },
+            { status: 409 }
+          )
         : Response.json({}, { status: answer });
     },
     { preconnect: globalThis.fetch.preconnect }
@@ -47,9 +55,10 @@ const publishTo = (answers: readonly CloudTasksAnswer[]) => {
           WORKSPACE_DEPLOYMENT_STAGE: "production",
         })
       )
-    )
+    ),
+    Effect.provide(log)
   );
-  return { given, publishing };
+  return { given, messages, lines, publishing };
 };
 
 test("a follow-up message Cloud Tasks refuses once is sent again", async () => {
@@ -58,8 +67,25 @@ test("a follow-up message Cloud Tasks refuses once is sent again", async () => {
   expect(given).toEqual([503, 200]);
 });
 
+test("a refused message that Cloud Tasks had kept counts as sent, under one name", async () => {
+  const { given, messages, lines, publishing } = publishTo([
+    503,
+    "already exists",
+  ]);
+  await Effect.runPromise(publishing);
+  expect(given).toEqual([503, "already exists"]);
+  expect(messages[0]).toMatchObject({ task: { name: expect.any(String) } });
+  expect(messages[1]).toEqual(messages[0]);
+  expect(lines).toEqual([]);
+});
+
 test("a Cloud Tasks that hangs holds a payment for ten seconds, retries included", async () => {
-  const { given, publishing } = publishTo(["hangs", "hangs", "hangs", "hangs"]);
+  const { given, lines, publishing } = publishTo([
+    "hangs",
+    "hangs",
+    "hangs",
+    "hangs",
+  ]);
   const waiting = await Effect.runPromise(
     Effect.gen(function* () {
       const publish = yield* Effect.forkChild(Effect.exit(publishing));
@@ -73,6 +99,10 @@ test("a Cloud Tasks that hangs holds a payment for ten seconds, retries included
   );
   expect(waiting.early).toBeUndefined();
   expect(Exit.isFailure(waiting.exit)).toBe(true);
+  const errors = lines.filter((line) => line.includes('"ERROR"'));
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain('"QueueMessageSendError"');
+  expect(errors[0]).toContain('"TimeoutError"');
 });
 
 const failureOf = async (exit: Promise<Exit.Exit<void, Error>>) => {

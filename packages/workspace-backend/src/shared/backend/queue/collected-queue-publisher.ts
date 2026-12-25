@@ -19,10 +19,14 @@ export const collectQueuePublications = (publications: QueuePublication[]) =>
       }),
   });
 
-/** Publishes one message, trying again a few times before it fails. */
+/**
+ * Publishes one message, trying again a few times before it fails. `within`
+ * bounds all of its tries together.
+ */
 const publishWithRetries =
   (
-    publisher: QueuePublisher["Service"]
+    publisher: QueuePublisher["Service"],
+    within?: Duration.Duration
   ): QueuePublisher["Service"]["publish"] =>
   (publication) =>
     publisher.publish(publication).pipe(
@@ -30,6 +34,17 @@ const publishWithRetries =
         schedule: Schedule.exponential("100 millis"),
         times: 3,
       }),
+      (tries) =>
+        within === undefined
+          ? tries
+          : tries.pipe(
+              Effect.timeout(within),
+              Effect.catchTag("TimeoutError", (cause) =>
+                Effect.fail(
+                  new QueueMessageSendError({ topic: publication.topic, cause })
+                )
+              )
+            ),
       Effect.tapError((cause) =>
         Effect.logError("Queue message could not be published", {
           topic: publication.topic,
@@ -46,24 +61,10 @@ const publishWithRetries =
 export const retryingQueuePublisher = (
   publisher: QueuePublisher["Service"],
   { within }: { readonly within?: Duration.Duration } = {}
-) => {
-  const publish = publishWithRetries(publisher);
-  return Layer.succeed(QueuePublisher, {
-    publish:
-      within === undefined
-        ? publish
-        : (publication) =>
-            publish(publication).pipe(
-              Effect.timeoutOrElse({
-                duration: within,
-                orElse: () =>
-                  Effect.fail(
-                    new QueueMessageSendError({ topic: publication.topic })
-                  ),
-              })
-            ),
+) =>
+  Layer.succeed(QueuePublisher, {
+    publish: publishWithRetries(publisher, within),
   });
-};
 
 /**
  * Publishes collected queue messages under their original idempotency keys.
