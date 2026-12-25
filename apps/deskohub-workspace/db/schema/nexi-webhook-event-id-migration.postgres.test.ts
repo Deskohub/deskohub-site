@@ -29,7 +29,7 @@ const receivedAt = Temporal.Instant.from("2027-03-01T08:00:00Z");
 const newEventId = () =>
   NexiWebhookEventIdSchema.make(`nexi-event-${crypto.randomUUID()}`);
 
-const useRepository = <A, E>(
+const runWithRepository = <A, E>(
   database: WorkspacePostgresTestDatabase,
   operation: (
     repository: typeof WebhookEventRepository.Service
@@ -81,16 +81,16 @@ describe.skipIf(!mirrored || !withoutOldColumn)(
       const eventId = newEventId();
       const identity = { type: "eventId", provider: "nexi", eventId } as const;
       const deliver = () =>
-        useRepository(database, (repository) =>
+        runWithRepository(database, (repository) =>
           repository.insertReceived({ provider: "nexi", eventId, receivedAt })
         );
 
       const first = await deliver();
       const repeated = await deliver();
-      await useRepository(database, (repository) =>
+      await runWithRepository(database, (repository) =>
         repository.markProcessed({ ...identity, processedAt: receivedAt })
       );
-      const claim = await useRepository(database, (repository) =>
+      const claim = await runWithRepository(database, (repository) =>
         repository.claimRetry(identity)
       );
 
@@ -105,7 +105,7 @@ describe.skipIf(!mirrored || !withoutOldColumn)(
       const previous = newEventId();
       const older = newEventId();
       const deliver = (eventId: ReturnType<typeof newEventId>) =>
-        useRepository(mirrored, (repository) =>
+        runWithRepository(mirrored, (repository) =>
           repository.insertReceived({ provider: "nexi", eventId, receivedAt })
         );
 
