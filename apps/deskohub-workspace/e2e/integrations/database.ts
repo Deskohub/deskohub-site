@@ -55,7 +55,7 @@ import type {
 import type { LegalEvidenceAcknowledgements } from "@/features/checkout/legal-evidence";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import type { VoucherId } from "@/features/discounts/persistence-contracts";
-import type { OrderId } from "@/features/order";
+import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { matchesExpectedReservationDetails } from "../checkout/reservation-details";
@@ -840,7 +840,7 @@ const readCheckoutRowFromDatabase = (
 
 /** The order's newest payment attempt, for a booking or a pass. */
 export const readLatestPaymentStart = Effect.fnUntraced(function* (
-  orderId: OrderId
+  orderId: string
 ) {
   const { db } = yield* E2EDatabase;
   const [attempt] = yield* runRetrySafeDatabaseOperation(
@@ -854,7 +854,7 @@ export const readLatestPaymentStart = Effect.fnUntraced(function* (
         payment_unpaid_outcome: paymentAttempts.unpaidOutcome,
       })
       .from(paymentAttempts)
-      .where(eq(paymentAttempts.orderId, orderId))
+      .where(eq(paymentAttempts.orderId, orderIdSchema.make(orderId)))
       .orderBy(desc(paymentAttempts.createdAt), desc(paymentAttempts.id))
       .limit(1)
   );

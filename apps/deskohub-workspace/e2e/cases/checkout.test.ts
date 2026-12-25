@@ -731,7 +731,9 @@ describe("Nexi sandbox payment restart", () => {
           config,
           data,
           openSession: Effect.succeed(refusingPayPage),
-          orderId: workspaceReservationIdSchema.make("order-id"),
+          orderId: workspaceReservationIdSchema.make(
+            "018f0b50-0000-7000-8000-000000000001"
+          ),
           realProviderOnly,
           runStep: (step) => step.execute,
           state: { data },

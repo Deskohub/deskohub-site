@@ -1,7 +1,6 @@
 import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import type { Locator, Page } from "@playwright/test";
 import { Cause, Effect, Exit, Schema } from "effect";
-import type { OrderId } from "@/features/order";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
@@ -762,7 +761,7 @@ export const classifyFailedPaymentStart = (
 
 /** Names the cause of a payment start the Pay page's alert ended. */
 export const explainFailedPaymentStart = <A, R>(
-  orderId: OrderId,
+  orderId: string,
   launch: Effect.Effect<A, WorkspaceE2EError, R>
 ) =>
   launch.pipe(

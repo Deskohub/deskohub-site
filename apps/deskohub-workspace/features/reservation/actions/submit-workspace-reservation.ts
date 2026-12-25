@@ -63,11 +63,10 @@ export const checkoutSubmissionError = (
                 reservation: unavailable.reservation,
               })
           ),
-          Match.when(
-            (cause) =>
-              cause instanceof PaymentProviderError &&
-              cause.pageCanBeAskedForAgain,
-            () => m.checkoutStatusOpenPaymentPageError({}, { locale })
+          Match.when(Match.instanceOf(PaymentProviderError), (failure) =>
+            failure.pageCanBeAskedForAgain
+              ? m.checkoutStatusOpenPaymentPageError({}, { locale })
+              : m.reservationErrorMessage({}, { locale })
           ),
           Match.orElse(() => m.reservationErrorMessage({}, { locale }))
         )
