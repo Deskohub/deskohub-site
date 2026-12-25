@@ -27,3 +27,21 @@ export const AdministrationUnsettledPaymentProblem = Schema.Literals([
   "mismatch",
   "partly_refunded",
 ]);
+
+/**
+ * What Nexi answered about an order. `not_returned`: Nexi's list, which is
+ * all that was read, leaves it out.
+ */
+export const AdministrationOrderProviderStatus = Schema.Literals([
+  "available",
+  "not_found",
+  "not_returned",
+  "unavailable",
+]);
+
+/** What Nexi answered about an operation. */
+export const AdministrationOperationProviderStatus = Schema.Literals([
+  "available",
+  "not_found",
+  "unavailable",
+]);

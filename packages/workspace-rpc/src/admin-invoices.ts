@@ -16,7 +16,8 @@ import {
   AdministrationInvoiceCancellationResult,
   AdministrationInvoiceCreateInput,
   AdministrationInvoiceCreationDefaults,
-  AdministrationInvoiceDeliveryState,
+  AdministrationInvoiceDelivery,
+  AdministrationInvoiceLine,
   AdministrationInvoiceNotices,
   AdministrationInvoicePaymentStatus,
   AdministrationInvoiceReservationCancellation,
@@ -96,10 +97,7 @@ export const AdminInvoiceListItem = Schema.Struct({
   ]),
   passProduct,
   actor: Schema.NullOr(Schema.String),
-  delivery: Schema.Struct({
-    customer: AdministrationInvoiceDeliveryState,
-    internal: AdministrationInvoiceDeliveryState,
-  }),
+  delivery: AdministrationInvoiceDelivery,
   needsAttention: Schema.Boolean,
   cancellation: Schema.NullOr(AdminInvoiceCancellation),
   archivedAt: Schema.NullOr(Schema.String),
@@ -183,9 +181,7 @@ export const AdminInvoiceDetail = Schema.Struct({
   dueDate: Schema.NullOr(Schema.String),
   paidOn: Schema.NullOr(Schema.String),
   variableSymbol: Schema.NullOr(Schema.String),
-  lines: Schema.Array(
-    Schema.Struct({ description: Schema.String, price: Schema.String })
-  ),
+  lines: Schema.Array(AdministrationInvoiceLine),
   buyer: AdminInvoiceBuyer,
   pdfUrl: AdministrationHref,
   settlement: AdminInvoiceSettlement,
