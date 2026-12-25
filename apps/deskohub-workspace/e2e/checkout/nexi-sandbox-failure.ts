@@ -14,7 +14,7 @@ export const nexiSandboxFailureAnnotation = "nexi-sandbox-failure";
  * from Nexi during this payment or blank without the script Nexi didn't
  * deliver, a payment session it answered with a 5xx without an error code or
  * never answered for, or a payment it rejected on its page but still reports
- * as under way. Everything else, including a timeout without such proof, is
+ * as under way or can't be asked about. Everything else, including a timeout without such proof, is
  * `undefined`. The case still has not passed; the code only lets
  * the run go on to its other cases.
  */
@@ -24,7 +24,8 @@ export const findNexiSandboxFailure = (error: unknown): string | undefined => {
   if (rejection) return rejection.diagnosticCode;
   const { diagnosticCode } = error;
   const pageState = parseNexiHostedPaymentDiagnosticCode(diagnosticCode)?.state;
-  return diagnosticCode === "nexi_payment_session_unanswered" ||
+  return diagnosticCode === "nexi_order_lookup_unavailable" ||
+    diagnosticCode === "nexi_payment_session_unanswered" ||
     diagnosticCode === "nexi_payment_session_unavailable" ||
     diagnosticCode === "nexi_rejected_payment_unsettled" ||
     pageState === "provider_script_missing" ||
