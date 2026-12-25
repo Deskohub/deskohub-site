@@ -90,7 +90,7 @@ const remote = mock(
 );
 const revalidate = mock(() => undefined);
 const update = mock(() => undefined);
-const afterResponse: Array<() => void> = [];
+const afterResponse: Array<() => Promise<void>> = [];
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: remote,
@@ -104,7 +104,7 @@ mock.module("next/cache", () => ({
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({
   ...nextServer,
-  after: (callback: () => void) => afterResponse.push(callback),
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
 }));
 
 const {
@@ -300,6 +300,6 @@ test("revalidates every page tag after rendering", async () => {
   expect(revalidate).not.toHaveBeenCalled();
   const callback = afterResponse.pop();
   if (!callback) throw new Error("Expected cache revalidation after rendering");
-  callback();
+  await callback();
   expect(revalidate.mock.calls).toEqual(invalidated.map((tag) => [tag, "max"]));
 });

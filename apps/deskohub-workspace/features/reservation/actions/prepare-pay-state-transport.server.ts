@@ -4,11 +4,11 @@ import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/featu
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
 import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { WorkspaceActionDeadlineAt } from "@/shared/backend/workspace-action";
 import "server-only";
 
 import { Clock, Duration, Effect, Option, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { checkoutDiscountRelease } from "@/features/checkout/backend/checkout/checkout-discount-transport.server";
 import { m } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
@@ -93,7 +93,7 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
       message: m.actionTimedOut({}, { locale }),
     });
   if (Duration.toMillis(rpcBudget) === 0) return yield* remoteTimeout();
-  const { result: wireResult, invalidated } = yield* withWorkspaceRpcClient(
+  const wireResult = yield* withWorkspaceRpcClient(
     caller,
     preview,
     (client) =>
@@ -122,9 +122,9 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
     Effect.timeoutOrElse({
       duration: rpcBudget,
       orElse: () => Effect.fail(remoteTimeout()),
-    })
+    }),
+    Effect.flatMap(updateInvalidatedTags)
   );
-  for (const tag of invalidated) updateTag(tag);
 
   const { analytics, forgetReferral } = wireResult;
   const deliveryMillis = Math.min(

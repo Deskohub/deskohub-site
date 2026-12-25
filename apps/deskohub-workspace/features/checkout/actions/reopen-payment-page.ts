@@ -1,10 +1,10 @@
 "use server";
 
 import { Effect } from "effect";
-import { updateTag } from "next/cache";
 import { liveCheckoutPaymentPage } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
 import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { m } from "@/features/i18n";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -35,7 +35,7 @@ const reopenPaymentPageAction = defineWorkspaceAction(
       input.locale
     );
     const { mockEnabled } = yield* paymentProviderSettings;
-    const { result, invalidated } = yield* withWorkspaceRpcClient(
+    return yield* withWorkspaceRpcClient(
       caller,
       preview,
       (client) =>
@@ -46,9 +46,7 @@ const reopenPaymentPageAction = defineWorkspaceAction(
         ),
       "protected-reservation",
       "40 seconds"
-    );
-    for (const tag of invalidated) updateTag(tag);
-    return result;
+    ).pipe(Effect.flatMap(updateInvalidatedTags));
   })
 );
 
