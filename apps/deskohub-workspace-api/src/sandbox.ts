@@ -10,6 +10,7 @@ import {
   workspaceHttpRouterOptions,
 } from "./http-server";
 import { workspaceRpcOptions } from "./rpc-options";
+import { WorkspaceServerTelemetryLive } from "./standalone-telemetry";
 
 /**
  * The image `test-image.sh` starts on every pull request: the application
