@@ -1,7 +1,3 @@
-import {
-  getOrderPaymentMethods,
-  isEntryPackFunded,
-} from "@deskohub/workspace-backend/features/checkout/backend/checkout/order-payment-methods";
 import { Data, Effect, Layer, Match, Option } from "effect";
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -27,6 +23,8 @@ import {
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";

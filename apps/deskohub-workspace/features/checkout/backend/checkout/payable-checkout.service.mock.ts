@@ -1,5 +1,5 @@
-import { findSupersedableHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import { Effect, Layer } from "effect";
+import { findSupersedableHold } from "@/features/reservation/backend/reservation-supersession";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import type { CheckoutUnavailableError } from "./checkout-unavailable";
 import { PayState, type SignedPayState } from "./pay-state";
