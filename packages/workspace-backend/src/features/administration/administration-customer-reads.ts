@@ -237,7 +237,15 @@ const customerListEntries = (db: WorkspaceDatabaseClient) =>
         sql<boolean>`${successfulReservationCondition}`.as(
           "is_successful_reservation"
         ),
-      activityAt: workspaceReservations.updatedAt,
+      // The nightly retries of an unpaid hold's cancellation aren't activity.
+      activityAt:
+        sql`case when ${workspaceReservations.reservationState} in ('cancelling', 'cancellation_failed')
+          and ${workspaceReservations.reservationConfirmedAt} is null
+          and ${workspaceReservations.paymentState} <> 'paid'
+          then coalesce(${workspaceReservations.reservationHoldExpiresAt}, ${workspaceReservations.updatedAt})
+          else ${workspaceReservations.updatedAt} end`
+          .mapWith(workspaceReservations.updatedAt)
+          .as("activity_at"),
     })
     .from(workspaceReservations)
     .unionAll(
@@ -345,7 +353,9 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
     input: Pick<AdministrationCustomerListInput, "direction" | "sort">,
     where: SQL | undefined
   ) => {
-    const lastActivityAt = max(listEntries.activityAt);
+    const lastActivityAt = max(listEntries.activityAt).mapWith(
+      workspaceReservations.updatedAt
+    );
     const order = input.direction === "asc" ? asc : desc;
     return db
       .select({

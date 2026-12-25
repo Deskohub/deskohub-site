@@ -1268,12 +1268,11 @@ const makeSessionWalk = (startsAt: CheckoutSessionId) => {
 };
 
 /**
- * A hold a changed form should have replaced, but Dotypos didn't cancel. Its
- * cleanup keeps the cause and the failure once it cancels the hold.
+ * A hold a changed form gave up. It is the last one of its session only while
+ * no replacement could be made there, such as when Dotypos didn't cancel it.
  */
-const isFailedSupersession = (reservation: WorkspaceReservation) =>
-  reservation.cancellationCause === "checkout_superseded" &&
-  reservation.failureCode !== null;
+const isSuperseded = (reservation: WorkspaceReservation) =>
+  reservation.cancellationCause === "checkout_superseded";
 
 /** Whether tries past the reservation go to a session named after it. */
 const continuesInOwnSession = (
@@ -1284,11 +1283,11 @@ const continuesInOwnSession = (
   !isAnotherAccountsReservation(reservation, author.authorAccountId) &&
   (isUnconfirmedNow(reservation) ||
     wasNeverHeld(reservation) ||
-    isFailedSupersession(reservation));
+    isSuperseded(reservation));
 
 /**
  * Moves a submission past a reservation it can't continue. One that never was
- * the customer's hold, or that Dotypos didn't cancel for its replacement,
+ * the customer's hold, or that they gave up for a changed form,
  * doesn't use up the attempt's rotation: a session named after it takes the
  * next try, and every later one finds its way there and replaces that hold.
  * Agent requests start a new attempt each time, so their rotation always leads

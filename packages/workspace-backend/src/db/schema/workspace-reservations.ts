@@ -92,8 +92,8 @@ export type ReservationCancellationCause =
  * - `unconfirmed`: Dotypos never answered, so it may hold a booking;
  * - `replaced`: the same, or a draft that never got a hold, and the customer
  *   has booked past it since;
- * - `left_for_staff`: Dotypos bookings changed or repeat, so Workspace neither
- *   adopts nor cancels them;
+ * - `left_for_staff`: Dotypos bookings repeat, or staff changed or confirmed
+ *   one, so Workspace neither adopts nor cancels them;
  * - `entry_pack_unavailable`: the entry pack could not pay for the booking;
  * - `creation_expired`: a Team Table was not created before its deadline;
  * - `cancellation_owed`: a booking the entry pack was refused for is still in

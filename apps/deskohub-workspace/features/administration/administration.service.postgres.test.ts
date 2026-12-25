@@ -1133,6 +1133,29 @@ describe.skipIf(!testDatabase)(
           });
         });
 
+        test("dates an unpaid booking that can't be cancelled by its deadline, not by its retries", async () => {
+          const stuck = makeCustomerId("pass-stuck");
+          const { id } = await Effect.runPromise(
+            workspaceFixtures(testDatabase.db).reservation({
+              stage: { reservation: "cancellation_failed" },
+              customer: stuck,
+              overrides: {
+                reservationHoldExpiresAt: firstPaidAt,
+                updatedAt: lastPaidAt,
+              },
+            })
+          );
+          reservationIds.push(id);
+
+          const exported = await run((administration) =>
+            administration.exportCustomers({})
+          );
+
+          expect(
+            exported.find(({ customerId }) => customerId === stuck)
+          ).toMatchObject({ lastActivityAt: firstPaidAt.toString() });
+        });
+
         test("filters pass buyers by their marketing consent", async () => {
           for (const [marketingConsent, expected] of [
             ["active", [passOnlySummary]],
