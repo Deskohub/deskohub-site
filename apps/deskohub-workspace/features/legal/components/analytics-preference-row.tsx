@@ -3,20 +3,14 @@
 import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import Interpolate from "@doist/react-interpolate";
 import { useRef, useState } from "react";
-import { getAnalyticsAccountIdentity } from "@/features/account/analytics-identity";
-import { visitorConsent } from "@/features/cookie-consent/visitor-consent";
 import { type Locale, m } from "@/features/i18n";
 import { saveAccountAnalyticsPreference } from "@/features/legal/actions";
 import type { AnalyticsPreferenceState } from "@/features/legal/analytics-preference";
+import { expectAccountDecision } from "@/features/legal/device-account-decision";
 import { GuardedLink } from "@/shared/components/guarded-link";
 import { PreferenceRow } from "@/shared/components/ui/preference-row";
 import { Switch } from "@/shared/components/ui/switch";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
-
-const signedInAccount = () => {
-  const identity = getAnalyticsAccountIdentity();
-  return identity.status === "authenticated" ? identity.accountId : undefined;
-};
 
 const switchId = "account-analytics-preference";
 const titleId = `${switchId}-title`;
@@ -52,12 +46,6 @@ export function AnalyticsPreferenceRow({
   }
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  // This device's saved choice when the save was sent. A choice saved on the
-  // device meanwhile, as with its own analytics switch, is newer than the
-  // account's decision and leaves the device as it is, as does a session no
-  // longer signed in to the account the decision was recorded for.
-  const savedChoiceAtSend = useRef<string | null>(null);
-
   const fail = () => {
     setChecked(confirmedGranted);
     setFeedback("error");
@@ -69,16 +57,6 @@ export function AnalyticsPreferenceRow({
       onSuccess: ({ data, input }) => {
         // Null when the session ended meanwhile: nothing was recorded.
         if (!data) return fail();
-        if (
-          savedChoiceAtSend.current === visitorConsent.saveMark() &&
-          data.accountId === signedInAccount()
-        ) {
-          visitorConsent.applyAccountDecision({
-            analytics: input.granted,
-            decidedAt: data.decidedAt,
-            change: "preference",
-          });
-        }
         setConfirmedGranted(input.granted);
         setFeedback("saved");
       },
@@ -99,10 +77,21 @@ export function AnalyticsPreferenceRow({
   const handleToggle = (nextChecked: boolean) => {
     if (isExecuting || inFlight.current || nextChecked === checked) return;
     inFlight.current = true;
-    savedChoiceAtSend.current = visitorConsent.saveMark();
     setFeedback(null);
     setChecked(nextChecked);
-    void executeAsync({ granted: nextChecked }).then(release, release);
+    // Applied from the answer itself, not from the hook's callback, which never
+    // runs once the visitor left the page during the save.
+    const applyToDevice = expectAccountDecision();
+    void executeAsync({ granted: nextChecked })
+      .then((result) => {
+        if (!result?.data) return;
+        applyToDevice({
+          ...result.data,
+          analytics: nextChecked,
+          change: "preference",
+        });
+      })
+      .then(release, release);
   };
 
   return (
