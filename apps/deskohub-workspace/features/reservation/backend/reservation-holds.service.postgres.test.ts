@@ -25,6 +25,7 @@ import {
   DotyposUncertain,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { deliverScheduledHoldCleanup } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
@@ -47,7 +48,6 @@ import { payStateDefaultTtlMilliseconds } from "@/features/checkout/backend/chec
 import { deriveCheckoutAttemptKeys } from "@/features/checkout/backend/checkout/checkout-lookup-keys.server";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import {
-  processReservationHoldCleanupScheduleMessage,
   ReservationHoldCleanupScheduleService,
   ReservationHoldCleanupService,
   UnpaidHoldRelease,
@@ -1613,7 +1613,7 @@ describe.skipIf(!postgresDatabase)(
         const [queued] = requireValue(enqueueCleanup.mock.calls[0]);
         expect(queued.orderId).toBe(failed.id);
         expect(
-          await processReservationHoldCleanupScheduleMessage(
+          await deliverScheduledHoldCleanup(
             {
               orderId: queued.orderId,
               reservationHoldExpiresAtIso:

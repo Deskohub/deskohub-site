@@ -9,12 +9,12 @@ import {
 import { testEmailAddress } from "@deskohub/test-email";
 import { getRestorationBooking } from "@deskohub/workspace-backend/features/checkout/backend/reservation/restoration-booking";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import {
-  getCoworkReservationInterval,
   normalizedCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Layer, Schema } from "effect";
 import {
   type AccountingDocumentSnapshot,

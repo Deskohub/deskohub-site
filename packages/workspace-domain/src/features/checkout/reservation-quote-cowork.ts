@@ -16,7 +16,6 @@ import { getReservationQuoteFingerprint } from "./reservation-quote-fingerprint"
 
 export {
   type CoworkReservationQuote,
-  coworkReservationQuoteItemSchema,
   coworkReservationQuoteSchema,
 } from "./reservation-quote-schema";
 

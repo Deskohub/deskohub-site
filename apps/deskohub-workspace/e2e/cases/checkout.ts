@@ -1,7 +1,7 @@
+import type { WorkspaceEmailDetail } from "@deskohub/workspace-backend/emails/workspace-email-detail";
 import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 import { meetingRoomEmailDetails } from "@/emails/_components/reservation-email-details";
-import { renderWorkspaceEmailDetailsText } from "@/emails/workspace-email-detail";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import {
   formatReservationDisplayDate,
@@ -92,6 +92,15 @@ import type {
   WorkspaceE2ECaseContext,
 } from "../types";
 import { isExpectedCheckoutStatusUrl, makeUrl, setSearchParams } from "../urls";
+
+/** The rows as the plain-text part of an email lists them. */
+const renderWorkspaceEmailDetailsText = (
+  details: readonly WorkspaceEmailDetail[]
+): readonly string[] =>
+  details.map(
+    ({ label, value, lines = [], note }) =>
+      `${label}: ${[value, ...lines].join(", ")}${note ? ` (${note})` : ""}`
+  );
 
 // A focused case test can supply a result only for a step with that result
 // type. The regular runner remains the default for every step.

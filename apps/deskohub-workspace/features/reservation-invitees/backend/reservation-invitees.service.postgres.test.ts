@@ -12,7 +12,8 @@ import { EmailServiceError } from "@deskohub/email/backend/service";
 import { IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { ReservationInviteeRetention } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-retention.service";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import {
@@ -82,7 +83,6 @@ import {
   resendNoticeReplayMinutes,
 } from "./reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker } from "./reservation-invitee-notice-worker";
-import { ReservationInviteeRetention } from "./reservation-invitee-retention.service";
 import {
   getBookedPeopleQuery,
   ReservationInvitees,

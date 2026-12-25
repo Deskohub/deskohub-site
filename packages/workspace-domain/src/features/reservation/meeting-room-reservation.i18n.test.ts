@@ -4,6 +4,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Result, Schema } from "effect";
 import {
   getWorkspaceMeetingRoomProductKey,
+  storedMeetingRoomReservationDetailsSchema,
   workspaceMeetingRoomProductKeySchema,
 } from "./meeting-room-reservation";
 import {
@@ -13,9 +14,8 @@ import {
   getStoredMeetingRoomReservationDetails,
   meetingRoomReservationOrderInputSchema,
   meetingRoomReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-  storedMeetingRoomReservationDetailsSchema,
 } from "./meeting-room-reservation.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "./normalized-reservation-order";
 
 const testEmailAddressForAda = testEmailAddress("ada");
 

@@ -13,10 +13,8 @@ import type {
   AdvertisedPrice,
   AdvertisedPriceRequest,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
-import {
-  meetingRoomReservationDefaultValues,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { meetingRoomReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,

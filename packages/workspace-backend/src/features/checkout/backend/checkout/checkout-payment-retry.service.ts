@@ -65,8 +65,6 @@ import {
 import { PaymentRetryProviderCheck } from "./payment-retry-provider-check";
 import { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
 
-export { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
-
 /**
  * Why an order's payment can't be tried again in place; booking the same
  * selection again is the way on. The order is `paid`; its payment is still
