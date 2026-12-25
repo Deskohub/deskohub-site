@@ -8,7 +8,6 @@ import {
 import type { Customer } from "@deskohub/dotypos/generated";
 import { testEmailAddress } from "@deskohub/test-email";
 import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
-import type { Page } from "@playwright/test";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -694,21 +693,22 @@ describe("Nexi sandbox payment restart", () => {
       paymentProvider: "fallback" as const,
     };
     const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
-    const refusedAttempt = await Effect.runPromise(
-      makeRecordingWorkspaceDatabase()
-    );
+    const refusedAttempt = await makeRecordingWorkspaceDatabase();
     refusedAttempt.setRows([
       [
-        "nexi",
-        null,
-        "failed",
-        NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-        "fallback_eligible",
+        [
+          "nexi",
+          null,
+          "failed",
+          NEXI_HPP_REQUEST_NOT_SENT_STATUS,
+          "fallback_eligible",
+        ],
       ],
     ]);
-    const payPage: Page = Object.create({
-      url: () => `${config.baseUrl}/en-US/reservation/cowork/pay`,
-    });
+    const payPage: Parameters<Parameters<E2EBrowserSession["use"]>[1]>[0] =
+      Object.create({
+        url: () => `${config.baseUrl}/en-US/reservation/cowork/pay`,
+      });
     const refusingPayPage: E2EBrowserSession = {
       ...unreadableBrowserSession,
       use: (label, drive) =>

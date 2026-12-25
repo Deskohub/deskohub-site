@@ -1481,8 +1481,12 @@ test.skipIf(!chromiumAvailable)(
     });
 
     expect(result.succeeded).toBe(false);
-    expect(result.failures).toMatchObject([
-      { diagnosticCode: "checkout_payment_not_started", timeout: false },
+    expect(result.annotations).toMatchObject([
+      {
+        caseId: "browser-step",
+        diagnosticCode: "checkout_payment_not_started",
+        failureKind: "error",
+      },
     ]);
     expect(performance.now() - startedAt).toBeLessThan(15_000);
   }

@@ -18,11 +18,11 @@ const hostedPageRequest = (deploymentEnvironment: DeploymentEnvironment) =>
 
 /**
  * The pay submit covers one Dotypos request attempt (the live hold guards or
- * the reservation note), two Nexi hosted page requests, each followed by a
- * lookup of its order when it fails, and the rest of its work. The Dotypos requests it sends are retried, and
- * this budget does not cover their retries. The discount affirmation awaits
- * Google Calendar in sequence with that work, so one retried Calendar load is
- * added on top. With the default timeouts that is about 66 seconds in
+ * the reservation note), two Nexi hosted page requests with one order lookup
+ * each, and the rest of its work. The Dotypos requests it sends are retried,
+ * and this budget does not cover their retries. The discount affirmation
+ * awaits Google Calendar in sequence with that work, so one retried Calendar
+ * load is added on top. With the default timeouts that is about 66 seconds in
  * production and 136 seconds against the Nexi sandbox.
  */
 export const getCheckoutSubmitDeadline = (
