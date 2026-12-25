@@ -8,7 +8,7 @@ import {
 } from "./email-customer-selection";
 import { EmailValueName } from "./email-identifiers";
 import { EmailTriggerSelection } from "./email-trigger-selection";
-import { AdministrationStoredDiscountId } from "./workspace-admin-api";
+import { AdministrationStoredDiscountId } from "./identifiers";
 
 const key = Schema.NonEmptyString;
 const path = Schema.Array(key).check(Schema.isMinLength(1));

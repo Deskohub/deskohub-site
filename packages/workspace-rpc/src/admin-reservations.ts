@@ -1,26 +1,24 @@
-import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
 import {
-  AdminCustomerView,
-  AdminPaymentAttempt,
-  AdminReservationProduct,
-  AdminReservationSummary,
-} from "./admin-customers";
-import { StaffOrder } from "./admin-payments";
-import {
-  AdministrationDiscountApplication,
   AdministrationDotyposCustomerId,
   AdministrationDotyposReservationId,
   AdministrationDotyposTableId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
+import { AdministrationMoney } from "@deskohub/workspace-admin-api/money";
+import {
+  AdministrationBookingReferences,
+  AdministrationDiscountApplication,
   AdministrationOverviewMetric,
   AdministrationReservationAccessGrant,
   AdministrationReservationAccessMutation,
   AdministrationReservationActivity,
   AdministrationReservationCancellationInput,
   AdministrationReservationCancellationResult,
+  AdministrationReservationDotyposCancellation,
   AdministrationReservationFamily,
   AdministrationReservationLifecycleStage,
   AdministrationReservationListStatusFilter,
+  AdministrationReservationReferences,
   AdministrationReservationRestoration,
   AdministrationReservationRestorationInput,
   AdministrationReservationRestorationOwed,
@@ -30,8 +28,16 @@ import {
   AdministrationReservationWithdrawal,
   AdministrationUnsettledPayment,
   AdministrationWithdrawalRetryResult,
-  AdministrationWorkspaceReservationId,
-} from "./admin-reservation-contract";
+} from "@deskohub/workspace-admin-api/reservations";
+import { Schema } from "effect";
+import { Rpc, RpcGroup } from "effect/rpc";
+import {
+  AdminCustomerView,
+  AdminPaymentAttempt,
+  AdminReservationProduct,
+  AdminReservationSummary,
+} from "./admin-customers";
+import { StaffOrder } from "./admin-payments";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
@@ -169,11 +175,7 @@ export const AdminBookingRequest = Schema.Struct({
 
 export const AdminBookingDetail = Schema.Struct({
   booking: AdminBookingSummary,
-  references: Schema.Struct({
-    bookingId: AdministrationDotyposReservationId,
-    customerId: Schema.NullOr(AdministrationDotyposCustomerId),
-    workspaceReservationId: Schema.NullOr(AdministrationWorkspaceReservationId),
-  }),
+  references: AdministrationBookingReferences,
 });
 
 /** What a booking's breadcrumb names it by. */
@@ -331,17 +333,7 @@ export const AdminReservationDetail = Schema.Struct({
    * predates finishing one.
    */
   dotyposCancellation: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        /** The booking's Dotypos version, to send back when finishing. */
-        bookingUpdatedAt: Schema.NullOr(Schema.String),
-        /**
-         * Workspace first saw the cancellation after the booked day, so staff
-         * must say whether it was made before the day ended.
-         */
-        asksCancelledInTime: Schema.Boolean,
-      })
-    )
+    Schema.NullOr(AdministrationReservationDotyposCancellation)
   ),
   withdrawal: Schema.NullOr(AdministrationReservationWithdrawal),
   canRestore: Schema.Boolean,
@@ -373,11 +365,7 @@ export const AdminReservationDetail = Schema.Struct({
   accessGrant: Schema.NullOr(AdministrationReservationAccessGrant),
   otherCustomerReservations: Schema.Array(AdminReservationSummary),
   sameDateReservations: Schema.Array(AdminReservationSummary),
-  references: Schema.Struct({
-    workspaceReservationId: AdministrationWorkspaceReservationId,
-    dotyposReservationId: Schema.NullOr(AdministrationDotyposReservationId),
-    customerId: AdministrationDotyposCustomerId,
-  }),
+  references: AdministrationReservationReferences,
 });
 
 /** The reservation records, Dotypos or PostHog history couldn't be read. */
@@ -417,11 +405,7 @@ export const AdminReservationAccessMutationResult = Schema.Struct({
 
 /** What Nexi already refunded of a reservation an administrator restores. */
 export const AdminRestorationRefundedPayment = Schema.Struct({
-  amount: Schema.Struct({
-    value: Schema.Number,
-    exponent: Schema.Number,
-    currency: Schema.String,
-  }),
+  amount: AdministrationMoney,
   coverage: Schema.Literals(["full", "partial"]),
 });
 
