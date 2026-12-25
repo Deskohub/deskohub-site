@@ -68,11 +68,12 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
     prepareSession: Effect.fn("NexiPaymentProvider.prepareSession")(
       function* (input) {
         const providerOrderId = NexiOrderIdSchema.make(
-          input.scheduledContract
-            ? `us${randomUUID().replaceAll("-", "").slice(0, 16)}`
-            : `D${BigInt(`0x${randomUUID().replaceAll("-", "")}`)
-                .toString(36)
-                .toUpperCase()}`
+          input.providerOrderId ??
+            (input.scheduledContract
+              ? `us${randomUUID().replaceAll("-", "").slice(0, 16)}`
+              : `D${BigInt(`0x${randomUUID().replaceAll("-", "")}`)
+                  .toString(36)
+                  .toUpperCase()}`)
         );
         const { amount, currency } = yield* encodeAmount(
           currencyOverride
@@ -131,6 +132,10 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
                   message: "Nexi hosted payment page creation failed.",
                   cause,
                   creationFailureStatus: getCreationFailureStatus(cause),
+                  creationFaulted:
+                    cause._tag === "ExternalAPIError" &&
+                    cause.statusCode !== undefined &&
+                    cause.statusCode >= 500,
                   ...(requestNotSent && {
                     creationRejection: unpaidOutcomeColumns("request_not_sent"),
                   }),
