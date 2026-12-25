@@ -280,7 +280,11 @@ glossary defines the customer account, reservation author, and tombstone.
 - The daily auth cleanup removes the login of a gift that ended unpaid
   (`unused-gift-logins.ts`): never verified, no records of its own, and every
   pass it holds unpaid, past its validity and without payment activity for
-  30 days. It tombstones the account and deletes the login, oldest first and
+  30 days. It also removes the login of a staff grant or reassignment that was
+  accepted and failed in Dotypos 30 days ago or more: `failedAt` is set, the
+  granted pass is void with its days released, and the login was created with
+  the change. A pending change can still be retried, so it keeps the login. It
+  tombstones the account and deletes the login, oldest first and
   a bounded number per run. A new foreign key to a login or customer account
   joins `accountRecordColumns`; a test enforces it. A transaction that names
   an existing account as a pass holder takes `holdPassHolderAccount` or the
