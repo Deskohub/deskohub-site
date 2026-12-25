@@ -19,7 +19,6 @@ import { CustomerAuthentication } from "@/features/account/backend/customer-auth
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
 import { ReservationWithdrawals } from "@/features/reservation/backend/reservation-withdrawals";
-import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
 
@@ -42,9 +41,7 @@ export class WithdrawalService extends Withdrawals {
             Layer.mergeAll(
               ReservationWithdrawals.Live,
               EntryPackWithdrawals.Default.pipe(
-                Layer.provide(ReservationCancellation.Live),
-                Layer.provide(WorkspaceReservationService.Live),
-                Layer.provide(AccountingStorage.Live)
+                Layer.provide(ReservationCancellation.Live)
               ),
               UnlimitedPassWithdrawals.Default.pipe(
                 Layer.provide(AccountingStorage.Live),
