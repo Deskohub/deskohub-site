@@ -188,12 +188,6 @@ export const WorkspaceLocks = {
       rank: 80,
       pair: ["standalone-access-code", deviceWindowKey],
     }),
-  legacyAdministrator: (legacyUsername: string): TransactionLock =>
-    take({
-      name: "legacyAdministrator",
-      rank: 85,
-      pair: ["legacy-administrator", legacyUsername],
-    }),
   /** Always the transaction's last lock. */
   automationUnitSlots: (): TransactionLock =>
     take({

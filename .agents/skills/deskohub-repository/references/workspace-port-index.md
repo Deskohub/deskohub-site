@@ -172,7 +172,6 @@ The operation reference identifies the [shared administration contract](../../..
 | `administration.listHeldPassWithdrawals` | `GET /passes/held-withdrawals` | `admin_list_held_pass_withdrawals` | `passes held-withdrawals` |
 | `administration.listHeldPassChanges` | `GET /passes/held-changes` | `admin_list_held_pass_changes` | `passes held-changes` |
 | `administration.retryPassWithdrawal` | `POST /passes/:passId/withdrawal/retry` | `admin_retry_pass_withdrawal` | `passes retry-withdrawal` |
-| `administration.backfillReservationProductDetails` | `POST /reservations/product-details-backfill` | `admin_backfill_reservation_product_details` | `reservations backfill-product-details` |
 | `administration.mutateReservationAccess.retry-failed` | `POST /reservations/:reservationId/access` | `admin_reservation_access_retry_failed` | `reservations retry-access` |
 | `administration.mutateReservationAccess.reissue` | `POST /reservations/:reservationId/access` | `admin_reservation_access_reissue` | `reservations refresh-access` |
 | `administration.mutateReservationAccess.confirm-provider-credential-removed` | `POST /reservations/:reservationId/access` | `admin_reservation_access_confirm_provider_credential_removed` | `reservations reconcile-access` |
@@ -264,7 +263,6 @@ The operation reference identifies the [shared administration contract](../../..
 | `administrators.listAdministrators` | `GET /administrators` | `admin_list_administrators` | `administrators list` |
 | `administrators.grantAdministrator` | `POST /administrators` | `admin_grant_administrator` | `administrators grant` |
 | `administrators.revokeAdministrator` | `DELETE /administrators/:accountId` | `admin_revoke_administrator` | `administrators revoke` |
-| `administrators.backfillLegacyAdministrator` | `POST /administrators/legacy-backfill` | `admin_backfill_legacy_administrator` | `administrators backfill-legacy` |
 
 The CLI also has `version`, `update`, `api info` and `auth`. The CLI bootstrap operations below are outside the derived administration MCP catalog. Session management after sign-in appears above.
 

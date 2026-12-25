@@ -16,7 +16,6 @@ import {
   CurrentAdministrationAction,
 } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { mapServiceFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-api-failure";
-import { administrationContractCodec } from "@deskohub/workspace-domain/features/admin-cli/administration-contract-codec";
 import {
   Cause,
   Context,
@@ -30,11 +29,7 @@ import {
   Schema,
 } from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
-import {
-  HttpApi,
-  type HttpApiEndpoint,
-  type HttpApiGroup,
-} from "effect/http-api";
+import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {
   type AdministrationChange,
   administrationChange,
@@ -46,10 +41,9 @@ import {
 const finishTimeout = "5 seconds";
 
 /**
- * Records every `write` and `destructive` administration request, except
- * a dry run, which changes nothing. The row is written before the
- * operation runs, so a change can't happen without one: if it can't be
- * written, the request fails with 503 and nothing runs.
+ * Records every `write` and `destructive` administration request. The row is
+ * written before the operation runs, so a change can't happen without one: if
+ * it can't be written, the request fails with 503 and nothing runs.
  * Its end is recorded after the operation, and a failure to record it is
  * only logged, leaving the outcome `started`, so the response is the
  * operation's own.
@@ -192,13 +186,6 @@ const recordedOperation = (
             (operation) => !changesState(operation),
             () => Effect.succeed(Option.none())
           ),
-          Match.when({ preview: { _tag: "DryRun" } }, () =>
-            requestsDryRun(endpoint, annotations).pipe(
-              Effect.map((dryRun) =>
-                dryRun ? Option.none() : Option.some(reference)
-              )
-            )
-          ),
           Match.orElse(() => Effect.succeed(Option.some(reference)))
         ),
       Variants: ({ variants }) =>
@@ -248,59 +235,6 @@ const requestFields = Effect.gen(function* () {
     ...Option.getOrUndefined(route)?.params,
   };
 });
-
-/**
- * Whether the request runs its operation as the dry run its contract
- * declares as the preview: the body decodes to `dryRun: true` with the
- * payload schema the endpoint picks for the request's JSON media type and
- * the payload parse options it declares. A body that doesn't decode is no
- * dry run; the endpoint rejects it.
- */
-const requestsDryRun = (
-  endpoint: HttpApiEndpoint.Top,
-  annotations: Context.Context<never>
-) =>
-  HttpServerRequest.HttpServerRequest.pipe(
-    Effect.flatMap((request) =>
-      Option.fromNullishOr(endpoint.payload.get(mediaTypeOf(request))).pipe(
-        Option.filter(({ encoding }) => encoding._tag === "Json"),
-        Option.match({
-          onNone: () => Effect.succeed(false),
-          onSome: ({ schemas }) =>
-            requestBody.pipe(
-              Effect.map((body) =>
-                // The first member that decodes, as the union decodes it.
-                Option.firstSomeOf(
-                  schemas.map((schema) =>
-                    Schema.decodeUnknownOption(
-                      administrationContractCodec(schema)
-                    )(body, payloadParseOptionsOf(annotations))
-                  )
-                ).pipe(
-                  Option.exists(
-                    (payload) =>
-                      Predicate.hasProperty(payload, "dryRun") &&
-                      payload.dryRun === true
-                  )
-                )
-              )
-            ),
-        })
-      )
-    )
-  );
-
-/** The payload's parse options, as `HttpApiBuilder` reads them. */
-const payloadParseOptionsOf = (annotations: Context.Context<never>) =>
-  Context.getOrUndefined(annotations, HttpApi.PayloadParseOptions) ??
-  Context.getOrUndefined(annotations, HttpApi.ParseOptions);
-
-/** The request's media type, as `HttpApiBuilder` picks a payload by it. */
-const mediaTypeOf = (request: HttpServerRequest.HttpServerRequest) =>
-  (request.headers["content-type"] || "application/json")
-    .toLowerCase()
-    .split(";", 1)[0]
-    ?.trim() ?? "";
 
 /** A declared administration error: every one is a tagged schema class. */
 const TaggedError = Schema.Struct({ _tag: Schema.NonEmptyString });

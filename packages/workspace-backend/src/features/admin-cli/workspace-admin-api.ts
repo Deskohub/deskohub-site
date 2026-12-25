@@ -86,7 +86,6 @@ import {
 import { PassChangeAdministration } from "../passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
 import { PassWithdrawalNotFoundError } from "../passes/admin/pass-withdrawals";
-import { ReservationProductDetailsBackfill } from "../reservation/backend/reservation-product-details-backfill.service";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { AdministrationActionRecordLive } from "./administration-action-record";
 import {
@@ -109,6 +108,7 @@ import {
 import { makeCliDiscountRequestLedger } from "./cli-discount-request-ledger";
 import { AdminCliAutomationsApiHandlers } from "./email-automations-api";
 import { AdminCliCampaignsApiHandlers } from "./email-campaigns-api";
+import { RemovedAdministrationOperations } from "./removed-administration-operations";
 
 export const AdminCliApiHandlers = HttpApiBuilder.group(
   WorkspaceAdminApi,
@@ -189,7 +189,6 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
     const invoices = yield* InvoiceAdministrationService;
     const standaloneAccessCodes = yield* StandaloneAccessCodeAdministration;
     const ledger = yield* AdministrationRequestLedger;
-    const productDetailsBackfill = yield* ReservationProductDetailsBackfill;
     const cliDiscountRequestLedger = makeCliDiscountRequestLedger(
       ledger,
       yield* DiscountMutationSettlement
@@ -393,9 +392,6 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               : makeServiceUnavailable()
           )
         )
-      )
-      .handle("backfillReservationProductDetails", ({ payload }) =>
-        productDetailsBackfill.runBatch(payload).pipe(mapServiceFailure)
       )
       .handle("mutateReservationAccess", ({ params, payload }) =>
         ledger
@@ -1247,6 +1243,7 @@ export const makeWorkspaceAdminApiLayer = <R, R2, E3 = never, R3 = never>({
         )
       )
     ),
+    Layer.fresh(RemovedAdministrationOperations),
     Layer.fresh(requestContext),
     Layer.fresh(noStore)
   ).pipe(

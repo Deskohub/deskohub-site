@@ -50,7 +50,6 @@ export const changedRecordSources = {
   "administration.cancelReservation": ["reservationId"],
   "administration.restoreReservation": ["reservationId"],
   "administration.retryReservationWithdrawal": ["reservationId"],
-  "administration.backfillReservationProductDetails": "several",
   "administration.mutateReservationAccess.retry-failed": ["reservationId"],
   "administration.mutateReservationAccess.reissue": ["reservationId"],
   "administration.mutateReservationAccess.confirm-provider-credential-removed":
@@ -113,7 +112,6 @@ export const changedRecordSources = {
   // The request names the account by its email address.
   "administrators.grantAdministrator": "named-as-it-runs",
   "administrators.revokeAdministrator": ["accountId"],
-  "administrators.backfillLegacyAdministrator": "named-as-it-runs",
 
   "campaigns.createCampaignAudience": "named-as-it-runs",
   "campaigns.updateCampaignAudience": ["audienceId"],
@@ -175,7 +173,6 @@ export const changeAnswers = {
   "administration.cancelReservation": "reports-its-verdict",
   "administration.restoreReservation": "reports-its-verdict",
   "administration.retryReservationWithdrawal": "reports-its-verdict",
-  "administration.backfillReservationProductDetails": "reports-its-verdict",
   "administration.mutateReservationAccess.retry-failed": "reports-its-verdict",
   "administration.mutateReservationAccess.reissue": "reports-its-verdict",
   "administration.mutateReservationAccess.confirm-provider-credential-removed":
@@ -211,7 +208,6 @@ export const changeAnswers = {
     "reports-its-verdict",
   "administrators.grantAdministrator": "reports-its-verdict",
   "administrators.revokeAdministrator": "reports-its-verdict",
-  "administrators.backfillLegacyAdministrator": "reports-its-verdict",
   "campaigns.createCampaignAudience": "changes-or-fails",
   "campaigns.updateCampaignAudience": "changes-or-fails",
   "campaigns.archiveCampaignAudience": "reports-its-verdict",

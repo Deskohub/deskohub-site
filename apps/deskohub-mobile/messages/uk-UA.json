@@ -1306,8 +1306,6 @@
   "booking_website_payment_options": "Інші способи оплати на сайті",
   "reservations_invoice_manage": "Керувати рахунком на сайті",
   "reservations_invoice_manage_failed": "Не вдалося відкрити керування рахунком. Спробуйте ще раз.",
-  "staff_workflow_product_backfill": "Доповнити відомості про продукти бронювань",
-  "staff_workflow_legacy_admin_backfill": "Перенести дані старого адміністратора",
   "account_workspace_faq": "Часті запитання та заповненість",
   "payment_methods_add": "Додати картку",
   "payment_methods_empty": "Немає збережених карток",
