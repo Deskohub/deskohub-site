@@ -752,14 +752,17 @@ export const explainFailedPaymentStart = <A, R>(
   explain = explainMissingPaymentPage
 ) =>
   launch.pipe(
-    Effect.catchIf(
-      isUnexplainedPaymentStart,
-      Effect.fnUntraced(function* (error: WorkspaceE2EError) {
-        return yield* workspaceE2EError(error.message, {
-          diagnosticCode: yield* explain(config, orderId),
-          operation: "start checkout payment",
-        });
-      })
+    Effect.catchIf(isUnexplainedPaymentStart, (error) =>
+      explain(config, orderId).pipe(
+        Effect.flatMap((diagnosticCode) =>
+          Effect.fail(
+            workspaceE2EError(error.message, {
+              diagnosticCode,
+              operation: "start checkout payment",
+            })
+          )
+        )
+      )
     )
   );
 

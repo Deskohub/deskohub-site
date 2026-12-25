@@ -82,7 +82,7 @@ export const findPageCreationFailure = (
 export const explainMissingPaymentPage = Effect.fnUntraced(function* (
   { previewLogs }: Pick<WorkspaceE2EConfig, "previewLogs">,
   orderId: string,
-  findFailure = findPageCreationFailure
+  findFailure: typeof findPageCreationFailure = findPageCreationFailure
 ) {
   const attempt = yield* readLatestPaymentStart(orderId).pipe(
     Effect.orElseSucceed(() => undefined)
