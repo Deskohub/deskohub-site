@@ -6,9 +6,7 @@ import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/feature
 import {
   Caller,
   type ContinueReservationPaymentRequest,
-  type PaymentAnalytics,
   type SubmitReservationRequest,
-  type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
 import { logUnavailableFailure } from "../../shared/answer-unavailable";
@@ -19,8 +17,11 @@ import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
-import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
-import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
+import {
+  paymentAnalytics,
+  type RecordedPaymentAnalytics,
+  sendPaymentAnalytics,
+} from "./backend/analytics/captured-payment-analytics";
 import { CheckoutService } from "./backend/checkout/checkout.service";
 import type { CheckoutError } from "./backend/checkout/checkout-error";
 import {
@@ -45,38 +46,6 @@ import {
   type PaymentRelease,
 } from "./checkout-release-decision";
 
-/** Records payment analytics in `events`, for `sendPaymentAnalytics`. */
-export const paymentAnalytics = (
-  events: (typeof WebhookPaymentAnalytics.Type)[]
-): ICheckoutAnalytics => {
-  const collect =
-    (kind: "started" | "completed"): ICheckoutAnalytics["paymentStarted"] =>
-    ({ attempt, timestamp }) =>
-      Effect.sync(() => {
-        events.push({ kind, attempt, timestamp: timestamp.toString() });
-      });
-  return {
-    paymentStarted: collect("started"),
-    paymentCompleted: collect("completed"),
-    paymentAbandoned: () => Effect.void,
-    paymentFailed: ({ attempt, timestamp, failureReason }) =>
-      Effect.sync(() => {
-        events.push({
-          kind: "failed",
-          attempt,
-          timestamp: timestamp.toString(),
-          failureReason,
-        });
-      }),
-    reservationStarted: () => Effect.void,
-    reservationAbandoned: () => Effect.void,
-    reservationCompleted: () => Effect.void,
-    reservationFulfilled: () => Effect.void,
-    availabilityResult: () => Effect.void,
-    prePaymentOutcome: () => Effect.void,
-  };
-};
-
 /** The Pay page shows a refused checkout's code, never what failed. */
 const logRejectedCheckout = (error: CheckoutError) => {
   if (!isCheckoutRefusal(error)) {
@@ -92,7 +61,7 @@ const runtime = (
     | typeof SubmitReservationRequest.Type
     | typeof ContinueReservationPaymentRequest.Type,
   release: PaymentRelease,
-  events: (typeof PaymentAnalytics.Type)[],
+  events: RecordedPaymentAnalytics[],
   publications: QueuePublication[]
 ) =>
   Layer.merge(
@@ -109,7 +78,7 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
   input: typeof SubmitReservationRequest.Type
 ) {
   const { locale } = yield* Caller;
-  const analytics: (typeof PaymentAnalytics.Type)[] = [];
+  const analytics: RecordedPaymentAnalytics[] = [];
   const publications: QueuePublication[] = [];
   const referral = { value: input.referralCode };
   const release = yield* decideReleaseForCaller(decidePaymentRelease);
@@ -175,7 +144,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
   input: typeof ContinueReservationPaymentRequest.Type
 ) {
   const { locale } = yield* Caller;
-  const analytics: (typeof PaymentAnalytics.Type)[] = [];
+  const analytics: RecordedPaymentAnalytics[] = [];
   const publications: QueuePublication[] = [];
   const reservationId = workspaceReservationIdSchema.make(input.orderId);
   const release = yield* decideReleaseForCaller(decidePaymentRelease);

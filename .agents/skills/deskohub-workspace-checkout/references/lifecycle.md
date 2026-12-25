@@ -231,6 +231,19 @@ to `mock` or `fallback`. The Nexi health route reports the configured mode in
 `paymentProvider`. Keep Deployment Protection enabled and pass the automation
 bypass through the existing preview access flow.
 
+`isTestPaymentStage` is the only rule for where test payments can exist:
+`preview` and `sandbox`. Starting, reading, settling, retrying and reopening a
+payment on the backend all get the mock adapter from `testPaymentProvider`,
+which applies it, so a production, development or unnamed stage has none. The
+website also needs its bypass secret and the configured mode.
+
+Website and app checkout, payment status, hold cleanup and pass purchases
+settle through `paymentFinalizationRuntime` in `checkout-payment-runtime.ts`.
+Give a new surface a `PaymentChannel` there instead of assembling payment
+services again. `websitePaymentChannel` collects messages and analytics for
+after the step. `containerPaymentChannel` sends both itself and fulfills in
+process when the queue refuses.
+
 Production provides the Nexi-only Layer. The protected preview Layer loads
 the mock adapter when enabled. The mock hosted and webhook routes check
 availability before running a handler.

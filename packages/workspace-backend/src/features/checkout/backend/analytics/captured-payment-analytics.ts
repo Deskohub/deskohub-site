@@ -5,10 +5,47 @@ import { Effect, type Layer } from "effect";
 import { flushServerAnalyticsUnlessAtEnd } from "../../../../shared/backend/analytics/analytics-event-delivery.service";
 import { runToCompletion } from "../../../../shared/backend/run-to-completion";
 import { catchRecoverableCause } from "../../../../shared/recoverable-cause";
-import { CheckoutAnalytics } from "./checkout-analytics.service";
+import {
+  CheckoutAnalytics,
+  type ICheckoutAnalytics,
+} from "./checkout-analytics.service";
 import { CheckoutAnalyticsLive } from "./checkout-analytics-live";
 
-type RecordedAnalytics = typeof WebhookPaymentAnalytics.Type;
+export type RecordedPaymentAnalytics = typeof WebhookPaymentAnalytics.Type;
+
+/** Records payment analytics in `events`, for `sendPaymentAnalytics`. */
+export const paymentAnalytics = (
+  events: RecordedPaymentAnalytics[]
+): ICheckoutAnalytics => {
+  const record =
+    (
+      kind: "started" | "completed" | "abandoned"
+    ): ICheckoutAnalytics["paymentStarted"] =>
+    ({ attempt, timestamp }) =>
+      Effect.sync(() => {
+        events.push({ kind, attempt, timestamp: timestamp.toString() });
+      });
+  return {
+    paymentStarted: record("started"),
+    paymentCompleted: record("completed"),
+    paymentAbandoned: record("abandoned"),
+    paymentFailed: ({ attempt, timestamp, failureReason }) =>
+      Effect.sync(() => {
+        events.push({
+          kind: "failed",
+          attempt,
+          timestamp: timestamp.toString(),
+          failureReason,
+        });
+      }),
+    reservationStarted: () => Effect.void,
+    reservationAbandoned: () => Effect.void,
+    reservationCompleted: () => Effect.void,
+    reservationFulfilled: () => Effect.void,
+    availabilityResult: () => Effect.void,
+    prePaymentOutcome: () => Effect.void,
+  };
+};
 
 /**
  * Captures the payment analytics a backend call recorded, over
@@ -19,7 +56,7 @@ export const makeCapturePaymentAnalytics = <E, R>(
   checkoutAnalytics: Layer.Layer<CheckoutAnalytics, E, R>
 ) =>
   Effect.fnUntraced(
-    function* (events: readonly RecordedAnalytics[]) {
+    function* (events: readonly RecordedPaymentAnalytics[]) {
       if (!events.length) return;
       const analytics = yield* CheckoutAnalytics;
       for (const recorded of events) {
@@ -74,7 +111,7 @@ const capturePaymentAnalytics = makeCapturePaymentAnalytics(
  * the website to send again.
  */
 export const sendPaymentAnalytics =
-  (events: readonly RecordedAnalytics[]) =>
+  (events: readonly RecordedPaymentAnalytics[]) =>
   <A, E, R>(step: Effect.Effect<A, E, R>) =>
     step.pipe(
       Effect.ensuring(

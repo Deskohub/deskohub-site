@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WebhookPaymentAnalytics } from "@deskohub/workspace-rpc";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -9,7 +10,9 @@ import {
 import { recordSentPaymentAnalytics } from "../../sent-payment-analytics.test-utils";
 
 const sent = await recordSentPaymentAnalytics();
-const { sendPaymentAnalytics } = await import("./captured-payment-analytics");
+const { paymentAnalytics, sendPaymentAnalytics } = await import(
+  "./captured-payment-analytics"
+);
 
 const captureClientKey = Symbol.for(
   "@deskohub-workspace/analytics/capture-client"
@@ -64,4 +67,19 @@ test.each([
   );
 
   expect(client.flushes).toBe(1);
+});
+
+test("records an abandoned payment like every other outcome", async () => {
+  const events: (typeof WebhookPaymentAnalytics.Type)[] = [];
+  await Effect.runPromise(
+    paymentAnalytics(events).paymentAbandoned({
+      attempt: {
+        ...started.attempt,
+        id: paymentAttemptIdSchema.make(started.attempt.id),
+        workspaceReservationId: null,
+      },
+      timestamp: Temporal.Instant.from("2099-07-01T09:30:00Z"),
+    })
+  );
+  expect(events.map(({ kind }) => kind)).toEqual(["abandoned"]);
 });
