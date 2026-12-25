@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Fiber, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { toWorkspaceE2EError, WorkspaceE2EError } from "../errors";
 import { withinWorkspaceE2EDeadline } from "../polling";
 import { workspaceE2ETimeouts } from "../timeouts";
-import { reloadDeviceUntilMirrored } from "./analytics-preference";
+import {
+  reloadDeviceUntilMirrored,
+  withdrawOrStartOver,
+} from "./analytics-preference";
 
 const origin = "https://workspace.test";
 const operation = "sign in analytics preference device";
@@ -270,5 +273,110 @@ describe("analytics preference device sign-in reload", () => {
     expect(failure.operation).toBe(operation);
     // Better Auth's 10-second window stands in for the missing header.
     expect(reloadTimes).toEqual([0, 3000, 13_000]);
+  });
+});
+
+describe("withdrawOrStartOver", () => {
+  const sessionRead = (status: number) =>
+    fakeResponse(fakeRequest({}), { path: "/api/auth/get-session", status });
+
+  /**
+   * Withdraws at once while the grant's session reads arrive at their own
+   * times. The withdrawal fails after `failsAfterMs`, or succeeds without it.
+   */
+  const run = async ({
+    failsAfterMs,
+    reads,
+    startOver = Effect.void,
+  }: {
+    readonly failsAfterMs?: number;
+    readonly reads: readonly (readonly [number, MirrorResponse])[];
+    readonly startOver?: Effect.Effect<void, string>;
+  }) => {
+    const sessionReads: MirrorResponse[] = [];
+    const withdrawnAt: number[] = [];
+    const startedOverAt: number[] = [];
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        for (const [atMs, read] of reads) {
+          yield* Effect.sync(() => sessionReads.push(read)).pipe(
+            Effect.delay(atMs),
+            Effect.forkChild
+          );
+        }
+        const withdraw = Effect.gen(function* () {
+          withdrawnAt.push(yield* Clock.currentTimeMillis);
+          if (failsAfterMs === undefined) return;
+          yield* Effect.sleep(failsAfterMs);
+          return yield* Effect.fail("withdrawal failed");
+        });
+        const fiber = yield* Effect.forkChild(
+          withdrawOrStartOver(
+            sessionReads,
+            withdraw,
+            Effect.gen(function* () {
+              startedOverAt.push(yield* Clock.currentTimeMillis);
+              yield* startOver;
+            })
+          ).pipe(Effect.exit)
+        );
+        yield* TestClock.adjust("2 minutes");
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    return { exit, startedOverAt, withdrawnAt };
+  };
+
+  test("starts over once, after the delay, when the read before the failure was rate limited", async () => {
+    expect(
+      await run({
+        failsAfterMs: 30_000,
+        reads: [
+          [100, sessionRead(200)],
+          [200, rateLimitedSessionRead("7")],
+        ],
+      })
+    ).toEqual({
+      exit: Exit.void,
+      startedOverAt: [37_000],
+      withdrawnAt: [0],
+    });
+  });
+
+  test("fails when starting over fails too", async () => {
+    const { exit, startedOverAt } = await run({
+      failsAfterMs: 30_000,
+      reads: [[200, rateLimitedSessionRead("7")]],
+      startOver: Effect.fail("failed again"),
+    });
+    expect(exit).toEqual(Exit.fail("failed again"));
+    expect(startedOverAt).toHaveLength(1);
+  });
+
+  test("withdraws at once and only once when the withdrawal works", async () => {
+    expect(await run({ reads: [[0, rateLimitedSessionRead("7")]] })).toEqual({
+      exit: Exit.void,
+      startedOverAt: [],
+      withdrawnAt: [0],
+    });
+  });
+
+  test.each<[string, readonly (readonly [number, MirrorResponse])[]]>([
+    ["the read was answered late", [[2500, sessionRead(200)]]],
+    ["the read was never answered", []],
+    ["the read failed otherwise", [[100, sessionRead(500)]]],
+    [
+      "a later read was answered",
+      [
+        [100, rateLimitedSessionRead("7")],
+        [200, sessionRead(200)],
+      ],
+    ],
+  ])("keeps the withdrawal's failure when %s", async (_case, reads) => {
+    expect(await run({ failsAfterMs: 30_000, reads })).toEqual({
+      exit: Exit.fail("withdrawal failed"),
+      startedOverAt: [],
+      withdrawnAt: [0],
+    });
   });
 });
