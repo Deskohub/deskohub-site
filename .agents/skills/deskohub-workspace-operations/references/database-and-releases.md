@@ -53,16 +53,6 @@ Email automation work units (`workspace-email-automation-unit`) ship consumer fi
 
 Don't add a custom Vercel Ignored Build Step for documentation-, test-, CI-, or E2E-only changes. Rely on Vercel's automatic affected-project skipping.
 
-## Old Nexi event ID column
-
-The application reads and writes only `provider_event_id` on `webhook_events`. The database still keeps `event_id`, the column Nexi events had first, for older releases:
-
-- `webhook_events_event_id_unique` is the conflict target of the oldest writers.
-- `webhook_events_nexi_event_id_mirror` fills whichever of the two columns a Nexi insert leaves out, and takes a transaction advisory lock per event so both conflict targets can coexist.
-- `webhook_events_legacy_event_id_check` keeps the two equal.
-
-Only `db/schema/migration-schema.ts`, which drizzle-kit reads, declares the column and its check, so `db:generate` doesn't drop them. A release that still declares the column in `webhookEvents` names it in every insert, read and returning clause, so dropping it breaks that release. Drop the trigger, its function and the column in a later release, once no such deployment can serve, be rolled back to, or consume a queued message. `db/schema/nexi-webhook-event-id-migration.postgres.test.ts` runs the repository with and without the column.
-
 ## Migrate protected preview databases
 
 The Neon/Vercel integration creates and deletes Workspace preview branches for the PR lifecycle. Keep its automatic obsolete-branch deletion on. E2E and other repository workflows must not expire or delete integration-owned branches.
