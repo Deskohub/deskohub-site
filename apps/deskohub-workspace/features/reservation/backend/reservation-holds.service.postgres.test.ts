@@ -28,7 +28,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { Effect, Fiber, Latch, Layer, Ref, Result, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
@@ -2188,6 +2188,18 @@ describe.skipIf(!postgresDatabase)(
           .where(eq(latePaymentRecoveries.paymentAttemptId, paymentAttemptId))
           .pipe(Effect.runPromise);
 
+      /** Too close to its deadline for the recovery to keep the hold. */
+      const bringCloseToDeadline = (id: WorkspaceReservationId) =>
+        postgres.db
+          .update(workspaceReservations)
+          .set({
+            reservationHoldExpiresAt: Temporal.Now.instant().add({
+              seconds: 1,
+            }),
+          })
+          .where(eq(workspaceReservations.id, id))
+          .pipe(Effect.runPromise);
+
       const paymentOf = async (paymentAttemptId: PaymentAttemptId) => {
         const [attempt] = await postgres.db
           .select()
@@ -2207,7 +2219,8 @@ describe.skipIf(!postgresDatabase)(
 
       /** A held booking whose ended payment then received its money. */
       const bookWithLateMoney = async (
-        ended: "failed" | "expired" = "failed"
+        ended: "failed" | "expired" = "failed",
+        agent?: BookingAgent["Service"]
       ) => {
         const author = await newAuthor();
         const { dotypos, spots } = makeLiveDotypos();
@@ -2217,13 +2230,16 @@ describe.skipIf(!postgresDatabase)(
           sessionId: newSessionId(),
           customer: syntheticDotyposCustomerId(),
         };
-        await holds.holdForAttempt(holdRequest(session));
+        await holds.holdForAttempt(
+          holdRequest({ ...session, ...(agent && { agent }) })
+        );
         const [first] = await rowsOf(author);
         const previous = requireValue(first, "previous hold");
         const payment = await receiveLatePayment(previous.id, ended);
         return {
           author,
           dotypos,
+          ensureAvailable: holds.ensureAvailable,
           spots,
           previous,
           payment,
@@ -2239,9 +2255,12 @@ describe.skipIf(!postgresDatabase)(
       /**
        * The edited booking took the place of the first: the first one's money
        * goes back whole and once, and only the edited booking keeps a spot,
-       * still to pay.
+       * still to pay unless it lapsed.
        */
-      const expectReplacedAndRefunded = async (booking: LateBooking) => {
+      const expectReplacedAndRefunded = async (
+        booking: LateBooking,
+        edited: "open" | "lapsed" = "open"
+      ) => {
         const { author, payment, previous, recover, spots } = booking;
         const replacement = requireValue((await rowsOf(author)).at(-1));
         const expectOutcome = async () => {
@@ -2251,10 +2270,11 @@ describe.skipIf(!postgresDatabase)(
           });
           expect(replacement.id).not.toBe(previous.id);
           expect(await rowOf(replacement.id)).toMatchObject({
-            reservationState: "held",
+            reservationState: edited === "open" ? "held" : "cancelled",
             paymentState: "not_started",
             activePaymentAttemptId: null,
           });
+          // Only cleanup, which these tests leave out, cancels a lapsed hold.
           expect(spots()).toEqual([
             requireValue(replacement.dotyposReservationId),
           ]);
@@ -2377,16 +2397,7 @@ describe.skipIf(!postgresDatabase)(
       test("refunds the money when the edit arrives while its recovery books again", async () => {
         const booking = await bookWithLateMoney();
         const { dotypos, edit, previous } = booking;
-        // Too close to its deadline for the recovery to keep the hold.
-        await postgres.db
-          .update(workspaceReservations)
-          .set({
-            reservationHoldExpiresAt: Temporal.Now.instant().add({
-              seconds: 1,
-            }),
-          })
-          .where(eq(workspaceReservations.id, previous.id))
-          .pipe(Effect.runPromise);
+        await bringCloseToDeadline(previous.id);
         const create = requireValue(
           dotypos.createReservation.getMockImplementation()
         );
@@ -2439,35 +2450,101 @@ describe.skipIf(!postgresDatabase)(
         await expectReplacedAndRefunded(booking);
       });
 
-      test("books the first booking again when its replacement was unavailable", async () => {
-        const author = await newAuthor();
-        const { dotypos, spots } = makeLiveDotypos();
-        const holds = makeHolds({ dotypos });
-        const session = { author, sessionId: newSessionId() };
-        await holds.holdForAttempt(holdRequest(session));
-        const [previous] = await rowsOf(author);
-        const id = requireValue(previous).id;
-        const payment = await receiveLatePayment(id, "failed");
-        holds.ensureAvailable.mockImplementationOnce(() =>
-          Effect.fail(
-            new WorkspaceTableUnavailableError({
-              date: "2099-06-10",
-              reservation: { kind: "cowork", entryTier: "open-space" },
-            })
+      test("refunds the money when the edited booking lapses unpaid first", async () => {
+        const booking = await bookWithLateMoney();
+        const { author, edit, previous, recover } = booking;
+        await edit().pipe(Effect.runPromise);
+        await postgres.db
+          .update(workspaceReservations)
+          .set({
+            reservationState: "cancelled",
+            cancellationCause: "hold_expired",
+            reservationCancelledAt: Temporal.Now.instant(),
+          })
+          .where(
+            and(
+              eq(workspaceReservations.authorAccountId, author),
+              ne(workspaceReservations.id, previous.id)
+            )
           )
+          .pipe(Effect.runPromise);
+
+        expect(await recover().pipe(Effect.runPromise)).toBe("refund_required");
+
+        await expectReplacedAndRefunded(booking, "lapsed");
+      });
+
+      test("refunds the money of a website edit of an agent's booking when Dotypos refuses to cancel the hold", async () => {
+        const booking = await bookWithLateMoney(
+          "failed",
+          agentOf("https://agent.example/client", "first")
         );
-        await holds.holdFailure(holdRequest(session));
+        booking.dotypos.cancelReservation.mockImplementationOnce(() =>
+          Effect.fail(dotyposUnavailable("cancelReservation"))
+        );
 
-        expect(
-          await makeRecovery(dotypos)(payment).pipe(Effect.runPromise)
-        ).toBe("recovered");
+        await booking.edit().pipe(Effect.runPromise);
+        expect(await booking.recover().pipe(Effect.runPromise)).toBe(
+          "refund_required"
+        );
 
-        const row = requireValue(await rowOf(id));
-        expect(row).toMatchObject({
-          reservationState: "confirmed",
-          paymentState: "paid",
+        await expectReplacedAndRefunded(booking);
+      });
+
+      describe("beside a separate booking of the same customer", () => {
+        const bookSeparately = async (booking: {
+          readonly author: CustomerAccountId;
+          readonly dotypos: Dotypos;
+        }) => {
+          const separate = await makeHolds({
+            dotypos: booking.dotypos,
+          }).holdForAttempt(holdRequest({ author: booking.author }));
+          if (separate.kind !== "created") throw new Error("Expected a hold");
+          return separate.reservationId;
+        };
+
+        test("refunds a booking whose edit failed, and leaves the other alone", async () => {
+          const booking = await bookWithLateMoney();
+          const { edit, ensureAvailable, payment, previous, recover, spots } =
+            booking;
+          const separate = await bookSeparately(booking);
+          const before = await rowOf(separate);
+          ensureAvailable.mockImplementationOnce(() =>
+            Effect.fail(
+              new WorkspaceTableUnavailableError({
+                date: "2099-06-10",
+                reservation: { kind: "cowork", entryTier: "open-space" },
+              })
+            )
+          );
+          await edit().pipe(Effect.flip, Effect.runPromise);
+
+          expect(await recover().pipe(Effect.runPromise)).toBe(
+            "refund_required"
+          );
+
+          expect(await rowOf(previous.id)).toMatchObject({
+            reservationState: "cancelled",
+            cancellationCause: "checkout_superseded",
+            paymentState: "paid",
+          });
+          expect((await paymentOf(payment)).attempt.refundState).toBe(
+            "required"
+          );
+          expect(await rowOf(separate)).toEqual(before);
+          expect(spots()).toEqual([requireValue(before?.dotyposReservationId)]);
         });
-        expect(spots()).toEqual([requireValue(row.dotyposReservationId)]);
+
+        test("recovers a booking nobody edited", async () => {
+          const booking = await bookWithLateMoney();
+          await bookSeparately(booking);
+
+          expect(await booking.recover().pipe(Effect.runPromise)).toBe(
+            "recovered"
+          );
+
+          await expectKeptAndPaid(booking);
+        });
       });
 
       test("replaces a booking whose earlier try was already refunded in full", async () => {
@@ -2557,6 +2634,7 @@ describe.skipIf(!postgresDatabase)(
           const previous = requireValue(await rowOf(await book("rotated")));
           const payment = await receiveLatePayment(previous.id, "failed");
           return {
+            dotypos,
             author,
             previous,
             payment,
@@ -2571,6 +2649,24 @@ describe.skipIf(!postgresDatabase)(
 
           await booking.edit();
           expect(await booking.recover().pipe(Effect.runPromise)).toBe(
+            "refund_required"
+          );
+
+          await expectReplacedAndRefunded(booking);
+        });
+
+        test("refunds the money when the edit arrives while its recovery books again", async () => {
+          const booking = await agentBooking();
+          const { dotypos, edit, previous, recover } = booking;
+          await bringCloseToDeadline(previous.id);
+          const create = requireValue(
+            dotypos.createReservation.getMockImplementation()
+          );
+          dotypos.createReservation.mockImplementationOnce((input) =>
+            create(input).pipe(Effect.tap(() => Effect.promise(edit)))
+          );
+
+          expect(await recover().pipe(Effect.runPromise)).toBe(
             "refund_required"
           );
 

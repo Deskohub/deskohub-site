@@ -88,12 +88,17 @@ const latePaymentStatusKinds = {
 /**
  * A late payment takes over the customer status until recovery confirms the
  * reservation. A refund for an older attempt does not hide a reservation that
- * its active attempt has paid.
+ * its active attempt has paid. Once a replacement released the hold, nothing is
+ * left to check: the open recovery refunds the money. Until then staff may still
+ * have confirmed that hold in Dotypos.
  */
 export const getLatePaymentStatusKind = (
   reservation: Pick<
     WorkspaceReservation,
-    "activePaymentAttemptId" | "paymentState"
+    | "activePaymentAttemptId"
+    | "cancellationCause"
+    | "paymentState"
+    | "reservationState"
   >,
   recovery: Pick<LatePaymentRecovery, "state" | "paymentAttemptId"> | null
 ): CheckoutReservationStatusKind | undefined => {
@@ -103,6 +108,13 @@ export const getLatePaymentStatusKind = (
     reservation.paymentState === "paid"
   ) {
     return undefined;
+  }
+  if (
+    reservation.reservationState === "cancelled" &&
+    reservation.cancellationCause === "checkout_superseded" &&
+    recovery.state !== "review_required"
+  ) {
+    return "late_payment_refund";
   }
   return latePaymentStatusKinds[recovery.state];
 };

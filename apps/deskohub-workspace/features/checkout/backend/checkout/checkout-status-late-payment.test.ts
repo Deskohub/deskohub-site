@@ -95,8 +95,6 @@ const makeHarness = (options: {
     readonly state: LatePaymentRecoveryState;
     readonly paymentAttemptId?: PaymentAttemptId;
   };
-  /** Whether a newer booking took the reservation's place. */
-  readonly replaced?: boolean;
   readonly finalizationResult?: "not_pending" | "paid" | "pending";
 }) => {
   const reservation = { ...reservationFixture, ...options.reservation };
@@ -155,8 +153,6 @@ const makeHarness = (options: {
           findLatestByWorkspaceReservationId: mock(() =>
             Effect.succeed(recoveryRow)
           ),
-          hasNewerActiveReservation: () =>
-            Effect.succeed(options.replaced ?? false),
         }),
         Layer.mock(LatePaymentVerificationService, { startRecoveryIfSettled }),
         ReservationRecords.Provider.pipe(
@@ -249,10 +245,21 @@ describe("CheckoutStatusService for late payments", () => {
       const status = await makeHarness({
         reservation: { cancellationCause: "checkout_superseded" },
         recovery: { state },
-        replaced: true,
       }).getStatus();
 
       expect(status.status).toBe("late_payment_refund");
+    });
+
+    test(`promises no refund of a ${state} late payment while Dotypos keeps the replaced hold`, async () => {
+      const status = await makeHarness({
+        reservation: {
+          reservationState: "cancellation_failed",
+          cancellationCause: "checkout_superseded",
+        },
+        recovery: { state },
+      }).getStatus();
+
+      expect(status.status).toBe("late_payment_checking");
     });
   }
 
