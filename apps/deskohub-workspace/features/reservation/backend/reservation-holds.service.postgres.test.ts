@@ -2321,6 +2321,107 @@ describe.skipIf(!postgresDatabase)(
         expect(holds.dotypos.cancelReservation).not.toHaveBeenCalled();
       });
 
+      test.each([
+        ["Dotypos didn't cancel", { cancellationCause: "checkout_superseded" }],
+        ["whose reply was lost", { holdOutcome: "left_for_staff" }],
+      ] as const)(
+        "another account never enters the session named after a hold %s",
+        async (_label, left) => {
+          const { author, holds, sessionId, previous, next } =
+            await holdInSession();
+          await postgres.db
+            .update(workspaceReservations)
+            .set({ reservationState: "cancellation_failed", ...left })
+            .where(eq(workspaceReservations.id, previous.id))
+            .pipe(Effect.runPromise);
+          const other = await newAuthor();
+          const request = holdRequest({ author: other, sessionId });
+
+          // The other account comes first, so it would find the session empty.
+          expect(await holds.holdForAttempt(request)).toMatchObject({
+            kind: "created",
+            checkoutSessionId: promoteCheckoutAttemptToSessionId(
+              request.checkout.attemptId
+            ),
+          });
+          expect(await holds.holdForAttempt(next)).toMatchObject({
+            kind: "created",
+            checkoutSessionId: `after-${previous.id}`,
+          });
+
+          const keys = [...(await rowsOf(author)), ...(await rowsOf(other))]
+            .filter(({ reservationState }) => reservationState === "held")
+            .map(({ checkoutSessionKey }) => checkoutSessionKey);
+          expect(new Set(keys).size).toBe(2);
+          expect(holds.dotypos.cancelReservation).not.toHaveBeenCalled();
+        }
+      );
+
+      test("changes to a Team Table past a draft left in the attempt's own session", async () => {
+        const holds = makeHolds({
+          teamPlan: () =>
+            Effect.succeed({
+              tableId: DotyposTableIdSchema.make("team-table"),
+              moves: [],
+            }),
+          providerReads: {
+            listActiveReservationsOverlapping: () => Effect.succeed([]),
+            getReservationWithoutCustomer: (id) =>
+              Effect.succeed(dotyposHoldFixture(id)),
+          },
+        });
+        const author = await newAuthor();
+        const sessionId = newSessionId();
+        const customer = syntheticDotyposCustomerId();
+        const paying = holdRequest({ author, sessionId, customer });
+        await holds.holdForAttempt(paying);
+        await setPaymentState(
+          requireValue((await rowsOf(author))[0]).id,
+          "pending"
+        );
+        holds.dotypos.createReservation.mockImplementationOnce(() =>
+          Effect.fail(dotyposUnavailable("createReservation"))
+        );
+        const refused = holdRequest({ author, sessionId, customer });
+        await holds.holdFailure(refused);
+        holds.dotypos.createReservation.mockImplementationOnce((input) =>
+          Effect.succeed(dotyposCreatedReservationFixture("team-hold", input))
+        );
+        const table = Schema.decodeUnknownSync(
+          reservationOrderIssuanceSchema("CZ")
+        )({
+          ...reservation,
+          kind: "table",
+          seats: 4,
+          startsAt: "2099-06-10T09:00:00Z",
+          endsAt: "2099-06-10T09:15:00Z",
+        });
+        if (table.kind !== "table") throw new Error("Expected a Team Table");
+        const quote = await getTableReservationQuote(table).pipe(
+          Effect.runPromise
+        );
+
+        const hold = await holds.holdForAttempt({
+          ...refused,
+          reservation: table,
+          checkoutDetails: getTableCheckoutDetails({
+            locale: "en-US",
+            reservation: table,
+            quote,
+            legalEvidence: {},
+          }),
+          recheckTeamTableAuthority: Effect.void,
+        });
+
+        const [, draft, ...others] = await rowsOf(author);
+        expect(hold).toMatchObject({
+          kind: "created",
+          checkoutSessionId: `after-${requireValue(draft).id}`,
+        });
+        expect(draft?.reservationState).toBe("hold_expired");
+        expect(others.map((row) => row.reservationState)).toEqual(["held"]);
+      });
+
       test("supersedes the hold it left in the attempt's own session after moving there", async () => {
         const { author, holds, sessionId, customer, previous } =
           await holdInSession();
