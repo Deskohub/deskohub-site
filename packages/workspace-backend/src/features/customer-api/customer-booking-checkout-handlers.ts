@@ -24,10 +24,7 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
-import {
-  carryEarlierBookingRelease,
-  earlierBookingReleaseOf,
-} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
+import { carryEarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -320,7 +317,7 @@ const createCheckout = Effect.fn("customerApi.createCheckout")(function* <
       Effect.catch(answerPreparationFailure(operation, offeringUnavailable))
     );
 
-  return yield* toCheckoutStart(prepared);
+  return yield* toCheckoutStart(operation, prepared);
 });
 
 /**
@@ -478,10 +475,11 @@ const answerPreparationFailure =
 
 /**
  * The checkout a preparation started: a review account's hold has no
- * checkout to continue, a conflicting submission holds the selection, and
- * any other hold answers its signed state.
+ * checkout to continue, one another request got ahead of can go through when
+ * sent again, and any other hold answers its signed state.
  */
 const toCheckoutStart = (
+  operation: string,
   prepared: PreparationResult
 ): Effect.Effect<
   CustomerCheckoutStart,
@@ -491,11 +489,8 @@ const toCheckoutStart = (
   Match.value(prepared).pipe(
     Match.discriminatorsExhaustive("status")({
       error: (conflict) =>
-        Effect.fail(
-          new CustomerSelectionUnavailable({
-            reason: "checkout_conflict",
-            ...earlierBookingReleaseOf(conflict),
-          })
+        answerUnavailable(operation, { failure: "contended" }).pipe(
+          Effect.mapError(carryEarlierBookingRelease(conflict))
         ),
       ready: (ready) =>
         "reviewSandbox" in ready

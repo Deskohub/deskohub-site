@@ -624,10 +624,10 @@ describe("createCheckout", () => {
 
   test.each([
     [
-      "a conflicting submission",
+      "a try another request got ahead of",
       () => prepared({ status: "error", message: "conflict" }),
-      409,
-      { _tag: "CustomerSelectionUnavailable", reason: "checkout_conflict" },
+      503,
+      { _tag: "CustomerServiceUnavailable" },
     ],
     [
       "a table taken since the quote",
@@ -660,14 +660,10 @@ describe("createCheckout", () => {
       },
     ],
     [
-      "a conflict after the earlier booking was released",
+      "a try another request got ahead of after the earlier booking was released",
       () => prepared(released({ status: "error", message: "conflict" })),
-      409,
-      {
-        _tag: "CustomerSelectionUnavailable",
-        reason: "checkout_conflict",
-        earlierBookingReleased: true,
-      },
+      503,
+      { _tag: "CustomerServiceUnavailable", earlierBookingReleased: true },
     ],
     [
       "a try another request is still making a hold for",

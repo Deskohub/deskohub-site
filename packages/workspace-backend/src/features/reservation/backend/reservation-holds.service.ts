@@ -313,7 +313,7 @@ const lookupTeamTableDisplacedHolds = Effect.fnUntraced(function* (
       ? yield* findRotatedAgentHolds({
           authorAccountId: request.booking.author,
           agentClientId: request.booking.agent.clientId,
-          agentCheckoutSessionId: request.checkout.sessionId,
+          checkoutSessionId: checkout.checkoutSessionId,
           selectionKey: request.booking.agent.selectionKey,
           followsReservationId: checkout.followsReservationId,
         })
@@ -412,7 +412,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
         {
           authorAccountId: booking.author,
           agentClientId: booking.agent.clientId,
-          agentCheckoutSessionId: request.checkout.sessionId,
+          checkoutSessionId: checkout.checkoutSessionId,
           selectionKey: booking.agent.selectionKey,
           followsReservationId: checkout.followsReservationId,
         },
@@ -939,13 +939,12 @@ const isAnotherAccountsReservation = (
   reservation.authorAccountId !== authorAccountId;
 
 /**
- * A reservation the customer never had a hold from: a draft, or an unconfirmed
- * creation whose booking never appeared or that hold cleanup found after the
- * hold's deadline. The times tell the last even once a failed cancellation
- * recorded its own reason.
+ * A reservation the customer never had a hold from: a replaced draft, or an
+ * unconfirmed creation whose booking never appeared or that hold cleanup found
+ * after the hold's deadline. The times tell the last even once a failed
+ * cancellation recorded its own reason.
  */
 const wasNeverHeld = (reservation: WorkspaceReservation) =>
-  reservation.reservationState === "draft" ||
   reservation.holdOutcome === "unconfirmed" ||
   reservation.holdOutcome === "replaced" ||
   reservation.holdOutcome === "left_for_staff" ||
@@ -1268,6 +1267,14 @@ const makeSessionWalk = (startsAt: CheckoutSessionId) => {
   };
 };
 
+/**
+ * A hold a changed form should have replaced, but Dotypos didn't cancel. Its
+ * cleanup keeps the cause and the failure once it cancels the hold.
+ */
+const isFailedSupersession = (reservation: WorkspaceReservation) =>
+  reservation.cancellationCause === "checkout_superseded" &&
+  reservation.failureCode !== null;
+
 /** Whether tries past the reservation go to a session named after it. */
 const continuesInOwnSession = (
   reservation: WorkspaceReservation,
@@ -1275,14 +1282,17 @@ const continuesInOwnSession = (
 ) =>
   !author.agentSelectionKey &&
   !isAnotherAccountsReservation(reservation, author.authorAccountId) &&
-  (isUnconfirmedNow(reservation) || wasNeverHeld(reservation));
+  (isUnconfirmedNow(reservation) ||
+    wasNeverHeld(reservation) ||
+    isFailedSupersession(reservation));
 
 /**
- * Moves a submission past a reservation it can't continue. A draft, or one
- * whose creation stayed unconfirmed, never was the customer's hold, so it
- * doesn't use up the attempt's rotation: its own session, named by it, takes
- * the next try, and every later one finds its way back there. Agent requests start a new attempt
- * each time, so their rotation always leads to a session of its own.
+ * Moves a submission past a reservation it can't continue. One that never was
+ * the customer's hold, or that Dotypos didn't cancel for its replacement,
+ * doesn't use up the attempt's rotation: a session named after it takes the
+ * next try, and every later one finds its way there and replaces that hold.
+ * Agent requests start a new attempt each time, so their rotation always leads
+ * to a session of its own.
  */
 const leaveReservationSession = (input: {
   readonly checkoutSessionId: CheckoutSessionId;
@@ -1409,6 +1419,8 @@ const findSessionHoldToSupersede = Effect.fnUntraced(function* (
       input.author.authorAccountId
     );
     if (action === "supersede") return current;
+    // Preparation replaces the draft, which holds nothing.
+    if (action === "replace") return;
     if (action === "wait")
       return yield* new CheckoutAttemptUnavailableError({
         reservation: current,
@@ -1733,10 +1745,11 @@ const supersedeSessionReservation = Effect.fnUntraced(function* (input: {
     dotyposReservationId,
   });
   if (!cancelled) {
-    return yield* rotateCheckoutSession({
+    return yield* leaveReservationSession({
       checkoutSessionId,
       checkoutAttemptId: request.checkoutAttemptId,
-      reservation: claimed,
+      reservation: (yield* reservations.findById(claimed.id)) ?? claimed,
+      author: request.draft,
     });
   }
 
@@ -2006,7 +2019,8 @@ export const getAgentHoldBookedAt = (reservation: WorkspaceReservation) =>
 type AgentHoldScope = {
   readonly authorAccountId: CustomerAccountId;
   readonly agentClientId: CustomerAgentClientId;
-  readonly agentCheckoutSessionId: CheckoutSessionId;
+  /** The session the request continues in, which replaces its own hold. */
+  readonly checkoutSessionId: CheckoutSessionId;
   readonly selectionKey: AgentSelectionKey;
   /** The request's reservation the new attempt comes after. */
   readonly followsReservationId: WorkspaceReservationId | null;
@@ -2016,8 +2030,8 @@ const findRotatedAgentHolds = Effect.fnUntraced(function* (
   input: AgentHoldScope
 ) {
   const reservations = yield* WorkspaceReservationRepository;
-  const agentSessionKeys = yield* deriveCheckoutSessionKeys(
-    input.agentCheckoutSessionId
+  const ownSessionKeys = yield* deriveCheckoutSessionKeys(
+    input.checkoutSessionId
   );
   const holds = yield* reservations.findSupersedableByAgentClient({
     authorAccountId: input.authorAccountId,
@@ -2026,7 +2040,7 @@ const findRotatedAgentHolds = Effect.fnUntraced(function* (
   return holds.filter(
     (hold) =>
       (!hold.checkoutSessionKey ||
-        !agentSessionKeys.accepted.includes(hold.checkoutSessionKey)) &&
+        !ownSessionKeys.accepted.includes(hold.checkoutSessionKey)) &&
       // Another call of this request may have made its next hold meanwhile.
       (hold.agentSelectionKey !== input.selectionKey ||
         hold.id === input.followsReservationId)
@@ -2252,10 +2266,12 @@ const resolveAgentCheckout = Effect.fn("preparePayState.resolveAgentCheckout")(
         kind: "attempt",
         checkoutSessionId,
         checkoutAttemptId,
-        // A draft holds nothing yet, and the client may have booked another
-        // selection since it was left behind.
+        // The client may have booked another selection since it left a draft
+        // or a booking whose reply was lost.
         supersedeRotated:
-          latest.reservationState === "draft" ? true : undefined,
+          latest.reservationState === "draft" || isUnconfirmedNow(settled)
+            ? true
+            : undefined,
         followsReservationId: previous?.id ?? null,
       } satisfies AgentCheckout;
     }

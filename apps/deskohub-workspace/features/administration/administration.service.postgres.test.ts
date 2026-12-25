@@ -1862,6 +1862,48 @@ describe.skipIf(!testDatabase)(
       });
     });
 
+    test.each([
+      ["was never made", null, []],
+      [
+        "ran out",
+        Temporal.Instant.from("2026-10-05T08:00:00Z"),
+        ["reservation_held", "hold_expired"],
+      ],
+    ] as const)(
+      "tells of an expired hold only when one existed: it %s",
+      async (_label, reservationCreatedAt, expected) => {
+        const { id } = await Effect.runPromise(
+          workspaceFixtures(testDatabase.db).reservation({
+            stage: { reservation: "hold_expired" },
+            customer: makeCustomerId("hold-expired-history"),
+            overrides: {
+              reservationCreatedAt,
+              reservationHoldExpiredAt: Temporal.Instant.from(
+                "2026-10-05T08:10:00Z"
+              ),
+              ...(!reservationCreatedAt && {
+                dotyposReservationId: null,
+                holdOutcome: "replaced" as const,
+              }),
+            },
+          })
+        );
+        reservationIds.push(id);
+
+        const detail = await run(
+          (administration) => administration.loadReservation(id),
+          { getReservation: () => Effect.succeed(Option.none()) }
+        );
+
+        const kinds = detail?.timeline.flatMap(({ event }) =>
+          event.kind === "reservation_held" || event.kind === "hold_expired"
+            ? [event.kind]
+            : []
+        );
+        expect(kinds).toEqual([...expected]);
+      }
+    );
+
     test("says what finishing a booking cancelled only in Dotypos needs", async () => {
       const confirmed = await insertReservation({
         customerId: makeCustomerId("dotypos-only-cancelled"),
