@@ -55,7 +55,7 @@ type UnconfirmedHold =
 const creationStampsWithinMilliseconds = 1000;
 
 /** A booking without both stamps isn't proven untouched. */
-export const isUntouched = ({ created, versionDate }: DotyposReservation) =>
+const isUntouched = ({ created, versionDate }: DotyposReservation) =>
   created !== undefined &&
   versionDate !== undefined &&
   Math.abs(Date.parse(versionDate) - Date.parse(created)) <

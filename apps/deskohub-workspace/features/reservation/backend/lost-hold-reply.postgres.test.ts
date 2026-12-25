@@ -1613,16 +1613,19 @@ describe.skipIf(!postgresDatabase)(
       });
 
       test.each([
-        ["Workspace changed when the customer started to pay", -5, "cancelled"],
-        ["staff changed after its deadline", 5, "cancellation_failed"],
+        ["at pay, without a payment", "not_started", -5, "cancelled"],
+        ["at pay, with a failed payment", "failed", -5, "cancelled"],
+        ["just after its deadline", "not_started", 4, "cancelled"],
+        ["later", "not_started", 6, "cancellation_failed"],
+        ["later, with a failed payment", "failed", 6, "cancellation_failed"],
       ] as const)(
-        "one whose payment failed and that %s",
-        async (_, minutes, reservationState) => {
+        "one that changed %s",
+        async (_, paymentState, minutes, reservationState) => {
           const { refuseWith, hold, world } = await failCleanups();
           refuseWith(null);
           await postgres.db
             .update(workspaceReservations)
-            .set({ paymentState: "failed" })
+            .set({ paymentState })
             .where(eq(workspaceReservations.id, hold.id))
             .pipe(Effect.runPromise);
           const booking = requireValue(world.active()[0]);

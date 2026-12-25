@@ -17,7 +17,6 @@ import {
   type WorkspaceReservationStateError,
 } from "../../../reservation/backend/workspace-reservation.repository";
 import { DotyposHoldRelease } from "./dotypos-hold-release.service";
-import { isUntouched } from "./unconfirmed-hold-creation";
 
 /**
  * Why an unpaid hold is released. Each reason brings its own policy:
@@ -191,27 +190,25 @@ const releasePolicies = {
   },
 } as const satisfies Record<UnpaidHoldReleaseReason, ReleasePolicy>;
 
+/** Covers a late write by Workspace and a Dotypos clock that runs ahead. */
+const staffChangeMargin = { minutes: 5 };
+
 /**
- * Whether staff changed the hold in Dotypos. Workspace rewrites its note when
- * the customer starts to pay, never after the deadline, so a later change is
- * theirs. Without a payment any change is. A booking without a change stamp
- * isn't proven unchanged.
+ * Whether staff changed the hold in Dotypos. Workspace rewrites the note
+ * itself when the customer presses pay, even if no payment is created then, so
+ * only a change made well after the deadline is surely theirs. A booking
+ * without a change stamp isn't proven unchanged.
  */
 const isChangedByStaff = (
-  { paymentState, reservationHoldExpiresAt }: WorkspaceReservation,
-  booking: DotyposReservation
-) => {
-  if (isUntouched(booking)) return false;
-  return (
-    paymentState === "not_started" ||
-    !booking.versionDate ||
-    !reservationHoldExpiresAt ||
-    !(
-      Date.parse(booking.versionDate) <=
-      reservationHoldExpiresAt.epochMilliseconds
-    )
+  { reservationHoldExpiresAt }: WorkspaceReservation,
+  { versionDate }: DotyposReservation
+) =>
+  !versionDate ||
+  !reservationHoldExpiresAt ||
+  !(
+    Date.parse(versionDate) <=
+    reservationHoldExpiresAt.add(staffChangeMargin).epochMilliseconds
   );
-};
 
 /**
  * Local states whose Dotypos hold may still exist, as late-payment recovery
