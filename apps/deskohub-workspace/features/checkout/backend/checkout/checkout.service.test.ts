@@ -1114,6 +1114,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
     analyticsEvents: analytics.messages,
     recordLegalEvidence,
     confirm,
+    findReservation: reservations.findById,
     reservationRecord,
   };
 };
@@ -4662,7 +4663,9 @@ describe("CheckoutService", () => {
       activePaymentAttemptId: openPayment.id,
     } as const;
 
-    test("pays again with a saved card after the earlier payment ended", async () => {
+    const createPayingAgain = async (
+      options: Partial<CheckoutHarnessOptions> = {}
+    ) => {
       const endedPayment = makeAttempt({
         id: "ended-payment",
         orderId: workspaceReservationIdSchema.make(orderId),
@@ -4682,10 +4685,16 @@ describe("CheckoutService", () => {
         },
         accountAuthority: { session: {} },
         findContract: contract("active"),
+        ...options,
       });
       harness.findNewestAttempt.mockImplementation(() =>
         Effect.succeed(endedPayment)
       );
+      return harness;
+    };
+
+    test("pays again with a saved card after the earlier payment ended", async () => {
+      const harness = await createPayingAgain();
 
       expect(await Effect.runPromise(harness.effect)).toMatchObject({
         status: "redirect",
@@ -4694,6 +4703,28 @@ describe("CheckoutService", () => {
       expect(harness.attachHostedPaymentPage).toHaveBeenCalledWith(
         expect.objectContaining({ providerRedirectUrl: null })
       );
+    });
+
+    test("refuses to pay again with a saved card when another press opened a payment page meanwhile", async () => {
+      const lockProbe = { held: false };
+      const harness = await createPayingAgain({
+        activeAttempt: openPayment,
+        accountAuthority: { session: {}, lockProbe },
+      });
+      // Only the read under the account lock sees the other press's payment.
+      harness.findReservation.mockImplementation(() =>
+        Effect.sync(() =>
+          lockProbe.held
+            ? { ...harness.reservationRecord, ...payingOverrides }
+            : harness.reservationRecord
+        )
+      );
+
+      expect(
+        await Effect.runPromise(Effect.flip(harness.effect))
+      ).toMatchObject({ code: "checkout_failed" });
+      expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
+      expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
     });
 
     test("binds the author's active card under lock and keeps its page out of shared links", async () => {

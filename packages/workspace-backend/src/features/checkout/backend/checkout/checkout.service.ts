@@ -1173,9 +1173,8 @@ export function makeCheckoutServiceLayer({
       });
 
       /**
-       * Whether the order can be paid with a saved card now. The payment being
-       * retried has ended and one without a page never opened, so neither is
-       * under way.
+       * Whether the order can be paid with a saved card now. An active payment
+       * without a page never opened, so it isn't under way.
        */
       const takesSavedCard = (input: {
         readonly checkout: OpenCheckout;
@@ -1184,9 +1183,7 @@ export function makeCheckoutServiceLayer({
       }) => {
         const { checkout, reservation, unopenedAttempt } = input;
         const isPaymentUnderWay =
-          reservation.activePaymentAttemptId !== null &&
-          !checkout.retriedAttempt &&
-          !unopenedAttempt;
+          reservation.activePaymentAttemptId !== null && !unopenedAttempt;
         return (
           !isPaymentUnderWay &&
           getOrderPaymentMethods({
