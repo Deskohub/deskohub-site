@@ -83,6 +83,15 @@ stays the place where the choice is made; the account copies it.
   when nobody is using the page. Over an open pop-up or a field in use it
   shows without focus and a status region announces it (`isVisitorBusy` in
   `consent-banner.tsx`). Don't make pop-ups guard against it one by one.
+- A confirmed account decision reaches the device through
+  `expectAccountDecision` (`features/legal/device-account-decision.ts`), never
+  a session check of the caller's own: the server already verified the
+  account, so a pending or failed check (a 429, a lost connection) holds
+  nothing back; an account change since the request does. The visitor's own
+  withdrawal yields only to analytics newly accepted in that tab, or to
+  another account verified since. Apply it from the action's promise, since
+  the hook's callbacks never run after the visitor leaves the page. The native
+  app's counterpart is `takeAccountDecision`.
 - A device without a well-formed consent cookie records nothing; an
   unreadable cookie is never read as a withdrawal.
 - Recording never changes what the visitor sees and never blocks sign-in or

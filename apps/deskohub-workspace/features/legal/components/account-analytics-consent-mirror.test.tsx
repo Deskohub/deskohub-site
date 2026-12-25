@@ -20,7 +20,7 @@ import {
 
 type Occasion = "hydration" | "banner_save";
 type Identity =
-  | { readonly status: "anonymous" }
+  | { readonly status: "anonymous" | "pending" | "unavailable" }
   | {
       readonly status: "authenticated";
       readonly accountId: ReturnType<typeof customerAccountIdSchema.make>;
@@ -32,6 +32,7 @@ const recordDeviceAnalyticsConsent = mock(() =>
 );
 let occasions: Occasion[] = [];
 let identity: Identity = { status: "anonymous" };
+let accountChanges = 0;
 let identityListeners: Array<() => void> = [];
 
 mock.module("@/features/legal/actions", () => ({
@@ -126,6 +127,7 @@ mock.module("vanilla-cookieconsent", () => ({
 }));
 
 mock.module("@/features/account/analytics-identity", () => ({
+  countAnalyticsAccountChanges: () => accountChanges,
   getAnalyticsAccountIdentity: () => identity,
   subscribeAnalyticsAccountIdentity: (listener: () => void) => {
     identityListeners.push(listener);
@@ -158,6 +160,9 @@ const signedIn = (id: string): Identity => ({
 
 const publishIdentity = (next: Identity) =>
   act(() => {
+    if (next.status === "anonymous" || next.status === "authenticated") {
+      accountChanges += 1;
+    }
     identity = next;
     for (const listener of identityListeners) listener();
   });
@@ -351,6 +356,34 @@ describe("AccountAnalyticsConsentMirror", () => {
     // Applied once as the account's decision, never as a banner save.
     expect(changes).toEqual(["account"]);
     expect(occasions).toEqual(["hydration"]);
+  });
+
+  test.each(["pending", "unavailable"] as const)(
+    "declines analytics on the device although the session check is %s by then",
+    async (status) => {
+      saveConsentCookie("2026-11-02T09:30:00.000Z");
+      identity = signedIn("account-a");
+      const respond = deferHydration();
+      await mountMirror();
+
+      await publishIdentity({ status });
+      await respond(0, { data: "2026-11-08T10:15:30.123Z" });
+
+      expect(visitorConsent.accepts("analytics")).toBe(false);
+    }
+  );
+
+  test("ignores a withdrawal once the account began to change, before the next one is known", async () => {
+    saveConsentCookie("2026-11-02T09:30:00.000Z");
+    identity = signedIn("account-a");
+    const respond = deferHydration();
+    await mountMirror();
+
+    accountChanges += 1;
+    await publishIdentity({ status: "unavailable" });
+    await respond(0, { data: "2026-11-08T10:15:30.123Z" });
+
+    expect(visitorConsent.accepts("analytics")).toBe(true);
   });
 
   test("leaves the device as it is when the account has no newer withdrawal", async () => {

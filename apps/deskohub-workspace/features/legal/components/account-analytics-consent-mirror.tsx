@@ -8,6 +8,7 @@ import {
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { visitorConsent } from "@/features/cookie-consent/visitor-consent";
 import { recordDeviceAnalyticsConsent } from "@/features/legal/actions";
+import { expectAccountDecision } from "@/features/legal/device-account-decision";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 const signedInAccount = (): CustomerAccountId | undefined => {
@@ -28,21 +29,13 @@ export function AccountAnalyticsConsentMirror() {
   const bannerSave = useWorkspaceAction(recordDeviceAnalyticsConsent, {});
 
   const mirrorSavedChoice = useEffectEvent((accountId: CustomerAccountId) => {
-    const mirroredChoice = visitorConsent.saveMark();
+    const applyToDevice = expectAccountDecision();
     void hydration.executeAsync({ occasion: "hydration" }).then(
       (result) => {
         const withdrawnAt = result?.data;
-        // A choice saved since the request outranks the withdrawal here, and
-        // another account's withdrawal never applies; the next page's mirror
-        // orders them.
-        if (
-          !withdrawnAt ||
-          visitorConsent.saveMark() !== mirroredChoice ||
-          signedInAccount() !== accountId
-        ) {
-          return;
-        }
-        visitorConsent.applyAccountDecision({
+        if (!withdrawnAt) return;
+        applyToDevice({
+          accountId,
           analytics: false,
           decidedAt: withdrawnAt,
           change: "account",

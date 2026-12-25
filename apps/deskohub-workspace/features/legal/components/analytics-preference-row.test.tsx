@@ -47,7 +47,7 @@ mock.module("@/features/legal/actions", () => ({
 }));
 
 type Identity =
-  | { readonly status: "pending" | "anonymous" }
+  | { readonly status: "pending" | "unavailable" | "anonymous" }
   | {
       readonly status: "authenticated";
       readonly accountId: ReturnType<typeof customerAccountIdSchema.make>;
@@ -61,26 +61,38 @@ const signedIn = (id: string): Identity => ({
 });
 
 let identity: Identity = signedIn("account-a");
+// As the identity module counts them: account changes, never failed checks.
+let accountChanges = 0;
+const changeAccount = (next: Identity) => {
+  identity = next;
+  accountChanges += 1;
+};
 
 mock.module("@/features/account/analytics-identity", () => ({
+  countAnalyticsAccountChanges: () => accountChanges,
   getAnalyticsAccountIdentity: () => identity,
   subscribeAnalyticsAccountIdentity: () => () => undefined,
 }));
 
-const writeConsentCookie = (savedAt: string) => {
+const writeConsentCookie = (
+  savedAt: string,
+  categories: readonly string[] = ["necessary"]
+) => {
   // biome-ignore lint/suspicious/noDocumentCookie: The test saves the consent cookie the device's own switch would.
   document.cookie = `cc_cookie=${encodeURIComponent(
     JSON.stringify({
-      categories: ["necessary"],
+      categories,
       revision: 1,
       lastConsentTimestamp: savedAt,
     })
   )}; path=/`;
 };
 
-const { visitorConsent } = await import(
-  "@/features/cookie-consent/visitor-consent"
-);
+const {
+  announceVisitorConsentChange,
+  bindVisitorConsentRevision,
+  visitorConsent,
+} = await import("@/features/cookie-consent/visitor-consent");
 const { AnalyticsPreferenceRow } = await import("./analytics-preference-row");
 
 type RowState =
@@ -94,6 +106,7 @@ const applyAccountDecision = spyOn(visitorConsent, "applyAccountDecision");
 beforeAll(registerWorkspaceComponentTestEnv);
 beforeEach(() => {
   window.happyDOM.setURL("https://deskohub.test/en-US/account/legal");
+  bindVisitorConsentRevision(1);
   identity = signedIn("account-a");
   writeConsentCookie("2026-11-02T09:30:00.000Z");
   expect(visitorConsent.saveMark()).not.toBe("");
@@ -229,15 +242,15 @@ test.each([
   },
   {
     change: "the session switches to another account",
-    apply: () => {
-      identity = signedIn("account-b");
-    },
+    apply: () => changeAccount(signedIn("account-b")),
+  },
+  {
+    change: "the account began to change and the next check failed",
+    apply: () => changeAccount({ status: "unavailable" }),
   },
   {
     change: "the session signs out",
-    apply: () => {
-      identity = { status: "anonymous" };
-    },
+    apply: () => changeAccount({ status: "anonymous" }),
   },
 ])(
   "keeps the saved switch but leaves the device alone when $change during the save",
@@ -271,7 +284,7 @@ test("applies the saved decision to the device when the account was verified dur
   await waitFor(() =>
     expect(saveAccountAnalyticsPreference).toHaveBeenCalledTimes(1)
   );
-  identity = signedIn("account-a");
+  changeAccount(signedIn("account-a"));
   settle({ data: savedFor("2026-11-08T10:15:30.123Z") });
 
   await waitForSavedFeedback(view);
@@ -293,13 +306,114 @@ test("leaves the device alone when the save was recorded for an account other th
   await waitFor(() =>
     expect(saveAccountAnalyticsPreference).toHaveBeenCalledTimes(1)
   );
-  identity = signedIn("account-b");
+  changeAccount(signedIn("account-b"));
   settle({ data: savedFor("2026-11-08T10:15:30.123Z", "account-a") });
 
   await waitForSavedFeedback(view);
   expect(preferenceSwitch.getAttribute("aria-checked")).toBe("true");
   expect(applyAccountDecision).not.toHaveBeenCalled();
 });
+
+const accepting = ["necessary", "analytics"];
+const savedChoiceAt = "2026-11-02T09:30:00.000Z";
+
+/** Toggles the preference, runs `during` before the save answers. */
+const toggleDuring = async (
+  { granted }: { readonly granted: boolean },
+  during: (view: ReturnType<typeof render>) => void
+) => {
+  const settle = deferSave();
+  const view = renderRow({ status: "available", granted });
+  fireEvent.click(getSwitch(view));
+  await waitFor(() =>
+    expect(saveAccountAnalyticsPreference).toHaveBeenCalledTimes(1)
+  );
+  during(view);
+  await act(async () => settle({ data: savedFor("2026-11-08T10:15:30.123Z") }));
+  return applyAccountDecision.mock.calls.map(
+    ([decision]) => decision.analytics
+  );
+};
+
+test.each(["pending", "unavailable"] as const)(
+  "applies a saved choice to the device while the session check is %s",
+  async (status) => {
+    identity = { status };
+    writeConsentCookie(savedChoiceAt, accepting);
+    expect(await toggleDuring({ granted: true }, () => undefined)).toEqual([
+      false,
+    ]);
+
+    cleanup();
+    applyAccountDecision.mockClear();
+    saveAccountAnalyticsPreference.mockClear();
+    expect(await toggleDuring({ granted: false }, () => undefined)).toEqual([
+      true,
+    ]);
+  }
+);
+
+test.each([
+  {
+    during: "an earlier account grant reaches the device",
+    // Written by the account's decision, so never announced as the visitor's.
+    run: () => writeConsentCookie("2026-11-01T08:00:00.000Z", accepting),
+    before: [],
+  },
+  {
+    during: "the visitor changes another cookie category",
+    run: () => {
+      writeConsentCookie("2026-11-08T10:15:29.000Z", [
+        ...accepting,
+        "marketing",
+      ]);
+      announceVisitorConsentChange();
+    },
+    before: accepting,
+  },
+  {
+    during: "the visitor leaves the page",
+    run: (view: ReturnType<typeof render>) => view.unmount(),
+    before: accepting,
+  },
+  {
+    during: "the session signs out",
+    run: () => changeAccount({ status: "anonymous" }),
+    before: accepting,
+  },
+])("withdraws on the device although $during meanwhile", async (testCase) => {
+  writeConsentCookie(savedChoiceAt, testCase.before);
+
+  expect(await toggleDuring({ granted: true }, testCase.run)).toEqual([false]);
+});
+
+test("withdraws on the device although a stale check still names another account", async () => {
+  identity = signedIn("account-b");
+  writeConsentCookie(savedChoiceAt, accepting);
+
+  expect(await toggleDuring({ granted: true }, () => undefined)).toEqual([
+    false,
+  ]);
+});
+
+test.each([
+  {
+    during: "the visitor accepts analytics on the device",
+    run: () => {
+      writeConsentCookie("2026-11-08T10:15:29.000Z", accepting);
+      announceVisitorConsentChange();
+    },
+  },
+  {
+    during: "another account signs in",
+    run: () => changeAccount(signedIn("account-b")),
+  },
+])(
+  "leaves the device alone when $during during a withdrawal",
+  async ({ run }) => {
+    expect(await toggleDuring({ granted: true }, run)).toEqual([]);
+  }
+);
 
 test("reverts to the last saved decision, not the initial one", async () => {
   const view = renderRow({ status: "available", granted: false });
