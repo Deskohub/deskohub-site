@@ -146,10 +146,11 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
     const securityToken = randomBytes(32).toString("hex");
     const hostedPage = yield* Effect.try({
       try: () => new URL(mockHostedPaymentPath, input.resultUrl),
-      catch: () =>
+      catch: (cause) =>
         new CheckoutError({
           code: "checkout_failed",
           message: "The test payment page URL could not be created.",
+          cause,
         }),
     });
     hostedPage.searchParams.set("paymentId", providerOrderId);

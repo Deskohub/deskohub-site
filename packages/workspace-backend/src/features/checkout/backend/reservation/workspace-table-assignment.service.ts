@@ -455,9 +455,10 @@ export class WorkspaceTableAssignmentService extends Context.Service<
                   !(yield* moves.value
                     .move(move)
                     .pipe(
-                      Effect.catch(() =>
+                      Effect.catch((cause) =>
                         Effect.logWarning(
-                          "Unlimited pass day move was not completed"
+                          "Unlimited pass day move was not completed",
+                          { cause }
                         ).pipe(Effect.as(false))
                       )
                     ))

@@ -54,8 +54,10 @@ export const makeCapturePaymentAnalytics = <E, R>(
     (effect) =>
       effect.pipe(
         Effect.provide(checkoutAnalytics),
-        catchRecoverableCause(() =>
-          Effect.logWarning("Checkout payment analytics were not captured")
+        catchRecoverableCause((cause) =>
+          Effect.logWarning("Checkout payment analytics were not captured", {
+            cause,
+          })
         )
       )
   );

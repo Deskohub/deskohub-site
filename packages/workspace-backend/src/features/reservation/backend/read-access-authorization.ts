@@ -3,6 +3,7 @@ import type { CustomerAccountId } from "@deskohub/workspace-domain/features/acco
 import {
   CustomerAccountAccessError,
   customerAccountUnavailable,
+  isCustomerAccountRefusal,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/invitee-email";
@@ -10,6 +11,7 @@ import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Cause, Effect, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { reservationInvitees } from "../../../db/schema";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import type { CustomerAccountSession } from "../../account/auth/customer-account-session";
 import { requireAccountActivity } from "../../account/backend/customer-account-activity";
 import { CustomerAccountLinkRepository } from "../../account/backend/customer-account-link.repository";
@@ -187,9 +189,18 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
           customer.failure.reason !== "unavailable")
           ? Effect.succeed(Option.none<ReservationViewer>())
           : Effect.fail(customer.failure);
-      const account = yield* identity.pipe(Effect.option);
+      // `refused` reports the failure when the customer check failed too.
+      const logLostAccount = <E>(failure: E) =>
+        Result.isFailure(customer) || isCustomerAccountRefusal(failure)
+          ? Effect.void
+          : logUnavailableFailure("invalid_link", failure);
+      const account = yield* identity.pipe(
+        Effect.tapError(logLostAccount),
+        Effect.option
+      );
       if (Option.isNone(account)) return yield* refused;
       const linked = yield* linkedCustomer(account.value.accountId).pipe(
+        Effect.tapError(logLostAccount),
         Effect.option
       );
       const invited = yield* signedInInvitee(

@@ -200,15 +200,25 @@ const accessCookie = Effect.gen(function* () {
   });
 }).pipe(Effect.provide(configuration));
 
-/** Calls the real handlers for a signed-in customer; every query fails. */
+/**
+ * Calls the real handlers for a signed-in customer. The first
+ * `answeredQueries` queries find no row, and every later one fails.
+ */
 type Call = (
   client: Client
 ) => Effect.Effect<unknown, { readonly _tag: string }>;
 
-const run = async (use: Call) => {
+const run = async (use: Call, answeredQueries = 0) => {
   const { lines, layer: log } = capturedCloudLog();
-  const database = await makeRecordingWorkspaceDatabase();
-  database.failNextQueriesWith(databaseFailure(), Number.POSITIVE_INFINITY);
+  let queries = 0;
+  const failLaterQueries = () =>
+    database.failNextQueriesWith(databaseFailure(), Number.POSITIVE_INFINITY);
+  const database = await makeRecordingWorkspaceDatabase(() => {
+    queries += 1;
+    if (queries === answeredQueries) failLaterQueries();
+    return [];
+  });
+  if (answeredQueries === 0) failLaterQueries();
   const orderAccess = await Effect.runPromise(accessCookie);
   const result = await makeClient().pipe(
     Effect.flatMap(use),
@@ -266,7 +276,7 @@ const run = async (use: Call) => {
     Effect.result,
     Effect.runPromise
   );
-  return { result, lines };
+  return { result, lines, orderAccess };
 };
 
 // Nothing outside the process answers: a call must fail on the database.
@@ -308,6 +318,23 @@ const release = {
   documents,
   method: "card",
   provider: "nexi",
+} as const;
+
+const passTerms = (["cs-CZ", "en-US"] as const).map((locale) => ({
+  locale,
+  ...documents,
+}));
+const passOrder = {
+  orderId,
+  terms: passTerms,
+  locale: "cs-CZ",
+  buyerEmail: testEmailAddress("failure-logging"),
+} as const;
+const unpaidPass = {
+  orderId,
+  terms: passTerms,
+  productKind: "entry-pack",
+  displayedPriceFingerprint: documentHash,
 } as const;
 
 const refused: readonly (readonly [string, string, Call])[] = [
@@ -458,6 +485,17 @@ const refused: readonly (readonly [string, string, Call])[] = [
     (client) => client("Passes.cancelUnlimitedAutoRenewal", { orderId }),
   ],
   [
+    "PassesCheckout.pay",
+    "PassCheckoutRefused",
+    (client) =>
+      client("PassesCheckout.pay", {
+        ...unpaidPass,
+        provider: "nexi",
+        accepted: true,
+        acceptedDocuments: [],
+      }),
+  ],
+  [
     "PassesCheckout.refreshPurchaseStatus",
     "PassCheckoutRefused",
     (client) =>
@@ -558,6 +596,33 @@ const answered: readonly (readonly [string, unknown, Call])[] = [
     (client) => client("Passes.resendEntryPackInvitation", { orderId }),
   ],
   [
+    "PassesCheckout.beginEntryPack",
+    { result: { checkout: { status: "signed_out" } } },
+    (client) =>
+      client("PassesCheckout.beginEntryPack", {
+        ...passOrder,
+        product: { kind: "entry-pack", tier: "open-space", size: 5 },
+      }),
+  ],
+  [
+    "PassesCheckout.beginUnlimited",
+    { result: { checkout: { status: "signed_out" } } },
+    (client) =>
+      client("PassesCheckout.beginUnlimited", {
+        ...passOrder,
+        selection: {
+          startDate: "2099-07-01",
+          tier: "open-space",
+          coffee: false,
+        },
+      }),
+  ],
+  [
+    "PassesCheckout.reprice",
+    { result: { checkout: { status: "signed_out" } } },
+    (client) => client("PassesCheckout.reprice", unpaidPass),
+  ],
+  [
     "WebMcp.prepareQuote",
     { _tag: "Refused", error: { code: "service_unavailable" } },
     (client) => client("WebMcp.prepareQuote", { input: {} }),
@@ -572,6 +637,19 @@ describe("a call that answers an ordinary value although every query fails", () 
       expectDatabaseFailureLogged(rpc, lines);
     });
   }
+});
+
+test("the door code page logs a read that fails after the call's first one", async () => {
+  const { result, lines, orderAccess } = await run(
+    (client) => client("ReservationAccess.state", { orderId }),
+    1
+  );
+  expect(result).toMatchObject({
+    _tag: "Success",
+    success: { state: "unavailable", reason: "lookup-failed" },
+  });
+  expectDatabaseFailureLogged("ReservationAccess.state", lines);
+  expect(lines.join("\n")).not.toContain(orderAccess);
 });
 
 test("the status page logs the failure it answers beside its steps' own lines", async () => {
