@@ -369,6 +369,29 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ).toMatchObject({ status: "checking" });
     });
 
+    test("says a declined payment's page is open until its window ends", async () => {
+      const { orderId } = await seedOrder({ paymentState: "failed" });
+      const viewAfter = (
+        minutes: number,
+        outcome: "confirmed_unpaid" | "declined"
+      ) =>
+        view(orderId, {
+          recover: () => Effect.succeed(outcome),
+          viewedAt: now.add({ minutes }),
+        });
+
+      expect(await viewAfter(29, "declined")).toMatchObject({
+        status: "failed",
+        paymentPageOpen: true,
+      });
+      expect(await viewAfter(30, "declined")).not.toHaveProperty(
+        "paymentPageOpen"
+      );
+      expect(await viewAfter(29, "confirmed_unpaid")).not.toHaveProperty(
+        "paymentPageOpen"
+      );
+    });
+
     test.each(cardPaymentProviders)(
       "asks %s about a payment that is open or ended unpaid",
       async (provider) => {

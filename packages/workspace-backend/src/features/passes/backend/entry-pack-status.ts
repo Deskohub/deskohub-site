@@ -1,5 +1,6 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { isCardPaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
+import { getPaymentAttemptAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import {
   isEndedUnpaidPaymentState,
   type OrderId,
@@ -319,12 +320,22 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
         ? `/${row.locale}/passes/unlimited?order=${orderId}&step=pay`
         : getEntryPackPayPath(row.locale, orderId);
   }
+  // Another card can still pay a declined order on its open payment page. The
+  // provider doesn't always say when that page closed, so its window decides.
+  const paymentPageOpen =
+    priorDeclined &&
+    row.attempt &&
+    Temporal.Instant.compare(
+      now,
+      getPaymentAttemptAbandonmentCutoff(row.attempt)
+    ) < 0;
   return {
     ...details,
     status:
       row.paymentState === "cancelled" || row.paymentState === "expired"
         ? row.paymentState
         : "failed",
+    ...(paymentPageOpen && { paymentPageOpen }),
     ...(retryPath && {
       retryPath,
       ...(viewer === "buyer" &&

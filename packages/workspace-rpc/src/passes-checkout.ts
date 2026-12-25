@@ -326,6 +326,8 @@ const ended = <Status extends "cancelled" | "expired" | "failed">(
   Schema.Struct({
     status: Schema.Literal(status),
     ...passDetails,
+    /** The declined order can still be paid with another card at the provider. */
+    paymentPageOpen: Schema.optionalKey(Schema.Literal(true)),
     retryPath: Schema.optionalKey(Schema.NonEmptyString),
     priorPaymentAttemptId: Schema.optionalKey(Schema.NonEmptyString),
   });
