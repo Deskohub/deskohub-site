@@ -194,7 +194,6 @@ export {
 export {
   DhwVersion,
   type DhwVersion as DhwVersionType,
-  dhwTeamTableHeader,
   dhwVersionHeader,
   MinimumDhwVersion,
   OutdatedDhwRefusal,
@@ -890,6 +889,7 @@ export {
   type StartCliAuthentication as StartCliAuthenticationType,
   StartedCliAuthentication,
   type StartedCliAuthentication as StartedCliAuthenticationType,
+  teamTableMinimumDhwVersion,
   toAdministrationActorName,
   WORKSPACE_ADMIN_API_VERSION,
 } from "./workspace-admin-api";

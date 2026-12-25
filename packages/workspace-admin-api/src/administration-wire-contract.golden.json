@@ -1,5 +1,4 @@
 {
-  "dhwTeamTableHeader": "x-dhw-team-table",
   "dhwVersionHeader": "x-dhw-version",
   "groups": {
     "cli": {
@@ -1481,6 +1480,7 @@
           }
         },
         "middleware": [
+          "@deskohub/workspace-admin-api/CliClientCompatibility",
           "@deskohub/workspace-admin-api/AdministrationActionRecord",
           "@deskohub/workspace-admin-api/AdministrationAuthentication"
         ],
@@ -1488,13 +1488,19 @@
           "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
             "kind": "read",
             "idempotent": true
-          }
+          },
+          "@deskohub/workspace-admin-api/MinimumDhwVersion": {
+            "_tag": "Some",
+            "value": "1.43.0"
+          },
+          "@deskohub/workspace-admin-api/OutdatedDhwRefusal": "CliServiceUnavailable"
         },
         "effectiveAnnotations": {
           "minimumDhwVersion": {
-            "_tag": "None"
+            "_tag": "Some",
+            "value": "1.43.0"
           },
-          "outdatedDhwRefusal": "CliInputInvalid"
+          "outdatedDhwRefusal": "CliServiceUnavailable"
         },
         "operation": {
           "tags": [
@@ -2090,6 +2096,16 @@
                 }
               }
             },
+            "400": {
+              "description": "CliInputInvalid",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliInputInvalidEncoded"
+                  }
+                }
+              }
+            },
             "401": {
               "description": "CliSessionUnauthorized",
               "content": {
@@ -2444,14 +2460,14 @@
           },
           "@deskohub/workspace-admin-api/MinimumDhwVersion": {
             "_tag": "Some",
-            "value": "1.36.1"
+            "value": "1.43.0"
           },
           "@deskohub/workspace-admin-api/OutdatedDhwRefusal": "CliServiceUnavailable"
         },
         "effectiveAnnotations": {
           "minimumDhwVersion": {
             "_tag": "Some",
-            "value": "1.36.1"
+            "value": "1.43.0"
           },
           "outdatedDhwRefusal": "CliServiceUnavailable"
         },
@@ -10957,6 +10973,7 @@
           "query": null
         },
         "middleware": [
+          "@deskohub/workspace-admin-api/CliClientCompatibility",
           "@deskohub/workspace-admin-api/AdministrationActionRecord",
           "@deskohub/workspace-admin-api/AdministrationAuthentication"
         ],
@@ -10964,13 +10981,19 @@
           "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
             "kind": "read",
             "idempotent": true
-          }
+          },
+          "@deskohub/workspace-admin-api/MinimumDhwVersion": {
+            "_tag": "Some",
+            "value": "1.43.0"
+          },
+          "@deskohub/workspace-admin-api/OutdatedDhwRefusal": "CliServiceUnavailable"
         },
         "effectiveAnnotations": {
           "minimumDhwVersion": {
-            "_tag": "None"
+            "_tag": "Some",
+            "value": "1.43.0"
           },
-          "outdatedDhwRefusal": "CliInputInvalid"
+          "outdatedDhwRefusal": "CliServiceUnavailable"
         },
         "operation": {
           "tags": [
@@ -12618,6 +12641,16 @@
                 }
               }
             },
+            "400": {
+              "description": "CliInputInvalid",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliInputInvalidEncoded"
+                  }
+                }
+              }
+            },
             "401": {
               "description": "CliSessionUnauthorized",
               "content": {
@@ -12859,6 +12892,7 @@
           }
         },
         "middleware": [
+          "@deskohub/workspace-admin-api/CliClientCompatibility",
           "@deskohub/workspace-admin-api/AdministrationActionRecord",
           "@deskohub/workspace-admin-api/AdministrationAuthentication"
         ],
@@ -12866,13 +12900,19 @@
           "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
             "kind": "read",
             "idempotent": true
-          }
+          },
+          "@deskohub/workspace-admin-api/MinimumDhwVersion": {
+            "_tag": "Some",
+            "value": "1.43.0"
+          },
+          "@deskohub/workspace-admin-api/OutdatedDhwRefusal": "CliServiceUnavailable"
         },
         "effectiveAnnotations": {
           "minimumDhwVersion": {
-            "_tag": "None"
+            "_tag": "Some",
+            "value": "1.43.0"
           },
-          "outdatedDhwRefusal": "CliInputInvalid"
+          "outdatedDhwRefusal": "CliServiceUnavailable"
         },
         "operation": {
           "tags": [
@@ -13397,6 +13437,16 @@
                 }
               }
             },
+            "400": {
+              "description": "CliInputInvalid",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliInputInvalidEncoded"
+                  }
+                }
+              }
+            },
             "401": {
               "description": "CliSessionUnauthorized",
               "content": {
@@ -13435,6 +13485,7 @@
           "query": null
         },
         "middleware": [
+          "@deskohub/workspace-admin-api/CliClientCompatibility",
           "@deskohub/workspace-admin-api/AdministrationActionRecord",
           "@deskohub/workspace-admin-api/AdministrationAuthentication"
         ],
@@ -13442,13 +13493,19 @@
           "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
             "kind": "read",
             "idempotent": true
-          }
+          },
+          "@deskohub/workspace-admin-api/MinimumDhwVersion": {
+            "_tag": "Some",
+            "value": "1.43.0"
+          },
+          "@deskohub/workspace-admin-api/OutdatedDhwRefusal": "CliServiceUnavailable"
         },
         "effectiveAnnotations": {
           "minimumDhwVersion": {
-            "_tag": "None"
+            "_tag": "Some",
+            "value": "1.43.0"
           },
-          "outdatedDhwRefusal": "CliInputInvalid"
+          "outdatedDhwRefusal": "CliServiceUnavailable"
         },
         "operation": {
           "tags": [
@@ -14268,6 +14325,16 @@
                       "calendar"
                     ],
                     "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "CliInputInvalid",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliInputInvalidEncoded"
                   }
                 }
               }
@@ -19156,6 +19223,7 @@
           "query": null
         },
         "middleware": [
+          "@deskohub/workspace-admin-api/CliClientCompatibility",
           "@deskohub/workspace-admin-api/AdministrationActionRecord",
           "@deskohub/workspace-admin-api/AdministrationAuthentication"
         ],
@@ -19304,6 +19372,11 @@
               }
             }
           },
+          "@deskohub/workspace-admin-api/MinimumDhwVersion": {
+            "_tag": "Some",
+            "value": "1.43.0"
+          },
+          "@deskohub/workspace-admin-api/OutdatedDhwRefusal": "CliServiceUnavailable",
           "effect/http-api/HttpApi/PayloadParseOptions": {
             "errors": "all",
             "onExcessProperty": "error"
@@ -19311,9 +19384,10 @@
         },
         "effectiveAnnotations": {
           "minimumDhwVersion": {
-            "_tag": "None"
+            "_tag": "Some",
+            "value": "1.43.0"
           },
-          "outdatedDhwRefusal": "CliInputInvalid"
+          "outdatedDhwRefusal": "CliServiceUnavailable"
         },
         "operation": {
           "tags": [
@@ -19394,6 +19468,16 @@
                       "createdCodeId"
                     ],
                     "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "CliInputInvalid",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliInputInvalidEncoded"
                   }
                 }
               }

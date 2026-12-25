@@ -11,6 +11,8 @@ import {
   CliServiceUnavailable,
   CliSessionId,
   CurrentAdministrationCaller,
+  dhwVersionHeader,
+  teamTableMinimumDhwVersion,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
 import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
@@ -197,6 +199,7 @@ const call = (
       headers: {
         authorization: "Bearer synthetic",
         "content-type": "application/json",
+        [dhwVersionHeader]: teamTableMinimumDhwVersion,
       },
     })
   );

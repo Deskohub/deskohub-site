@@ -128,7 +128,6 @@ import {
   CliSessionUnauthorized,
   CliStandaloneAccessCodeCleanupRequired,
   CliStandaloneAccessCodeReconciled,
-  dhwTeamTableHeader,
   dhwVersionHeader,
   type ExchangeCliGrantType,
   type GrantedCliSessionType,
@@ -820,7 +819,6 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
       transformClient: HttpClient.mapRequest(
         HttpClientRequest.setHeaders({
           ...requestHeaders,
-          [dhwTeamTableHeader]: "1",
           [dhwVersionHeader]: DHW_VERSION,
           ...(accessToken && {
             authorization: `Bearer ${Redacted.value(accessToken)}`,
@@ -889,7 +887,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.listReservations({ query })
           ),
-          Effect.mapError(sanitizeSessionError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getReservation: Effect.fn("WorkspaceAdminApiClient.getReservation")(
@@ -1054,7 +1052,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.getCustomer({ params: { customerId } })
           ),
-          Effect.mapError(sanitizeSessionError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getCustomerReservationActivity: Effect.fn(
@@ -1088,7 +1086,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
               query,
             })
           ),
-          Effect.mapError(sanitizeSessionError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getDiscountDashboard: Effect.fn(
@@ -1098,7 +1096,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
         Effect.flatMap((authorized) =>
           authorized.administration.getDiscountDashboard({})
         ),
-        Effect.mapError(sanitizeSessionError)
+        Effect.mapError(sanitizeVersionedSessionError)
       )
     ),
     listDiscountGroups: Effect.fn("WorkspaceAdminApiClient.listDiscountGroups")(
@@ -1264,7 +1262,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.listInvoices({ query })
           ),
-          Effect.mapError(sanitizeInvoiceListError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getInvoice: Effect.fn("WorkspaceAdminApiClient.getInvoice")(
@@ -1423,7 +1421,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
             })
           ),
           retryLedgerMutation(20),
-          Effect.mapError(sanitizeMutationError)
+          Effect.mapError(sanitizeVersionedMutationError)
         )
     ),
     renameSession: Effect.fn("WorkspaceAdminApiClient.renameSession")(
@@ -2105,12 +2103,12 @@ const sanitizeResourceError = (
   cause instanceof CliResourceNotFound ? cause : sanitizeSessionError(cause);
 
 /**
- * Invoice reads and the reservation detail and cancellation require a
- * minimum `dhw`. The server refuses an older one with
+ * Some operations require a minimum `dhw`, such as invoice and reservation
+ * reads and discount changes. The server refuses an older one with
  * `CliServiceUnavailable`, which released binaries already decode; a
  * `CliInputInvalid` refusal keeps its message the same way.
  */
-const sanitizeInvoiceListError = (
+const sanitizeVersionedSessionError = (
   cause:
     | CliInputInvalid
     | CliServiceUnavailable
@@ -2167,6 +2165,21 @@ const sanitizeMutationError = (
   }
   return sanitizeResourceError(cause);
 };
+
+const sanitizeVersionedMutationError = (
+  cause:
+    | CliInputInvalid
+    | CliMutationInProgress
+    | CliMutationRejected
+    | CliResourceNotFound
+    | CliServiceUnavailable
+    | CliSessionUnauthorized
+    | HttpClientError.HttpClientError
+    | Schema.SchemaError
+) =>
+  cause instanceof CliInputInvalid
+    ? new CliApiRequestError({ message: cause.message })
+    : sanitizeMutationError(cause);
 
 const sanitizeRejectedError = (
   cause:
