@@ -1033,7 +1033,7 @@ describe.skipIf(!testDatabase)(
             staleCancellingBefore: Temporal.Now.instant(),
             pendingPaymentCancellation: {
               paymentAttemptId: qr.id,
-              failureCode: "admin_forced_payment_cancellation",
+              failureCode: "renamed_code",
             },
           });
         }).pipe(

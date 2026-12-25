@@ -49,7 +49,7 @@ import {
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
 import { resolveFioRecoverySettlement } from "./fio-payment-settlement.repository";
-import { isOperatorCancelled } from "./payment-lifecycle.repository";
+import { isCancelledOnRequest } from "./payment-lifecycle.repository";
 
 /**
  * Availability and table assignment treat an unpaid hold past its deadline as
@@ -101,8 +101,8 @@ export class LatePaymentRecoveryProcessingError extends Data.TaggedError(
 }> {}
 
 /**
- * An operator cancelled the reservation, so its late payment settles only as
- * a refund.
+ * Staff or the customer cancelled the reservation, so its late payment settles
+ * only as a refund.
  */
 export class LatePaymentRecoveryCancelledError extends Data.TaggedError(
   "LatePaymentRecoveryCancelledError"
@@ -653,7 +653,7 @@ const settleLockedRecovery = Effect.fnUntraced(function* (
   yield* requireSettlementHold(input, reservation);
 
   if (input.state === "recovered") {
-    yield* requireNoOperatorCancellation(input, reservation);
+    yield* requireNoRequestedCancellation(input, reservation);
     yield* requireNoNewerCheckoutReservation(input, reservation);
     yield* ReferralInvitationLedger.ensureFirstPaid({
       dotyposCustomerId: reservation.dotyposCustomerId,
@@ -758,17 +758,17 @@ export const refundRecoveriesForCancellation = Effect.fnUntraced(function* (
   }
 });
 
-/** An operator's cancellation stands, so its late payment is not recovered. */
-const requireNoOperatorCancellation = (
+/** A requested cancellation stands, so its late payment is not recovered. */
+const requireNoRequestedCancellation = (
   input: RecoverySettlement,
   reservation: WorkspaceReservationRow
 ) =>
-  isOperatorCancelled(reservation)
+  isCancelledOnRequest(reservation)
     ? Effect.fail(
         new LatePaymentRecoveryCancelledError({
           paymentAttemptId: input.paymentAttemptId,
           message:
-            "An operator cancelled the reservation, so its late payment can only be refunded.",
+            "Staff or the customer cancelled the reservation, so its late payment can only be refunded.",
         })
       )
     : Effect.void;

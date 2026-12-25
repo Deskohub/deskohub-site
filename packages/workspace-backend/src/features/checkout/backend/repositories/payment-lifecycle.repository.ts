@@ -104,18 +104,14 @@ export const administrationForcedPaymentCancellationFailureCode =
   "admin_forced_payment_cancellation";
 
 /**
- * Whether an operator cancelled the reservation, with or without force. Its
- * late payment is never recovered into a booking.
+ * Whether staff cancelled the reservation or the customer withdrew from it.
+ * Its late payment is never recovered into a booking.
  */
-export const isOperatorCancelled = (
-  reservation: Pick<
-    WorkspaceReservationRow,
-    "cancellationCause" | "failureCode"
-  >
-) =>
-  reservation.cancellationCause === "operator" ||
-  reservation.failureCode ===
-    administrationForcedPaymentCancellationFailureCode;
+export const isCancelledOnRequest = ({
+  cancellationCause,
+}: Pick<WorkspaceReservationRow, "cancellationCause">) =>
+  cancellationCause === "operator" ||
+  cancellationCause === "customer_withdrawal";
 
 const ensureEntryPackPayment = Effect.fnUntraced(function* (input: {
   readonly reservationId: WorkspaceReservationId;
@@ -322,9 +318,8 @@ const canRecoverPublicReservation = (
   windowIncludesAttempt(window, reservation.activePaymentAttemptId) &&
   reservation.paymentState !== "paid" &&
   reservation.reservationState !== "confirmed" &&
-  !isOperatorCancelled(reservation) &&
-  reservation.cancellationCause !== "checkout_superseded" &&
-  reservation.cancellationCause !== "customer_withdrawal";
+  !isCancelledOnRequest(reservation) &&
+  reservation.cancellationCause !== "checkout_superseded";
 
 const admitLatePublicSettlement = Effect.fnUntraced(function* (
   input: Parameters<IPaymentLifecycleRepository["markPaid"]>[0],
@@ -1609,12 +1604,6 @@ export class PaymentLifecycleRepository extends Context.Service<
         function* (
           input: Parameters<IPaymentLifecycleRepository["markTerminal"]>[0]
         ) {
-          if (
-            input.failureCode ===
-            administrationForcedPaymentCancellationFailureCode
-          ) {
-            return yield* terminalTransitions.markTerminal(input);
-          }
           return yield* transaction(
             Effect.gen(function* () {
               const [window] = yield* db
