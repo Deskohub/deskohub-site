@@ -20,26 +20,6 @@ const mirrored: ReadonlyArray<readonly [string, Schema.Top, Schema.Top]> = [
     AdminApi.AdministrationReservationSortDirection,
   ],
   [
-    "AdministrationWorkspaceReservationId",
-    Contract.AdministrationWorkspaceReservationId,
-    AdminApi.AdministrationWorkspaceReservationId,
-  ],
-  [
-    "AdministrationDotyposCustomerId",
-    Contract.AdministrationDotyposCustomerId,
-    AdminApi.AdministrationDotyposCustomerId,
-  ],
-  [
-    "AdministrationDotyposReservationId",
-    Contract.AdministrationDotyposReservationId,
-    AdminApi.AdministrationDotyposReservationId,
-  ],
-  [
-    "AdministrationDotyposTableId",
-    Contract.AdministrationDotyposTableId,
-    AdminApi.AdministrationDotyposTableId,
-  ],
-  [
     "AdministrationReservationFamily",
     Contract.AdministrationReservationFamily,
     AdminApi.AdministrationReservationFamily,

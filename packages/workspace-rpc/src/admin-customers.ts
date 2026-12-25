@@ -1,28 +1,15 @@
+import {
+  AdministrationDotyposCustomerId,
+  AdministrationDotyposDiscountGroupId,
+  AdministrationDotyposReservationId,
+  AdministrationNexiOrderId,
+  AdministrationPaymentAttemptId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
 import { Temporal } from "@js-temporal/polyfill";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext, RequireAdministrator } from "./caller";
-
-// The administration API's index reaches i18n routing, so the identifiers
-// it brands are restated here under the same brands.
-const AdministrationDotyposCustomerId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposCustomerId")
-);
-const AdministrationDotyposDiscountGroupId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposDiscountGroupId")
-);
-const AdministrationDotyposReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposReservationId")
-);
-const AdministrationNexiOrderId = Schema.NonEmptyString.pipe(
-  Schema.brand("NexiOrderId")
-);
-const AdministrationPaymentAttemptId = Schema.NonEmptyString.pipe(
-  Schema.brand("PaymentAttemptId")
-);
-const AdministrationWorkspaceReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("WorkspaceReservationId")
-);
 
 const AdministrationMoney = Schema.Struct({
   value: Schema.Number,

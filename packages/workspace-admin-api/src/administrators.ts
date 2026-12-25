@@ -7,8 +7,8 @@ import {
   readOperation,
   readPreview,
 } from "./administration-operation";
+import { AdministrationAccountId } from "./identifiers";
 import {
-  AdministrationAccountId,
   administrationOperationGroup,
   CliMutationRejected,
   CliResourceNotFound,

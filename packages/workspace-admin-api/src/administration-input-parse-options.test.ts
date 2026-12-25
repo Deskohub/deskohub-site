@@ -15,9 +15,9 @@ import {
   HttpApiGroup,
 } from "effect/http-api";
 import { AdminCliCampaignsApi } from "./campaign-operation-endpoints";
+import { AdministrationAccountId } from "./identifiers";
 import {
   AdminCliAdministrationApi,
-  AdministrationAccountId,
   AdministrationActionRecord,
   AdministrationAuthentication,
   AdministrationStandaloneAccessCodeCreateRequest,

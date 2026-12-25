@@ -1,5 +1,10 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { administrationSources } from "@deskohub/workspace-admin-api/administration-source";
+import {
+  AdministrationDotyposCustomerId,
+  AdministrationInvoiceId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
 import { Temporal } from "@js-temporal/polyfill";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -12,16 +17,6 @@ import { CallerContext, RequireAdministrator } from "./caller";
 
 // The administration API's index reaches i18n routing, so the invoice
 // schemas it declares are restated here under the same brands and checks.
-const AdministrationInvoiceId = Schema.String.check(Schema.isUUID()).pipe(
-  Schema.brand("AdministrationInvoiceId")
-);
-const AdministrationDotyposCustomerId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposCustomerId")
-);
-const AdministrationWorkspaceReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("WorkspaceReservationId")
-);
-
 const isCalendarDate = (value: string) => {
   try {
     return Temporal.PlainDate.from(value).toString() === value;

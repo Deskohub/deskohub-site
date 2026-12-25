@@ -1,3 +1,9 @@
+import {
+  AdministrationDotyposCustomerId,
+  AdministrationDotyposReservationId,
+  AdministrationDotyposTableId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -9,9 +15,6 @@ import {
 import { StaffOrder } from "./admin-payments";
 import {
   AdministrationDiscountApplication,
-  AdministrationDotyposCustomerId,
-  AdministrationDotyposReservationId,
-  AdministrationDotyposTableId,
   AdministrationOverviewMetric,
   AdministrationReservationAccessGrant,
   AdministrationReservationAccessMutation,
@@ -30,7 +33,6 @@ import {
   AdministrationReservationWithdrawal,
   AdministrationUnsettledPayment,
   AdministrationWithdrawalRetryResult,
-  AdministrationWorkspaceReservationId,
 } from "./admin-reservation-contract";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";

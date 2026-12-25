@@ -1,3 +1,14 @@
+import {
+  AdministrationDiscountCodeClaimId,
+  AdministrationDiscountCodeId,
+  AdministrationDotyposCustomerId,
+  AdministrationDotyposDiscountGroupId,
+  AdministrationPaymentAttemptId,
+  AdministrationStoredDiscountId,
+  AdministrationVoucherClaimId,
+  AdministrationVoucherId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
 import { Temporal } from "@js-temporal/polyfill";
 import { Effect, Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -8,62 +19,6 @@ import { CallerContext, RequireAdministrator } from "./caller";
 // The admin API package's root pulls i18n and server modules into the RPC
 // bundle, so the discount mutation contract is restated here under the same
 // brands and checks. admin-discounts.test.ts keeps it in step with the API.
-
-const AdministrationWorkspaceReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("WorkspaceReservationId")
-).annotate({
-  identifier: "WorkspaceReservationId",
-  description: "Opaque identifier for a persisted Workspace reservation.",
-});
-
-const AdministrationPaymentAttemptId = Schema.NonEmptyString.pipe(
-  Schema.brand("PaymentAttemptId")
-).annotate({
-  identifier: "PaymentAttemptId",
-  description: "Opaque identifier for a persisted payment attempt.",
-});
-
-const AdministrationDotyposCustomerId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposCustomerId")
-).annotate({
-  identifier: "DotyposCustomerId",
-  description: "Opaque customer identifier assigned by Dotypos.",
-});
-
-const AdministrationDotyposDiscountGroupId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposDiscountGroupId")
-).annotate({
-  identifier: "DotyposDiscountGroupId",
-  description: "Opaque discount-group identifier assigned by Dotypos.",
-});
-
-const AdministrationDiscountCodeClaimId = Schema.NonEmptyString.pipe(
-  Schema.brand("DiscountCodeClaimId")
-).annotate({
-  identifier: "DiscountCodeClaimId",
-  description: "Opaque identifier for a discount-code claim lifecycle.",
-});
-
-const AdministrationStoredDiscountId = Schema.String.check(
-  Schema.isPattern(
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-  )
-)
-  .pipe(Schema.brand("DiscountId"))
-  .pipe(Schema.brand("StoredDiscountId"))
-  .annotate({ identifier: "StoredDiscountId" });
-
-const AdministrationDiscountCodeId = Schema.NonEmptyString.pipe(
-  Schema.brand("DiscountCodeId")
-).annotate({ identifier: "DiscountCodeId" });
-
-const AdministrationVoucherId = Schema.NonEmptyString.pipe(
-  Schema.brand("VoucherId")
-).annotate({ identifier: "VoucherId" });
-
-const AdministrationVoucherClaimId = Schema.NonEmptyString.pipe(
-  Schema.brand("VoucherClaimId")
-).annotate({ identifier: "VoucherClaimId" });
 
 const AdministrationMoney = Schema.Struct({
   value: Schema.Number,

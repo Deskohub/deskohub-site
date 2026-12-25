@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./administration-source": "./src/administration-source.ts",
     "./cowork-booking-link": "./src/cowork-booking-link.ts",
+    "./identifiers": "./src/identifiers.ts",
     "./site-time-zone": "./src/site-time-zone.ts"
   },
   "scripts": {

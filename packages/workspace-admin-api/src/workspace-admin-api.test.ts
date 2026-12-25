@@ -23,8 +23,15 @@ import {
 } from "./dhw-version";
 import { AdministrationCampaignDetail } from "./email-campaigns";
 import {
-  AdminCliInfo,
   AdministrationAccountId,
+  AdministrationDotyposCustomerId,
+  AdministrationDotyposDiscountGroupId,
+  AdministrationNexiOrderId,
+  AdministrationPassId,
+  AdministrationPaymentAttemptId,
+} from "./identifiers";
+import {
+  AdminCliInfo,
   AdministrationActionRecord,
   AdministrationActorEmail,
   AdministrationAuthentication,
@@ -37,19 +44,14 @@ import {
   AdministrationDiscountDashboard,
   AdministrationDiscountMutation,
   AdministrationDiscountMutationResult,
-  AdministrationDotyposCustomerId,
-  AdministrationDotyposDiscountGroupId,
   AdministrationInvoiceCreateInput,
   AdministrationInvoiceDetail,
   AdministrationInvoiceListItem,
-  AdministrationNexiOrderId,
   AdministrationOperation,
   AdministrationOrder,
   AdministrationOverview,
   AdministrationOverviewMetric,
-  AdministrationPassId,
   AdministrationPaymentAttempt,
-  AdministrationPaymentAttemptId,
   AdministrationReservationAccessGrant,
   AdministrationReservationAccessMutation,
   AdministrationReservationDetail,

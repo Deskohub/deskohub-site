@@ -1,3 +1,8 @@
+import {
+  AdministrationDiscountApplicationId,
+  AdministrationInvoiceId,
+  AdministrationPaymentAttemptId,
+} from "@deskohub/workspace-admin-api/identifiers";
 import { Temporal } from "@js-temporal/polyfill";
 import { Effect, Schema } from "effect";
 
@@ -51,53 +56,6 @@ export const AdministrationReservationSortDirection = Schema.Literals([
 ]);
 export type AdministrationReservationSortDirection =
   typeof AdministrationReservationSortDirection.Type;
-
-export const AdministrationWorkspaceReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("WorkspaceReservationId")
-).annotate({
-  identifier: "WorkspaceReservationId",
-  description: "Opaque identifier for a persisted Workspace reservation.",
-});
-export type AdministrationWorkspaceReservationId =
-  typeof AdministrationWorkspaceReservationId.Type;
-
-export const AdministrationDotyposCustomerId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposCustomerId")
-).annotate({
-  identifier: "DotyposCustomerId",
-  description: "Opaque customer identifier assigned by Dotypos.",
-});
-export type AdministrationDotyposCustomerId =
-  typeof AdministrationDotyposCustomerId.Type;
-
-export const AdministrationDotyposReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposReservationId")
-).annotate({
-  identifier: "DotyposReservationId",
-  description: "Opaque reservation identifier assigned by Dotypos.",
-});
-export type AdministrationDotyposReservationId =
-  typeof AdministrationDotyposReservationId.Type;
-
-export const AdministrationDotyposTableId = Schema.NonEmptyString.pipe(
-  Schema.brand("DotyposTableId")
-).annotate({
-  identifier: "DotyposTableId",
-  description: "Opaque table identifier assigned by Dotypos.",
-});
-export type AdministrationDotyposTableId =
-  typeof AdministrationDotyposTableId.Type;
-
-const AdministrationDiscountApplicationId = Schema.NonEmptyString.pipe(
-  Schema.brand("DiscountApplicationId")
-).annotate({
-  identifier: "DiscountApplicationId",
-  description: "Opaque identifier for an immutable discount application.",
-});
-
-const AdministrationInvoiceId = Schema.String.check(Schema.isUUID())
-  .pipe(Schema.brand("AdministrationInvoiceId"))
-  .annotate({ identifier: "AdministrationInvoiceId" });
 
 const AdministrationInvoiceNoticeState = Schema.Literals([
   "not_owed",
@@ -311,13 +269,6 @@ export const AdministrationReservationRestorationOwed = Schema.Struct({
 }).annotate({
   description:
     "What an earlier restore still owes the customer. Restoring the reservation again issues an owed invoice, and sends an owed email when sendRestorationEmail is true. Ask the operator whether to send an owed email or to end it with declineOwedRestorationEmail.",
-});
-
-const AdministrationPaymentAttemptId = Schema.NonEmptyString.pipe(
-  Schema.brand("PaymentAttemptId")
-).annotate({
-  identifier: "PaymentAttemptId",
-  description: "Opaque identifier for a persisted payment attempt.",
 });
 
 /**
