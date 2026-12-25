@@ -183,15 +183,21 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
       }
 
       // A read that failed can't tell a stranger from the customer.
-      const refused =
-        Result.isSuccess(customer) ||
-        (customer.failure instanceof CustomerAccountAccessError &&
-          customer.failure.reason !== "unavailable")
-          ? Effect.succeed(Option.none<ReservationViewer>())
-          : Effect.fail(customer.failure);
-      // `refused` reports the failure when the customer check failed too.
+      const customerCheckOutage =
+        Result.isFailure(customer) &&
+        !(
+          customer.failure instanceof CustomerAccountAccessError &&
+          customer.failure.reason !== "unavailable"
+        )
+          ? Option.some(customer.failure)
+          : Option.none();
+      const refused = Option.match(customerCheckOutage, {
+        onNone: () => Effect.succeed(Option.none<ReservationViewer>()),
+        onSome: Effect.fail,
+      });
+      // `refused` already reports an outage of the customer check.
       const logLostAccount = <E>(failure: E) =>
-        Result.isFailure(customer) || isCustomerAccountRefusal(failure)
+        Option.isSome(customerCheckOutage) || isCustomerAccountRefusal(failure)
           ? Effect.void
           : logUnavailableFailure("invalid_link", failure);
       const account = yield* identity.pipe(

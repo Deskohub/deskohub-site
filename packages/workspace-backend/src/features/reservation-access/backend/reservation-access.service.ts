@@ -32,11 +32,13 @@ import {
 export type ReservationAccessIssuanceOutcome = "rejected" | "uncertain";
 
 /**
- * Why the reservation itself can't get a new code: it has ended, or its span
- * doesn't fit an AlgoPIN. Every other issuance failure has none.
+ * Why the reservation itself can't get a new code: it has ended, it is no
+ * longer confirmed, or its span doesn't fit an AlgoPIN. Every other issuance
+ * failure has none.
  */
 export type ReservationAccessIssuanceRefusal =
   | "reservation-ended"
+  | "reservation-not-confirmed"
   | "unrepresentable-interval";
 
 export class ReservationAccessIssuanceError extends Data.TaggedError(
@@ -58,13 +60,16 @@ export class ReservationAccessIssuanceError extends Data.TaggedError(
 /**
  * Logs a door code that couldn't be issued when the call answers `answer`
  * instead of failing. A reservation that gets no code is a refusal, and a
- * code another request is issuing arrives on the next read.
+ * code another request is issuing, or has just claimed, arrives on the next
+ * read.
  */
 export const logIssuanceFailure = (
   answer: string,
   failure: ReservationAccessIssuanceError
 ) =>
-  failure.refusal !== undefined || failure.provisioning === "in_progress"
+  failure.refusal !== undefined ||
+  failure.provisioning === "in_progress" ||
+  failure.provisioning === "claim_changed"
     ? Effect.void
     : logUnavailableFailure(answer, failure);
 
@@ -453,6 +458,7 @@ export class ReservationAccessService extends Context.Service<
             reservationId: input.reservationId,
             outcome: "rejected",
             message: "The reservation is no longer confirmed.",
+            refusal: "reservation-not-confirmed",
           });
         }
 

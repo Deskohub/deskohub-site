@@ -8,6 +8,8 @@ import {
   IgloohomeRequestError,
   IgloohomeService,
 } from "@deskohub/igloohome";
+import { logIssuanceFailure } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
+import { capturedCloudLog } from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
 import { Effect, Layer, Logger, Result, Schema } from "effect";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
@@ -1096,6 +1098,53 @@ describe("ReservationAccessService", () => {
       );
     }
   });
+
+  test.each([
+    ["taken", { outcome: "uncertain", provisioning: "claim_changed" }],
+    [
+      "not_issuable",
+      { outcome: "rejected", refusal: "reservation-not-confirmed" },
+    ],
+  ] as const)(
+    "a grant that is %s when claimed gets no code, and is no fault",
+    async (claimed, expected) => {
+      const issueHourlyAlgoPin = mock(() =>
+        Effect.die("Igloohome must not be called")
+      );
+      const log = capturedCloudLog();
+      const failure = await Effect.gen(function* () {
+        const service = yield* ReservationAccessService;
+        return yield* service.issueForReservation(reservation).pipe(
+          Effect.tapError((error) => logIssuanceFailure("retry", error)),
+          Effect.flip
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            log.layer,
+            ReservationAccessService.Default.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.mock(ReservationAccessRepository, {
+                    findByReservationId: () => Effect.succeed(null),
+                    ensure: () =>
+                      Effect.succeed({ ...grant, state: "pending" as const }),
+                    claim: () => Effect.succeed(claimed),
+                  }),
+                  Layer.mock(IgloohomeService, { issueHourlyAlgoPin })
+                )
+              )
+            )
+          )
+        ),
+        Effect.runPromise
+      );
+
+      expect(failure).toMatchObject(expected);
+      expect(issueHourlyAlgoPin).not.toHaveBeenCalled();
+      expect(log.lines).toEqual([]);
+    }
+  );
 
   test("records an ambiguous provider result and never retries it", async () => {
     const markUncertain = mock(() => Effect.void);

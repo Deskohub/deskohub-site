@@ -18,12 +18,17 @@ import { eq, getColumnTable, getTableName } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
-import { orders, passPurchases, paymentAttempts } from "@/db/schema";
+import {
+  orders,
+  passAdministrationChanges,
+  passPurchases,
+  paymentAttempts,
+} from "@/db/schema";
 import {
   type CustomerAccountId,
   customerAccountIdSchema,
 } from "@/features/account/customer-account";
-import { orderIdSchema } from "@/features/order";
+import { type OrderId, orderIdSchema } from "@/features/order";
 import {
   syntheticDotyposCustomerId,
   workspaceFixtures,
@@ -626,7 +631,58 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           expect(await standing(recipient.accountId)).toEqual(kept);
         });
 
-        test("stays when a new pass names it during a run", async () => {
+        test("stays when its owner first signs in during a run", async () => {
+          const recipient = await arrange();
+          const signIn = await holdPostgresTransaction(
+            database().pool,
+            `update auth."user" set email_verified = true where id = $1`,
+            [recipient.accountId]
+          );
+          const run = runSweep();
+          try {
+            await waitForWaiters(1);
+          } finally {
+            await signIn.commit();
+          }
+
+          expect(await run).toMatchObject({ unusedGiftLogins: 0 });
+          expect(await standing(recipient.accountId)).toEqual(kept);
+        });
+
+        test.each(
+          Object.entries({
+            "a new pass": (
+              passId: OrderId,
+              holderAccountId: CustomerAccountId
+            ) =>
+              Effect.flatMap(WorkspaceTransaction, ({ db }) =>
+                db
+                  .update(passPurchases)
+                  .set({ holderAccountId })
+                  .where(eq(passPurchases.id, passId))
+              ),
+            "a new staff change": (
+              passId: OrderId,
+              holderAccountId: CustomerAccountId
+            ) =>
+              Effect.flatMap(WorkspaceTransaction, ({ db }) =>
+                db.insert(passAdministrationChanges).values({
+                  requestId: crypto.randomUUID(),
+                  passId,
+                  actorAccountId: buyer,
+                  actorAccountEmail: testEmailAddress("gift-administrator"),
+                  reason: "fixture",
+                  requestedAt: now,
+                  change: {
+                    _tag: "reassign",
+                    expectedHolderAccountId: buyer,
+                    expectedHolderVersion: 0,
+                    holderAccountId,
+                  },
+                })
+              ),
+          })
+        )("stays when %s names it during a run", async (_name, nameHolder) => {
           const recipient = await arrange();
           const nextPass = await insertGift(buyer, { status: "active" });
           await Effect.runPromise(
@@ -636,14 +692,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               const commit = yield* Deferred.make<void>();
               const next = yield* transaction(
                 Effect.gen(function* () {
-                  const { db } = yield* WorkspaceTransaction;
                   expect(
                     yield* holdPassHolderAccount(recipient.accountId)
                   ).toBe(true);
-                  yield* db
-                    .update(passPurchases)
-                    .set({ holderAccountId: recipient.accountId })
-                    .where(eq(passPurchases.id, nextPass));
+                  yield* nameHolder(nextPass, recipient.accountId);
                   yield* Deferred.succeed(held, undefined);
                   yield* Deferred.await(commit);
                 })

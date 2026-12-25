@@ -654,6 +654,7 @@ describe("ReservationAccessService", () => {
 
     for (const refusal of [
       "reservation-ended",
+      "reservation-not-confirmed",
       "unrepresentable-interval",
     ] as const) {
       const result = await runAccess({
@@ -745,7 +746,9 @@ describe("ReservationAccessService", () => {
   test("logs no error for a refused issuance or one already running", async () => {
     for (const refusal of [
       { refusal: "reservation-ended" },
+      { refusal: "reservation-not-confirmed" },
       { provisioning: "in_progress" },
+      { provisioning: "claim_changed" },
     ] as const) {
       const { problems } = await runAccess({
         authorized: true,

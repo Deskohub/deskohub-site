@@ -1072,6 +1072,7 @@ describe("CheckoutReferralService", () => {
   ] as const)(
     "reports a %s outage during evaluation as a provider failure, never a code verdict",
     async (_source, outage) => {
+      const log = capturedCloudLog();
       const quote = Effect.runSync(buildCoworkReservationQuote(reservation));
       let pricingAffirmationCount = 0;
       const layer = makeServiceLayer({
@@ -1089,10 +1090,13 @@ describe("CheckoutReferralService", () => {
         runAcceptCode(
           layer,
           tokenFor({ reservation, quote, bookedAt: payStateBookedAt })
-        )
+        ).pipe(Effect.provide(log.layer))
       );
       expect(result).toEqual({ status: "unavailable", reason: "provider" });
       expect(pricingAffirmationCount).toBe(0);
+      const errors = log.lines.filter((line) => line.includes('"ERROR"'));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(`"${outage._tag}"`);
     }
   );
 

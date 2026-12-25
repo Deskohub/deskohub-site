@@ -139,53 +139,55 @@ const { privateKey: calendarKey } = generateKeyPairSync("rsa", {
 });
 
 // Complete, so that a call fails on the database and not on a setting.
-const configuration = ConfigProvider.layer(
-  ConfigProvider.fromEnvRecord({
-    ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "test",
-    ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_test: "k".repeat(64),
-    CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32, 1).toString("base64url")}`,
-    CLOUDINARY_API_KEY: "synthetic-key",
-    CLOUDINARY_API_SECRET: "synthetic-secret",
-    DOTYPOS_API_TIMEOUT: "1000",
-    DOTYPOS_API_URL: "https://dotypos.invalid",
-    DOTYPOS_BRANCH_ID: "1",
-    DOTYPOS_CLIENT_ID: "synthetic-client",
-    DOTYPOS_CLIENT_SECRET: "synthetic-secret",
-    DOTYPOS_CLOUD_ID: "1",
-    DOTYPOS_EMPLOYEE_ID: "1",
-    DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
-    EMAIL_API_KEY: "synthetic-key",
-    FIO_RECEIVING_ACCOUNTS: JSON.stringify([
-      {
-        accountNumber: "2303459272",
-        bankCode: "2010",
-        readToken: "synthetic-token",
-      },
-    ]),
-    GOOGLE_CALENDAR_PRIVATE_KEY: calendarKey,
-    GOOGLE_CALENDAR_SALES_ID: "sales",
-    GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: testEmailAddress("calendar"),
-    GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "limitations",
-    IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "synthetic-device",
-    IGLOOHOME_API_TIMEOUT: "1000",
-    IGLOOHOME_API_URL: "https://igloohome.invalid",
-    IGLOOHOME_AUTH_URL: "https://igloohome.invalid",
-    IGLOOHOME_CLIENT_ID: "synthetic-client",
-    IGLOOHOME_CLIENT_SECRET: "synthetic-secret",
-    NEXI_API_KEY: "synthetic-key",
-    NEXI_API_ORIGIN: "https://nexi.invalid",
-    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic",
-    RESERVATION_ACCESS_TOKEN_SECRET: "s".repeat(64),
-    WORKSPACE_DEPLOYMENT_STAGE: "preview",
-    WORKSPACE_PUBLIC_ORIGIN: "https://workspace.invalid",
-    WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.invalid",
-    WORKSPACE_RESERVATION_HOLD_CLEANUP_TASKS_QUEUE_ID: "synthetic",
-    WORKSPACE_TASKS_AUDIENCE: "https://tasks.invalid",
-    WORKSPACE_TASKS_INVOKER_EMAIL: testEmailAddress("invoker"),
-    WORKSPACE_TASKS_LOCATION: "synthetic",
-    WORKSPACE_TASKS_PROJECT_ID: "synthetic",
-  })
-);
+const settings = {
+  ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "test",
+  ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_test: "k".repeat(64),
+  CHECKOUT_PAY_STATE_KEYS: `test:${Buffer.alloc(32, 1).toString("base64url")}`,
+  CLOUDINARY_API_KEY: "synthetic-key",
+  CLOUDINARY_API_SECRET: "synthetic-secret",
+  DOTYPOS_API_TIMEOUT: "1000",
+  DOTYPOS_API_URL: "https://dotypos.invalid",
+  DOTYPOS_BRANCH_ID: "1",
+  DOTYPOS_CLIENT_ID: "synthetic-client",
+  DOTYPOS_CLIENT_SECRET: "synthetic-secret",
+  DOTYPOS_CLOUD_ID: "1",
+  DOTYPOS_EMPLOYEE_ID: "1",
+  DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
+  EMAIL_API_KEY: "synthetic-key",
+  FIO_RECEIVING_ACCOUNTS: JSON.stringify([
+    {
+      accountNumber: "2303459272",
+      bankCode: "2010",
+      readToken: "synthetic-token",
+    },
+  ]),
+  GOOGLE_CALENDAR_PRIVATE_KEY: calendarKey,
+  GOOGLE_CALENDAR_SALES_ID: "sales",
+  GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: testEmailAddress("calendar"),
+  GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "limitations",
+  IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "synthetic-device",
+  IGLOOHOME_API_TIMEOUT: "1000",
+  IGLOOHOME_API_URL: "https://igloohome.invalid",
+  IGLOOHOME_AUTH_URL: "https://igloohome.invalid",
+  IGLOOHOME_CLIENT_ID: "synthetic-client",
+  IGLOOHOME_CLIENT_SECRET: "synthetic-secret",
+  NEXI_API_KEY: "synthetic-key",
+  NEXI_API_ORIGIN: "https://nexi.invalid",
+  NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic",
+  RESERVATION_ACCESS_TOKEN_SECRET: "s".repeat(64),
+  WORKSPACE_DEPLOYMENT_STAGE: "preview",
+  WORKSPACE_PUBLIC_ORIGIN: "https://workspace.invalid",
+  WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.invalid",
+  WORKSPACE_RESERVATION_HOLD_CLEANUP_TASKS_QUEUE_ID: "synthetic",
+  WORKSPACE_TASKS_AUDIENCE: "https://tasks.invalid",
+  WORKSPACE_TASKS_INVOKER_EMAIL: testEmailAddress("invoker"),
+  WORKSPACE_TASKS_LOCATION: "synthetic",
+  WORKSPACE_TASKS_PROJECT_ID: "synthetic",
+};
+const configuredWith = (overrides: Partial<typeof settings> = {}) =>
+  ConfigProvider.layer(
+    ConfigProvider.fromEnvRecord({ ...settings, ...overrides })
+  );
 
 const accessCookie = Effect.gen(function* () {
   const issuedAt = Date.now();
@@ -198,7 +200,7 @@ const accessCookie = Effect.gen(function* () {
       expiresAtEpochMilliseconds: issuedAt + 60_000,
     },
   });
-}).pipe(Effect.provide(configuration));
+}).pipe(Effect.provide(configuredWith()));
 
 /**
  * Calls the real handlers for a signed-in customer. The first
@@ -208,7 +210,11 @@ type Call = (
   client: Client
 ) => Effect.Effect<unknown, { readonly _tag: string }>;
 
-const run = async (use: Call, answeredQueries = 0) => {
+const run = async (
+  use: Call,
+  answeredQueries = 0,
+  configuration = configuredWith()
+) => {
   const { lines, layer: log } = capturedCloudLog();
   let queries = 0;
   const failLaterQueries = () =>
@@ -669,4 +675,46 @@ test("the status page logs the failure it answers beside its steps' own lines", 
     lines.filter((line) => line.includes("CheckoutStatusUnavailable"))
   );
   expectNothingPersonal(lines);
+});
+
+describe("a call that reads a sealed token without its signing setting", () => {
+  // Every query answers, so that only the setting can fail.
+  const withoutKeys = (use: Call) =>
+    run(
+      use,
+      Number.POSITIVE_INFINITY,
+      configuredWith({ CHECKOUT_PAY_STATE_KEYS: "unreadable" })
+    );
+  const keyFailures = (lines: readonly string[]) =>
+    lines.filter((line) => line.includes('"invalid-secret"'));
+
+  test("availability logs that it couldn't leave out the booking being replaced", async () => {
+    const { lines } = await withoutKeys((client) =>
+      client("ReservationAvailability.query", {
+        query: { kind: "cowork", from: "2099-07-01", to: "2099-07-02" },
+        coworkPasses: false,
+        teamTable: false,
+        replacementToken: "synthetic-replacement-token",
+      })
+    );
+    expect(keyFailures(lines)).toHaveLength(1);
+    expect(keyFailures(lines)[0]).toContain('"replacement-ignored"');
+    expect(lines.join("\n")).not.toContain("synthetic-replacement-token");
+  });
+
+  test("pass checkout logs why it couldn't open its handoff", async () => {
+    const { result, lines } = await withoutKeys((client) =>
+      client("PassesCheckout.beginEntryPack", {
+        ...passOrder,
+        product: { kind: "entry-pack", tier: "open-space", size: 5 },
+        handoffToken: "synthetic-handoff-token",
+      })
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "PassCheckoutRefused" },
+    });
+    expect(keyFailures(lines)).toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("synthetic-handoff-token");
+  });
 });

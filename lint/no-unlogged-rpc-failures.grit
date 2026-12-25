@@ -25,6 +25,7 @@ file($name, $body) where {
       `Effect.$catch(() => $_)`,
       `Effect.$catch($_, () => $_)`,
       `Effect.$catch(($_) => new $_())`,
+      `Effect.$catch($_, ($_) => new $_())`,
       `Effect.$catch(($ignored) => $_)` where { $ignored <: r"^_.*" },
       `Effect.$catch($_, ($ignored) => $_)` where { $ignored <: r"^_.*" }
     } as $dropped where {
