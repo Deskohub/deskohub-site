@@ -45,7 +45,7 @@ import {
   latePaymentMoneyReturnedFailureCode,
   type ReturnedLatePaymentMoney,
 } from "../repositories/late-payment-recovery.repository";
-import { isOperatorCancelled } from "../repositories/payment-lifecycle.repository";
+import { isCancelledOnRequest } from "../repositories/payment-lifecycle.repository";
 import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import {
   formatWorkspaceReservationNote,
@@ -125,8 +125,7 @@ const unrecreatableReservationFailureCode = (input: {
 
 /**
  * Why a claimed late payment can only be refunded before any hold work: its
- * attempt was superseded, or an operator cancelled the reservation, with or
- * without force.
+ * attempt was superseded, or staff or the customer cancelled the reservation.
  */
 const unrecoverablePaymentFailureCode = (input: {
   readonly claimed: LatePaymentRecovery;
@@ -137,7 +136,7 @@ const unrecoverablePaymentFailureCode = (input: {
   ) {
     return "late_payment_superseded_attempt";
   }
-  if (isOperatorCancelled(input.reservation)) {
+  if (isCancelledOnRequest(input.reservation)) {
     return latePaymentAfterAdministrationCancellationFailureCode;
   }
   return null;

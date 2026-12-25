@@ -73,7 +73,6 @@ import {
   LatePaymentRecoveryStateError,
   OriginalHoldNotReusableError,
 } from "../repositories/late-payment-recovery.repository";
-import { administrationForcedPaymentCancellationFailureCode } from "../repositories/payment-lifecycle.repository";
 import {
   type IWorkspaceTableAssignmentService,
   TableAssignmentUnavailableError,
@@ -551,16 +550,20 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
     `);
   });
 
-  test("refunds a payment for a reservation an operator force-cancelled", async () => {
-    const { outcome, trace } = await recover({
-      reservation: {
-        ...expiredHeld,
-        failureCode: administrationForcedPaymentCancellationFailureCode,
-      },
-    });
+  test.each(["operator", "customer_withdrawal"] as const)(
+    "refunds a payment for a reservation cancelled on request (%s), whatever its code",
+    async (cancellationCause) => {
+      const { outcome, trace } = await recover({
+        reservation: {
+          ...expiredHeld,
+          reservationState: "cancelled",
+          cancellationCause,
+          failureCode: "renamed_code",
+        },
+      });
 
-    expect(outcome).toBe("refund_required");
-    expect(trace).toMatchInlineSnapshot(`
+      expect(outcome).toBe("refund_required");
+      expect(trace).toMatchInlineSnapshot(`
       [
         "span latePaymentRecovery.recover",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
@@ -571,30 +574,8 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
         "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
       ]
     `);
-  });
-
-  test("refunds a payment for a reservation an operator cancelled without force", async () => {
-    const { outcome, trace } = await recover({
-      reservation: {
-        ...expiredHeld,
-        reservationState: "cancelled",
-        cancellationCause: "operator",
-      },
-    });
-
-    expect(outcome).toBe("refund_required");
-    expect(trace).toMatchInlineSnapshot(`
-      [
-        "span latePaymentRecovery.recover",
-        "call recoveries.findByPaymentAttemptId(attempt-id)",
-        "call reservations.findById(reservation-id)",
-        "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
-        "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
-        "call reservations.findById(reservation-id)",
-        "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
-      ]
-    `);
-  });
+    }
+  );
 });
 
 describe("LatePaymentRecoveryService.recover original hold reuse", () => {
