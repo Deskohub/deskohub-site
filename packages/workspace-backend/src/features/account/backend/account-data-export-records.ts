@@ -28,7 +28,10 @@ import type {
 } from "../../legal/backend/marketing-consent-ledger";
 import type { CustomerBookedReservation } from "../../reservation/backend/customer-booked-reservations";
 import type { CustomerReservationRecord } from "../../reservation/backend/workspace-reservation.repository";
-import type { ReservationAccessGrantStatus } from "../../reservation-access/backend/reservation-access.repository";
+import type {
+  ReservationAccessGrantStatus,
+  ReservationAccessIssuedPin,
+} from "../../reservation-access/backend/reservation-access.repository";
 import type { CustomerAccountSession } from "../auth/customer-account-session";
 import type { LinkedCustomerAccount } from "../customer-account";
 import type { AccountExportDocument } from "./account-export-invoice-documents";
@@ -122,6 +125,7 @@ export type AccountDataExportLimits = {
   readonly replacedMarketingConsents: number;
   readonly legalEvidenceEvents: number;
   readonly accessGrants: number;
+  readonly issuedPins: number;
   readonly withdrawals: number;
   readonly passkeys: number;
   readonly connectedAssistants: number;
@@ -149,6 +153,7 @@ export const AccountDataExportLimits =
         replacedMarketingConsents: 500,
         legalEvidenceEvents: 2000,
         accessGrants: 500,
+        issuedPins: 2000,
         withdrawals: 500,
         passkeys: 500,
         connectedAssistants: 500,
@@ -277,6 +282,10 @@ export interface IAccountDataExportSources {
   readonly accessGrants: (
     input: ReservationScope
   ) => Effect.Effect<readonly ReservationAccessGrantStatus[], unknown>;
+  /** The hours of every PIN given, also those a later one replaced. */
+  readonly issuedPins: (
+    input: ReservationScope
+  ) => Effect.Effect<readonly ReservationAccessIssuedPin[], unknown>;
   readonly withdrawals: (
     input: AccountScope
   ) => Effect.Effect<readonly WithdrawalRecord[], unknown>;
@@ -453,6 +462,13 @@ export class AccountDataExportRecords extends Context.Service<
             limit: limits.accessGrants,
           })
         );
+        const issuedPins = yield* readSection(
+          "access-grants",
+          sources.issuedPins({
+            workspaceReservationIds,
+            limit: limits.issuedPins,
+          })
+        );
         const accountWithdrawals = yield* readSection(
           "withdrawals",
           sources.withdrawals({
@@ -524,7 +540,10 @@ export class AccountDataExportRecords extends Context.Service<
             analyticsConsentDecisions,
             legalEvidenceEvents,
           }),
-          "access-grants.json": toSectionJson({ accessGrants: grants }),
+          "access-grants.json": toSectionJson({
+            accessGrants: grants,
+            issuedPins,
+          }),
           "withdrawals.json": toSectionJson(accountWithdrawals),
         }).pipe(
           Effect.catch((cause) =>

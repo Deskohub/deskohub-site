@@ -78,9 +78,9 @@ describe.skipIf(!testDatabase)(
       );
       await pool.query(
         `insert into reservation_access_grants
-          (workspace_reservation_id, device_id, state, reservation_starts_at,
-           access_starts_at, access_ends_at, failed_at, failure_code)
-        select id, 'synthetic-door', 'failed', now(), now(),
+          (workspace_reservation_id, device_id, state, access_starts_at,
+           access_ends_at, failed_at, failure_code)
+        select id, 'synthetic-door', 'failed', now(),
           now() + interval '1 day', now(), 'synthetic_failure'
         from workspace_reservations`
       );

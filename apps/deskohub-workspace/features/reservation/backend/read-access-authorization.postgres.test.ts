@@ -97,7 +97,6 @@ describe.skipIf(!testDatabase)(
             state: "pending",
             workspaceReservationId: id,
             deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
-            scheduledAccessStartsAt: accessStartsAt,
             accessStartsAt,
             accessEndsAt,
           })
