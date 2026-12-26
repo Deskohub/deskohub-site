@@ -107,16 +107,17 @@ type DotyposEndpoint =
   | "discount-group"
   | "other";
 
-const dotyposCollectionEndpoints: Readonly<
-  Record<string, readonly [DotyposEndpoint, DotyposEndpoint]>
-> = {
-  reservations: ["reservations", "reservation"],
-  customers: ["customers", "customer"],
-  tables: ["tables", "table"],
-  products: ["products", "product"],
-  categories: ["categories", "category"],
-  "discount-groups": ["discount-groups", "discount-group"],
-};
+const dotyposCollectionEndpoints: ReadonlyMap<
+  string,
+  readonly [DotyposEndpoint, DotyposEndpoint]
+> = new Map([
+  ["reservations", ["reservations", "reservation"]],
+  ["customers", ["customers", "customer"]],
+  ["tables", ["tables", "table"]],
+  ["products", ["products", "product"]],
+  ["categories", ["categories", "category"]],
+  ["discount-groups", ["discount-groups", "discount-group"]],
+]);
 
 const stripBasePathname = (pathname: string, basePathname: string) => {
   const normalizedBase = basePathname.replace(/\/+$/, "");
@@ -154,7 +155,7 @@ export const dotyposEndpointFromRequest = (
     segments[0] === "clouds" &&
     (segments.length === 3 || segments.length === 4)
   ) {
-    const entry = dotyposCollectionEndpoints[segments[2] ?? ""];
+    const entry = dotyposCollectionEndpoints.get(segments[2] ?? "");
     if (entry) return segments.length === 3 ? entry[0] : entry[1];
   }
   return "other";
@@ -202,6 +203,47 @@ const classifyDotyposHttpExit = (
   } as const;
 };
 
+const readDotyposClockMillis = Clock.currentTimeMillis.pipe(
+  Effect.catchDefect(() => Effect.undefined)
+);
+
+const computeDotyposDurationMs = (
+  startedAt: number | undefined,
+  completedAt: number | undefined
+): number | undefined => {
+  if (startedAt === undefined || completedAt === undefined) {
+    return undefined;
+  }
+  const elapsedMs = completedAt - startedAt;
+  return Number.isFinite(elapsedMs)
+    ? Math.max(0, Math.trunc(elapsedMs))
+    : undefined;
+};
+
+const logDotyposHttpExit = Effect.fnUntraced(
+  function* (
+    apiUrl: string,
+    request: HttpClientRequest.HttpClientRequest,
+    startedAt: number | undefined,
+    exit: Exit.Exit<HttpClientResponse.HttpClientResponse, unknown>
+  ) {
+    const completedAt = yield* readDotyposClockMillis;
+    const durationMs = computeDotyposDurationMs(startedAt, completedAt);
+    const { level, outcome, httpStatus } = classifyDotyposHttpExit(exit);
+    yield* Effect.logWithLevel(level)("dotypos_http_request").pipe(
+      Effect.annotateLogs({
+        dotyposMethod: request.method,
+        dotyposEndpoint: dotyposEndpointFromRequest(request.url, apiUrl),
+        dotyposOutcome: outcome,
+        ...(httpStatus !== undefined && { httpStatus }),
+        ...(durationMs !== undefined && { durationMs }),
+      }),
+      Effect.provideService(References.CurrentLogAnnotations, {})
+    );
+  },
+  (effect) => Effect.ignoreCause(effect)
+);
+
 /**
  * Logs each dispatched outbound Dotypos HTTP request once as a countable
  * structured event carrying only method, normalized endpoint, outcome,
@@ -213,28 +255,9 @@ const observeDotyposHttpClient =
     HttpClient.transform(
       client,
       Effect.fnUntraced(function* (responseEffect, request) {
-        const startedAt = yield* Clock.currentTimeMillis;
-        return yield* Effect.onExit(
-          responseEffect,
-          Effect.fnUntraced(function* (exit) {
-            const completedAt = yield* Clock.currentTimeMillis;
-            const durationMs = Math.max(0, Math.trunc(completedAt - startedAt));
-            const { level, outcome, httpStatus } =
-              classifyDotyposHttpExit(exit);
-            yield* Effect.logWithLevel(level)("dotypos_http_request").pipe(
-              Effect.annotateLogs({
-                dotyposMethod: request.method,
-                dotyposEndpoint: dotyposEndpointFromRequest(
-                  request.url,
-                  apiUrl
-                ),
-                dotyposOutcome: outcome,
-                ...(httpStatus !== undefined && { httpStatus }),
-                durationMs,
-              }),
-              Effect.provideService(References.CurrentLogAnnotations, {})
-            );
-          })
+        const startedAt = yield* readDotyposClockMillis;
+        return yield* Effect.onExit(responseEffect, (exit) =>
+          logDotyposHttpExit(apiUrl, request, startedAt, exit)
         );
       })
     );

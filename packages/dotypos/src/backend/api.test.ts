@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
+  Cause,
+  Clock,
   Deferred,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Logger,
+  Option,
   References,
   Schema,
 } from "effect";
@@ -17,7 +21,12 @@ import {
 } from "effect/http";
 import { DotyposRuntimeConfig, DotyposRuntimeConfigSchema } from "../config";
 import { DotyposCustomerIdSchema } from "../types";
-import { dotyposEndpointFromRequest, toDotyposWireFailure } from "./api";
+import {
+  DotyposAccessToken,
+  DotyposGeneratedClient,
+  dotyposEndpointFromRequest,
+  toDotyposWireFailure,
+} from "./api";
 import { DotyposService } from "./service";
 
 const request = HttpClientRequest.get("https://api.dotykacka.test/v2/x");
@@ -237,6 +246,9 @@ describe("dotyposEndpointFromRequest", () => {
       "discount-group",
     ],
     ["https://api.dotykacka.test/v2/clouds/123/unknown", "other"],
+    ["https://api.dotykacka.test/v2/clouds/123/toString", "other"],
+    ["https://api.dotykacka.test/v2/clouds/123/constructor", "other"],
+    ["https://api.dotykacka.test/v2/clouds/123/__proto__", "other"],
     ["/clouds/123/tables", "tables"],
   ] as const)("maps %s to %s", (url, expected) => {
     expect(dotyposEndpointFromRequest(url, apiUrl)).toBe(expected);
@@ -489,6 +501,238 @@ describe("Dotypos outbound request logging", () => {
         dotyposEndpoint: "reservations",
         dotyposOutcome: "interrupted",
         durationMs: expect.any(Number),
+      },
+    ]);
+  });
+
+  test("does not break a successful Dotypos call when a logger throws", async () => {
+    const email = testEmailAddress("dotypos-throwing-logger-success");
+    const customerId = "4455667789";
+    let loggerThrows = 0;
+    const throwingLogger = Logger.make(() => {
+      loggerThrows += 1;
+      throw new Error("logger sink crashed on success");
+    });
+    const fetchMock = asFetch((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/v2/signin/token") {
+        return Response.json({ accessToken: "synthetic-access-token" });
+      }
+      if (pathname === `/v2/clouds/998877/customers/${customerId}`) {
+        return Response.json({
+          id: customerId,
+          _cloudId: "998877",
+          firstName: "Petr",
+          lastName: "Svoboda",
+          email,
+          points: "0",
+          flags: "0",
+          display: true,
+          deleted: false,
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const exit = await Effect.runPromiseExit(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.getCustomer(DotyposCustomerIdSchema.make(customerId))
+      ).pipe(
+        Effect.provide(
+          DotyposService.Live.pipe(
+            Layer.provide(Layer.succeed(DotyposRuntimeConfig, dotyposConfig))
+          )
+        ),
+        Effect.provideService(FetchHttpClient.Fetch, fetchMock),
+        Effect.provide(Logger.layer([throwingLogger]))
+      )
+    );
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    if (Exit.isSuccess(exit)) {
+      expect(Option.isSome(exit.value)).toBe(true);
+      if (Option.isSome(exit.value)) {
+        expect(exit.value.value.id).toBe(
+          DotyposCustomerIdSchema.make(customerId)
+        );
+      }
+    }
+    expect(loggerThrows).toBe(2);
+  });
+
+  test("preserves a typed Dotypos failure without defects when a logger throws", async () => {
+    let loggerThrows = 0;
+    const throwingLogger = Logger.make((options) => {
+      const annotations = options.fiber.getRef(
+        References.CurrentLogAnnotations
+      );
+      if (annotations.dotyposEndpoint === "reservations") {
+        loggerThrows += 1;
+        throw new Error("logger sink crashed on failure");
+      }
+    });
+    const fetchMock = asFetch((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/v2/signin/token") {
+        return Response.json({ accessToken: "synthetic-access-token" });
+      }
+      throw new TypeError("fetch failed");
+    });
+
+    const exit = await Effect.runPromiseExit(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.listReservationsPage({ page: 1 })
+      ).pipe(
+        Effect.provide(
+          DotyposService.Live.pipe(
+            Layer.provide(Layer.succeed(DotyposRuntimeConfig, dotyposConfig))
+          )
+        ),
+        Effect.provideService(FetchHttpClient.Fetch, fetchMock),
+        Effect.provide(Logger.layer([throwingLogger]))
+      )
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(Cause.hasDies(exit.cause)).toBe(false);
+      const error = Cause.findErrorOption(exit.cause);
+      expect(Option.isSome(error)).toBe(true);
+      if (Option.isSome(error)) {
+        expect(error.value._tag).toBe("DotyposUnavailable");
+      }
+    }
+    expect(loggerThrows).toBe(1);
+  });
+
+  test("preserves interruption without defects when a logger throws", async () => {
+    let loggerThrows = 0;
+    const throwingLogger = Logger.make((options) => {
+      const annotations = options.fiber.getRef(
+        References.CurrentLogAnnotations
+      );
+      if (annotations.dotyposOutcome === "interrupted") {
+        loggerThrows += 1;
+        throw new Error("logger sink crashed on interrupt");
+      }
+    });
+    const started = Deferred.makeUnsafe<void>();
+    const hangingFetch = asFetch((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/v2/signin/token") {
+        return Response.json({ accessToken: "synthetic-access-token" });
+      }
+      Effect.runSync(Deferred.succeed(started, undefined));
+      return new Promise<Response>(() => undefined);
+    });
+
+    const interruptedExit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { client } = yield* DotyposGeneratedClient;
+        const fiber = yield* Effect.forkChild(
+          client.listReservations(dotyposConfig.cloudId, {
+            params: { page: 1 },
+          })
+        );
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(fiber);
+        return yield* Fiber.await(fiber);
+      }).pipe(
+        Effect.provide(
+          DotyposGeneratedClient.Default.pipe(
+            Layer.provide(DotyposAccessToken.Default),
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provide(Layer.succeed(DotyposRuntimeConfig, dotyposConfig))
+          )
+        ),
+        Effect.provideService(FetchHttpClient.Fetch, hangingFetch),
+        Effect.provide(Logger.layer([throwingLogger]))
+      )
+    );
+
+    expect(Exit.isFailure(interruptedExit)).toBe(true);
+    if (Exit.isFailure(interruptedExit)) {
+      expect(Cause.hasInterruptsOnly(interruptedExit.cause)).toBe(true);
+      expect(Cause.hasDies(interruptedExit.cause)).toBe(false);
+    }
+    expect(loggerThrows).toBe(1);
+  });
+
+  test("does not break a Dotypos call when the clock throws while timing the request", async () => {
+    const email = testEmailAddress("dotypos-broken-clock");
+    const customerId = "4455667790";
+    const logs: CapturedRequestLog[] = [];
+    const logger = Logger.make((options) => {
+      const parts = Array.isArray(options.message)
+        ? options.message
+        : [options.message];
+      if (parts[0] !== "dotypos_http_request") return;
+      logs.push({
+        level: options.logLevel,
+        message: options.message,
+        annotations: {
+          ...options.fiber.getRef(References.CurrentLogAnnotations),
+        },
+      });
+    });
+    const brokenClock: Clock.Clock = {
+      currentTimeMillisUnsafe: () => Date.now(),
+      currentTimeMillis: Effect.die(new Error("clock broken")),
+      currentTimeNanosUnsafe: () => 0n,
+      currentTimeNanos: Effect.succeed(0n),
+      monotonicTimeNanosUnsafe: () => 0n,
+      monotonicTimeNanos: Effect.succeed(0n),
+      sleep: () => Effect.never,
+    };
+    const fetchMock = asFetch((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/v2/signin/token") {
+        return Response.json({ accessToken: "synthetic-access-token" });
+      }
+      if (pathname === `/v2/clouds/998877/customers/${customerId}`) {
+        return Response.json({
+          id: customerId,
+          _cloudId: "998877",
+          firstName: "Eva",
+          lastName: "Dvořáková",
+          email,
+          points: "0",
+          flags: "0",
+          display: true,
+          deleted: false,
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const exit = await Effect.runPromiseExit(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.getCustomer(DotyposCustomerIdSchema.make(customerId))
+      ).pipe(
+        Effect.provide(
+          DotyposService.Live.pipe(
+            Layer.provide(Layer.succeed(DotyposRuntimeConfig, dotyposConfig))
+          )
+        ),
+        Effect.provideService(FetchHttpClient.Fetch, fetchMock),
+        Effect.provideService(Clock.Clock, brokenClock),
+        Effect.provide(Logger.layer([logger]))
+      )
+    );
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(logs.map((entry) => entry.annotations)).toEqual([
+      {
+        dotyposMethod: "POST",
+        dotyposEndpoint: "signin",
+        dotyposOutcome: "ok",
+        httpStatus: 200,
+      },
+      {
+        dotyposMethod: "GET",
+        dotyposEndpoint: "customer",
+        dotyposOutcome: "ok",
+        httpStatus: 200,
       },
     ]);
   });
