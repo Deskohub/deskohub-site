@@ -1,0 +1,200 @@
+import {
+  type PreviewTaskPublicationInput,
+  previewTaskPublication,
+} from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
+import {
+  decodePreviewApplicationSettings,
+  isPreviewApplicationSetting,
+  previewApplicationSettingsVariable,
+} from "@deskohub/workspace-cloud-run/preview-application-settings";
+import {
+  encodePreviewEnvironmentBinding,
+  type PreviewStartupInput,
+  snapshotPreviewStartup,
+} from "@deskohub/workspace-cloud-run/preview-environment-binding";
+import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-environment-proof";
+import type {
+  PreviewRole,
+  previewRpcPath,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+import { ConfigProvider, Redacted } from "effect";
+import { HttpRouter } from "effect/http";
+import * as Layer from "effect/Layer";
+import type { PreviewCacheTaskTransport } from "./preview-cache-task";
+import {
+  previewEnvironmentRoutes,
+  previewHealthRoutes,
+} from "./preview-environment-routes";
+import { previewTaskWorker } from "./preview-task-worker";
+
+type PreviewTaskConsumers = Parameters<typeof previewTaskWorker>[2];
+
+export type PreviewServiceStartupInput<
+  E = never,
+  R = never,
+> = PreviewStartupInput &
+  (
+    | {
+        readonly role: "api";
+        readonly apiRoutes: (
+          path: typeof previewRpcPath
+        ) => Layer.Layer<never, E, R>;
+      }
+    | {
+        readonly role: "tasks-worker";
+        readonly transport: PreviewCacheTaskTransport;
+        readonly consumers: PreviewTaskConsumers;
+      }
+    | { readonly role: "scheduler-worker" }
+  );
+
+/** The dependencies each role takes, and nothing else. */
+const roleDependencies: Readonly<Record<PreviewRole, readonly string[]>> = {
+  api: ["apiRoutes"],
+  "tasks-worker": ["consumers", "transport"],
+  "scheduler-worker": [],
+};
+
+const noApiRoutes = () => Layer.empty;
+
+/** Fixed synthetic fixture device identifier projected for preview runtimes. */
+const previewFixtureDeviceId = "fixture-ek1";
+
+/**
+ * The router one runtime of a PR's preview environment serves, before any
+ * server is mounted. Offline: it reads `input` once, when called, and
+ * nothing from the process, a request or the network. The decoded binding
+ * names the only target and deployment this runtime may serve; env and the
+ * database URL can only disqualify it.
+ *
+ * - `api` serves `previewEnvironmentRoutes` with `apiRoutes`, requiring valid
+ *   per-PR `WORKSPACE_PREVIEW_APPLICATION_SETTINGS`.
+ * - `tasks-worker` serves `previewTaskWorker` with `transport` and
+ *   `consumers`, pinned to the binding's deployment and requiring valid per-PR
+ *   `WORKSPACE_PREVIEW_APPLICATION_SETTINGS`.
+ * - `scheduler-worker` serves health only and fails closed if mounted with
+ *   application settings or standalone secret variables.
+ *
+ * Any invalid binding, role, env, database URL, application settings,
+ * standalone secret override or dependency answers `GET /healthz` and
+ * `GET /health` with an empty private 503, never builds `apiRoutes` and never
+ * binds a consumer.
+ */
+export const previewServiceStartup = <E = never, R = never>(
+  input: PreviewServiceStartupInput<E, R>,
+  publication?: Pick<PreviewTaskPublicationInput, "access" | "transport">
+): Layer.Layer<never, E, R | HttpRouter.HttpRouter> => {
+  try {
+    if (!Object.hasOwn(input, "role")) return previewHealthRoutes(false);
+    const { role } = input;
+    if (typeof role !== "string" || !Object.hasOwn(roleDependencies, role))
+      return previewHealthRoutes(false);
+    const declared = roleDependencies[role];
+    if (
+      Reflect.ownKeys(input).length !== 4 + declared.length ||
+      !declared.every((key) => Object.hasOwn(input, key))
+    )
+      return previewHealthRoutes(false);
+    const snapshot = snapshotPreviewStartup(input);
+    if (!snapshot) return previewHealthRoutes(false);
+    const { expected, env, databaseUrl } = snapshot;
+    const runtime = verifyPreviewRuntime({ expected, role, env, databaseUrl });
+    if (!runtime) return previewHealthRoutes(false);
+    const connection = Redacted.value(databaseUrl);
+    if (env.DATABASE_URL !== undefined && env.DATABASE_URL !== connection)
+      return previewHealthRoutes(false);
+    if (Object.keys(env).some(isPreviewApplicationSetting))
+      return previewHealthRoutes(false);
+    // Shadow any enclosing publisher, including when publication is disabled.
+    // Re-encode the snapshot so no caller can change the supplied bytes
+    // between startup and the first publish.
+    const binding = encodePreviewEnvironmentBinding({
+      expected,
+      deployment: snapshot.deployment,
+    });
+    if (!binding) return previewHealthRoutes(false);
+    if (role === "scheduler-worker") {
+      if (
+        publication !== undefined ||
+        Object.hasOwn(env, previewApplicationSettingsVariable)
+      ) {
+        return previewHealthRoutes(false);
+      }
+      return previewEnvironmentRoutes(
+        { expected, role, env, databaseUrl },
+        noApiRoutes
+      );
+    }
+    if (!Object.hasOwn(env, previewApplicationSettingsVariable))
+      return previewHealthRoutes(false);
+    const rawSettings = env[previewApplicationSettingsVariable];
+    if (typeof rawSettings !== "string") return previewHealthRoutes(false);
+    const applicationSettings = decodePreviewApplicationSettings(
+      rawSettings,
+      runtime.resources.environment_id
+    );
+    if (!applicationSettings) return previewHealthRoutes(false);
+    const { [previewApplicationSettingsVariable]: _rawSettings, ...restEnv } =
+      env;
+    const runtimeEnv = Object.freeze(restEnv);
+    const configured = <T, Services>(
+      routes: Layer.Layer<never, T, Services>
+    ) => {
+      // Only the checked container identity, its own connection, its verified
+      // deployment origin, the fixed synthetic fixture device identifier and
+      // its decoded per-PR application settings may reach the application. Do
+      // not forward raw payloads or operator/provider env overrides, and do
+      // not inherit credentials or settings from the process, another Layer or
+      // the client making the request.
+      const local = ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({
+          ...runtime.declared,
+          DATABASE_URL: connection,
+          WORKSPACE_PUBLIC_ORIGIN: snapshot.deployment.origin,
+          IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: previewFixtureDeviceId,
+          ...applicationSettings,
+        })
+      );
+      const publishing = previewTaskPublication(
+        publication &&
+          Object.hasOwn(publication, "access") &&
+          Object.hasOwn(publication, "transport")
+          ? {
+              binding,
+              role,
+              access: publication.access,
+              transport: publication.transport,
+            }
+          : undefined
+      );
+      const context = Layer.merge(local, publishing);
+      return routes.pipe(
+        Layer.provide(context),
+        HttpRouter.provideRequest(context)
+      );
+    };
+    switch (role) {
+      case "api": {
+        const { apiRoutes } = input;
+        return typeof apiRoutes === "function"
+          ? configured(
+              previewEnvironmentRoutes(
+                { expected, role, env: runtimeEnv, databaseUrl },
+                apiRoutes
+              )
+            )
+          : previewHealthRoutes(false);
+      }
+      case "tasks-worker":
+        return configured(
+          previewTaskWorker(
+            Object.freeze({ ...snapshot, env: runtimeEnv }),
+            input.transport,
+            input.consumers
+          )
+        );
+    }
+  } catch {
+    return previewHealthRoutes(false);
+  }
+};

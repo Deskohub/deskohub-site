@@ -6,7 +6,7 @@ import {
   previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { principalIndex, uniqueIdFor } from "./account.test-utils.mjs";
-import { digest, putServiceRow, roles, sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
+import { callbackOriginDigest, digest, putServiceRow, roles, sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
 import { memberRow } from "./foundation-grants.test-utils.mjs";
 import { accessToken, desiredFor, now, sandbox as stateSandbox, sha, stack } from "./queue.test-utils.mjs";
 import { serviceGrant, serviceGrantKey } from "./service-grants.test-utils.mjs";
@@ -35,6 +35,7 @@ export const expectedFor = (desired) => ({
   },
   repository: {},
   writerEndpoint: "b".repeat(64),
+  callbackOriginDigest: callbackOriginDigest(desired),
   deploymentOrigin: "https://stub.invalid",
 });
 

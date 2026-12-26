@@ -13,7 +13,10 @@ export const agentOfferingSchema = Schema.Struct({
   duration: Schema.optionalKey(meetingRoomReservationDurationKeySchema),
   duration_label: Schema.optionalKey(Schema.String),
   seats: Schema.optionalKey(
-    Schema.Int.annotate({ description: "Exact Team Table capacity." })
+    Schema.Int.annotate({
+      description:
+        "Team Table only: the seats of the table this offering prices when full. A group of any size from 2 people up to the largest listed table can book.",
+    })
   ),
   duration_minutes: Schema.optionalKey(
     Schema.Int.annotate({
@@ -29,7 +32,7 @@ export const agentOfferingSchema = Schema.Struct({
   price_unit: Schema.Literals(["day", "booking"]),
   advertised_price: agentToolMoneySchema.annotate({
     description:
-      "Price on advertised_on including any public sale: a cowork day, a meeting-room booking of the listed duration, an office day with one seat, or a Team Table booking of the listed size and duration.",
+      "Price on advertised_on including any public sale: a cowork day, a meeting-room booking of the listed duration, an office day with one seat, or a Team Table booking of the listed duration for as many people as the table seats.",
   }),
   discount: agentToolMoneySchema.annotate({
     description:
@@ -41,7 +44,12 @@ export const agentOfferingSchema = Schema.Struct({
         "Team Table only: additional hourly charge. Zero when the price is fixed per booking.",
     })
   ),
-  seat_price: Schema.optionalKey(agentToolMoneySchema),
+  seat_price: Schema.optionalKey(
+    agentToolMoneySchema.annotate({
+      description:
+        "Regular price of one seat: per person for the whole booking for a Team Table, per seat and day for an office.",
+    })
+  ),
   max_seats: Schema.optionalKey(Schema.Int),
   max_duration_hours: Schema.optionalKey(Schema.Int),
   add_ons: Schema.Array(

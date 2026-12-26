@@ -1,3 +1,4 @@
+import { previewCallbackOriginFingerprint } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 // A push changes which PR head can authorize a dispatch. It does not
 // change the identity of the services, tasks or approval still in use.
 // Keep both sides pinned until the old worker has finished its work.
@@ -5,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { reviewedPreviewRequest } from "./approval-controller.mjs";
 import { proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { buildingFromPublication, publishedScope } from "./completed-rollout.mjs";
+import { deploymentSource } from "./confirmed-deployment.mjs";
 import { copyClosureDispatch } from "./closure-controller.mjs";
 import { observeChangeBuildQueues, observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
 import { verifyOutgoingAssets, verifyRolloutSources } from "./foundation-controller.mjs";
@@ -20,16 +22,21 @@ import { extendRolloutHistory } from "./rollout-history.mjs";
 const unverified = () => unknown("previous-preview-unverified");
 
 export function copyChange(input) {
-  const { readPr, authorizeChange, output, requested } = input;
+  const { readPr, authorizeChange, output, requested, deploymentRequestToken, receiptAccessToken } = input;
   const dispatch = copyClosureDispatch(input);
-  const credentials = [dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken];
+  const credentials = [
+    dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken, deploymentRequestToken, receiptAccessToken,
+  ];
   if (dispatch?.changeAccessToken !== undefined) credentials.push(dispatch.changeAccessToken);
   if (dispatch?.progressAccessToken !== undefined) {
     if (dispatch.changeAccessToken === undefined) return;
     credentials.push(dispatch.progressAccessToken);
   }
   if (!distinctAccessTokens(credentials) || !isString(output)) return;
-  return { ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange };
+  return {
+    ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange,
+    deploymentRequestToken, receiptAccessToken,
+  };
 }
 
 async function verifiedChange(options) {
@@ -76,8 +83,10 @@ async function matchChange(options, review, record, approval, ledger, transferre
   const rediscover = () => readPreviewChangeBinding({ desired, approval, credentials, neonProjectId, request });
   const change = await rediscover();
   if (!change || !isDeepStrictEqual(change.nextApproval, decision.approval)) return;
+  const sameDeployment = await deploymentSource(options, desired, decision.approval);
+  if (!sameDeployment) return;
   const current = async () =>
-    isDeepStrictEqual(change, await rediscover()) &&
+    isDeepStrictEqual(change, await rediscover()) && await sameDeployment() &&
     await readOpenPreviewPr({ desired, githubToken: credentials.GH_TOKEN, request }) === true &&
     isDeepStrictEqual(record, await ledger()) && await context.stillCurrent();
   return { desired, claim, approval, record, change, current, transferred };
@@ -142,9 +151,11 @@ function distinctHead({ change, approval }, publication) {
   const current = {
     head_sha: approval.head_sha, deployment_id: approval.vercel_deployment_id,
     image_digest: publication.image, database_branch_id: approval.neon_branch_id,
-    writer_endpoint: publication.writer,
+    writer_endpoint: publication.writer, callback_origin_digest: publication.callbackOriginDigest,
   };
-  return !!extendRolloutHistory(publication.history, current, change.nextApproval);
+  const next = previewCallbackOriginFingerprint(change.nextBinding.deployment_origin);
+  const prior = extendRolloutHistory(publication.history, current, change.nextApproval);
+  return !!prior && !prior.some(head => head.callback_origin_digest === next);
 }
 
 async function previousScope(options, review, before, { action, inspecting, entry, build }) {
@@ -165,6 +176,7 @@ async function previousScope(options, review, before, { action, inspecting, entr
   if (!publication || !distinctHead(review, publication)) return;
   if (entry && (entry.previous_publication_digest !== publication.link ||
       entry.previous_image_digest !== publication.image || entry.writer_endpoint !== publication.writer ||
+      entry.previous_callback_origin_digest !== publication.callbackOriginDigest ||
       Date.parse(entry.observed_at) < Date.parse(publication.createdAt))) return;
   return verified;
 }

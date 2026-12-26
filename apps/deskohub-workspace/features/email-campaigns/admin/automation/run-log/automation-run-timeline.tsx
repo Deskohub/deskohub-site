@@ -106,6 +106,7 @@ const knownEntryCopy = {
       {
         "trigger-not-reached": m.emailAutomationRunsEventDeferred,
         "one-off-campaign-gap": m.emailAutomationRunsEventDeferredOneOffGap,
+        "shared-email-address": m.emailAutomationRunsEventDeferredSharedAddress,
       }[entry.detail.cause](
         { date: formatAdministrationDateTime(entry.detail.recheckAt, locale) },
         { locale }

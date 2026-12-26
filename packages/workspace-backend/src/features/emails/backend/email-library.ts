@@ -3,6 +3,7 @@ import {
   EmailDraft,
   type EmailId,
   type EmailValueSnapshot,
+  SavedEmailDraft,
 } from "@deskohub/workspace-admin-api";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { discounts } from "@deskohub/workspace-backend/db/schema";
@@ -11,6 +12,7 @@ import {
   emailVersions,
 } from "@deskohub/workspace-backend/db/schema/emails";
 import { renderEmailPreview } from "@deskohub/workspace-backend/features/emails/body/email-preview";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { previewEmailDocument } from "@deskohub/workspace-domain/features/emails/body/email-preview-document";
 import { sampleEmailValues } from "@deskohub/workspace-domain/features/emails/body/email-sample-values";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -29,7 +31,7 @@ export const emailDraftToJson = (draft: EmailDraft) =>
   );
 
 /** A draft Workspace RPC carried as JSON. */
-export const emailDraftFromJson = Schema.decodeUnknownEffect(EmailDraft);
+export const emailDraftFromJson = Schema.decodeUnknownEffect(SavedEmailDraft);
 
 /** The reusable emails that aren't archived, by title, with their latest published version. */
 export const listReusableEmails = Effect.flatMap(WorkspaceDatabase, ({ db }) =>
@@ -71,7 +73,7 @@ export const readReusableEmail = Effect.fn("readReusableEmail")(function* (
   return Option.some({
     emailId,
     title: email.title,
-    draft: email.draft,
+    draft: yield* emailDraftFromJson(email.draft),
     publishedVersion: published?.versionNumber ?? null,
     publishedImageSources: published
       ? emailImages(published.document).map(({ source }) => source)
@@ -92,6 +94,7 @@ export const createReusableEmail = Effect.fn("createReusableEmail")(function* (
     title,
     draft: { purpose: "marketing", templateKey: "workspace" },
   });
+  yield* nameChangedRecord(id);
   return { emailId: id };
 });
 
@@ -112,10 +115,10 @@ export const previewEmailDraft = Effect.fn("previewEmailDraft")(
     const draft = previewEmailDocument(input.draft, input.locale);
     const document = {
       ...draft,
-      structure: draft.structure.filter(
-        (component) =>
-          component._tag !== "Image" ||
-          isCampaignImageSource(component.src, imageCloudName)
+      structure: draft.structure.filter((component) =>
+        emailImages({ structure: [component] }).every(({ source }) =>
+          isCampaignImageSource(source, imageCloudName)
+        )
       ),
     };
     const now = yield* currentInstant;

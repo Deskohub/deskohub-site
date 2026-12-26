@@ -1,9 +1,9 @@
 import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 // Shared, generation-pinned reads of the per-PR Alchemy stage.
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { accessTokenPattern, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
+import { accessTokenPattern, fail, hasExactKeys, hasStringFields, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
 import { readProviderJson } from "./provider-read.mjs";
-import { previewEnvironmentState, previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewEnvironmentState, previewRecordStack, previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
 
@@ -41,26 +41,23 @@ export const previewStackPrefix = (stack, environmentId) => `${stack}/${environm
 /** The stage's own folder: every key the stage writes, and nothing a sibling stage writes. */
 export const previewStagePrefix = (environmentId) => previewStackPrefix(previewEnvironmentState.stack, environmentId);
 
-export const previewStateKey = (environmentId, logicalId) =>
-  `${previewStagePrefix(environmentId)}${logicalId}.json`;
+export const previewStackKey = (stack, environmentId, logicalId) =>
+  `${previewStackPrefix(stack, environmentId)}${logicalId}.json`;
 
-/**
- * What one listing of the stage folder shows, for first-provision and
- * teardown diagnostics:
- * - `"absent"`: a successful listing with no object, either Google's
- *   omitted `items` or an explicit empty list, and nothing else.
- * - `"present"`: a successful listing naming exactly one object inside the
- *   stage folder (a lease, a row, a nested key or the folder key itself),
- *   optionally with a non-empty continuation token.
- * - `"unknown"`: any other answer, any failed or uncertain read, and any
- *   input the stage reader refuses. Never throws.
- */
-export const observePreviewStage = async (options) => {
+export const previewStateKey = (environmentId, logicalId) =>
+  previewStackKey(previewEnvironmentState.stack, environmentId, logicalId);
+
+export const previewRecordStateKey = (environmentId, logicalId) =>
+  previewStackKey(previewRecordStack, environmentId, logicalId);
+
+// One listing of one stack's folder for the canonical stage. The bucket and
+// stage come only from the canonical environment; the stack is a constant.
+const observeStackFolder = async (options, stack) => {
   try {
     const reader = previewStageReader(options);
     if (!reader) return "unknown";
     const { state } = reader.desired.resources;
-    const prefix = previewStagePrefix(state.stage);
+    const prefix = previewStackPrefix(stack, state.stage);
     const query = new URLSearchParams({
       prefix,
       maxResults: "1",
@@ -91,10 +88,52 @@ export const observePreviewStage = async (options) => {
 };
 
 /**
- * Whether the stage holds no object at all, for a first-provision
- * diagnostic. Only an `"absent"` observation reads as `true`.
+ * What one listing of the environment stage folder shows, for
+ * first-provision and teardown diagnostics:
+ * - `"absent"`: a successful listing with no object, either Google's
+ *   omitted `items` or an explicit empty list, and nothing else.
+ * - `"present"`: a successful listing naming exactly one object inside the
+ *   stage folder (a lease, a row, a nested key or the folder key itself),
+ *   optionally with a non-empty continuation token.
+ * - `"unknown"`: any other answer, any failed or uncertain read, and any
+ *   input the stage reader refuses. Never throws.
+ */
+export const observePreviewStage = (options) => observeStackFolder(options, previewEnvironmentState.stack);
+
+/**
+ * The same observation for the record stack's folder of the same canonical
+ * stage (`previewRecordStack/<environment_id>/`). The record stack is never
+ * accepted as the environment's own stack, so only the canonical environment
+ * selects this folder.
+ */
+export const observePreviewRecordStage = (options) => observeStackFolder(options, previewRecordStack);
+
+/** One listing of each stack's folder, environment first. Never throws. */
+export const observePreviewStages = async (options) => {
+  const environment = await observePreviewStage(options);
+  const record = await observePreviewRecordStage(options);
+  return { environment, record };
+};
+
+/** Whether both observations are `"absent"`. */
+export const arePreviewStagesAbsent = (stages) => stages.environment === "absent" && stages.record === "absent";
+
+/**
+ * Whether the environment stage holds no object at all. Only an `"absent"`
+ * observation reads as `true`. This alone never shows a preview is unused.
  */
 export const isEmptyPreviewStage = async (options) => (await observePreviewStage(options)) === "absent";
+
+/**
+ * Whether neither stack holds any object for this stage, from two complete
+ * rounds of listings that each read `"absent"`. A record row alone, a
+ * lease, a failed or partial listing, or a key that comes or goes between
+ * the rounds reads as `false`.
+ */
+export const isEmptyPreviewStages = async (options) => {
+  if (!arePreviewStagesAbsent(await observePreviewStages(options))) return false;
+  return arePreviewStagesAbsent(await observePreviewStages(options));
+};
 
 export { generationPattern };
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
@@ -128,6 +167,27 @@ export const listObjects = async (request, accessToken, bucket, prefix, limit = 
   return items;
 };
 
+// List an entire known stack for a PR. Extra objects (including outputs),
+// unknown or repeated IDs, moved keys and partial listings are all doubt.
+// A held lease can be renewed without changing a resource generation.
+export async function previewStageGenerations({desired,request,accessToken}, stack, logicalIds, held = false) {
+  const { bucket, stage } = desired.resources.state;
+  const ids = held ? [...logicalIds,"__lease__"] : logicalIds;
+  const expected = new Map(ids.map(id => [previewStackKey(stack,stage,id),id]));
+  if (expected.size !== ids.length) return;
+  const items = await listObjects(request,accessToken,bucket,previewStackPrefix(stack,stage),ids.length+1);
+  if (items.length !== expected.size) return;
+  const rows = new Map();
+  for (const item of items) {
+    if (!hasStringFields(item,["name","generation"]) || !generationPattern.test(item.generation)) return;
+    const id=expected.get(item.name);
+    if (!id || !expected.delete(item.name)) return;
+    if (id !== "__lease__") rows.set(id,item.generation);
+  }
+  if (rows.size !== logicalIds.length) return;
+  return Object.freeze(Object.fromEntries(logicalIds.map(id=>[id,rows.get(id)])));
+}
+
 /**
  * The generation of the one object named `key`, or `undefined` when a
  * successful listing of the bucket shows none. A missing or unreadable
@@ -144,13 +204,15 @@ export const listGeneration = async (request, accessToken, bucket, key) => {
   return generation;
 };
 
-export const readObject = async (request, accessToken, bucket, key, generation) => {
+// An older version has no live listing to corroborate it. Require the
+// media response itself to acknowledge the journal's exact generation.
+export const readObject = async (request, accessToken, bucket, key, generation, { historical = false } = {}) => {
   const query = new URLSearchParams({ alt: "media", generation });
   const { status, body } = await readProviderJson(
     request,
     accessToken,
     `${storageApi}/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(key)}?${query}`,
-    { reason: "state-unreadable" }
+    { reason: "state-unreadable", mediaGeneration: historical ? generation : undefined }
   );
   // The listing named this generation; losing it means the state moved.
   if (status === 404) return fail("state-changing");
@@ -171,8 +233,8 @@ export const checkIdleLease = (lease, now) => {
   if (holding(lease, now)) return fail("state-busy");
 };
 
-const currentLease = async ({ request, accessToken, state }) => {
-  const key = previewStateKey(state.stage, "__lease__");
+const currentLease = async ({ request, accessToken, state, stack = previewEnvironmentState.stack }) => {
+  const key = previewStackKey(stack, state.stage, "__lease__");
   const generation = await listGeneration(request, accessToken, state.bucket, key);
   if (generation === undefined) return;
   return readObject(request, accessToken, state.bucket, key, generation);
@@ -221,10 +283,12 @@ export const noGrants = (value) => value === undefined || (Array.isArray(value) 
 
 // Each read returns { key, identity }. An absent identity pins absence:
 // the key must still be missing on the second listing.
-export const readStableRows = async (reader, items, readRow, valid) => {
+export const readStableRows = async (reader, items, readRow, valid, { held = false, observe, stack } = {}) => {
   const { desired, request, accessToken, now } = reader;
   const { state } = desired.resources;
-  await checkLease({ request, accessToken, state, now });
+  const scope = { request, accessToken, state, now, stack };
+  const recheck = held ? await requireSameLease(scope) : () => checkLease(scope);
+  if (!held) await recheck();
   // Settle every read before judging, so no request outlives the call.
   const settled = await Promise.allSettled(items.map((item) => readRow(item)));
   if (!settled.every(({ status }) => status === "fulfilled")) return undefined;
@@ -232,21 +296,24 @@ export const readStableRows = async (reader, items, readRow, valid) => {
   const identities = rows.map(({ identity }) => identity);
   if (!valid(identities)) return undefined;
 
+  // Check any related provider evidence between these same two listings.
+  if (observe && await observe() !== true) return undefined;
   const after = await Promise.allSettled(
     rows.map(({ key }) => listGeneration(request, accessToken, state.bucket, key))
   );
   if (!after.every(({ status, value }, index) =>
     status === "fulfilled" && value === identities[index]?.generation
   )) return undefined;
-  await checkLease({ request, accessToken, state, now });
+  await recheck();
   return identities;
 };
 
-export const readStableRoleIdentities = async (reader, roles, readRole, uniqueIdOf) => {
+export const readStableRoleIdentities = async (reader, roles, readRole, uniqueIdOf, { held = false } = {}) => {
   const identities = await readStableRows(
     reader, roles,
     (role) => readRole({ ...reader, role }),
-    (values) => new Set(values.map(uniqueIdOf)).size === roles.length
+    (values) => new Set(values.map(uniqueIdOf)).size === roles.length,
+    { held }
   );
   if (!identities) return undefined;
   return Object.fromEntries(roles.map((role, index) => [role, identities[index]]));

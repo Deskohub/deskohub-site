@@ -16,8 +16,9 @@ import { LiveMessage } from "../ui/controls";
 import { LoadingIndicator } from "../ui/loading-indicator";
 import { elementTree, find, findAll } from "../ui/testing/element-tree";
 import type { AuthSessionState } from "./auth-session-state";
+import { RefusedSessionStep } from "./refused-session-step";
 
-const session: AuthSessionState = { status: "signed-out" };
+let session: AuthSessionState = { status: "signed-out" };
 
 mock.module("./use-auth-session", () => ({
   useAuthSession: () => session,
@@ -63,6 +64,7 @@ const progressIn = (tree: ReactNode) => ({
 describe("the web AuthCallbackScreen", () => {
   const { render } = clientRoot();
   afterEach(async () => {
+    session = { status: "signed-out" };
     await render(null);
   });
 
@@ -81,6 +83,21 @@ describe("the web AuthCallbackScreen", () => {
       (child) => child.type === LiveMessage && child.props.role === "status"
     );
     expect(shown[statusAt - 1]?.type).toBe(LoadingIndicator);
+  });
+
+  test("asks to sign out when the browser still holds a refused account", async () => {
+    session = { status: "refused" };
+    let tree: ReactNode = null;
+    const Probe = () => {
+      tree = AuthCallbackScreen();
+      return null;
+    };
+    await render(inLocale(<Probe />));
+    await act(() =>
+      Effect.runPromise(
+        eventually(() => find(tree, RefusedSessionStep) !== undefined)
+      )
+    );
   });
 
   // No link was captured on this page load, so verifying it fails at once.

@@ -42,6 +42,14 @@ export const FioStaffSettlement = Schema.Struct({
   ),
   refundedAt: Schema.NullOr(Instant),
   refundTargetValue: Schema.NullOr(Schema.Number),
+  /** Staff can record that they sent the transfer back. */
+  canRecordRefund: Schema.optionalKey(Schema.Boolean),
+  /** What the transfer's order bought. */
+  orderKind: Schema.optionalKey(
+    Schema.NullOr(Schema.Literals(["reservation", "pass-purchase"]))
+  ),
+  /** Its late-payment recovery left the Dotypos bookings to be checked. */
+  recoveryNeededReview: Schema.optionalKey(Schema.Boolean),
 });
 
 export const FioOrderMovementsRequest = Schema.Struct({
@@ -89,9 +97,8 @@ export const NexiStaffOrder = Schema.Struct({
 });
 
 /** The local payment attempt behind a Nexi order, as staff see it. */
-export const StaffOrderLink = Schema.Struct({
+const staffOrderPayment = {
   paymentAttemptId: Schema.String,
-  reservationId: Schema.String,
   state: Schema.Literals([
     "created",
     "pending",
@@ -101,7 +108,6 @@ export const StaffOrderLink = Schema.Struct({
     "expired",
   ]),
   refundState: Schema.Literals(["not_required", "required", "refunded"]),
-  stateLabel: Schema.String,
   failureCode: Schema.NullOr(Schema.String),
   amount: Money,
   refundTarget: Schema.NullOr(Money),
@@ -111,6 +117,20 @@ export const StaffOrderLink = Schema.Struct({
   providerOrderCreatedAt: Schema.NullOr(Schema.String),
   providerOrderCreatedAtEstimated: Schema.Boolean,
   updatedAt: Schema.String,
+};
+
+/** The payment attempt of a reservation's order. */
+export const StaffOrderLink = Schema.Struct({
+  ...staffOrderPayment,
+  reservationId: Schema.String,
+  stateLabel: Schema.String,
+});
+
+/** The payment attempt of a pass's order. */
+export const StaffPassOrderLink = Schema.Struct({
+  ...staffOrderPayment,
+  passId: Schema.String,
+  statusLabel: Schema.String,
 });
 
 /** A Nexi order with what Nexi and the local ledger know about it. */
@@ -125,12 +145,18 @@ export const StaffOrder = Schema.Struct({
     "unavailable",
   ]),
   link: Schema.NullOr(StaffOrderLink),
+  /** Absent from a backend that predates pass orders in this list. */
+  passLink: Schema.optionalKey(Schema.NullOr(StaffPassOrderLink)),
 });
 
-/** A Nexi operation and the reservation its order belongs to, if any. */
+/** Absent from a backend that predates pass orders in these lists. */
+const linkedPassId = Schema.optionalKey(Schema.NullOr(Schema.String));
+
+/** A Nexi operation and the reservation or pass its order belongs to, if any. */
 export const StaffOperation = Schema.Struct({
   ...NexiStaffOperation.fields,
   linkedReservationId: Schema.NullOr(Schema.String),
+  linkedPassId,
 });
 
 const PaymentListRange = {
@@ -207,6 +233,7 @@ export class AdminPaymentsRpcs extends RpcGroup.make(
         "unavailable",
       ]),
       linkedReservationId: Schema.NullOr(Schema.String),
+      linkedPassId,
     }),
     error: AdminPaymentsUnavailable,
   }),
@@ -223,7 +250,11 @@ export class AdminPaymentsRpcs extends RpcGroup.make(
   Rpc.make("AdminPayments.recordFioManualRefund", {
     payload: FioManualRefundRequest,
     success: Mutation(
-      Schema.Struct({ orderId: Schema.String, refundedAt: Instant })
+      Schema.Struct({
+        /** Absent for a transfer that belongs to no order. */
+        orderId: Schema.optionalKey(Schema.String),
+        refundedAt: Instant,
+      })
     ),
     error: Schema.Union([FioRefundUnavailable, AdminPaymentsUnavailable]),
   })

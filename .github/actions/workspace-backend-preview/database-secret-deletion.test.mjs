@@ -4,8 +4,9 @@ import {
   desiredPreviewEnvironment,
   previewDatabaseSecretLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { previewDatabaseSecretStateKey } from "./database-secret.mjs";
-import { deleteDrainedDatabaseSecret } from "./database-secret-deletion.mjs";
+import { previewDatabaseSecretStateKey, readPreviewSettingsSecret } from "./environment-secret.mjs";
+import { previewStateKey } from "./preview-state.mjs";
+import { deleteDrainedDatabaseSecret, deleteDrainedSettingsSecret } from "./secret-deletion.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const accessToken = "stub-access-token";
@@ -30,12 +31,12 @@ const desiredFor = (pr) =>
     head_ref: "feat/shared-head",
   });
 
-const secretIdOf = (desired) => `${desired.environment_id}-database`;
+const secretIdOf = (desired, purpose = "database") => `${desired.environment_id}-${purpose}`;
 const secretUrl = (desired) => `${secretApi}/projects/${project}/secrets/${secretIdOf(desired)}`;
 const replication = () => ({ userManaged: { replicas: [{ location: "europe-west1" }] } });
 const versionStatus = () => ({ userManaged: { replicas: [{ location: "europe-west1" }] } });
 
-const rowFor = (desired, secret) => ({
+const rowFor = (desired, secret, logicalId, purpose) => ({
   kind: "resource",
   resourceType: "GCP.SecretManager.Secret",
   fqn: logicalId,
@@ -45,10 +46,10 @@ const rowFor = (desired, secret) => ({
   status: "deleting",
   downstream: [],
   bindings: [],
-  props: { secretId: secretIdOf(desired), replication: replication() },
+  props: { secretId: secretIdOf(desired, purpose), replication: replication() },
   attr: {
     name: secret.name,
-    secretId: secretIdOf(desired),
+    secretId: secretIdOf(desired, purpose),
     project,
     labels: {},
     annotations: {},
@@ -60,20 +61,20 @@ const rowFor = (desired, secret) => ({
   },
 });
 
-const secretFor = (desired) => ({
-  name: `projects/${projectNumber}/secrets/${secretIdOf(desired)}`,
+const secretFor = (desired, purpose = "database", id = logicalId) => ({
+  name: `projects/${projectNumber}/secrets/${secretIdOf(desired, purpose)}`,
   replication: replication(),
   createTime,
   labels: {
     "alchemy-stack": stack.toLowerCase(),
     "alchemy-stage": desired.environment_id,
-    "alchemy-id": logicalId.toLowerCase(),
+    "alchemy-id": id.toLowerCase(),
   },
   etag,
 });
 
-const versionFor = (desired, number = "1") => ({
-  name: `projects/${projectNumber}/secrets/${secretIdOf(desired)}/versions/${number}`,
+const versionFor = (desired, number = "1", purpose = "database") => ({
+  name: `projects/${projectNumber}/secrets/${secretIdOf(desired, purpose)}/versions/${number}`,
   createTime: versionCreateTime,
   state: "ENABLED",
   replicationStatus: versionStatus(),
@@ -96,13 +97,14 @@ const sandbox = () => {
   const replies = [];
   let generation = 100;
   const putObject = (key, body) => objects.set(key, { generation: String(++generation), body });
-  const deploy = (desired) => {
-    const meta = secretFor(desired);
-    putObject(previewDatabaseSecretStateKey(desired.environment_id), rowFor(desired, meta));
-    secrets.set(secretIdOf(desired), {
+  const deploy = (desired, purpose = "database") => {
+    const id = purpose === "settings" ? "PreviewEnvironmentSettingsSecret" : logicalId;
+    const meta = secretFor(desired, purpose, id);
+    putObject(previewStateKey(desired.environment_id, id), rowFor(desired, meta, id, purpose));
+    secrets.set(secretIdOf(desired, purpose), {
       meta,
-      versions: [versionFor(desired)],
-      numbered: new Map([["1", versionFor(desired)]]),
+      versions: [versionFor(desired, "1", purpose)],
+      numbered: new Map([["1", versionFor(desired, "1", purpose)]]),
       policy: { version: 1, etag: policyEtag },
     });
   };
@@ -201,6 +203,69 @@ const drained = (pr = 17) => {
 const secretOf = (world, desired) => world.secrets.get(secretIdOf(desired));
 const deletes = (world) => world.calls.filter(({ options }) => options.method === "DELETE");
 const isSecretUrl = (url) => url.startsWith(secretApi);
+
+describe("the PR's settings container", () => {
+  function pair() {
+    const { world, desired, sibling, input, lease } = drained();
+    world.deploy(desired, "settings");
+    world.deploy(sibling, "settings");
+    const id = secretIdOf(desired, "settings");
+    const key = previewStateKey(desired.environment_id, "PreviewEnvironmentSettingsSecret");
+    const { generation, body } = world.objects.get(key);
+    const settings = { ...input, secret: { ...input.secret, generation } };
+    return { world, desired, sibling, input, settings, id, key, body, lease };
+  }
+
+  test("only the correct marker and version can remove it and neither database nor sibling changes", async () => {
+    const { world, desired, sibling, input, settings, id } = pair();
+    const before = structuredClone(world.secrets);
+    assert.equal(await deleteDrainedSettingsSecret(input), false);
+    assert.equal(await deleteDrainedDatabaseSecret(settings), false);
+    assert.equal(await deleteDrainedSettingsSecret({ ...settings, purpose: "database" }), false);
+    assert.deepEqual(deletes(world), []);
+    assert.equal(await deleteDrainedSettingsSecret(settings), true);
+    assert.equal(deletes(world).length, 1);
+    before.delete(id);
+    assert.deepEqual(world.secrets, before);
+    assert.ok(secretOf(world, desired));
+    assert.ok(world.secrets.has(secretIdOf(sibling,"settings")));
+    assert.equal(world.calls.some(({ url }) => url.includes(":access")), false);
+  });
+
+  test("the idle reader requires the matching live settings container and an idle lease", async () => {
+    const { world, settings, desired, lease, body, id } = pair();
+    const read = () => readPreviewSettingsSecret({ desired, accessToken, request: world.request });
+    assert.equal(await read(), undefined);
+    world.objects.delete(lease);
+    assert.equal(await read(), undefined);
+    body.status = "created";
+    assert.deepEqual(await read(), settings.secret);
+    world.secrets.get(id).meta = secretFor(desired);
+    assert.equal(await read(), undefined);
+  });
+
+  for (const [reason, change] of Object.entries({
+    "lease changes": ({world,lease}) => world.putObject(lease, { token:"next-holder", expiresAt:Date.now()+60_000 }),
+    "parent still has readers": ({body}) => { body.downstream.push("PreviewEnvironmentSettingsSecretAccessorApi"); },
+    "a reader returns": ({world,id}) => { world.secrets.get(id).policy.bindings = [{ role: "roles/secretmanager.secretAccessor", members: ["serviceAccount:synthetic"] }]; },
+    "another version exists": ({world,id,desired}) => { world.secrets.get(id).versions.push(versionFor(desired,"2","settings")); },
+    "point read differs": ({world,id}) => { world.secrets.get(id).numbered.get("1").etag = '"changed"'; },
+    "marker replaced by the database": ({world,key,desired}) => world.putObject(key, world.objects.get(previewDatabaseSecretStateKey(desired.environment_id)).body),
+  })) {
+    test(`no settings deletion if ${reason} during authorization`, async () => {
+      const fixture = pair();
+      let attempts = 0;
+      const result = await deleteDrainedSettingsSecret({ ...fixture.settings, authorize: async () => {
+        attempts++;
+        change(fixture);
+        return true;
+      } });
+      assert.equal(attempts, 1);
+      assert.equal(result, false);
+      assert.deepEqual(deletes(fixture.world), []);
+    });
+  }
+});
 
 describe("deleteDrainedDatabaseSecret", () => {
   test("deletes only the PR's drained secret under its recorded etag", async () => {

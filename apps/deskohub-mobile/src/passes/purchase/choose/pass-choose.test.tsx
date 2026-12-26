@@ -137,8 +137,8 @@ describe("PassChoose", () => {
     ]);
   });
 
-  test("disables unavailable monitor setups and skips them with the keyboard", () => {
-    const { tree, patches } = render({
+  test("disables unavailable monitor setups", () => {
+    const { tree } = render({
       selection: {
         tier: "reserved-desk-workstation",
         size: 5,
@@ -153,16 +153,12 @@ describe("PassChoose", () => {
     );
     const monitorRadios = radios.slice(3);
     expect(
-      monitorRadios.map(({ props }) => [
-        props["aria-checked"],
-        props.disabled,
-        props.tabIndex,
-      ])
+      monitorRadios.map(({ props }) => [props["aria-checked"], props.disabled])
     ).toEqual([
-      [true, false, 0],
-      [false, true, -1],
-      [false, false, -1],
-      [false, true, -1],
+      [true, false],
+      [false, true],
+      [false, false],
+      [false, true],
     ]);
 
     const day = (label: string) =>
@@ -170,16 +166,6 @@ describe("PassChoose", () => {
         props["aria-label"]?.startsWith(label)
       );
     expect(day("Saturday, October 31")?.props.disabled).toBe(true);
-
-    const monitorChoice = monitorRadios[0]?.props;
-    const key = {
-      nativeEvent: { key: "ArrowRight" },
-      preventDefault: () => undefined,
-    };
-    monitorChoice?.onKeyDown?.(
-      key as Parameters<NonNullable<PressableProps["onKeyDown"]>>[0]
-    );
-    expect(patches).toEqual([{ monitorOption: "2x27-4k" }]);
   });
 
   test("choosing a valid start clears a monitor that cannot cover it", () => {

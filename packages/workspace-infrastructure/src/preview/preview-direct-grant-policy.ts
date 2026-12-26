@@ -8,7 +8,9 @@
 // targets, one request at a time. Each target starts from a fresh empty
 // policy, and every write adds one expected, as-yet-unwritten grant under
 // the current etag. A target may pin the etag of that fresh empty policy and
-// name the exact body of a body-style read, such as Cloud Tasks'. The
+// name the exact body of a body-style read, such as Cloud Tasks'. A pinned
+// target may also name the grants its fresh policy already holds; its first
+// read must show exactly those, and every write must keep them. The
 // response, at a never-seen etag, and an exact readback at that etag confirm
 // each write. Any doubt refuses the request, and the policy refuses
 // everything after its first refusal.
@@ -55,19 +57,32 @@ export interface PreviewDirectGrantTarget {
   readonly setUrl: string;
   /** The etag the first read must show; any never-seen etag without it. */
   readonly freshEtag?: string;
+  /**
+   * Grants the policy at the pinned `freshEtag` already holds, exactly and
+   * unconditionally. Every write keeps them. Requires `freshEtag`.
+   */
+  readonly existingGrants?: ReadonlyArray<PreviewDirectGrant>;
   readonly grants: ReadonlyArray<PreviewDirectGrant>;
 }
 
 /** A parent's policy as last read back: its etag and grants, in order. */
 export interface PreviewDirectGrantReadBack {
   readonly etag: string;
-  /** Logical IDs of the grants the policy holds, in target order. */
+  /**
+   * Logical IDs of the grants the policy holds, existing ones first, in
+   * target order.
+   */
   readonly grants: ReadonlyArray<string>;
 }
 
 export interface PreviewDirectGrantPolicy {
   /** Every parent has actually been read as empty, before the first write. */
   readonly allEmpty: () => boolean;
+  /**
+   * Every parent has actually been read with exactly its existing grants,
+   * or empty without them, before the first write.
+   */
+  readonly allFresh: () => boolean;
   /** A parent's last readback, once all of its expected grants settled. */
   readonly settledEtag: (parentId: string) => string | undefined;
   /**
@@ -198,8 +213,17 @@ const bindingsOf = (grants: ReadonlyArray<PreviewDirectGrant>) => {
   return bindings;
 };
 
+const existingOf = (target: PreviewDirectGrantTarget) =>
+  target.existingGrants ?? [];
+
+/** The grants a policy holds: the existing ones, then those written. */
+const heldGrants = (target: PreviewDirectGrantTarget, state: TargetState) => [
+  ...existingOf(target),
+  ...target.grants.filter((g) => state.written.has(g.logicalId)),
+];
+
 /**
- * The one expected, unwritten grant that `next` adds to the written grants,
+ * The one expected, unwritten grant that `next` adds to the held grants,
  * or undefined when `next` changes anything else.
  */
 const addedGrant = (
@@ -207,11 +231,11 @@ const addedGrant = (
   state: TargetState,
   next: Policy
 ) => {
-  const written = target.grants.filter((g) => state.written.has(g.logicalId));
+  const held = heldGrants(target, state);
   return target.grants.find(
     (grant) =>
       !state.written.has(grant.logicalId) &&
-      sameBindings(next.bindings, bindingsOf([...written, grant]))
+      sameBindings(next.bindings, bindingsOf([...held, grant]))
   );
 };
 
@@ -221,6 +245,8 @@ const validTarget = (target: PreviewDirectGrantTarget) =>
   target.parentId.length > 0 &&
   target.grants.length > 0 &&
   (target.freshEtag === undefined || isIamPolicyEtag(target.freshEtag)) &&
+  (target.existingGrants === undefined ||
+    (target.freshEtag !== undefined && target.existingGrants.length > 0)) &&
   (target.getBody === undefined ||
     (target.getBody.length > 0 && target.getMethod === "POST"));
 
@@ -228,9 +254,11 @@ const validTarget = (target: PreviewDirectGrantTarget) =>
 const checkTargets = (targets: ReadonlyArray<PreviewDirectGrantTarget>) => {
   const urls = targets.flatMap((t) => [t.getUrl, t.setUrl]);
   const parents = targets.map((t) => t.parentId);
-  const grants = targets.flatMap((t) => t.grants);
+  const grants = targets.flatMap((t) => [...existingOf(t), ...t.grants]);
   const edges = targets.flatMap((t) =>
-    t.grants.map((g) => `${t.parentId} ${g.role} ${g.member}`)
+    [...existingOf(t), ...t.grants].map(
+      (g) => `${t.parentId} ${g.role} ${g.member}`
+    )
   );
   if (
     targets.length === 0 ||
@@ -299,10 +327,10 @@ export const previewDirectGrantPolicy = (
         const policy = responsePolicy(text);
         if (policy === undefined) return false;
         if (state.policy === undefined) {
-          // The fresh resource's policy: empty, at its pinned or a never-seen
-          // etag.
+          // The fresh resource's policy: exactly its existing grants, or
+          // empty, at its pinned or a never-seen etag.
           if (
-            policy.bindings.size !== 0 ||
+            !sameBindings(policy.bindings, bindingsOf(existingOf(target))) ||
             (target.freshEtag !== undefined && policy.etag !== target.freshEtag)
           )
             return false;
@@ -391,7 +419,10 @@ export const previewDirectGrantPolicy = (
     state.policy !== undefined &&
     state.readBack &&
     state.written.size === target.grants.length &&
-    sameBindings(state.policy.bindings, bindingsOf(target.grants))
+    sameBindings(
+      state.policy.bindings,
+      bindingsOf([...existingOf(target), ...target.grants])
+    )
       ? state.policy.etag
       : undefined;
 
@@ -424,16 +455,14 @@ export const previewDirectGrantPolicy = (
           ? undefined
           : Object.freeze({
               etag: target.freshEtag,
-              grants: Object.freeze([]),
+              grants: Object.freeze(existingOf(target).map((g) => g.logicalId)),
             });
       }
       if (!state.readBack) return;
       return Object.freeze({
         etag: state.policy.etag,
         grants: Object.freeze(
-          target.grants
-            .filter((g) => state.written.has(g.logicalId))
-            .map((g) => g.logicalId)
+          heldGrants(target, state).map((g) => g.logicalId)
         ),
       });
     }
@@ -448,5 +477,15 @@ export const previewDirectGrantPolicy = (
         state.readBack &&
         state.written.size === 0
     );
-  return { prepare, confirmed, settledEtag, readBack, allEmpty };
+  const allFresh = () =>
+    !refused &&
+    inflight === undefined &&
+    [...states].every(
+      ([target, state]) =>
+        state.policy !== undefined &&
+        state.readBack &&
+        state.written.size === 0 &&
+        sameBindings(state.policy.bindings, bindingsOf(existingOf(target)))
+    );
+  return { prepare, confirmed, settledEtag, readBack, allEmpty, allFresh };
 };

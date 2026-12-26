@@ -60,6 +60,7 @@ if (process.env.WORKSPACE_CHECKOUT_CALENDAR_PROBE !== "1") {
     selectLocalTableCapacity: () => Effect.succeed([]),
     selectPendingPassDayCapacity: () => Effect.succeed([]),
     selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
+    selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
   });
   const {
     checkoutReservationAvailabilityRuntime,

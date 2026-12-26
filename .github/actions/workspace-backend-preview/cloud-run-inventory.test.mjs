@@ -2,19 +2,26 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   desiredPreviewEnvironment,
+  previewDeploymentSecret,
   previewEnvironmentLabels,
+  previewEnvironmentSecretId,
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
-import { observePreviewServices, observeRetiringServices } from "./cloud-run-inventory.mjs";
+import { sha256Hex } from "../../../packages/workspace-cloud-run/src/sha256.mjs";
+import {
+  checkServiceRevision, observeDrainedService, observePreviewServices, observeRetiringServices,
+} from "./cloud-run-inventory.mjs";
 
 import {
-  accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName,
-  serviceUid, sha,
+  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, runtimeBindingName, sandbox, serviceCreateTime,
+  serviceName, serviceUid, sha,
 } from "./cloud-run.test-utils.mjs";
 
 const observe = (world, desired, extra = {}) =>
   observePreviewServices({ desired, accessToken, request: world.request, ...extra });
+
+const applicationSettingsVariable = "WORKSPACE_PREVIEW_APPLICATION_SETTINGS";
 
 const allUnknown = (reason) =>
   Object.fromEntries(roles.map((role) => [role, { state: "unknown", reason }]));
@@ -46,6 +53,9 @@ describe("observePreviewServices", () => {
           branch_tag: desired.branch.backend_branch_tag,
           database_version: "4",
           database_endpoint: "b".repeat(64),
+          ...(role === "tasks-worker"
+            ? { callback_origin_digest: sha256Hex("https://workspace-pr17-aaaaaa.vercel.app") }
+            : {}),
         },
       });
     }
@@ -176,7 +186,7 @@ describe("observePreviewServices", () => {
     const desired = desiredFor(17, sha("a"));
     for (const secret of [
       `${desiredFor(18, sha("a")).environment_id}-database`,
-      `${desired.environment_id}-signing`,
+      `${desired.environment_id}-settings`,
       "workspace-backend-preview-database",
     ]) {
       const world = sandbox();
@@ -398,6 +408,11 @@ describe("observePreviewServices", () => {
         assert.equal(observed[role].value.ready, true);
         assert.equal(observed[role].value.commit_sha, sha("a"));
       }
+      // A stale worker reports the callback origin its own head bound.
+      assert.equal(
+        observed["tasks-worker"].value.callback_origin_digest,
+        sha256Hex("https://workspace-pr17-aaaaaa.vercel.app")
+      );
     });
   });
 
@@ -556,10 +571,10 @@ describe("observePreviewServices", () => {
           env(revision, "DATABASE_URL").valueSource.secretKeyRef.secret = "workspace-backend-preview-database";
         },
         "another PR's secret": ({ revision }) => {
-          env(revision, "BETTER_AUTH_SECRETS").valueSource.secretKeyRef.secret = "wp-a272a6-18-signing";
+          env(revision, applicationSettingsVariable).valueSource.secretKeyRef.secret = "wp-a272a6-18-settings";
         },
         "unpinned secret version": ({ revision }) => {
-          env(revision, "BETTER_AUTH_SECRETS").valueSource.secretKeyRef.version = "latest";
+          env(revision, applicationSettingsVariable).valueSource.secretKeyRef.version = "latest";
         },
         "secret volume of another owner": ({ revision }) => {
           revision.volumes = [{ name: "v", secret: { secret: "workspace-nightly-signing", items: [{ version: "1", path: "s" }] } }];
@@ -826,6 +841,915 @@ describe("closed API inventory", () => {
       change(live);
       const observed = await observeRetiringServices({ desired, accessToken, request: world.request });
       assert.notEqual(observed.api.value?.closed, true);
+    }
+  });
+});
+
+describe("tasks-worker callback origin digest", () => {
+  const digestName = "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256";
+  const pilotName = "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN";
+  const envOf = (revision) => revision.containers[0].env;
+  const withoutDigest = (revision) => {
+    revision.containers[0].env = envOf(revision).filter(({ name }) => name !== digestName);
+  };
+  const ownSecret = (desired) => ({
+    secretKeyRef: {
+      secret: `projects/deskohub-workspace-sandbox/secrets/${desired.resources.secret_prefix}callback`,
+      version: "1",
+    },
+  });
+  const otherRoles = roles.filter((role) => role !== "tasks-worker");
+
+  test("only the tasks-worker reports the digest its own head bound, in every mode", async () => {
+    const world = sandbox();
+    const desired = desiredFor(4321, sha("c"));
+    world.putAll(desired);
+    const expected = sha256Hex(`https://workspace-pr4321-cccccc.vercel.app`);
+    assert.equal(callbackOriginDigest(desired), expected);
+    const options = { desired, accessToken, request: world.request };
+    for (const observed of [await observePreviewServices(options), await observeRetiringServices(options)]) {
+      assert.equal(observed["tasks-worker"].state, "present");
+      assert.equal(observed["tasks-worker"].value.callback_origin_digest, expected);
+      for (const role of otherRoles) {
+        assert.equal(observed[role].state, "present");
+        assert.equal(Object.hasOwn(observed[role].value, "callback_origin_digest"), false, role);
+      }
+    }
+    for (const role of roles) {
+      const drained = await observeDrainedService({ ...options, role });
+      assert.equal(
+        drained.value.callback_origin_digest,
+        role === "tasks-worker" ? expected : undefined,
+        role
+      );
+      assert.equal(Object.hasOwn(drained.value, "callback_origin_digest"), role === "tasks-worker", role);
+    }
+  });
+
+  test("checkServiceRevision binds the digest only for the tasks-worker", () => {
+    const desired = desiredFor(17, sha("a"));
+    for (const role of roles) {
+      const { revision } = deployed(desired, role);
+      const revisionId = revision.name.split("/").at(-1);
+      const { bindings } = checkServiceRevision(revision, { role, desired, revisionId });
+      if (role === "tasks-worker") {
+        assert.equal(bindings.callbackOriginDigest, callbackOriginDigest(desired));
+      } else {
+        assert.equal(Object.hasOwn(bindings, "callbackOriginDigest"), false, role);
+      }
+    }
+  });
+
+  test("a superseded worker keeps its own head's digest beside the current head's", async () => {
+    const world = sandbox();
+    const stale = desiredFor(17, sha("a"));
+    const current = desiredFor(17, sha("b"));
+    world.putAll(stale);
+    const before = await observe(world, current);
+    assert.equal(before["tasks-worker"].value.commit_sha, sha("a"));
+    assert.equal(before["tasks-worker"].value.callback_origin_digest, callbackOriginDigest(stale));
+    world.putAll(current);
+    const after = await observe(world, current);
+    assert.equal(after["tasks-worker"].value.commit_sha, sha("b"));
+    assert.equal(after["tasks-worker"].value.callback_origin_digest, callbackOriginDigest(current));
+    assert.notEqual(callbackOriginDigest(stale), callbackOriginDigest(current));
+    // A superseded revision is checked by its own head, and still needs it.
+    const { revision } = deployed(stale, "tasks-worker");
+    const revisionId = revision.name.split("/").at(-1);
+    assert.equal(
+      checkServiceRevision(revision, { role: "tasks-worker", desired: current, revisionId }).bindings
+        .callbackOriginDigest,
+      callbackOriginDigest(stale)
+    );
+    withoutDigest(revision);
+    assert.throws(
+      () => checkServiceRevision(revision, { role: "tasks-worker", desired: current, revisionId }),
+      { reason: "service-malformed" }
+    );
+  });
+
+  test("reports a changed well-formed value as is, for the controller to compare", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    const changed = sha256Hex("https://workspace-pr17-other.vercel.app");
+    world.putAll(desired, { callbackOriginDigest: changed });
+    const callsBefore = world.calls.length;
+    const observed = await observe(world, desired);
+    assert.equal(observed["tasks-worker"].state, "present");
+    assert.equal(observed["tasks-worker"].value.ready, true);
+    assert.equal(observed["tasks-worker"].value.callback_origin_digest, changed);
+    assert.notEqual(changed, callbackOriginDigest(desired));
+    // The digest never chooses what is read.
+    const reference = sandbox();
+    reference.putAll(desired);
+    await observe(reference, desired);
+    assert.deepEqual(
+      world.calls.slice(callsBefore).map(({ url }) => url).sort(),
+      reference.calls.map(({ url }) => url).sort()
+    );
+  });
+
+  test("never carries the frontend origin", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    const text = JSON.stringify(await observe(world, desired));
+    for (const leak of ["vercel.app", "workspace-pr17", "https://"]) {
+      assert.ok(!text.includes(leak), leak);
+    }
+  });
+
+  describe("a tasks-worker without exactly one plain lowercase digest is malformed", () => {
+    const valid = (desired) => callbackOriginDigest(desired);
+    const setDigest = (revision, entry) => {
+      const env = envOf(revision);
+      env[env.findIndex(({ name }) => name === digestName)] = entry;
+    };
+    const cases = {
+      missing: (revision) => withoutDigest(revision),
+      empty: (revision) => setDigest(revision, { name: digestName, value: "" }),
+      "omitted value": (revision) => setDigest(revision, { name: digestName }),
+      uppercase: (revision, desired) =>
+        setDigest(revision, { name: digestName, value: valid(desired).toUpperCase() }),
+      short: (revision, desired) => setDigest(revision, { name: digestName, value: valid(desired).slice(1) }),
+      long: (revision, desired) => setDigest(revision, { name: digestName, value: `${valid(desired)}0` }),
+      prefixed: (revision, desired) =>
+        setDigest(revision, { name: digestName, value: `sha256:${valid(desired)}` }),
+      padded: (revision, desired) => setDigest(revision, { name: digestName, value: ` ${valid(desired)}` }),
+      "raw origin": (revision) =>
+        setDigest(revision, { name: digestName, value: "https://workspace-pr17-aaaaaa.vercel.app" }),
+      number: (revision) => setDigest(revision, { name: digestName, value: 1 }),
+      array: (revision, desired) => setDigest(revision, { name: digestName, value: [valid(desired)] }),
+      duplicate: (revision, desired) => envOf(revision).push({ name: digestName, value: valid(desired) }),
+      "own secret": (revision, desired) =>
+        setDigest(revision, { name: digestName, valueSource: ownSecret(desired) }),
+    };
+    for (const [label, mutate] of Object.entries(cases)) {
+      test(label, async () => {
+        const world = sandbox();
+        const desired = desiredFor(17, sha("a"));
+        world.putAll(desired);
+        mutate(world.put(desired, "tasks-worker").revision, desired);
+        const observed = await observe(world, desired);
+        assert.deepEqual(observed["tasks-worker"], { state: "unknown", reason: "service-malformed" });
+        for (const role of otherRoles) assert.equal(observed[role].state, "present", role);
+      });
+    }
+
+    test("inherited", () => {
+      const desired = desiredFor(17, sha("a"));
+      const { revision } = deployed(desired, "tasks-worker");
+      const revisionId = revision.name.split("/").at(-1);
+      setDigest(revision, Object.assign(Object.create({ value: valid(desired) }), { name: digestName }));
+      assert.throws(
+        () => checkServiceRevision(revision, { role: "tasks-worker", desired, revisionId }),
+        { reason: "service-malformed" }
+      );
+    });
+  });
+
+  describe("other roles carry no digest in any form", () => {
+    for (const role of otherRoles) {
+      for (const [label, entry] of Object.entries({
+        plain: (desired) => ({ name: digestName, value: callbackOriginDigest(desired) }),
+        empty: () => ({ name: digestName, value: "" }),
+        secret: (desired) => ({ name: digestName, valueSource: ownSecret(desired) }),
+      })) {
+        test(`${role} ${label}`, async () => {
+          const world = sandbox();
+          const desired = desiredFor(17, sha("a"));
+          world.putAll(desired);
+          envOf(world.put(desired, role).revision).push(entry(desired));
+          const observed = await observe(world, desired);
+          assert.deepEqual(observed[role], { state: "unknown", reason: "service-conflicting" });
+        });
+      }
+    }
+  });
+
+  describe("no role carries the pilot's frontend origin in any form", () => {
+    for (const role of roles) {
+      for (const [label, entry] of Object.entries({
+        plain: () => ({ name: pilotName, value: "https://workspace-pr17-aaaaaa.vercel.app" }),
+        empty: () => ({ name: pilotName, value: "" }),
+        omitted: () => ({ name: pilotName }),
+        secret: (desired) => ({ name: pilotName, valueSource: ownSecret(desired) }),
+        "foreign secret": () => ({
+          name: pilotName,
+          valueSource: { secretKeyRef: { secret: "shared-frontend-origin", version: "1" } },
+        }),
+      })) {
+        test(`${role} ${label}`, async () => {
+          const world = sandbox();
+          const desired = desiredFor(17, sha("a"));
+          world.putAll(desired);
+          envOf(world.put(desired, role).revision).push(entry(desired));
+          const observed = await observe(world, desired);
+          assert.deepEqual(observed[role], { state: "unknown", reason: "service-conflicting" });
+          assert.ok(!JSON.stringify(observed).includes("vercel.app"));
+        });
+      }
+    }
+  });
+});
+
+describe("per-deployment runtime binding", () => {
+  const envOf = (revision) => revision.containers[0].env;
+  const bindingOf = (revision) => envOf(revision).find(({ name }) => name === runtimeBindingName);
+  const setBinding = (revision, entry) => {
+    const env = envOf(revision);
+    env[env.findIndex(({ name }) => name === runtimeBindingName)] = entry;
+  };
+  const withoutBinding = (revision) => {
+    revision.containers[0].env = envOf(revision).filter(({ name }) => name !== runtimeBindingName);
+  };
+  const runtimeSecretId = (desired, deployment) => previewDeploymentSecret(desired.environment_id, deployment).secretId;
+  const pinned = (secret, version = "1") => ({ name: runtimeBindingName, valueSource: { secretKeyRef: { secret, version } } });
+  const revisionIdOf = (revision) => revision.name.split("/").at(-1);
+  const check = (revision, role, desired) =>
+    checkServiceRevision(revision, { role, desired, revisionId: revisionIdOf(revision) });
+
+  test("every role's fixture pins its own deployment's runtime secret at version 1", () => {
+    const desired = desiredFor(17, sha("a"));
+    for (const role of roles) {
+      const { revision } = deployed(desired, role, { deployment: "dpl_Own17" });
+      assert.deepEqual(bindingOf(revision).valueSource.secretKeyRef, {
+        secret: runtimeSecretId(desired, "dpl_Own17"),
+        version: "1",
+      });
+      assert.equal(check(revision, role, desired).bindings.deployment, "dpl_Own17");
+    }
+  });
+
+  test("a fixture with a malformed deployment ID still sets up and is refused as malformed", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    world.put(desired, "api", { deployment: "https://evil.invalid" });
+    const observed = await observe(world, desired);
+    assert.deepEqual(observed.api, { state: "unknown", reason: "service-malformed" });
+    assert.equal(observed["tasks-worker"].value.ready, true);
+  });
+
+  test("serving revisions are ready with the binding and report it nowhere", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    const observed = await observe(world, desired);
+    for (const role of roles) {
+      assert.equal(observed[role].value.ready, true, role);
+      assert.equal(observed[role].value.deployment_id, "dpl_pr17", role);
+    }
+    const text = JSON.stringify(observed);
+    for (const leak of [runtimeBindingName, "runtime-", runtimeSecretId(desired, "dpl_pr17")]) {
+      assert.ok(!text.includes(leak), leak);
+    }
+    // The pin is checked by name; its payload is never read.
+    assert.ok(world.calls.every(({ url }) => url.startsWith("https://run.googleapis.com/v2/projects/")));
+  });
+
+  test("accepts only the short, project ID and project number spellings", async () => {
+    const desired = desiredFor(17, sha("a"));
+    const id = runtimeSecretId(desired, "dpl_pr17");
+    for (const secret of [
+      id,
+      `projects/deskohub-workspace-sandbox/secrets/${id}`,
+      `projects/759037106024/secrets/${id}`,
+    ]) {
+      for (const role of roles) {
+        const { revision } = deployed(desired, role);
+        bindingOf(revision).valueSource.secretKeyRef.secret = secret;
+        assert.equal(check(revision, role, desired).bindings.deployment, "dpl_pr17", secret);
+      }
+    }
+  });
+
+  for (const role of roles) {
+    describe(`${role} refuses anything but exactly one pin of its own deployment`, () => {
+      const desired = desiredFor(17, sha("a"));
+      const own = runtimeSecretId(desired, "dpl_pr17");
+      const cases = {
+        "service-unscoped": {
+          missing: (revision) => withoutBinding(revision),
+          "plain value": (revision) => setBinding(revision, { name: runtimeBindingName, value: own }),
+          "empty plain value": (revision) => setBinding(revision, { name: runtimeBindingName }),
+          "inline binding": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, value: JSON.stringify({ deployment: "dpl_pr17" }) }),
+          "sibling deployment": (revision) => setBinding(revision, pinned(runtimeSecretId(desired, "dpl_Sibling17"))),
+          "another PR's secret for the same deployment": (revision) =>
+            setBinding(revision, pinned(runtimeSecretId(desiredFor(18, sha("a")), "dpl_pr17"))),
+          "a prefix PR's secret for the same deployment": (revision) =>
+            setBinding(revision, pinned(runtimeSecretId(desiredFor(1, sha("a")), "dpl_pr17"))),
+          "the database secret": (revision) =>
+            setBinding(revision, pinned(previewEnvironmentSecretId(desired.environment_id, "database"))),
+          "a foreign project number": (revision) => setBinding(revision, pinned(`projects/759037106025/secrets/${own}`)),
+          "a foreign project ID": (revision) => setBinding(revision, pinned(`projects/deskohub-workspace-production/secrets/${own}`)),
+          "a version resource name": (revision) => setBinding(revision, pinned(`projects/759037106024/secrets/${own}/versions/1`)),
+          "a shared secret": (revision) => setBinding(revision, pinned("workspace-preview-runtime-binding")),
+          latest: (revision) => setBinding(revision, pinned(own, "latest")),
+          "an alias": (revision) => setBinding(revision, pinned(own, "current")),
+          "version 2": (revision) => setBinding(revision, pinned(own, "2")),
+          "padded version": (revision) => setBinding(revision, pinned(own, "01")),
+          "spaced version": (revision) => setBinding(revision, pinned(own, " 1")),
+          "numeric version": (revision) => setBinding(revision, pinned(own, 1)),
+          "array version": (revision) => setBinding(revision, pinned(own, ["1"])),
+          "full version name": (revision) => setBinding(revision, pinned(own, `${previewDeploymentSecret(desired.environment_id, "dpl_pr17").version}`)),
+          "missing version": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef: { secret: own } } }),
+          "stale pin beside an otherwise current deployment": (revision) => {
+            envOf(revision).find(({ name }) => name === "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "dpl_Next17";
+          },
+        },
+        "service-malformed": {
+          duplicated: (revision) => envOf(revision).push(pinned(own)),
+          "conflicting plain and secret entries": (revision) => envOf(revision).push({ name: runtimeBindingName, value: own }),
+          "value beside its source": (revision) => {
+            bindingOf(revision).value = own;
+          },
+          "source without a secret reference": (revision) => setBinding(revision, { name: runtimeBindingName, valueSource: {} }),
+          "null secret reference": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef: null } }),
+          "array secret reference": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef: [own, "1"] } }),
+        },
+      };
+      for (const [reason, group] of Object.entries(cases)) {
+        for (const [label, mutate] of Object.entries(group)) {
+          test(`${reason}: ${label}`, async () => {
+            const world = sandbox();
+            world.putAll(desired);
+            mutate(world.put(desired, role).revision);
+            const observed = await observe(world, desired);
+            assert.deepEqual(observed[role], { state: "unknown", reason }, label);
+            for (const other of roles.filter((name) => name !== role)) {
+              assert.equal(observed[other].value.ready, true, other);
+            }
+          });
+        }
+      }
+    });
+  }
+
+  test("refuses inherited secret reference fields", () => {
+    // Only reachable in memory: Cloud Run's JSON has no prototypes.
+    const desired = desiredFor(17, sha("a"));
+    for (const role of roles) {
+      const { revision } = deployed(desired, role);
+      const own = runtimeSecretId(desired, "dpl_pr17");
+      for (const secretKeyRef of [
+        Object.create({ secret: own, version: "1" }),
+        Object.assign(Object.create({ version: "1" }), { secret: own }),
+        Object.assign(Object.create({ secret: own }), { version: "1" }),
+      ]) {
+        setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef } });
+        assert.throws(() => check(revision, role, desired), { reason: "service-malformed" }, role);
+      }
+    }
+  });
+
+  test("each role is checked against its own revision's deployment", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    const deployments = { api: "dpl_Api17", "tasks-worker": "dpl_Tasks17", "scheduler-worker": "dpl_Scheduler17" };
+    for (const role of roles) world.put(desired, role, { deployment: deployments[role] });
+    const observed = await observe(world, desired);
+    for (const role of roles) {
+      assert.equal(observed[role].value.ready, true, role);
+      assert.equal(observed[role].value.deployment_id, deployments[role], role);
+    }
+    // Pinning a sibling role's deployment is refused.
+    setBinding(world.put(desired, "api", { deployment: deployments.api }).revision, pinned(runtimeSecretId(desired, deployments["tasks-worker"])));
+    assert.deepEqual((await observe(world, desired)).api, { state: "unknown", reason: "service-unscoped" });
+  });
+
+  test("retiring and drained revisions use their own deployment", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("b"));
+    world.putAll(desired, { deployment: "dpl_Retiring17" });
+    const options = { desired, accessToken, request: world.request };
+    const retiring = await observeRetiringServices(options);
+    for (const role of roles) {
+      assert.equal(retiring[role].state, "present", role);
+      assert.equal(retiring[role].value.deployment_id, "dpl_Retiring17", role);
+      const drained = await observeDrainedService({ ...options, role });
+      assert.equal(drained.healthy, true, role);
+      assert.equal(drained.value.deployment_id, "dpl_Retiring17", role);
+    }
+    for (const role of roles) {
+      setBinding(world.put(desired, role, { deployment: "dpl_Retiring17" }).revision, pinned(runtimeSecretId(desired, "dpl_pr17")));
+    }
+    const refused = await observeRetiringServices(options);
+    for (const role of roles) {
+      assert.deepEqual(refused[role], { state: "unknown", reason: "service-unscoped" }, role);
+      await assert.rejects(observeDrainedService({ ...options, role }), { reason: "service-unscoped" });
+    }
+  });
+
+  test("a superseded revision keeps its own deployment's pin, never the current head's", () => {
+    const stale = desiredFor(17, sha("a"));
+    const current = desiredFor(17, sha("b"));
+    for (const role of roles) {
+      const { revision } = deployed(stale, role, { deployment: "dpl_Stale17" });
+      assert.equal(check(revision, role, current).bindings.deployment, "dpl_Stale17", role);
+      setBinding(revision, pinned(runtimeSecretId(current, "dpl_Current17")));
+      assert.throws(() => check(revision, role, current), { reason: "service-unscoped" }, role);
+      withoutBinding(revision);
+      assert.throws(() => check(revision, role, current), { reason: "service-unscoped" }, role);
+    }
+  });
+
+  test("returns the same bindings as before, without the pin", () => {
+    const desired = desiredFor(17, sha("a"));
+    const { revision } = deployed(desired, "api");
+    assert.deepEqual(Object.keys(check(revision, "api", desired).bindings).sort(), [
+      "branchTag", "commit", "databaseEndpoint", "databaseVersion", "deployment", "neonBranch", "role", "stage", "workerOrigin",
+    ]);
+  });
+
+  test("other guards keep their refusal reasons over a broken pin", async () => {
+    const cases = {
+      "service-malformed": (revision) => {
+        envOf(revision).find(({ name }) => name === "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "https://evil.invalid";
+      },
+      "service-conflicting": (revision) => {
+        envOf(revision).find(({ name }) => name === "WORKSPACE_SERVICE_ROLE").value = "api";
+      },
+      "service-foreign": (revision) => {
+        revision.labels[previewEnvironmentLabels.environment] = "wp-000000-17";
+      },
+      "service-ambiguous": (revision) => {
+        revision.containers.push(structuredClone(revision.containers[0]));
+      },
+    };
+    for (const [reason, mutate] of Object.entries(cases)) {
+      const world = sandbox();
+      const desired = desiredFor(17, sha("a"));
+      world.putAll(desired);
+      const { revision } = world.put(desired, "tasks-worker");
+      withoutBinding(revision);
+      mutate(revision);
+      assert.deepEqual((await observe(world, desired))["tasks-worker"], { state: "unknown", reason }, reason);
+    }
+  });
+});
+
+describe("per-PR application settings secret", () => {
+  const settingsName = applicationSettingsVariable;
+  const settingsRoles = ["api", "tasks-worker"];
+  const envOf = (revision) => revision.containers[0].env;
+  const settingsOf = (revision) => envOf(revision).find(({ name }) => name === settingsName);
+  const setSettings = (revision, entry) => {
+    const env = envOf(revision);
+    const index = env.findIndex(({ name }) => name === settingsName);
+    if (index >= 0) env[index] = entry;
+    else env.push(entry);
+  };
+  const withoutSettings = (revision) => {
+    revision.containers[0].env = envOf(revision).filter(({ name }) => name !== settingsName);
+  };
+  const settingsSecretId = (desired) => previewEnvironmentSecretId(desired.environment_id, "settings");
+  const spellings = (id) => [
+    id,
+    `projects/deskohub-workspace-sandbox/secrets/${id}`,
+    `projects/759037106024/secrets/${id}`,
+  ];
+  const pinned = (secret, version = "1") => ({
+    name: settingsName,
+    valueSource: { secretKeyRef: { secret, version } },
+  });
+  const secretVolume = (secret, version = "1") => ({
+    name: "settings-vol",
+    secret: { secret, items: [{ version, path: "settings" }] },
+  });
+  const revisionIdOf = (revision) => revision.name.split("/").at(-1);
+  const check = (revision, role, desired) =>
+    checkServiceRevision(revision, { role, desired, revisionId: revisionIdOf(revision) });
+
+  test("the synthetic fixture pins application settings version 1 on api and tasks-worker only", () => {
+    const desired = desiredFor(17, sha("a"));
+    const expectedId = settingsSecretId(desired);
+    for (const role of settingsRoles) {
+      const { revision } = deployed(desired, role);
+      const entry = settingsOf(revision);
+      assert.ok(entry, role);
+      assert.equal(Object.hasOwn(entry, "value"), false, role);
+      assert.equal(entry.valueSource.secretKeyRef.version, "1", role);
+      assert.ok(spellings(expectedId).includes(entry.valueSource.secretKeyRef.secret), role);
+      assert.equal(check(revision, role, desired).bindings.role, role);
+    }
+    const { revision: tasks } = deployed(desired, "tasks-worker");
+    const { revision: scheduler } = deployed(desired, "scheduler-worker");
+    // Scheduler-worker shares the worker Google service account with tasks-worker
+    // yet omits the WORKSPACE_PREVIEW_APPLICATION_SETTINGS env binding.
+    assert.equal(scheduler.serviceAccount, tasks.serviceAccount);
+    assert.equal(settingsOf(scheduler), undefined);
+    assert.ok(
+      envOf(scheduler).every(
+        (item) => !spellings(expectedId).includes(item.valueSource?.secretKeyRef?.secret)
+      )
+    );
+    assert.equal(scheduler.volumes, undefined);
+    assert.equal(check(scheduler, "scheduler-worker", desired).bindings.role, "scheduler-worker");
+  });
+
+  test("accepts short, project ID and project number spellings on api and tasks-worker without leaking", async () => {
+    const desired = desiredFor(17, sha("a"));
+    const own = settingsSecretId(desired);
+    for (const secret of spellings(own)) {
+      const world = sandbox();
+      world.putAll(desired);
+      for (const role of settingsRoles) {
+        const { revision } = world.put(desired, role);
+        setSettings(revision, pinned(secret, "1"));
+        assert.equal(check(revision, role, desired).bindings.role, role, `${role} ${secret}`);
+      }
+      const observed = await observe(world, desired);
+      for (const role of roles) {
+        assert.equal(observed[role].state, "present", `${role} ${secret}`);
+        assert.equal(observed[role].value.ready, true, `${role} ${secret}`);
+      }
+      const text = JSON.stringify(observed);
+      for (const leak of [settingsName, own, "-settings", "secretmanager"]) {
+        assert.ok(!text.includes(leak), leak);
+      }
+      assert.ok(world.calls.every(({ url }) => url.startsWith("https://run.googleapis.com/v2/projects/")));
+    }
+  });
+
+  for (const role of settingsRoles) {
+    describe(`${role} refuses anything but exactly one version 1 pin of its PR settings secret`, () => {
+      const desired = desiredFor(17, sha("a"));
+      const own = settingsSecretId(desired);
+      const cases = {
+        "service-unscoped": {
+          missing: (revision) => withoutSettings(revision),
+          "plain value": (revision) => setSettings(revision, { name: settingsName, value: "stub-settings-placeholder" }),
+          "empty plain value": (revision) => setSettings(revision, { name: settingsName, value: "" }),
+          "omitted plain value": (revision) => setSettings(revision, { name: settingsName }),
+          "another PR settings secret": (revision) =>
+            setSettings(revision, pinned(settingsSecretId(desiredFor(18, sha("a"))))),
+          "prefix PR settings secret": (revision) =>
+            setSettings(revision, pinned(settingsSecretId(desiredFor(1, sha("a"))))),
+          "own database secret": (revision) =>
+            setSettings(revision, pinned(previewEnvironmentSecretId(desired.environment_id, "database"))),
+          "own runtime secret": (revision) =>
+            setSettings(revision, pinned(previewDeploymentSecret(desired.environment_id, "dpl_pr17").secretId)),
+          "other purpose on same PR": (revision) =>
+            setSettings(revision, pinned(previewEnvironmentSecretId(desired.environment_id, "settings-next"))),
+          "pilot signing secret": (revision) => setSettings(revision, pinned("workspace-backend-preview-signing")),
+          "nightly signing secret": (revision) => setSettings(revision, pinned("workspace-nightly-signing")),
+          "foreign project number": (revision) =>
+            setSettings(revision, pinned(`projects/759037106025/secrets/${own}`)),
+          "foreign project ID": (revision) =>
+            setSettings(revision, pinned(`projects/deskohub-workspace-production/secrets/${own}`)),
+          "version resource name in secret": (revision) =>
+            setSettings(revision, pinned(`projects/759037106024/secrets/${own}/versions/1`)),
+          latest: (revision) => setSettings(revision, pinned(own, "latest")),
+          alias: (revision) => setSettings(revision, pinned(own, "current")),
+          "version 2": (revision) => setSettings(revision, pinned(own, "2")),
+          "version 0": (revision) => setSettings(revision, pinned(own, "0")),
+          "padded version": (revision) => setSettings(revision, pinned(own, "01")),
+          "plus-signed version": (revision) => setSettings(revision, pinned(own, "+1")),
+          "leading space version": (revision) => setSettings(revision, pinned(own, " 1")),
+          "trailing space version": (revision) => setSettings(revision, pinned(own, "1 ")),
+          "numeric version": (revision) => setSettings(revision, pinned(own, 1)),
+          "array version": (revision) => setSettings(revision, pinned(own, ["1"])),
+          "null version": (revision) => setSettings(revision, pinned(own, null)),
+          "empty version": (revision) => setSettings(revision, pinned(own, "")),
+          "full version resource name": (revision) =>
+            setSettings(revision, pinned(own, `projects/759037106024/secrets/${own}/versions/1`)),
+          "missing version": (revision) =>
+            setSettings(revision, { name: settingsName, valueSource: { secretKeyRef: { secret: own } } }),
+        },
+        "service-malformed": {
+          duplicated: (revision) => envOf(revision).push(pinned(own)),
+          "conflicting plain and secret entries": (revision) =>
+            envOf(revision).push({ name: settingsName, value: "stub-settings-placeholder" }),
+          "value beside valueSource": (revision) => {
+            settingsOf(revision).value = "stub-settings-placeholder";
+          },
+          "empty valueSource": (revision) => setSettings(revision, { name: settingsName, valueSource: {} }),
+          "null secretKeyRef": (revision) =>
+            setSettings(revision, { name: settingsName, valueSource: { secretKeyRef: null } }),
+          "array secretKeyRef": (revision) =>
+            setSettings(revision, { name: settingsName, valueSource: { secretKeyRef: [own, "1"] } }),
+        },
+      };
+      for (const [reason, group] of Object.entries(cases)) {
+        for (const [label, mutate] of Object.entries(group)) {
+          test(`${reason}: ${label}`, async () => {
+            const world = sandbox();
+            world.putAll(desired);
+            mutate(world.put(desired, role).revision);
+            const observed = await observe(world, desired);
+            assert.deepEqual(observed[role], { state: "unknown", reason }, label);
+            for (const other of roles.filter((name) => name !== role)) {
+              assert.equal(observed[other].value.ready, true, other);
+            }
+          });
+        }
+      }
+    });
+  }
+
+  test("refuses inherited application settings secret reference fields on api and tasks-worker", () => {
+    const desired = desiredFor(17, sha("a"));
+    const own = settingsSecretId(desired);
+    for (const role of settingsRoles) {
+      for (const valueSource of [
+        Object.create({ secretKeyRef: { secret: own, version: "1" } }),
+        { secretKeyRef: Object.create({ secret: own, version: "1" }) },
+        { secretKeyRef: Object.assign(Object.create({ version: "1" }), { secret: own }) },
+        { secretKeyRef: Object.assign(Object.create({ secret: own }), { version: "1" }) },
+      ]) {
+        const { revision } = deployed(desired, role);
+        setSettings(revision, { name: settingsName, valueSource });
+        assert.throws(() => check(revision, role, desired), { reason: "service-malformed" }, role);
+      }
+    }
+  });
+
+  describe("scheduler-worker forbids WORKSPACE_PREVIEW_APPLICATION_SETTINGS in every form", () => {
+    const desired = desiredFor(17, sha("a"));
+    const own = settingsSecretId(desired);
+    const entries = {
+      "short own settings ref": pinned(own),
+      "project ID own settings ref": pinned(`projects/deskohub-workspace-sandbox/secrets/${own}`),
+      "project number own settings ref": pinned(`projects/759037106024/secrets/${own}`),
+      "version 2 own settings ref": pinned(own, "2"),
+      "unpinned own settings ref": pinned(own, "latest"),
+      "foreign PR settings ref": pinned(settingsSecretId(desiredFor(18, sha("a")))),
+      "pilot signing ref": pinned("workspace-backend-preview-signing"),
+      "own database ref": pinned(previewEnvironmentSecretId(desired.environment_id, "database")),
+      "plain value": { name: settingsName, value: "stub-settings-placeholder" },
+      "empty plain value": { name: settingsName, value: "" },
+      "omitted plain value": { name: settingsName },
+      "empty valueSource": { name: settingsName, valueSource: {} },
+      "value beside valueSource": {
+        name: settingsName,
+        value: "stub-settings-placeholder",
+        valueSource: { secretKeyRef: { secret: own, version: "1" } },
+      },
+    };
+    for (const [label, entry] of Object.entries(entries)) {
+      test(label, async () => {
+        const world = sandbox();
+        world.putAll(desired);
+        envOf(world.put(desired, "scheduler-worker").revision).push(entry);
+        const observed = await observe(world, desired);
+        assert.deepEqual(observed["scheduler-worker"], { state: "unknown", reason: "service-conflicting" }, label);
+        for (const other of settingsRoles) {
+          assert.equal(observed[other].value.ready, true, other);
+        }
+      });
+    }
+  });
+
+  describe("forbids individual settings and origin overrides on every role in every form", () => {
+    const desired = desiredFor(17, sha("a"));
+    const ownSettings = settingsSecretId(desired);
+    const ownOther = previewEnvironmentSecretId(desired.environment_id, "other");
+    const forbiddenNames = [
+      "BETTER_AUTH_SECRETS",
+      "CHECKOUT_PAY_STATE_KEYS",
+      "RESERVATION_ACCESS_TOKEN_SECRET",
+      "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+      "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_1",
+      "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_2026",
+      "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_",
+      "WORKSPACE_PUBLIC_ORIGIN",
+      "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+    ];
+    const forms = (name) => ({
+      plain: { name, value: "https://override.invalid" },
+      empty: { name, value: "" },
+      omitted: { name },
+      "own settings secret": { name, valueSource: { secretKeyRef: { secret: ownSettings, version: "1" } } },
+      "own other secret": { name, valueSource: { secretKeyRef: { secret: ownOther, version: "1" } } },
+      "foreign secret": { name, valueSource: { secretKeyRef: { secret: "workspace-backend-preview-signing", version: "1" } } },
+      "empty valueSource": { name, valueSource: {} },
+      "value beside valueSource": {
+        name,
+        value: "stub-override",
+        valueSource: { secretKeyRef: { secret: ownOther, version: "1" } },
+      },
+    });
+    for (const role of roles) {
+      for (const name of forbiddenNames) {
+        test(`${role} refuses ${name} in every form`, async () => {
+          for (const [label, entry] of Object.entries(forms(name))) {
+            const world = sandbox();
+            world.putAll(desired);
+            envOf(world.put(desired, role).revision).push(entry);
+            const observed = await observe(world, desired);
+            assert.deepEqual(observed[role], { state: "unknown", reason: "service-conflicting" }, `${role} ${name} ${label}`);
+            assert.ok(!JSON.stringify(observed).includes("override.invalid"));
+            for (const other of roles.filter((each) => each !== role)) {
+              assert.equal(observed[other].value.ready, true, other);
+            }
+          }
+        });
+      }
+    }
+
+    test("replacing WORKSPACE_PREVIEW_APPLICATION_SETTINGS with BETTER_AUTH_SECRETS is refused as conflicting", async () => {
+      for (const role of settingsRoles) {
+        const world = sandbox();
+        world.putAll(desired);
+        const { revision } = world.put(desired, role);
+        setSettings(revision, {
+          name: "BETTER_AUTH_SECRETS",
+          valueSource: { secretKeyRef: { secret: ownSettings, version: "1" } },
+        });
+        assert.deepEqual((await observe(world, desired))[role], {
+          state: "unknown",
+          reason: "service-conflicting",
+        });
+      }
+    });
+
+    test("retiring, drained and retained revisions reject individual overrides on every role", async () => {
+      const stale = desiredFor(17, sha("a"));
+      const current = desiredFor(17, sha("b"));
+      for (const [name, entry] of [
+        ["BETTER_AUTH_SECRETS", { name: "BETTER_AUTH_SECRETS", valueSource: { secretKeyRef: { secret: settingsSecretId(current), version: "1" } } }],
+        ["WORKSPACE_PUBLIC_ORIGIN", { name: "WORKSPACE_PUBLIC_ORIGIN", value: "https://override.invalid" }],
+        ["ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_1", { name: "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_1", value: "stub" }],
+      ]) {
+        const world = sandbox();
+        world.putAll(current);
+        for (const role of roles) {
+          envOf(world.put(current, role).revision).push(entry);
+        }
+        const options = { desired: current, accessToken, request: world.request };
+        const retiring = await observeRetiringServices(options);
+        for (const role of roles) {
+          assert.deepEqual(retiring[role], { state: "unknown", reason: "service-conflicting" }, `${role} ${name}`);
+          await assert.rejects(observeDrainedService({ ...options, role }), { reason: "service-conflicting" });
+        }
+        for (const role of roles) {
+          const { revision } = deployed(stale, role);
+          envOf(revision).push(entry);
+          assert.throws(() => check(revision, role, current), { reason: "service-conflicting" }, `${role} ${name}`);
+        }
+      }
+    });
+  });
+
+  describe("forbids duplicate or alternate settings secret references in other env vars or volumes on every role", () => {
+    const desired = desiredFor(17, sha("a"));
+    const own = settingsSecretId(desired);
+    for (const role of roles) {
+      for (const secret of spellings(own)) {
+        test(`${role} refuses alternate env var referencing ${secret}`, async () => {
+          for (const version of ["1", "2"]) {
+            const world = sandbox();
+            world.putAll(desired);
+            envOf(world.put(desired, role).revision).push({
+              name: "ALT_SETTINGS_SECRET",
+              valueSource: { secretKeyRef: { secret, version } },
+            });
+            const observed = await observe(world, desired);
+            assert.deepEqual(observed[role], { state: "unknown", reason: "service-unscoped" });
+          }
+        });
+
+        test(`${role} refuses secret volume referencing ${secret}`, async () => {
+          const world = sandbox();
+          world.putAll(desired);
+          world.put(desired, role).revision.volumes = [secretVolume(secret, "1")];
+          const observed = await observe(world, desired);
+          assert.deepEqual(observed[role], { state: "unknown", reason: "service-unscoped" });
+        });
+      }
+    }
+
+    test("refuses a malformed or inherited secret volume", () => {
+      const { revision } = deployed(desired, "api");
+      for (const volumes of [
+        [Object.create({ secret: { secret: own, items: [{ version: "1", path: "s" }] } })],
+        [{ name: "v", secret: null }],
+        [{ name: "v", secret: Object.create({ secret: own, items: [{ version: "1", path: "s" }] }) }],
+      ]) {
+        revision.volumes = volumes;
+        assert.throws(() => check(revision, "api", desired), { reason: "service-malformed" });
+      }
+    });
+
+    test("still allows an unrelated PR-scoped pinned secret volume", () => {
+      const { revision } = deployed(desired, "api");
+      revision.volumes = [secretVolume(previewEnvironmentSecretId(desired.environment_id, "other"), "1")];
+      assert.equal(check(revision, "api", desired).bindings.role, "api");
+    });
+  });
+
+  test("retiring, drained and retained revisions enforce the application settings secret boundary", async () => {
+    const world = sandbox();
+    const stale = desiredFor(17, sha("a"));
+    const current = desiredFor(17, sha("b"));
+    world.putAll(current);
+    const options = { desired: current, accessToken, request: world.request };
+
+    const retiring = await observeRetiringServices(options);
+    for (const role of roles) {
+      assert.equal(retiring[role].state, "present", role);
+      const drained = await observeDrainedService({ ...options, role });
+      assert.equal(drained.healthy, true, role);
+    }
+
+    // Drift on retiring and drained services.
+    for (const role of settingsRoles) {
+      setSettings(world.put(current, role).revision, pinned(settingsSecretId(current), "2"));
+    }
+    envOf(world.put(current, "scheduler-worker").revision).push(pinned(settingsSecretId(current), "1"));
+    const drifted = await observeRetiringServices(options);
+    for (const role of settingsRoles) {
+      assert.deepEqual(drifted[role], { state: "unknown", reason: "service-unscoped" }, role);
+      await assert.rejects(observeDrainedService({ ...options, role }), { reason: "service-unscoped" });
+    }
+    assert.deepEqual(drifted["scheduler-worker"], { state: "unknown", reason: "service-conflicting" });
+    await assert.rejects(observeDrainedService({ ...options, role: "scheduler-worker" }), {
+      reason: "service-conflicting",
+    });
+
+    // Retained (superseded) revisions checked against the incoming head's desired environment.
+    for (const role of roles) {
+      const { revision } = deployed(stale, role);
+      assert.equal(check(revision, role, current).bindings.commit, sha("a"), role);
+      if (role === "scheduler-worker") {
+        envOf(revision).push({
+          name: "EXTRA_SETTINGS",
+          valueSource: { secretKeyRef: { secret: settingsSecretId(stale), version: "1" } },
+        });
+        assert.throws(() => check(revision, role, current), { reason: "service-unscoped" });
+        envOf(revision).pop();
+        envOf(revision).push(pinned(settingsSecretId(stale), "1"));
+        assert.throws(() => check(revision, role, current), { reason: "service-conflicting" });
+      } else {
+        setSettings(revision, pinned(settingsSecretId(stale), "2"));
+        assert.throws(() => check(revision, role, current), { reason: "service-unscoped" }, role);
+        withoutSettings(revision);
+        assert.throws(() => check(revision, role, current), { reason: "service-unscoped" }, role);
+      }
+    }
+  });
+
+  test("concurrent PRs keep application settings secret checks isolated per PR", async () => {
+    const world = sandbox();
+    const first = desiredFor(17, sha("a"));
+    const second = desiredFor(18, sha("a"), "feat/other");
+    world.putAll(first);
+    world.putAll(second);
+    setSettings(world.put(second, "api").revision, pinned(settingsSecretId(first), "1"));
+    const [a, b] = await Promise.all([observe(world, first), observe(world, second)]);
+    for (const role of roles) assert.equal(a[role].value.ready, true, role);
+    assert.deepEqual(b.api, { state: "unknown", reason: "service-unscoped" });
+    assert.equal(b["tasks-worker"].value.ready, true);
+    assert.equal(b["scheduler-worker"].value.ready, true);
+  });
+
+  test("keeps the existing bindings shape and preserves other guards' refusal reasons", async () => {
+    const desired = desiredFor(17, sha("a"));
+    for (const role of roles) {
+      const { revision } = deployed(desired, role);
+      const expectedKeys = [
+        "branchTag",
+        ...(role === "tasks-worker" ? ["callbackOriginDigest"] : []),
+        "commit",
+        "databaseEndpoint",
+        "databaseVersion",
+        "deployment",
+        "neonBranch",
+        "role",
+        "stage",
+        "workerOrigin",
+      ];
+      assert.deepEqual(Object.keys(check(revision, role, desired).bindings).sort(), expectedKeys, role);
+    }
+
+    const guardCases = {
+      "service-malformed": (revision) => {
+        envOf(revision).find(({ name }) => name === "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "https://evil.invalid";
+      },
+      "service-conflicting": (revision) => {
+        envOf(revision).find(({ name }) => name === "WORKSPACE_SERVICE_ROLE").value = "scheduler-worker";
+      },
+      "service-foreign": (revision) => {
+        revision.labels[previewEnvironmentLabels.environment] = "wp-000000-17";
+      },
+      "service-ambiguous": (revision) => {
+        revision.containers.push(structuredClone(revision.containers[0]));
+      },
+    };
+    for (const role of settingsRoles) {
+      for (const [reason, mutate] of Object.entries(guardCases)) {
+        const world = sandbox();
+        world.putAll(desired);
+        const { revision } = world.put(desired, role);
+        withoutSettings(revision);
+        mutate(revision);
+        assert.deepEqual((await observe(world, desired))[role], { state: "unknown", reason }, `${role} ${reason}`);
+      }
     }
   });
 });

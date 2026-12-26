@@ -39,7 +39,6 @@ import {
   Schema,
   type SchemaIssue,
 } from "effect";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { deploymentStageConfig } from "../../shared/deployment/deployment-stage.config";
 import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
 import { SavedPaymentMethodsReleaseGate } from "../account/backend/account-release-gates";
@@ -55,6 +54,7 @@ import { isCurrentPaymentSubmitLegalAcceptance } from "../legal/payment-submit-e
 import {
   type QuoteSelection,
   resolveBookingQuoteSelection,
+  withEarlySetup,
 } from "../reservation/backend/booking-selection";
 import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-booking-quote";
 import type { OfficePeopleRejection } from "../reservation/backend/office-people-submission";
@@ -77,7 +77,6 @@ import {
   entryPackUnavailableAnswer,
   requireCustomerTeamTableRelease,
   toBookingSelectionInput,
-  withEarlySetup,
 } from "./customer-booking-selection";
 import {
   CheckoutServicesUnavailable,
@@ -128,7 +127,7 @@ export const handleCustomerBookingCheckout = <R>(
       .handle("createCheckout", ({ payload, headers }) => {
         const passRelease = payload.selection.funding
           ? requireCoworkPassesRelease.pipe(
-              providePerRequest(passes),
+              Effect.provide(passes),
               Effect.mapError(entryPackUnavailableAnswer)
             )
           : Effect.void;
@@ -143,7 +142,7 @@ export const handleCustomerBookingCheckout = <R>(
                   () => new CustomerOfferingUnavailable({ family: "office" })
                 )
               ),
-              providePerRequest(
+              Effect.provide(
                 forRequest(headers[customerReferralCodeHeader], Layer.empty)
               )
             )
@@ -153,7 +152,7 @@ export const handleCustomerBookingCheckout = <R>(
       })
       .handle("applyCheckoutDiscountCode", ({ payload, headers }) =>
         applyDiscountCode(payload).pipe(
-          providePerRequest(
+          Effect.provide(
             forRequest(headers[customerReferralCodeHeader], Layer.empty)
           ),
           withDeadline(
@@ -164,7 +163,7 @@ export const handleCustomerBookingCheckout = <R>(
       )
       .handle("clearCheckoutDiscountCode", ({ payload }) =>
         clearDiscountCode(payload).pipe(
-          providePerRequest(forRequest(undefined, Layer.empty)),
+          Effect.provide(forRequest(undefined, Layer.empty)),
           withDeadline(
             "customerApi.clearCheckoutDiscountCode",
             discountCodeChangeDeadline
@@ -173,12 +172,12 @@ export const handleCustomerBookingCheckout = <R>(
       )
       .handle("acceptCheckoutPriceChange", ({ payload }) =>
         acceptPriceChange(payload).pipe(
-          providePerRequest(forRequest(undefined, Layer.empty))
+          Effect.provide(forRequest(undefined, Layer.empty))
         )
       )
       .handle("submitCheckout", ({ payload, headers }) =>
         submitCheckout(payload, savedPaymentMethodsRelease).pipe(
-          providePerRequest(
+          Effect.provide(
             forRequest(
               headers[customerReferralCodeHeader],
               CheckoutServicesUnavailable.whenUnbuilt(checkout)
@@ -246,7 +245,7 @@ export const customerTeamTableCheckout = Effect.gen(function* () {
                 () => new CustomerTeamTableUnavailable()
               )
             ),
-            providePerRequest(
+            Effect.provide(
               forRequest(
                 referralCode,
                 Layer.empty,
@@ -256,7 +255,7 @@ export const customerTeamTableCheckout = Effect.gen(function* () {
           )
         )
       ),
-      providePerRequest(teamTableRelease),
+      Effect.provide(teamTableRelease),
       withDeadline(operation, preparePayStateDeadline)
     );
 });
@@ -272,7 +271,14 @@ const resolveCheckoutSelection = Effect.fn(
     selection,
     locale: payload.locale,
     now,
-  });
+  }).pipe(
+    Effect.flatMap((quoted) =>
+      withEarlySetup(
+        quoted,
+        "earlySetup" in payload ? payload.earlySetup : undefined
+      )
+    )
+  );
 });
 
 /**
@@ -288,11 +294,7 @@ const createCheckout = Effect.fn("customerApi.createCheckout")(function* <
   offeringUnavailable: () => Unavailable
 ) {
   const operation = "customerApi.createCheckout";
-  const reservation = yield* withEarlySetup(
-    selection,
-    "earlySetup" in payload ? payload.earlySetup : undefined
-  );
-  const input = yield* toPreparationInput(payload, reservation);
+  const input = yield* toPreparationInput(payload, selection.reservation);
   const operations = yield* CustomerCheckoutOperations;
   const prepared = yield* operations
     .preparePayState(input)
@@ -709,7 +711,7 @@ const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
   if (
     payload.savedCardId !== undefined &&
     !(yield* SavedPaymentMethodsReleaseGate.isOpen.pipe(
-      providePerRequest(release)
+      Effect.provide(release)
     ))
   ) {
     return yield* new CustomerCheckoutUnavailable({ reason: "not_payable" });

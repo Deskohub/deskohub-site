@@ -5,18 +5,20 @@ import { prepareDiscoveredApproval } from "../../../../.github/actions/workspace
 import { readPreviewApprovalRecord } from "../../../../.github/actions/workspace-backend-preview/approval-record.mjs";
 import { accept, integrationReady, setup, sha } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 
-export const changeFixture = ({mock = initialServiceSandbox(), suite = setup()} = {}) => {
+export const changeFixture = ({mock = initialServiceSandbox({ recordCalls: false }), suite = setup()} = {}) => {
   const publish = async (number) => {
     const run = mock.forPr(suite, number);
     await publishForDrain(run);
     return run;
   };
-  const change = async (run, head = sha("b"), deploymentId) => {
+  // Pass the `integrated` binding when the journey already integrated the
+  // pushed head; otherwise the integration becomes ready here.
+  const change = async (run, head = sha("b"), deploymentId, integrated) => {
     const number = Number(run.desired.resources.pr_number);
     const pr = suite.world.prs.get(number);
     pr.head.sha = head;
     const previous = run.desired;
-    const fresh = integrationReady(suite.world, number, head, pr.head.ref, deploymentId);
+    const fresh = integrated ?? integrationReady(suite.world, number, head, pr.head.ref, deploymentId);
     const requested = accept(suite.world, number);
     const desired = requested.environment;
     const env = { ...run.options.env, HEAD_SHA: head };

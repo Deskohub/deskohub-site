@@ -1,3 +1,4 @@
+import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { AutomationRunEventDetail } from "@deskohub/workspace-admin-api";
 import type {
   AutomationRunId,
@@ -9,7 +10,8 @@ import type {
   AutomationRunPhase,
   AutomationRunSkipReason,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { CampaignSendId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Effect, Match } from "effect";
 import {
   type WorkspaceDatabaseClient,
@@ -70,8 +72,8 @@ export type AutomationRunEnd = AutomationRunEnding & {
 };
 
 /**
- * The one way a run ends. No other code writes `status = 'ended'` (the
- * `automation-state-writers` Grit rule).
+ * The one way a run ends and its ending is corrected. No other code writes
+ * `status = 'ended'` (the `automation-state-writers` Grit rule).
  */
 export const AutomationRunTransitions = {
   /**
@@ -124,6 +126,51 @@ export const AutomationRunTransitions = {
     }
     return endedIds;
   }),
+  /**
+   * Corrects ended `unconfirmed` runs to `sent` once a provider report
+   * proves their emails went out, and records a `sent` timeline entry per
+   * corrected run. Their end and once-per-customer claims stay as they are.
+   * The caller holds the runs' recipient rows, as settlement does before it
+   * ends runs, so a report and a settlement can't miss each other.
+   */
+  confirmSent: Effect.fn("AutomationRunTransitions.confirmSent")(
+    function* (input: {
+      readonly recipients: readonly {
+        readonly sendId: CampaignSendId;
+        readonly dotyposCustomerId: DotyposCustomerId;
+      }[];
+      readonly at: Temporal.Instant;
+    }) {
+      const { db } = yield* WorkspaceTransaction;
+      const confirmed = yield* db
+        .update(emailCampaignAutomationRuns)
+        .set({ outcome: "sent", updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(emailCampaignAutomationRuns.status, "ended"),
+            eq(emailCampaignAutomationRuns.outcome, "unconfirmed"),
+            or(
+              ...input.recipients.map((recipient) =>
+                and(
+                  eq(emailCampaignAutomationRuns.sendId, recipient.sendId),
+                  eq(
+                    emailCampaignAutomationRuns.dotyposCustomerId,
+                    recipient.dotyposCustomerId
+                  )
+                )
+              )
+            )
+          )
+        )
+        .returning({
+          runId: emailCampaignAutomationRuns.id,
+          stepId: emailCampaignAutomationRuns.stepId,
+        });
+      yield* appendAutomationRunEndings(
+        confirmed.map((run) => ({ ...run, kind: "sent", at: input.at }))
+      );
+    }
+  ),
 };
 
 type EndedRun = {

@@ -190,6 +190,7 @@ describe.skipIf(!testDatabase)("Order payments without a reservation", () => {
               toPaymentAttempt(requireValue(attempt, "updated payment attempt"))
             )
           ),
+      recordSessionFailure: () => Effect.void,
       markPaid: (input) =>
         settlePayment(
           input,

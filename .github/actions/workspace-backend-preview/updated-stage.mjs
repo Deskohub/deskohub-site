@@ -1,3 +1,4 @@
+import { expectedServicesAt } from "./service-rollout-evidence.mjs";
 // Verify a complete updated rollout during admission and withdrawal.
 import { isDeepStrictEqual } from "node:util";
 import { previewFrontendGrantLogicalId, previewQueueTopics, remainingPreviewQueues } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -37,8 +38,8 @@ export async function readUpdatedStage(reader, target, snapshot, history, admiss
   const publishing = snapshot.plan.remove.map(({ topic }) => topic);
   if (serving && !isDeepStrictEqual(publishing, previewQueueTopics)) return;
   const foundation = serving
-    ? await readServingFoundation(reader, target.created, deploymentId)
-    : await readDrainingFoundation(reader, target.created, deploymentId, publishing);
+    ? await readServingFoundation(reader, target.created, deploymentId, target.recordDeployment)
+    : await readDrainingFoundation(reader, target.created, deploymentId, publishing, target.recordDeployment);
   return sampleStage(reader, target, snapshot, history, {
     foundation, admission, serving, publishing, deploymentId, remaining:previewQueueTopics, live:liveUpdatedStage,
   });
@@ -48,7 +49,7 @@ export async function readUpdatedDrain(reader, target, snapshot, history, topics
   const remaining = remainingPreviewQueues(topics);
   if (!remaining || snapshot?.state !== "planned" || !snapshot.closure || snapshot.plan.remove.length !== 0) return;
   const { marker } = snapshot;
-  const foundation = await readPostDrainFoundation(reader, target.created, remaining, marker);
+  const foundation = await readPostDrainFoundation(reader, target.created, remaining, marker, target.recordDeployment);
   return sampleStage(reader, target, snapshot, history, {
     foundation, admission:"api-closed", serving:false, publishing:[], remaining, marker, live:liveRemainingStage,
   });
@@ -59,8 +60,7 @@ async function sampleStage(reader, target, snapshot, history, {
 }) {
   const phase = admissions.get(admission);
   if (!foundation || !phase) return;
-  const { rollout, writerEndpoint } = target.expected;
-  const expected = { through: "api", history, rollout, writerEndpoint };
+  const expected = expectedServicesAt(target, history, "api");
   const services = await phase.read(reader, expected, foundation.accounts);
   if (!services) return;
   const { identities, grants, generations } = services;

@@ -4,7 +4,7 @@ import {
   desiredPreviewEnvironment,
   previewEnvironmentState,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { buildRecordKey, buildRecordSchema, readBuildRecord } from "./build-record.mjs";
+import { buildRecordKey, buildRecordSchema, observeBuildRecord, readBuildRecord } from "./build-record.mjs";
 
 // A synthetic Cloud Storage. Every value is a stub; nothing here reaches a
 // real bucket.
@@ -101,6 +101,27 @@ describe("buildRecordKey", () => {
       assert.throws(() => buildRecordKey(value), TypeError);
     }
   });
+});
+
+test("only missing metadata for this object in the verified bucket indicates absence", async () => {
+  const desired = desiredFor();
+  const record = recordFor(desired);
+  const observe = ({ request }) => observeBuildRecord({ desired, accessToken, workflowId, request });
+  assert.deepEqual(await observe(world(desired)), { state: "absent" });
+  assert.deepEqual(await observe(world(desired, { record })), {
+    state: "present", value: { generation: "1700000000000001", claim: null },
+  });
+  for (const [label, invalid] of [
+    ["bucket missing", { bucket: notFound }],
+    ["metadata inaccessible", { metadata: () => json(403, {}) }],
+    ["metadata failed", { metadata: () => json(503, {}) }],
+    ["generation vanished", { media: notFound }],
+    ["malformed record", { record: {} }],
+  ]) {
+    const source = world(desired, { record, ...invalid });
+    assert.equal((await observe(source)).state, "unknown", label);
+    assert.equal(await read(desired, source.request), undefined, label);
+  }
 });
 
 describe("readBuildRecord", () => {

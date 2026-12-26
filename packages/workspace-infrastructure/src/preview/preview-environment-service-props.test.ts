@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { desiredPreviewEnvironment } from "@deskohub/workspace-cloud-run/preview-environment";
+import {
+  desiredPreviewEnvironment,
+  previewDeploymentSecret,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
 
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
@@ -41,6 +44,7 @@ const targetFor = ({
     neonBranchId: `br-synthetic-${prNumber}`,
     databaseVersion: "3",
     databaseEndpoint: endpointFill.repeat(64),
+    callbackOriginDigest: "7".repeat(64),
   };
 };
 
@@ -78,6 +82,19 @@ const bindingValueOf = (
 /** The one container's environment of a role's props. */
 const envOf = (props: ReturnType<typeof previewEnvironmentServiceProps>) =>
   props.template.containers.flatMap((container) => container.env);
+
+const applicationSettingsVariable = "WORKSPACE_PREVIEW_APPLICATION_SETTINGS";
+
+const forbiddenOverrideVariables = [
+  "BETTER_AUTH_SECRETS",
+  "CHECKOUT_PAY_STATE_KEYS",
+  "RESERVATION_ACCESS_TOKEN_SECRET",
+  "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+  "WORKSPACE_PUBLIC_ORIGIN",
+  "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+] as const;
+
+const accountingSnapshotKeyPrefix = "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_";
 
 const bindingNames = [
   "WORKSPACE_SERVICE_ROLE",
@@ -142,6 +159,26 @@ describe("previewEnvironmentServiceProps", () => {
                 name: "WORKSPACE_PREVIEW_WORKER_ORIGIN",
                 value: `https://c-${headA.slice(0, 16)}---${resources.services["tasks-worker"]}-759037106024.europe-west1.run.app`,
               },
+              ...(role === "tasks-worker"
+                ? [
+                    {
+                      name: "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256",
+                      value: "7".repeat(64),
+                    },
+                  ]
+                : []),
+              {
+                name: "WORKSPACE_PREVIEW_RUNTIME_BINDING",
+                valueSource: {
+                  secretKeyRef: {
+                    secret: previewDeploymentSecret(
+                      environment_id,
+                      target.deploymentId
+                    ).secretId,
+                    version: "1",
+                  },
+                },
+              },
               {
                 name: "DATABASE_URL",
                 valueSource: {
@@ -151,6 +188,19 @@ describe("previewEnvironmentServiceProps", () => {
                   },
                 },
               },
+              ...(role === "api" || role === "tasks-worker"
+                ? [
+                    {
+                      name: applicationSettingsVariable,
+                      valueSource: {
+                        secretKeyRef: {
+                          secret: `${environment_id}-settings`,
+                          version: "1",
+                        },
+                      },
+                    },
+                  ]
+                : []),
             ],
             resources: {
               limits: { memory: "1Gi" },
@@ -174,16 +224,83 @@ describe("previewEnvironmentServiceProps", () => {
   });
 
   test.each(roles)(
-    "binds %s with eight plain values and one secret",
+    "binds %s to its declared values, approved record, database and application settings secret only where required",
     (role) => {
       const env = envOf(previewEnvironmentServiceProps(role, targetFor()));
       const plain = env.filter((item) => !("valueSource" in item));
       expect(plain.map((item) => item.name).sort()).toEqual(
-        [...bindingNames].sort()
+        [
+          ...bindingNames,
+          ...(role === "tasks-worker"
+            ? ["WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256"]
+            : []),
+        ].sort()
       );
       expect(
         env.filter((item) => "valueSource" in item).map((item) => item.name)
-      ).toEqual(["DATABASE_URL"]);
+      ).toEqual(
+        role === "scheduler-worker"
+          ? ["WORKSPACE_PREVIEW_RUNTIME_BINDING", "DATABASE_URL"]
+          : [
+              "WORKSPACE_PREVIEW_RUNTIME_BINDING",
+              "DATABASE_URL",
+              applicationSettingsVariable,
+            ]
+      );
+      for (const item of env) {
+        expect(forbiddenOverrideVariables).not.toContain(item.name);
+        expect(item.name.startsWith(accountingSnapshotKeyPrefix)).toBe(false);
+      }
+    }
+  );
+
+  test("scheduler-worker shares the worker Google service account with tasks-worker while omitting the application settings env binding", () => {
+    const target = targetFor();
+    const tasks = previewEnvironmentServiceProps("tasks-worker", target);
+    const scheduler = previewEnvironmentServiceProps(
+      "scheduler-worker",
+      target
+    );
+    expect(scheduler.template.serviceAccount).toBe(
+      target.desired.resources.service_accounts.worker
+    );
+    expect(scheduler.template.serviceAccount).toBe(
+      tasks.template.serviceAccount
+    );
+    expect(
+      envOf(tasks).find((item) => item.name === applicationSettingsVariable)
+    ).toEqual({
+      name: applicationSettingsVariable,
+      valueSource: {
+        secretKeyRef: {
+          secret: `${target.desired.environment_id}-settings`,
+          version: "1",
+        },
+      },
+    });
+    expect(
+      envOf(scheduler).find((item) => item.name === applicationSettingsVariable)
+    ).toBeUndefined();
+  });
+
+  test.each(roles)(
+    "only the tasks worker reacts to a changed callback origin, checked on %s",
+    (role) => {
+      const target = targetFor();
+      const previous = previewEnvironmentServiceProps(role, target);
+      const changed = previewEnvironmentServiceProps(role, {
+        ...target,
+        callbackOriginDigest: "8".repeat(64),
+      });
+      if (role === "tasks-worker") {
+        expect(envOf(changed)).toContainEqual({
+          name: "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256",
+          value: "8".repeat(64),
+        });
+        expect(changed).not.toEqual(previous);
+      } else {
+        expect(changed).toEqual(previous);
+      }
     }
   );
 
@@ -203,9 +320,35 @@ describe("previewEnvironmentServiceProps", () => {
       expect(a.labels["deskohub-preview-environment"]).not.toBe(
         b.labels["deskohub-preview-environment"]
       );
-      const secretOf = (props: typeof a) =>
-        envOf(props).find((item) => item.name === "DATABASE_URL");
+      const secretOf = (props: typeof a, name = "DATABASE_URL") =>
+        envOf(props).find((item) => item.name === name);
       expect(secretOf(a)).not.toEqual(secretOf(b));
+      if (role === "scheduler-worker") {
+        expect(secretOf(a, applicationSettingsVariable)).toBeUndefined();
+        expect(secretOf(b, applicationSettingsVariable)).toBeUndefined();
+      } else {
+        expect(secretOf(a, applicationSettingsVariable)).toEqual({
+          name: applicationSettingsVariable,
+          valueSource: {
+            secretKeyRef: {
+              secret: `${first.desired.environment_id}-settings`,
+              version: "1",
+            },
+          },
+        });
+        expect(secretOf(b, applicationSettingsVariable)).toEqual({
+          name: applicationSettingsVariable,
+          valueSource: {
+            secretKeyRef: {
+              secret: `${second.desired.environment_id}-settings`,
+              version: "1",
+            },
+          },
+        });
+        expect(secretOf(a, applicationSettingsVariable)).not.toEqual(
+          secretOf(b, applicationSettingsVariable)
+        );
+      }
       expect(bindingValueOf(a, "WORKSPACE_PREVIEW_DATABASE_ENDPOINT")).toBe(
         "d".repeat(64)
       );
@@ -308,4 +451,55 @@ describe("previewEnvironmentServiceProps", () => {
       );
     }
   });
+});
+
+test("an updated deployment replaces the service binding pin without changing that PR's database pin", () => {
+  const base = targetFor();
+  const next = {
+    ...targetFor({ headSha: headB }),
+    deploymentId: "dpl_replacement42",
+  };
+  const sibling = targetFor({ prNumber: 43 });
+  for (const role of roles) {
+    const pinned = (target: PreviewEnvironmentTarget) =>
+      envOf(previewEnvironmentServiceProps(role, target)).filter(
+        (item) => "valueSource" in item
+      );
+    const previous = pinned(base);
+    const changed = pinned(next);
+    const other = pinned(sibling);
+    expect(changed[0]).not.toEqual(previous[0]);
+    expect(changed[1]).toEqual(previous[1]);
+    expect(other[0]).not.toEqual(previous[0]);
+    expect(other[1]).not.toEqual(previous[1]);
+    if (role === "scheduler-worker") {
+      expect(previous).toHaveLength(2);
+      expect(changed).toHaveLength(2);
+    } else {
+      expect(previous).toHaveLength(3);
+      expect(changed[2]).toEqual(previous[2]);
+      expect(other[2]).not.toEqual(previous[2]);
+      expect(changed[2]).toEqual({
+        name: applicationSettingsVariable,
+        valueSource: {
+          secretKeyRef: {
+            secret: `${base.desired.environment_id}-settings`,
+            version: "1",
+          },
+        },
+      });
+    }
+    expect(changed[0]).toEqual({
+      name: "WORKSPACE_PREVIEW_RUNTIME_BINDING",
+      valueSource: {
+        secretKeyRef: {
+          secret: previewDeploymentSecret(
+            base.desired.environment_id,
+            next.deploymentId
+          ).secretId,
+          version: "1",
+        },
+      },
+    });
+  }
 });

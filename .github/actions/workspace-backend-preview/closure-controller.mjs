@@ -10,6 +10,7 @@ import { observeAdmissionSnapshot, observeClosedDrainSnapshot, observeInterrupte
 import { prepareGrantRetirement } from "./queue-retirement-controller.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
+import { bindingReaders, separateRecordReader } from "./publication-readers.mjs";
 import { projectIdPattern, repository } from "./target.mjs";
 
 export function copyClosureDispatch(options) {
@@ -18,7 +19,7 @@ export function copyClosureDispatch(options) {
       approvalAccessToken, sandboxAccessToken, authorizeShutdown, verifyPublishersStopped } = options;
     return { ...structuredClone({ env, credentials }), request, connectCoordinator,
       workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken, authorizeShutdown, verifyPublishersStopped,
-      changeAccessToken:options.changeAccessToken,progressAccessToken:options.progressAccessToken };
+      ...bindingReaders(options), changeAccessToken:options.changeAccessToken,progressAccessToken:options.progressAccessToken };
   } catch {
     return undefined;
   }
@@ -32,7 +33,7 @@ async function inspect(context, observe) {
     const { GH_TOKEN: githubToken, NEON_API_KEY: neonAccessToken } = credentials;
     requireTrustedContext(env);
     const readLease = createLeaseReader(connectCoordinator);
-    if (env.GITHUB_REPOSITORY !== repository || env.GITHUB_RUN_ATTEMPT !== "1" ||
+    if (!separateRecordReader(context) || env.GITHUB_REPOSITORY !== repository || env.GITHUB_RUN_ATTEMPT !== "1" ||
         !isString(env.PR_NUMBER) || !isString(env.HEAD_SHA) ||
         ![env.GITHUB_RUN_ID, workflowId].every((id) => isString(id) && decimalPattern.test(id)) ||
         !isString(neonProjectId) || !projectIdPattern.test(neonProjectId) ||
@@ -70,6 +71,7 @@ async function inspect(context, observe) {
 
 // Only internal comparison uses these full snapshots. Keep the approval,
 // generation and queue details out of the public closure results.
+export const sampleOpenAdmission = (context) => inspect(context, observeAdmissionSnapshot);
 export const sampleOpenDrain = (context) => inspect(context, observeQueueGrantSnapshot);
 export const sampleClosedDrain = (context) => inspect(context, observeClosedDrainSnapshot);
 export const sampleInterruptedQueue = (context) =>

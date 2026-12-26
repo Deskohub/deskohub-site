@@ -298,7 +298,6 @@ export const makeStageObjects = ({
     if (Option.isNone(listing)) return yield* failure("unreadable");
     const objects = new Map<string, string>();
     for (const { name, generation } of listing.value.items ?? []) {
-      if (!allowedKey(name)) return yield* failure("foreign");
       if (objects.has(name)) return yield* failure("unreadable");
       objects.set(name, generation);
     }
@@ -306,7 +305,7 @@ export const makeStageObjects = ({
   });
 
   /** The stage's objects by name and generation, from one complete listing. */
-  const list = Effect.suspend(() => {
+  const listed = Effect.suspend(() => {
     const query = new URLSearchParams({
       prefix: keys.prefix,
       // Leave space beyond all rows and the lease. A valid stage must
@@ -321,6 +320,20 @@ export const makeStageObjects = ({
       reason: "unreadable",
     }).pipe(Effect.flatMap(stageObjects));
   });
+
+  // Keep the unfiltered listing private. An unexpected row must stop
+  // stage work but cannot prevent a lease owner from relinquishing its
+  // own generation. Never hand a subset of the rows to a state reader.
+  const list = Effect.gen(function* () {
+    const objects = yield* listed;
+    for (const name of objects.keys()) {
+      if (!allowedKey(name)) return yield* failure("foreign");
+    }
+    return objects;
+  });
+  const leaseGeneration = listed.pipe(
+    Effect.map((objects) => objects.get(keys.leaseKey))
+  );
 
   /** An object's text at exactly the generation a listing named. */
   const readAt = Effect.fn("PreviewStageObjects.readAt")(function* (
@@ -447,10 +460,24 @@ export const makeStageObjects = ({
     current.get(keys.leaseKey) === lease.generation &&
     lease.expiresAt > now;
 
+  // BucketState can reuse a recent check across provider I/O. Wait for
+  // any renewal and check its actual generation before dispatching a row
+  // write. Release the permit so uploads and lease renewals can overlap.
+  const requireLease = Effect.fn("PreviewStageObjects.requireLease")(function* (
+    open: () => boolean
+  ) {
+    if (!open() || !lease) return yield* failure("changing");
+    const current = yield* list;
+    const now = yield* Clock.currentTimeMillis;
+    if (!open() || !holdsLease(current, now)) return yield* failure("changing");
+  }, leaseAccess.withPermit);
+
   return {
     failure,
+    requireLease,
     allowedKey,
     list,
+    leaseGeneration,
     readAt,
     upload,
     deleteAt,

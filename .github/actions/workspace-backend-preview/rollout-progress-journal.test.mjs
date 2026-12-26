@@ -4,6 +4,9 @@ import { approvalRecordKey } from "./approval-record.mjs";
 import { approvalReleaseKey } from "./approval-release-record.mjs";
 import { releaseFor } from "./approval-release.test-utils.mjs";
 import { buildRecordKey } from "./build-record.mjs";
+import { deploymentBindingKey } from "./deployment-binding-record.mjs";
+import { deploymentConfirmationKey } from "./deployment-confirmation-record.mjs";
+import { deploymentRequestKey } from "./deployment-request-record.mjs";
 import { deploymentPlanKey, deploymentRemovalKey } from "./deployment-retirement-record.mjs";
 import {
   accessToken,
@@ -21,6 +24,11 @@ import {
 import { drainConfirmationKey, drainReceiptKey } from "./drain-record.mjs";
 import { previewChangeKey } from "./preview-change-journal.mjs";
 import { changeFor, incomingFor, incomingHead, outgoingHead } from "./preview-change-journal.test-utils.mjs";
+import { previewDispatchKey } from "./preview-dispatch-record.mjs";
+import { previewMigrationKey } from "./preview-migration-record.mjs";
+import { previewRunStartKey } from "./preview-run-start-record.mjs";
+import { previewStatusKey } from "./preview-status-record.mjs";
+import { previewStatusReceiptKey } from "./preview-status-receipt.mjs";
 import { queueRemovalKey } from "./queue-removal-record.mjs";
 import * as storage from "./record-storage-write.mjs";
 import { imageRepositoryStepId, retirementKey } from "./retirement-record.mjs";
@@ -990,6 +998,14 @@ describe("storage keeps rollout progress apart from every other record", () => {
     readDeploymentRemovalHistory: deploymentRemovalKey(environmentId, "dpl_outgoing42"),
     readApprovalReleaseHistory: approvalReleaseKey(environmentId),
     readPreviewChangeHistory: previewChangeKey(environmentId, incomingHead),
+    readDeploymentRequestHistory: deploymentRequestKey(environmentId, incomingHead),
+    readDeploymentConfirmationHistory: deploymentConfirmationKey(environmentId, incomingHead),
+    readPreviewDispatchHistory: previewDispatchKey(environmentId, incomingHead, digest("e"), digest("7")),
+    readPreviewRunStartHistory: previewRunStartKey(environmentId, incomingHead, digest("e"), "424242"),
+    readPreviewStatusHistory: previewStatusKey(environmentId, incomingHead, digest("6")),
+    readPreviewStatusReceiptHistory: previewStatusReceiptKey(environmentId, incomingHead, digest("6")),
+    readPreviewMigrationHistory: previewMigrationKey(environmentId, incomingHead, "intent"),
+    readDeploymentBindingHistory: deploymentBindingKey(environmentId, incomingHead, "intent"),
     readRolloutProgressHistory: key,
   };
   const writers = Object.keys(storage).filter((name) => name.startsWith("create"));

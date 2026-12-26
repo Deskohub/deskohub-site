@@ -11,7 +11,7 @@ import { digestOf, image, immutableRepository, labelsFor, publishedCollection, r
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import {
-  desiredPreviewEnvironment, previewSandboxProjectNumber, previewServiceLogicalIds,
+  desiredPreviewEnvironment, previewRecordStack, previewSandboxProjectNumber, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { describePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
@@ -303,10 +303,27 @@ export const setup = () => {
     runs.set(String(runId), run);
     return { requested, entry, run };
   };
+  const deploymentRequestToken = "stub-deployment-reader";
+  const receiptAccessToken = "stub-closure-reader";
   const writes = [];
   const images = {};
   const requestFor = (onImageRead) => async (input, options) => {
     const url = new URL(input);
+    if (options?.headers?.Authorization === "Bearer " + receiptAccessToken) {
+      assert.equal(url.host, "storage.googleapis.com");
+      assert.equal(options.method, "GET");
+      assert.equal(url.pathname, root + "/o");
+      assert.match(url.searchParams.get("prefix"), /^preview-drain(s|-confirmations)\/v1\//);
+      return Response.json({});
+    }
+    if (options?.headers?.Authorization === "Bearer " + deploymentRequestToken) {
+      assert.equal(url.host, "storage.googleapis.com");
+      assert.equal(options.method, "GET");
+      if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+      assert.equal(url.pathname, root + "/o");
+      assert.match(url.searchParams.get("prefix"), /^preview-deployment-(requests|confirmations)\/v1\//);
+      return Response.json({});
+    }
     if (registryStateRead(url)) return registryState.request(input, options);
     if (url.href === projectPolicyUrl) return projectPolicyResponse(options, projectPolicy);
     if (url.hostname === "artifactregistry.googleapis.com") {
@@ -344,6 +361,11 @@ export const setup = () => {
         return Response.json({ bucket, name, generation: entry.generation });
       }
       if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+      if (url.pathname === root + "/o" && url.searchParams.has("versions")) {
+        const name = url.searchParams.get("prefix");
+        const live = records.get(root + "/o/" + encodeURIComponent(name));
+        if (live) return Response.json({ items: [{ name, bucket, generation: live.generation }] });
+      }
       const entry = records.get(url.pathname);
       if (entry) {
         if (entry.unavailable) return new Response(null, { status: 503 });
@@ -379,6 +401,7 @@ export const setup = () => {
       WORKSPACE_PREVIEW_MODE: "on-demand",
     },
     workflowId, requested, credentials, sandboxAccessToken: "sandbox-stub",
+    deploymentRequestToken, receiptAccessToken,
     readPr: (number) => world.prs.get(Number(number)),
     readApprovals: async () => approvals,
     readLease: async () => ({
@@ -401,11 +424,13 @@ export const protectedRun = (suite, candidate) => {
   const bucket = "deskohub-workspace-sandbox-preview-environments-state";
   const name = "preview-approvals/v1/1015951989.json";
   const root = "/storage/v1/b/" + bucket;
+  const deploymentRequestToken = "stub-deployment-reader";
+  const receiptAccessToken = "stub-closure-reader";
   const approvalAccessToken = "stub-approval-reader";
   const reads = { leases: 0, approvals: 0 };
   const record = { generation: "987" };
   const options = {
-    ...original, approvalAccessToken, neonProjectId: neonProject,
+    ...original, approvalAccessToken, deploymentRequestToken, receiptAccessToken, neonProjectId: neonProject,
     readLease: assert.fail, readApprovals: assert.fail,
     query: assert.fail,
     connectCoordinator: coordinatorConnector(async (_, [pool, ref]) => {
@@ -415,6 +440,21 @@ export const protectedRun = (suite, candidate) => {
     }),
     request: async (input, init) => {
       const url = new URL(input);
+      if (init.headers?.Authorization === "Bearer " + receiptAccessToken) {
+        assert.equal(url.host, "storage.googleapis.com");
+        assert.equal(init.method, "GET");
+        assert.equal(url.pathname, root + "/o");
+        assert.match(url.searchParams.get("prefix"), /^preview-drain(s|-confirmations)\/v1\//);
+        return Response.json({});
+      }
+      if (init.headers?.Authorization === "Bearer " + deploymentRequestToken) {
+        assert.equal(url.host, "storage.googleapis.com");
+        assert.equal(init.method, "GET");
+        if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+        assert.equal(url.pathname, root + "/o");
+        assert.match(url.searchParams.get("prefix"), /^preview-deployment-(requests|confirmations)\/v1\//);
+        return Response.json({});
+      }
       if (init.headers?.Authorization !== "Bearer " + approvalAccessToken) {
         return original.request(input, init);
       }
@@ -438,7 +478,7 @@ export const protectedRun = (suite, candidate) => {
 };
 
 export const rollout = (suite, candidate, onPolicy = () => {}) => {
-  const { options, lease, reads } = protectedRun(suite, candidate);
+  const { options, lease, reads, record: approvalRecord } = protectedRun(suite, candidate);
   const request = options.request;
   let policies = 0;
   options.request = async (input, init) => {
@@ -454,20 +494,27 @@ export const rollout = (suite, candidate, onPolicy = () => {}) => {
     onPolicy(++policies, policy, lease);
     return Response.json(policy);
   };
-  return { options, reads, lease, plan: () => createPreviewBuildController(options).planRollout() };
+  return { options, reads, lease, approvalRecord, plan: () => createPreviewBuildController(options).planRollout() };
 };
 
 const initialEnvironment = (suite, candidate, metadata, onStage) => {
-  const { options, lease, reads } = rollout(suite, candidate);
+  const { options, lease, reads, approvalRecord } = rollout(suite, candidate);
   const desired = candidate.requested.environment;
   const calls = [];
   let stages = 0;
+  let records = 0;
   const request = options.request;
   options.request = (input, init) => {
     const url = new URL(input);
     if (registryStateRead(url)) return request(input, init);
     const prefix = url.searchParams.get("prefix");
     const collection = url.searchParams.get("fields")?.split("(")[0];
+    // The record stack shares the bucket and stage. `metadata.recordStage`
+    // answers its listings by index; an absent answer is an empty folder.
+    if (url.host === "storage.googleapis.com" && prefix === previewRecordStack + "/" + desired.environment_id + "/") {
+      calls.push("record");
+      return Response.json(metadata.recordStage?.(++records, { lease, candidate }) ?? {});
+    }
     if (url.host === "storage.googleapis.com" && prefix?.endsWith("/")) {
       assert.equal(prefix, desired.resources.state.stack + "/" + desired.environment_id + "/");
       calls.push("stage");
@@ -485,7 +532,7 @@ const initialEnvironment = (suite, candidate, metadata, onStage) => {
     }
     return request(input, init);
   };
-  return { controller: createPreviewBuildController(options), desired, calls, reads, options, lease, candidate };
+  return { controller: createPreviewBuildController(options), desired, calls, reads, options, lease, approvalRecord, candidate };
 };
 
 export const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
@@ -546,7 +593,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       digest: prior ? suite.publish({ requested: { environment: serving } }) : digest,
       deployment: prior ? "dpl_previous" : suite.approvals[pr - 1].vercel_deployment_id,
     });
-    const { accounts, secret, foundation, accessPolicy } = deployFoundationResources(queues, desired);
+    const { accounts, secret, foundation, accessPolicy, settings, settingsPolicy } = deployFoundationResources(queues, desired);
     // A serving preview publishes to every queue through direct enqueue grants.
     const queueGrants = deployQueueGrants(queues, desired);
     const accountReads = [];
@@ -555,18 +602,29 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       createTime: "2026-12-01T04:05:06.123456Z", state: "ENABLED", etag: '"synthetic-etag"',
       replicationStatus: { userManaged: { replicas: [{ location: desired.resources.region }] } },
     };
+    const settingsVersion = {
+      ...structuredClone(metadata), name: settings.live.name + "/versions/1",
+      clientSpecifiedPayloadChecksum: true, etag: '"settings-version"',
+    };
+    const settingsPath = "/v1/projects/" + desired.resources.project + "/secrets/" + desired.environment_id + "-settings";
     const policyReads = [];
     const versionReads = [];
     const original = options.request;
     options.request = (input, init) => {
       const url = new URL(input);
-      if (registryStateRead(url) || url.pathname.includes("/workloadIdentityPools/")) return original(input, init);
+      const auth = init?.headers?.Authorization;
+      if (auth === "Bearer " + options.deploymentRequestToken || auth === "Bearer " + options.receiptAccessToken ||
+          registryStateRead(url) || url.pathname.includes("/workloadIdentityPools/")) return original(input, init);
       if (url.host === "iam.googleapis.com" && init.method === "GET") {
         const name = decodeURIComponent(url.pathname.slice("/v1/".length));
         accountReads.push(name);
         return Response.json(accounts.get(name)?.live ?? {});
       }
       if (url.host === "secretmanager.googleapis.com") {
+        if (url.pathname === "/v1/" + settings.live.name) return Response.json(settings.live);
+        if (url.pathname === settingsPath + ":getIamPolicy") return Response.json(settingsPolicy);
+        if (url.pathname === settingsPath + "/versions") return Response.json({ versions: [settingsVersion] });
+        if (url.pathname === settingsPath + "/versions/1") return Response.json(settingsVersion);
         if (url.pathname === `/v1/${secret.live.name}`) {
           secret.reads.push([init?.method, url.href]);
           return Response.json(secret.live);
@@ -588,7 +646,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       }
       return original(input, init);
     };
-    return { desired, deployed, serviceRows, invokers, frontend, digest, foundation, queueGrants, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
+    return { desired, deployed, serviceRows, invokers, frontend, digest, foundation, queueGrants, accounts, accountReads, secret, settings, settingsPolicy, settingsVersion, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
   });
   const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
   return { suite, services, queues, runs, plans, serve };

@@ -52,7 +52,7 @@ import {
 } from "./service-rollout-evidence.mjs";
 
 const reason = "changed-services-unverified";
-const expectedKeys = ["history", "through", "rollout", "writerEndpoint"];
+const expectedKeys = ["history", "through", "rollout", "writerEndpoint", "callbackOriginDigest"];
 const pinKeys = ["uid", "createTime", "generation", "etag"];
 const invoker = "roles/run.invoker";
 // Before any delivery step: every account of the stage is present.
@@ -127,6 +127,7 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
     value.deployment_id !== head.deployment_id ||
     value.database_branch_id !== head.database_branch_id ||
     value.database_endpoint !== head.writer_endpoint ||
+    (entry.role === "tasks-worker" && value.callback_origin_digest !== head.callback_origin_digest) ||
     value.branch_tag !== desired.branch.backend_branch_tag ||
     !routesOnly(service.traffic, desired, serviceName, tag) ||
     !routesOnly(service.trafficStatuses, desired, serviceName, tag)
@@ -191,11 +192,11 @@ const readItem = async (reader, plan, accounts, revisions, { kind, entry, key })
  * }} options
  * @param {{
  *   history: readonly { head_sha: string, deployment_id: string, image_digest: string, database_branch_id: string,
- *     writer_endpoint: string }[],
+ *     writer_endpoint: string, callback_origin_digest: string }[],
  *   through: null | "tasks-worker" | "scheduler-worker" | "api",
  *   rollout: { environment_id: string, head_sha: string, deployment_id: string, database_branch_id: string,
  *     image_digest: string, image: string },
- *   writerEndpoint: string,
+ *   writerEndpoint: string, callbackOriginDigest: string,
  * }} expected
  * @param {Record<string, { generation: string, uniqueId: string }>} accounts
  * @returns {Promise<{ identities: Record<string, string>, grants: Record<string, string>,

@@ -94,6 +94,7 @@ const supersededRevisionHolds = async ({ desired, accessToken, request }, role, 
     bindings.deployment === head.deployment_id &&
     bindings.neonBranch === head.database_branch_id &&
     bindings.databaseEndpoint === head.writer_endpoint &&
+    (role !== "tasks-worker" || bindings.callbackOriginDigest === head.callback_origin_digest) &&
     bindings.branchTag === desired.branch.backend_branch_tag &&
     bindings.databaseVersion === databaseSecretVersion &&
     revision.labels[previewEnvironmentLabels.commit] === head.head_sha
@@ -109,7 +110,7 @@ const supersededRevisionHolds = async ({ desired, accessToken, request }, role, 
  *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
  *   accessToken: string,
  *   request: typeof fetch,
- *   history: readonly { head_sha: string, deployment_id: string, image_digest: string, database_branch_id: string, writer_endpoint: string }[],
+ *   history: readonly { head_sha: string, deployment_id: string, image_digest: string, database_branch_id: string, writer_endpoint: string, callback_origin_digest: string }[],
  *   through: null | "tasks-worker" | "scheduler-worker" | "api",
  *   roles: readonly ("api" | "tasks-worker" | "scheduler-worker")[],
  * }} options `history` lists the PR's earlier verified heads, oldest first;

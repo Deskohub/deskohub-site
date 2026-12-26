@@ -2,6 +2,7 @@
 
 import { EmailDraft, EmailId } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
@@ -20,6 +21,8 @@ const libraryHref = administrationHref(
 const createReusableEmailAction = defineAdministrationAction(
   {
     operation: "emails.admin.create",
+    change: (input) =>
+      administrationRpcChange("AdminEmails.createReusableEmail", input),
     schema: Schema.toStandardSchemaV1(
       Schema.Struct({ title: Schema.Trim.check(Schema.isNonEmpty()) })
     ),
@@ -48,6 +51,8 @@ const writeReusableEmailWorkflow = (
 const writeReusableEmailAction = defineAdministrationAction(
   {
     operation: "emails.admin.write-draft",
+    change: (input) =>
+      administrationRpcChange("AdminEmails.writeReusableEmail", input),
     schema: Schema.toStandardSchemaV1(
       Schema.Struct({
         emailId: EmailId,

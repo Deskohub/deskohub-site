@@ -11,16 +11,14 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { answerUnavailable } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../account/auth/rpc-session";
+import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AccountingStorage } from "../accounting/accounting-storage";
 import { RestoredInvoicePlans } from "../accounting/backend/restored-invoice-plan";
-import type { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
-import { recordAdministrationAction } from "../admin-cli/administration-action-record";
-import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import type { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { paymentAdministrationPerCall } from "./admin-payments-rpc-handlers";
@@ -111,21 +109,15 @@ export const administrationReservationReadSources =
   );
 
 /** Storage, Dotypos and configuration failures, and defects, read as unavailable. */
-const unavailableUnlessAnswered = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(() => new AdminReservationsUnavailable()),
-    Effect.catchDefect(() => Effect.fail(new AdminReservationsUnavailable()))
-  );
+const unavailableUnlessAnswered = answerUnavailable(
+  () => new AdminReservationsUnavailable()
+);
 
 /** The services behind the reservation writes, each built on every call. */
 export type AdminReservationWrites<E, R> = {
   readonly administration: Layer.Layer<ReservationAdministrationService, E, R>;
   readonly access: Layer.Layer<ReservationAccessAdministration, E, R>;
-  readonly withdrawals: Layer.Layer<
-    WithdrawalService | AdministrationActionLog,
-    E,
-    R
-  >;
+  readonly withdrawals: Layer.Layer<WithdrawalService, E, R>;
 };
 
 /** A refused cancellation or restore keeps its code and reason across the wire. */
@@ -168,12 +160,13 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
     effect.pipe(
       Effect.provide(writes.administration),
       collectCacheInvalidation,
-      Effect.mapError((error) =>
-        error instanceof ReservationAdministrationError
-          ? toMutationRefused(error)
-          : new AdminReservationsUnavailable()
-      ),
-      Effect.catchDefect(() => Effect.fail(new AdminReservationsUnavailable()))
+      answerUnavailable(
+        () => new AdminReservationsUnavailable(),
+        (failure) =>
+          failure instanceof ReservationAdministrationError
+            ? toMutationRefused(failure)
+            : undefined
+      )
     );
   return AdminReservationsRpcs.toLayer(
     AdminReservationsRpcs.of({
@@ -188,6 +181,8 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
             getAdministrationReservationOverview
           )
         ),
+      "AdminReservations.countReservationsNeedingAttention": () =>
+        withReads((reads) => reads.countReservationsNeedingAttention()),
       "AdminReservations.countReservationsNeedingRefund": () =>
         withReads((reads) => reads.countReservationsNeedingRefund()),
       "AdminReservations.getReservationActivity": () =>
@@ -199,13 +194,10 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
           reads.exportReservations(input)
         ).pipe(
           Effect.provide(sources),
-          Effect.mapError((error) =>
-            error instanceof AdministrationListSourceUnavailableError
+          answerUnavailable((failure) =>
+            failure instanceof AdministrationListSourceUnavailableError
               ? new AdminReservationExportUnavailable()
               : new AdminReservationsUnavailable()
-          ),
-          Effect.catchDefect(() =>
-            Effect.fail(new AdminReservationsUnavailable())
           )
         ),
       "AdminReservations.getReservation": ({ reservationId }) =>
@@ -268,19 +260,15 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
         };
       }, withAdministration),
       "AdminReservations.settleWithdrawal": ({ reservationId }) =>
-        recordAdministrationAction(
-          "administration.retryReservationWithdrawal",
-          retryReservationWithdrawal(reservationId)
-        ).pipe(
+        retryReservationWithdrawal(reservationId).pipe(
           Effect.provide(writes.withdrawals),
           collectCacheInvalidation,
-          Effect.mapError((error) =>
-            error instanceof ReservationWithdrawalNotFoundError
-              ? new AdminReservationWithdrawalNotFound()
-              : new AdminReservationsUnavailable()
-          ),
-          Effect.catchDefect(() =>
-            Effect.fail(new AdminReservationsUnavailable())
+          answerUnavailable(
+            () => new AdminReservationsUnavailable(),
+            (failure) =>
+              failure instanceof ReservationWithdrawalNotFoundError
+                ? new AdminReservationWithdrawalNotFound()
+                : undefined
           )
         ),
       "AdminReservations.mutateAccess": ({ reservationId, mutation }) =>
@@ -290,13 +278,12 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
           Effect.map((grant) => ({ grantState: grant.state })),
           Effect.provide(writes.access),
           collectCacheInvalidation,
-          Effect.mapError((error) =>
-            error instanceof ReservationAccessAdministrationError
-              ? new AdminReservationAccessRefused({ reason: error.reason })
-              : new AdminReservationsUnavailable()
-          ),
-          Effect.catchDefect(() =>
-            Effect.fail(new AdminReservationsUnavailable())
+          answerUnavailable(
+            () => new AdminReservationsUnavailable(),
+            (failure) =>
+              failure instanceof ReservationAccessAdministrationError
+                ? new AdminReservationAccessRefused({ reason: failure.reason })
+                : undefined
           )
         ),
     })
@@ -313,5 +300,5 @@ export const AdminReservationsRpcHandlers = Layer.mergeAll(
     access: reservationAccessAdministration,
     withdrawals: reservationWithdrawalSettlement,
   }),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

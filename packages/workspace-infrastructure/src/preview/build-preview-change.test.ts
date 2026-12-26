@@ -35,11 +35,28 @@ test("the approved incoming head claims one build and keeps the original quiet s
     await buildAfterChange();
   const controller = createChangedBuildController(options);
   const old = build.generation;
-  const { state, receipt } = await controller.claim();
-  expect(state).toBe("claimed");
+  const { prepareBuildReceipt } = await previewAction("build-receipt");
+  const { receiptForJob } = await import(
+    new URL("./preview-build-jobs.test-utils.mjs", import.meta.url).href
+  );
+  const claimed = await controller.claim();
+  expect(claimed.state).toBe("claimed");
+  const handoff = prepareBuildReceipt(claimed, "changed");
+  const receive = () =>
+    receiptForJob(handoff, "changed", options, prior.desired);
+  const receipt = receive();
+  expect(receipt).toEqual(claimed.receipt);
+  expect(receipt).not.toBe(claimed.receipt);
+  expect(
+    receiptForJob(handoff, "initial", options, prior.desired)
+  ).toBeUndefined();
+  expect(
+    receiptForJob(handoff, "changed", options, prior.previous)
+  ).toBeUndefined();
   expect(receipt.generation).not.toBe(old);
   expect(build.record.owner.head_sha).toBe(prior.desired.version.head_sha);
-  const checkpoint = await controller.beforeBuild(receipt);
+  const checkpoint =
+    await createChangedBuildController(options).beforeBuild(receipt);
   expect(checkpoint.state).toBe("verified");
   expect(checkpoint.output).toBe(
     "workspace-preview-pr-1-" +
@@ -48,8 +65,32 @@ test("the approved incoming head claims one build and keeps the original quiet s
       receipt.generation
   );
   expect((await controller.claim()).state).toBe("refused");
+  // A valid job handoff with another observed generation cannot authorize staging.
+  const stale = prepareBuildReceipt(
+    {
+      ...claimed,
+      receipt: {
+        ...receipt,
+        approvalGeneration: receipt.approvalGeneration === "1" ? "2" : "1",
+      },
+    },
+    "changed"
+  );
+  const staleReceipt = receiptForJob(stale, "changed", options, prior.desired);
+  expect(staleReceipt).toBeDefined();
   expect(
-    await publishChangedBuild({ ...options, ...artifact, receipt })
+    (
+      await publishChangedBuild({
+        ...options,
+        ...artifact,
+        receipt: staleReceipt,
+      })
+    ).state
+  ).toBe("refused");
+  expect(issued).toEqual([]);
+  expect(writes).toEqual(["build"]);
+  expect(
+    await publishChangedBuild({ ...options, ...artifact, receipt: receive() })
   ).toMatchObject({ state: "published" });
   expect(issued).toEqual(["stage", "push"]);
   expect(writes).toEqual(["build", "build", "build", "progress"]);
@@ -62,7 +103,8 @@ test("the approved incoming head claims one build and keeps the original quiet s
   expect((await controller.verifyPublication()).state).toBe("image-verified");
   expect((await controller.beforeBuild(receipt)).state).toBe("refused");
   expect(
-    (await publishChangedBuild({ ...options, ...artifact, receipt })).state
+    (await publishChangedBuild({ ...options, ...artifact, receipt: receive() }))
+      .state
   ).toBe("refused");
   expect((await controller.claim()).state).toBe("refused");
   expect(writes).toEqual(["build", "build", "build", "progress"]);

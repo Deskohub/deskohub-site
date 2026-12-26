@@ -345,12 +345,11 @@ test("reads start dates locally for the signed-in buyer of predecessors", async 
   );
   expect(localStartDates).toHaveBeenCalledWith({
     buyerAccountId: accountId,
-    predecessorOrderIds: new Set([orderId]),
   });
   expect(remote).not.toHaveBeenCalled();
 });
 
-test("reads anonymous start dates locally without predecessors", async () => {
+test("reads start dates locally for a signed-in buyer in a new tab", async () => {
   requireActive.mockClear();
   localStartDates.mockClear();
   await Effect.runPromise(
@@ -362,8 +361,24 @@ test("reads anonymous start dates locally without predecessors", async () => {
       "local"
     )
   );
+  expect(localStartDates).toHaveBeenCalledWith({ buyerAccountId: accountId });
+});
+
+test("reads anonymous start dates locally when signed out", async () => {
+  localStartDates.mockClear();
+  requireActive.mockImplementationOnce(() =>
+    Effect.fail(new CustomerAccountAccessError({ reason: "signed-out" }))
+  );
+  await Effect.runPromise(
+    withRequest(
+      unlimitedPassStartDatesWithTransport({
+        locale: "en-US",
+        predecessorOrderIds: new Set(),
+      }),
+      "local"
+    )
+  );
   expect(localStartDates).toHaveBeenCalledWith({});
-  expect(requireActive).not.toHaveBeenCalled();
 });
 
 test("resolves a gift invitation over RPC as a public caller", async () => {

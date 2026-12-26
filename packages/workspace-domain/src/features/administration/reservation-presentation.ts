@@ -73,7 +73,7 @@ export const getAdministrationLifecycleConditionLabel = (
       m.administrationReservationLifecycleCancelledInDotypos,
     cancelling: m.administrationReservationLifecycleCancelling,
     access_delivered: m.administrationReservationLifecycleAccessDelivered,
-    waiting_for_cleanup: m.administrationReservationLifecycleWaitingForCleanup,
+    waiting_for_cleanup: m.administrationReservationLifecycleExpiredUnbooked,
     being_confirmed: m.administrationReservationLifecycleBeingConfirmed,
     payment_needs_review:
       m.administrationReservationLifecyclePaymentNeedsReview,

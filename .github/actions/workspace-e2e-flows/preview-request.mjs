@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // On-demand Workspace preview requests.
 //
 // `dispatch` runs in the PR sync workflow (pull_request_target). It reads the
@@ -32,18 +33,46 @@ const shaPattern = /^[0-9a-f]{40}$/;
 const prNumberPattern = /^[1-9][0-9]{0,8}$/;
 const maxResolveReads = 3;
 
+/**
+ * @typedef {import("./gh.mjs").Environment} Environment
+ * @typedef {import("./gh.mjs").GitHubPullRequest} GitHubPullRequest
+ * @typedef {import("./gh.mjs").GitHubRepository} GitHubRepository
+ *
+ * @typedef {object} PreviewRequest
+ * @property {typeof PREVIEW_REQUEST_SCHEMA} schema
+ * @property {string} request_id
+ * @property {string} environment_key
+ * @property {number} repository_id
+ * @property {number} pr_number
+ * @property {string} head_sha
+ * @property {string} head_ref
+ * @property {string} base_ref
+ * @property {"preview" | "preview-and-e2e"} demand
+ * @property {string} flows
+ * @property {boolean} run_e2e
+ *
+ * @typedef {{ readonly ok: true, readonly request: PreviewRequest }
+ *   | { readonly ok: false, readonly reason: string }} PreviewRequestDescription
+ *
+ * @typedef {{ readonly dispatch: true, readonly reason: string, readonly headSha: string | undefined }
+ *   | { readonly dispatch: false, readonly reason: string }} PreviewRequestPlan
+ */
+
 class PreviewRequestError extends Error {}
 
 /**
  * Reads the manual preview label. A malformed label list is `unknown`, never
  * absent. A `labeled` event names its label, so a read GitHub serves before
  * the label appears still counts it.
+ * @param {GitHubPullRequest | null | undefined} pr
+ * @param {string} [eventAction]
+ * @param {string} [eventLabel]
  */
 export const readPreviewLabel = (pr, eventAction = "", eventLabel = "") => {
   const labels = pr?.labels;
   if (!Array.isArray(labels)) return "unknown";
   const names = labels.map((label) => label?.name);
-  if (names.some((name) => typeof name !== "string")) return "unknown";
+  if (!names.every((name) => typeof name === "string")) return "unknown";
   if (names.some((name) => name.toLowerCase() === PREVIEW_REQUEST_LABEL)) {
     return "present";
   }
@@ -56,28 +85,70 @@ export const readPreviewLabel = (pr, eventAction = "", eventLabel = "") => {
   return "absent";
 };
 
+/**
+ * @param {GitHubRepository | null | undefined} repo
+ * @param {Environment} env
+ */
 const fromRepository = (repo, env) =>
   String(repo?.id ?? "") === env.GITHUB_REPOSITORY_ID &&
   String(repo?.owner?.id ?? "") === env.GITHUB_REPOSITORY_OWNER_ID &&
   repo?.full_name === env.GITHUB_REPOSITORY;
 
-const validHeadRef = (ref) =>
-  typeof ref === "string" &&
-  ref.length > 0 &&
-  ref.length <= 255 &&
-  !ref.startsWith("refs/") &&
-  spawnSync("git", ["check-ref-format", "--branch", ref], { stdio: "ignore" })
-    .status === 0;
+// Keep this action self-contained in sparse checkouts. Only branch syntax
+// is stable across requests. Git can expand @{-1} using the local reflog.
+const maxCachedHeadRefs = 64;
+/** @type {Set<string>} */
+const verifiedHeadRefs = new Set();
+
+/** @param {string} ref */
+const validHeadRef = (ref) => {
+  if (
+    typeof ref !== "string" ||
+    ref.length === 0 ||
+    ref.length > 255 ||
+    ref.startsWith("refs/") ||
+    ref.includes("\0") ||
+    ref.includes("@{")
+  ) {
+    return false;
+  }
+  if (verifiedHeadRefs.has(ref)) {
+    verifiedHeadRefs.delete(ref);
+    verifiedHeadRefs.add(ref);
+    return true;
+  }
+  const result = spawnSync("git", ["check-ref-format", "--branch", ref], {
+    stdio: "ignore",
+  });
+  if (result.error || result.status !== 0) {
+    return false;
+  }
+  if (verifiedHeadRefs.size >= maxCachedHeadRefs) {
+    const [oldestRef] = verifiedHeadRefs;
+    if (oldestRef !== undefined) verifiedHeadRefs.delete(oldestRef);
+  }
+  verifiedHeadRefs.add(ref);
+  return true;
+};
 
 /**
  * Decides what the live PR asks for. Returns `{ ok: true, request }`, or
  * `{ ok: false, reason }` for a PR that gets no preview request. A reason in
  * `unreadable` means the PR could not be verified rather than that it asked
  * for nothing.
+ * @param {GitHubPullRequest | null | undefined} pr
+ * @param {Environment} env
+ * @param {{ eventAction?: string, eventLabel?: string }} [event]
+ * @returns {PreviewRequestDescription}
  */
-export const describePreviewRequest = (pr, env, { eventAction, eventLabel } = {}) => {
+export const describePreviewRequest = (
+  pr,
+  env,
+  { eventAction, eventLabel } = {}
+) => {
   if (
-    !Number.isSafeInteger(pr?.number) ||
+    typeof pr?.number !== "number" ||
+    !Number.isSafeInteger(pr.number) ||
     String(pr.number) !== String(env.PR_NUMBER) ||
     typeof pr.state !== "string" ||
     typeof pr.draft !== "boolean" ||
@@ -139,9 +210,20 @@ export const describePreviewRequest = (pr, env, { eventAction, eventLabel } = {}
   };
 };
 
-const fetchPr = (env, prNumber) =>
-  ghApiJson([`repos/${env.GITHUB_REPOSITORY}/pulls/${prNumber}`]).data;
+/**
+ * @param {Environment} env
+ * @param {string | undefined} prNumber
+ */
+const fetchPr = (env, prNumber) => {
+  /** @type {import("./gh.mjs").GitHubRead<GitHubPullRequest | null>} */
+  const read = ghApiJson([`repos/${env.GITHUB_REPOSITORY}/pulls/${prNumber}`]);
+  return read.data;
+};
 
+/**
+ * @param {Environment} env
+ * @param {Readonly<Record<string, string>>} values
+ */
 const appendOutput = (env, values) => {
   if (!env.GITHUB_OUTPUT) return;
   appendFileSync(
@@ -153,8 +235,13 @@ const appendOutput = (env, values) => {
   );
 };
 
-// Any event in the PR group can replace a pending push. Always reconcile
-// live demand, even if this particular event did not change it.
+/**
+ * Any event in the PR group can replace a pending push. Always reconcile
+ * live demand, even if this particular event did not change it.
+ * @param {GitHubPullRequest | null | undefined} pr
+ * @param {Environment} env
+ * @returns {PreviewRequestPlan}
+ */
 export const planPreviewRequestDispatch = (pr, env) => {
   const action = env.EVENT_ACTION ?? "";
   const eventLabel = env.EVENT_LABEL ?? "";
@@ -175,13 +262,14 @@ export const planPreviewRequestDispatch = (pr, env) => {
     // A label list GitHub served malformed gets the trusted resolver's
     // fail-closed answer instead of a silent skip.
     return current.reason === "labels-unreadable"
-      ? { dispatch: true, reason: current.reason, headSha: pr.head.sha }
+      ? { dispatch: true, reason: current.reason, headSha: pr?.head?.sha }
       : { dispatch: false, reason: current.reason };
   }
   const { request } = current;
   return { dispatch: true, reason: request.demand, headSha: request.head_sha };
 };
 
+/** @param {Environment} env */
 const runDispatch = (env) => {
   const prNumber = env.PR_NUMBER ?? "";
   if (!prNumberPattern.test(prNumber)) {
@@ -205,7 +293,7 @@ const runDispatch = (env) => {
     "run",
     PREVIEW_REQUEST_WORKFLOW,
     "--repo",
-    env.GITHUB_REPOSITORY,
+    env.GITHUB_REPOSITORY ?? "",
     "--ref",
     "main",
     "-f",
@@ -224,7 +312,10 @@ const runDispatch = (env) => {
   );
 };
 
-/** Fails unless this is the reviewed request workflow on protected main. */
+/**
+ * Fails unless this is the reviewed request workflow on protected main.
+ * @param {Environment} env
+ */
 export const requireTrustedContext = (env) => {
   if (
     env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
@@ -252,12 +343,20 @@ export const requireTrustedContext = (env) => {
   }
 };
 
+/**
+ * @param {Environment} env
+ * @returns {PreviewRequestDescription}
+ */
 const describeLivePr = (env) => {
   const pr = fetchPr(env, env.PR_NUMBER);
   if (!pr) return { ok: false, reason: "pr-unreadable" };
   return describePreviewRequest(pr, env);
 };
 
+/**
+ * @param {Environment} env
+ * @returns {PreviewRequestDescription}
+ */
 const resolveOnce = (env) => {
   const described = describeLivePr(env);
   if (!described.ok) return described;
@@ -269,7 +368,12 @@ const resolveOnce = (env) => {
 
 const unreadableReasons = new Set(["pr-unreadable", "labels-unreadable"]);
 
-/** Reads until two consecutive reads agree, or reports `pr-changing`. */
+/**
+ * Reads until two consecutive reads agree, or reports `pr-changing`.
+ * @param {Environment} env
+ * @param {(env: Environment) => PreviewRequestDescription} read
+ * @returns {PreviewRequestDescription}
+ */
 const readStable = (env, read) => {
   let previous = read(env);
   for (let attempt = 1; attempt < maxResolveReads; attempt += 1) {
@@ -284,6 +388,8 @@ const readStable = (env, read) => {
  * Resolves the request from live reads until two consecutive reads agree, so
  * an edit landing during resolution never emits a request the PR no longer
  * makes.
+ * @param {Environment} env
+ * @param {(env: Environment) => PreviewRequestDescription} [read]
  */
 export const resolvePreviewRequest = (env, read = resolveOnce) => {
   requireTrustedContext(env);
@@ -296,6 +402,9 @@ export const resolvePreviewRequest = (env, read = resolveOnce) => {
  * whatever head it names: pass it with the approved request to
  * `planPreviewEnvironment`, which compares them. It takes nothing from the
  * request but its PR number.
+ * @param {Environment} env
+ * @param {{ readonly pr_number?: number | string } | null | undefined} requested
+ * @param {(env: Environment) => PreviewRequestDescription} [read]
  */
 export const revalidatePreviewRequest = (
   env,
@@ -314,31 +423,36 @@ const environmentModule = new URL(
   import.meta.url
 );
 
-/** Adds the PR's environment identity to an accepted request. */
+/**
+ * Adds the PR's environment identity to an accepted request.
+ * @param {PreviewRequest} request
+ */
 export const withPreviewEnvironment = async (request) => {
+  /** @type {typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs")} */
   const { desiredPreviewEnvironment } = await import(environmentModule.href);
   return { ...request, environment: desiredPreviewEnvironment(request) };
 };
 
+/** @param {Environment} env */
 const runResolve = async (env) => {
   const resolved = resolvePreviewRequest(env);
-  const result = resolved.ok
-    ? { ok: true, request: await withPreviewEnvironment(resolved.request) }
-    : resolved;
-  if (!result.ok) {
-    appendOutput(env, { accepted: "false", reason: result.reason });
+  if (!resolved.ok) {
+    appendOutput(env, { accepted: "false", reason: resolved.reason });
     appendSummary(
-      `No Workspace preview request for PR #${env.PR_NUMBER}: ${result.reason}`,
+      `No Workspace preview request for PR #${env.PR_NUMBER}: ${resolved.reason}`,
       env
     );
-    if (unreadableReasons.has(result.reason) || result.reason === "pr-changing") {
+    if (
+      unreadableReasons.has(resolved.reason) ||
+      resolved.reason === "pr-changing"
+    ) {
       throw new PreviewRequestError(
         `Could not verify the preview request for PR #${env.PR_NUMBER}.`
       );
     }
     return;
   }
-  const { request } = result;
+  const request = await withPreviewEnvironment(resolved.request);
   appendOutput(env, {
     accepted: "true",
     reason: request.demand,

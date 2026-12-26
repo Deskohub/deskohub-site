@@ -274,3 +274,33 @@ test("a fresh publisher stop, both approvals and the original lease remain neces
   expect((await retireSupersededQueue(input)).state).toBe("unknown");
   expect(writes).toEqual([]);
 }, 60000);
+
+test("the final drain blocks a push before the serving frontend loses its grant", async () => {
+  const { drainReceiptKey, drainConfirmationKey } =
+    await previewAction("drain-record");
+  const { input, interventions, writes, held, previous, desired } =
+    await changeFixture().prepared();
+  expect(previous.environment_id).toBe(desired.environment_id);
+  for (const key of [drainReceiptKey, drainConfirmationKey]) {
+    const name = key(previous.environment_id);
+    let read = false;
+    interventions.request = (url: URL) => {
+      if (
+        url.searchParams.get("prefix") === name &&
+        url.searchParams.has("softDeleted")
+      ) {
+        read = true;
+        return Response.json({
+          items: [
+            { name, generation: "801", bucket: url.pathname.split("/").at(-2) },
+          ],
+        });
+      }
+      return undefined;
+    };
+    expect((await withdrawSupersededFrontend(input)).state).toBe("unknown");
+    expect(read).toBe(true);
+    expect(writes).toEqual([]);
+    expect(held).toEqual([]);
+  }
+}, 30000);

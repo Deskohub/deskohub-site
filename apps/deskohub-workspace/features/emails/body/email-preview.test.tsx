@@ -3,10 +3,12 @@ import "@/shared/testing/workspace-test-env";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { EmailDocument, type EmailDraft } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Result, Schema } from "effect";
+import { writtenEmailDocumentFixture } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
 import { renderCampaignEmailPreview } from "@/features/email-campaigns/campaign-email";
 import { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
 import { emailDiscountSampleCode } from "@/features/emails/values/discount/email-discount-value";
 import { EmailDiscountValues } from "@/features/emails/values/discount/email-discount-values.service";
+import { locales } from "@/features/i18n";
 import { renderEmailContent } from "./email-content";
 import {
   cloudinaryImage,
@@ -65,6 +67,46 @@ describe("renderEmailPreview", () => {
       );
 
       expect(preview).toEqual(legacy);
+    }
+  );
+
+  test.each(
+    locales.flatMap((locale) =>
+      (["marketing", "operational"] as const).map(
+        (purpose) => [purpose, locale] as const
+      )
+    )
+  )(
+    "renders a written %s email in %s exactly as the campaign preview does",
+    async (purpose, locale) => {
+      const localeContent = {
+        subject: `Subject ${locale}`,
+        preheader: `Preheader ${locale}`,
+        body: { formatVersion: 1 as const, doc: legacyRichTextBody },
+        ...(purpose === "operational" && {
+          operationalReason: `Reason ${locale}`,
+        }),
+      };
+      const document = Schema.decodeUnknownSync(EmailDocument)(
+        writtenEmailDocumentFixture({
+          purpose,
+          content: { [locale]: localeContent },
+        })
+      );
+
+      const [written, campaign] = await Effect.runPromise(
+        Effect.all([
+          renderEmailPreview({ document, locale, values: {} }),
+          renderCampaignEmailPreview({
+            templateKey: "workspace",
+            purpose,
+            locale,
+            content: localeContent,
+          }),
+        ])
+      );
+
+      expect(written).toEqual(campaign);
     }
   );
 
@@ -351,6 +393,53 @@ describe("previewEmailDocument", () => {
       expect(Result.isSuccess(content)).toBe(true);
     }
   );
+
+  test("drops an offer whose code can't be prefilled and renders the rest", () => {
+    const offer = (id: string, href: string) => ({
+      _tag: "Offer" as const,
+      id,
+      value: "code",
+      labelKey: "offer",
+      href,
+      prefillDiscountCode: true,
+    });
+    const document = previewEmailDocument(
+      {
+        ...draft,
+        structure: [
+          { _tag: "Heading", id: "title", textKey: "title", level: 1 },
+          offer("elsewhere", "https://deskohub.cz/akce"),
+          offer("booking", "https://workspace.deskohub.cz/reservation/cowork"),
+        ],
+        values: [
+          ...draft.values,
+          {
+            name: "code",
+            source: {
+              kind: "discount",
+              discountId: "01900000-0000-7000-8000-000000000001",
+              validDays: 7,
+            },
+          },
+        ],
+      },
+      "en-US"
+    );
+
+    expect(document.structure.map(({ id }) => id)).toEqual([
+      "title",
+      "booking",
+    ]);
+    expect(
+      Result.isSuccess(
+        renderEmailContent({
+          document,
+          locale: "en-US",
+          values: sampleEmailValues(document, "en-US", now),
+        })
+      )
+    ).toBe(true);
+  });
 
   test("keeps a discount reference only to its code or expiry", () => {
     const offer = (field?: readonly string[]) => ({

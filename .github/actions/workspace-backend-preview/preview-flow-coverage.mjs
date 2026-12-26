@@ -35,7 +35,7 @@ import { previewEnvironmentId } from "../../../packages/workspace-cloud-run/src/
 import { diffFlowIds, parseFlowsInput, parseFlowTokens } from "../workspace-e2e-flows/flows.mjs";
 import { hexDigestPattern } from "./immutable-record.mjs";
 import { copyDataFields, denseDataArray } from "./inventory-evidence.mjs";
-import { deploymentPattern, prNumberPattern, repositoryId, shaPattern } from "./target.mjs";
+import { deploymentPattern, isGitHubIdString, prNumberPattern, repositoryId, shaPattern } from "./target.mjs";
 
 export const maxPreviewCoverageRuns = 1000;
 
@@ -43,7 +43,6 @@ const targetFields = Object.freeze(["environment_id", "pr_number", "head_sha", "
 const runFields = Object.freeze(["target", "run_id", "run_attempt", "flows", "state"]);
 const inputFields = Object.freeze(["target", "flows", "runs"]);
 const runStates = new Set(["passed", "failed", "running", "superseded"]);
-const runNumberPattern = /^[1-9][0-9]{0,15}$/;
 
 const unknown = () => ({ state: "unknown" });
 
@@ -62,9 +61,6 @@ export const canonicalCoverageFlows = (value) => {
   const parsed = parseFlowsInput(value);
   return parsed.ok && parsed.flows === value ? parsed : undefined;
 };
-
-const isRunNumber = (value) =>
-  typeof value === "string" && runNumberPattern.test(value) && Number.isSafeInteger(Number(value));
 
 const isEnvironmentOf = (environmentId, prNumber) => {
   try {
@@ -101,8 +97,8 @@ const canonicalRun = (value) => {
     !target ||
     !selection ||
     selection.kind === "none" ||
-    !isRunNumber(copy.run_id) ||
-    !isRunNumber(copy.run_attempt) ||
+    !isGitHubIdString(copy.run_id) ||
+    !isGitHubIdString(copy.run_attempt) ||
     typeof copy.state !== "string" ||
     !runStates.has(copy.state)
   ) {

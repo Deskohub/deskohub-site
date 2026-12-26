@@ -24,14 +24,13 @@ import {
   previewConfig,
   productionConfig,
   sandboxConfig,
-  sandboxConfigInput,
 } from "./config/stack-config.test-utils";
 import { workspaceQueueContracts } from "./contracts/queue-contracts";
 import { workspaceScheduleContracts } from "./contracts/schedule-contracts";
 import { alchemyStackCommand } from "./release/alchemy-service-apply";
 import { ReleaseServiceReadback } from "./release/release-platform";
-import { workersServing } from "./release/release-readback.test-utils";
-import { promote, settleApply, stage } from "./release/release-reconciler";
+import { confirmedPromotion } from "./release/release-readback.test-utils";
+import { promote, stage } from "./release/release-reconciler";
 import {
   emptyReleaseRecord,
   GitSha,
@@ -112,18 +111,7 @@ const servingRecord = () => {
       candidateReadback: null,
     })
   );
-  return Effect.runSync(
-    settleApply(pending, {
-      expectedGeneration: 2,
-      readback: {
-        servingRevision: "workspace-api-r1-aaaaaaa",
-        servingImageDigest: digest,
-        trafficGeneration: 1,
-      },
-      workers: workersServing(digest),
-      now,
-    })
-  );
+  return Effect.runSync(confirmedPromotion(pending, now));
 };
 
 /** A readback for declarations that must not consult the live services. */
@@ -144,7 +132,9 @@ describe("Alchemy beta.87 surface", () => {
       "@effect/platform-node": "4.1.4",
       alchemy: "2.0.0-beta.87",
       effect: "4.1.4",
+      pg: "8.23.1",
     });
+    expect(await installedVersion("pg")).toBe("8.23.1");
     expect(await installedVersion("@alchemy.run/docker")).toBe("2.0.0-beta.87");
     expect(await installedVersion("@alchemy.run/gcp")).toBe("2.0.0-beta.87");
     expect(await installedVersion("@distilled.cloud/gcp")).toBe("1.0.0-rc.20");
@@ -339,45 +329,6 @@ describe("Alchemy beta.87 surface", () => {
         (entry) => entry.Type === "GCP.CloudScheduler.Job"
       )
     ).toEqual([]);
-  });
-
-  test("declares the paused proof tick job only for a run-suffixed sandbox", async () => {
-    const proofRun = await evaluate(
-      declareWorkspaceFoundation(
-        Effect.runSync(
-          decodeWorkspaceStackConfig({
-            ...sandboxConfigInput,
-            disposableQueueSuffix: "r42-1",
-          })
-        )
-      )
-    );
-    expect(proofRun.exit._tag).toBe("Success");
-    const jobs = Object.values(proofRun.resources).filter(
-      (entry) => entry.Type === "GCP.CloudScheduler.Job"
-    );
-    const schedulerUrl = workloadUrl(sandboxConfig, "scheduler-worker");
-    expect(jobs.map((job) => job.Props)).toEqual([
-      expect.objectContaining({
-        jobId: "workspace-proof-tick-r42-1",
-        paused: true,
-        httpTarget: expect.objectContaining({
-          uri: `${schedulerUrl}/api/cron/workspace/proof-tick`,
-          oidcToken: {
-            serviceAccountEmail: sandboxConfig.serviceAccounts.schedulerInvoker,
-            audience: schedulerUrl,
-          },
-        }),
-      }),
-    ]);
-    const production = await evaluate(
-      declareWorkspaceFoundation(productionConfig)
-    );
-    expect(
-      Object.values(production.resources).some(
-        (entry) => entry.Props.jobId?.startsWith("workspace-proof-") === true
-      )
-    ).toBe(false);
   });
 
   test("registers API-only RPC monitoring in production without enabling schedules", async () => {
@@ -1066,6 +1017,12 @@ describe("Alchemy beta.87 surface", () => {
     });
   });
 
+  test("lets the API work on one request for 300 seconds", () => {
+    expect(
+      apiServiceProps(sandboxConfig, servingRecord(), now)?.template?.timeout
+    ).toBe("300s");
+  });
+
   test("plans the public webhooks service from the serving image without an audience", () => {
     const webhooks = webhooksServiceProps(sandboxConfig, digest);
     expect(webhooks).toMatchObject({
@@ -1171,7 +1128,6 @@ describe("Alchemy beta.87 surface", () => {
         ...productionConfig,
         backendEnvironment: {
           NEXI_API_ORIGIN: "https://nexi.example.test",
-          FIO_QR_PAYMENTS_ENABLED: "true",
           DOTYPOS_BRANCH_ID: "branch-1",
           EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
           EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
@@ -1183,7 +1139,7 @@ describe("Alchemy beta.87 surface", () => {
       env
         .flatMap(({ name }) => (name === undefined ? [] : [name]))
         .filter((name) =>
-          ["NEXI_", "FIO_", "DOTYPOS_", "EMAIL_CAMPAIGN_"].some((prefix) =>
+          ["NEXI_", "DOTYPOS_", "EMAIL_CAMPAIGN_"].some((prefix) =>
             name.startsWith(prefix)
           )
         );
@@ -1199,7 +1155,6 @@ describe("Alchemy beta.87 surface", () => {
         "EMAIL_CAMPAIGN_ADMIN_INBOX",
         "EMAIL_CAMPAIGN_FROM",
         "EMAIL_CAMPAIGN_REPLY_TO",
-        "FIO_QR_PAYMENTS_ENABLED",
         "NEXI_API_ORIGIN",
       ]
     );
@@ -1210,7 +1165,6 @@ describe("Alchemy beta.87 surface", () => {
       "EMAIL_CAMPAIGN_ADMIN_INBOX",
       "EMAIL_CAMPAIGN_FROM",
       "EMAIL_CAMPAIGN_REPLY_TO",
-      "FIO_QR_PAYMENTS_ENABLED",
       "NEXI_API_ORIGIN",
     ]);
     expect(
@@ -1220,7 +1174,6 @@ describe("Alchemy beta.87 surface", () => {
       "EMAIL_CAMPAIGN_ADMIN_INBOX",
       "EMAIL_CAMPAIGN_FROM",
       "EMAIL_CAMPAIGN_REPLY_TO",
-      "FIO_QR_PAYMENTS_ENABLED",
       "NEXI_API_ORIGIN",
     ]);
     expect(
@@ -1247,7 +1200,6 @@ describe("Alchemy beta.87 surface", () => {
   test("rejects plain backend settings production would misread", () => {
     for (const [name, value] of [
       ["WORKSPACE_PAYMENT_PROVIDER", "mock"],
-      ["FIO_QR_PAYMENTS_ENABLED", "yes"],
       ["NEXI_API_ORIGIN", "http://nexi.example.test"],
       ["DOTYPOS_API_TIMEOUT", "0"],
       ["EMAIL_CAMPAIGN_FROM", `Deskohub <${testEmailAddress("campaigns")}>`],

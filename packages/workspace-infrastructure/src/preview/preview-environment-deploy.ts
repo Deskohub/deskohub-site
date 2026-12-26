@@ -5,8 +5,8 @@ import * as IAM from "@alchemy.run/gcp/IAM";
 import { Secret, SecretProvider } from "@alchemy.run/gcp/SecretManager";
 import {
   previewAccountLogicalIds,
-  previewDatabaseSecretLogicalIds,
   previewEnvironmentResources,
+  previewFoundationSecrets,
   previewQueueInvokerGrantLogicalIds,
   previewQueueLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
@@ -60,16 +60,22 @@ export const foundationProvidersWith = (
 export const foundationProviders = foundationProvidersWith(serialMembers);
 export const resourcesOfType = (ids: ReadonlyArray<string>, type: string) =>
   Object.fromEntries(ids.map((id) => [id, type]));
+const foundationSecretEntries = Object.values(previewFoundationSecrets);
 export const foundationTypes = Object.freeze({
   ...resourcesOfType(
     Object.values(previewAccountLogicalIds),
     IAM.ServiceAccount.Type
   ),
   ...resourcesOfType(Object.values(previewQueueLogicalIds), Queue.Type),
-  [previewDatabaseSecretLogicalIds.secret]: Secret.Type,
+  ...resourcesOfType(
+    foundationSecretEntries.map(({ secret }) => secret),
+    Secret.Type
+  ),
   ...resourcesOfType(
     [
-      ...Object.values(previewDatabaseSecretLogicalIds.accessors),
+      ...foundationSecretEntries.flatMap(({ accessors }) =>
+        Object.values(accessors)
+      ),
       previewQueueInvokerGrantLogicalIds.tokenCreator,
       ...Object.values(previewQueueInvokerGrantLogicalIds.actAs),
     ],
@@ -91,6 +97,12 @@ export const previewStack = (prNumber: number): StackSpec<undefined> => {
     output: undefined,
   };
 };
+
+export type PendingWritePermission<
+  Permission extends (...args: never[]) => Promise<boolean>,
+> = (
+  ...args: [...Parameters<Permission>, owned: () => Promise<boolean>]
+) => Promise<boolean>;
 
 export const pendingWrite = Effect.fn("PreviewFirstDeploy.pendingWrite")(
   function* (state: FirstCreateChecks) {

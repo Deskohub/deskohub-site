@@ -138,16 +138,14 @@ test("another PR's deployment, origin or generation never proves this first roll
     expect(await probe(own.prepared, pin, sibling.origin, sibling.send)).toBe(
       undefined
     );
+    expect(sibling.requests).toEqual([]);
     // A transport that answers this origin from the sibling's deployment.
     expect(
       await probe(own.prepared, pin, own.origin, (_url, init) =>
         sibling.send(sibling.url, init)
       )
     ).toBeUndefined();
-    expect(sibling.requests.map(({ url }) => url)).toEqual([
-      sibling.url,
-      sibling.url,
-    ]);
+    expect(sibling.requests.map(({ url }) => url)).toEqual([sibling.url]);
     // A well-formed reply carrying the sibling's generation.
     const forged = await sibling.send(sibling.url, {
       method: "GET",

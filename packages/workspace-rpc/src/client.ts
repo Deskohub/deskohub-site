@@ -610,6 +610,13 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminReservations.getReservationOverview", undefined)
         ),
+      countAdministrationReservationsNeedingAttention: () =>
+        withBackendFailures(
+          client(
+            "AdminReservations.countReservationsNeedingAttention",
+            undefined
+          )
+        ),
       countAdministrationReservationsNeedingRefund: () =>
         withBackendFailures(
           client("AdminReservations.countReservationsNeedingRefund", undefined)
@@ -698,6 +705,13 @@ export const makeWorkspaceRpcClient = () =>
         ),
       changeAdministrationPass: (payload: typeof AdminPassChangeRequest.Type) =>
         withBackendFailures(client("AdminPasses.changePass", payload)),
+      listAdministrationHeldPassWithdrawals: () =>
+        withBackendFailures(
+          client("AdminPasses.listHeldWithdrawals", undefined)
+        ),
+      retryAdministrationPassWithdrawal: (
+        payload: typeof AdminPassRequest.Type
+      ) => withBackendFailures(client("AdminPasses.retryWithdrawal", payload)),
       getAdministrationDiscountDashboard: () =>
         withBackendFailures(client("AdminDiscounts.dashboard", {})),
       getAdministrationDiscountCodesPage: () =>

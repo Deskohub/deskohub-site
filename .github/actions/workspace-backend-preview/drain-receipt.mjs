@@ -14,6 +14,7 @@
 // soft-deleted generation, pinned across metadata, content and listing, and
 // only as exactly its canonical bytes. No provider message, body or credential
 // leaves this module.
+import { isUnused } from "./record-storage-history.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { buildRecordScope } from "./build-record.mjs";
 import {
@@ -21,7 +22,7 @@ import {
   drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes,
 } from "./drain-record.mjs";
 import { canonicalBytes, confirmsUpload, createdNoEarlier, readSoleGeneration } from "./immutable-record.mjs";
-import { evidenceDigest, isObject, refuse } from "./inventory-evidence.mjs";
+import { copyDataFields, evidenceDigest, isObject, refuse } from "./inventory-evidence.mjs";
 import {
   createDrainConfirmation, createDrainRecord, readConfirmationHistory, readDrainHistory, validRecordSource,
 } from "./record-storage-write.mjs";
@@ -183,6 +184,23 @@ async function confirmDrainReceipt(source, generation, receipt, recheck) {
     generation: result.generation, bytes, observedAt: entry.observed_at,
   });
   return read !== undefined;
+}
+
+// A closure drain belongs to the entire environment. Either key, even
+// without its partner or with only a soft-deleted version, ends updates.
+export async function unusedClosureDrain(input) {
+  try {
+    const fields = copyDataFields(input, ["desired", "accessToken", "request"]);
+    const scope = fields && buildRecordScope(fields.desired);
+    if (!scope || !validRecordSource(fields)) return false;
+    const source = { accessToken: fields.accessToken, request: fields.request };
+    const receipt = { ...source, key: drainReceiptKey(scope.environmentId) };
+    const confirmation = { ...source, key: drainConfirmationKey(scope.environmentId) };
+    return isUnused(await readDrainHistory(receipt)) &&
+      isUnused(await readConfirmationHistory(confirmation));
+  } catch {
+    return false;
+  }
 }
 
 // Only this paired read is evidence for a closed PR. A lone receipt

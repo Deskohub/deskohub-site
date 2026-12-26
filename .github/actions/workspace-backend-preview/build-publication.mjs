@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import { releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
 import { changedBuildSource, changedCheckpoint, releaseChangedBuild } from "./changed-build.mjs";
+import { deploymentSource } from "./confirmed-deployment.mjs";
 import { digestPattern, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
@@ -20,6 +21,12 @@ async function publish(options, change) {
       receipt: options.receipt,
     }),
     request, workflowId, sandboxAccessToken: accessToken,
+    approvalAccessToken: options.approvalAccessToken,
+    approvalWriterToken: options.approvalWriterToken,
+    changeAccessToken: options.changeAccessToken,
+    progressAccessToken: options.progressAccessToken,
+    deploymentRequestToken: options.deploymentRequestToken,
+    receiptAccessToken: options.receiptAccessToken,
     readLease: options.readLease, readPr: options.readPr, readApprovals: options.readApprovals,
     phase: "publish",
   };
@@ -30,6 +37,13 @@ async function publish(options, change) {
   const initial = await check();
   if (initial.state !== "verified") return initial;
   const { receipt } = context;
+  const sameDeployment = change ? async () => true : await deploymentSource(context, desired, receipt.approval);
+  if (!sameDeployment) return refuse("deployment-unverified");
+  const verified = async () => {
+    const result = await check();
+    if (result.state !== "verified") return result;
+    return await sameDeployment() ? result : refuse("deployment-unverified");
+  };
   const { claim, generation } = receipt;
   let staged;
   try {
@@ -47,11 +61,11 @@ async function publish(options, change) {
   // loses its response. Never expose the replacement generation on failure.
   const reservation = await transitionBuildRecord({
     operation: "publish", desired, accessToken, workflowId, request, claim, generation,
-    authorize: async () => (await check()).state === "verified",
+    authorize: async () => (await verified()).state === "verified",
   });
   if (reservation.state !== "publishing") return reservation;
   context.receipt = { ...receipt, generation: reservation.generation };
-  const final = await check();
+  const final = await verified();
   if (final.state !== "verified") return final;
 
   let publishedDigest;
@@ -66,7 +80,9 @@ async function publish(options, change) {
   const release = change
     ? await releaseChangedBuild(change, context.receipt, publishedDigest)
     : await releasePreviewBuild({ ...context, publishedDigest });
-  return release.state === "released" ? { state: "published", digest: publishedDigest } : release;
+  if (release.state !== "released") return release;
+  if (!await sameDeployment()) return refuse("deployment-unverified");
+  return { state: "published", digest: publishedDigest };
 }
 
 export const publishPreviewBuild = (options) =>

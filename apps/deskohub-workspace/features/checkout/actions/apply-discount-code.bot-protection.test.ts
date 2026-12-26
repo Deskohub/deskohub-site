@@ -86,7 +86,7 @@ describe("applyDiscountCodeForm", () => {
     const url = await submitCode();
 
     expect(request.checkBotId).toHaveBeenCalledTimes(1);
-    // The unsealed token fails as an ordinary unavailable code.
-    expect(url.searchParams.get("discountCodeError")).toBe("unavailable");
+    // The unsealed token fails before any verdict on the code.
+    expect(url.searchParams.get("discountCodeError")).toBe("not-checked");
   });
 });

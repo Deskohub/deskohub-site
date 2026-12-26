@@ -13,7 +13,10 @@ import {
   customerMarketingConsents,
   emailCampaignAudiences,
   emailCampaigns,
+  emails,
+  emailVersions,
 } from "@/db/schema";
+import { m } from "@/features/administration/i18n";
 import {
   createSyntheticCustomerProfile,
   expireSyntheticCustomerProfile,
@@ -337,6 +340,13 @@ const runEmailCampaignPreviewCase = Effect.fn("runEmailCampaignPreviewCase")(
           id: "assert-audience-persistence",
           timeoutMs: workspaceE2ETimeouts.datasource,
         });
+        // The composer offers library emails only once one is published, so a
+        // preview with an empty library would skip that part of the form.
+        yield* step({
+          execute: publishSyntheticLibraryEmail(db, plan),
+          id: "publish-library-email",
+          timeoutMs: workspaceE2ETimeouts.datasource,
+        });
         yield* browserStep(
           "open-campaign-composer",
           workspaceE2ETimeouts.browserNavigation,
@@ -437,6 +447,21 @@ const runEmailCampaignPreviewCase = Effect.fn("runEmailCampaignPreviewCase")(
               composerForm(page),
               workspaceE2ETimeouts.uiTransition
             )
+        );
+        yield* browserStep(
+          "assert-library-emails-offered",
+          workspaceE2ETimeouts.uiTransition,
+          "assert the composer offers library emails",
+          (page) =>
+            expect(
+              composerForm(page).getByRole("combobox", {
+                exact: true,
+                name: m.emailCampaignsComposerPublishedEmailLabel(
+                  {},
+                  { locale: "en-US" }
+                ),
+              })
+            ).toBeVisible({ timeout: workspaceE2ETimeouts.uiTransition })
         );
         yield* browserStep(
           "fill-campaign-form",
@@ -612,9 +637,40 @@ const readSyntheticCampaigns = (
       )
     );
 
+/** Publishes the run's library email, which the campaign leaves unused. */
+const publishSyntheticLibraryEmail = Effect.fn("publishSyntheticLibraryEmail")(
+  function* (db: DatabaseClient, plan: EmailCampaignPreviewPlan) {
+    const text = [{ _tag: "Text" as const, text: plan.libraryEmailTitle }];
+    const document = {
+      purpose: "marketing" as const,
+      templateKey: "workspace" as const,
+      values: [],
+      structure: [{ _tag: "Paragraph" as const, id: "body", textKey: "body" }],
+      translations: {
+        "cs-CZ": { subject: text, preheader: text, texts: { body: text } },
+      },
+    };
+    const [email] = yield* db
+      .insert(emails)
+      .values({ title: plan.libraryEmailTitle, draft: document })
+      .returning({ id: emails.id });
+    ok(email, "the synthetic library email must be persisted");
+    yield* db.insert(emailVersions).values({
+      emailId: email.id,
+      versionNumber: 1,
+      document,
+      requiredValueNames: [],
+    });
+  },
+  Effect.mapError((cause) =>
+    toWorkspaceE2EError("publish synthetic library email", cause)
+  )
+);
+
 /**
  * Deletes the run's campaign before its audience (a draft keeps the audience
  * referenced), then the synthetic consent row, and proves none remain.
+ * Published email versions can't be deleted, so the library email is archived.
  */
 const deleteSyntheticRows = Effect.fn("deleteSyntheticRows")(function* (
   db: DatabaseClient,
@@ -635,6 +691,15 @@ const deleteSyntheticRows = Effect.fn("deleteSyntheticRows")(function* (
     .pipe(
       Effect.mapError((cause) =>
         toWorkspaceE2EError("delete synthetic email campaign audiences", cause)
+      )
+    );
+  yield* db
+    .update(emails)
+    .set({ archivedAt: Temporal.Now.instant() })
+    .where(eq(emails.title, plan.libraryEmailTitle))
+    .pipe(
+      Effect.mapError((cause) =>
+        toWorkspaceE2EError("archive synthetic library email", cause)
       )
     );
   if (customerId !== undefined) {

@@ -1,4 +1,7 @@
+import { runtimeDelivery } from "./preview-frontend.test-utils.ts";
 import assert from "node:assert/strict";
+import { prepareBuildReceipt } from "../../../../.github/actions/workspace-backend-preview/build-receipt.mjs";
+import { receiptForJob } from "./preview-build-jobs.test-utils.mjs";
 import * as Effect from "effect/Effect";
 import { previewEnvironmentSecretId, previewRolloutOrder, previewServiceLogicalIds } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { publishChangedBuild } from "../../../../.github/actions/workspace-backend-preview/build-publication.mjs";
@@ -13,17 +16,21 @@ import { previewInitialServices } from "./preview-initial-services.ts";
 export async function publishedChange(current) {
   const scenario=await buildAfterChange(current);
   const {options,prior,artifact,build,journal}=scenario;
-  const controller=createChangedBuildController(options);
-  const {receipt}=await controller.claim();
-  assert.ok(receipt);
-  assert.equal((await controller.beforeBuild(receipt)).state,"verified");
-  const result=await publishChangedBuild({...options,receipt,...artifact});
+  const claimed = await createChangedBuildController(options).claim();
+  assert.equal(claimed.state, "claimed", claimed.reason);
+  const handoff = prepareBuildReceipt(claimed, "changed");
+  const receive = () => receiptForJob(handoff, "changed", options, prior.desired);
+  const gate = await createChangedBuildController(options).beforeBuild(receive());
+  assert.equal(gate.state, "verified", gate.reason);
+  const result = await publishChangedBuild({ ...options, receipt: receive(), ...artifact });
   assert.equal(result.state,"published");
   const { desired, decision }=prior;
   const approval=decision.approval;
-  const next={approval,rollout:approvedRollout(desired,build,approval,result.digest),database:{
+  const entry=JSON.parse(new TextDecoder().decode(journal.live.bytes));
+  const next={approval,rollout:approvedRollout(desired,build,approval,result.digest),
+    callback:{originDigest:entry.callback_origin_digest},database:{
     secretId:previewEnvironmentSecretId(desired.environment_id,"database"),version:"1",
-    endpoint:JSON.parse(new TextDecoder().decode(journal.live.bytes)).writer_endpoint,
+    endpoint:entry.writer_endpoint,
     neonProjectId:approval.neon_project_id,neonBranchId:approval.neon_branch_id,
   }};
   const services=await Effect.runPromise(previewInitialServices(next));
@@ -78,14 +85,15 @@ function moving(scenario,contracts,next) {
     }
     return source.request(target,init);
   };
-  const options={...source,request,authorizeServiceChange:async function(permission){
+  const runtime=runtimeDelivery(mock.recordVersions);
+  const options={...source,request,acceptRuntimeBinding:runtime.accept,authorizeServiceChange:async function(permission){
     assert.equal(this,undefined);
     assert.ok(Object.isFrozen(permission));
     assert.ok(previewRolloutOrder.includes(permission.role));
     permissions.push(permission);
     return hooks.approve?hooks.approve(permission):true;
   }};
-  return {...scenario,source,options,next,live,row,hooks,patches,permissions,mutations,old,contracts};
+  return {...scenario,source,options,next,live,row,hooks,patches,permissions,mutations,old,contracts,runtime};
 }
 
 // Restore mutable fake provider data between cases. Each run still goes

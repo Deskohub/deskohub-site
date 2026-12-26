@@ -5,11 +5,7 @@ import {
   accountSectionHref,
   accountSectionOrder,
 } from "../account/account-gating";
-import {
-  accountRootHref,
-  accountStackAnchor,
-  accountTabOptions,
-} from "../account/account-root";
+import { accountRootHref, accountStackAnchor } from "../account/account-root";
 import {
   onboardingBillingHref,
   onboardingHref,
@@ -75,6 +71,7 @@ describe("app route tree", () => {
         "/reservations/[orderId]/withdraw",
         "/sign-in",
         "/today",
+        "/withdrawal-by-email",
       ].sort()
     );
   });
@@ -251,15 +248,12 @@ describe("app route tree", () => {
     expect(screenPathPattern(["account", accountStackAnchor])).toBe(
       accountRootHref
     );
-    expect(accountTabOptions.lazy).toBe(false);
-    // The layouts take both from there.
+    // The stack's layout takes the anchor from there; `account-tabs.test.tsx`
+    // checks that the tab mounts with the tabs.
     const layoutSource = (...segments: string[]) =>
       readFileSync(join(appDir, ...segments, "_layout.tsx"), "utf8");
     expect(layoutSource("(account)", "(tabs)", "account")).toMatch(
       /unstable_settings = \{ anchor: accountStackAnchor \}/
-    );
-    expect(layoutSource("(account)", "(tabs)")).toMatch(
-      /name="account"\s+options=\{\{\s+\.\.\.accountTabOptions,/
     );
   });
 

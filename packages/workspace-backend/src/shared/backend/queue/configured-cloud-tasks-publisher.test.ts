@@ -18,7 +18,9 @@ import {
 import { ConfigProvider, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ConfiguredCloudTasksPublisher } from "./configured-cloud-tasks-publisher";
+import { runtimeFor } from "./preview-task.test-utils";
 import { QueuePublisher } from "./queue-publisher";
+import { workspaceQueueTopics } from "./workspace-queue-topics";
 
 const automation = "workspace-email-automation-unit";
 const nightly = "workspace-email-automation-unit-nightly";
@@ -34,10 +36,12 @@ const publish = async (
   options: { delaySeconds?: number | undefined } = {}
 ) => {
   const requests: { endpoint: string; body: unknown }[] = [];
+  let tokenRequests = 0;
   const fetch = Object.assign(
     async (url: RequestInfo | URL, init?: RequestInit) => {
       const endpoint = String(url);
       if (new URL(endpoint).hostname === "metadata.google.internal") {
+        tokenRequests += 1;
         return Response.json({ access_token: "test-token", expires_in: 3600 });
       }
       requests.push({
@@ -59,20 +63,24 @@ const publish = async (
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(
       ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          WORKSPACE_TASKS_PROJECT_ID: "test-project",
-          WORKSPACE_TASKS_LOCATION: "europe-west1",
-          WORKSPACE_TASKS_AUDIENCE: audience,
-          WORKSPACE_TASKS_INVOKER_EMAIL: invokerEmail,
-          WORKSPACE_DEPLOYMENT_STAGE: "preview",
-          ...config,
-        })
+        ConfigProvider.fromUnknown(
+          Object.defineProperties(
+            {
+              WORKSPACE_TASKS_PROJECT_ID: "test-project",
+              WORKSPACE_TASKS_LOCATION: "europe-west1",
+              WORKSPACE_TASKS_AUDIENCE: audience,
+              WORKSPACE_TASKS_INVOKER_EMAIL: invokerEmail,
+              WORKSPACE_DEPLOYMENT_STAGE: "preview",
+            },
+            Object.getOwnPropertyDescriptors(config)
+          )
+        )
       )
     ),
     Effect.result,
     Effect.runPromise
   );
-  return { requests, result };
+  return { requests, result, tokenRequests };
 };
 
 test("a preview automation task uses the nightly queue and the tagged worker URL", async () => {
@@ -671,4 +679,192 @@ test("cache invalidations keep the default queue for production, nightly and Ver
     expect(named.result._tag).toBe("Failure");
     expect(named.requests).toEqual([]);
   }
+});
+
+const allTopics = Object.keys(workspaceQueueTopics);
+const prRuntimes = (["api", "tasks-worker", "scheduler-worker"] as const).map(
+  (role) => runtimeFor(12, role)
+);
+const prResources = runtimeFor(12).resources;
+const prWorker = runtimeFor(12).workerOrigin;
+const nightlyWorker = {
+  K_SERVICE: nightlyWorkerServices["tasks-worker"],
+  WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+  WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+};
+const everyQueueSetting = {
+  ...manualDedicated,
+  ...cacheQueueSetting,
+  K_SERVICE: previewServices["tasks-worker"],
+};
+
+const expectRefusedBeforeToken = async (
+  topic: string,
+  config: Record<string, string | undefined>
+) => {
+  for (const delaySeconds of [undefined, 35]) {
+    const { requests, result, tokenRequests } = await publish(topic, config, {
+      delaySeconds,
+    });
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "QueueMessageSendError", topic },
+    });
+    expect(requests).toEqual([]);
+    expect(tokenRequests).toBe(0);
+  }
+};
+
+test.each(
+  prRuntimes.flatMap(({ input }) =>
+    [
+      // Its own declared environment, with ordinary task settings added.
+      input.env,
+      // Stray default, manual, nightly or production settings never apply.
+      { ...input.env, WORKSPACE_DEPLOYMENT_STAGE: "production" },
+      { ...input.env, WORKSPACE_DEPLOYMENT_STAGE: undefined },
+      {
+        ...input.env,
+        WORKSPACE_DEPLOYMENT_STAGE: undefined,
+        VERCEL_ENV: "preview",
+      },
+      { ...everyQueueSetting, K_SERVICE: input.env.K_SERVICE },
+      { ...nightlyWorker, K_SERVICE: input.env.K_SERVICE },
+      {
+        K_SERVICE: input.env.K_SERVICE,
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+      },
+      // Its own per-PR destination still belongs to the per-PR publisher.
+      {
+        K_SERVICE: input.env.K_SERVICE,
+        WORKSPACE_TASKS_PROJECT_ID: prResources.project,
+        WORKSPACE_TASKS_LOCATION: prResources.region,
+        WORKSPACE_TASKS_AUDIENCE: prResources.service_origins["tasks-worker"],
+        WORKSPACE_TASKS_INVOKER_EMAIL:
+          prResources.service_accounts["tasks-invoker"],
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: prWorker,
+      },
+      // Without any task settings it still refuses rather than fail later.
+      {
+        K_SERVICE: input.env.K_SERVICE,
+        WORKSPACE_TASKS_PROJECT_ID: undefined,
+        WORKSPACE_TASKS_AUDIENCE: undefined,
+      },
+    ].map((config) => [input.env.K_SERVICE, config] as const)
+  )
+)(
+  "per-PR runtime %s refuses every topic here before any token or request %#",
+  async (_service, config) => {
+    for (const topic of allTopics) {
+      await expectRefusedBeforeToken(topic, config);
+    }
+  }
+);
+
+test.each<Record<string, string | undefined>>(
+  [
+    { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    { WORKSPACE_DEPLOYMENT_STAGE: "production", K_SERVICE: "workspace-api" },
+    { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "preview" },
+    { WORKSPACE_DEPLOYMENT_STAGE: undefined },
+    nightlyWorker,
+    everyQueueSetting,
+    { ...manualPreview, K_SERVICE: previewServices.api },
+  ].flatMap((runtime) =>
+    [
+      { WORKSPACE_TASKS_AUDIENCE: prResources.service_origins["tasks-worker"] },
+      { WORKSPACE_TASKS_AUDIENCE: prResources.service_origins.api },
+      { WORKSPACE_PREVIEW_WORKER_ORIGIN: prWorker },
+      {
+        WORKSPACE_PREVIEW_WORKER_ORIGIN:
+          prResources.service_origins["tasks-worker"],
+      },
+      {
+        WORKSPACE_TASKS_INVOKER_EMAIL:
+          prResources.service_accounts["tasks-invoker"],
+      },
+      {
+        WORKSPACE_TASKS_INVOKER_EMAIL:
+          prResources.service_accounts["frontend-invoker"],
+      },
+      // No worker origin: the audience doubles as the worker URL.
+      {
+        WORKSPACE_TASKS_AUDIENCE: prResources.service_origins["tasks-worker"],
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined,
+      },
+    ].map((override) => ({ ...runtime, ...override }))
+  )
+)(
+  "a runtime outside the PR cannot publish any topic to a per-PR destination %#",
+  async (config) => {
+    for (const topic of allTopics) {
+      await expectRefusedBeforeToken(topic, config);
+    }
+  }
+);
+
+test("lookalike names outside the sandbox PR namespace keep the default queues", async () => {
+  const prTasks = prResources.services["tasks-worker"];
+  for (const config of [
+    { K_SERVICE: `${prTasks}`.replace(/^wp-/, "workspace-") },
+    { K_SERVICE: prResources.environment_id },
+    { WORKSPACE_TASKS_AUDIENCE: `https://${prTasks}.example.test` },
+    {
+      WORKSPACE_TASKS_AUDIENCE: `https://${prTasks}-123456789012.europe-west1.run.app`,
+    },
+    { WORKSPACE_TASKS_INVOKER_EMAIL: testEmailAddress(prTasks) },
+    {
+      WORKSPACE_TASKS_INVOKER_EMAIL: testEmailAddress(prResources.services.api),
+    },
+    {
+      WORKSPACE_TASKS_INVOKER_EMAIL: testEmailAddress(
+        `${prResources.services.api}-x`
+      ),
+    },
+  ]) {
+    for (const [topic, path] of Object.entries(workspaceQueueTopics)) {
+      const production = {
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+        ...config,
+      };
+      const { requests, result, tokenRequests } = await publish(
+        topic,
+        production
+      );
+      expect(result._tag).toBe("Success");
+      expect(tokenRequests).toBe(1);
+      expect(requests).toEqual([
+        {
+          endpoint: `https://cloudtasks.googleapis.com/v2/projects/test-project/locations/europe-west1/queues/${topic}/tasks`,
+          body: {
+            task: expect.objectContaining({
+              httpRequest: expect.objectContaining({
+                url: `${production.WORKSPACE_TASKS_AUDIENCE ?? audience}${path}`,
+              }),
+            }),
+          },
+        },
+      ]);
+    }
+  }
+});
+
+test("the absolute DNS name of a PR worker cannot be used by a nightly queue", async () => {
+  await expectRefusedBeforeToken(automation, {
+    ...nightlyWorker,
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: `${prWorker}.`,
+  });
+});
+
+test("a worker setting that changes while selecting the nightly queue cannot redirect delivery into a PR", async () => {
+  let reads = 0;
+  const { requests, result, tokenRequests } = await publish(automation, {
+    ...nightlyWorker,
+    get WORKSPACE_PREVIEW_WORKER_ORIGIN() {
+      return ++reads === 1 ? workerOrigin : prWorker;
+    },
+  });
+  expect(result._tag).toBe("Failure");
+  expect(tokenRequests).toBe(0);
+  expect(requests).toEqual([]);
 });

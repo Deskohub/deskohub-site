@@ -1,6 +1,7 @@
 "use client";
 
 import { EmailId } from "@deskohub/workspace-admin-api";
+import { useId } from "react";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
@@ -25,6 +26,7 @@ import { textLink } from "@/shared/components/ui/text-link";
 import type { CampaignPurpose } from "../../body/campaign-content";
 import type { CampaignDelivery } from "../../campaign-states";
 import type { AudienceOption } from "../audiences/audience-page-data.server";
+import { CampaignPurposeBadge } from "../campaign-list/campaign-badges";
 import type {
   CampaignComposerPublishedEmail,
   CampaignComposerTemplate,
@@ -149,17 +151,25 @@ function TitleField({
 
 function PurposeField({
   control,
+  kept,
   locale,
 }: {
   readonly control: CampaignComposerControl;
+  /** The purpose of the email the text comes from, until it's rewritten. */
+  readonly kept: CampaignPurpose | undefined;
   readonly locale: Locale;
 }) {
+  const keptHintId = useId();
   return (
     <FormField
       control={control}
       name="purpose"
       render={({ field }) => (
-        <fieldset className="space-y-2">
+        <fieldset
+          aria-describedby={kept && keptHintId}
+          className="space-y-2"
+          disabled={kept !== undefined}
+        >
           <legend className="font-medium text-sm leading-none">
             {m.emailCampaignsComposerPurposeLabel({}, { locale })}
           </legend>
@@ -167,7 +177,7 @@ function PurposeField({
             {purposeOptions.map((option) => (
               <ChoiceCard key={option.value} tone="plain">
                 <input
-                  checked={field.value === option.value}
+                  checked={(kept ?? field.value) === option.value}
                   className="mt-1 size-4 accent-[var(--brand-burned-orange)]"
                   name={field.name}
                   onBlur={field.onBlur}
@@ -186,6 +196,11 @@ function PurposeField({
               </ChoiceCard>
             ))}
           </div>
+          {kept && (
+            <p className="text-navy-blue/55 text-xs" id={keptHintId}>
+              {m.emailCampaignsComposerPurposeKept({}, { locale })}
+            </p>
+          )}
         </fieldset>
       )}
     />
@@ -335,12 +350,20 @@ function AudienceField({
 function PublishedEmailField({
   control,
   locale,
+  onOwnTextRestored,
+  held,
   publishedEmails,
 }: {
+  /** While a save finishes, the email can't be changed. */
+  readonly held: boolean;
   readonly control: CampaignComposerControl;
   readonly locale: Locale;
+  /** The campaign goes back to its own text and purpose. */
+  readonly onOwnTextRestored: () => void;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
 }) {
+  const purposeOf = (selected: string | undefined) =>
+    publishedEmails.find(({ emailId }) => emailId === selected)?.purpose;
   return (
     <FormField
       control={control}
@@ -351,9 +374,15 @@ function PublishedEmailField({
             {m.emailCampaignsComposerPublishedEmailLabel({}, { locale })}
           </FormLabel>
           <Select
-            onValueChange={(value) =>
-              field.onChange(value === "inline" ? "" : EmailId.make(value))
-            }
+            disabled={held}
+            onValueChange={(value) => {
+              if (value === "inline") {
+                field.onChange("");
+                onOwnTextRestored();
+                return;
+              }
+              field.onChange(EmailId.make(value));
+            }}
             value={field.value || "inline"}
           >
             <FormControl>
@@ -376,16 +405,23 @@ function PublishedEmailField({
                     )}
                   </SelectItem>
                 )}
-              {publishedEmails.map(({ emailId, title }) => (
+              {publishedEmails.map(({ emailId, purpose, title }) => (
                 <SelectItem key={emailId} value={emailId}>
-                  {title}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate">{title}</span>
+                    <CampaignPurposeBadge locale={locale} purpose={purpose} />
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           {field.value && (
             <p className="text-navy-blue/55 text-xs">
-              {m.emailCampaignsComposerPublishedEmailConsent({}, { locale })}
+              {{
+                marketing: m.emailCampaignsComposerPublishedEmailConsent,
+                operational:
+                  m.emailCampaignsComposerPurposeOperationalDescription,
+              }[purposeOf(field.value) ?? "marketing"]({}, { locale })}
             </p>
           )}
         </FormItem>
@@ -404,11 +440,15 @@ export function CampaignSettingsFields({
   control,
   delivery,
   isNew,
+  keptPurpose,
   linkedEmailId,
   locale,
   onDeliveryChange,
+  onOwnTextRestored,
   template,
+  publishedEmailHeld,
   publishedEmails,
+  purposeMismatch = false,
   templates,
   triggerMismatch = false,
 }: {
@@ -418,12 +458,20 @@ export function CampaignSettingsFields({
   readonly delivery: CampaignDelivery;
   /** Whether the composer creates a new campaign, whose delivery it picks. */
   readonly isNew: boolean;
+  /** The purpose of the email the text comes from, until it's rewritten. */
+  readonly keptPurpose: CampaignPurpose | undefined;
   readonly linkedEmailId?: string | undefined;
   readonly locale: Locale;
   readonly onDeliveryChange: (delivery: CampaignDelivery) => void;
+  /** The campaign goes back to its own text and purpose. */
+  readonly onOwnTextRestored: () => void;
   readonly template: CampaignComposerTemplate | undefined;
+  /** While a save finishes, the email can't be changed. */
+  readonly publishedEmailHeld: boolean;
   readonly publishedEmails: readonly CampaignComposerPublishedEmail[];
   readonly templates: readonly CampaignComposerTemplate[];
+  /** The linked email's purpose isn't the campaign's, so saving is refused. */
+  readonly purposeMismatch?: boolean;
   readonly triggerMismatch?: boolean;
 }) {
   return (
@@ -439,9 +487,22 @@ export function CampaignSettingsFields({
       {(publishedEmails.length > 0 || linkedEmailId) && (
         <PublishedEmailField
           control={control}
+          held={publishedEmailHeld}
           locale={locale}
+          onOwnTextRestored={onOwnTextRestored}
           publishedEmails={publishedEmails}
         />
+      )}
+      {purposeMismatch && (
+        <p
+          className="rounded-lg border border-burned-orange/25 bg-burned-orange/5 px-3 py-2 text-burned-orange-ink text-xs"
+          role="alert"
+        >
+          {m.emailCampaignsComposerPublishedEmailPurposeMismatch(
+            {},
+            { locale }
+          )}
+        </p>
       )}
       {triggerMismatch && (
         <p
@@ -475,7 +536,7 @@ export function CampaignSettingsFields({
       </div>
       {!linkedEmailId && (
         <>
-          <PurposeField control={control} locale={locale} />
+          <PurposeField control={control} kept={keptPurpose} locale={locale} />
           <TemplateField
             control={control}
             locale={locale}

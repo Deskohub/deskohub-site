@@ -21,7 +21,10 @@ import type { CustomerLatePaymentRecoveryRecord } from "../../checkout/backend/r
 import type { CustomerLegalEvidenceEventRecord } from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import type { CustomerPaymentAttemptRecord } from "../../checkout/backend/repositories/payment-attempt.repository";
 import type { StoredAnalyticsConsentDecision } from "../../legal/backend/analytics-consent-ledger";
-import type { CustomerMarketingConsent } from "../../legal/backend/marketing-consent-ledger";
+import type {
+  CustomerMarketingConsent,
+  ReplacedMarketingConsent,
+} from "../../legal/backend/marketing-consent-ledger";
 import type { CustomerBookedReservation } from "../../reservation/backend/customer-booked-reservations";
 import type { CustomerReservationRecord } from "../../reservation/backend/workspace-reservation.repository";
 import type { ReservationAccessGrantStatus } from "../../reservation-access/backend/reservation-access.repository";
@@ -111,6 +114,7 @@ export type AccountDataExportLimits = {
   readonly discountApplications: number;
   readonly invoices: number;
   readonly invoiceDeliveries: number;
+  readonly replacedMarketingConsents: number;
   readonly legalEvidenceEvents: number;
   readonly accessGrants: number;
   readonly withdrawals: number;
@@ -137,6 +141,7 @@ export const AccountDataExportLimits =
         discountApplications: 2000,
         invoices: 500,
         invoiceDeliveries: 500,
+        replacedMarketingConsents: 500,
         legalEvidenceEvents: 2000,
         accessGrants: 500,
         withdrawals: 500,
@@ -257,6 +262,10 @@ export interface IAccountDataExportSources {
   readonly marketingConsent: (
     customerId: DotyposCustomerId
   ) => Effect.Effect<CustomerMarketingConsent | null, unknown>;
+  /** The earlier consents that later grants replaced. */
+  readonly replacedMarketingConsents: (
+    input: CustomerScope
+  ) => Effect.Effect<readonly ReplacedMarketingConsent[], unknown>;
   readonly legalEvidenceEvents: (
     input: ReservationScope
   ) => Effect.Effect<readonly CustomerLegalEvidenceEventRecord[], unknown>;
@@ -418,6 +427,13 @@ export class AccountDataExportRecords extends Context.Service<
           "marketing-consent",
           sources.marketingConsent(dotyposCustomerId)
         );
+        const replacedMarketingConsents = yield* readSection(
+          "marketing-consent",
+          sources.replacedMarketingConsents({
+            dotyposCustomerId,
+            limit: limits.replacedMarketingConsents,
+          })
+        );
         const legalEvidenceEvents = yield* readSection(
           "legal-evidence",
           sources.legalEvidenceEvents({
@@ -499,6 +515,7 @@ export class AccountDataExportRecords extends Context.Service<
           }),
           "consents.json": toSectionJson({
             marketingConsent,
+            replacedMarketingConsents,
             analyticsConsentDecisions,
             legalEvidenceEvents,
           }),

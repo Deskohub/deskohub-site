@@ -13,14 +13,31 @@
 // - `present` when the service serves one revision of this environment, with
 //   the actual commit, image digest, Vercel deployment, Neon branch, branch
 //   tag, database secret version and database endpoint fingerprint that
-//   revision is bound to, the service's own uid, generation and create time
+//   revision is bound to, and for the tasks-worker the sha256 of the
+//   frontend origin it calls back, unchecked against any origin here, the service's own uid, generation and create time
 //   exactly as Cloud Run reports them (unchecked here: only a reuse gate
 //   relies on them, and validates them itself), and `ready` only when that
 //   revision is routed, tagged, ready and privately invokable at its commit;
+//   Every role must also pin, by name and never by payload, version 1 of
+//   the runtime secret of the revision's own deployment; api and tasks-worker
+//   must pin version 1 of the PR's settings secret in
+//   `WORKSPACE_PREVIEW_APPLICATION_SETTINGS`, while scheduler-worker must
+//   never carry that env binding (distinct from the worker Google service
+//   account it shares with tasks-worker) and no other environment variable or
+//   volume may reference that secret. Individual settings or origin overrides
+//   are rejected on every role in every form so trusted startup builds only
+//   those verified settings and derives the current origin from the runtime
+//   record;
 // - `unknown` with a fixed reason for anything unreadable, foreign,
 //   conflicting, ambiguous, public or malformed. Provider messages, origins
 //   and extra labels never leave this module.
+import { isPreviewApplicationSetting, previewApplicationSettingsVariable as applicationSettingsVariable } from "../../../packages/workspace-cloud-run/src/preview-application-settings.mjs";
 import {
+  pilotCallbackOriginVariable,
+  previewApplicationSettingsRoles,
+  previewCallbackOriginFingerprintVariable,
+  previewDeploymentSecret,
+  previewRuntimeBindingVariable,
   previewEnvironmentLabels,
   previewServiceAccounts,
   previewEnvironmentSecretId,
@@ -28,7 +45,7 @@ import {
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { absent, accessTokenPattern, databaseEndpointPattern, digestPattern, secretVersionPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { absent, accessTokenPattern, databaseEndpointPattern, digestPattern, hexDigestPattern, secretVersionPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { branchIdPattern, deploymentPattern, shaPattern } from "./target.mjs";
 
@@ -57,6 +74,12 @@ const branchTagPattern = /^b-[0-9a-f]{12}$/;
 const generationPattern = /^[0-9]{1,19}$/;
 const sandboxAccount = /^serviceAccount:([a-z][a-z0-9-]{4,28}[a-z0-9])@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/;
 const ownedLabelKeys = Object.values(previewEnvironmentLabels);
+const settingsSecretIdOf = (desired) =>
+  previewEnvironmentSecretId(desired.environment_id, "settings");
+const isForbiddenOverrideVariable = (name) =>
+  isPreviewApplicationSetting(name) ||
+  name === "WORKSPACE_PUBLIC_ORIGIN" ||
+  name === "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID";
 
 const read = async (request, accessToken, path) => {
   let response;
@@ -127,14 +150,35 @@ const ownedBy = (labels, desired) =>
     ([key, value]) => labels[key] === value
   );
 
+/** Whether `item` holds `key` only through its prototype. */
+const inherits = (item, key) => key in item && !Object.hasOwn(item, key);
+
 /** The one plain value of each binding variable; malformed on any doubt. */
-const bindingsOf = (container, desired) => {
+const bindingsOf = (container, desired, role) => {
   const env = container.env ?? [];
   if (!Array.isArray(env)) return fail("service-malformed");
+  const settingsSecretId = settingsSecretIdOf(desired);
   const seen = new Map();
   for (const item of env) {
-    if (!isObject(item) || !isString(item.name) || seen.has(item.name)) {
+    if (
+      !isObject(item) ||
+      inherits(item, "name") ||
+      inherits(item, "value") ||
+      inherits(item, "valueSource") ||
+      !isString(item.name) ||
+      seen.has(item.name)
+    ) {
       return fail("service-malformed");
+    }
+    // Checked by name before any value: these settings are refused in every
+    // form, plain, empty or secret.
+    if (
+      item.name === pilotCallbackOriginVariable ||
+      (item.name === previewCallbackOriginFingerprintVariable && role !== "tasks-worker") ||
+      (item.name === applicationSettingsVariable && !previewApplicationSettingsRoles.includes(role)) ||
+      isForbiddenOverrideVariable(item.name)
+    ) {
+      return fail("service-conflicting");
     }
     const source = item.valueSource;
     if (source === undefined) {
@@ -142,8 +186,10 @@ const bindingsOf = (container, desired) => {
       seen.set(item.name, { value: item.value ?? "" });
       continue;
     }
-    if ("value" in item || !isObject(source)) return fail("service-malformed");
-    checkSecretReference(source.secretKeyRef, desired);
+    if ("value" in item || !isObject(source) || inherits(source, "secretKeyRef")) {
+      return fail("service-malformed");
+    }
+    checkSecretReference(source.secretKeyRef, desired, item.name, settingsSecretId);
     seen.set(item.name, { secret: source.secretKeyRef });
   }
   const plain = (name) => {
@@ -163,7 +209,17 @@ const bindingsOf = (container, desired) => {
   if (typeof database.version !== "string" || !secretVersionPattern.test(database.version)) {
     return fail("service-unscoped");
   }
+  // Checked against the validated deployment and role once every other guard holds.
+  const runtimeBinding = seen.get(previewRuntimeBindingVariable)?.secret;
+  const applicationSettings = seen.get(applicationSettingsVariable)?.secret;
+  const callbackOriginDigest =
+    role === "tasks-worker" ? plain(previewCallbackOriginFingerprintVariable) : undefined;
+  if (callbackOriginDigest !== undefined && !hexDigestPattern.test(callbackOriginDigest)) {
+    return fail("service-malformed");
+  }
   return {
+    runtimeBinding,
+    applicationSettings,
     databaseVersion: database.version,
     role: plain(previewBindingEnvironment.role),
     stage: plain(previewBindingEnvironment.stage),
@@ -173,6 +229,7 @@ const bindingsOf = (container, desired) => {
     neonBranch: plain(previewBindingEnvironment.neonBranch),
     workerOrigin: plain(previewBindingEnvironment.workerOrigin),
     databaseEndpoint: plain(previewBindingEnvironment.databaseEndpoint),
+    ...(role === "tasks-worker" ? { callbackOriginDigest } : {}),
   };
 };
 
@@ -182,14 +239,60 @@ const secretIdOf = (secret) => {
   return /^[A-Za-z0-9_-]{1,255}$/.test(secret) ? secret : sandboxSecretIdFromName(secret);
 };
 
+/**
+ * The runtime binding must name, in a spelling DATABASE_URL may use, the
+ * runtime secret of `deployment` itself, a validated deployment ID, at the
+ * literal version "1": never an alias, another deployment's secret or
+ * another PR's.
+ */
+const checkRuntimeBinding = (reference, desired, deployment) => {
+  // A missing or plain binding names no secret at all.
+  if (reference === undefined) return fail("service-unscoped");
+  if (!Object.hasOwn(reference, "secret") || !Object.hasOwn(reference, "version")) {
+    return fail("service-malformed");
+  }
+  if (
+    secretIdOf(reference.secret) !== previewDeploymentSecret(desired.environment_id, deployment).secretId ||
+    reference.version !== "1"
+  ) {
+    return fail("service-unscoped");
+  }
+};
+
+/**
+ * API and tasks-worker must pin, in a spelling DATABASE_URL may use,
+ * version "1" of the PR's own settings secret in
+ * `WORKSPACE_PREVIEW_APPLICATION_SETTINGS`; scheduler-worker must never
+ * carry that env binding (distinct from the worker Google service account it
+ * shares with tasks-worker) or reference that secret.
+ */
+const checkApplicationSettings = (reference, desired, role) => {
+  if (!previewApplicationSettingsRoles.includes(role)) return;
+  // A missing or plain variable names no secret at all.
+  if (reference === undefined) return fail("service-unscoped");
+  if (!Object.hasOwn(reference, "secret") || !Object.hasOwn(reference, "version")) {
+    return fail("service-malformed");
+  }
+  if (
+    secretIdOf(reference.secret) !== settingsSecretIdOf(desired) ||
+    reference.version !== "1"
+  ) {
+    return fail("service-unscoped");
+  }
+};
+
 /** Every secret a revision names must be the PR's own, at a pinned version. */
-const checkSecretReference = (reference, desired) => {
-  if (!isObject(reference)) return fail("service-malformed");
+const checkSecretReference = (reference, desired, variableName, settingsSecretId) => {
+  if (!isObject(reference) || inherits(reference, "secret") || inherits(reference, "version")) {
+    return fail("service-malformed");
+  }
   const id = secretIdOf(reference.secret);
   if (
     !id ||
     !id.startsWith(desired.resources.secret_prefix) ||
-    !secretVersionPattern.test(String(reference.version ?? ""))
+    (id === settingsSecretId && variableName !== applicationSettingsVariable) ||
+    typeof reference.version !== "string" ||
+    !secretVersionPattern.test(reference.version)
   ) {
     return fail("service-unscoped");
   }
@@ -198,19 +301,31 @@ const checkSecretReference = (reference, desired) => {
 const checkVolumes = (volumes, desired) => {
   if (volumes === undefined) return;
   if (!Array.isArray(volumes)) return fail("service-malformed");
+  const settingsSecretId = settingsSecretIdOf(desired);
   for (const volume of volumes) {
-    if (!isObject(volume)) return fail("service-malformed");
+    if (!isObject(volume) || inherits(volume, "secret")) return fail("service-malformed");
     if (volume.secret === undefined) continue;
-    const id = secretIdOf(volume.secret?.secret);
-    const items = volume.secret?.items;
+    if (
+      !isObject(volume.secret) ||
+      inherits(volume.secret, "secret") ||
+      inherits(volume.secret, "items")
+    ) {
+      return fail("service-malformed");
+    }
+    const id = secretIdOf(volume.secret.secret);
+    const items = volume.secret.items;
     if (
       !id ||
       !id.startsWith(desired.resources.secret_prefix) ||
+      id === settingsSecretId ||
       !Array.isArray(items) ||
       items.length === 0 ||
       !items.every(
         (item) =>
-          isObject(item) && secretVersionPattern.test(String(item.version ?? ""))
+          isObject(item) &&
+          !inherits(item, "version") &&
+          typeof item.version === "string" &&
+          secretVersionPattern.test(item.version)
       )
     ) {
       return fail("service-unscoped");
@@ -293,8 +408,15 @@ const taggedRevisionOrigin = (base, commitTag) => base.replace("https://", `http
  * labels, a single container from the PR's own image repository at a
  * digest, only the PR's own secrets and volumes, the role's runtime
  * identity, well-formed bindings to its own commit, branch and tagged
- * worker, and a revision ID and commit label at that commit. Returns the
- * bindings, image digest and commit tag. Throws `Unknown` on any doubt.
+ * worker, and a revision ID and commit label at that commit. Only a
+ * tasks-worker binds, and must bind, `callbackOriginDigest`; no role carries
+ * the pilot's raw callback origin or any individual application settings or
+ * origin override. Only api and tasks-worker bind, and must bind,
+ * `WORKSPACE_PREVIEW_APPLICATION_SETTINGS` to version "1" of the PR's settings
+ * secret; scheduler-worker must never carry that env binding (distinct from
+ * the worker Google service account it shares with tasks-worker), and no other
+ * variable or volume may reference that secret. Returns the bindings, image
+ * digest and commit tag. Throws `Unknown` on any doubt.
  * The caller passes a canonical `desired` and a validated role.
  * @param {object} revision
  * @param {{ role: string, desired: object, revisionId: string }} scope
@@ -318,7 +440,7 @@ export const checkServiceRevision = (revision, { role, desired, revisionId }) =>
   }
   checkVolumes(revision.volumes, desired);
   const [container] = containers;
-  const bindings = bindingsOf(container, desired);
+  const { runtimeBinding, applicationSettings, ...bindings } = bindingsOf(container, desired, role);
   const [repository, digest, extra] = String(container.image ?? "").split("@");
   if (
     repository !== desired.resources.image_repository ||
@@ -355,6 +477,9 @@ export const checkServiceRevision = (revision, { role, desired, revisionId }) =>
   ) {
     return fail("service-conflicting");
   }
+  // Checked last, so every other guard keeps its own reason.
+  checkRuntimeBinding(runtimeBinding, desired, bindings.deployment);
+  checkApplicationSettings(applicationSettings, desired, role);
   return { bindings, digest, commitTag };
 };
 
@@ -436,6 +561,7 @@ const observeService = async ({ role, desired, accessToken, request }, mode) => 
     branch_tag: bindings.branchTag,
     database_version: bindings.databaseVersion,
     database_endpoint: bindings.databaseEndpoint,
+    ...(role === "tasks-worker" ? { callback_origin_digest: bindings.callbackOriginDigest } : {}),
   };
   if (mode !== "drained") return present(value);
   // A guarded delete pins the complete resources too, and checks the

@@ -19,11 +19,9 @@ import {
   type AdministrationReservationSummary,
   excludeReservationFamily,
   findBookingTable,
-  isReservationRefunded,
+  getReservationProductLabel,
   type LiveReservationDetails,
-  latePaymentCondition,
   latePaymentRecoverySelection,
-  latePaymentSelection,
   nexiLatePaymentAttempt,
   type ReservationFamilyExclusion,
   type SafePaymentAttemptRow,
@@ -56,6 +54,7 @@ import { getUniqueReservationId } from "@deskohub/workspace-domain/features/admi
 import { getAdministrationReservationProduct } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import type { AdministrationReservationTimelineEvent } from "@deskohub/workspace-domain/features/administration/reservation-timeline";
 import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { workspaceCoworkTiers } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { DiscountApplicationId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -81,7 +80,6 @@ import { equalsAny } from "../../db/equals-any";
 import {
   contractWithdrawals,
   discountApplications,
-  type LatePaymentRecoveryState,
   latePaymentRecoveries,
   legalEvidenceEvents,
   paymentAttempts,
@@ -100,6 +98,10 @@ import {
   readReservationInvoiceStanding,
 } from "../accounting/reservation-invoice-standing";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
+import {
+  asksCancelledInTime,
+  isWorkspaceCancelling,
+} from "../reservation/backend/dotypos-cancellation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -109,11 +111,7 @@ import { toContractWithdrawal } from "../withdrawal/backend/withdrawal.repositor
 import { toAdministrationWithdrawal } from "./administration-withdrawal";
 import { AdministrationCustomerDirectory } from "./customer-directory.service";
 import { nameAdministrationCustomer } from "./customer-identity";
-import {
-  buildLatePaymentRecoveryTimeline,
-  buildLatePaymentTimeline,
-  type LatePaymentEventRow,
-} from "./late-payment-timeline";
+import { buildLatePaymentRecoveryTimeline } from "./late-payment-timeline";
 import {
   type AdministrationOrder,
   PaymentAdministrationService,
@@ -144,14 +142,16 @@ import {
   canRestoreReservation,
   getAdministrationReservationLifecycle,
 } from "./reservation-status";
-import { reservationStatusCondition } from "./reservation-status-condition";
+import {
+  reservationStatusCondition,
+  reservationStatusLabel,
+} from "./reservation-status-condition";
 
 const reservationPageSize = 24;
 
 /**
- * The reservation list's criteria. `status` is a durable workflow status group
- * or the payment-attempt refund work queue shared by late payments and
- * operator cancellations.
+ * The reservation list's criteria. `status` is how far a reservation got, or
+ * one of the work queues staff act on (`reservationStatusCondition`).
  */
 export type AdministrationReservationListInput = {
   readonly customerId?: DotyposCustomerId;
@@ -246,6 +246,14 @@ export type AdministrationReservationDetail = {
   /** Absent when the reservation is authorless or the customer booked it. */
   readonly author: AdministrationReservationAuthor | null;
   readonly canCancel: boolean;
+  /**
+   * The cancellation staff made only in Dotypos, which cancelling finishes.
+   * Null unless `canCancel` and Dotypos holds the booking as cancelled.
+   */
+  readonly dotyposCancellation: {
+    readonly bookingUpdatedAt: string | null;
+    readonly asksCancelledInTime: boolean;
+  } | null;
   /** The customer's online withdrawal from the reservation, once submitted. */
   readonly withdrawal: AdministrationReservationWithdrawalType | null;
   readonly canRestore: boolean;
@@ -318,19 +326,6 @@ const toLinkedBookingSummary = ({
       })
     : null;
 
-/**
- * Whether a late payment leaves the reservation needing a refund. The latest
- * recovery decides once one ran; before that, any late payment Nexi reported
- * does.
- */
-const isLatePaymentRefundRequired = (
-  recoveryState: LatePaymentRecoveryState | undefined,
-  latePaymentEvents: readonly LatePaymentEventRow[]
-) =>
-  recoveryState
-    ? recoveryState === "refund_required"
-    : latePaymentEvents.length > 0;
-
 type AccessGrantInstantField =
   | "scheduledStartsAt"
   | "startsAt"
@@ -375,41 +370,23 @@ const toAccessGrantDetail = (
   updatedAt: grant.updatedAt.toString(),
 });
 
-const reservationStatusSort = sql<string>`case
-  when ${workspaceReservations.fulfillmentState} = 'failed' then 'Confirmation issue'
-  when ${workspaceReservations.reservationState} = 'cancellation_failed' then 'Cancellation issue'
-  when ${workspaceReservations.reservationState} = 'cancelled'
-    and ${workspaceReservations.failureCode} = 'payment_abandoned_after_provider_cutoff'
-    then 'Abandoned'
-  when ${workspaceReservations.reservationState} = 'cancelled' then 'Cancelled'
-  when ${workspaceReservations.fulfillmentState} = 'fulfilled' then 'Complete'
-  when ${workspaceReservations.reservationState} = 'cancelling' then 'Cancelling'
-  when ${workspaceReservations.reservationState} = 'hold_expired' then 'Expired'
-  when ${workspaceReservations.fulfillmentState} = 'awaiting_delivery'
-    then 'Delivering confirmation'
-  when ${workspaceReservations.paymentState} = 'paid'
-    or ${workspaceReservations.fulfillmentState} = 'processing'
-    or ${workspaceReservations.reservationState} in ('confirming', 'confirmed')
-    then 'Confirming'
-  when ${workspaceReservations.paymentState} = 'pending' then 'Payment pending'
-  when ${workspaceReservations.paymentState} = 'failed'
-    and ${workspaceReservations.reservationState} = 'held' then 'Payment failed'
-  when ${workspaceReservations.paymentState} = 'expired'
-    and ${workspaceReservations.reservationState} = 'held' then 'Payment expired'
-  when ${workspaceReservations.reservationState} = 'held'
-    and ${workspaceReservations.paymentState} in ('not_started', 'cancelled')
-    then 'Awaiting payment'
-  when ${workspaceReservations.reservationState} in ('draft', 'creating_hold')
-    then 'Starting'
-  else 'In progress'
-end`;
-
-const reservationTypeSort = sql<string>`case
-  when ${StoredReservationDetails.kind} = 'meeting-room'
-    then 'Meeting Room'
-  when ${StoredReservationDetails.kind} = 'table'
-    then 'Team Table'
-  else 'Cowork ' || initcap(${StoredReservationDetails.property("cowork", "tier")})
+/** Every product by the name the API lists it under, so the order matches. */
+const reservationTypeSort = sql<string>`case ${StoredReservationDetails.kind}
+  when 'cowork' then case ${StoredReservationDetails.property("cowork", "tier")}
+    ${sql.join(
+      workspaceCoworkTiers.map(
+        (tier) =>
+          sql`when ${tier} then ${getReservationProductLabel({ kind: "cowork", tier })}`
+      ),
+      sql` `
+    )}
+  end
+  ${sql.join(
+    (["meeting-room", "office", "table"] as const).map(
+      (kind) => sql`when ${kind} then ${getReservationProductLabel({ kind })}`
+    ),
+    sql` `
+  )}
 end`;
 
 const getReservationOrderBy = (input: {
@@ -420,7 +397,7 @@ const getReservationOrderBy = (input: {
   const fields = {
     created: workspaceReservations.createdAt,
     reservation: reservationTypeSort,
-    status: reservationStatusSort,
+    status: reservationStatusLabel,
   } as const;
   const field = fields[input.sort ?? "created"];
   return [order(field), order(workspaceReservations.id)] as const;
@@ -765,15 +742,19 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
     );
   });
 
-  const countReservationsNeedingRefund = Effect.fn(
-    "AdministrationService.countReservationsNeedingRefund"
-  )(function* () {
+  const countReservations = Effect.fn(
+    "AdministrationService.countReservationsNeedingStaff"
+  )(function* (queue: "needs_attention" | "needs_refund") {
     const [row] = yield* db
       .select({ value: count() })
       .from(workspaceReservations)
-      .where(reservationStatusCondition("needs_refund"));
+      .where(reservationStatusCondition(queue));
     return Number(row?.value ?? 0);
   });
+  const countReservationsNeedingAttention = () =>
+    countReservations("needs_attention");
+  const countReservationsNeedingRefund = () =>
+    countReservations("needs_refund");
 
   /**
    * The SQL condition of the list filters, with the Dotypos bookings that
@@ -1015,6 +996,34 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
       )
   );
 
+  /**
+   * What finishing a cancellation made in Dotypos needs from staff. Reading
+   * it records nothing, so a first sighting now counts from now.
+   */
+  const loadDotyposCancellation = Effect.fnUntraced(function* ({
+    booking,
+    now,
+    row,
+    seenAt,
+  }: {
+    readonly booking: DotyposReservation;
+    readonly now: Temporal.Instant;
+    readonly row: SafeReservationRow;
+    readonly seenAt: Temporal.Instant | null;
+  }) {
+    return {
+      bookingUpdatedAt: booking.versionDate ?? null,
+      asksCancelledInTime: yield* asksCancelledInTime(db, {
+        bookedDay: Temporal.PlainDate.from(
+          getReservationDate(booking, row.reservationDetails)
+        ),
+        reservation: row,
+        seenAt:
+          seenAt ?? (isWorkspaceCancelling(row.reservationState) ? null : now),
+      }),
+    };
+  });
+
   const loadReservation = Effect.fn("AdministrationService.loadReservation")(
     function* (
       id: WorkspaceReservationId,
@@ -1025,6 +1034,8 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           ...safeReservationSelection,
           authorAccountId: workspaceReservations.authorAccountId,
           passId: workspaceReservations.passId,
+          dotyposCancellationSeenAt:
+            workspaceReservations.dotyposCancellationSeenAt,
           cancellationEmailSentAt:
             workspaceReservations.cancellationEmailSentAt,
           checkoutSessionKey: workspaceReservations.checkoutSessionKey,
@@ -1038,6 +1049,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         authorAccountId,
         cancellationEmailSentAt,
         checkoutSessionKey,
+        dotyposCancellationSeenAt,
         passId,
         ...row
       } = reservationRow;
@@ -1048,7 +1060,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         attemptRows,
         author,
         history,
-        latePaymentRows,
         recoveryRows,
         live,
         orders,
@@ -1111,22 +1122,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
             .orderBy(paymentAttempts.createdAt),
           author: loadAuthor(authorAccountId, row.dotyposCustomerId),
           history: reservationHistory.load(row.id),
-          latePaymentRows: db
-            .select(latePaymentSelection)
-            .from(webhookEvents)
-            .innerJoin(
-              paymentAttempts,
-              eq(webhookEvents.paymentAttemptId, paymentAttempts.id)
-            )
-            .innerJoin(
-              workspaceReservations,
-              eq(
-                workspaceReservations.id,
-                paymentAttempts.workspaceReservationId
-              )
-            )
-            .where(latePaymentCondition([row.id]))
-            .orderBy(webhookEvents.receivedAt),
           recoveryRows: db
             .select(latePaymentRecoverySelection)
             .from(latePaymentRecoveries)
@@ -1172,12 +1167,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         );
 
       const attempts = attemptRows.map(toAdministrationPaymentAttempt);
-      const refunded = isReservationRefunded(attemptRows);
-      const recoveryState = recoveryRows.at(-1)?.state;
-      const latePayment = isLatePaymentRefundRequired(
-        recoveryState,
-        latePaymentRows
-      );
       const accessGrant = accessRows[0] ?? null;
       const [withdrawalRow] = withdrawalRows;
       const withdrawal = withdrawalRow
@@ -1196,14 +1185,13 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           });
 
       const now = yield* DateTime.nowAsDate;
+      const canCancel =
+        passId === null && withdrawal === null && canCancelReservation(row);
       return {
         author,
         reservation: toReservationSummary({
           attemptRows,
           latestPayment: attempts.at(-1) ?? null,
-          latePayment,
-          recoveryState,
-          refunded,
           live,
           now,
           row,
@@ -1216,26 +1204,17 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           table: findBookingTable(tables, live.reservation?._tableId),
         }),
         lifecycle: getAdministrationReservationLifecycle({
+          ...row,
           dotyposStatus: live.reservation?.status,
-          failureCode: row.failureCode,
-          fulfillmentState: row.fulfillmentState,
-          latePayment,
-          latePaymentRecovery: recoveryState,
-          paymentState: row.paymentState,
-          refunded,
-          reservationState: row.reservationState,
         }),
-        operatorNotice: getReservationOperatorNotice({
-          failureCode: row.failureCode,
-          latePayment,
-          recoveryState,
-          refunded,
-        }),
+        operatorNotice: getReservationOperatorNotice(
+          row,
+          recoveryRows.at(-1)?.state
+        ),
         timeline: mergeReservationHistory({
           durable: [
             ...buildTimeline(row),
             ...buildPaymentAttemptTimeline(attempts, orders),
-            ...buildLatePaymentTimeline(latePaymentRows),
             ...buildLatePaymentRecoveryTimeline(recoveryRows),
             ...getOrderTimeline(orders),
           ],
@@ -1260,8 +1239,16 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           dotyposReservationId: row.dotyposReservationId,
           customerId: row.dotyposCustomerId,
         },
-        canCancel:
-          passId === null && withdrawal === null && canCancelReservation(row),
+        canCancel,
+        dotyposCancellation:
+          canCancel && live.reservation?.status === "CANCELLED"
+            ? yield* loadDotyposCancellation({
+                booking: live.reservation,
+                now: Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+                row,
+                seenAt: dotyposCancellationSeenAt,
+              })
+            : null,
         withdrawal: withdrawal && toAdministrationWithdrawal(withdrawal),
         canRestore: restoration !== null,
         restoration: restoration && {
@@ -1364,6 +1351,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
   });
 
   return {
+    countReservationsNeedingAttention,
     countReservationsNeedingRefund,
     listReservations,
     exportReservations,

@@ -8,17 +8,28 @@
 // as this environment's revision: the canonical labels with the full head
 // commit on service and template, the revision `<service>-c-<16 hex>` taking
 // all traffic under its own tag, the role's runtime account, an image by
-// digest, a private invoker policy, the eight plain binding values and the
-// database URL pinned from the PR's own secret. Nothing else is bound.
+// digest, a private invoker policy, the shared plain bindings and the
+// database, runtime record and (on api and tasks-worker only) PR application
+// settings pinned to version "1" of separate secrets. Scheduler-worker omits
+// the application settings env binding even though it shares the worker Google
+// service account with tasks-worker, and no role declares individual settings
+// or origin overrides (the trusted startup builds only those verified settings
+// and derives the current origin from the runtime record). Only the tasks
+// worker receives the fingerprint of the approved frontend origin.
 //
 // The worker origin is the tasks worker's own head revision tag, derived only
 // from the environment's declared worker origin and revision tag; it reads no
 // connection URL and no secret.
 
 import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
+import { previewApplicationSettingsVariable } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import {
+  previewApplicationSettingsRoles,
+  previewCallbackOriginFingerprintVariable,
+  previewDeploymentSecret,
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
+  previewRuntimeBindingVariable,
   previewServiceAccounts,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
@@ -104,6 +115,26 @@ export const previewEnvironmentServiceProps = (
               value: target.databaseEndpoint,
             },
             { name: "WORKSPACE_PREVIEW_WORKER_ORIGIN", value: workerOrigin },
+            ...(role === "tasks-worker"
+              ? [
+                  {
+                    name: previewCallbackOriginFingerprintVariable,
+                    value: target.callbackOriginDigest,
+                  },
+                ]
+              : []),
+            {
+              name: previewRuntimeBindingVariable,
+              valueSource: {
+                secretKeyRef: {
+                  secret: previewDeploymentSecret(
+                    desired.environment_id,
+                    target.deploymentId
+                  ).secretId,
+                  version: "1",
+                },
+              },
+            },
             {
               name: "DATABASE_URL",
               valueSource: {
@@ -116,6 +147,22 @@ export const previewEnvironmentServiceProps = (
                 },
               },
             },
+            ...(previewApplicationSettingsRoles.includes(role)
+              ? [
+                  {
+                    name: previewApplicationSettingsVariable,
+                    valueSource: {
+                      secretKeyRef: {
+                        secret: previewEnvironmentSecretId(
+                          desired.environment_id,
+                          "settings"
+                        ),
+                        version: "1",
+                      },
+                    },
+                  },
+                ]
+              : []),
           ],
           resources: {
             limits: { memory: "1Gi" },

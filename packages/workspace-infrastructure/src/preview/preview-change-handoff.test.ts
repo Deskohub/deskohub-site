@@ -298,3 +298,53 @@ test("a later protected dispatch checks its own review after a lost approval rep
   );
   expect(changes).toEqual(["journal", "ledger"]);
 }, 60000);
+
+test("the ledger writer cannot serve as the reader of a drain or a deployment", async () => {
+  const { options, changes } = handoffFixture(await drainedForChange());
+  for (const role of ["deploymentRequestToken", "receiptAccessToken"]) {
+    let calls = 0;
+    const result = await handoffPreviewApproval({
+      ...options,
+      [role]: options.approvalWriterToken,
+      request() {
+        calls++;
+        throw new Error("unexpected request");
+      },
+    });
+    expect(result.state).toBe("unknown");
+    expect(calls).toBe(0);
+    expect(changes).toEqual([]);
+  }
+}, 60000);
+
+test("a recorded change cannot replace the approval after a late closure drain", async () => {
+  const { drainReceiptKey } = await previewAction("drain-record");
+  const current = await drainedForChange();
+  const { options, hooks, changes, ledger } = handoffFixture(current);
+  const old = ledger.live().bytes;
+  const name = drainReceiptKey(current.desired.environment_id);
+  let closing = false;
+  let observed = false;
+  hooks.journal = (_url: URL, init: RequestInit) => {
+    if (init.method === "POST") closing = true;
+  };
+  current.interventions.request = (url: URL) => {
+    if (
+      closing &&
+      url.searchParams.get("prefix") === name &&
+      url.searchParams.has("versions")
+    ) {
+      observed = true;
+      return Response.json({
+        items: [
+          { name, generation: "813", bucket: url.pathname.split("/").at(-2) },
+        ],
+      });
+    }
+    return undefined;
+  };
+  expect((await handoffPreviewApproval(options)).state).toBe("unknown");
+  expect(observed).toBe(true);
+  expect(changes).toEqual(["journal"]);
+  expect(ledger.live().bytes).toBe(old);
+}, 60000);

@@ -22,7 +22,7 @@ const frontendGrant = "PreviewEnvironmentFrontendInvoker";
 const steps = [
   "tasks-worker-invoker", "scheduler-worker-invoker",
   "tasks-worker-service", "scheduler-worker-service", "api-service",
-  "database-access", "database-secret", "tasks-invocation",
+  "database-access", "database-secret", "settings-access", "settings-secret", "tasks-invocation",
   "api-account", "worker-account", "tasks-invoker-account", "scheduler-invoker-account", "frontend-invoker-account",
 ];
 const survivors = (afterStep) => {
@@ -227,6 +227,8 @@ describe("readDeliveryServices", () => {
       (expected) => { expected.rollout.environment_id = desiredFor(18).environment_id; },
       (expected) => { expected.writerEndpoint = "c".repeat(64); },
       (expected) => { expected.writerEndpoint = undefined; },
+      (expected) => { expected.callbackOriginDigest = undefined; },
+      (expected) => { expected.callbackOriginDigest = "0".repeat(64); },
       (expected) => { delete expected.rollout; },
     ];
     for (const edit of edits) {
@@ -268,6 +270,10 @@ describe("readDeliveryServices", () => {
     "a revision bound to another deployment": (world, desired) => {
       const env = liveOf(world, desired, "api").revision.containers[0].env;
       env.find((item) => item.name === "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "dpl_other";
+    },
+    "a worker bound to another callback": (world, desired) => {
+      const env = liveOf(world, desired, "tasks-worker").revision.containers[0].env;
+      env.find((item) => item.name === "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256").value = "a".repeat(64);
     },
     "a revision bound to another writer": (world, desired) => {
       const env = liveOf(world, desired, "api").revision.containers[0].env;

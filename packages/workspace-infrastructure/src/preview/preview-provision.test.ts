@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   desiredPreviewEnvironment,
-  previewDatabaseSecretLogicalIds,
+  previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewFrontendGrantLogicalId,
   previewFrontendPrincipal,
   previewServiceLogicalIds,
@@ -15,7 +16,7 @@ import {
   scope,
   serviceOutputsFor,
 } from "./preview-environment.test-utils";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 import {
   registerInitialPreviewServices,
@@ -74,6 +75,7 @@ const prepareUpdate = async (pr: number) => {
     approval: approvalFor(pr),
     rollout: planned.rollout,
     writerEndpoint: planned.writerEndpoint,
+    callback: { originDigest: "7".repeat(64) },
     servingDatabase: prior.servingDatabase,
   };
 };
@@ -118,7 +120,7 @@ describe("first rollout registration", () => {
     expect(result.action).toBe("create");
     const { stage, stack } = ownStack(1878);
     const foundation = await evaluate(
-      declarePreviewEnvironmentDatabase({
+      declarePreviewEnvironmentSecrets({
         prNumber: 1878,
         mode: "draining",
       }).pipe(Effect.provideService(Alchemy.Stage, stage)),
@@ -139,20 +141,39 @@ describe("first rollout registration", () => {
     for (const id of Object.values(previewServiceLogicalIds)) {
       expect(result.resources[id]).toBeUndefined();
     }
-    const secret = result.resolved.find(
-      ({ id }) => id === previewDatabaseSecretLogicalIds.secret
-    );
-    expect(Object.keys(secret?.props ?? {}).sort()).toEqual([
-      "replication",
-      "secretId",
-    ]);
-    // Only invocation and database access grants: no enqueuer, no service
-    // invoker and no frontend principal while the stage stays empty.
+    const env = scope(1878);
+    for (const [
+      purpose,
+      { secret: secretLogicalId, accessors },
+    ] of Object.entries(previewFoundationSecrets)) {
+      const secretId = previewEnvironmentSecretId(env.environment_id, purpose);
+      const secret = result.resolved.find(({ id }) => id === secretLogicalId);
+      expect(Object.keys(secret?.props ?? {}).sort()).toEqual([
+        "replication",
+        "secretId",
+      ]);
+      expect(secret?.props).toMatchObject({ secretId });
+      for (const runtime of ["api", "worker"] as const) {
+        const grant = result.resolved.find(
+          ({ id }) => id === accessors[runtime]
+        );
+        expect(grant?.props).toEqual({
+          kind: "secretmanager.secret",
+          name: `projects/${env.project}/secrets/${secretId}`,
+          role: "roles/secretmanager.secretAccessor",
+          member: `serviceAccount:${env.service_accounts[runtime]}`,
+        });
+      }
+    }
+    // Only invocation and database/settings access grants: no enqueuer, no
+    // service invoker and no frontend principal while the stage stays empty.
     expect(grants(result.resolved).sort()).toEqual(
       [
         "iam.serviceAccount roles/iam.serviceAccountTokenCreator",
         "iam.serviceAccount roles/iam.serviceAccountUser",
         "iam.serviceAccount roles/iam.serviceAccountUser",
+        "secretmanager.secret roles/secretmanager.secretAccessor",
+        "secretmanager.secret roles/secretmanager.secretAccessor",
         "secretmanager.secret roles/secretmanager.secretAccessor",
         "secretmanager.secret roles/secretmanager.secretAccessor",
       ].sort()
@@ -214,7 +235,12 @@ describe("update rollout registration", () => {
     const { stage, stack } = ownStack(1878);
     const reference = await evaluate(
       declarePreviewEnvironmentServices(
-        { approval: prepared.approval, rollout: prepared.rollout, database },
+        {
+          approval: prepared.approval,
+          rollout: prepared.rollout,
+          database,
+          callback: prepared.callback,
+        },
         "publishing"
       ).pipe(Effect.provideService(Alchemy.Stage, stage)),
       stack
@@ -423,7 +449,12 @@ describe("initial service registration", () => {
     const { stage, stack } = ownStack(1878);
     const reference = await evaluate(
       declarePreviewEnvironmentServices(
-        { approval: prepared.approval, rollout: prepared.rollout, database },
+        {
+          approval: prepared.approval,
+          rollout: prepared.rollout,
+          database,
+          callback: prepared.callback,
+        },
         "draining"
       ).pipe(Effect.provideService(Alchemy.Stage, stage)),
       stack
@@ -472,13 +503,18 @@ describe("initial service registration", () => {
       expect(entry.Type).not.toBe("GCP.SecretManager.SecretVersion");
       expect(entry.Type).not.toBe("GCP.IAM.ServiceAccountKey");
     }
-    const secret = resolved.find(
-      ({ id }) => id === previewDatabaseSecretLogicalIds.secret
-    );
-    expect(Object.keys(secret?.props ?? {}).sort()).toEqual([
-      "replication",
-      "secretId",
-    ]);
+    for (const [purpose, { secret: secretLogicalId }] of Object.entries(
+      previewFoundationSecrets
+    )) {
+      const secret = resolved.find(({ id }) => id === secretLogicalId);
+      expect(Object.keys(secret?.props ?? {}).sort()).toEqual([
+        "replication",
+        "secretId",
+      ]);
+      expect(secret?.props).toMatchObject({
+        secretId: previewEnvironmentSecretId(desired.environment_id, purpose),
+      });
+    }
     expect(JSON.stringify(resolved)).not.toContain("postgres");
   });
 

@@ -43,14 +43,13 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { passEntryClaims, workspaceReservations } from "../../../db/schema";
-import { catchRecoverableCause } from "../../../shared/recoverable-cause";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { CustomerProfileService } from "../../account/backend/customer-profile.service";
-import { AdvisoryAvailabilityInventory } from "../../reservation/backend/availability-inventory";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import { recoverEntryPackGiftClaims } from "./entry-pack-gift";
 import { getHeldEntryPackStatus, listHeldEntryPacks } from "./held-entry-packs";
 import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
+import { readNextPassDeskLabels } from "./pass-desks";
 import { readBoughtPassGifts, readHeldPassGiftBuyers } from "./pass-gift-reads";
 import { loadCurrentCustomerUnlimitedAccess } from "./unlimited-access";
 import { listUnlimitedAutoRenewals } from "./unlimited-auto-renewals";
@@ -135,7 +134,7 @@ export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
   const today = getWorkspaceDate(now);
   const todayString = plainDateStringSchema.make(today.toString());
   const bookable = getCoworkBookingPasses(packs, todayString);
-  const [giftBuyers, desks] = yield* Effect.all(
+  const [giftBuyers, deskLabels] = yield* Effect.all(
     [
       readHeldPassGiftBuyers(
         accountId,
@@ -145,16 +144,13 @@ export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
         ],
         CustomerProfileService.ForProvidedAuthentication
       ),
-      unlimitedPasses.some((pass) => pass.deskId !== null)
-        ? Effect.flatMap(
-            AdvisoryAvailabilityInventory,
-            (inventory) => inventory.tables
-          ).pipe(catchRecoverableCause(() => Effect.succeed([])))
-        : Effect.succeed([]),
+      readNextPassDeskLabels(
+        unlimitedPasses.map((pass) => pass.orderId),
+        todayString
+      ),
     ],
     { concurrency: "unbounded" }
   );
-  const deskNames = new Map(desks.map((desk) => [desk.id, desk.name?.trim()]));
   const gift = (passId: OrderId) => {
     const buyerName = giftBuyers.get(passId);
     return giftBuyers.has(passId)
@@ -191,7 +187,7 @@ export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
         issued,
         accessDay
       );
-      const seatLabel = pass.deskId ? deskNames.get(pass.deskId) : undefined;
+      const seatLabel = deskLabels.get(pass.orderId);
       return {
         passId: pass.orderId,
         kind: "unlimited",

@@ -6,8 +6,9 @@ import { prepareApprovalHandoff, readApprovalHandoff } from "./approval-handoff.
 import { exactApprovalRow, proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { writePreviewApproval } from "./approval-record-write.mjs";
 import { buildRecordKey, readBuildRecord } from "./build-record.mjs";
-import { isEmptyPreviewStage } from "./preview-state.mjs";
+import { arePreviewStagesAbsent, observePreviewStages } from "./preview-state.mjs";
 import { unusedRecordKey } from "./record-storage-write.mjs";
+import { deploymentSource } from "./confirmed-deployment.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { preparePreviewBuild, prepareReviewRequest } from "./build-controller.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
@@ -79,14 +80,15 @@ async function replaceable(context, writer, sandboxAccessToken, generation, work
     const unused = await unusedRecordKey({ ...source, key: buildRecordKey(desired.environment_id) });
     return unused ? "unused" : undefined;
   };
+  const empty = async () => arePreviewStagesAbsent(await observePreviewStages(sandbox));
   const before = await build();
-  return !!before && await isEmptyPreviewStage(sandbox) && await context.stillCurrent() &&
-    await isEmptyPreviewStage(sandbox) && before === await build();
+  return !!before && await empty() && await context.stillCurrent() &&
+    await empty() && before === await build();
 }
 
-async function record({
-  env, requested, credentials, workflowId, request, connectCoordinator, readPr, readDecision, approvalWriterToken, sandboxAccessToken, neonProjectId,
-}) {
+async function record({ ...options }) {
+  const { env, requested, credentials, workflowId, request, connectCoordinator, readPr, readDecision,
+    approvalWriterToken, sandboxAccessToken, neonProjectId } = options;
   const discover = previewBindingReader({ credentials, neonProjectId, request });
   if (!discover) return refuse("discovery-unconfigured");
   const readLease = createLeaseReader(connectCoordinator);
@@ -100,13 +102,15 @@ async function record({
   });
   if (review.refusal) return review.refusal;
   const { context, decision } = review;
+  const sameDeployment = await deploymentSource(options, context.desired, context.approval);
+  if (!sameDeployment) return refuse("deployment-unverified");
   return writePreviewApproval({
     approval: context.approval, generation: decision.generation, accessToken: approvalWriterToken, request,
     authorize: async () => {
       const current = await discover(context.desired);
       return !!current && bindingKeys.every((key) => current[key] === context.approval[key]) &&
         await replaceable(context, { accessToken: approvalWriterToken, request },
-          sandboxAccessToken, decision.generation, workflowId) && await context.stillCurrent();
+          sandboxAccessToken, decision.generation, workflowId) && await sameDeployment() && await context.stillCurrent();
     },
   });
 }
@@ -126,9 +130,9 @@ const bindingKeys = ["vercel_deployment_id", "neon_project_id", "neon_branch_id"
 
 // The protected integration adapter supplies only provider IDs. Derive the
 // rest from this run's verified PR, never from dispatch or candidate data.
-async function prepare({
-  env, requested, credentials, workflowId, request, connectCoordinator, readPr, readBinding, approvalAccessToken,
-}) {
+async function prepare({ ...options }) {
+  const { env, requested, credentials, workflowId, request, connectCoordinator, readPr,
+    readBinding, approvalAccessToken } = options;
   const readLease = createLeaseReader(connectCoordinator);
   if (!readLease || typeof readBinding !== "function" ||
       typeof approvalAccessToken !== "string" || !accessTokenPattern.test(approvalAccessToken)) {
@@ -156,11 +160,13 @@ async function prepare({
   if (!approval) return refuse("binding-invalid");
   const { approvals, bytes } = proposedApprovalRecord(before.approvals, approval);
   if (!bytes) return refuse("approval-conflict");
+  const sameDeployment = await deploymentSource(options, desired, approval);
+  if (!sameDeployment) return refuse("deployment-unverified");
   if (!(await verifiedBinding({ ...context, approvals }, request))) return refuse("binding-unverified");
 
   if (!isDeepStrictEqual(approval, await candidate()) ||
       !isDeepStrictEqual(before, await readPreviewApprovalRecord(source)) ||
-      !(await context.recheck())) return refuse("proposal-stale");
+      !await sameDeployment() || !(await context.recheck())) return refuse("proposal-stale");
 
   const handoff = prepareApprovalHandoff({ claim, generation: before.generation, approval });
   return handoff ? { state: "prepared", ...handoff } : refuse("proposal-invalid");
@@ -174,7 +180,8 @@ export const preparePreviewApproval = (options) =>
 // current binding even if the historical reviewed deployment is still READY.
 export async function prepareDiscoveredApproval(options) {
   try {
-    return await prepare({ ...options, readBinding: previewBindingReader(options) });
+    const source = { ...options };
+    return await prepare({ ...source, readBinding: previewBindingReader(source) });
   } catch {
     return refuse("proposal-unverified");
   }

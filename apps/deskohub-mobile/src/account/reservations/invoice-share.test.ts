@@ -196,9 +196,13 @@ const deviceWithSessions = () => {
         Effect.map(() => sheet.sheets[index]),
         Effect.flatMap(Effect.fromNullishOr)
       ),
-    first: { accountId: accountA, sessionStartedAt: 0 },
-    again: { accountId: accountA, sessionStartedAt: 1 },
-    other: { accountId: `${accountA}-other`, sessionStartedAt: 2 },
+    first: { accountId: accountA, sessionStartedAt: 0, sessionId: "first" },
+    again: { accountId: accountA, sessionStartedAt: 1, sessionId: "again" },
+    other: {
+      accountId: `${accountA}-other`,
+      sessionStartedAt: 2,
+      sessionId: "other",
+    },
     startShare: (session: AccountSession) =>
       shareInvoice(sampleOrderIds.fulfilled).pipe(
         Effect.provide(signIn(session)),

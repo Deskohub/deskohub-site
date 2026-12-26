@@ -28,7 +28,10 @@ export {
   customerCardEnrollments,
 } from "./customer-card-contracts";
 export { customerEventSweeps, customerEvents } from "./customer-events";
-export { customerMarketingConsents } from "./customer-marketing-consents";
+export {
+  customerMarketingConsents,
+  customerReplacedMarketingConsents,
+} from "./customer-marketing-consents";
 export { customerMarketingManagementTokens } from "./customer-marketing-management-tokens";
 export {
   type DiscountCodeClaimState,
@@ -43,7 +46,6 @@ export {
   type DiscountCode,
   type DiscountLabels,
   type DiscountProductTarget,
-  discountCodeCustomers,
   discountCodes,
   discountProductTargets,
   discounts,
@@ -63,6 +65,7 @@ export {
 export {
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationEngine,
+  emailCampaignAutomationFireAddresses,
   emailCampaignAutomationPreviewRows,
   emailCampaignAutomationPreviews,
   emailCampaignAutomationRunEvents,

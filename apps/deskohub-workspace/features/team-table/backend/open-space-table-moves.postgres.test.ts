@@ -225,6 +225,7 @@ describe.skipIf(!database)("Open Space table moves", () => {
           {
             passDayIntents: [],
             localTableClaims: [],
+            teamTableReservationIds: new Set(),
           },
           current
         );
@@ -244,7 +245,11 @@ describe.skipIf(!database)("Open Space table moves", () => {
               });
             const fresh = yield* inventory(
               records,
-              { passDayIntents: [], localTableClaims: [] },
+              {
+                passDayIntents: [],
+                localTableClaims: [],
+                teamTableReservationIds: new Set(),
+              },
               current
             );
             return yield* Effect.fromResult(

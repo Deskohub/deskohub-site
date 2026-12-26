@@ -460,6 +460,7 @@ test("untrusted input is refused without any request", async () => {
 const priorHead = (id = "dpl_before", commit = "b") => ({
   head_sha: sha(commit), deployment_id: id, image_digest: "sha256:" + "1".repeat(64),
   database_branch_id: approval.neon_branch_id, writer_endpoint: "d".repeat(64),
+  callback_origin_digest: sha(commit).padEnd(64,"0"),
 });
 const updated = (api, history) =>
   readUpdatedDeploymentInventory({ desired, approval, accessToken, request: api.request }, history);

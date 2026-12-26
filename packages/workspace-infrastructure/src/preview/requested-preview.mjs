@@ -23,7 +23,8 @@ const resolve = (env, readPr) => resolvePreviewRequest(env, (context) => {
 
 export async function requestedPreview(input) {
   const { readPr, request, workflowId, connectCoordinator, approvalAccessToken,
-    sandboxAccessToken, neonProjectId } = input;
+    sandboxAccessToken, deploymentRequestToken, receiptAccessToken,
+    approvalWriterToken, changeAccessToken, progressAccessToken, neonProjectId } = input;
   const env = structuredClone(input.env);
   if (env?.GITHUB_REPOSITORY !== repository || typeof readPr !== "function") return refuse("request-unverified");
   const demand = resolve(env, readPr);
@@ -35,7 +36,8 @@ export async function requestedPreview(input) {
   const requested = await withPreviewEnvironment(demand.request);
   const controller = createPreviewBuildController({
     env, requested, credentials, workflowId, request, readPr, sandboxAccessToken,
-    approvalAccessToken, connectCoordinator, neonProjectId,
+    approvalAccessToken, deploymentRequestToken, receiptAccessToken,
+    approvalWriterToken, changeAccessToken, progressAccessToken, connectCoordinator, neonProjectId,
   });
   if (!controller) return refuse("controller-unconfigured");
   return {

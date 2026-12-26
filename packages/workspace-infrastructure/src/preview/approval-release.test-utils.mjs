@@ -21,18 +21,22 @@ export async function finishedFrontend(input){
 
 // Each simulation starts from the same closed, isolated provider inventory
 // and creates its own ledger, release history and independent stop evidence.
-export function releaseFixture(closed) {
+// `original` instead passes the ledger and journal bucket a real
+// publication wrote, kept by reference.
+export function releaseFixture(closed, original = {}) {
   const {options,current,snapshot,scope}=closed;
   const {approval}=scope;
   const {desired}=current;
   const {bucket}=previewEnvironmentState;
   const hooks={};
   const ledgerHooks={};
-  const ledger=approvalStorage({bucket,key:approvalRecordKey,hooks:ledgerHooks});
-  const sibling={...approval, pr_number:"3972",head_ref:"feat/other-preview",vercel_deployment_id:"dpl_otherpreview",
-    neon_branch_id:"br-other-preview"};
-  ledger.put(approvalRecordBytes([sibling, ...snapshot.record.approvals]),snapshot.record.generation);
-  const {journals}=queueRemovalFixture();
+  const ledger=original.ledger ?? approvalStorage({bucket,key:approvalRecordKey,hooks:ledgerHooks});
+  if(!original.ledger){
+    const sibling={...approval, pr_number:"3972",head_ref:"feat/other-preview",vercel_deployment_id:"dpl_otherpreview",
+      neon_branch_id:"br-other-preview"};
+    ledger.put(approvalRecordBytes([sibling, ...snapshot.record.approvals]),snapshot.record.generation);
+  }
+  const journals=original.journals ?? queueRemovalFixture().journals;
   const approvalReleaseAccessToken="synthetic-release-journal";
   const approvalRetirementAccessToken="synthetic-release-writer";
   const releaseKey="preview-approval-releases/v1/"+desired.environment_id+".json";

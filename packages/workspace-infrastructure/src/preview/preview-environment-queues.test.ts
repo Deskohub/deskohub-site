@@ -15,7 +15,6 @@ import * as Option from "effect/Option";
 import { workspaceQueueContracts } from "../contracts/queue-contracts";
 import { evaluate } from "../stack-evaluation.test-utils";
 import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import {
   declarePreviewEnvironmentQueues,
   declarePreviewEnvironmentQueuesAfterDrain,
@@ -23,6 +22,7 @@ import {
   type PreviewQueueTopic,
   remainingQueueTopics,
 } from "./preview-environment-queues";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 
 const declare = (
   prNumber: number,
@@ -518,7 +518,7 @@ describe("per-PR preview environment queues", () => {
     const stage = scope(1878).environment_id;
     const declareDatabase = (mode: PreviewQueueMode) =>
       evaluate(
-        declarePreviewEnvironmentDatabase({ prNumber: 1878, mode }).pipe(
+        declarePreviewEnvironmentSecrets({ prNumber: 1878, mode }).pipe(
           Effect.provideService(Alchemy.Stage, stage)
         ),
         { name: previewEnvironmentState.stack, stage }

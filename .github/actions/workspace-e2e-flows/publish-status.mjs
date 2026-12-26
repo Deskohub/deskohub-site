@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 /**
  * Coordinated status reconciler and CAS publisher for `Workspace E2E`.
  *
@@ -32,7 +33,6 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { PREVIEW_REQUEST_LABEL, readPreviewLabel } from "./preview-request.mjs";
 import { classifyPullRequestTarget } from "../workspace-backend-preview/target.mjs";
 import {
   classifyE2EStatusDescription,
@@ -47,25 +47,103 @@ import {
   WORKSPACE_E2E_SUPERSEDED_DESCRIPTION,
 } from "./flows.mjs";
 import { appendSummary, ghApiJson, runGhCapture } from "./gh.mjs";
+import { PREVIEW_REQUEST_LABEL, readPreviewLabel } from "./preview-request.mjs";
+import {
+  BACKEND_PREVIEW_CLASSIFICATION_UNAVAILABLE,
+  DEPLOYMENT_UNAVAILABLE_DESCRIPTION,
+  hasOnDemandSkipBlocker,
+  INVALID_FLOWS_DESCRIPTION,
+  ON_DEMAND_FLOWS_PREVIEW_REQUIRED,
+  ON_DEMAND_LABEL_PREVIEW_REQUIRED,
+  PR_UNAVAILABLE_DESCRIPTION,
+  RACE_FAILURE_DESCRIPTION,
+  STATUSES_UNAVAILABLE_DESCRIPTION,
+  WAITING_FOR_PREVIEW_DESCRIPTION,
+} from "./preview-skip.mjs";
 
-const INVALID_FLOWS_DESCRIPTION =
-  "Invalid or missing ## E2E flows in PR description; list valid flows, all, or none";
+/**
+ * @typedef {import("./flows.mjs").CommitStatusFlowSummary} CommitStatusFlowSummary
+ * @typedef {import("./flows.mjs").GitHubCommitStatusRecord} GitHubCommitStatusRecord
+ * @typedef {import("./flows.mjs").ParsedE2EFlowsResult} ParsedE2EFlowsResult
+ * @typedef {import("./flows.mjs").WorkflowE2EFlowId} WorkflowE2EFlowId
+ * @typedef {import("./gh.mjs").GitHubPullRequest} GitHubPullRequest
+ *
+ * @typedef {GitHubPullRequest & { readonly head: import("./gh.mjs").GitHubBranch }} EligiblePullRequest
+ *
+ * @typedef {object} GitHubDeployment
+ * @property {number} [id]
+ * @property {{ readonly login?: string } | null} [creator]
+ *
+ * @typedef {object} GitHubDeploymentStatus
+ * @property {string} [state]
+ * @property {string | null} [description]
+ * @property {string | null} [environment_url]
+ *
+ * @typedef {object} GitHubPullRequestCommit
+ * @property {string} [sha]
+ * @property {{ readonly tree?: { readonly sha?: string } }} [commit]
+ *
+ * @typedef {object} DeploymentState
+ * @property {"failed" | "pending" | "skipped" | "success" | "unavailable"} state
+ * @property {string} previewUrl
+ * @property {boolean} absent
+ * @property {(expectedOutcome: string, expectedTag: string) => boolean} matchesExactPreview
+ *
+ * @typedef {"not-required" | "pilot-owned" | "required" | "unavailable"} BackendPreviewRequirement
+ *
+ * One fresh read of everything a status decision depends on.
+ * @typedef {object} StatusSnapshot
+ * @property {boolean} prOk
+ * @property {GitHubPullRequest | null | undefined} pr
+ * @property {boolean} statusesOk
+ * @property {GitHubCommitStatusRecord[]} statuses
+ * @property {DeploymentState} deployment
+ *
+ * What a completed pilot run adds to its snapshot once its proof is found.
+ * @typedef {object} PilotProof
+ * @property {ParsedE2EFlowsResult} selection
+ * @property {string} [target]
+ * @property {string} [generation]
+ * @property {string} [liveGeneration]
+ *
+ * @typedef {object} StatusPost
+ * @property {string} state
+ * @property {string} description
+ * @property {string | null} [targetUrl]
+ *
+ * @typedef {object} PostDecisionDetails
+ * @property {undefined} [skipPost]
+ * @property {undefined} [satisfiedSuccess]
+ * @property {undefined} [reinstateDecision]
+ * @property {undefined} [undoDecision]
+ * @property {boolean} [verifyAfterPost]
+ * @property {string} [verifiedGeneration]
+ * @property {string} [restorePendingDescription]
+ * @property {string} [restorePendingTargetUrl]
+ * @property {string} [invalidPrError]
+ * @property {{ readonly sha: string, readonly url: string, readonly ref: string, readonly flows: string }} [dispatchAction]
+ *
+ * @typedef {object} SkipDecision
+ * @property {true} skipPost
+ * @property {undefined} [state]
+ * @property {undefined} [description]
+ * @property {undefined} [targetUrl]
+ * @property {undefined} [invalidPrError]
+ * @property {undefined} [dispatchAction]
+ * @property {boolean} [satisfiedSuccess]
+ * @property {string} [verifiedGeneration]
+ * @property {StatusPost} [reinstateDecision]
+ * @property {StatusPost} [undoDecision]
+ * @property {string} [restorePendingDescription]
+ * @property {string} [restorePendingTargetUrl]
+ *
+ * @typedef {(StatusPost & PostDecisionDetails) | SkipDecision} StatusDecision
+ */
+
 const DEPLOYMENT_FAILED_DESCRIPTION =
   "Vercel preview deployment failed; fix or redeploy it to run E2E";
-const DEPLOYMENT_UNAVAILABLE_DESCRIPTION =
-  "Vercel preview deployment state could not be verified; re-run the failed jobs";
-const PR_UNAVAILABLE_DESCRIPTION =
-  "Workspace E2E could not verify PR state; re-run the failed jobs";
-const STATUSES_UNAVAILABLE_DESCRIPTION =
-  "Workspace E2E could not verify commit statuses; re-run the failed jobs";
-const RACE_FAILURE_DESCRIPTION =
-  "Workspace E2E status raced with concurrent updates; re-run this check";
-const WAITING_FOR_PREVIEW_DESCRIPTION =
-  "Waiting for Vercel preview to resolve E2E";
 const BACKEND_PREVIEW_CONTEXT = "Workspace backend preview";
 const BACKEND_PREVIEW_FLOW = "email-campaigns";
-const BACKEND_PREVIEW_CLASSIFICATION_UNAVAILABLE =
-  "Workspace E2E could not verify backend preview eligibility";
 const BACKEND_PREVIEW_FLOW_REQUIRED =
   "Add email-campaigns to the pilot E2E flows before dispatch";
 const BACKEND_PREVIEW_DEPLOYMENT_REQUIRED =
@@ -74,23 +152,6 @@ const BACKEND_PREVIEW_PROOF_REQUIRED =
   "Run email-campaigns E2E against this Workspace backend preview";
 const PREVIEW_ENVIRONMENT =
   process.env.PREVIEW_ENVIRONMENT || "Preview – deskohub-workspace-site";
-const ON_DEMAND_FLOWS_PREVIEW_REQUIRED =
-  "No Workspace preview for these E2E flows; deploy its Workspace preview or set flows to none";
-const ON_DEMAND_LABEL_PREVIEW_REQUIRED =
-  "workspace-preview label requests a preview; deploy its Workspace preview or remove the label";
-// Failures that only describe mutable PR metadata, lookup errors or an earlier
-// on-demand decision. Anything else on top of the head keeps an on-demand
-// skip from replacing it.
-const ON_DEMAND_REPLACEABLE_FAILURES = new Set([
-  BACKEND_PREVIEW_CLASSIFICATION_UNAVAILABLE,
-  INVALID_FLOWS_DESCRIPTION,
-  DEPLOYMENT_UNAVAILABLE_DESCRIPTION,
-  PR_UNAVAILABLE_DESCRIPTION,
-  STATUSES_UNAVAILABLE_DESCRIPTION,
-  RACE_FAILURE_DESCRIPTION,
-  ON_DEMAND_FLOWS_PREVIEW_REQUIRED,
-  ON_DEMAND_LABEL_PREVIEW_REQUIRED,
-]);
 const MAX_CAS_ATTEMPTS = 3;
 
 const RECONCILABLE_NO_RUN_REASONS = new Set([
@@ -108,23 +169,36 @@ const pilotPrNumber = process.env.PILOT_PR_NUMBER ?? "";
 // default always-built preview behaviour.
 const onDemandPreviews = process.env.WORKSPACE_PREVIEW_MODE === "on-demand";
 
+/**
+ * @template Data
+ * @typedef {import("./gh.mjs").GitHubRead<Data>} GitHubRead
+ */
+
+/** @type {(prNumber: string) => GitHubRead<GitHubPullRequest | null>} */
 const fetchPr = (prNumber) => ghApiJson([`${repoApi}/pulls/${prNumber}`]);
 
+/** @type {(sha: string) => GitHubRead<GitHubCommitStatusRecord[]>} */
 const fetchCommitStatuses = (sha) =>
   ghApiJson([`${repoApi}/commits/${sha}/statuses?per_page=100`], {
     slurp: true,
   });
 
+/** @type {(prNumber: string) => GitHubRead<GitHubPullRequestCommit[]>} */
 const fetchPrCommits = (prNumber) =>
   ghApiJson([`${repoApi}/pulls/${prNumber}/commits?per_page=100`], {
     slurp: true,
   });
 
+/** @type {(sha: string) => GitHubRead<GitHubPullRequest[]>} */
 const fetchCommitPulls = (sha) =>
   ghApiJson([`${repoApi}/commits/${sha}/pulls?per_page=100`], {
     slurp: true,
   });
 
+/**
+ * @param {GitHubPullRequest | null | undefined} pr
+ * @returns {pr is EligiblePullRequest}
+ */
 const isEligibleInternalPr = (pr) =>
   pr?.state === "open" &&
   pr?.draft === false &&
@@ -132,6 +206,10 @@ const isEligibleInternalPr = (pr) =>
   pr?.user?.login !== "dependabot[bot]" &&
   !String(pr?.head?.ref ?? "").startsWith("dependabot/");
 
+/**
+ * @param {string} sha
+ * @param {string} prNumber
+ */
 const createSingleEligiblePrChecker = (sha, prNumber) => {
   let checked = false;
   let result = false;
@@ -158,21 +236,31 @@ const createSingleEligiblePrChecker = (sha, prNumber) => {
   };
 };
 
+/** @param {string | null | undefined} url */
 const normalizePreviewUrl = (url) => String(url ?? "").replace(/\/+$/, "");
 
+/** @param {string} url */
 const previewUrlDigest = (url) =>
   createHash("sha256").update(normalizePreviewUrl(url)).digest("hex");
 
+/** @param {string} url */
 const previewUrlTag = (url) => previewUrlDigest(url).slice(0, 8);
 
+/** @param {string} generation */
 const backendProofDescription = (generation) =>
   `Workspace backend preview E2E passed for PR #${pilotPrNumber} [${generation}]`;
 
+/** @param {string} path */
 const readPilotRun = (path) => {
   const result = ghApiJson([path]);
   return result.ok ? result.data : undefined;
 };
 
+/**
+ * @param {string} prNumber
+ * @param {string} sha
+ * @returns {Promise<BackendPreviewRequirement>}
+ */
 const readBackendPreviewRequirement = async (prNumber, sha) => {
   if (!pilotPrNumber) return "not-required";
   const isPilot = prNumber === pilotPrNumber;
@@ -184,16 +272,22 @@ const readBackendPreviewRequirement = async (prNumber, sha) => {
       return "not-required";
     }
   }
+  /**
+   * Use the publisher's GitHub reader for the classifier's API requests.
+   * @param {string | URL} url
+   */
+  const request = async (url) => {
+    const { pathname, search } = new URL(url);
+    const result = ghApiJson([`${pathname.slice(1)}${search}`]);
+    return { ok: result.ok, json: async () => result.data };
+  };
   try {
     const { backendRequired } = await classifyPullRequestTarget(
       { operation: "deploy", number: Number(pilotPrNumber), sha },
       process.env,
-      async (url) => {
-        // Use the publisher's GitHub reader for the classifier's API requests.
-        const { pathname, search } = new URL(url);
-        const result = ghApiJson([`${pathname.slice(1)}${search}`]);
-        return { ok: result.ok, json: async () => result.data };
-      }
+      // target.mjs reads only `ok` and `json()`. It isn't annotated yet, so
+      // TypeScript infers the whole of `fetch` from its parameter's default.
+      /** @type {typeof fetch} */ (/** @type {unknown} */ (request))
     );
     if (!backendRequired) return "not-required";
     return isPilot ? "required" : "pilot-owned";
@@ -202,6 +296,11 @@ const readBackendPreviewRequirement = async (prNumber, sha) => {
   }
 };
 
+/**
+ * @param {{ readonly backendPreviewRequirement: BackendPreviewRequirement, readonly deployment: DeploymentState }} snapshot
+ * @param {ParsedE2EFlowsResult} parsedPr
+ * @param {boolean} [hasLiveProof]
+ */
 const backendPreviewBlock = (snapshot, parsedPr, hasLiveProof = false) => {
   if (snapshot.backendPreviewRequirement === "not-required") return null;
   if (snapshot.backendPreviewRequirement === "unavailable") {
@@ -221,6 +320,10 @@ const backendPreviewBlock = (snapshot, parsedPr, hasLiveProof = false) => {
 const PREVIEW_MISMATCH_TAG_PATTERN =
   /^No Vercel deployment record matches this preview yet.*\[preview:\s*(success|skipped|failed):([0-9a-f]{8})\]$/;
 
+/**
+ * @param {GitHubDeploymentStatus | null | undefined} status
+ * @param {string} expectedOutcome
+ */
 const deploymentStatusMatchesOutcome = (status, expectedOutcome) => {
   if (expectedOutcome === "skipped") {
     return (
@@ -250,6 +353,10 @@ const deploymentStatusMatchesOutcome = (status, expectedOutcome) => {
  *   when a fresh live query of `commits/<sha>/pulls` confirms exactly one
  *   eligible open internal PR matches this SHA and PR number.
  * - Untagged preview mismatches and invalid-URL failures stay unresolved.
+ *
+ * @param {GitHubCommitStatusRecord[]} statuses
+ * @param {DeploymentState} deployment
+ * @param {() => boolean} [hasSingleEligiblePr]
  */
 const findUnresolvedExactPreviewFailure = (
   statuses,
@@ -269,10 +376,9 @@ const findUnresolvedExactPreviewFailure = (
     }
 
     const desc = String(status.description ?? "");
-    const tagMatch = PREVIEW_MISMATCH_TAG_PATTERN.exec(desc);
-    if (tagMatch) {
-      const expectedOutcome = tagMatch[1];
-      const expectedTag = tagMatch[2];
+    const [, expectedOutcome, expectedTag] =
+      PREVIEW_MISMATCH_TAG_PATTERN.exec(desc) ?? [];
+    if (expectedOutcome !== undefined && expectedTag !== undefined) {
       if (!deployment.matchesExactPreview(expectedOutcome, expectedTag)) {
         return { description: desc, expectedOutcome, expectedTag };
       }
@@ -305,9 +411,12 @@ const findUnresolvedExactPreviewFailure = (
  * the same URL-and-state predicate as `resolve-target` across this SHA's
  * Vercel deployments so sync can check whether a rejected preview record now
  * exists with the expected outcome.
+ * @param {string} sha
+ * @returns {DeploymentState}
  */
 const fetchDeploymentState = (sha) => {
   const neverMatches = () => false;
+  /** @type {GitHubRead<GitHubDeployment[]>} */
   const deploymentsRes = ghApiJson([
     "--method",
     "GET",
@@ -341,7 +450,8 @@ const fetchDeploymentState = (sha) => {
   const vercelDeployments = deploymentsRes.data.filter(
     (entry) => entry?.creator?.login === "vercel[bot]" && entry?.id != null
   );
-  if (vercelDeployments.length === 0) {
+  const [currentDeployment] = vercelDeployments;
+  if (currentDeployment === undefined) {
     return {
       state: "pending",
       previewUrl: "",
@@ -349,7 +459,7 @@ const fetchDeploymentState = (sha) => {
       matchesExactPreview: neverMatches,
     };
   }
-  const currentDeployment = vercelDeployments[0];
+  /** @type {GitHubRead<GitHubDeploymentStatus[]>} */
   const statusesRes = ghApiJson([
     `${repoApi}/deployments/${currentDeployment.id}/statuses`,
   ]);
@@ -365,10 +475,15 @@ const fetchDeploymentState = (sha) => {
   const statusesByDeploymentId = new Map([
     [currentDeployment.id, statusesRes.data],
   ]);
+  /**
+   * @param {string} expectedOutcome
+   * @param {string} expectedTag
+   */
   const matchesExactPreview = (expectedOutcome, expectedTag) => {
     for (const entry of vercelDeployments) {
       let entryStatuses = statusesByDeploymentId.get(entry.id);
       if (entryStatuses === undefined) {
+        /** @type {GitHubRead<GitHubDeploymentStatus[]>} */
         const res = ghApiJson([`${repoApi}/deployments/${entry.id}/statuses`]);
         if (!res.ok || !Array.isArray(res.data)) {
           return false;
@@ -436,7 +551,12 @@ const fetchDeploymentState = (sha) => {
   };
 };
 
+/**
+ * @param {string} sha
+ * @param {StatusPost & { readonly context: string }} status
+ */
 const postCommitStatus = (sha, { context, state, description, targetUrl }) => {
+  /** @type {GitHubRead<{ readonly id?: number } | null>} */
   const res = ghApiJson([
     "--method",
     "POST",
@@ -458,15 +578,20 @@ const postCommitStatus = (sha, { context, state, description, targetUrl }) => {
   return res.data;
 };
 
+/** @param {readonly WorkflowE2EFlowId[]} flowIds */
 const toCanonicalFlows = (flowIds) => {
   if (flowIds.length === 0) return "none";
   if (flowIds.length === WORKSPACE_E2E_FLOW_IDS.length) return "all";
   return flowIds.join(",");
 };
 
+/** @typedef {StatusPost & { readonly id: number | undefined }} TentativePost */
+
 /**
  * Removes every tentative status posted by THIS process during the current CAS
  * loop so no retry can ever treat its own tentative write as proof of a pass.
+ * @param {GitHubCommitStatusRecord[]} statuses
+ * @param {readonly TentativePost[]} tentativePosts
  */
 const stripTentativePosts = (statuses, tentativePosts) => {
   if (!Array.isArray(statuses) || statuses.length === 0) return [];
@@ -495,6 +620,10 @@ const stripTentativePosts = (statuses, tentativePosts) => {
   return filtered;
 };
 
+/**
+ * @param {CommitStatusFlowSummary} summary
+ * @param {readonly WorkflowE2EFlowId[]} flowIds
+ */
 const findActiveRunForFlows = (summary, flowIds) => {
   if (!Array.isArray(summary.activeRuns) || summary.activeRuns.length === 0) {
     return null;
@@ -506,6 +635,11 @@ const findActiveRunForFlows = (summary, flowIds) => {
   return matching ?? summary.activeRuns[0];
 };
 
+/**
+ * @param {CommitStatusFlowSummary} summary
+ * @param {readonly WorkflowE2EFlowId[]} selection
+ * @param {string} ownerUrl
+ */
 const findForeignActiveRun = (summary, selection, ownerUrl) =>
   summary.activeRuns.find(
     (run) =>
@@ -514,9 +648,15 @@ const findForeignActiveRun = (summary, selection, ownerUrl) =>
       run.flows.some((flow) => selection.includes(flow))
   );
 
+/**
+ * @param {GitHubCommitStatusRecord[]} statuses
+ * @param {string} sourceRun
+ * @param {readonly WorkflowE2EFlowId[]} selection
+ */
 const readPilotStatusOrder = (statuses, sourceRun, selection) => {
   const relevant = statuses.filter(
-    (status) => status?.context === "Workspace E2E" &&
+    (status) =>
+      status?.context === "Workspace E2E" &&
       status.creator?.login === "github-actions[bot]"
   );
   // GitHub lists the newest statuses first. The source pending write precedes
@@ -524,16 +664,25 @@ const readPilotStatusOrder = (statuses, sourceRun, selection) => {
   const source = relevant.findIndex(
     (status) => status.state === "pending" && status.target_url === sourceRun
   );
-  const later = source < 0 ? undefined : relevant.slice(0, source).find((status) => {
-    if (status.target_url === sourceRun) return false;
-    const verdict = classifyE2EStatusDescription(status.description);
-    if (status.state === "success") {
-      return verdict.kind === "passed" &&
-        selection.every((flow) => verdict.selected.includes(flow));
-    }
-    return (status.state === "failure" || status.state === "error") &&
-      (!verdict.selected?.length || verdict.selected.some((flow) => selection.includes(flow)));
-  });
+  const later =
+    source < 0
+      ? undefined
+      : relevant.slice(0, source).find((status) => {
+          if (status.target_url === sourceRun) return false;
+          const verdict = classifyE2EStatusDescription(status.description);
+          if (status.state === "success") {
+            return (
+              verdict.kind === "passed" &&
+              selection.every((flow) => verdict.selected.includes(flow))
+            );
+          }
+          const tested = "selected" in verdict ? verdict.selected : [];
+          return (
+            (status.state === "failure" || status.state === "error") &&
+            (tested.length === 0 ||
+              tested.some((flow) => selection.includes(flow)))
+          );
+        });
   return { sourceFound: source >= 0, later };
 };
 
@@ -541,6 +690,8 @@ const readPilotStatusOrder = (statuses, sourceRun, selection) => {
  * Filters a carried flow set against head-SHA failures and active reruns so an
  * outgoing `same-tree-passed` status never advertises a flow that failed or is
  * actively running on the head SHA.
+ * @param {readonly WorkflowE2EFlowId[]} carriedFlows
+ * @param {CommitStatusFlowSummary} headSummary
  */
 const filterSafeCarriedFlows = (carriedFlows, headSummary) => {
   const blocked = new Set([
@@ -554,6 +705,10 @@ const filterSafeCarriedFlows = (carriedFlows, headSummary) => {
  * Evaluates a same-tree source commit's real runs against `requestedSelected`,
  * excluding any flow that failed or is actively running on the head SHA from
  * the advertised carried flow set.
+ * @param {string} commitSha
+ * @param {GitHubCommitStatusRecord[]} commitStatuses
+ * @param {readonly WorkflowE2EFlowId[]} requestedSelected
+ * @param {CommitStatusFlowSummary} headSummary
  */
 const evaluateSameTreeCommit = (
   commitSha,
@@ -613,8 +768,11 @@ const evaluateSameTreeCommit = (
   };
 };
 
-// A concurrent success may stand only on a resolved preview, or, with
-// on-demand previews, on an affirmatively absent one.
+/**
+ * A concurrent success may stand only on a resolved preview, or, with
+ * on-demand previews, on an affirmatively absent one.
+ * @param {DeploymentState} deployment
+ */
 const allowsSettledSuccess = (deployment) =>
   deployment.state === "success" ||
   deployment.state === "skipped" ||
@@ -627,6 +785,15 @@ const allowsSettledSuccess = (deployment) =>
  *   or active rerun.
  * - Mutable metadata failures (`verifyAfterPost: true`) also verify after
  *   publication so a delayed failure cannot overwrite a concurrent correction.
+ *
+ * @template {StatusSnapshot & Partial<PilotProof>} Snapshot
+ * @param {object} input
+ * @param {string} input.sha
+ * @param {string} input.prNumber
+ * @param {() => Snapshot | Promise<Snapshot>} input.readSnapshot
+ * @param {(snapshot: Snapshot & { readonly backendPreviewRequirement: BackendPreviewRequirement }) => StatusDecision} input.decide
+ * @param {StatusDecision} [input.onBlockedSuccess]
+ * @returns {Promise<StatusDecision>}
  */
 const publishWithCasReconcile = async ({
   sha,
@@ -635,6 +802,10 @@ const publishWithCasReconcile = async ({
   decide,
   onBlockedSuccess,
 }) => {
+  /**
+   * @param {Snapshot} snapshot
+   * @returns {Promise<StatusDecision>}
+   */
   const evaluate = async (snapshot) => {
     const backendPreviewRequirement = await readBackendPreviewRequirement(
       prNumber,
@@ -662,19 +833,24 @@ const publishWithCasReconcile = async ({
     return onBlockedSuccess ?? { state: "failure", description: blocked };
   };
 
+  /** @type {TentativePost[]} */
   const tentativePosts = [];
+  /** @type {Snapshot | null} */
   let pendingSnapshot = null;
+  /** @type {StatusDecision | null} */
   let overrideDecision = null;
 
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
     const rawBefore = pendingSnapshot ?? (await readSnapshot());
     pendingSnapshot = null;
+    /** @type {Snapshot} */
     const before = {
       ...rawBefore,
       statuses: rawBefore.statusesOk
         ? stripTentativePosts(rawBefore.statuses, tentativePosts)
         : rawBefore.statuses,
     };
+    /** @type {StatusDecision} */
     const decision = overrideDecision ?? (await evaluate(before));
     overrideDecision = null;
     if (decision.skipPost) {
@@ -812,7 +988,8 @@ const publishWithCasReconcile = async ({
     // concurrent pass landed). When a tentative failure overwrote a concurrent
     // success, reinstate that success and CAS-verify it on the next attempt.
     if (verifyDecision.skipPost) {
-      const sameSuccessOwner = decision.state === "success" &&
+      const sameSuccessOwner =
+        decision.state === "success" &&
         (!verifyDecision.reinstateDecision?.targetUrl ||
           verifyDecision.reinstateDecision.targetUrl === postTargetUrl);
       if (
@@ -878,19 +1055,25 @@ const publishWithCasReconcile = async ({
 };
 
 const runPublishCompletedPilot = async () => {
-  const { findPilotRunGeneration, pilotRunUrl, pilotTargetKey } =
-    await import("../workspace-backend-preview/run-proof.mjs");
-  const { readCompletedPreviewGeneration } =
-    await import("../workspace-backend-preview/e2e-gate.mjs");
+  const { findPilotRunGeneration, pilotRunUrl, pilotTargetKey } = await import(
+    "../workspace-backend-preview/run-proof.mjs"
+  );
+  const { readCompletedPreviewGeneration } = await import(
+    "../workspace-backend-preview/e2e-gate.mjs"
+  );
   if (!/^[1-9][0-9]{0,8}$/.test(pilotPrNumber)) return;
 
   const initial = fetchPr(pilotPrNumber);
   if (!initial.ok || !isEligibleInternalPr(initial.data)) return;
   const sha = initial.data.head.sha;
-  if (!/^[0-9a-f]{40}$/.test(sha)) return;
-  const source = pilotRunUrl(process.env.PILOT_SOURCE_RUN_ID, process.env.PILOT_SOURCE_RUN_ATTEMPT);
-  const sourceRun = source.split("/attempts/")[0];
+  if (!sha || !/^[0-9a-f]{40}$/.test(sha)) return;
+  const source = pilotRunUrl(
+    process.env.PILOT_SOURCE_RUN_ID,
+    process.env.PILOT_SOURCE_RUN_ATTEMPT
+  );
+  const [sourceRun = source] = source.split("/attempts/");
 
+  /** @returns {Promise<StatusSnapshot & PilotProof>} */
   const readSnapshot = async () => {
     const prRead = fetchPr(pilotPrNumber);
     const pr = prRead.data;
@@ -907,22 +1090,38 @@ const runPublishCompletedPilot = async () => {
       selection,
     };
     if (
-      !prRead.ok || !isEligibleInternalPr(pr) || pr.head.sha !== sha ||
+      !prRead.ok ||
+      !isEligibleInternalPr(pr) ||
+      pr.head.sha !== sha ||
       deployment.state !== "success" ||
-      !selection.ok || !selection.selected.includes(BACKEND_PREVIEW_FLOW)
-    ) return snapshot;
+      !selection.ok ||
+      !selection.selected.includes(BACKEND_PREVIEW_FLOW)
+    )
+      return snapshot;
 
-    const target = pilotTargetKey(pilotPrNumber, sha, previewUrlDigest(deployment.previewUrl), selection.flows);
-    const generation = findPilotRunGeneration({ targetUrl: source, target, read: readPilotRun });
+    const target = pilotTargetKey(
+      pilotPrNumber,
+      sha,
+      previewUrlDigest(deployment.previewUrl),
+      selection.flows
+    );
+    const generation = findPilotRunGeneration({
+      targetUrl: source,
+      target,
+      read: readPilotRun,
+    });
     if (!generation) return snapshot;
 
     let liveGeneration;
     try {
-      liveGeneration = await readCompletedPreviewGeneration({
-        number: Number(pilotPrNumber),
-        sha,
-        expectedOrigin: deployment.previewUrl,
-      }, { ...process.env, GIT_REF: pr.head.ref });
+      liveGeneration = await readCompletedPreviewGeneration(
+        {
+          number: Number(pilotPrNumber),
+          sha,
+          expectedOrigin: deployment.previewUrl,
+        },
+        { ...process.env, GIT_REF: pr.head.ref }
+      );
     } catch {
       // A changed or unavailable protected deployment cannot authorize a pass.
     }
@@ -936,7 +1135,7 @@ const runPublishCompletedPilot = async () => {
     sha,
     prNumber: pilotPrNumber,
     readSnapshot,
-    decide: ({
+    decide: /** @returns {StatusDecision} */ ({
       backendPreviewRequirement,
       prOk,
       pr,
@@ -950,6 +1149,7 @@ const runPublishCompletedPilot = async () => {
       if (
         backendPreviewRequirement !== "required" ||
         !prOk ||
+        !selection.ok ||
         !isEligibleInternalPr(pr) ||
         pr.head.sha !== sha ||
         generation !== confirmed.generation
@@ -964,7 +1164,11 @@ const runPublishCompletedPilot = async () => {
           verifyAfterPost: true,
         };
       }
-      const pending = findForeignActiveRun(summarizeCommitStatuses(statuses), selection.selected, sourceRun);
+      const pending = findForeignActiveRun(
+        summarizeCommitStatuses(statuses),
+        selection.selected,
+        sourceRun
+      );
       if (pending) {
         return {
           skipPost: true,
@@ -998,7 +1202,7 @@ const runPublishCompletedPilot = async () => {
             verifiedGeneration: laterGeneration,
             reinstateDecision: {
               state: "success",
-              description: later.description,
+              description: later.description ?? "",
               targetUrl: later.target_url,
             },
           };
@@ -1009,18 +1213,23 @@ const runPublishCompletedPilot = async () => {
         return {
           skipPost: true,
           undoDecision: {
-            state: later.state,
+            state: later.state ?? "failure",
             description: later.description || BACKEND_PREVIEW_PROOF_REQUIRED,
             targetUrl: later.target_url || sourceRun,
           },
         };
       }
-      return liveGeneration === generation ? {
-        state: "success",
-        description: formatE2EStatusDescription({ kind: "passed", flows: selection.flows }),
-        targetUrl: sourceRun,
-        verifiedGeneration: generation,
-      } : failedProof;
+      return liveGeneration === generation
+        ? {
+            state: "success",
+            description: formatE2EStatusDescription({
+              kind: "passed",
+              flows: selection.flows,
+            }),
+            targetUrl: sourceRun,
+            verifiedGeneration: generation,
+          }
+        : failedProof;
     },
   });
   if (
@@ -1030,7 +1239,10 @@ const runPublishCompletedPilot = async () => {
     postCommitStatus(sha, {
       context: BACKEND_PREVIEW_CONTEXT,
       state: result.state,
-      description: result.state === "success" ? backendProofDescription(confirmed.generation) : BACKEND_PREVIEW_PROOF_REQUIRED,
+      description:
+        result.state === "success"
+          ? backendProofDescription(confirmed.generation)
+          : BACKEND_PREVIEW_PROOF_REQUIRED,
       targetUrl: source,
     });
   }
@@ -1050,7 +1262,10 @@ const runPublishFinalStatus = async () => {
     throw new Error(parsedRunFlows.error);
   }
 
-  if (statusState === "success" && process.env.BACKEND_PREVIEW_REQUIRED === "true") {
+  if (
+    statusState === "success" &&
+    process.env.BACKEND_PREVIEW_REQUIRED === "true"
+  ) {
     postCommitStatus(targetSha, {
       context: "Workspace E2E allocation",
       state: "success",
@@ -1061,7 +1276,10 @@ const runPublishFinalStatus = async () => {
   }
 
   const readSnapshot = () => {
-    const prRes = prNumber ? fetchPr(prNumber) : { ok: false };
+    /** @type {GitHubRead<GitHubPullRequest | null>} */
+    const prRes = prNumber
+      ? fetchPr(prNumber)
+      : { ok: false, error: "No PR number" };
     const statusesRes = fetchCommitStatuses(targetSha);
     const deployment = fetchDeploymentState(targetSha);
     return {
@@ -1082,7 +1300,7 @@ const runPublishFinalStatus = async () => {
       sha: targetSha,
       prNumber,
       readSnapshot,
-      decide: ({
+      decide: /** @returns {StatusDecision} */ ({
         prOk,
         pr,
         statusesOk,
@@ -1156,7 +1374,11 @@ const runPublishFinalStatus = async () => {
 
         // Never overwrite a newer active run started by a DIFFERENT workflow run
         // for any requested flow.
-        const foreignActiveRun = findForeignActiveRun(summary, parsedPr.selected, runUrl);
+        const foreignActiveRun = findForeignActiveRun(
+          summary,
+          parsedPr.selected,
+          runUrl
+        );
         if (foreignActiveRun) {
           return {
             skipPost: true,
@@ -1199,7 +1421,10 @@ const runPublishFinalStatus = async () => {
   // run failure in commit status history, then ALWAYS reconcile against the
   // live PR selection (even if the initial PR body was invalid and was fixed to
   // `none` before reconciliation).
-  const initialPr = prNumber ? fetchPr(prNumber) : { ok: false };
+  /** @type {GitHubRead<GitHubPullRequest | null>} */
+  const initialPr = prNumber
+    ? fetchPr(prNumber)
+    : { ok: false, error: "No PR number" };
   const initialHeadSha = initialPr.ok
     ? String(initialPr.data?.head?.sha ?? "")
     : "";
@@ -1241,7 +1466,7 @@ const runPublishFinalStatus = async () => {
       prNumber,
       readSnapshot,
       onBlockedSuccess: { skipPost: true, undoDecision: undoToFailure },
-      decide: ({
+      decide: /** @returns {StatusDecision} */ ({
         prOk,
         pr,
         statusesOk,
@@ -1269,7 +1494,8 @@ const runPublishFinalStatus = async () => {
         }
         if (parsedPr.flows === "none") {
           if (
-            (deployment.state === "success" || deployment.state === "skipped") &&
+            (deployment.state === "success" ||
+              deployment.state === "skipped") &&
             statusesOk &&
             !findUnresolvedExactPreviewFailure(
               statuses,
@@ -1298,6 +1524,7 @@ const runPublishFinalStatus = async () => {
               status?.description === failedDescription &&
               (status?.target_url == null || status?.target_url === runUrl)
           );
+          /** @type {GitHubCommitStatusRecord[]} */
           const effectiveStatuses = alreadyRecorded
             ? statuses
             : [
@@ -1424,7 +1651,7 @@ const runPublishStatusWithoutRun = async () => {
       prNumber,
       readSnapshot,
       onBlockedSuccess: defaultFailure,
-      decide: ({
+      decide: /** @returns {StatusDecision} */ ({
         prOk,
         pr,
         statusesOk,
@@ -1552,7 +1779,7 @@ const runPublishStatusWithoutRun = async () => {
     sha: targetSha,
     prNumber,
     readSnapshot,
-    decide: ({
+    decide: /** @returns {StatusDecision} */ ({
       prOk,
       pr,
       statusesOk,
@@ -1644,7 +1871,8 @@ const runPublishStatusWithoutRun = async () => {
         });
         if (
           currentSummary.latestState === "failure" &&
-          currentSummary.latestDescription === unresolvedExactPreview.description
+          currentSummary.latestDescription ===
+            unresolvedExactPreview.description
         ) {
           return {
             skipPost: true,
@@ -1724,18 +1952,6 @@ const runPublishStatusWithoutRun = async () => {
     },
   });
 };
-
-/**
- * True when head history holds a run result, an active run, or a failure an
- * on-demand `none` skip must not replace.
- */
-const hasOnDemandSkipBlocker = (summary) =>
-  summary.activeRuns.length > 0 ||
-  summary.runningFlows.length > 0 ||
-  summary.failedFlows.length > 0 ||
-  ["running", "failed", "partial"].includes(summary.latestRunKind) ||
-  ((summary.latestState === "failure" || summary.latestState === "error") &&
-    !ON_DEMAND_REPLACEABLE_FAILURES.has(summary.latestDescription));
 
 const runSyncPrFlows = async () => {
   const prNumber = process.env.PR_NUMBER ?? "";
@@ -1820,7 +2036,7 @@ const runSyncPrFlows = async () => {
     sha: headSha,
     prNumber,
     readSnapshot,
-    decide: ({
+    decide: /** @returns {StatusDecision} */ ({
       backendPreviewRequirement,
       prOk,
       pr,
@@ -1832,7 +2048,10 @@ const runSyncPrFlows = async () => {
       if (!prOk) {
         return { state: "failure", description: PR_UNAVAILABLE_DESCRIPTION };
       }
-      if (!isEligibleInternalPr(pr) || String(pr?.head?.sha ?? "") !== headSha) {
+      if (
+        !isEligibleInternalPr(pr) ||
+        String(pr?.head?.sha ?? "") !== headSha
+      ) {
         return { skipPost: true };
       }
       const parsedPr = parsePrBodyE2EFlows(String(pr?.body ?? ""));
@@ -1913,13 +2132,15 @@ const runSyncPrFlows = async () => {
       }
       const requestedFlows = parsedPr.flows;
       const requestedSelected = parsedPr.selected;
-      if (backendPreviewRequirement === "pilot-owned") return { skipPost: true };
+      if (backendPreviewRequirement === "pilot-owned")
+        return { skipPost: true };
       const previewBlock = backendPreviewBlock(
-        { backendPreviewRequirement, deployment, statusesOk, statuses },
+        { backendPreviewRequirement, deployment },
         parsedPr
       );
       const backendPreviewRequired = backendPreviewRequirement === "required";
-      const missingBackendProof = previewBlock === BACKEND_PREVIEW_PROOF_REQUIRED;
+      const missingBackendProof =
+        previewBlock === BACKEND_PREVIEW_PROOF_REQUIRED;
       if (
         previewBlock &&
         !missingBackendProof &&
@@ -1933,7 +2154,10 @@ const runSyncPrFlows = async () => {
         deployment.state === "pending" &&
         summary.latestState === "success"
       ) {
-        return { state: "pending", description: WAITING_FOR_PREVIEW_DESCRIPTION };
+        return {
+          state: "pending",
+          description: WAITING_FOR_PREVIEW_DESCRIPTION,
+        };
       }
       const deploymentResolved =
         deployment.state === "success" || deployment.state === "skipped";
@@ -1941,11 +2165,7 @@ const runSyncPrFlows = async () => {
       if (requestedFlows === "none") {
         let maySkipWithoutPreview = false;
         if (onDemandAbsent) {
-          const previewLabel = readPreviewLabel(
-            pr,
-            eventAction,
-            eventLabel
-          );
+          const previewLabel = readPreviewLabel(pr, eventAction, eventLabel);
           if (previewLabel === "unknown") {
             return {
               state: "failure",
@@ -1992,7 +2212,9 @@ const runSyncPrFlows = async () => {
       }
 
       const passedFlows = missingBackendProof
-        ? summary.realPassedFlows.filter((flow) => flow !== BACKEND_PREVIEW_FLOW)
+        ? summary.realPassedFlows.filter(
+            (flow) => flow !== BACKEND_PREVIEW_FLOW
+          )
         : summary.realPassedFlows;
       const missingReal = diffFlowIds(requestedSelected, passedFlows);
       if (missingReal.length === 0) {
@@ -2069,10 +2291,7 @@ const runSyncPrFlows = async () => {
         };
       }
 
-      const inFlightCovered = unionFlowIds(
-        passedFlows,
-        summary.runningFlows
-      );
+      const inFlightCovered = unionFlowIds(passedFlows, summary.runningFlows);
       const coveredByRunning =
         summary.runningFlows.length > 0 &&
         diffFlowIds(requestedSelected, inFlightCovered).length === 0;
@@ -2165,13 +2384,13 @@ const runSyncPrFlows = async () => {
           };
         }
         const sameTreeShas = commitsRes.data
-          .filter(
-            (commit) =>
-              commit?.sha &&
-              commit.sha !== headSha &&
-              commit?.commit?.tree?.sha === targetTree
+          .flatMap((commit) =>
+            commit?.sha &&
+            commit.sha !== headSha &&
+            commit.commit?.tree?.sha === targetTree
+              ? [commit.sha]
+              : []
           )
-          .map((commit) => commit.sha)
           .reverse();
         for (const candidateSha of sameTreeShas) {
           const candidateStatusesRes = fetchCommitStatuses(candidateSha);

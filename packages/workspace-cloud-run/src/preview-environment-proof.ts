@@ -10,6 +10,20 @@ import {
   snapshotProofTarget,
 } from "./preview-proof-target";
 
+/** The variables checked against the controller target, apart from the redacted database URL. */
+export const previewRuntimeVariables = Object.freeze([
+  "K_SERVICE",
+  "K_REVISION",
+  "WORKSPACE_SERVICE_ROLE",
+  "WORKSPACE_DEPLOYMENT_STAGE",
+  "WORKSPACE_PREVIEW_COMMIT_SHA",
+  "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
+  "WORKSPACE_PREVIEW_BRANCH_TAG",
+  "WORKSPACE_PREVIEW_NEON_BRANCH_ID",
+  "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
+  "WORKSPACE_PREVIEW_WORKER_ORIGIN",
+] as const);
+
 export interface PreviewEnvironmentProofInput {
   readonly expected: PreviewProofTarget;
   readonly role: PreviewRole;
@@ -53,7 +67,9 @@ export const verifyPreviewRuntime = (input: PreviewEnvironmentProofInput) => {
     const service = desired.resources.services[role];
     const workerTag = desired.version.revision_tag;
     const cloudRunRevision = `${service}-${workerTag}`;
-    const declared: Readonly<Record<string, string>> = {
+    const declared: Readonly<
+      Record<(typeof previewRuntimeVariables)[number], string>
+    > = {
       K_SERVICE: service,
       K_REVISION: cloudRunRevision,
       WORKSPACE_SERVICE_ROLE: role,
@@ -82,7 +98,12 @@ export const verifyPreviewRuntime = (input: PreviewEnvironmentProofInput) => {
       generation,
       workerTag,
     };
-    return { proof, resources: desired.resources, workerOrigin };
+    return {
+      proof,
+      resources: desired.resources,
+      workerOrigin,
+      declared: Object.freeze(declared),
+    };
   } catch {
     return undefined;
   }

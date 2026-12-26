@@ -12,7 +12,7 @@ import {
   ReservationFulfillment,
 } from "./reservation-fulfillment.service";
 
-/** Keeps the webhook's error code and message for each unapplied report. */
+/** Gives the error code and message for each unapplied report. */
 const unappliedReportError = (
   report: ReservationAccessDeliveryReport,
   error: ReservationDeliveryReportError
@@ -21,34 +21,34 @@ const unappliedReportError = (
   switch (error.reason) {
     case "delivery_unattached":
       return new DeliveryReportError({
-        errorCode: "resend_webhook_delivery_unattached",
+        errorCode: "delivery_report_unattached",
         message:
-          "Resend webhook referenced the customer delivery before it was attached to a reservation.",
+          "Delivery report referenced the customer delivery before it was attached to a reservation.",
         details,
         cause: error.cause,
       });
     case "reservation_load_failed":
       return new DeliveryReportError({
-        errorCode: "resend_webhook_reservation_load_failed",
+        errorCode: "delivery_report_reservation_load_failed",
         message:
-          "Resend webhook could not load the reservation for the delivered email.",
+          "Delivery report could not load the reservation for the delivered email.",
         details,
         cause: error.cause,
       });
     case "invoice_processing_failed":
       return new DeliveryReportError({
-        errorCode: "resend_webhook_invoice_processing_failed",
-        message: "Resend webhook invoice processing failed.",
+        errorCode: "delivery_report_invoice_processing_failed",
+        message: "Delivery report invoice processing failed.",
         details,
         cause: error.cause,
       });
     case "reservation_update_failed":
       return new DeliveryReportError({
-        errorCode: "resend_webhook_reservation_update_failed",
+        errorCode: "delivery_report_reservation_update_failed",
         message:
           report.outcome === "delivered"
-            ? "Resend webhook could not mark reservation fulfilled."
-            : "Resend webhook could not mark reservation fulfillment failed.",
+            ? "Delivery report could not mark reservation fulfilled."
+            : "Delivery report could not mark reservation fulfillment failed.",
         details,
         cause: error.cause,
       });
@@ -84,7 +84,7 @@ export const customerAccessDeliveryReports = deliveryReportHandler(
           : ignoredDeliveryReport(outcome.ignored)
       ),
       Effect.mapError((error) => unappliedReportError(accessReport, error)),
-      Effect.annotateLogs({ resendEmailId: report.emailId })
+      Effect.annotateLogs({ emailId: report.emailId })
     );
   }
 );

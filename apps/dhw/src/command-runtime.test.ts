@@ -63,6 +63,7 @@ const administratorAccountId = "account-confirmation-test";
 const discountGroupId = "discount-group-confirmation-test";
 const discountId = "01980000-0000-7000-8000-000000000004";
 const voucherId = "voucher-confirmation-test";
+const passId = "01980000-0000-7000-8000-000000000005";
 const invoiceInputPath = `/tmp/dhw-confirmation-invoice-${crypto.randomUUID()}.json`;
 const invoiceInputFile = {
   path: invoiceInputPath,
@@ -113,6 +114,10 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     operation: "administration.retryReservationWithdrawal",
   },
   {
+    args: ["passes", "retry-withdrawal", passId],
+    operation: "administration.retryPassWithdrawal",
+  },
+  {
     args: ["reservations", "backfill-product-details"],
     operation: "administration.backfillReservationProductDetails",
   },
@@ -152,7 +157,11 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
           invoiceNumber: "WS-FV-2026-000003",
           reservationId: null,
           cancellation: null,
-          cancellationPlan: { customerNotice: "owed", reservation: "none" },
+          cancellationPlan: {
+            customerNotice: "owed",
+            reservation: "none",
+            passStaysActive: null,
+          },
         } as never),
     },
   },

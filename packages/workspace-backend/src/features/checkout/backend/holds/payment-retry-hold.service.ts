@@ -11,7 +11,7 @@ import { CoworkPassesReleaseGate } from "../../../passes/backend/cowork-passes-r
 import { enqueueReservationHoldCleanup } from "../../../reservation/backend/reservation-holds.service";
 import { WorkspaceAvailabilityService } from "../../../reservation/backend/workspace-availability.service";
 import {
-  retryReacquirableCancellationCauses,
+  isRetryReacquirableCancellation,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "../../../reservation/backend/workspace-reservation.repository";
@@ -59,6 +59,8 @@ const keptHoldMinimumRemaining = { minutes: 1 } as const;
  * - `release_refused`: Dotypos keeps the expired hold (it isn't NEW), so it
  *   is left for an operator;
  * - `release_in_progress`: another run is releasing the hold right now;
+ * - `entry_pack_unavailable`: the order's Entry pack can't cover it again,
+ *   though its spot may be free;
  * - `changed`: the order changed while the retry worked on it, or Dotypos
  *   holds more than one reservation for it.
  */
@@ -66,6 +68,7 @@ type PaymentRetryHoldRefusal =
   | "not_retryable"
   | "release_refused"
   | "release_in_progress"
+  | "entry_pack_unavailable"
   | "changed";
 
 type PaymentRetryHold =
@@ -121,9 +124,7 @@ const releasableHoldStates: ReadonlySet<string> = new Set([
 
 const isReacquirable = (order: WorkspaceReservation) =>
   order.reservationState === "cancelled" &&
-  retryReacquirableCancellationCauses.some(
-    (cause) => cause === order.cancellationCause
-  );
+  isRetryReacquirableCancellation(order.cancellationCause);
 
 const keepLiveHold = Effect.fnUntraced(function* (input: {
   readonly order: WorkspaceReservation;
@@ -158,8 +159,7 @@ const keepLiveHold = Effect.fnUntraced(function* (input: {
         Effect.succeed("entry_pack_unavailable" as const)
       )
     );
-  if (kept === "entry_pack_unavailable")
-    return { kind: "spot_unavailable" } as const;
+  if (kept === "entry_pack_unavailable") return refused(kept);
   return kept
     ? ({ kind: "kept", reservation: kept } satisfies PaymentRetryHold)
     : refused("changed");
@@ -250,6 +250,19 @@ const bookAgain = Effect.fnUntraced(function* (input: {
       });
       if (found.length > 1 || found.some(({ status }) => status !== "NEW"))
         return "changed" as const;
+      // An interrupted retry's hold is given back below, once it can't attach.
+      if (found.length === 0) {
+        const reservations = yield* WorkspaceReservationRepository;
+        const usable = yield* reservations
+          .checkReleasedEntryPackAvailable(order.id)
+          .pipe(
+            Effect.as(true),
+            Effect.catchTag("EntryPackUnavailableError", () =>
+              Effect.succeed(false)
+            )
+          );
+        if (!usable) return "entry_pack_unavailable" as const;
+      }
       return yield* resumeOrCreateOrderDotyposReservation({
         order,
         recreated: request.recreated,
@@ -257,7 +270,8 @@ const bookAgain = Effect.fnUntraced(function* (input: {
         status: "NEW",
       });
     });
-    if (settled === "changed") return refused("changed");
+    if (settled === "changed" || settled === "entry_pack_unavailable")
+      return refused(settled);
     if (!settled) return { kind: "spot_unavailable" } as const;
 
     const compensate = () =>
@@ -332,9 +346,9 @@ const bookAgain = Effect.fnUntraced(function* (input: {
         const dotypos = yield* DotyposService;
         yield* dotypos.cancelReservation(settled.id);
       }
-      return attached === "entry_pack_unavailable"
-        ? ({ kind: "spot_unavailable" } as const)
-        : refused("changed");
+      return refused(
+        attached === "entry_pack_unavailable" ? attached : "changed"
+      );
     }
     if (team?.kind === "active" && Option.isSome(claims))
       yield* claims.value.attached(team.claim, settled.id, input.now);
@@ -384,7 +398,7 @@ const secureOrder = Effect.fnUntraced(function* (
 
   const entryClaim = yield* reservations.findEntryPackClaim(order.id);
   if (entryClaim && !(yield* (yield* CoworkPassesReleaseGate).isOpen)) {
-    return { kind: "spot_unavailable" } as const;
+    return refused("entry_pack_unavailable");
   }
 
   const kept = yield* keepLiveHold({

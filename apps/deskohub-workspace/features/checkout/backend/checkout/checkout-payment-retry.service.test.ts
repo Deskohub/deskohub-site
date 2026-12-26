@@ -52,6 +52,7 @@ import {
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { PaymentRetryHoldService } from "../holds/payment-retry-hold.service";
@@ -62,6 +63,7 @@ import {
   type PaymentAttempt,
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
+import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   CheckoutPaymentRetryService,
   type PaymentRetryPreparation,
@@ -176,6 +178,8 @@ type Harness = {
   readonly current?: WorkspaceReservation | null;
   readonly newest?: PaymentAttempt | null;
   readonly recovery?: boolean;
+  /** The order was payable by QR and card in one shared window. */
+  readonly sharedPaymentWindow?: true;
   readonly snapshot?: ReturnType<typeof snapshotFor> | null;
   readonly provider?: PaymentRetryProviderState;
   readonly customer?: {
@@ -243,6 +247,20 @@ const runPrepare = (harness: Harness = {}) => {
         Layer.mock(LatePaymentRecoveryRepository, {
           findLatestByWorkspaceReservationId: () =>
             Effect.succeed(harness.recovery ? pendingRecovery : null),
+        }),
+        Layer.mock(QrPaymentRepository, {
+          findPaymentWindow: () =>
+            Effect.succeed(
+              harness.sharedPaymentWindow
+                ? {
+                    orderId: standaloneReservationOrderId(orderId),
+                    accountKey: "synthetic-account",
+                    expiresAt: now,
+                    cardAttemptId: retriedAttemptId,
+                    qrAttemptId: null,
+                  }
+                : null
+            ),
         }),
         Layer.mock(AccountingDocumentSnapshots, {
           find: () =>
@@ -658,9 +676,9 @@ describe("CheckoutPaymentRetryService.prepare", () => {
       { state: "not_retryable", reason: "needs_review" },
     ],
     [
-      "a reservation the hold service won't book again",
+      "a hold refused though the order's records still allow a retry",
       { hold: { kind: "refused", reason: "not_retryable" } },
-      { state: "not_retryable", reason: "reservation_cancelled" },
+      { state: "not_retryable", reason: "needs_review" },
     ],
     [
       "a hold Dotypos keeps for an operator",
@@ -676,6 +694,16 @@ describe("CheckoutPaymentRetryService.prepare", () => {
     const { result } = runPrepare(harness);
 
     expect(await result).toEqual(expected);
+  });
+
+  test("never touches the hold of an order whose shared QR payment window admits no retry", async () => {
+    const { result, secure } = runPrepare({ sharedPaymentWindow: true });
+
+    expect(await result).toEqual({
+      state: "not_retryable",
+      reason: "details_unavailable",
+    });
+    expect(secure).not.toHaveBeenCalled();
   });
 
   test("never touches the hold while the provider shows money may still move", async () => {

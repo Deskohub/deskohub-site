@@ -4,6 +4,11 @@ import {
   type ReauthenticationPurpose,
   reauthenticationPurposes,
 } from "./native-handoff-request";
+import {
+  readWebStorage,
+  removeWebStorage,
+  writeWebStorage,
+} from "./web-storage";
 
 /**
  * The account a web reauthentication started from and the screen it returns
@@ -44,13 +49,6 @@ const completedSchema = Schema.fromJsonString(
 );
 const decodeCompleted = Schema.decodeUnknownOption(completedSchema);
 
-const read = (key: string) =>
-  Option.liftThrowable(() => globalThis.localStorage.getItem(key))();
-const write = (key: string, value: string) =>
-  Option.liftThrowable(() => globalThis.localStorage.setItem(key, value))();
-const remove = (key: string) =>
-  Option.liftThrowable(() => globalThis.localStorage.removeItem(key))();
-
 export interface StoredReauthentication {
   readonly userId: string;
   /** A router path (without the `/app` base); none when unsafe or absent. */
@@ -73,7 +71,7 @@ export const saveReauthenticatingUser = (
   now: number
 ): boolean =>
   Option.isSome(
-    write(
+    writeWebStorage(
       storageKey,
       JSON.stringify({
         userId,
@@ -87,8 +85,7 @@ export const saveReauthenticatingUser = (
 export const loadReauthentication = (
   now: number
 ): Option.Option<StoredReauthentication> =>
-  read(storageKey).pipe(
-    Option.flatMap((raw) => Option.fromNullishOr(raw)),
+  readWebStorage(storageKey).pipe(
     Option.flatMap(decodeStored),
     Option.filter(({ expiresAt }) => now < expiresAt),
     Option.map(({ userId, returnPath, purpose }) => ({
@@ -106,14 +103,13 @@ export const loadReauthenticatingUser = (now: number): Option.Option<string> =>
  * done. One that named its purpose leaves that for the screen it returns to.
  */
 export const completeReauthentication = (now: number): void => {
-  read(storageKey).pipe(
-    Option.flatMap((raw) => Option.fromNullishOr(raw)),
+  readWebStorage(storageKey).pipe(
     Option.flatMap(decodeStored),
     Option.filter(({ expiresAt }) => now < expiresAt),
     Option.map(({ userId, purpose }) =>
       purpose === undefined
         ? undefined
-        : write(
+        : writeWebStorage(
             completedKey,
             JSON.stringify({
               userId,
@@ -127,7 +123,7 @@ export const completeReauthentication = (now: number): void => {
 };
 
 export const clearReauthenticatingUser = (): void => {
-  remove(storageKey);
+  removeWebStorage(storageKey);
 };
 
 /**
@@ -141,12 +137,11 @@ export const takeCompletedReauthentication = (
   }: { readonly userId: string; readonly purpose: ReauthenticationPurpose },
   now: number
 ): boolean => {
-  const completed = read(completedKey).pipe(
-    Option.flatMap((raw) => Option.fromNullishOr(raw)),
+  const completed = readWebStorage(completedKey).pipe(
     Option.flatMap(decodeCompleted)
   );
   if (Option.isNone(completed)) return false;
-  remove(completedKey);
+  removeWebStorage(completedKey);
   return (
     completed.value.userId === userId &&
     completed.value.purpose === purpose &&

@@ -1,0 +1,920 @@
+import { previewRunStartKey } from "./preview-run-start-journal.mjs";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { approvalRecordKey } from "./approval-record.mjs";
+import { approvalReleaseKey } from "./approval-release-record.mjs";
+import { buildRecordKey } from "./build-record.mjs";
+import { deploymentRequestKey } from "./deployment-request-journal.mjs";
+import { requestFor } from "./deployment-request-journal.test-utils.mjs";
+import { deploymentPlanKey, deploymentRemovalKey } from "./deployment-retirement-record.mjs";
+import {
+  accessToken,
+  bucket,
+  digest,
+  encode,
+  json,
+  listBase,
+  receiptFor,
+  sha,
+  storageBase,
+  uploadBase,
+  world,
+} from "./drain-receipt.test-utils.mjs";
+import { drainConfirmationKey, drainReceiptKey } from "./drain-record.mjs";
+import { previewChangeKey } from "./preview-change-journal.mjs";
+import { changeFor } from "./preview-change-journal.test-utils.mjs";
+import {
+  previewDispatchKey,
+  previewDispatchSchema,
+  readPreviewDispatch,
+  unusedPreviewDispatch,
+  writePreviewDispatch,
+} from "./preview-dispatch-journal.mjs";
+import {
+  coverageTargetFor,
+  dispatchedFor,
+  dispatchedHead,
+  dispatchFor,
+  historyDigest,
+  runtimeGeneration,
+} from "./preview-dispatch-journal.test-utils.mjs";
+import { parsePreviewDispatchKey } from "./preview-dispatch-record.mjs";
+import { queueRemovalKey } from "./queue-removal-record.mjs";
+import * as storage from "./record-storage-write.mjs";
+import { imageRepositoryStepId, retirementKey } from "./retirement-record.mjs";
+import { rolloutProgressKey } from "./rollout-progress-journal.mjs";
+import { progressFor } from "./rollout-progress-journal.test-utils.mjs";
+import { repositoryId } from "./target.mjs";
+
+const { createPreviewDispatchRecord, readPreviewDispatchHistory, replaceStoredRecord, unusedRecordKey } = storage;
+
+const desired = dispatchedFor();
+const target = coverageTargetFor(desired);
+const environmentId = desired.environment_id;
+const otherHead = sha("a");
+const otherGeneration = digest("f");
+const otherHistory = digest("9");
+const key = previewDispatchKey(environmentId, dispatchedHead, runtimeGeneration, historyDigest);
+const createdAt = "2026-12-16T10:11:12.529Z";
+const entry = dispatchFor(desired);
+const entryBytes = encode(entry);
+
+const input = (w, overrides = {}) => ({ desired, target, historyDigest, accessToken, request: w.request, ...overrides });
+const write = (w, overrides = {}) =>
+  writePreviewDispatch(input(w, { entry, authorize: async () => true, ...overrides }));
+const read = (w, overrides = {}) => readPreviewDispatch(input(w, overrides));
+const unused = (w, overrides = {}) => unusedPreviewDispatch(input(w, overrides));
+const refused = (reason) => ({ state: "refused", reason });
+
+/** A bucket already holding `bytes` as the sole original generation of `objectKey`. */
+const stored = (bytes = entryBytes, objectKey = key) => {
+  const w = world();
+  w.write(objectKey, bytes);
+  return w;
+};
+
+const shapes = (w) =>
+  w.calls.map(({ url, init }) => {
+    const path = `${url.origin}${url.pathname}`;
+    if (path === listBase) return `list ${url.searchParams.has("versions") ? "versions" : "softDeleted"}`;
+    if (path === storageBase) return "bucket";
+    if (path === uploadBase) return `${init.method} upload`;
+    return url.searchParams.get("alt") === "media" ? "media" : "metadata";
+  });
+
+const media = (entryState, generation = entryState.live.generation, bytes = entryState.live.bytes) =>
+  new Response(bytes, { status: 200, headers: { "x-goog-generation": generation } });
+
+// One valid key of every other write-once and ordinary record kind.
+const otherKeys = [
+  previewRunStartKey(environmentId, dispatchedHead, runtimeGeneration, "1351"),
+  approvalRecordKey,
+  buildRecordKey(environmentId),
+  drainReceiptKey(environmentId),
+  drainConfirmationKey(environmentId),
+  approvalReleaseKey(environmentId),
+  deploymentPlanKey(environmentId),
+  deploymentRemovalKey(environmentId, "dpl_outgoing42"),
+  queueRemovalKey(environmentId, "workspace-paid-fulfillment"),
+  retirementKey(environmentId, imageRepositoryStepId, "intent"),
+  previewChangeKey(environmentId, dispatchedHead),
+  rolloutProgressKey(environmentId, dispatchedHead, "image"),
+  deploymentRequestKey(environmentId, dispatchedHead),
+];
+
+describe("previewDispatchKey", () => {
+  test("names one history of one runtime generation at one head outside every other record and stack prefix", () => {
+    assert.equal(previewDispatchSchema, "workspace-preview-dispatch/v1");
+    assert.equal(
+      key,
+      `preview-e2e-dispatches/v1/${environmentId}/${dispatchedHead}/${runtimeGeneration}/${historyDigest}.json`
+    );
+    const keys = [
+      key,
+      previewDispatchKey(environmentId, otherHead, runtimeGeneration, historyDigest),
+      previewDispatchKey(environmentId, dispatchedHead, otherGeneration, historyDigest),
+      previewDispatchKey(environmentId, dispatchedHead, runtimeGeneration, otherHistory),
+      previewDispatchKey(dispatchedFor(43).environment_id, dispatchedHead, runtimeGeneration, historyDigest),
+    ];
+    assert.equal(new Set(keys).size, keys.length);
+    for (const name of keys) {
+      assert.equal([...keys, ...otherKeys].filter((other) => other.startsWith(name)).length, 1, name);
+      assert.ok(otherKeys.every((other) => !name.startsWith(other)));
+      assert.ok(!name.startsWith(`${desired.resources.state.stack}/`));
+    }
+    assert.deepEqual(parsePreviewDispatchKey(key), {
+      environmentId, headSha: dispatchedHead, generation: runtimeGeneration, historyDigest,
+    });
+  });
+
+  test("throws a TypeError for anything but an environment ID, a full head SHA and two lowercase hex digests", () => {
+    for (const value of [undefined, "", "wp-../x", `${environmentId}/x`, 42, Object(environmentId)]) {
+      assert.throws(() => previewDispatchKey(value, dispatchedHead, runtimeGeneration, historyDigest), TypeError);
+    }
+    for (const value of [undefined, "", sha("B"), dispatchedHead.slice(1), `${dispatchedHead}0`, Object(dispatchedHead),
+      { toString: () => dispatchedHead }]) {
+      assert.throws(() => previewDispatchKey(environmentId, value, runtimeGeneration, historyDigest), TypeError);
+    }
+    for (const value of [undefined, "", digest("E"), digest("g"), runtimeGeneration.slice(1), `${runtimeGeneration}0`,
+      `sha256:${runtimeGeneration}`, Object(runtimeGeneration), "all", "checkout-office"]) {
+      assert.throws(() => previewDispatchKey(environmentId, dispatchedHead, value, historyDigest), TypeError);
+      assert.throws(() => previewDispatchKey(environmentId, dispatchedHead, runtimeGeneration, value), TypeError);
+    }
+  });
+
+  test("parses only exactly a dispatch key", () => {
+    const tail = `${dispatchedHead}/${runtimeGeneration}/${historyDigest}`;
+    for (const name of [
+      undefined,
+      42,
+      `preview-e2e-dispatches/v0/${environmentId}/${tail}.json`,
+      `preview-e2e-dispatches/v1/${environmentId}/${sha("B")}/${runtimeGeneration}/${historyDigest}.json`,
+      `preview-e2e-dispatches/v1/${environmentId}/${dispatchedHead}/${digest("E")}/${historyDigest}.json`,
+      `preview-e2e-dispatches/v1/${environmentId}/${dispatchedHead}/${runtimeGeneration}/${digest("G")}.json`,
+      `preview-e2e-dispatches/v1/${environmentId}/${dispatchedHead}/${historyDigest}.json`,
+      `preview-e2e-dispatches/v1/${environmentId}/${tail}/payments.json`,
+      `preview-e2e-dispatches/v1/${environmentId}/${tail}.json/x`,
+      `preview-e2e-dispatches/v1/${environmentId}/${tail}`,
+      `preview-e2e-dispatches/v1/${environmentId}.json`,
+      `/preview-e2e-dispatches/v1/${environmentId}/${tail}.json`,
+      `preview-e2e-dispatches/v1/x/${tail}.json`,
+      ...otherKeys,
+    ]) {
+      assert.equal(parsePreviewDispatchKey(name), undefined, String(name));
+    }
+  });
+});
+
+describe("writePreviewDispatch", () => {
+  test("creates the intent once, authorizes just before the upload and reads it back pinned", async () => {
+    const w = world();
+    const asked = [];
+    const result = await write(w, { authorize: async () => (asked.push(shapes(w)), true) });
+    assert.deepEqual(result, { state: "created", generation: "1700000000000001" });
+    assert.deepEqual(asked, [["list versions", "list softDeleted", "bucket"]]);
+    assert.deepEqual(shapes(w), [
+      "list versions", "list softDeleted", "bucket", "POST upload",
+      "list versions", "list softDeleted", "bucket", "metadata", "media", "list versions", "list softDeleted",
+    ]);
+    const [upload] = w.uploads();
+    assert.deepEqual(Object.fromEntries(upload.url.searchParams), {
+      uploadType: "media", name: key, ifGenerationMatch: "0", fields: "bucket,name,generation",
+    });
+    const pinned = w.calls.find(({ url }) => url.searchParams.get("alt") === "media");
+    assert.equal(pinned.url.searchParams.get("ifGenerationMatch"), "1700000000000001");
+    for (const { url } of w.calls.filter(({ url }) => `${url.origin}${url.pathname}` === listBase)) {
+      assert.equal(url.searchParams.get("prefix"), key);
+    }
+    assert.deepEqual(await read(w), { generation: "1700000000000001", createdAt, entry });
+    assert.equal(await unused(w), false);
+  });
+
+  test("stores exactly the canonical JSON in canonical field order", async () => {
+    const w = world();
+    await write(w);
+    assert.equal(
+      new TextDecoder().decode(w.uploads()[0].bytes),
+      `{"schema":"workspace-preview-dispatch/v1","repository_id":"${repositoryId}","pr_number":"42",` +
+        `"environment_id":"${environmentId}","head_ref":"feat/pr-42","head_sha":"${dispatchedHead}",` +
+        `"deployment_id":"dpl_preview42","generation":"${runtimeGeneration}",` +
+        `"approval_generation":"1680000000000001","workflow_id":"321","controller_sha":"${sha("c")}",` +
+        `"run_id":"9001","run_attempt":"1","e2e_workflow_id":"654",` +
+        `"requested_flows":"checkout-office,payments,admin","flows":"payments,admin",` +
+        `"history_digest":"${historyDigest}","publication_digest":"${digest("8")}",` +
+        `"observed_at":"2026-12-16T10:11:12.345Z"}`
+    );
+  });
+
+  test("accepts every canonical selection whose dispatched flows the request covers", async () => {
+    for (const [requested_flows, flows] of [
+      ["all", "all"],
+      ["all", "webkit"],
+      ["all", "checkout-cowork,public-site"],
+      ["payments", "payments"],
+      ["checkout-office,payments,admin", "checkout-office,payments,admin"],
+    ]) {
+      const w = world();
+      const dispatch = dispatchFor(desired, { requested_flows, flows });
+      assert.equal((await write(w, { entry: dispatch })).state, "created", `${requested_flows} ${flows}`);
+      assert.deepEqual((await read(w)).entry, dispatch);
+    }
+  });
+
+  test("accepts an observation at the bucket's own creation instant and refuses one a millisecond later", async () => {
+    const w = world();
+    const atCreation = dispatchFor(desired, { observed_at: createdAt });
+    assert.equal((await write(w, { entry: atCreation })).state, "created");
+    assert.deepEqual((await read(w)).entry, atCreation);
+    const late = dispatchFor(desired, { observed_at: "2026-12-16T10:11:12.530Z" });
+    assert.deepEqual(await write(world(), { entry: late }), refused("write-unconfirmed"));
+  });
+
+  test("derives the key from desired, target and history alone and ignores any supplied key, flows, ref or URL", async () => {
+    const w = world();
+    const result = await write(w, {
+      key: deploymentRequestKey(environmentId, dispatchedHead), bucket: "other-bucket",
+      environmentId: dispatchedFor(43).environment_id, headSha: otherHead, prNumber: "43",
+      flows: "webkit", workflow: "other.yml", ref: "refs/heads/main", url: "https://storage.googleapis.com/x",
+    });
+    assert.equal(result.state, "created");
+    assert.deepEqual(w.uploads().map(({ url }) => url.searchParams.get("name")), [key]);
+  });
+
+  test("refuses invalid, unbound or drifting input without a request or authorization", async () => {
+    const reordered = Object.fromEntries(Object.entries(entry).reverse());
+    const { observed_at: _observedAt, ...missing } = entry;
+    const changedDesired = structuredClone(desired);
+    changedDesired.resources.state.bucket = "other-bucket";
+    const withGetter = { ...entry };
+    Object.defineProperty(withGetter, "run_id", { enumerable: true, get: () => "9001" });
+    const hidden = { ...entry };
+    Object.defineProperty(hidden, "extra", { enumerable: false, value: "x" });
+    const targetGetter = { ...target };
+    Object.defineProperty(targetGetter, "generation", { enumerable: true, get: () => runtimeGeneration });
+    const ids = ["workflow_id", "run_id", "e2e_workflow_id"];
+    const dependabot = dispatchedFor(42, dispatchedHead, "dependabot/npm_and_yarn/x-1.2.3");
+    const cases = [
+      ...[
+        { schema: "workspace-preview-dispatch/v2" },
+        { schema: "workspace-preview-deployment-request/v1" },
+        { repository_id: "1" },
+        { repository_id: Number(entry.repository_id) },
+        { pr_number: "43" },
+        { pr_number: "042" },
+        { environment_id: dispatchedFor(43).environment_id },
+        // The branch, head, deployment, generation and history are exactly the bound ones.
+        { head_ref: "feat/other" },
+        { head_ref: "refs/heads/feat/pr-42" },
+        { head_ref: "main" },
+        { head_ref: "" },
+        { head_sha: otherHead },
+        { head_sha: sha("B") },
+        { head_sha: dispatchedHead.slice(0, 7) },
+        { deployment_id: "dpl_other42" },
+        { deployment_id: "dpl_" },
+        { deployment_id: "preview42" },
+        { generation: otherGeneration },
+        { generation: digest("E") },
+        { generation: runtimeGeneration.slice(1) },
+        { history_digest: otherHistory },
+        { history_digest: digest("F") },
+        { history_digest: `${historyDigest}0` },
+        ...["approval_generation", ...ids].flatMap((field) => [
+          { [field]: "0" }, { [field]: "01" }, { [field]: "-1" }, { [field]: "1.5" }, { [field]: " 1" },
+          { [field]: "1e3" }, { [field]: "1".repeat(21) }, { [field]: "" }, { [field]: 321 },
+        ]),
+        // GitHub IDs stay within the safe integer range.
+        ...ids.flatMap((field) => [{ [field]: "9007199254740992" }, { [field]: "18446744073709551615" }]),
+        { e2e_workflow_id: "321" },
+        { run_attempt: "2" },
+        { run_attempt: "0" },
+        { run_attempt: 1 },
+        { controller_sha: sha("C") },
+        { controller_sha: "main" },
+        // The controller never dispatches from the commit under test.
+        { controller_sha: dispatchedHead },
+        // Requested and dispatched flows are canonical, not none, and the dispatch is covered.
+        { requested_flows: "none" },
+        { flows: "none" },
+        { requested_flows: "none", flows: "none" },
+        { requested_flows: "admin,payments" },
+        { flows: "admin,payments" },
+        { flows: "payments, admin" },
+        { flows: "payments,admin," },
+        { flows: " payments,admin" },
+        { flows: "payments,payments,admin" },
+        { flows: "all" },
+        { flows: "webkit" },
+        { flows: "checkout-office,payments,admin,webkit" },
+        { requested_flows: "payments", flows: "payments,admin" },
+        { requested_flows: "checkout-cowork,checkout-meeting-room,checkout-office,checkout-table,payments,discounts," +
+          "referrals,agent-booking,account,admin,email-campaigns,access-codes,public-site,webkit" },
+        { flows: "unknown-flow" },
+        { flows: "" },
+        { flows: ["payments", "admin"] },
+        { publication_digest: digest("D") },
+        { publication_digest: digest("8").slice(1) },
+        { publication_digest: `sha256:${digest("8")}` },
+        { publication_digest: "" },
+        { observed_at: "2026-12-16T10:11:12Z" },
+        { observed_at: "2026-12-16T10:11:12.345+00:00" },
+        { observed_at: "2026-02-30T10:11:12.345Z" },
+        { observed_at: 1765879872345 },
+        { extra: "x" },
+        { url: "https://example.invalid" },
+      ].map((overrides) => ({ entry: dispatchFor(desired, overrides) })),
+      { entry: dispatchFor(dispatchedFor(43)) },
+      { entry: dispatchFor(dispatchedFor(42, otherHead)) },
+      { entry: dispatchFor(dispatchedFor(42, dispatchedHead, "feat/other")) },
+      { entry: requestFor(desired) },
+      { entry: changeFor(desired) },
+      { entry: receiptFor(desired) },
+      { entry: progressFor(desired, "image") },
+      { entry: reordered },
+      { entry: missing },
+      { entry: Object.create(entry) },
+      { entry: Object.assign(Object.create(null), entry) },
+      { entry: withGetter },
+      { entry: { ...entry, [Symbol("extra")]: "x" } },
+      { entry: hidden },
+      { entry: new Proxy({ ...entry }, {}) },
+      { entry: JSON.stringify(entry) },
+      { entry: entryBytes },
+      { entry: null },
+      // The desired environment names the live branch and head.
+      { desired: dispatchedFor(43) },
+      { desired: dispatchedFor(42, otherHead) },
+      { desired: dispatchedFor(42, dispatchedHead, "feat/other") },
+      // A Dependabot branch never dispatches, even with a matching entry.
+      { desired: dependabot, entry: dispatchFor(dependabot) },
+      { desired: changedDesired },
+      { desired: { ...desired, extra: true } },
+      { desired: undefined },
+      { desired: environmentId },
+      // The coverage target is the five-string proof of this environment at this head.
+      { target: coverageTargetFor(desired, { deployment_id: "dpl_other42" }) },
+      { target: coverageTargetFor(desired, { generation: otherGeneration }) },
+      { target: coverageTargetFor(desired, { head_sha: otherHead }) },
+      { target: coverageTargetFor(desired, { pr_number: "43" }) },
+      { target: coverageTargetFor(dispatchedFor(43)) },
+      { target: coverageTargetFor(desired, { generation: digest("E") }) },
+      { target: coverageTargetFor(desired, { deployment_id: "preview42" }) },
+      { target: { ...target, extra: "x" } },
+      { target: { ...target, pr_number: 42 } },
+      { target: (({ generation: _generation, ...rest }) => rest)(target) },
+      { target: targetGetter },
+      { target: new Proxy({ ...target }, {}) },
+      { target: undefined },
+      { target: JSON.stringify(target) },
+      { historyDigest: otherHistory },
+      { historyDigest: digest("F") },
+      { historyDigest: historyDigest.slice(1) },
+      { historyDigest: Object(historyDigest) },
+      { historyDigest: undefined },
+      { accessToken: "" },
+      { accessToken: "bad token\n" },
+      { request: undefined },
+      { request: "fetch" },
+      { authorize: undefined },
+      { authorize: true },
+    ];
+    for (const [index, overrides] of cases.entries()) {
+      const w = world();
+      let asked = false;
+      const authorize = async () => (asked = true);
+      assert.deepEqual(await write(w, { authorize, ...overrides }), refused("invalid-input"), `${index} ${JSON.stringify(overrides)}`);
+      assert.equal(w.calls.length, 0, JSON.stringify(overrides));
+      assert.equal(asked, false);
+    }
+    for (const value of [undefined, null, "input", [entry]]) {
+      assert.deepEqual(await writePreviewDispatch(value), refused("invalid-input"));
+    }
+  });
+
+  test("an intent on the longest branch with the longest selections stays within the size limit", async () => {
+    const longDesired = dispatchedFor(42, dispatchedHead, `feat/${"x".repeat(195)}`);
+    const most = "checkout-cowork,checkout-meeting-room,checkout-office,checkout-table,payments,discounts," +
+      "referrals,agent-booking,account,admin,email-campaigns,access-codes,public-site";
+    const long = dispatchFor(longDesired, {
+      deployment_id: `dpl_${"x".repeat(64)}`,
+      requested_flows: most,
+      flows: most,
+    });
+    const longTarget = coverageTargetFor(longDesired, { deployment_id: long.deployment_id });
+    assert.ok(encode(long).byteLength <= 4 * 1024);
+    assert.equal((await write(world(), { desired: longDesired, target: longTarget, entry: long })).state, "created");
+  });
+
+  test("throwing getters and proxies refuse safely", async () => {
+    const w = world();
+    const throwing = { ...entry };
+    Object.defineProperty(throwing, "run_id", { enumerable: true, get: () => { throw new Error("detail"); } });
+    const proxy = new Proxy({ ...entry }, { ownKeys: () => { throw new Error("detail"); } });
+    const throwingTarget = new Proxy({ ...target }, { ownKeys: () => { throw new Error("detail"); } });
+    const base = input(w, { entry, authorize: assert.fail });
+    for (const value of [
+      { ...base, entry: throwing },
+      { ...base, entry: proxy },
+      { ...base, target: throwingTarget },
+      { ...base, get accessToken() { throw new Error("detail"); } },
+      { ...base, get historyDigest() { throw new Error("detail"); } },
+      { ...base, get target() { throw new Error("detail"); } },
+      { accessToken, request: w.request, entry, target, historyDigest, authorize: assert.fail,
+        get desired() { throw new Error("detail"); } },
+    ]) {
+      assert.deepEqual(await writePreviewDispatch(value), refused("invalid-input"));
+    }
+    assert.equal(w.calls.length, 0);
+  });
+
+  test("reads each input once and copies desired, target, history and entry before the first await", async () => {
+    const w = world();
+    const mutableDesired = structuredClone(desired);
+    const mutableTarget = { ...target };
+    const mutableEntry = { ...entry };
+    const reads = { desired: 0, target: 0, historyDigest: 0 };
+    const value = {
+      get desired() {
+        reads.desired++;
+        return mutableDesired;
+      },
+      get target() {
+        reads.target++;
+        return mutableTarget;
+      },
+      get historyDigest() {
+        reads.historyDigest++;
+        return historyDigest;
+      },
+      accessToken,
+      request: w.request,
+      entry: mutableEntry,
+      authorize: async () => true,
+    };
+    const pending = writePreviewDispatch(value);
+    mutableEntry.flows = "admin";
+    mutableEntry.history_digest = otherHistory;
+    mutableTarget.generation = otherGeneration;
+    mutableTarget.deployment_id = "dpl_other42";
+    mutableDesired.version.head_sha = otherHead;
+    mutableDesired.branch.head_ref = "feat/other";
+    value.entry = dispatchFor(dispatchedFor(43));
+    assert.equal((await pending).state, "created");
+    assert.deepEqual(reads, { desired: 1, target: 1, historyDigest: 1 });
+    assert.deepEqual(w.uploads()[0].bytes, entryBytes);
+    assert.equal(w.uploads()[0].url.searchParams.get("name"), key);
+  });
+
+  test("an entry edited while authority decides still stores the copy taken before the first await", async () => {
+    const w = world();
+    const mutableEntry = { ...entry };
+    const authorize = async () => {
+      mutableEntry.flows = "checkout-office";
+      mutableEntry.run_id = "9002";
+      return true;
+    };
+    assert.equal((await write(w, { entry: mutableEntry, authorize })).state, "created");
+    assert.deepEqual(w.uploads()[0].bytes, entryBytes);
+    assert.deepEqual((await read(w)).entry, entry);
+  });
+
+  for (const [name, authorize] of [
+    ["false", async () => false],
+    ["the string true", async () => "true"],
+    ["a boxed true", async () => Object(true)],
+    ["a rejection", async () => { throw new Error("authority detail"); }],
+  ]) {
+    test(`refuses when authority answers ${name}, without an upload`, async () => {
+      const w = world();
+      assert.deepEqual(await write(w, { authorize }), refused("unauthorized"));
+      assert.equal(w.uploads().length, 0);
+      assert.equal(await unused(w), true);
+    });
+  }
+
+  for (const [name, history] of [
+    ["a live intent", { live: { generation: "1600000000000001", bytes: entryBytes } }],
+    ["a replaced noncurrent intent", { noncurrent: [{ generation: "1600000000000001", bytes: entryBytes }] }],
+    ["only a soft-deleted intent", { softDeleted: ["1600000000000001"] }],
+  ]) {
+    test(`keeps the single intent: refuses beside ${name} without authorization or upload`, async () => {
+      const w = world({ objects: { [key]: history } });
+      let asked = false;
+      assert.deepEqual(await write(w, { authorize: async () => (asked = true) }), refused("history-present"));
+      assert.equal(asked, false);
+      assert.equal(w.uploads().length, 0);
+      assert.equal(await unused(w), false);
+    });
+  }
+
+  test("an intent for other flows on the same history is refused once any intent exists", async () => {
+    const w = stored();
+    for (const flows of ["checkout-office", "checkout-office,payments,admin", "admin"]) {
+      assert.deepEqual(await write(w, { entry: dispatchFor(desired, { flows }), authorize: assert.fail }), refused("history-present"));
+    }
+    const all = dispatchFor(desired, { requested_flows: "all", flows: "webkit" });
+    assert.deepEqual(await write(w, { entry: all, authorize: assert.fail }), refused("history-present"));
+    assert.equal(w.uploads().length, 0);
+    assert.deepEqual((await read(w)).entry, entry);
+  });
+
+  test("a foreign bucket before authorization cannot receive an intent", async () => {
+    const w = world({ hooks: { bucket: () => json(200, { name: bucket, projectNumber: "1" }) } });
+    let asked = false;
+    assert.deepEqual(await write(w, { authorize: () => (asked = true) }), refused("unverified"));
+    assert.equal(asked, false);
+    assert.equal(w.uploads().length, 0);
+  });
+
+  test("reports a precondition failure as a conflict and does not retry", async () => {
+    const w = world({ hooks: { upload: () => json(412, { error: { message: "provider detail" } }) } });
+    assert.deepEqual(await write(w), refused("write-conflict"));
+    assert.equal(w.uploads().length, 1);
+    assert.equal(w.calls.length, 4);
+  });
+
+  test("lets exactly one of two writers selecting different flows on the same history launch", async () => {
+    const w = world();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    let waiting = 0;
+    const authorize = async () => {
+      if (++waiting === 2) release();
+      await gate;
+      return true;
+    };
+    const rival = dispatchFor(desired, { flows: "checkout-office", run_id: "9002", e2e_workflow_id: "655" });
+    const results = await Promise.all([write(w, { authorize }), write(w, { authorize, entry: rival })]);
+    assert.deepEqual(results.map(({ state }) => state).sort(), ["created", "refused"]);
+    assert.deepEqual(results.find(({ state }) => state === "refused"), refused("write-conflict"));
+    assert.equal(w.uploads().length, 2);
+    assert.ok(w.uploads().every(({ url }) => url.searchParams.get("name") === key));
+    assert.ok(w.uploads().every(({ url }) => url.searchParams.get("ifGenerationMatch") === "0"));
+    assert.deepEqual((await read(w)).entry, results[0].state === "created" ? entry : rival);
+    assert.deepEqual(w.at(key).noncurrent, []);
+  });
+
+  test("an uncertain lost reply is never replayed; a later read finds what the bucket kept", async () => {
+    const w = world({
+      hooks: {
+        upload: (call, { write: store }) => {
+          store(key, call.bytes);
+          throw new TypeError("socket hang up");
+        },
+      },
+    });
+    let asked = 0;
+    assert.deepEqual(await write(w, { authorize: async () => ++asked > 0 }), refused("write-unconfirmed"));
+    assert.equal(asked, 1);
+    assert.equal(w.calls.length, 4);
+    assert.deepEqual(await read(w), { generation: "1700000000000001", createdAt, entry });
+    assert.deepEqual(await write(w, { authorize: assert.fail }), refused("history-present"));
+    assert.equal(w.uploads().length, 1);
+  });
+
+  test("a lost reply that stored nothing leaves the key unused, without a replay", async () => {
+    const w = world({ hooks: { upload: () => { throw new TypeError("socket hang up"); } } });
+    assert.deepEqual(await write(w), refused("write-unconfirmed"));
+    assert.equal(w.uploads().length, 1);
+    assert.equal(await read(w), undefined);
+    assert.equal(await unused(w), true);
+  });
+
+  for (const [name, hooks] of Object.entries({
+    "a newer generation after the upload": { afterUpload: ({ write: store }) => store(key, entryBytes) },
+    "a soft-deleted generation after the upload": { afterUpload: ({ at }) => at(key).softDeleted.push("1600000000000001") },
+    "an upload naming a generation the history lacks": {
+      upload: () => json(200, { bucket, name: key, generation: "1700000000000099" }),
+    },
+    "an upload naming another history's key": {
+      upload: () => json(200, {
+        bucket, name: previewDispatchKey(environmentId, dispatchedHead, runtimeGeneration, otherHistory), generation: "1700000000000009",
+      }),
+    },
+    "readback content differing from the upload": {
+      media: (_call, entryState) => media(entryState, entryState.live.generation, encode(entry, 1)),
+    },
+  })) {
+    test(`refuses with ${name}`, async () => {
+      const w = world({ hooks });
+      assert.deepEqual(await write(w), refused("write-unconfirmed"));
+      assert.equal(w.uploads().length, 1);
+    });
+  }
+
+  test("keeps every PR, head, generation and history apart", async () => {
+    const w = world();
+    const nextHead = dispatchedFor(42, sha("d"));
+    const otherPr = dispatchedFor(43);
+    assert.equal((await write(w)).state, "created");
+    const siblings = [
+      { desired: nextHead, target: coverageTargetFor(nextHead) },
+      { desired: otherPr, target: coverageTargetFor(otherPr) },
+      { target: coverageTargetFor(desired, { generation: otherGeneration }) },
+      { historyDigest: otherHistory },
+    ];
+    for (const sibling of siblings) {
+      assert.equal(await read(w, sibling), undefined);
+      assert.equal(await unused(w, sibling), true);
+      assert.deepEqual(await write(w, sibling), refused("invalid-input"));
+    }
+    const entries = [
+      dispatchFor(nextHead),
+      dispatchFor(otherPr),
+      dispatchFor(desired, {}, siblings[2].target),
+      dispatchFor(desired, {}, target, otherHistory),
+    ];
+    for (const [index, sibling] of siblings.entries()) {
+      assert.equal((await write(w, { ...sibling, entry: entries[index] })).state, "created");
+      assert.deepEqual((await read(w, sibling)).entry, entries[index]);
+    }
+    assert.deepEqual(w.uploads().map(({ url }) => url.searchParams.get("name")), [
+      key,
+      previewDispatchKey(environmentId, sha("d"), runtimeGeneration, historyDigest),
+      previewDispatchKey(otherPr.environment_id, dispatchedHead, runtimeGeneration, historyDigest),
+      previewDispatchKey(environmentId, dispatchedHead, otherGeneration, historyDigest),
+      previewDispatchKey(environmentId, dispatchedHead, runtimeGeneration, otherHistory),
+    ]);
+    assert.deepEqual((await read(w)).entry, entry);
+  });
+
+  test("a later deployment on the same generation is not this intent's deployment", async () => {
+    const w = stored();
+    const moved = coverageTargetFor(desired, { deployment_id: "dpl_other42" });
+    assert.equal(await read(w, { target: moved }), undefined);
+    // The key does not name the deployment, so the history is still taken.
+    assert.equal(await unused(w, { target: moved }), false);
+    assert.deepEqual(
+      await write(w, { target: moved, entry: dispatchFor(desired, {}, moved), authorize: assert.fail }),
+      refused("history-present")
+    );
+  });
+
+  test("no related record blocks or stands in for an intent", async () => {
+    const w = world();
+    w.write(previewChangeKey(environmentId, dispatchedHead), encode(changeFor(desired)));
+    w.write(rolloutProgressKey(environmentId, dispatchedHead, "image"), encode(progressFor(desired, "image")));
+    w.write(deploymentRequestKey(environmentId, dispatchedHead), encode(requestFor(desired)));
+    for (const other of otherKeys) if (!w.at(other).live) w.write(other, entryBytes);
+    w.write(previewDispatchKey(environmentId, dispatchedHead, runtimeGeneration, otherHistory),
+      encode(dispatchFor(desired, {}, target, otherHistory)));
+    w.write(previewDispatchKey(environmentId, dispatchedHead, otherGeneration, historyDigest), entryBytes);
+    assert.equal(await unused(w), true);
+    assert.equal(await read(w), undefined);
+    assert.equal((await write(w)).state, "created");
+  });
+
+  test("never returns provider data or credentials", async () => {
+    for (const hooks of [
+      { upload: () => json(503, { error: { message: `provider detail ${accessToken}` } }) },
+      { list: () => json(500, { error: { message: `provider detail ${accessToken}` } }) },
+      { media: () => json(500, { error: { message: `provider detail ${accessToken}` } }) },
+    ]) {
+      const result = await write(world({ hooks }));
+      assert.deepEqual(Object.keys(result).sort(), ["reason", "state"]);
+      assert.doesNotMatch(JSON.stringify(result), /provider|stub-access-token/);
+    }
+  });
+});
+
+describe("readPreviewDispatch", () => {
+  test("reads the sole original generation, pinned across metadata, content and listing", async () => {
+    const w = stored();
+    assert.deepEqual(await read(w), { generation: "1700000000000001", createdAt, entry });
+    assert.deepEqual(shapes(w), ["bucket", "metadata", "media", "list versions", "list softDeleted"]);
+    assert.ok(w.calls.every(({ init }) => init.method === "GET"));
+  });
+
+  test("is undefined for a missing intent", async () => {
+    assert.equal(await read(world()), undefined);
+  });
+
+  for (const [name, mutate] of Object.entries({
+    "a replaced generation": (w) => w.write(key, entryBytes),
+    "an earlier noncurrent generation": (w) => w.at(key).noncurrent.push({ generation: "1600000000000001", bytes: entryBytes }),
+    "a soft-deleted generation": (w) => w.at(key).softDeleted.push("1600000000000001"),
+    "another object under the prefix": (w) => w.write(`${key}.bak`, entryBytes),
+  })) {
+    test(`is undefined beside ${name}`, async () => {
+      const w = stored();
+      mutate(w);
+      assert.equal(await read(w), undefined);
+    });
+  }
+
+  for (const [name, bytes] of Object.entries({
+    "indented JSON": encode(entry, 1),
+    "reordered fields": encode(Object.fromEntries(Object.entries(entry).reverse())),
+    "an extra field": encode({ ...entry, extra: "x" }),
+    "a byte order mark": new Uint8Array([0xef, 0xbb, 0xbf, ...entryBytes]),
+    "a trailing newline": new Uint8Array([...entryBytes, 0x0a]),
+    "escaped but equal text": new TextEncoder().encode(
+      new TextDecoder().decode(entryBytes).replace('"run_id"', '"run\\u005fid"')
+    ),
+    "escaped but equal flows": new TextEncoder().encode(
+      new TextDecoder().decode(entryBytes).replace('"payments,admin"', '"payments\\u002cadmin"')
+    ),
+    "an oversized body": encode({ ...entry, observed_at: "x".repeat(5 * 1024) }),
+    "another head": encode(dispatchFor(dispatchedFor(42, otherHead))),
+    "another PR": encode(dispatchFor(dispatchedFor(43))),
+    "another branch": encode(dispatchFor(dispatchedFor(42, dispatchedHead, "feat/other"))),
+    "another deployment": encode(dispatchFor(desired, { deployment_id: "dpl_other42" })),
+    "another generation": encode(dispatchFor(desired, { generation: otherGeneration })),
+    "another history": encode(dispatchFor(desired, { history_digest: otherHistory })),
+    "another schema": encode(dispatchFor(desired, { schema: "workspace-preview-dispatch/v2" })),
+    "a deployment request": encode(requestFor(desired)),
+    "a second run attempt": encode(dispatchFor(desired, { run_attempt: "2" })),
+    "flows outside the request": encode(dispatchFor(desired, { flows: "webkit" })),
+    "a none selection": encode(dispatchFor(desired, { flows: "none" })),
+    "the E2E workflow as controller": encode(dispatchFor(desired, { e2e_workflow_id: "321" })),
+    "an unsafe run ID": encode(dispatchFor(desired, { run_id: "9007199254740993" })),
+    "an uppercase publication digest": encode(dispatchFor(desired, { publication_digest: digest("D") })),
+    "an observation after the bucket created it": encode(dispatchFor(desired, { observed_at: "2026-12-16T10:11:12.530Z" })),
+  })) {
+    test(`is undefined for ${name}`, async () => {
+      const w = stored(bytes);
+      assert.equal(await read(w), undefined);
+      assert.equal(w.uploads().length, 0);
+    });
+  }
+
+  for (const [name, hooks] of Object.entries({
+    "a foreign bucket project": { bucket: () => json(200, { name: bucket, projectNumber: "1" }) },
+    "content of another generation": { media: (_call, entryState) => media(entryState, "1700000000000002") },
+    "a soft delete between content and listing": {
+      media: (_call, entryState, { at }) => {
+        const reply = media(entryState);
+        at(key).softDeleted.push("1600000000000001");
+        return reply;
+      },
+    },
+    "a soft-deleted history alone naming a generation": {
+      list: (flag) => (flag === "softDeleted" ? json(200, { items: [{ bucket, name: key, generation: "1600000000000001" }] }) : undefined),
+    },
+    "a transport failure": { metadata: () => { throw new TypeError("network detail"); } },
+  })) {
+    test(`is undefined for ${name}`, async () => {
+      const w = world({ hooks });
+      w.write(key, entryBytes);
+      assert.equal(await read(w), undefined);
+    });
+  }
+
+  test("is undefined for bad input, without a request", async () => {
+    const w = stored();
+    const dependabot = dispatchedFor(42, dispatchedHead, "dependabot/github_actions/x");
+    for (const overrides of [
+      { desired: undefined },
+      { desired: { ...desired, extra: true } },
+      { desired: dependabot },
+      { desired: dispatchedFor(42, otherHead) },
+      { target: undefined },
+      { target: coverageTargetFor(desired, { head_sha: otherHead }) },
+      { target: coverageTargetFor(dispatchedFor(43)) },
+      { target: { ...target, extra: "x" } },
+      { historyDigest: undefined },
+      { historyDigest: digest("G") },
+      { accessToken: "bad token" },
+      { request: undefined },
+    ]) {
+      assert.equal(await read(w, overrides), undefined, JSON.stringify(overrides));
+      assert.equal(await unused(w, overrides), false, JSON.stringify(overrides));
+    }
+    for (const value of [undefined, null, "input"]) {
+      assert.equal(await readPreviewDispatch(value), undefined);
+      assert.equal(await unusedPreviewDispatch(value), false);
+    }
+    assert.equal(w.calls.length, 0);
+  });
+
+  test("an intent stored for another branch of the same head is not this intent", async () => {
+    const otherBranch = dispatchedFor(42, dispatchedHead, "feat/other");
+    const w = stored(encode(dispatchFor(otherBranch)));
+    assert.equal(await read(w), undefined);
+    assert.notEqual(await read(w, { desired: otherBranch }), undefined);
+  });
+});
+
+describe("unusedPreviewDispatch", () => {
+  test("is true for an empty history in the verified bucket, with reads only", async () => {
+    const w = world();
+    assert.equal(await unused(w), true);
+    assert.deepEqual(shapes(w), ["bucket", "list versions", "list softDeleted"]);
+    assert.ok(w.calls.every(({ init }) => init.method === "GET"));
+  });
+
+  for (const [name, objects] of Object.entries({
+    "a live object": { [key]: { live: { generation: "1600000000000001", bytes: entryBytes } } },
+    "a noncurrent generation": { [key]: { noncurrent: [{ generation: "1600000000000001", bytes: entryBytes }] } },
+    "only a soft-deleted generation": { [key]: { softDeleted: ["1600000000000001"] } },
+    "a longer name under the key": { [`${key}.bak`]: { live: { generation: "1600000000000001", bytes: entryBytes } } },
+  })) {
+    test(`is false with ${name}`, async () => {
+      assert.equal(await unused(world({ objects })), false);
+    });
+  }
+
+  test("is false for a foreign bucket project", async () => {
+    assert.equal(await unused(world({ hooks: { bucket: () => json(200, { name: bucket, projectNumber: "1" }) } })), false);
+  });
+});
+
+describe("storage keeps dispatch intents apart from every other record", () => {
+  const foreign = "wp-000000-42";
+  const tail = `${dispatchedHead}/${runtimeGeneration}/${historyDigest}.json`;
+  const writers = Object.keys(storage).filter((name) => name.startsWith("create"));
+
+  test("the dispatch history reports both histories, soft-deleted generations included", async () => {
+    const w = world({ objects: { [key]: {
+      live: { generation: "1600000000000003", bytes: entryBytes },
+      noncurrent: [{ generation: "1600000000000002", bytes: entryBytes }],
+      softDeleted: ["1600000000000001"],
+    } } });
+    assert.deepEqual(await readPreviewDispatchHistory({ key, accessToken, request: w.request }), {
+      stored: ["1600000000000002", "1600000000000003"],
+      softDeleted: ["1600000000000001"],
+    });
+  });
+
+  test("the dispatch history refuses every key but exactly a dispatch key, without a request", async () => {
+    const w = world();
+    for (const name of [undefined, 42, `${key}.bak`, `preview-e2e-dispatches/v1/${foreign}/${tail}`,
+      "preview-e2e-dispatches/v1/", `preview-e2e-dispatches/v1/${environmentId}/${dispatchedHead}/`, ...otherKeys]) {
+      await assert.rejects(readPreviewDispatchHistory({ key: name, accessToken, request: w.request }), { reason: "invalid-input" });
+    }
+    await assert.rejects(readPreviewDispatchHistory(undefined), { reason: "invalid-input" });
+    assert.equal(w.calls.length, 0);
+  });
+
+  test("the dispatch writer reaches only canonical intents of the PR, head, generation and history its own key names", async () => {
+    const w = world();
+    let asked = false;
+    const source = { request: w.request, accessToken, authorize: () => (asked = true) };
+    for (const [name, bytes] of [
+      ...otherKeys.map((other) => [other, entryBytes]),
+      [previewDispatchKey(environmentId, otherHead, runtimeGeneration, historyDigest), entryBytes],
+      [previewDispatchKey(environmentId, dispatchedHead, otherGeneration, historyDigest), entryBytes],
+      [previewDispatchKey(environmentId, dispatchedHead, runtimeGeneration, otherHistory), entryBytes],
+      [previewDispatchKey(dispatchedFor(43).environment_id, dispatchedHead, runtimeGeneration, historyDigest), entryBytes],
+      [`preview-e2e-dispatches/v1/${foreign}/${tail}`, encode({ ...entry, environment_id: foreign })],
+      [`preview-e2e-dispatches/v0/${environmentId}/${tail}`, entryBytes],
+      [key, encode(requestFor(desired))],
+      [key, encode(entry, 2)],
+      [key, encode(dispatchFor(desired, { head_ref: "main" }))],
+      [key, encode(dispatchFor(desired, { flows: "webkit" }))],
+      [key, encode(dispatchFor(desired, { controller_sha: dispatchedHead }))],
+      [key, encode(dispatchFor(dispatchedFor(42, dispatchedHead, "dependabot/npm_and_yarn/x")))],
+      [key, new Uint8Array(0)],
+      [key, Array.from(entryBytes)],
+      [key, new Uint8Array(5 * 1024)],
+      [undefined, entryBytes],
+    ]) {
+      assert.deepEqual(await createPreviewDispatchRecord({ ...source, key: name, bytes }), refused("invalid-input"), String(name));
+    }
+    assert.equal(asked, false);
+    assert.equal(w.calls.length, 0);
+    // The storage boundary binds the PR, head, generation and history by key;
+    // the journal also pins the live branch and deployment.
+    const moved = encode(dispatchFor(dispatchedFor(42, dispatchedHead, "feat/other"), { deployment_id: "dpl_other42" }));
+    assert.equal((await createPreviewDispatchRecord({ ...source, key, bytes: moved })).state, "created");
+  });
+
+  test("the dispatch writer copies its bytes before the first await", async () => {
+    const w = world();
+    const bytes = new Uint8Array(entryBytes);
+    const pending = createPreviewDispatchRecord({ key, accessToken, request: w.request, authorize: () => true, bytes });
+    bytes.fill(0x20);
+    assert.equal((await pending).state, "created");
+    assert.deepEqual(w.uploads()[0].bytes, entryBytes);
+  });
+
+  test("every other writer and history refuses a dispatch key and dispatch bytes", async () => {
+    const w = world();
+    assert.ok(writers.includes("createPreviewDispatchRecord"));
+    for (const name of writers.filter((writer) => writer !== "createPreviewDispatchRecord")) {
+      for (const [target, bytes] of [[key, entryBytes], [deploymentRequestKey(environmentId, dispatchedHead), entryBytes]]) {
+        assert.deepEqual(
+          await storage[name]({ key: target, accessToken, request: w.request, authorize: assert.fail, bytes }),
+          refused("invalid-input"),
+          name
+        );
+      }
+    }
+    for (const name of Object.keys(storage).filter((reader) => /^read[A-Za-z]*History$/.test(reader))) {
+      if (name === "readPreviewDispatchHistory") continue;
+      await assert.rejects(storage[name]({ key, accessToken, request: w.request }), { reason: "invalid-input" }, name);
+    }
+    assert.equal(w.calls.length, 0);
+  });
+
+  test("ordinary replacement and the unused check cannot target an intent", async () => {
+    const w = stored();
+    await assert.rejects(replaceStoredRecord(w.request, accessToken, { bucket, key }, "1700000000000001", entryBytes), {
+      reason: "invalid-scope",
+    });
+    assert.equal(await unusedRecordKey({ key, accessToken, request: w.request }), false);
+    assert.equal(w.calls.length, 0);
+  });
+});

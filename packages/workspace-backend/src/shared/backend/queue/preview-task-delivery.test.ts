@@ -232,6 +232,8 @@ test("refuses a malformed delivery before reading its body", async () => {
     { method: "GET" },
     { url: `${origin}${path}?retry=1` },
     { url: `${origin}${path}?` },
+    { url: `${origin}${path}#retry` },
+    { url: `${origin}${path}#` },
     { url: `${origin}${path}/` },
     { url: `${origin}${path.toUpperCase()}` },
     {

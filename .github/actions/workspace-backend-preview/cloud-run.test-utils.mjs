@@ -3,16 +3,21 @@ import { previewStateKey } from "./preview-state.mjs";
 import { createHash } from "node:crypto";
 import {
   desiredPreviewEnvironment,
+  previewDeploymentSecret,
+  previewRuntimeBindingVariable as runtimeBindingName,
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewDeploymentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
+import { sha256Hex } from "../../../packages/workspace-cloud-run/src/sha256.mjs";
 
 // A synthetic Cloud Run. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
 const accessToken = "stub-access-token";
 const parent = "projects/deskohub-workspace-sandbox/locations/europe-west1";
 const roles = ["api", "tasks-worker", "scheduler-worker"];
+const applicationSettingsVariable = "WORKSPACE_PREVIEW_APPLICATION_SETTINGS";
 const sha = (char) => char.repeat(40);
 const digest = (char) => `sha256:${char.repeat(64)}`;
 
@@ -23,6 +28,16 @@ const desiredFor = (pr, headSha, headRef = `feat/pr-${pr}`) =>
     head_sha: headSha,
     head_ref: headRef,
   });
+
+/**
+ * The digest of the frontend origin a PR head's tasks-worker calls back,
+ * spelled as provider-inventory.test-utils `host` spells that head's
+ * deployment. Inlined here: that module imports this one.
+ */
+const callbackOriginDigest = (desired) => {
+  const { head_sha: headSha } = desired.version;
+  return sha256Hex(`https://workspace-pr${desired.resources.pr_number}-${headSha.slice(0, 6)}.vercel.app`);
+};
 
 /** A lowercase version 4 UUID, fixed per PR and role. */
 const serviceUid = (desired, role) => {
@@ -40,6 +55,24 @@ const serviceCreateTime = (desired, role) => {
   return `2026-11-${day}T08:${minute}:42.518392741Z`;
 };
 
+
+/**
+ * The pinned runtime binding a revision bound to `deployment` carries. A
+ * fixture whose deployment ID is malformed on purpose carries none: the
+ * deployment check refuses that revision first.
+ */
+const runtimeBindingEnv = (desired, deployment) =>
+  typeof deployment === "string" && previewDeploymentIdPattern.test(deployment)
+    ? [
+        {
+          name: runtimeBindingName,
+          valueSource: {
+            secretKeyRef: { secret: previewDeploymentSecret(desired.environment_id, deployment).secretId, version: "1" },
+          },
+        },
+      ]
+    : [];
+
 const serviceName = (desired, role) =>
   `${parent}/services/${desired.resources.services[role]}`;
 
@@ -50,6 +83,7 @@ const deployed = (desired, role, overrides = {}) => {
   const name = serviceName(desired, role);
   const tag = desired.version.revision_tag;
   const revision = `${id}-${tag}`;
+  const deployment = overrides.deployment ?? `dpl_pr${desired.resources.pr_number}`;
   const labels = {
     ...desired.resources.labels,
     [previewEnvironmentLabels.commit]: headSha,
@@ -102,7 +136,7 @@ const deployed = (desired, role, overrides = {}) => {
           { name: "WORKSPACE_PREVIEW_COMMIT_SHA", value: headSha },
           {
             name: "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
-            value: overrides.deployment ?? `dpl_pr${desired.resources.pr_number}`,
+            value: deployment,
           },
           {
             name: "WORKSPACE_PREVIEW_BRANCH_TAG",
@@ -117,6 +151,14 @@ const deployed = (desired, role, overrides = {}) => {
             value: desired.resources.service_origins["tasks-worker"].replace("https://", `https://${tag}---`),
           },
           { name: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT", value: "b".repeat(64) },
+          ...(role === "tasks-worker"
+            ? [
+                {
+                  name: "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256",
+                  value: overrides.callbackOriginDigest ?? callbackOriginDigest(desired),
+                },
+              ]
+            : []),
           {
             name: "DATABASE_URL",
             valueSource: {
@@ -126,15 +168,20 @@ const deployed = (desired, role, overrides = {}) => {
               },
             },
           },
-          {
-            name: "BETTER_AUTH_SECRETS",
-            valueSource: {
-              secretKeyRef: {
-                secret: `projects/deskohub-workspace-sandbox/secrets/${previewEnvironmentSecretId(desired.environment_id, "signing")}`,
-                version: "2",
-              },
-            },
-          },
+          ...runtimeBindingEnv(desired, deployment),
+          ...(role === "api" || role === "tasks-worker"
+            ? [
+                {
+                  name: applicationSettingsVariable,
+                  valueSource: {
+                    secretKeyRef: {
+                      secret: `projects/deskohub-workspace-sandbox/secrets/${previewEnvironmentSecretId(desired.environment_id, "settings")}`,
+                      version: "1",
+                    },
+                  },
+                },
+              ]
+            : []),
         ],
       },
     ],
@@ -208,5 +255,6 @@ export const putServiceRow = (store, desired, logicalId, { service, revision }, 
 };
 
 export {
-  accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName, serviceUid, sha,
+  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, runtimeBindingName, sandbox, serviceCreateTime,
+  serviceName, serviceUid, sha,
 };

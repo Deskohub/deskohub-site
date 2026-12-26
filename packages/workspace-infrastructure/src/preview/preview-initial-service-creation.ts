@@ -2,7 +2,11 @@
 // the previous resources only as noops and only the seven new resources as
 // creates. The state store checks every row update independently.
 import * as Effect from "effect/Effect";
-import { pendingWrite, previewStack } from "./preview-environment-deploy";
+import {
+  type PendingWritePermission,
+  pendingWrite,
+  previewStack,
+} from "./preview-environment-deploy";
 import {
   type PreviewDatabasePin,
   type PreviewProvisionPreparation,
@@ -24,7 +28,7 @@ interface InitialServices extends Omit<PreviewProviderInput, "prNumber"> {
     readonly generations: Readonly<Record<string, string>>;
     readonly identities: Readonly<Record<string, string>>;
   };
-  readonly authorize: ServicePermission;
+  readonly authorize: PendingWritePermission<ServicePermission>;
 }
 
 const deploy = Effect.fn("CreateInitialPreviewServices")(function* ({
@@ -52,7 +56,7 @@ const deploy = Effect.fn("CreateInitialPreviewServices")(function* ({
     bindings,
     foundation: receipt.identities,
     authorize: async (id, proof) =>
-      (await authorize(id, proof)) === true && held(id),
+      (await authorize(id, proof, () => held(id))) === true && held(id),
   });
   if (!provider) return;
   const applied = yield* applyPreviewServices({

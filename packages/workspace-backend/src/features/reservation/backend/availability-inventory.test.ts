@@ -113,6 +113,7 @@ describe("calendar closures while browsing", () => {
           Layer.mock(AvailabilityClaims, {
             selectPendingPassDayCapacity: () => Effect.succeed([]),
             selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
+            selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
             selectLocalTableCapacity: () =>
               Effect.sync(() => {
                 claims++;

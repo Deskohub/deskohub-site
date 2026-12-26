@@ -1,3 +1,4 @@
+import { callbackOriginDigest } from "./cloud-run.test-utils.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
@@ -24,6 +25,16 @@ const remove = async (world, role, { authorize = () => true, service, ...extra }
 const methods = (world) => world.calls.map(({ options }) => options.method);
 const deletes = (world) => world.calls.filter(({ options }) => options.method === "DELETE");
 
+const applicationSettingsVariable = "WORKSPACE_PREVIEW_APPLICATION_SETTINGS";
+
+// Scheduler-worker omits the WORKSPACE_PREVIEW_APPLICATION_SETTINGS env binding
+// even though it shares the worker Google service account with tasks-worker,
+// carrying only its database and runtime pins.
+const secretReference = ({ revision, role }) =>
+  revision.containers[0].env.find(({ name }) => name === (
+    role === "scheduler-worker" ? "DATABASE_URL" : applicationSettingsVariable
+  )).valueSource.secretKeyRef;
+
 describe("readDrainedPreviewService", () => {
   test("reports the exact evidence of each role's drained first deployment", async () => {
     const world = deletionSandbox();
@@ -40,6 +51,7 @@ describe("readDrainedPreviewService", () => {
         deploymentId: "dpl_pr17",
         branchId: "br-pr-17",
         databaseEndpoint: "b".repeat(64),
+        callbackOriginDigest: role === "tasks-worker" ? callbackOriginDigest(readerOptions(world, role).desired) : null,
       });
       assert.deepEqual(Object.keys(evidence), drainedServiceKeys);
     }
@@ -94,8 +106,40 @@ describe("readDrainedPreviewService", () => {
       ["later generation", ({ service }) => { service.generation = "2"; service.observedGeneration = "2"; }],
       ["unobserved generation", ({ service }) => { service.observedGeneration = "0"; }],
       ["later database version", (live) => { env("DATABASE_URL")(live).valueSource.secretKeyRef.version = "2"; }],
-      ["foreign secret", (live) => { env("BETTER_AUTH_SECRETS")(live).valueSource.secretKeyRef.secret = "wp-other-17-signing"; }],
-      ["unpinned secret", (live) => { env("BETTER_AUTH_SECRETS")(live).valueSource.secretKeyRef.version = "latest"; }],
+      ["foreign secret", (live) => { secretReference(live).secret = "wp-other-17-settings"; }],
+      ["unpinned secret", (live) => { secretReference(live).version = "latest"; }],
+      ["scheduler application settings env", ({ revision, role, world }) => {
+        if (role === "scheduler-worker") {
+          revision.containers[0].env.push({
+            name: applicationSettingsVariable,
+            valueSource: {
+              secretKeyRef: {
+                secret: `${world.desired.environment_id}-settings`,
+                version: "1",
+              },
+            },
+          });
+        } else {
+          revision.containers[0].env = revision.containers[0].env.filter(
+            ({ name }) => name !== applicationSettingsVariable
+          );
+        }
+      }],
+      ["individual BETTER_AUTH_SECRETS literal override", ({ revision }) => {
+        revision.containers[0].env.push({ name: "BETTER_AUTH_SECRETS", value: "1:stub" });
+      }],
+      ["individual BETTER_AUTH_SECRETS secret override", ({ revision, world }) => {
+        revision.containers[0].env.push({
+          name: "BETTER_AUTH_SECRETS",
+          valueSource: { secretKeyRef: { secret: `${world.desired.environment_id}-settings`, version: "1" } },
+        });
+      }],
+      ["individual WORKSPACE_PUBLIC_ORIGIN override", ({ revision }) => {
+        revision.containers[0].env.push({ name: "WORKSPACE_PUBLIC_ORIGIN", value: "https://override.invalid" });
+      }],
+      ["individual ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_* override", ({ revision }) => {
+        revision.containers[0].env.push({ name: "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_1", value: "stub-key" });
+      }],
       ["foreign runtime", ({ revision }) => { revision.serviceAccount = desiredFor(192, sha("a")).resources.service_accounts.api; }],
       ["foreign image", ({ revision }) => { revision.containers[0].image = `europe-docker.pkg.dev/x/y@sha256:${"d".repeat(64)}`; }],
       ["foreign labels", ({ world, service }) => { service.labels[Object.keys(world.desired.resources.labels)[0]] = "other"; }],
@@ -295,9 +339,7 @@ describe("deleteDrainedPreviewService", () => {
       ["image digest", ({ revision }) => {
         revision.containers[0].image = revision.containers[0].image.replace(/sha256:.*/, `sha256:${"e".repeat(64)}`);
       }],
-      ["secret pin", ({ revision }) => {
-        revision.containers[0].env.find((item) => item.name === "BETTER_AUTH_SECRETS").valueSource.secretKeyRef.version = "3";
-      }],
+      ["secret pin", (live) => { secretReference(live).version = "3"; }],
       ["generation", ({ service }) => { service.generation = "2"; service.observedGeneration = "2"; }],
       ["revision etag", ({ revision }) => { revision.etag = '"rev-moved"'; }],
       ["revision uid", ({ revision }) => { revision.uid = "00000000-0000-4000-8000-000000000001"; }],

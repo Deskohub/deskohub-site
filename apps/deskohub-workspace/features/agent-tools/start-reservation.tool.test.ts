@@ -300,15 +300,39 @@ describe("start_reservation", () => {
     expect(totals).toEqual([totals[0], totals[0], totals[0]]);
   });
 
-  test("refuses early setup for a family without setup time", async () => {
-    const result = await start({ ...cowork(), early_setup: true });
+  test.each([
+    cowork(),
+    { family: "office", date: workspaceDateFromToday(2), seats: 1 },
+    {
+      family: "table",
+      date: workspaceDateFromToday(2),
+      seats: 4,
+      start_time: "10:00",
+      end_time: "11:00",
+    },
+  ])(
+    "refuses early setup for $family, which has no setup time",
+    async (selection) => {
+      const services = () =>
+        makeAgentToolTestServices({
+          officeEnabled: true,
+          teamTableEnabled: true,
+          teamTableSizes: [4],
+        });
+      const plain = await start(selection, { services: services() });
+      const early = await start(
+        { ...selection, early_setup: true },
+        { services: services() }
+      );
 
-    expect(result).toMatchObject({
-      _tag: "Failure",
-      failure: { details: { code: "invalid_input", field: "early_setup" } },
-    });
-    expect(requests).toHaveLength(0);
-  });
+      expect(plain).toMatchObject({ _tag: "Success" });
+      expect(early).toMatchObject({
+        _tag: "Failure",
+        failure: { details: { code: "invalid_input", field: "early_setup" } },
+      });
+      expect(requests).toHaveLength(1);
+    }
+  );
 
   test("asks for marketing consent only when the customer asked for it", async () => {
     await start(cowork());

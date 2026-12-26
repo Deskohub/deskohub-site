@@ -1,13 +1,23 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   previewDeliveryStep,
   previewDeliverySteps,
+  previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewQueueTopics,
+  previewSandboxProjectNumber,
   previewServiceGrantProps,
   previewServiceInvokerLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { applyDeliveryOperation } from "./preview-delivery-operation";
 import { applyDeliveryRetirement } from "./preview-delivery-retirement";
+import {
+  createSecretDeliveryStage,
+  mutateRowJson,
+  primaryPr,
+  siblingPr,
+} from "./preview-delivery-retirement.test-utils";
+import { initialServiceBindings } from "./preview-initial-services.test-utils";
 
 const { queueRemovalFixture } = await import(
   new URL("./preview-queue-removal.test-utils.mjs", import.meta.url).href
@@ -77,6 +87,7 @@ test("every cleanup plan retires just the next leaf or complete grant group and 
   const { current, mock, input, stage, object } = await retiredQueues();
   let generations: Readonly<Record<string, string>> = stage.generations;
   const { grants } = stage.services;
+  const settingsSecretName = `projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(current.desired.environment_id, "settings")}`;
   const firstEtags = new Map<string, string>([
     ["tasks-worker", grants[previewServiceInvokerLogicalIds["tasks-worker"]]],
     [
@@ -84,6 +95,10 @@ test("every cleanup plan retires just the next leaf or complete grant group and 
       grants[previewServiceInvokerLogicalIds["scheduler-worker"]],
     ],
     ["database", stage.foundation.access],
+    [
+      "settings",
+      mock.sandbox.secrets.get(settingsSecretName)?.accessPolicy?.etag,
+    ],
     ["tasks-invoker", stage.foundation.accountPolicies["tasks-invoker"]],
   ]);
   let absent = "";
@@ -338,3 +353,361 @@ test("a callback alone cannot drop a service that is still present or retry its 
   expect(await applyDeliveryOperation({ ...plan, remove })).toBeUndefined();
   expect(calls).toBe(1);
 }, 60000);
+
+describe("settings and database secret grant retirement", () => {
+  const settingsSecretId = previewFoundationSecrets.settings.secret;
+  const settingsAccessors = previewFoundationSecrets.settings.accessors;
+  const databaseAccessors = previewFoundationSecrets.database.accessors;
+
+  test("settings-access revokes only the settings secret policy, preserves all retained rows, and ignores caller target overrides", async () => {
+    const stage = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    const dbPolicyBefore = structuredClone(stage.secrets.database.policy);
+    const settingsPolicy = stage.secrets.settings.policy;
+    const beforeEtag = settingsPolicy.etag;
+    let asked = 0;
+
+    const result = await applyDeliveryRetirement({
+      bindings: stage.bindings,
+      accessToken: stage.accessToken,
+      request: stage.request,
+      generations: stage.generations,
+      stepId: "settings-access",
+      policyEtag: beforeEtag,
+      ...{ target: "database", purpose: "database" },
+      authorize: async (owned) => {
+        asked += 1;
+        expect(await owned()).toBe(true);
+        expect(stage.rowSummary(settingsAccessors.api).status).toBe("deleting");
+        expect(stage.rowSummary(settingsAccessors.worker).status).toBe(
+          "deleting"
+        );
+        expect(settingsPolicy.etag).toBe(beforeEtag);
+        return true;
+      },
+    });
+
+    expect(asked).toBe(1);
+    expect(result?.policyEtag).toBe(settingsPolicy.etag);
+    expect(result?.policyEtag).not.toBe(beforeEtag);
+    expect(settingsPolicy.bindings).toEqual([]);
+    expect(stage.secrets.database.policy).toEqual(dbPolicyBefore);
+    expect(
+      stage.gcpCalls.every((call) => call.url.includes("-settings:"))
+    ).toBe(true);
+    expect(stage.gcpCalls.some((call) => call.url.includes("-database:"))).toBe(
+      false
+    );
+    expect(stage.object(settingsAccessors.api)).toBeUndefined();
+    expect(stage.object(settingsAccessors.worker)).toBeUndefined();
+    expect(stage.object(settingsSecretId)).toBeDefined();
+    expect(stage.rowSummary(settingsSecretId).downstream).toEqual([]);
+    expect(stage.currentSibling()).toEqual(stage.siblingSnapshot());
+  });
+
+  test("refuses settings-access on wrong purpose, wrong step order, other PR, tampered member or survivor rows before any marker write", async () => {
+    const stage = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    const apiRow = stage.object(settingsAccessors.api);
+    const workerRow = stage.object(settingsAccessors.worker);
+    const secretRow = stage.object(settingsSecretId);
+    if (!apiRow || !workerRow || !secretRow) {
+      throw new Error("Missing settings-access stage rows");
+    }
+    const originalApiText = apiRow.text;
+    const originalApi = JSON.parse(originalApiText);
+    const originalSecretText = secretRow.text;
+
+    let asked = 0;
+    const base = {
+      bindings: stage.bindings,
+      accessToken: stage.accessToken,
+      request: stage.request,
+      generations: stage.generations,
+      stepId: "settings-access",
+      policyEtag: stage.secrets.settings.policy.etag,
+      authorize: async () => {
+        asked += 1;
+        return true;
+      },
+    };
+
+    for (const override of [
+      { stepId: "settings-secret" },
+      { stepId: "database-access" },
+      { stepId: "database-secret" },
+      { stepId: "tasks-invocation" },
+      { stepId: "dotypos-access" },
+      { stepId: "constructor" },
+      { policyEtag: "?" },
+      { authorize: undefined },
+      { bindings: initialServiceBindings(siblingPr) },
+      {
+        bindings: {
+          ...stage.bindings,
+          database: { ...stage.bindings.database, version: "2" },
+        },
+      },
+      { generations: { ...stage.generations, [settingsSecretId]: "9999" } },
+    ]) {
+      expect(
+        await applyDeliveryRetirement(Object.assign({}, base, override))
+      ).toBeUndefined();
+    }
+    expect(asked).toBe(0);
+    expect(stage.rowWrites()).toEqual([]);
+    expect(stage.gcpCalls).toEqual([]);
+
+    // Step-order refusal: settings-access cannot run while database-access or database-secret still exist.
+    for (const earlierStep of ["database-access", "database-secret"] as const) {
+      const earlier = await createSecretDeliveryStage({
+        fromStepId: earlierStep,
+      });
+      expect(
+        await applyDeliveryRetirement({
+          bindings: earlier.bindings,
+          accessToken: earlier.accessToken,
+          request: earlier.request,
+          generations: earlier.generations,
+          stepId: "settings-access",
+          policyEtag: earlier.secrets.settings.policy.etag,
+          authorize: async () => {
+            asked += 1;
+            return true;
+          },
+        })
+      ).toBeUndefined();
+      expect(earlier.gcpCalls).toEqual([]);
+    }
+
+    // Tampered member row (database secret name, sibling secret name, worker member on api row, wrong status/policy).
+    for (const mutation of [
+      {
+        props: {
+          ...originalApi.props,
+          name: stage.secrets.database.numberedName,
+        },
+      },
+      {
+        attr: {
+          ...originalApi.props,
+          name: stage.secrets.database.numberedName,
+        },
+      },
+      {
+        props: {
+          ...originalApi.props,
+          member: `serviceAccount:${stage.target.desired.resources.service_accounts.worker}`,
+        },
+      },
+      { status: "updated" },
+      { removalPolicy: "retain" },
+      { downstream: [settingsSecretId] },
+      { bindings: [{}] },
+      { propsIncomplete: true },
+      { adoptionBlocked: "migrated-fqn" },
+    ]) {
+      apiRow.text = mutateRowJson(originalApiText, mutation);
+      expect(await applyDeliveryRetirement(base)).toBeUndefined();
+      expect(stage.rowWrites(), JSON.stringify(Object.keys(mutation))).toEqual(
+        []
+      );
+    }
+    apiRow.text = originalApiText;
+
+    // Tampered retained settings secret row refuses before any marker write.
+    secretRow.text = mutateRowJson(originalSecretText, {
+      props: {
+        secretId: stage.secrets.database.secretId,
+        replication: {
+          userManaged: { replicas: [{ location: "europe-west1" }] },
+        },
+      },
+    });
+    expect(await applyDeliveryRetirement(base)).toBeUndefined();
+    expect(asked).toBe(0);
+    expect(stage.rowWrites()).toEqual([]);
+    expect(stage.gcpCalls).toEqual([]);
+    secretRow.text = originalSecretText;
+  });
+
+  test("refuses settings-access on stale policy etag, wrong policy membership, denied authorization, or lease and row drift without mutating GCP or deleting state rows", async () => {
+    // 1. Stale policyEtag (database policy etag passed for settings-access).
+    const stale = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    const settingsPolicyBefore = structuredClone(stale.secrets.settings.policy);
+    let asked = 0;
+    expect(
+      await applyDeliveryRetirement({
+        bindings: stale.bindings,
+        accessToken: stale.accessToken,
+        request: stale.request,
+        generations: stale.generations,
+        stepId: "settings-access",
+        policyEtag: stale.secrets.database.policy.etag,
+        authorize: async () => {
+          asked += 1;
+          return true;
+        },
+      })
+    ).toBeUndefined();
+    expect(asked).toBe(0);
+    expect(stale.secrets.settings.policy).toEqual(settingsPolicyBefore);
+    expect(stale.gcpCalls.every((call) => call.method === "GET")).toBe(true);
+    expect(stale.rowSummary(settingsAccessors.api).status).toBe("deleting");
+    expect(stale.rowSummary(settingsAccessors.worker).status).toBe("deleting");
+
+    // 2. Policy membership mismatch (missing worker accessor).
+    const mismatch = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    mismatch.secrets.settings.policy.bindings = [
+      {
+        role: "roles/secretmanager.secretAccessor",
+        members: [
+          `serviceAccount:${mismatch.target.desired.resources.service_accounts.api}`,
+        ],
+      },
+    ];
+    expect(
+      await applyDeliveryRetirement({
+        bindings: mismatch.bindings,
+        accessToken: mismatch.accessToken,
+        request: mismatch.request,
+        generations: mismatch.generations,
+        stepId: "settings-access",
+        policyEtag: mismatch.secrets.settings.policy.etag,
+        authorize: async () => {
+          asked += 1;
+          return true;
+        },
+      })
+    ).toBeUndefined();
+    expect(asked).toBe(0);
+    expect(mismatch.gcpCalls.every((call) => call.method === "GET")).toBe(true);
+    expect(mismatch.object(settingsAccessors.api)).toBeDefined();
+    expect(mismatch.object(settingsAccessors.worker)).toBeDefined();
+
+    // 3. Authorization denies -> no setIamPolicy, state rows stay deleting.
+    const denied = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    expect(
+      await applyDeliveryRetirement({
+        bindings: denied.bindings,
+        accessToken: denied.accessToken,
+        request: denied.request,
+        generations: denied.generations,
+        stepId: "settings-access",
+        policyEtag: denied.secrets.settings.policy.etag,
+        authorize: async (owned) => {
+          asked += 1;
+          expect(await owned()).toBe(true);
+          return false;
+        },
+      })
+    ).toBeUndefined();
+    expect(asked).toBe(1);
+    expect(denied.secrets.settings.policy.bindings).toHaveLength(1);
+    expect(denied.gcpCalls.every((call) => call.method === "GET")).toBe(true);
+    expect(denied.object(settingsAccessors.api)).toBeDefined();
+    expect(denied.object(settingsAccessors.worker)).toBeDefined();
+
+    // 4. Lease stolen before authorize resolves -> owned() returns false, no setIamPolicy, rows stay deleting.
+    const stolen = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    expect(
+      await applyDeliveryRetirement({
+        bindings: stolen.bindings,
+        accessToken: stolen.accessToken,
+        request: stolen.request,
+        generations: stolen.generations,
+        stepId: "settings-access",
+        policyEtag: stolen.secrets.settings.policy.etag,
+        authorize: async (owned) => {
+          stolen.storage.put(
+            `${stolen.prefix}__lease__.json`,
+            JSON.stringify({
+              token: "other-deploy",
+              expiresAt: Date.now() + 60_000,
+            })
+          );
+          expect(await owned()).toBe(false);
+          return true;
+        },
+      })
+    ).toBeUndefined();
+    expect(stolen.secrets.settings.policy.bindings).toHaveLength(1);
+    expect(stolen.gcpCalls.every((call) => call.method === "GET")).toBe(true);
+    expect(stolen.rowSummary(settingsAccessors.api).status).toBe("deleting");
+    expect(stolen.rowSummary(settingsAccessors.worker).status).toBe("deleting");
+
+    // 5. Surviving settings-secret row drifts while authorizing -> owned() returns false, no setIamPolicy, rows stay deleting.
+    const drifted = await createSecretDeliveryStage({
+      fromStepId: "settings-access",
+    });
+    expect(
+      await applyDeliveryRetirement({
+        bindings: drifted.bindings,
+        accessToken: drifted.accessToken,
+        request: drifted.request,
+        generations: drifted.generations,
+        stepId: "settings-access",
+        policyEtag: drifted.secrets.settings.policy.etag,
+        authorize: async (owned) => {
+          drifted.storage.put(
+            `${drifted.prefix}${settingsSecretId}.json`,
+            drifted.object(settingsSecretId)?.text ?? ""
+          );
+          expect(await owned()).toBe(false);
+          return true;
+        },
+      })
+    ).toBeUndefined();
+    expect(drifted.secrets.settings.policy.bindings).toHaveLength(1);
+    expect(drifted.gcpCalls.every((call) => call.method === "GET")).toBe(true);
+    expect(drifted.rowSummary(settingsAccessors.api).status).toBe("deleting");
+    expect(drifted.rowSummary(settingsAccessors.worker).status).toBe(
+      "deleting"
+    );
+  });
+
+  test("database-access retires only database accessors and leaves settings accessors untouched", async () => {
+    const primary = await createSecretDeliveryStage({
+      prNumber: primaryPr,
+      fromStepId: "database-access",
+    });
+    const beforeSettingsApi = primary.object(settingsAccessors.api);
+    const beforeSettingsWorker = primary.object(settingsAccessors.worker);
+    const beforeSettingsPolicy = structuredClone(
+      primary.secrets.settings.policy
+    );
+
+    const result = await applyDeliveryRetirement({
+      bindings: primary.bindings,
+      accessToken: primary.accessToken,
+      request: primary.request,
+      generations: primary.generations,
+      stepId: "database-access",
+      policyEtag: primary.secrets.database.policy.etag,
+      authorize: async (owned) => owned(),
+    });
+
+    expect(result).toBeDefined();
+    expect(primary.object(databaseAccessors.api)).toBeUndefined();
+    expect(primary.object(databaseAccessors.worker)).toBeUndefined();
+    expect(primary.object(settingsAccessors.api)).toEqual(beforeSettingsApi);
+    expect(primary.object(settingsAccessors.worker)).toEqual(
+      beforeSettingsWorker
+    );
+    expect(primary.secrets.settings.policy).toEqual(beforeSettingsPolicy);
+    expect(
+      primary.gcpCalls.every((call) => call.url.includes("-database:"))
+    ).toBe(true);
+    expect(primary.currentSibling()).toEqual(primary.siblingSnapshot());
+  });
+});

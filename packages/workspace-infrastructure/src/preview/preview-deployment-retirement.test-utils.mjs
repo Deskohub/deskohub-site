@@ -16,11 +16,13 @@ export async function closedFrontend({number=1, ready, merged=true, retireImages
 }
 
 // Reuse the settled cloud state across independent simulations. Each owns
-// its own frontend provider and immutable metadata history.
-export function frontendFor(prior) {
+// its own frontend provider and immutable metadata history, unless
+// `original` passes the Vercel deployments and journal bucket a real
+// publication already wrote; those are kept by reference.
+export function frontendFor(prior, original = {}) {
   const { current, scope } = prior;
   const number=Number(current.desired.resources.pr_number);
-  const {journals}=queueRemovalFixture();
+  const journals=original.journals ?? queueRemovalFixture().journals;
   const { desired, pr } = current;
   const { approval } = scope;
   const approved = approval.vercel_deployment_id;
@@ -30,7 +32,7 @@ export function frontendFor(prior) {
   const vercelRemovalAccessToken = "synthetic-frontend-removal";
   const metadataToken = "synthetic-frontend-metadata";
   const environment = desired.environment_id;
-  const entries = new Map();
+  const entries = original.entries ?? new Map();
   const events = {};
   const reads = [];
   const deleted = [];
@@ -48,11 +50,13 @@ export function frontendFor(prior) {
     const listed = { uid:id, projectId, target:null, meta, state, readyState:state, created:createdAt, createdAt };
     entries.set(id, {deployment,listed});
   };
-  for (const [index, head] of (scope.publication?.history ?? []).entries()) {
-    add(head.deployment_id, head.head_sha, 5000 + index * 1000);
+  if (!original.entries) {
+    for (const [index, head] of (scope.publication?.history ?? []).entries()) {
+      add(head.deployment_id, head.head_sha, 5000 + index * 1000);
+    }
+    add(approved, approval.head_sha, 2000);
+    add(earlier, "5".repeat(40), 3000, "CANCELED");
   }
-  add(approved, approval.head_sha, 2000);
-  add(earlier, "5".repeat(40), 3000, "CANCELED");
 
   async function vercel(url,init) {
     const method = init.method ?? "GET";
@@ -133,5 +137,5 @@ export function frontendFor(prior) {
   };
   const options = {...prior.options,credentials,deploymentJournalAccessToken,vercelRemovalAccessToken,
     authorizeDeploymentRemoval,verifyFrontendUnused,request};
-  return {...prior,frontend:()=>frontendFor(prior),options,entries,approved,earlier,events,record,permissions,reads,deleted,writes,add};
+  return {...prior,frontend:()=>frontendFor(prior,original),options,entries,approved,earlier,events,record,permissions,reads,deleted,writes,add};
 }

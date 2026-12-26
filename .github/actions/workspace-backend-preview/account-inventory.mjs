@@ -128,6 +128,18 @@ export const readAccountRow = async ({ role, desired, accessToken, request }) =>
   return { key, identity: { generation, uniqueId } };
 };
 
+async function inspectAccounts(options, held) {
+  try {
+    const reader = previewStageReader(options);
+    if (!reader) return undefined;
+    const accounts = reader.desired.resources.service_accounts;
+    if (Object.keys(accounts).sort().join() !== [...roles].sort().join()) return undefined;
+    return await readStableRoleIdentities(reader, roles, readAccountRow, (account) => account.uniqueId, { held });
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Reads the PR's own service accounts for reuse. Returns, for every role,
  * the generation of its state row and its live `uniqueId`, only when all of
@@ -142,14 +154,8 @@ export const readAccountRow = async ({ role, desired, accessToken, request }) =>
  * }} options
  * @returns {Promise<Record<keyof typeof previewAccountLogicalIds, { generation: string, uniqueId: string }> | undefined>}
  */
-export const readPreviewAccountIdentities = async (options) => {
-  try {
-    const reader = previewStageReader(options);
-    if (!reader) return undefined;
-    const accounts = reader.desired.resources.service_accounts;
-    if (Object.keys(accounts).sort().join() !== [...roles].sort().join()) return undefined;
-    return await readStableRoleIdentities(reader, roles, readAccountRow, (account) => account.uniqueId);
-  } catch {
-    return undefined;
-  }
-};
+export const readPreviewAccountIdentities = (options) => inspectAccounts(options, false);
+
+// This check only corroborates a live holder. Each writer must still
+// establish its own authority under that same environment lease.
+export const heldPreviewAccountIdentities = (options) => inspectAccounts(options, true);

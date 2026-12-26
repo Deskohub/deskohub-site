@@ -60,7 +60,7 @@ async function confirm(before, role, result, allowed) {
   return final?.digest === observed.digest && isDeepStrictEqual(recorded, final.evidence.progress);
 }
 
-async function move(before, approve, apply) {
+async function move(before, { approve, apply, record, accept }) {
   const { evidence, stage, services } = before;
   const { source, progress, previous, next } = evidence;
   const role = progress.next;
@@ -68,6 +68,12 @@ async function move(before, approve, apply) {
   const permission = decision(before, role);
   const allowed = async () => await approve(permission) === true;
   if (!await allowed() || !await liveServiceMove(before) || !await allowed()) return unverified();
+  // Preparing a host can outlive a lease or the incoming head. Recheck
+  // before opening the Alchemy transaction, then again at the actual write.
+  const bytes = await record(next.bindings, next.expected.deploymentOrigin);
+  if (!bytes || await accept(bytes) !== true || !await liveServiceMove(before) ||
+      !await allowed() || !await evidence.request.scope.verifyStopped() ||
+      !await evidence.request.scope.stillCurrent()) return unverified();
   const authorize = async (owned) =>
     await owned() === true && await allowed() && await liveServiceMove(before) &&
     await evidence.request.scope.stillCurrent() && await allowed() &&
@@ -81,15 +87,16 @@ async function move(before, approve, apply) {
   return unverified();
 }
 
-async function run(input, apply) {
+async function run(input, change) {
   const source = rolloutSource(input);
-  const approve = apply && input.authorizeServiceChange;
-  if (!source || (apply && typeof approve !== "function")) return unverified();
+  const approve = change && input.authorizeServiceChange;
+  const accept = change && input.acceptRuntimeBinding;
+  if (!source || (change && (typeof approve !== "function" || typeof accept !== "function"))) return unverified();
   const before = await verifiedServiceMove(source);
   if (!before) return unverified();
   if (before.expected.through === "api" && before.evidence.progress.next === "api-access") return settled();
-  return apply ? move(before, approve, apply) : unverified();
+  return change ? move(before, { ...change, approve, accept }) : unverified();
 }
 
-export const movePreviewService = (input, apply) => run(input, apply).catch(unverified);
+export const movePreviewService = (input, change) => run(input, change).catch(unverified);
 export const verifyMovedPreviewServices = (input) => run(input).catch(unverified);

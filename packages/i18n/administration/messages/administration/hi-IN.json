@@ -97,7 +97,9 @@
   "administrationFioRefundRequired": "मैन्युअल रिफ़ंड ज़रूरी है",
   "administrationFioRefundUnavailable": "इस लेन-देन के लिए मैन्युअल रिफ़ंड दर्ज नहीं किया जा सकता।",
   "administrationFioRefundedAt": "रिफ़ंड दर्ज करने का समय",
+  "administrationFioReviewInstruction": "पहले बुकिंग की जाँच करें। अगर बुकिंग पूरी नहीं हो सकती, तो उसे रद्द करें। इसके बाद रिफ़ंड यहाँ दर्ज किया जा सकेगा।",
   "administrationFioReviewRequired": "समीक्षा ज़रूरी है",
+  "administrationFioUnmatchedInstruction": "यह ट्रांसफ़र किसी ऑर्डर से मेल नहीं खाता। अगर आप इसे Fio से वापस भेजते हैं, तो उसके बाद रिफ़ंड दर्ज करें, ताकि कोई इसे दोबारा वापस न भेजे।",
   "administrationFioUnmatchedQueue": "बिना मिलान वाले Fio ट्रांसफ़र",
   "administrationFioVariableSymbol": "भुगतान संदर्भ",
   "administrationFioViewOrder": "ऑर्डर देखें",
@@ -211,7 +213,7 @@
   "administrationCustomerSearchUnavailable": "ग्राहक खोज अस्थायी रूप से उपलब्ध नहीं है।",
   "administrationCustomerSearching": "खोजा जा रहा है…",
   "administrationCustomerListDateFilterUnavailable": "बुकिंग की तारीख़ें अस्थायी रूप से उपलब्ध नहीं हैं, इसलिए ग्राहकों को बुकिंग की तारीख़ के अनुसार फ़िल्टर नहीं किया जा सकता। कृपया थोड़ी देर बाद फिर से कोशिश करें।",
-  "administrationCustomerListEmpty": "अभी तक किसी ग्राहक की कोई बुकिंग नहीं है।",
+  "administrationCustomerListEmpty": "अभी तक किसी ग्राहक ने बुकिंग नहीं की है और न ही पास खरीदा है।",
   "administrationCustomerListEmptyFiltered": "इन फ़िल्टर से कोई ग्राहक मेल नहीं खाता।",
   "administrationCustomerListItemSummary": [
     {
@@ -303,7 +305,7 @@
   "administrationOperationColumnOperation": "ऑपरेशन",
   "administrationOperationColumnOrder": "ऑर्डर",
   "administrationOperationColumnOrigin": "स्रोत",
-  "administrationOperationColumnReservation": "बुकिंग",
+  "administrationOperationColumnReservation": "बुकिंग या पास",
   "administrationOperationColumnResult": "परिणाम",
   "administrationOperationColumnType": "प्रकार",
   "administrationOperationCount": [
@@ -346,7 +348,7 @@
   "administrationOrderColumnLastOperation": "अंतिम ऑपरेशन",
   "administrationOrderColumnOrder": "ऑर्डर",
   "administrationOrderColumnReconciliation": "मिलान",
-  "administrationOrderColumnReservation": "बुकिंग",
+  "administrationOrderColumnReservation": "बुकिंग या पास",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -455,6 +457,7 @@
   "administrationPaymentAttemptStatePending": "भुगतान लंबित",
   "administrationPaymentInvalidProviderTime": "Nexi से मिला समय अमान्य है",
   "administrationPaymentNeedsRefund": "धनवापसी ज़रूरी है",
+  "administrationPaymentNoRefundRecorded": "कोई धनवापसी दर्ज नहीं है",
   "administrationPaymentNexiOrder": "Nexi ऑर्डर",
   "administrationPaymentNoLocalAttempt": "भुगतान का कोई स्थानीय प्रयास नहीं",
   "administrationPaymentNotReported": "नहीं बताया गया",
@@ -488,6 +491,7 @@
   "administrationProviderResultThreeDSecureFailed": "3-D Secure जाँच विफल",
   "administrationProviderResultThreeDSecureValidated": "3-D Secure से पुष्टि हुई",
   "administrationProviderResultVoided": "निरस्त किया गया",
+  "administrationPaymentRelatedPass": "पास",
   "administrationPaymentReservationOrdersEmpty": "इस बुकिंग से कोई Nexi ऑर्डर जुड़ा नहीं है।",
   "administrationPaymentStateAbandoned": "पूरा नहीं हुआ",
   "administrationPaymentStatePaid": "भुगतान हो गया",
@@ -517,7 +521,24 @@
   "administrationPaymentTimelineStartedDescription": "भुगतान का प्रयास {attemptId} ({provider})।",
   "administrationPaymentTimelineStartedTitle": "भुगतान शुरू हुआ",
   "administrationPaymentTimelineUnsuccessfulTitle": "भुगतान सफल नहीं हुआ",
-  "administrationRefundAttentionDescription": "इनका भुगतान मिल गया था, लेकिन बुकिंग दी नहीं जा सकी या रद्द कर दी गई। पैसे अपने-आप वापस नहीं होते। उन्हें Nexi में वापस करें; Nexi से धनवापसी की सूचना मिलते ही ये बुकिंग इस सूची से हट जाएँगी।",
+  "administrationPaymentViewPass": "पास देखें",
+  "administrationReservationAttentionDescription": "इनके बारे में कोई फ़ैसला या सुधार ज़रूरी है, जैसे किसी भुगतान की जाँच करना या वे प्रवेश विवरण भेजना जो ग्राहक तक नहीं पहुँचे। क्या करना है, यह सूची में दी गई स्थिति बताती है।",
+  "administrationReservationAttentionReview": "बुकिंग की जाँच करें",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} बुकिंग पर ध्यान देना ज़रूरी है।",
+        "countPlural=other": "{formattedCount} बुकिंग पर ध्यान देना ज़रूरी है।"
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "इनमें से हर बुकिंग का एक भुगतान वापस करना है और यह अपने-आप नहीं होता। कार्ड से हुआ भुगतान Nexi में वापस करें। QR से हुआ भुगतान Fio से वापस भेजें और धनवापसी को ऑर्डर में दर्ज करें। धनवापसी की सूचना मिलने या दर्ज होने पर बुकिंग इस सूची से हट जाएगी।",
   "administrationRefundAttentionReview": "धनवापसी की जाँच करें",
   "administrationRefundAttentionTitle": [
     {
@@ -566,7 +587,7 @@
   "administrationReservationCancellationEmailFailed": "बुकिंग रद्द कर दी गई, लेकिन रद्दीकरण का email नहीं भेजा जा सका।",
   "administrationReservationCancellationEmailNotRequested": "बुकिंग ग्राहक को email भेजे बिना रद्द कर दी गई।",
   "administrationReservationCancellationEmailSent": "बुकिंग रद्द कर दी गई और ग्राहक को email भेज दिया गया।",
-  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos इस बुकिंग को पहले से रद्द बता रहा है। इसकी जगह बहाली की प्रक्रिया का इस्तेमाल करें।",
+  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos इस बुकिंग को पहले ही रद्द कर चुका है, लेकिन Workspace को इसका पता बुक किए गए दिन के बाद चला। बुकिंग खोलें, \"रद्दीकरण पूरा करें\" चुनें और बताएं कि यह समय पर रद्द हुई थी या नहीं।",
   "administrationReservationCancellationErrorChanged": "रद्द करने की प्रक्रिया शुरू होते समय बुकिंग बदल गई। पेज रीफ़्रेश करें और फिर से कोशिश करें।",
   "administrationReservationCancellationErrorClaimFailed": "बुकिंग को रद्द करने के लिए तैयार नहीं किया जा सका।",
   "administrationReservationCancellationErrorConfirmationInProgress": "बुकिंग की पुष्टि अभी हो रही है। पुष्टि पूरी होने के बाद फिर से कोशिश करें।",
@@ -586,6 +607,14 @@
   "administrationReservationCancellationOpen": "बुकिंग रद्द करें",
   "administrationReservationCancellationSendEmail": "ग्राहक को रद्दीकरण का email भेजें",
   "administrationReservationCancellationSubmit": "बुकिंग रद्द करें",
+  "administrationReservationCancellationFinish": "रद्दीकरण पूरा करें",
+  "administrationReservationCancellationFinishTitle": "यह रद्दीकरण पूरा करें?",
+  "administrationReservationCancellationFinishDescription": "यह बुकिंग Dotypos में पहले ही रद्द हो चुकी है। इसे पूरा करने पर बुकिंग Workspace में भी रद्द हो जाएगी और Dotypos में कुछ नहीं बदलेगा। हर पूरा हो चुका ऑनलाइन भुगतान धनवापसी के लिए चिह्नित किया जाएगा; पैसे अपने-आप वापस नहीं होते।",
+  "administrationReservationCancellationFinishLater": "अभी नहीं",
+  "administrationReservationCancellationInTimeQuestion": "क्या बुकिंग Dotypos में बुक किए गए दिन के खत्म होने से पहले रद्द हुई थी? Workspace को इसका पता बाद में चला।",
+  "administrationReservationCancellationInTimeYes": "हाँ, यह समय पर रद्द हुई थी। प्रवेश, प्रवेश पैक में लौट जाएगा।",
+  "administrationReservationCancellationInTimeNo": "नहीं, यह बाद में रद्द हुई थी। प्रवेश इस्तेमाल किया हुआ रहेगा।",
+  "administrationReservationCancellationInTimeRequired": "चुनें कि यह समय पर रद्द हुई थी या नहीं।",
   "administrationReservationCancellationSubmitting": "रद्द किया जा रहा है…",
   "administrationReservationCancellationTitle": "यह बुकिंग रद्द करें?",
   "administrationReservationCancellationInvoiceWarning": "बुकिंग के साथ इनवॉइस {invoiceNumber} भी रद्द होगा: इसके लिए एक क्रेडिट नोट जारी किया जाएगा।",
@@ -674,13 +703,13 @@
   "administrationReservationLifecycleStageHeld": "होल्ड पर",
   "administrationReservationLifecycleStageHeldNote": "बुकिंग होल्ड पर है",
   "administrationReservationLifecycleStageHoldExpired": "होल्ड का समय समाप्त",
-  "administrationReservationLifecycleStageHoldExpiredNote": "होल्ड पर रखी गई बुकिंग के छोड़े जाने का इंतज़ार",
+  "administrationReservationLifecycleStageHoldExpiredNote": "बुकिंग बनने से पहले ही होल्ड समाप्त हो गया",
   "administrationReservationLifecycleStagePaid": "भुगतान हो गया",
   "administrationReservationLifecycleStagePaidNote": "भुगतान दर्ज किया गया",
   "administrationReservationLifecycleStageReached": "पूरा हुआ चरण",
   "administrationReservationLifecycleStageStarted": "शुरू हुई",
   "administrationReservationLifecycleStageStartedNote": "ऑर्डर की प्रक्रिया बनाई गई",
-  "administrationReservationLifecycleWaitingForCleanup": "होल्ड हटने का इंतज़ार",
+  "administrationReservationLifecycleExpiredUnbooked": "बुकिंग बनने से पहले समय समाप्त",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -742,6 +771,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "भुगतान का एक हिस्सा वापस कर दिया गया है ({amount})। बुकिंग फिर से सक्रिय करने के लिए पेज रीफ़्रेश करें और धनवापसी की पुष्टि करें।",
   "administrationReservationRestorationErrorSuperseded": "इस बुकिंग की जगह एक नई बुकिंग ने ले ली है, इसलिए इसे फिर से सक्रिय नहीं किया जा सकता।",
   "administrationReservationRestorationErrorTableUnavailable": "मूल टेबल इस समय अब खाली नहीं है, इसलिए बुकिंग फिर से सक्रिय नहीं की जा सकती।",
+  "administrationReservationRestorationErrorEntryUnavailable": "प्रवेश पैक से अब इस दिन का भुगतान नहीं हो सकता, जैसे कोई प्रवेश बाकी न होने या ग्राहक के वही दिन फिर से बुक कर लेने के कारण। इसलिए बुकिंग फिर से सक्रिय नहीं की जा सकती।",
   "administrationReservationRestorationFailed": "बुकिंग फिर से सक्रिय नहीं की जा सकी।",
   "administrationReservationRestorationFormLabel": "यह बुकिंग फिर से सक्रिय करें",
   "administrationReservationRestorationInterrupted": "फिर से सक्रिय करने का जवाब बीच में रुक गया। अगली कोशिश से पहले पेज रीफ़्रेश करें।",
@@ -842,7 +872,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "होल्ड पर रखी गई बुकिंग का समय समाप्त हो गया।",
   "administrationReservationTimelineHoldExpiredTitle": "बुकिंग की होल्ड समाप्त हुई",
   "administrationReservationTimelineLabel": "बुकिंग का इतिहास",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi ने भुगतान की सूचना तब दी, जब Workspace बुकिंग को छोड़ चुका था। बुकिंग पर कार्रवाई नहीं हुई और भुगतान मैन्युअल रूप से वापस करना ज़रूरी है।",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub ने पूरा हुआ भुगतान दर्ज किया।",
   "administrationReservationTimelinePaymentFailedDescription": "ऑनलाइन भुगतान का प्रयास विफल रहा।",
   "administrationReservationTimelinePaymentFailedTitle": "भुगतान विफल रहा",

@@ -6,7 +6,7 @@ import {serveFrontend} from "./preview-frontend.test-utils.ts";
 // Probe the actual simulated deployment through both handlers. The
 // outgoing deployment uses its original name and can never answer here.
 export function readmission(scenario) {
-  const {prior,actions,sample,live,entry,writes,reads,mutations}=scenario;
+  const {prior,actions,sample,live,entry,writes,mutations}=scenario;
   const {evidence}=sample;
   const {desired}=prior;
   const {rollout}=evidence.next.bindings;
@@ -25,7 +25,7 @@ export function readmission(scenario) {
   };
   const sendFrontend=async(url,init)=>{
     const frontend=serveFrontend(Number(desired.resources.pr_number),rollout.head_sha,
-      live("api").revision,rollout.deployment_id);
+      live("api").revision,rollout.deployment_id,scenario.runtime);
     probes.push({matches:url===frontend.url,method:init.method,headers:Array.from(new Headers(init.headers).keys())});
     events.push("probe");
     try {
@@ -47,7 +47,7 @@ export function readmission(scenario) {
     decisions.push(permission);
     return now.allow?await now.allow(permission):true;
   }};
-  mutations.length=writes.length=reads.length=0;
+  mutations.length=writes.length=0;
   return {...scenario,now,readonly,options,probes,decisions,expiry,events};
 }
 

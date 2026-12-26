@@ -1,6 +1,6 @@
 # Workspace reservation products
 
-Workspace offers cowork, meeting room, and office reservations. Team Table is a planned reservation family. Each family has its own selection rules, availability, customer summary, and product identity. Checkout applies the rules of the selected family.
+Workspace offers cowork, meeting room, office, and Team Table reservations. Each family has its own selection rules, availability, customer summary, and product identity. Checkout applies the rules of the selected family.
 
 ## Opening hours
 
@@ -120,33 +120,43 @@ Office price is calculated per selected day from the daily office access price p
 
 The office is exclusive for the complete selected date range. Any existing occupancy makes it unavailable, regardless of unused seat capacity.
 
-## Team Table (planned)
+## Team Table
 
-A Team Table reservation gives one group exclusive use of a table for the booked interval. The group chooses a table size from the seat capacities of enabled, visible Team Tables configured in Dotypos. Workspace checks availability and assigns a table of exactly the selected size.
+A Team Table reservation gives one group exclusive use of a table for the booked interval. The customer says how many people are coming and never chooses a table. A party is at least two people and at most the seats of the largest enabled, visible Team Table configured in Dotypos. Workspace assigns the smallest available table that fits the party, so the table can have more seats than the party booked.
 
 Starts and ends fall on Prague-local 15-minute boundaries. A booking lasts 15 minutes to 24 elapsed hours and must fit within the same usable hours as Open Space. Open Space is available around the clock, so a booking may cross midnight as long as the full interval fits the applicable hours.
 
 The booking calendar covers six months. A customer can book for today, and can submit and pay after the start, while the exclusive end is still in the future and a table is available. The table is held from the booked start until the exclusive end. Team Table checkout offers neither early setup nor a coffee add-on.
 
-Team Table costs CZK 100 per seat in the selected table size for the entire reservation. The booking charge is discountable and independent of duration. The reservation form, checkout, and invoice show the booking charge. Existing paid reservations retain their original price breakdown.
+Team Table costs CZK 100 per person coming for the entire reservation, whatever the size of the assigned table. The booking contact counts only when they attend. The booking charge is discountable and independent of duration. The reservation form, checkout, and invoice show the booking charge. Existing paid reservations retain their original price breakdown.
 
 Within 14 days of concluding the contract, a consumer can withdraw from the entire Team Table booking before its booked start and receive a full refund. The booking counts as one unit. Once it starts, the rest of the booking is ineligible for partial withdrawal.
 
-Team Table becomes bookable when its reservation flow is complete and its release switch is on. While the switch is off, booking surfaces hide the offer and refuse new Team Table selections and bookings.
+Team Table is bookable while its release switch is on. While the switch is off, booking surfaces hide the offer and refuse new Team Table selections and bookings.
 
 ### Shared tables and reassignment
 
 Workspace assigns Open Space bookings to tables outside the Team Table pool first. Within the Team Table pool, it fills tables already in use before assigning an empty table. An active Team Table hold or confirmed booking blocks all Open Space and Team Table use of its table for the booked interval.
 
-For Team Table, Workspace chooses a table that needs the fewest moves. When tables need the same number of moves, it prefers one with a non-overlapping Team Table booking on a Prague date the request touches.
+For Team Table, Workspace takes the smallest table that fits the party and is free for the whole interval. Between free tables of the same size, it prefers one with a non-overlapping Team Table booking on a Prague date the request touches. Only when no table that fits is free does it move Open Space bookings. It then tries the smallest table first and, between tables of the same size, the one that needs the fewest moves.
 
 To make room on a future Prague date, Workspace can reassign unseated Open Space holds for paid single-day bookings, Entry pack visits, and Open Space Unlimited membership days. Each hold needs room at a different Open Space table for its entire reserved interval. Workspace can move several holds to free one table. Today's bookings, Reserved Desk bookings, and bookings without a matching Workspace record stay in place.
 
 Availability includes a Team Table slot only when a table is clear or every blocker can be moved. Checkout checks live availability again and places the Team Table hold only after the moves have cleared its table. Reassignment preserves the Open Space booking, payment, and door code.
 
+Staff can change a held or confirmed booking directly in Dotypos. Workspace then follows the table, time, and seats shown there: a moved Team Table or Unlimited day blocks only its new table, and a cancelled booking frees its table. Automatic reassignment leaves alone any Unlimited day whose table, hours, or seats staff changed, or whose Workspace reference staff removed from the note. If staff clear an Unlimited day's table, the day keeps its last table until staff set another, because the member can still enter.
+
+A member whose Unlimited day staff moved to another table keeps access for that day. If staff move the day to another date, cancel it, or give it to another customer, access for the original day stops.
+
+Every change to a membership starts by reading the live Dotypos booking of each of its days. A day ends when its booking was cancelled, its date has passed, or staff gave it to another customer. Workspace never cancels or confirms a booking that belongs to another customer: the change goes on without that day. The membership's change history names every day that ended this way, and why. Giving a booking back to the member does not restore its day. If Dotypos cannot be read, the change stays pending. A refused extension ends no day.
+
+Cancelling or shortening a membership then cancels the days booked in Dotypos on or after the date it ends. The date shown in Dotypos decides: a day staff moved past the end is cancelled, and a day staff moved to an earlier date the member keeps stays booked. Workspace keeps following a day that stays, so a later cancellation, shortening, withdrawal, or change of holder includes it, and extending the membership over its original date does not book that day again while its booking is held. When a membership ends before it starts, all its days are cancelled.
+
+An extension that cannot finish cancels every booking it made, wherever staff moved it, and leaves the bookings the member already had. If staff cancel one of the days an extension relies on before it finishes, the extension fails. When Workspace cannot tell which booking it made, or cannot finish releasing a day, the change stays pending and its history names the days staff must check in Dotypos until they are resolved.
+
 ## Cross-family rules
 
-- The customer confirmation email contains a protected link to the dedicated reservation access page, never the door PIN itself. Once an authorized paid, locally and live-confirmed reservation has an issued PIN, the access page displays it together with the exact reservation access span, including any selected early setup. Igloohome's programmed AlgoPIN bounds alone determine when the lock accepts the code; there is no local display time gate, and display never extends the reserved use of the space. Payment redirects and fulfillment recovery remain on the separate reservation status page.
+- The customer confirmation email contains a protected link to the dedicated reservation access page, never the door PIN itself. From midnight in Prague on the day access starts, once an authorized paid, locally and live-confirmed reservation has an issued PIN, the access page displays it together with the exact reservation access span, including any selected early setup. Igloohome's programmed AlgoPIN bounds alone determine when the lock accepts the code, and display never extends the reserved use of the space. Payment redirects and fulfillment recovery remain on the separate reservation status page.
 - Product identity includes the reservation family and every choice that changes the purchased product.
 - Discount configuration may target a whole reservation family or a single current cowork offer, while quotes and completed purchases preserve the exact selected product.
 - Availability, pricing, summaries, persistence, confirmation, email, and status views dispatch each family explicitly.
@@ -163,9 +173,10 @@ omits the table block and never falls back to an assigned table ID. Reserved
 Desk, other reservation families, and historical cowork tiers retain assigned-
 table email behavior.
 
-With Team Table, Open Space confirmation, preview, and retry emails will omit
-tables held by active Team Table bookings that overlap the Open Space booking's
-usable interval. Active bookings include unexpired holds and confirmed bookings.
-If the overlap check fails, fulfillment will retry the confirmation. Status and
-on-site views will omit the list while the check is unavailable. Team Table
-confirmation emails, status pages, and access pages will name the assigned table.
+Open Space confirmation and preview emails omit tables held by active Team Table
+bookings that overlap the Open Space booking's usable interval. Active bookings
+include unexpired holds and confirmed bookings. A retried confirmation repeats
+the list of its first attempt. If the overlap check fails, fulfillment retries
+the confirmation. Status and on-site views omit the list while the check is
+unavailable. Team Table confirmation emails, status pages, and access pages name
+the assigned table.

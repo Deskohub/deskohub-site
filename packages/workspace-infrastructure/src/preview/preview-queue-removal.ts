@@ -176,7 +176,7 @@ const retire = Effect.fn("RemovePreviewQueue")(function* (
     Effect.provideService(Stack, stack)
   );
   if (!applied) return;
-  const final = state.confirmed();
+  const final = yield* state.verifiedGenerations;
   return final ? Object.freeze({ generations: final }) : undefined;
 });
 

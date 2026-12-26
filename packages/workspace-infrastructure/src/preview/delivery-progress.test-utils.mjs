@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { removalHistory } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
+import { forgetSettingsValue } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { accessToken as fixtureToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
-import { retirementProgress } from "../../../../.github/actions/workspace-backend-preview/retirement-history.mjs";
+import { installedRetirementProgress, retirementProgress } from "../../../../.github/actions/workspace-backend-preview/retirement-history.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
 import { removeNextPreviewQueue } from "./remove-drained-queue.mjs";
 
@@ -18,14 +19,17 @@ export const afterQueues = async (suite = queueRemovalFixture(), number = 1, mer
   const snapshot = await sampleClosedDrain(options);
   const queues = await removalHistory(options, scope, snapshot, []);
   const source = { desired, accessToken: fixtureToken, request: journals.request };
-  const progress = await retirementProgress(source, snapshot, queues);
-  assert.equal(progress.next, "tasks-worker-invoker");
+  const installed = Object.hasOwn(options, "bindingJournalToken");
+  const progress = await (installed ? installedRetirementProgress : retirementProgress)(source, snapshot, queues);
+  assert.equal(progress.next, installed ? "record-frontend" : "tasks-worker-invoker");
   const object = (id) => mock.storage.objects.get(current.run.prefix + id + ".json");
   return { current, mock, journals, scope, stage, target, input, object, snapshot, queues, source, progress };
 };
 
-export const deliveryFixture = async (...args) => {
-  const setup = await afterQueues(...args);
+// `active.retained` keeps the services, revisions and pins a real
+// publication left; otherwise give each synthetic service distinct ones.
+export const deliveryFixture = async (active = queueRemovalFixture(), number = 1, merged = true) => {
+  const setup = await afterQueues(active, number, merged);
   const { current, journals, mock, scope } = setup;
   const { desired, options, hooks } = current;
   const { retirementKey } = await import("../../../../.github/actions/workspace-backend-preview/retirement-journal.mjs");
@@ -39,9 +43,11 @@ export const deliveryFixture = async (...args) => {
   for (const [name, live] of mock.running) {
     if (!name.includes("/services/" + environment + "-")) continue;
     const suffix=String(owned.size + 1);
-    if(!scope.publication)live.service.etag='"service-' + suffix + '"';
-    live.revision.etag='"revision-' + suffix + '"';
-    live.revision.uid='00000000-aaaa-4eee-bf00-00000000000' + suffix;
+    if(!active.retained){
+      if(!scope.publication)live.service.etag='"service-' + suffix + '"';
+      live.revision.etag='"revision-' + suffix + '"';
+      live.revision.uid='00000000-aaaa-4eee-bf00-00000000000' + suffix;
+    }
     owned.set(name,live);
   }
   assert.equal(owned.size,3);
@@ -64,15 +70,19 @@ export const deliveryFixture = async (...args) => {
     }
     if(url.hostname==="secretmanager.googleapis.com"){
       const entry=Array.from(mock.sandbox.secrets.entries()).find(([key])=>key.split("/secrets/")[1]===name.split("/secrets/")[1]);
-      assert.ok(entry && name.endsWith("/"+environment+"-database"));
+      assert.ok(entry && ["database", "settings"].some(purpose => name.endsWith("/" + environment + "-" + purpose)));
       const [key,record]=entry;
       assert.deepEqual(record.accessPolicy.bindings,[]);
       assert.equal(url.searchParams.get("etag"),mock.resources.get(key).etag);
+      // The sandbox keeps the secret under its project number and ID.
+      const alias="projects/"+desired.resources.project+"/secrets/"+name.split("/secrets/")[1];
+      if (name.endsWith("-settings")) forgetSettingsValue(record);
       mock.sandbox.secrets.delete(key);
       mock.resources.delete(key);
+      mock.resources.delete(alias);
       gone.add(name);
       gone.add(key);
-      gone.add("projects/"+desired.resources.project+"/secrets/"+name.split("/secrets/")[1]);
+      gone.add(alias);
       return Response.json({});
     }
     assert.equal(url.hostname,"iam.googleapis.com");
@@ -93,6 +103,8 @@ export const deliveryFixture = async (...args) => {
     if(custom)return custom;
     const name = decodeURIComponent(url.pathname.substring(4));
     if(gone.has(name)) return missing();
+    // The deployment record has its own provider and checks for deletion.
+    if (url.hostname === "secretmanager.googleapis.com" && name.includes("-runtime-")) return;
     const policy = name.endsWith(":setIamPolicy");
     if (policy || (init.method==="DELETE" && url.hostname!=="storage.googleapis.com")){
       writes.push(name);

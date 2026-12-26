@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import type { CustomerPassList } from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
 import { Effect, Layer } from "effect";
 import { act } from "react";
 import type { StoredConsent } from "../consent/analytics-consent";
-import { consentAnalyticsGate } from "../consent/analytics-gate";
 import { makeFakeDeviceConsent } from "../consent/testing/fake-device-consent";
 import { readNativeAnalyticsConsent } from "../customer-api/analytics-consent-header";
 import {
@@ -150,6 +150,83 @@ describe("useAccountRelease", () => {
     }
   });
 
+  describe("passes", () => {
+    const passList: CustomerPassList = {
+      held: [
+        {
+          kind: "entry-pack",
+          passId: "836223a1-29fd-4c4f-b876-49782ae18eda",
+          tier: "open-space",
+          size: 5,
+          entriesLeft: 5,
+          bookedDates: [],
+          validFrom: "2026-12-01",
+          lastUsableDate: "2027-01-31",
+          status: "active",
+        },
+      ],
+      boughtForOthers: [],
+    };
+
+    const releaseOf = async (
+      arrange: (workspace: FakeWorkspace) => void,
+      settled: (workspace: FakeWorkspace) => boolean
+    ) => {
+      const seen: { release?: AccountRelease } = {};
+      function Probe() {
+        seen.release = useAccountRelease();
+        return null;
+      }
+      const { registry, workspace } = makeFakeCustomerData();
+      arrange(workspace);
+      try {
+        await render(
+          <RegistryContext.Provider value={registry}>
+            <AppLocaleProvider locale="en-US">
+              <Probe />
+            </AppLocaleProvider>
+          </RegistryContext.Provider>
+        );
+        await act(() =>
+          Effect.runPromise(
+            eventually(() => settled(workspace)).pipe(Effect.andThen(quietly))
+          )
+        );
+        return seen.release?.passes;
+      } finally {
+        registry.dispose();
+      }
+    };
+
+    test("a failed catalogue read keeps them, with the count of active passes", async () => {
+      const passes = await releaseOf(
+        (workspace) => {
+          workspace.passList = passList;
+          workspace.fail("listPassOffers", "service-unavailable", 10);
+        },
+        ({ calls }) => calls.includes("listPasses")
+      );
+      expect(passes).toEqual({ activeCount: 1 });
+    });
+
+    test("the server's answer that passes are off hides them", async () => {
+      const passes = await releaseOf(
+        () => undefined,
+        ({ calls }) => calls.includes("listPassOffers")
+      );
+      expect(passes).toBeUndefined();
+    });
+
+    test("the held passes' answer that passes are off hides them when the catalogue failed", async () => {
+      const passes = await releaseOf(
+        (workspace) =>
+          workspace.fail("listPassOffers", "service-unavailable", 10),
+        ({ calls }) => calls.includes("listPasses")
+      );
+      expect(passes).toBeUndefined();
+    });
+  });
+
   test("updates saved-card visibility for a linked account after cold-launch consent hold settles and on revoke without foreground churn", async () => {
     const seen: { release?: AccountRelease } = {};
     function Probe() {
@@ -180,7 +257,6 @@ describe("useAccountRelease", () => {
           device: makeFakeDevice(),
           readAnalyticsConsent: readNativeAnalyticsConsent({
             consent: () => device.consent,
-            gate: () => consentAnalyticsGate(device.consent),
             accountCheck: () => device.check,
             readSession: () => ({
               data: { user: { id: accountId } },

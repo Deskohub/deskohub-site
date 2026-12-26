@@ -1,4 +1,16 @@
+import type { ReservationRecordFacts } from "@deskohub/workspace-backend/features/administration/reservation-status-facts";
 import type { WorkspaceReservationRow } from "@/db/schema";
+
+const noRecordFacts = {
+  accessUpdateFailed: false,
+  withdrawn: false,
+  withdrawalFailing: false,
+  refundOwed: false,
+  latePaymentRecovering: false,
+  latePaymentNeedsReview: false,
+  latePaymentRefundOwed: false,
+  latePaymentRefunded: false,
+} satisfies Record<keyof ReservationRecordFacts, false>;
 
 export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
   [
@@ -22,6 +34,7 @@ export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
     row.failureCode,
     row.createdAt.toString(),
     row.updatedAt.toString(),
+    ...Object.values(noRecordFacts),
   ] as const;
 
 export const reservationDetailRowValues = (row: WorkspaceReservationRow) =>
@@ -29,6 +42,7 @@ export const reservationDetailRowValues = (row: WorkspaceReservationRow) =>
     ...reservationSummaryRowValues(row),
     row.authorAccountId ?? null,
     row.passId,
+    row.dotyposCancellationSeenAt?.toString() ?? null,
     row.cancellationEmailSentAt?.toString() ?? null,
     row.checkoutSessionKey,
   ] as const;

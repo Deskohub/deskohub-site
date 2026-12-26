@@ -33,59 +33,10 @@
 import { requireTrustedContext } from "../workspace-e2e-flows/preview-request.mjs";
 import { observeBuildAttempt } from "./build-attempt.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { accessTokenPattern, hasStringFields, isObject, readBounded } from "./inventory-evidence.mjs";
+import { controllerReader, ownsPreviewLease } from "./controller-evidence.mjs";
+import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { repository, repositoryId, verifyApproval } from "./target.mjs";
-
-const repositoryApi = `https://api.github.com/repos/${repository}/`;
-const maxBodyBytes = 1024 * 1024;
-const leaseKeys = ["repository", "run_id", "run_attempt", "preview_branch"];
-
-class Refused extends Error {}
-
-/** The run attempt paths every verification reads. */
-const runPaths = (runId) => [`actions/runs/${runId}`, `actions/runs/${runId}/attempts/1`];
-
-/** The approval paths only `verifyBuildAuthority` reads. */
-const approvalPaths = (runId) => ["environments/workspace-backend-preview", `actions/runs/${runId}/approvals`];
-
-/**
- * Wraps the injected request: only bodiless GETs to allowed paths with
- * redirects refused, and only a bounded 200 response that was not redirected.
- */
-const guardRequest = (request, allowed) => {
-  const paths = new Set(allowed);
-  return async (url, init = {}) => {
-    if (typeof url !== "string" || !url.startsWith(repositoryApi)) throw new Refused();
-    const parsed = new URL(url);
-    if (
-      parsed.origin !== "https://api.github.com" ||
-      parsed.search !== "" ||
-      parsed.hash !== "" ||
-      !paths.has(parsed.pathname.slice(`/repos/${repository}/`.length)) ||
-      (init.method !== undefined && init.method !== "GET") ||
-      init.body !== undefined ||
-      init.redirect !== "error"
-    ) {
-      throw new Refused();
-    }
-    const response = await request(url, { ...init, method: "GET", redirect: "error" });
-    if (!(response instanceof Response) || response.redirected || response.status !== 200) {
-      await response?.body?.cancel?.().catch(() => {});
-      throw new Refused();
-    }
-    const bytes = await readBounded(response, maxBodyBytes, "body");
-    return new Response(bytes, { status: 200, headers: { "content-type": "application/json" } });
-  };
-};
-
-/** The lease names this repository, this run's first attempt and the branch. */
-const ownsLease = (lease, claim, branch) =>
-  hasStringFields(lease, leaseKeys) &&
-  lease.repository === repository &&
-  lease.run_id === claim.run_id &&
-  lease.run_attempt === claim.run_attempt &&
-  lease.preview_branch === branch;
 
 /**
  * Step 1: the trusted context, inputs and canonical environment, before any
@@ -126,15 +77,15 @@ const prepareRun = ({ env, desired, workflowId, githubToken, request, readLease 
     workflow_sha: env.GITHUB_WORKFLOW_SHA,
     head_sha: canonical.version.head_sha,
   };
-  const paths = [...runPaths(claim.run_id), ...(approvals ? approvalPaths(claim.run_id) : [])];
-  return { claim, branch: canonical.branch.lease_branch, githubToken, readLease, guarded: guardRequest(request, paths) };
+  const guarded = controllerReader(request, claim.run_id, approvals);
+  return { claim, branch: canonical.branch.lease_branch, githubToken, readLease, guarded };
 };
 
 /** Steps 3 to 5: the attempt active before and after a lease read naming it. */
 const holdsActiveLease = async ({ claim, branch, githubToken, readLease, guarded }) => {
   const active = async () => (await observeBuildAttempt({ claim, githubToken, request: guarded })) === "active";
   if (!(await active())) return false;
-  if (!ownsLease(await readLease(branch), claim, branch)) return false;
+  if (!ownsPreviewLease(await readLease(branch), claim, branch)) return false;
   // A cancel or rerun while the lease was read shows here.
   return active();
 };

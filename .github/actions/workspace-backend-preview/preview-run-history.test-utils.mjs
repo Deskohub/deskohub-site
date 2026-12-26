@@ -12,7 +12,28 @@ const path = ".github/workflows/workspace-e2e.yml";
 const source = { id: repositoryId, owner: { id: ownerId } };
 export const workflowSha = "d".repeat(40);
 
-export function runHistory(target = coverageTarget(), main = workflowSha, token = "synthetic-github", date = "2026-04-04") {
+export const firstListing =
+  "workflows/987/runs?branch=main&event=workflow_dispatch&created=%3E%3D2026-04-04T15%3A00%3A00Z&per_page=100";
+
+/** The page number of a locally derived run listing URL, else undefined. */
+function listingPage(key, created) {
+  const expected = "workflows/987/runs?branch=main&event=workflow_dispatch&created=%3E%3D" +
+    encodeURIComponent(created.slice(0, 19) + "Z") + "&per_page=100";
+  if (key === expected) return 1;
+  const match = /^&page=([2-9]|10)$/.exec(key.slice(expected.length));
+  if (key.startsWith(expected) && match) return Number(match[1]);
+}
+
+// GitHub-shaped Link header whose targets must never be followed: other paths,
+// cursors and origins that the fake refuses.
+const decoyLinks = (page, pages) => [
+  page < pages && '<https://api.github.com/repositories/1/actions/runs?page=' + (page + 1) + '&cursor=x>; rel="next"',
+  page > 1 && '<https://example.test/runs?page=' + (page - 1) + '>; rel="prev"',
+  '<https://api.github.com/repos/Deskohub/deskohub-site/actions/workflows/987/runs?page=' + pages + '&per_page=1>; rel="last"',
+].filter(Boolean).join(", ");
+
+export function runHistory(target = coverageTarget(), main = workflowSha, token = "synthetic-github", created = "2026-04-04T15:00:00.189455Z") {
+  const date = created.slice(0, 10);
   const time = minute => date + "T15:" + String(minute).padStart(2, "0") + ":12Z";
   const calls = [];
   const hooks = {};
@@ -59,8 +80,15 @@ export function runHistory(target = coverageTarget(), main = workflowSha, token 
     if (event) return event;
     if (key === "workflows/workspace-e2e.yml") return Response.json(workflow);
     if (key.startsWith("workflows/987/runs?")) {
+      const page = listingPage(key, created);
+      assert.ok(page, "Underived run listing URL");
       const listing = records.map(record => record.run);
-      return Response.json({ total_count: listing.length, workflow_runs: listing });
+      const pages = Math.max(1, Math.ceil(listing.length / 100));
+      const body = { total_count: listing.length, workflow_runs: listing.slice((page - 1) * 100, page * 100) };
+      const headers = new Headers();
+      if (pages > 1) headers.set("link", decoyLinks(page, pages));
+      hooks.page?.({ page, body, headers, calls });
+      return Response.json(body, { headers });
     }
     for (const { run, jobs } of records) {
       const here = "runs/" + run.id;
@@ -71,8 +99,12 @@ export function runHistory(target = coverageTarget(), main = workflowSha, token 
     assert.fail("Unexpected GitHub request");
   };
   const input = {
-    target, workflowSha: main, workflowId: "987", created: "2026-04-04T15:00:00.189455Z",
+    target, workflowSha: main, workflowId: "987", created,
     request, githubToken: token,
   };
-  return { calls, records, hooks, workflow, make, input };
+  // Valid runs for other PRs, sharing the protected workflow listing.
+  const neighbors = count => {
+    for (let index = 0; index < count; index++) make({ forTarget: coverageTarget(String(1000 + records.length)), start: 2 });
+  };
+  return { calls, records, hooks, workflow, make, neighbors, input };
 }

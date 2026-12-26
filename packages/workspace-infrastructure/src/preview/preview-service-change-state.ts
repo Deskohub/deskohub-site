@@ -476,13 +476,14 @@ const objectBackend = (
 
   /** The marker stands, every row was read and nothing is in flight. */
   const markerStands = () =>
-    !closed && phase === "updating" && !busy && allRead() && stage.hasLease();
+    !closed && phase === "updating" && !busy && allRead();
 
   /** Checks ownership under the exclusion; `pin` runs there when it holds. */
   const checkOwnership = (pin?: RowObject) =>
     exclusive(
       Effect.gen(function* () {
-        if (!markerStands()) return false;
+        // A renewal temporarily clears the generation until its upload settles.
+        if (!markerStands() || !stage.hasLease()) return false;
         const holds = (yield* owned) && markerStands();
         proven = holds && pin === undefined;
         if (holds && pin !== undefined) pinned = pin;

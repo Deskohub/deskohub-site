@@ -26,6 +26,7 @@ export type ReservationRestorationFailureReason =
   | "refund_acknowledgement_required"
   | "refund_check_failed"
   | "table_unavailable"
+  | "entry_unavailable"
   | "changed_in_dotypos"
   | "dotypos_failed"
   | "access_uncertain"

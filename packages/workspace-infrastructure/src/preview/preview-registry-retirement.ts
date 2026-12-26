@@ -271,7 +271,7 @@ const retire = Effect.fn("RetirePreviewRegistry")(function* ({
     Effect.provideService(Stage, stack.stage),
     Effect.provideService(Stack, stack)
   );
-  const rows = state.confirmed();
+  const rows = yield* state.verifiedGenerations;
   if (!applied || !rows || Reflect.ownKeys(rows).length !== 0) return;
   return Object.freeze({
     generations: Object.freeze({}),

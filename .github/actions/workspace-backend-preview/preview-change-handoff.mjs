@@ -1,3 +1,4 @@
+import { previewCallbackOriginFingerprint } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 // One incoming commit, one durable handoff outside the closure records.
 // The serving ledger row is retained until a reviewed dispatch has proved
 // a quiet stage and preserved that identity. Never retry either write.
@@ -29,7 +30,10 @@ function dispatch(input, write) {
   const approvalWriterToken = write ? input.approvalWriterToken : undefined;
   const authorizeHandoff = write ? input.authorizeHandoff : undefined;
   if (!desired || (write && typeof authorizeHandoff !== "function")) return;
-  const tokens = [context.approvalAccessToken, context.sandboxAccessToken, changeAccessToken];
+  const tokens = [
+    context.approvalAccessToken, context.sandboxAccessToken, changeAccessToken,
+    context.receiptAccessToken, context.deploymentRequestToken,
+  ];
   if (progressAccessToken !== undefined) tokens.push(progressAccessToken);
   if (write) tokens.push(approvalWriterToken);
   if (!distinctAccessTokens(tokens)) return;
@@ -56,7 +60,10 @@ function handoffEntry({ review, target, stage, scope }, stored) {
     vercel_deployment_id: nextApproval.vercel_deployment_id,
     neon_project_id: nextApproval.neon_project_id, neon_branch_id: nextApproval.neon_branch_id,
     previous_head_sha: approval.head_sha, previous_deployment_id: approval.vercel_deployment_id,
-    previous_image_digest: target.expected.rollout.image_digest, writer_endpoint: target.expected.writerEndpoint,
+    previous_image_digest: target.expected.rollout.image_digest,
+    previous_callback_origin_digest: target.expected.callbackOriginDigest,
+    callback_origin_digest: previewCallbackOriginFingerprint(change.nextBinding.deployment_origin),
+    writer_endpoint: target.expected.writerEndpoint,
     approval_generation: source.approval_generation, build_generation: target.expected.rollout.build_generation,
     previous_digest: evidenceDigest({ source, nextApproval, previous: drainIdentity(target, stage) }),
     workflow_id: source.workflow_id, run_id: source.run_id, run_attempt: source.run_attempt,
@@ -77,7 +84,7 @@ async function previousAssets(journal, proof, entry) {
   const chain = await readRolloutHistory(source, scope.approval, entry.workflow_id);
   if (!chain) return false;
   const history = extendRolloutHistory(chain.history, outgoingHead(entry), proof.review.change.nextApproval);
-  if (!history) return false;
+  if (!history || history.some(head => head.callback_origin_digest === entry.callback_origin_digest)) return false;
   const {accessToken, request} = scope.reader;
   const reader = { desired: journal.desired, accessToken, request, history };
   const [images, revisions] = await Promise.all([

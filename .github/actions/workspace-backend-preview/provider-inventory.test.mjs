@@ -15,7 +15,7 @@ import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { claimPreviewBuild, releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { desiredPreviewEnvironment, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { desiredPreviewEnvironment, previewEnvironmentQueueTopics, previewRecordStack } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import { revalidatePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
@@ -701,7 +701,9 @@ describe("per-PR build ownership across sandbox reads", () => {
         if (url.pathname === "/repos/Deskohub/deskohub-site/actions/runs/501/approvals") {
           return Response.json([review]);
         }
-        if (url.host !== "storage.googleapis.com") {
+        if (url.host !== "storage.googleapis.com" ||
+            init.headers?.Authorization === "Bearer " + options.deploymentRequestToken ||
+            init.headers?.Authorization === "Bearer " + options.receiptAccessToken) {
           assert.doesNotMatch(JSON.stringify(init), /stub-writer/);
           return options.request(input, init);
         }
@@ -714,6 +716,10 @@ describe("per-PR build ownership across sandbox reads", () => {
               return Response.json({ items: [{ bucket, name: prefix, generation: candidate.entry.generation }] });
             }
             const { state } = requested.environment.resources;
+            if (prefix === previewRecordStack + "/" + state.stage + "/") {
+              store.recordReads = (store.recordReads ?? 0) + 1;
+              return store.runtime?.(prefix, store.recordReads) ?? Response.json({});
+            }
             assert.equal(prefix, state.stack + "/" + state.stage + "/");
             store.stageReads = (store.stageReads ?? 0) + 1;
             return store.stage?.(prefix, store.stageReads) ?? Response.json({});
@@ -965,6 +971,14 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   for (const [name, change] of Object.entries({
+    "a record container": ({ store }) => {
+      store.runtime = (prefix) => Response.json({ items: [{ name: prefix + "record.json" }] });
+    },
+    "a record lease on the second read": ({ store }) => {
+      store.runtime = (prefix, count) => count === 1 ? Response.json({}) :
+        Response.json({ items: [{ name: prefix + "__lease__.json" }] });
+    },
+    "an incomplete record listing": ({store}) => { store.runtime = () => Response.json({ nextPageToken: "more" }); },
     "only a deploy lease": ({ store }) => { store.stage = (prefix) => Response.json({ items: [{ name: prefix + ".lock" }] }); },
     "a service row on the second read": ({ store }) => {
       store.stage = (prefix, count) => count === 1 ? Response.json({}) :
@@ -1002,6 +1016,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(await recordPreviewApproval(input), { state: "approved", generation: "988" });
     assert.deepEqual(store.record.approvals, [rows[1], rows[0]]);
     assert.equal(store.stageReads, 2);
+    assert.equal(store.recordReads, 2);
     assert.equal(store.writes, 1);
   });
 
@@ -1273,9 +1288,9 @@ describe("per-PR build ownership across sandbox reads", () => {
       { state: "refused", reason: "preview-not-verified-empty" }, { state: "empty" }, invalid,
     ]);
     assert.deepEqual(await own.controller.prepareProbe(first), invalid);
-    assert.equal(sibling.calls[0], "stage");
-    assert.equal(sibling.calls.at(-1), "stage");
-    assert.deepEqual(sibling.calls.slice(1, -1).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
+    assert.deepEqual(sibling.calls.slice(0, 2), ["stage", "record"]);
+    assert.deepEqual(sibling.calls.slice(-2), ["stage", "record"]);
+    assert.deepEqual(sibling.calls.slice(2, -2).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
     assert.deepEqual(sibling.reads, { leases: 6, approvals: 6 });
     assert.deepEqual(suite.writes, []);
   });
@@ -1307,7 +1322,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         index === when ? { items: [{ name: "unexpected" }] } : undefined);
       assert.deepEqual(await controller.inspectInitialProvision(await controller.planRollout()),
         { state: "refused", reason: "stage-not-verified-empty" });
-      assert.equal(calls.length, when === 1 ? 1 : 7);
+      assert.equal(calls.length, when === 1 ? 2 : 9);
     }
   });
 
@@ -1323,7 +1338,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         if (change === "build") candidate.entry.generation = "1234";
       });
       const result = await controller.inspectInitialProvision(await controller.planRollout());
-      assert.equal(calls.length, 7);
+      assert.equal(calls.length, 9);
       assert.equal(result.state, "refused", change);
       if (change === "build") assert.equal(result.reason, "rollout-changed");
       assert.deepEqual(suite.writes, []);
@@ -1704,6 +1719,9 @@ describe("per-PR build ownership across sandbox reads", () => {
     }],
     ["changed database policy", "database-access-unverified", (own) => { own.accessPolicy.bindings = []; }],
     ["disabled database version", "database-version-unverified", (own) => { own.metadata.state = "DISABLED"; }],
+    ["a missing settings container", "settings-secret-unverified", (own) => { own.settings.live.name = "missing"; }],
+    ["a changed settings policy", "settings-access-unverified", (own) => { own.settingsPolicy.bindings = []; }],
+    ["a disabled settings version", "settings-version-unverified", (own) => { own.settingsVersion.state = "DISABLED"; }],
   ]) {
     test("update inspection refuses " + name, async () => {
       const { runs: [own], suite } = concurrentPreviews(undefined, true);
@@ -1731,6 +1749,8 @@ describe("per-PR build ownership across sandbox reads", () => {
       queues.putObject(frontend.key, frontend.row);
     }],
     ["policy etag", "rollout-changed", (own) => { own.accessPolicy.etag = "changed"; }],
+    ["settings policy etag", "rollout-changed", (own) => { own.settingsPolicy.etag = "AQID"; }],
+    ["settings version etag", "rollout-changed", (own) => { own.settingsVersion.etag = '"another"'; }],
     ["new tasks", "queue-draining", (own, queues) => {
       queues.tasks.set(queueName(own.desired, "workspace-cache-invalidation"), { tasks: [{}] });
     }],
@@ -1957,6 +1977,23 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.equal(own.versionReads.length, 2);
       assert.deepEqual(suite.writes, []);
     }
+  });
+
+  test("a tasks worker cannot substitute a sibling callback at planning or reuse", async () => {
+    const { suite, runs, plans } = concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+    const [own, sibling] = runs;
+    const pin = run => run.deployed["tasks-worker"].revision.containers[0].env
+      .find(item => item.name === "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256");
+    const [first, second] = await plans();
+    assert.equal(first.action, "reuse");
+    assert.equal(second.action, "reuse");
+    assert.notEqual(pin(own).value, pin(sibling).value);
+    pin(own).value = pin(sibling).value;
+    const refusal = { state: "refused", reason: "binding-changed" };
+    assert.deepEqual(await own.controller.planRollout(), refusal);
+    assert.deepEqual(await own.controller.prepareProbe(first), refusal);
+    assert.equal((await sibling.controller.prepareProbe(second)).state, "prepared");
+    assert.deepEqual(suite.writes, []);
   });
 
   test("a database pin cannot change between planning and a probe, even on every role", async () => {
@@ -2817,4 +2854,99 @@ test("an invoker row or direct policy drift cannot authorize a probe, even at th
     assert.equal((await own.controller.recheckProbe(prepared)).state, "refused");
     assert.equal((await sibling.controller.prepareProbe(other)).state, "prepared");
   }
+});
+
+describe("standalone build provenance and closure history", () => {
+  const softDeleted = (name) => Response.json({
+    items: [{ bucket: "deskohub-workspace-sandbox-preview-environments-state", name, generation: "919" }],
+  });
+
+  test("claim, checkpoint, publish and release refuse missing, duplicate or unreadable journal access without writing", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    const base = suite.controller(candidate);
+    for (const token of ["deploymentRequestToken", "receiptAccessToken"]) {
+      for (const value of [
+        undefined, base.sandboxAccessToken, base.credentials.GH_TOKEN, base.credentials.NEON_API_KEY,
+        base.credentials.VERCEL_CLIENT_SECRET,
+        base[token === "deploymentRequestToken" ? "receiptAccessToken" : "deploymentRequestToken"],
+      ]) {
+        assert.deepEqual(await claimPreviewBuild({ ...base, [token]: value }), {
+          state: "refused", reason: "deployment-unverified",
+        });
+      }
+      const refused = async (input, init) =>
+        init?.headers?.Authorization === "Bearer " + base[token]
+          ? new Response(null, { status: 403 })
+          : base.request(input, init);
+      assert.deepEqual(await claimPreviewBuild({ ...base, request: refused }), {
+        state: "refused", reason: "deployment-unverified",
+      });
+    }
+    assert.deepEqual(suite.writes, []);
+
+    const { receipt } = await claimPreviewBuild(base);
+    assert.ok(receipt);
+    assert.equal(suite.writes.length, 1);
+
+    for (const prefix of [
+      "preview-deployment-confirmations/v1/",
+      "preview-drains/v1/",
+      "preview-drain-confirmations/v1/",
+    ]) {
+      const request = async (input, init) => {
+        const url = new URL(input);
+        if (url.host === "storage.googleapis.com" && url.searchParams.get("softDeleted") === "true" &&
+            url.searchParams.get("prefix")?.startsWith(prefix)) {
+          return softDeleted(url.searchParams.get("prefix"));
+        }
+        return base.request(input, init);
+      };
+      assert.deepEqual(await verifyPreviewBuildCheckpoint({ ...base, request, receipt, phase: "build" }), {
+        state: "refused", reason: "deployment-unverified",
+      }, prefix);
+      assert.deepEqual(await publishPreviewBuild({
+        ...base, request, receipt,
+        stageArtifact: async () => assert.fail("must not stage"),
+        pushImage: async () => assert.fail("must not push"),
+      }), { state: "refused", reason: "deployment-unverified" }, prefix);
+      const digest = suite.publish(candidate);
+      assert.deepEqual(await releasePreviewBuild({ ...base, request, receipt, publishedDigest: digest }), {
+        state: "refused", reason: "deployment-unverified",
+      }, prefix);
+      delete suite.images[candidate.requested.environment.version.image_tag];
+    }
+    assert.equal(suite.writes.length, 1);
+  });
+
+  test("claim and release refuse late drift before write without writing and refuse drift on readback", async () => {
+    for (const stage of ["before-write", "readback"]) {
+      const suite = setup();
+      const candidate = suite.add(1, sha("a"), null);
+      const base = suite.controller(candidate);
+      let damaged = false;
+      const request = async (input, init) => {
+        const url = new URL(input);
+        if (stage === "before-write" && url.hostname.endsWith("-docker.pkg.dev")) damaged = true;
+        if (damaged && url.host === "storage.googleapis.com" && url.searchParams.get("softDeleted") === "true" &&
+            url.searchParams.get("prefix")?.startsWith("preview-drains/v1/")) {
+          return softDeleted(url.searchParams.get("prefix"));
+        }
+        const response = await base.request(input, init);
+        if (stage === "readback" && url.host === "storage.googleapis.com" && init?.method === "POST") {
+          damaged = true;
+        }
+        return response;
+      };
+      const result = await claimPreviewBuild({ ...base, request });
+      assert.equal(result.state, "refused", stage);
+      if (stage === "before-write") {
+        assert.equal(result.reason, "unauthorized");
+        assert.deepEqual(suite.writes, []);
+      } else {
+        assert.equal(result.reason, "deployment-unverified");
+        assert.equal(suite.writes.length, 1);
+      }
+    }
+  });
 });

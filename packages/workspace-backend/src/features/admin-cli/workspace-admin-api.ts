@@ -82,6 +82,8 @@ import {
   DiscountRequestLedger,
   makeDiscountOperations,
 } from "../discounts/admin/discount-operations.service";
+import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
+import { PassWithdrawalNotFoundError } from "../passes/admin/pass-withdrawals";
 import { ReservationProductDetailsBackfill } from "../reservation/backend/reservation-product-details-backfill.service";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { AdministrationActionRecordLive } from "./administration-action-record";
@@ -172,6 +174,7 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
     const administration = yield* AdministrationService;
     const reservationAdministration = yield* ReservationAdministrationService;
     const withdrawals = yield* WithdrawalService;
+    const passWithdrawals = yield* PassWithdrawalAdministration;
     const reservationAccess = yield* ReservationAccessAdministration;
     const authentication = yield* CliAuthentication;
     const discounts = yield* DiscountAdministration;
@@ -197,14 +200,28 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               .pipe(
                 Effect.flatMap((source) => administration.loadOverview(source))
               ),
+            attentionNeeded: administration.countReservationsNeedingAttention(),
             refundsNeeded: administration.countReservationsNeedingRefund(),
+            heldPassWithdrawals: passWithdrawals.countHeld(),
           },
           { concurrency: "unbounded" }
         ).pipe(
-          Effect.map(({ overview, refundsNeeded }) => ({
-            ...overview,
-            refundAttention: { unavailable: false, value: refundsNeeded },
-          })),
+          Effect.map(
+            ({
+              attentionNeeded,
+              overview,
+              refundsNeeded,
+              heldPassWithdrawals,
+            }) => ({
+              ...overview,
+              attention: { unavailable: false, value: attentionNeeded },
+              refundAttention: { unavailable: false, value: refundsNeeded },
+              passWithdrawalAttention: {
+                unavailable: false,
+                value: heldPassWithdrawals,
+              },
+            })
+          ),
           mapServiceFailure
         )
       )
@@ -286,6 +303,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               ...(payload.confirmedConsequences && {
                 confirmedConsequences: payload.confirmedConsequences,
               }),
+              ...(payload.dotyposCancellation && {
+                dotyposCancellation: payload.dotyposCancellation,
+              }),
               force: payload.force ?? false,
               reservationId: params.reservationId,
               sendCancellationEmail: payload.sendCancellationEmail,
@@ -334,6 +354,20 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             cause instanceof ReservationWithdrawalNotFoundError
               ? new CliResourceNotFound({
                   message: "The reservation has no customer withdrawal.",
+                })
+              : makeServiceUnavailable()
+          )
+        )
+      )
+      .handle("listHeldPassWithdrawals", () =>
+        passWithdrawals.listHeld().pipe(mapServiceFailure)
+      )
+      .handle("retryPassWithdrawal", ({ params }) =>
+        passWithdrawals.retry(params.passId).pipe(
+          mapAdministrationApiFailure((cause) =>
+            cause instanceof PassWithdrawalNotFoundError
+              ? new CliResourceNotFound({
+                  message: "The pass has no customer withdrawal.",
                 })
               : makeServiceUnavailable()
           )
@@ -807,7 +841,8 @@ export const CliSessionAdministrationAuthenticationLive = Layer.effect(
 
 type InvoiceAdministration = typeof InvoiceAdministrationService.Service;
 
-// Released v1 clients validate a closed set of invoice sources.
+// Released v1 clients validate a closed set of invoice sources; `passProduct`
+// names a pass purchase to the newer ones.
 const toV1Invoice = <
   Invoice extends Pick<InvoiceAdministrationListItem, "source">,
 >(

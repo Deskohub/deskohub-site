@@ -6,11 +6,13 @@ import type {
 } from "@deskohub/workspace-customer-api";
 import { subscriptionHandoffs } from "@deskohub/workspace-ports";
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { Exit } from "effect";
+import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { AsyncView, viewErrorOf } from "../customer-api/async-view";
+import { sharedViewErrorMessage } from "../customer-api/customer-view-error-message";
+import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { formatMoney } from "../i18n/money-format";
@@ -20,12 +22,14 @@ import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Button } from "../ui/controls";
 import { SectionHeader } from "../ui/list";
+import { Notice } from "../ui/notice";
 import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
 import { useToast } from "../ui/toast";
 import { space } from "../ui/tokens";
 import { passDate, passTierName } from "./pass-copy";
 import {
+  type AutoRenewalCancellation,
   cancelUnlimitedAutoRenewalAtom,
   unlimitedAutoRenewalsAtom,
 } from "./pass-reads";
@@ -49,9 +53,12 @@ export function UnlimitedAutoRenewalControls({
     mode: "promiseExit",
   });
   const [target, setTarget] = useState<CustomerUnlimitedAutoRenewal>();
+  // Charges may go on, so this stays until the renewal shows as stopped.
+  const [unsettled, setUnsettled] = useState<UnsettledRenewal>();
   const openAndRefresh = useWorkspaceHandoff(refresh);
 
   const cancelRenewal = async (passId: typeof CustomerPassId.Type) => {
+    setUnsettled(undefined);
     const outcome = await cancel({ orderId: passId, locale });
     if (Exit.isSuccess(outcome)) {
       setTarget((selected) =>
@@ -71,11 +78,11 @@ export function UnlimitedAutoRenewalControls({
         });
         return;
       }
-      if (outcome.value.status === "unconfirmed") {
-        toast.show({
-          message: m.passes_renewal_cancel_unconfirmed({}, { locale }),
-          tone: "neutral",
-        });
+      if (
+        outcome.value.status === "not-stopped" ||
+        outcome.value.status === "unconfirmed"
+      ) {
+        setUnsettled({ passId, outcome: outcome.value });
         return;
       }
       toast.show({
@@ -119,14 +126,32 @@ export function UnlimitedAutoRenewalControls({
   const renewalError = AsyncResult.isFailure(renewals)
     ? viewErrorOf(renewals.cause)
     : undefined;
+  // The warning belongs beside the renewal's own button. Without its card,
+  // it stands alone, and there is nothing left to press.
+  const unlisted =
+    unsettled !== undefined &&
+    !Option.exists(AsyncResult.value(renewals), (current) =>
+      current.renewals.some(({ orderId }) => orderId === unsettled.passId)
+    );
+  const unlistedWarning = (
+    <Notice
+      tone="warning"
+      message={
+        unlisted
+          ? m.passes_renewal_cancel_unconfirmed_after_reason({}, { locale })
+          : undefined
+      }
+    />
+  );
   if (
     renewalError?._tag === "FeatureUnavailable" ||
     renewalError?._tag === "NotFound"
   )
-    return null;
+    return unlistedWarning;
 
   return (
     <>
+      {unlistedWarning}
       <AsyncView
         result={renewals}
         onRetry={subscriptions.status}
@@ -141,6 +166,7 @@ export function UnlimitedAutoRenewalControls({
             locale={locale}
             passes={passes}
             subscriptions={subscriptions}
+            unsettled={unsettled}
             onRequestCancel={setTarget}
           />
         )}
@@ -162,6 +188,33 @@ export function UnlimitedAutoRenewalControls({
     </>
   );
 }
+
+type UnsettledCancellation = Extract<
+  AutoRenewalCancellation,
+  { readonly status: "not-stopped" | "unconfirmed" }
+>;
+
+interface UnsettledRenewal {
+  readonly passId: typeof CustomerPassId.Type;
+  readonly outcome: UnsettledCancellation;
+}
+
+const unsettledMessage = (
+  cancellation: UnsettledCancellation,
+  locale: AppLocale
+) => {
+  if (cancellation.status === "not-stopped")
+    return m.passes_renewal_not_stopped({}, { locale });
+  return Option.match(cancellation.reason, {
+    onNone: () => m.passes_renewal_cancel_unconfirmed({}, { locale }),
+    // What stopped the check stops another attempt too.
+    onSome: (error) =>
+      [
+        sharedViewErrorMessage(error, locale),
+        m.passes_renewal_cancel_unconfirmed_after_reason({}, { locale }),
+      ].join(" "),
+  });
+};
 
 function UnlimitedRenewalsSkeleton({
   locale,
@@ -198,12 +251,14 @@ function RenewalContent({
   locale,
   passes,
   subscriptions,
+  unsettled,
   onRequestCancel,
 }: {
   readonly data: CustomerUnlimitedAutoRenewals;
   readonly locale: ReturnType<typeof useAppLocale>;
   readonly passes: ReadonlyArray<CustomerHeldUnlimitedPass>;
   readonly subscriptions: CompleteUnlimitedSubscriptionBindings;
+  readonly unsettled: UnsettledRenewal | undefined;
   readonly onRequestCancel: (renewal: CustomerUnlimitedAutoRenewal) => void;
 }) {
   if (data.renewals.length === 0 && !data.enrollmentAvailable) return null;
@@ -219,6 +274,11 @@ function RenewalContent({
             pass={passes.find(({ passId }) => passId === renewal.orderId)}
             locale={locale}
             subscriptions={subscriptions}
+            unsettled={
+              unsettled?.passId === renewal.orderId
+                ? unsettled.outcome
+                : undefined
+            }
             onRequestCancel={onRequestCancel}
           />
         ))}
@@ -239,16 +299,22 @@ function RenewalCard({
   pass,
   renewal,
   subscriptions,
+  unsettled,
   onRequestCancel,
 }: {
   readonly locale: ReturnType<typeof useAppLocale>;
   readonly pass: CustomerHeldUnlimitedPass | undefined;
   readonly renewal: CustomerUnlimitedAutoRenewal;
   readonly subscriptions: CompleteUnlimitedSubscriptionBindings;
+  readonly unsettled: UnsettledCancellation | undefined;
   readonly onRequestCancel: (renewal: CustomerUnlimitedAutoRenewal) => void;
 }) {
   const toast = useToast();
   const pending = renewal.status === "pending";
+  const warning =
+    pending && unsettled !== undefined
+      ? unsettledMessage(unsettled, locale)
+      : undefined;
   const scheduleAvailable =
     renewal.nextRenewalOn !== undefined && renewal.amount !== undefined;
   const renewalStatus = () => {
@@ -288,38 +354,43 @@ function RenewalCard({
         <Text variant="bodySmall" tone="muted">
           {m.passes_renewal_scope({}, { locale })}
         </Text>
-        <View style={styles.actions}>
-          {pending && (
-            <>
-              <Button
-                label={m.legal_document_terms({}, { locale })}
-                size="small"
-                variant="text"
-                onPress={() =>
-                  openWorkspacePage(renewal.termsPath).catch(() =>
-                    toast.show({
-                      message: m.passes_renewal_open_failed({}, { locale }),
-                      tone: "neutral",
-                    })
-                  )
-                }
-              />
-              {renewal.canChangeCard && (
+        <View>
+          <View style={warning !== undefined && styles.warning}>
+            <Notice tone="warning" message={warning} />
+          </View>
+          <View style={styles.actions}>
+            {pending && (
+              <>
                 <Button
-                  label={m.passes_renewal_replace_card({}, { locale })}
+                  label={m.legal_document_terms({}, { locale })}
                   size="small"
-                  variant="secondary"
-                  onPress={() => subscriptions.changeCard(renewal.orderId)}
+                  variant="text"
+                  onPress={() =>
+                    openWorkspacePage(renewal.termsPath).catch(() =>
+                      toast.show({
+                        message: m.passes_renewal_open_failed({}, { locale }),
+                        tone: "neutral",
+                      })
+                    )
+                  }
                 />
-              )}
-              <Button
-                label={m.passes_renewal_cancel({}, { locale })}
-                size="small"
-                variant="dangerText"
-                onPress={() => onRequestCancel(renewal)}
-              />
-            </>
-          )}
+                {renewal.canChangeCard && (
+                  <Button
+                    label={m.passes_renewal_replace_card({}, { locale })}
+                    size="small"
+                    variant="secondary"
+                    onPress={() => subscriptions.changeCard(renewal.orderId)}
+                  />
+                )}
+                <Button
+                  label={m.passes_renewal_cancel({}, { locale })}
+                  size="small"
+                  variant="dangerText"
+                  onPress={() => onRequestCancel(renewal)}
+                />
+              </>
+            )}
+          </View>
         </View>
         {pending && renewal.canChangeCard && (
           <Text variant="bodySmall" tone="muted">
@@ -373,6 +444,7 @@ function EnrollmentCard({
 }
 
 const styles = StyleSheet.create({
+  warning: { marginBottom: space.md },
   list: { gap: space.md },
   card: { gap: space.md },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },

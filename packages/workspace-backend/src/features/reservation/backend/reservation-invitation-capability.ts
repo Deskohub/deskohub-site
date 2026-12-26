@@ -17,6 +17,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Data, Effect, Schema } from "effect";
 import { makeSignedClaims } from "../../../shared/backend/signed-claims";
+import { isWithinHeldLinkLifetime } from "./held-reservation-link";
 import {
   getReservationAccessTokenSecret,
   type ReservationAccessTokenOptions,
@@ -30,8 +31,9 @@ import {
 
 const invitationTokenPurpose = "reservation-invitation";
 const invitationCookiePurpose = "reservation-invitation-cookie";
-const invitationCookieNamePrefix = "__Host-deskohub-reservation-invitation-";
-/** How long an exchanged invitation keeps the browser in, as access does. */
+export const reservationInvitationCookieNamePrefix =
+  "__Host-deskohub-reservation-invitation-";
+/** How long an exchanged invitation counts on its own, as access does. */
 const invitationCookieMaxAgeMilliseconds = 24 * 60 * 60 * 1000;
 
 const invitationClaimsFields = {
@@ -163,7 +165,7 @@ export const openReservationInvitationToken = Effect.fn(
 export const getReservationInvitationCookieName = (
   orderId: WorkspaceReservationId
 ) =>
-  `${invitationCookieNamePrefix}${createHash("sha256")
+  `${reservationInvitationCookieNamePrefix}${createHash("sha256")
     .update(orderId)
     .digest("base64url")}`;
 
@@ -242,7 +244,10 @@ export const openReservationInvitationCookie = Effect.fn(
     readonly value: string;
     readonly orderId: WorkspaceReservationId;
   },
-  options: ReservationAccessTokenOptions = {}
+  options: ReservationAccessTokenOptions & {
+    /** Opens a cookie for as long as the browser keeps it, not one day. */
+    readonly held?: boolean;
+  } = {}
 ) {
   const claims = yield* invitationCookieClaims
     .open(input.value, secrets(options))
@@ -256,8 +261,11 @@ export const openReservationInvitationCookie = Effect.fn(
       )
     );
   const now = options.now?.() ?? Date.now();
+  const isOver = options.held
+    ? !isWithinHeldLinkLifetime(claims.issuedAtEpochMilliseconds, now)
+    : claims.expiresAtEpochMilliseconds <= now;
   if (
-    claims.expiresAtEpochMilliseconds <= now ||
+    isOver ||
     claims.expiresAtEpochMilliseconds - claims.issuedAtEpochMilliseconds >
       invitationCookieMaxAgeMilliseconds
   ) {

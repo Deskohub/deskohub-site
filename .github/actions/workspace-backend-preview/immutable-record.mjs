@@ -1,10 +1,11 @@
 // Shared shape and storage checks for the per-PR write-once records.
 // Each kind fixes its fields, key, binding and storage writer.
+import { hasOnlyGeneration, isUnused } from "./record-storage-history.mjs";
 import { Buffer } from "node:buffer";
 import { checkRecordBucket, readPinnedBytes } from "./build-record.mjs";
 import { accessTokenPattern, isObject, isUtcTimestamp, parseJson, refuse } from "./inventory-evidence.mjs";
 
-export const hexDigestPattern = /^[0-9a-f]{64}$/;
+export { hexDigestPattern } from "./inventory-evidence.mjs";
 
 /** An exact JavaScript `toISOString()` value: UTC with milliseconds. */
 export const isIsoInstant = (value) =>
@@ -66,8 +67,8 @@ export const readSoleGeneration = async ({ bucket, key, limit, accessToken, requ
     limit,
     withCreationTime: true,
   });
-  const { stored, softDeleted } = await readHistory({ key, accessToken, request });
-  if (stored.length !== 1 || stored[0] !== generation || softDeleted.length !== 0) return undefined;
+  const history = await readHistory({ key, accessToken, request });
+  if (!hasOnlyGeneration(history, generation)) return undefined;
   if (!isUtcTimestamp(createdAt, { fractionalSeconds: true })) return undefined;
   return { generation, bytes, createdAt };
 };
@@ -164,8 +165,7 @@ export const immutableJournal = ({ scopeOf, canonicalize, decode, limit, create,
       if (!target) return false;
       const { scope, accessToken, request } = target;
       await checkRecordBucket(request, accessToken, scope.bucket);
-      const { stored, softDeleted } = await readHistory({ key: scope.key, accessToken, request });
-      return stored.length === 0 && softDeleted.length === 0;
+      return isUnused(await readHistory({ key: scope.key, accessToken, request }));
     } catch {
       return false;
     }

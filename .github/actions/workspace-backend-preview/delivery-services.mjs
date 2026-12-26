@@ -130,6 +130,7 @@ const observeSurvivor = async (reader, plan, entry) => {
     value.database_branch_id !== binding.database_branch_id ||
     value.branch_tag !== desired.branch.backend_branch_tag ||
     value.database_endpoint !== binding.writer_endpoint ||
+    (entry.role === "tasks-worker" && value.callback_origin_digest !== binding.callback_origin_digest) ||
     (plan.history && (
       !routesOnly(service.traffic, desired, serviceName, tag) ||
       !routesOnly(service.trafficStatuses, desired, serviceName, tag)
@@ -234,7 +235,7 @@ export const readDeliveryServices = (options, afterStep, expected, accounts) =>
  * @param {string | null} afterStep
  * @param {Parameters<typeof readDeliveryServices>[2] & {
  *   history: readonly { head_sha: string, deployment_id: string, image_digest: string, database_branch_id: string,
- *     writer_endpoint: string }[] }} expected
+ *     writer_endpoint: string, callback_origin_digest: string }[] }} expected
  * @param {Parameters<typeof readDeliveryServices>[3]} accounts
  * @returns {Promise<{ identities: Record<string, string>, grants: Record<string, string>,
  *   generations: Record<string, string>, pins: Record<string, {uid:string,createTime:string,generation:string,etag:string}> } | undefined>}

@@ -8,7 +8,7 @@ import {
   registerStackDeclaration,
   type StackRegistration,
 } from "../stack-registration";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 import {
   type PreviewDatabasePin,
@@ -23,13 +23,14 @@ export interface PreviewProvisionRegistration {
 }
 
 // A first rollout registers the empty foundation without publishers: the
-// accounts, queues, access grants and an empty database secret container.
-// An update registers the complete publishing stack at the new image.
+// accounts, queues, access grants and empty database and settings secret
+// containers. An update registers the complete publishing stack at the new
+// image.
 const provisionDeclaration = (
   target: Effect.Success<ReturnType<typeof previewProvisionTarget>>
 ) =>
   target.action === "create"
-    ? declarePreviewEnvironmentDatabase({
+    ? declarePreviewEnvironmentSecrets({
         prNumber: Number(target.desired.resources.pr_number),
         mode: "draining",
       })

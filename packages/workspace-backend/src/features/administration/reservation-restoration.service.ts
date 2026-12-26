@@ -36,6 +36,10 @@ import { WorkspaceReservationEmailService } from "../checkout/backend/fulfillmen
 import { PaymentRefundService } from "../checkout/backend/payment/payment-refund.service";
 import { getRestorationBooking } from "../checkout/backend/reservation/restoration-booking";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
+import {
+  checkReleasedEntryPackClaim,
+  retakeReturnedEntryPackClaim,
+} from "../passes/backend/entry-pack-redemption";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import {
   type ReservationAuditAttempt,
@@ -144,7 +148,11 @@ const isRestorableAccess = (
  * plan it committed, or found that an earlier restore already finished.
  */
 type RestorationRecording = Data.TaggedEnum<{
-  Recorded: { readonly accessPlan: RestorableAccess };
+  Recorded: {
+    readonly accessPlan: RestorableAccess;
+    /** The booking took back the Entry pack entry its cancellation returned. */
+    readonly entryRetaken: boolean;
+  };
   AlreadyRestored: Record<never, never>;
 }>;
 
@@ -205,7 +213,7 @@ export class ReservationRestorationService extends Context.Service<
             );
           if (
             funding &&
-            (funding.claimStatus !== "consumed" ||
+            (funding.claimStatus === "reserved" ||
               funding.passStatus === "cancelled" ||
               funding.passStatus === "withdrawn" ||
               funding.passStatus === "void")
@@ -215,6 +223,22 @@ export class ReservationRestorationService extends Context.Service<
           return funding?.passId;
         }
       );
+
+      /**
+       * Refuses, before Dotypos is asked, a restore whose returned Entry pack
+       * entry can't pay for the day again. The restore's record takes it.
+       */
+      const requireReturnedEntryAvailable = (id: WorkspaceReservationId) =>
+        transaction(checkReleasedEntryPackClaim(id)).pipe(
+          Effect.mapError((cause) =>
+            restorationError(
+              cause._tag === "EntryPackUnavailableError"
+                ? "entry_unavailable"
+                : "details_unavailable",
+              cause
+            )
+          )
+        );
 
       /** Whether another reservation of the checkout session is active. */
       const hasActiveSuccessor = (reservation: WorkspaceReservation) =>
@@ -543,8 +567,8 @@ export class ReservationRestorationService extends Context.Service<
       /**
        * Records the restore in one transaction, after Dotypos confirmed the
        * reservation again: locks and plans its access grant, confirms the
-       * reservation, checks the refunds Nexi recorded since, and retracts
-       * the cancellation's event.
+       * reservation, takes back a returned Entry pack entry, checks the
+       * refunds Nexi recorded since, and retracts the cancellation's event.
        */
       const recordRestoration = (input: {
         readonly audit: ReservationAuditAttempt;
@@ -562,6 +586,9 @@ export class ReservationRestorationService extends Context.Service<
             ),
             Effect.bind("accessPlan", prepareAccess),
             Effect.bind("restored", confirmReservation),
+            Effect.bind("entryRetaken", ({ reservationId }) =>
+              retakeReturnedEntryPackClaim(reservationId)
+            ),
             Effect.tap(({ restored, acknowledgeRefundedPayment }) =>
               requireRefundAcknowledgement({
                 attempts: restored.paymentAttempts,
@@ -569,8 +596,8 @@ export class ReservationRestorationService extends Context.Service<
               })
             ),
             Effect.tap(retractCancellation),
-            Effect.map(({ accessPlan }) =>
-              RestorationRecording.Recorded({ accessPlan })
+            Effect.map(({ accessPlan, entryRetaken }) =>
+              RestorationRecording.Recorded({ accessPlan, entryRetaken })
             )
           )
         ).pipe(
@@ -579,6 +606,8 @@ export class ReservationRestorationService extends Context.Service<
               Effect.fail(restorationError("record_failed", cause)),
             SqlError: (cause) =>
               Effect.fail(restorationError("record_failed", cause)),
+            EntryPackUnavailableError: (cause) =>
+              Effect.fail(restorationError("entry_unavailable", cause)),
           })
         );
 
@@ -604,14 +633,18 @@ export class ReservationRestorationService extends Context.Service<
 
       /**
        * Whether the reread reservation is still the cancellation the restore
-       * read while another reservation of its checkout session is active:
-       * only then is the Dotypos confirmation still this restore's own
-       * write, not a later restore's booking.
+       * read, and nothing else can have confirmed it in Dotypos since, so the
+       * confirmation there is this restore's own write. For a superseded
+       * reservation that takes another active one of its checkout session. A
+       * restore without its entry still holds the pack's lock, which every
+       * restore of the booking takes.
        */
-      const isStillSuperseded = ({
+      const isOwnWriteLeft = ({
+        refusal,
         reread,
         cancellation,
       }: {
+        readonly refusal: FinalizeRefusal;
         readonly reread: RereadReservation;
         readonly cancellation: RestorableCancellation;
       }) =>
@@ -625,39 +658,43 @@ export class ReservationRestorationService extends Context.Service<
           {
             onNone: () => Effect.succeed(false),
             onSome: (reservation) =>
-              hasActiveSuccessor(reservation).pipe(
-                Effect.orElseSucceed(() => false)
-              ),
+              isEntryRefusal(refusal)
+                ? Effect.succeed(true)
+                : hasActiveSuccessor(reservation).pipe(
+                    Effect.orElseSucceed(() => false)
+                  ),
           }
         );
 
       /**
        * Cancels this restore's own Dotypos write again after another
-       * reservation took the checkout session, so Dotypos holds only the
-       * session's active reservation. A confirmation the restore found
+       * reservation took the checkout session or the Entry pack entry, so
+       * Dotypos holds only what is booked. A confirmation the restore found
        * already made isn't its own to undo. Whether it compensated.
        */
-      const compensateSupersededRestore = ({
+      const compensateTakenRestore = ({
         dotyposRestore,
         cancellation,
+        refusal,
         reread,
       }: {
         readonly dotyposRestore: RestoreCancelledReservationResult;
         readonly cancellation: RestorableCancellation;
+        readonly refusal: FinalizeRefusal;
         readonly reread: RereadReservation;
       }) =>
         Match.valueTags(dotyposRestore, {
           AlreadyConfirmed: () => Effect.succeed(false),
           Restored: () =>
-            isStillSuperseded({ reread, cancellation }).pipe(
-              Effect.flatMap((superseded) =>
-                superseded
+            isOwnWriteLeft({ refusal, reread, cancellation }).pipe(
+              Effect.flatMap((ownWriteLeft) =>
+                ownWriteLeft
                   ? dotypos
                       .cancelReservation(cancellation.dotyposReservationId)
                       .pipe(
                         Effect.catch((cancelCause) =>
                           Effect.logError(
-                            "A superseded restore left its reservation confirmed in Dotypos while Workspace keeps it cancelled; an operator must cancel it in Dotypos.",
+                            "A refused restore left its reservation confirmed in Dotypos while Workspace keeps it cancelled; an operator must cancel it in Dotypos.",
                             cancelCause
                           )
                         ),
@@ -695,7 +732,7 @@ export class ReservationRestorationService extends Context.Service<
       /**
        * Refuses a restore after its Dotypos write. Dotypos then holds the
        * reservation CONFIRMED while Workspace keeps it cancelled, unless a
-       * superseded restore cancelled its own write again, so that mismatch
+       * restore that lost its place cancelled its own write again, so that mismatch
        * is logged for an operator.
        */
       const refuseRestoration = (input: {
@@ -707,8 +744,9 @@ export class ReservationRestorationService extends Context.Service<
         Effect.all({
           error: getFinalizeRefusal(input),
           compensated:
-            input.refusal._tag === "WorkspaceReservationSessionTakenError"
-              ? compensateSupersededRestore(input)
+            input.refusal._tag === "WorkspaceReservationSessionTakenError" ||
+            isEntryRefusal(input.refusal)
+              ? compensateTakenRestore(input)
               : Effect.succeed(false),
         }).pipe(
           Effect.tap(({ error, compensated }) =>
@@ -810,8 +848,10 @@ export class ReservationRestorationService extends Context.Service<
 
       const sendRestorationEmail = (input: {
         readonly reservation: WorkspaceReservation;
+        readonly cancelledAt: Temporal.Instant;
         readonly send: boolean;
         readonly accessReissued: boolean;
+        readonly entryRetaken: boolean;
       }) =>
         Match.value(input).pipe(
           Match.when({ send: false }, () =>
@@ -821,39 +861,46 @@ export class ReservationRestorationService extends Context.Service<
             ({ reservation }) => reservation.cancellationEmailSentAt === null,
             () => Effect.succeed("not_available" as const)
           ),
-          Match.orElse(({ reservation, accessReissued }) =>
-            reservationDetails.getReservation(reservation.id).pipe(
-              Effect.flatMap((details) =>
-                emails.sendRestorationEmail({
-                  reservation: details,
-                  accessReissued,
-                })
-              ),
-              Effect.as("sent" as const),
-              Effect.catch((cause) =>
-                Effect.logWarning(
-                  "The restoration email could not be sent.",
-                  cause
-                ).pipe(Effect.as("failed" as const))
+          Match.orElse(
+            ({ reservation, cancelledAt, accessReissued, entryRetaken }) =>
+              reservationDetails.getReservation(reservation.id).pipe(
+                Effect.flatMap((details) =>
+                  emails.sendRestorationEmail({
+                    reservation: details,
+                    cancelledAt,
+                    accessReissued,
+                    entryRetaken,
+                  })
+                ),
+                Effect.as("sent" as const),
+                Effect.catch((cause) =>
+                  Effect.logWarning(
+                    "The restoration email could not be sent.",
+                    cause
+                  ).pipe(Effect.as("failed" as const))
+                )
               )
-            )
           )
         );
 
       /** Issues the restored reservation's access and tells its customer, once the restore is recorded. */
       const completeRestoration = (input: {
         readonly reservation: WorkspaceReservation;
+        readonly cancellation: RestorableCancellation;
         readonly span: HeldSpan;
         readonly accessPlan: RestorableAccess;
+        readonly entryRetaken: boolean;
         readonly sendRestorationEmail: boolean;
       }) =>
         Effect.succeed(input).pipe(
           Effect.bind("accessOutcome", issueAccess),
-          Effect.bind("email", ({ reservation, accessOutcome }) =>
+          Effect.bind("email", ({ reservation, cancellation, accessOutcome }) =>
             sendRestorationEmail({
               reservation,
+              cancelledAt: cancellation.cancelledAt,
               send: input.sendRestorationEmail,
               accessReissued: accessOutcome === "issued",
+              entryRetaken: input.entryRetaken,
             })
           ),
           Effect.map(
@@ -893,7 +940,13 @@ export class ReservationRestorationService extends Context.Service<
           Effect.flatMap((restoration) => {
             const performRestore = Effect.succeed(restoration).pipe(
               Effect.tap(({ reservation }) =>
-                readRestorablePackFunding(reservation.id)
+                readRestorablePackFunding(reservation.id).pipe(
+                  Effect.flatMap((packId) =>
+                    packId
+                      ? requireReturnedEntryAvailable(reservation.id)
+                      : Effect.void
+                  )
+                )
               ),
               Effect.tap(requireTableAvailable),
               Effect.bind("audit", ({ actor }) => startReservationAudit(actor)),
@@ -935,8 +988,12 @@ export class ReservationRestorationService extends Context.Service<
           }),
           Effect.flatMap((restoration) =>
             Match.valueTags(restoration.recording, {
-              Recorded: ({ accessPlan }) =>
-                completeRestoration({ ...restoration, accessPlan }),
+              Recorded: ({ accessPlan, entryRetaken }) =>
+                completeRestoration({
+                  ...restoration,
+                  accessPlan,
+                  entryRetaken,
+                }),
               AlreadyRestored: () => Effect.succeed(alreadyConfirmed),
             })
           )
@@ -984,6 +1041,11 @@ const booksCustomer = (
   booking: DotyposReservationBooking
 ) => reservation._customerId === booking.customerId;
 
+/** Whether the booking's returned Entry pack entry can't pay for it again. */
+const isEntryRefusal = (refusal: FinalizeRefusal) =>
+  refusal._tag === "ReservationAdministrationError" &&
+  refusal.reason === "entry_unavailable";
+
 const restorationErrorCodes = {
   not_found: "not_found",
   invalid_state: "not_restorable",
@@ -991,6 +1053,7 @@ const restorationErrorCodes = {
   superseded: "not_restorable",
   refund_acknowledgement_required: "not_restorable",
   table_unavailable: "not_restorable",
+  entry_unavailable: "not_restorable",
   changed_in_dotypos: "not_restorable",
   access_uncertain: "not_restorable",
   refund_check_failed: "restoration_failed",
@@ -1016,6 +1079,8 @@ const restorationErrorMessages = {
     "Another reservation of the same checkout replaced this one, so it cannot be restored.",
   table_unavailable:
     "The reservation's table is no longer free for its time, so it cannot be restored.",
+  entry_unavailable:
+    "The reservation's Entry pack can no longer pay for its day, so it cannot be restored.",
   changed_in_dotypos:
     "Dotypos no longer holds the cancelled booking, so the reservation cannot be restored.",
   access_uncertain:

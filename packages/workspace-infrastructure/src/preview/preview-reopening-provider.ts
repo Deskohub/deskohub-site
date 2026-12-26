@@ -15,6 +15,7 @@
 // refusal, error status, conflict or doubt closes the provider: there is no
 // retry or adoption. Only that one resource's policy requests are served.
 
+import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
 import {
   previewAccountLogicalIds,
   previewAdmissionGrants,
@@ -22,10 +23,12 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { isIamPolicyEtag } from "@deskohub/workspace-cloud-run/preview-provider";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { previewDirectGrantPolicy } from "./preview-direct-grant-policy";
-import { firstCreateTransport } from "./preview-first-create-provider";
+import {
+  deploymentProviderFields,
+  firstCreateTransport,
+} from "./preview-first-create-provider";
 import { previewInitialServiceTargets } from "./preview-initial-service-policy";
 import type { PreviewProviderInput } from "./preview-provider-http";
 
@@ -60,43 +63,19 @@ const steps = {
 
 const decodeRequest = Schema.decodeUnknownOption(
   Schema.Struct({
-    prNumber: Schema.Number,
-    deploymentId: Schema.String,
+    ...deploymentProviderFields,
     step: PreviewAdmissionStep,
     policyEtag: Schema.String.check(Schema.makeFilter(isIamPolicyEtag)),
-    accessToken: Schema.declare(
-      (u): u is PreviewReopeningRequest["accessToken"] => Redacted.isRedacted(u)
-    ),
-    request: Schema.declare(
-      (u): u is PreviewReopeningRequest["request"] => u instanceof Function
-    ),
-    authorize: Schema.declare(
-      (u): u is PreviewReopeningRequest["authorize"] => u instanceof Function
-    ),
   }),
   { onExcessProperty: "error" }
 );
 
-/**
- * A copy of a plain object holding exactly the request's own data
- * properties, or undefined. Throws for anything but an object.
- */
-const copyRequest = (input: PreviewReopeningRequest) => {
-  const prototype = Object.getPrototypeOf(input);
-  // Never run an accessor, and accept no symbol or inherited key.
-  if (
-    (prototype !== Object.prototype && prototype !== null) ||
-    Object.getOwnPropertySymbols(input).length !== 0 ||
-    !Object.values(Object.getOwnPropertyDescriptors(input)).every(
-      (descriptor) => "value" in descriptor
-    )
-  )
-    return;
-  return Option.getOrUndefined(decodeRequest(input));
-};
-
 const build = (input: PreviewReopeningRequest) => {
-  const copied = copyRequest(input);
+  const fields = ownDataFields(input);
+  const copied =
+    fields === undefined
+      ? undefined
+      : Option.getOrUndefined(decodeRequest(fields));
   if (copied === undefined) return;
   const {
     prNumber,

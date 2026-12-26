@@ -2,10 +2,15 @@ import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import * as Effect from "effect/Effect";
 import {
-  backendPlainVariables,
-  optionalSecrets,
-  productionStackConfig,
-} from "./production-stack-config";
+  missingProductionSettings,
+  productionBackendSettings,
+} from "../src/config/production-backend-settings";
+import {
+  decodeWorkspaceStackConfig,
+  ImageDigest,
+} from "../src/config/stack-config";
+import { containers } from "../src/resources/service-declarations";
+import { productionStackConfig } from "./production-stack-config";
 
 const inputs = {
   stateBucket: "deskohub-workspace-production-workspace-state",
@@ -212,7 +217,6 @@ test("carries configured plain backend settings", async () => {
         ...inputs,
         optionalSecretVersions: { FIO_RECEIVING_ACCOUNTS: "2" },
         backendEnvironment: {
-          FIO_QR_PAYMENTS_ENABLED: "true",
           WORKSPACE_PAYMENT_PROVIDER: "nexi",
           DOTYPOS_API_TIMEOUT: "30000",
         },
@@ -220,51 +224,8 @@ test("carries configured plain backend settings", async () => {
     )
   );
   expect(config.backendEnvironment).toEqual({
-    FIO_QR_PAYMENTS_ENABLED: "true",
     WORKSPACE_PAYMENT_PROVIDER: "nexi",
     DOTYPOS_API_TIMEOUT: "30000",
-  });
-});
-
-test("fails closed on enabled fio payments without receiving accounts", async () => {
-  await expect(
-    Effect.runPromise(
-      productionStackConfig({
-        ...inputs,
-        backendEnvironment: { FIO_QR_PAYMENTS_ENABLED: "true" },
-      })
-    )
-  ).rejects.toThrow();
-  // Disabled fio needs no accounts.
-  await Effect.runPromise(
-    productionStackConfig({
-      ...inputs,
-      backendEnvironment: { FIO_QR_PAYMENTS_ENABLED: "false" },
-    })
-  );
-});
-
-test("fails closed on Cloudinary credentials without the cloud name", async () => {
-  const cloudinary = {
-    ...inputs,
-    optionalSecretVersions: {
-      CLOUDINARY_API_KEY: "1",
-      CLOUDINARY_API_SECRET: "1",
-    },
-  };
-  await expect(
-    Effect.runPromise(productionStackConfig(cloudinary))
-  ).rejects.toThrow();
-  const config = JSON.parse(
-    await Effect.runPromise(
-      productionStackConfig({
-        ...cloudinary,
-        backendEnvironment: { NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic" },
-      })
-    )
-  );
-  expect(config.backendEnvironment).toEqual({
-    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "synthetic",
   });
 });
 
@@ -339,61 +300,158 @@ test("prints the immutable GitHub and production-only Vercel trust in a dry run"
   );
 });
 
+const plainSettings = {
+  ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
+  DOTYPOS_API_TIMEOUT: "30000",
+  DOTYPOS_API_URL: "https://dotypos.example.test",
+  EMAIL_CAMPAIGN_ADMIN_INBOX: testEmailAddress("admin"),
+  EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
+  EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
+  IGLOOHOME_API_TIMEOUT: "10000",
+  IGLOOHOME_API_URL: "https://igloohome.example.test",
+  IGLOOHOME_AUTH_URL: "https://auth.igloohome.example.test",
+  NEXI_API_ORIGIN: "https://nexi.example.test",
+  NEXI_CHECKOUT_CURRENCY_OVERRIDE: "EUR",
+  NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_synthetic",
+  POSTHOG_API_HOST: "https://posthog.example.test",
+  POSTHOG_INGEST_HOST: "https://ingest.example.test",
+  POSTHOG_PROJECT_ID: "1",
+  WORKSPACE_CACHE_INVALIDATION_ENABLED: "true",
+  WORKSPACE_PAYMENT_PROVIDER: "nexi",
+  WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.deskohub.cz",
+};
+
+const deploySettings = Object.entries(productionBackendSettings).flatMap(
+  ([name, setting]) => (setting.from === "deploy" ? [{ name, ...setting }] : [])
+);
+
+/** A deploy job that supplies every setting, optional ones included. */
+const completeEnvironment = {
+  GCP_PRODUCTION_STATE_BUCKET: inputs.stateBucket,
+  GCP_PRODUCTION_ALERT_CHANNELS: inputs.alertChannels.join(","),
+  ...Object.fromEntries(
+    deploySettings.map(({ variable }) => [
+      variable,
+      new Map(Object.entries(plainSettings)).get(variable) ??
+        (variable.endsWith("_VERSION") ? "1" : "synthetic"),
+    ])
+  ),
+};
+
 const runEntrypoint = (environment: Record<string, string>) =>
   Bun.spawnSync(["bun", `${import.meta.dir}/production-stack-config.ts`], {
     env: {
       PATH: process.env.PATH ?? "",
-      WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.deskohub.cz",
-      GCP_PRODUCTION_STATE_BUCKET: inputs.stateBucket,
-      GCP_PRODUCTION_DATABASE_URL_VERSION: "5",
-      GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION: "9",
-      GCP_PRODUCTION_ALERT_CHANNELS: inputs.alertChannels.join(","),
+      ...completeEnvironment,
       ...environment,
     },
     stderr: "pipe",
   });
 
-test("reads worker secret versions and plain settings from the deploy job", () => {
-  const unset = runEntrypoint({});
-  expect(unset.exitCode).toBe(0);
-  expect(JSON.parse(unset.stdout.toString()).secrets).toHaveLength(2);
+test("stops the release and names every required setting the deploy job lacks", () => {
+  // An unset GitHub variable arrives as an empty string.
+  const result = runEntrypoint({
+    GCP_PRODUCTION_NEXI_API_KEY_VERSION: "",
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "",
+  });
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stdout.toString()).toBe("");
+  const report = result.stderr.toString();
+  for (const name of [
+    "NEXI_API_KEY",
+    "GCP_PRODUCTION_NEXI_API_KEY_VERSION",
+    "NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME",
+  ]) {
+    expect(report).toContain(name);
+  }
+  expect(report).not.toContain("DOTYPOS_API_URL");
+});
 
+test("reports each required setting that is removed, and no optional one", () => {
+  expect(missingProductionSettings(completeEnvironment)).toEqual([]);
+  for (const { name, variable, optional } of deploySettings) {
+    const report = missingProductionSettings({
+      ...completeEnvironment,
+      [variable]: "",
+    });
+    expect({ name, reported: report.length }).toEqual({
+      name,
+      reported: optional ? 0 : 1,
+    });
+    if (!optional) expect(report[0]).toContain(`${name} `);
+  }
+});
+
+test("Google sign-in cannot be dropped by leaving its settings out", () => {
+  const report = missingProductionSettings({
+    ...completeEnvironment,
+    GOOGLE_CLIENT_ID: "",
+    GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION: "",
+  });
+  expect(report).toHaveLength(2);
+  expect(report[0]).toContain("GOOGLE_CLIENT_ID ");
+  expect(report[1]).toContain("GOOGLE_CLIENT_SECRET ");
+});
+
+test("the production services carry exactly the settings declared as supplied", async () => {
+  const result = runEntrypoint({});
+  expect(result.stderr.toString()).toBe("");
+  const config = await Effect.runPromise(
+    decodeWorkspaceStackConfig(JSON.parse(result.stdout.toString()))
+  );
+  const digest = ImageDigest.make(`sha256:${"1".repeat(64)}`);
+  const carried = (
+    ["api", "tasks-worker", "scheduler-worker", "webhooks"] as const
+  ).flatMap((workload) =>
+    containers(config, workload, digest).flatMap(({ env }) =>
+      env.map(({ name }) => name)
+    )
+  );
+  const supplied = Object.entries(productionBackendSettings).flatMap(
+    ([name, { from }]) =>
+      from === "deploy" || from === "stack"
+        ? [
+            name.replace(
+              "*",
+              plainSettings.ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID ?? ""
+            ),
+          ]
+        : []
+  );
+  expect([...new Set(carried)].sort()).toEqual(supplied.sort());
+});
+
+test("reads secret versions and plain settings from the deploy job", () => {
   const result = runEntrypoint({
     GCP_PRODUCTION_FIO_RECEIVING_ACCOUNTS_VERSION: "2",
-    GCP_PRODUCTION_NEXI_API_KEY_VERSION: "3",
-    GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION: "4",
-    ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
-    FIO_QR_PAYMENTS_ENABLED: "true",
-    NEXI_API_ORIGIN: "https://nexi.example.test",
-    EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
-    EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
-    EMAIL_CAMPAIGN_ADMIN_INBOX: testEmailAddress("admin"),
+    GCP_PRODUCTION_POSTHOG_EMAIL_SECRET_KEY_VERSION: "",
+    IGLOOHOME_API_URL: "",
   });
   expect(result.exitCode).toBe(0);
   const config = JSON.parse(result.stdout.toString());
-  expect(
+  const versions = Object.fromEntries(
     config.secrets.map(
-      ({ environmentVariable }: { environmentVariable: string }) =>
-        environmentVariable
+      (secret: { environmentVariable: string; version: string }) => [
+        secret.environmentVariable,
+        secret.version,
+      ]
     )
-  ).toEqual([
-    "FIO_RECEIVING_ACCOUNTS",
-    "NEXI_API_KEY",
-    "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_K202608",
-    "DATABASE_URL",
-    "BETTER_AUTH_SECRETS",
-  ]);
-  expect(config.backendEnvironment).toEqual({
-    FIO_QR_PAYMENTS_ENABLED: "true",
+  );
+  expect(versions).toMatchObject({
+    FIO_RECEIVING_ACCOUNTS: "2",
+    ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_K202608: "1",
+    DATABASE_URL: "1",
+  });
+  expect(versions).not.toHaveProperty("POSTHOG_EMAIL_SECRET_KEY");
+  expect(config.backendEnvironment).toMatchObject({
     NEXI_API_ORIGIN: "https://nexi.example.test",
     EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
-    EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
-    EMAIL_CAMPAIGN_ADMIN_INBOX: testEmailAddress("admin"),
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
   });
+  expect(config.backendEnvironment).not.toHaveProperty("IGLOOHOME_API_URL");
 });
 
-test("binds the mobile update secrets only to the API once their versions are pinned", () => {
+test("binds the mobile update secrets only to the API", () => {
   const mobileSecrets = (environment: Record<string, string>) => {
     const result = runEntrypoint(environment);
     expect(result.exitCode).toBe(0);
@@ -403,14 +461,6 @@ test("binds the mobile update secrets only to the API once their versions are pi
     );
   };
 
-  // The deploy job passes an unset repository variable as an empty string.
-  expect(mobileSecrets({})).toEqual([]);
-  expect(
-    mobileSecrets({
-      GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION: "",
-      GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION: "",
-    })
-  ).toEqual([]);
   expect(
     mobileSecrets({
       GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION: "3",
@@ -432,7 +482,7 @@ test("binds the mobile update secrets only to the API once their versions are pi
   ]);
 });
 
-test("binds the analytics warehouse source token to the API and the webhooks service once its version is pinned", () => {
+test("binds the analytics warehouse source token to the API and the webhooks service", () => {
   const sourceTokenSecrets = (environment: Record<string, string>) => {
     const result = runEntrypoint(environment);
     expect(result.exitCode).toBe(0);
@@ -442,12 +492,6 @@ test("binds the analytics warehouse source token to the API and the webhooks ser
     );
   };
 
-  expect(sourceTokenSecrets({})).toEqual([]);
-  expect(
-    sourceTokenSecrets({
-      GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION: "",
-    })
-  ).toEqual([]);
   expect(
     sourceTokenSecrets({
       GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION: "2",
@@ -462,7 +506,7 @@ test("binds the analytics warehouse source token to the API and the webhooks ser
   ]);
 });
 
-test("binds the Dotypos reservation webhook secret only to the webhooks service once its version is pinned", () => {
+test("binds the Dotypos reservation webhook secret only to the webhooks service", () => {
   const reservationSecrets = (environment: Record<string, string>) => {
     const result = runEntrypoint(environment);
     expect(result.exitCode).toBe(0);
@@ -472,11 +516,6 @@ test("binds the Dotypos reservation webhook secret only to the webhooks service 
     );
   };
 
-  expect(
-    reservationSecrets({
-      GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION: "",
-    })
-  ).toEqual([]);
   expect(
     reservationSecrets({
       GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION: "3",
@@ -533,12 +572,12 @@ test("requires a public HTTPS origin for production payment callbacks", () => {
 
 test("fails the deploy job on an accounting key ID without its version", () => {
   const result = runEntrypoint({
-    ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
+    GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION: "",
   });
   expect(result.exitCode).not.toBe(0);
 });
 
-test("the production deploy job passes every optional secret version and plain setting to the stack config", async () => {
+test("the production deploy job passes every declared setting to the stack config", async () => {
   const workflow = await Bun.file(
     new URL(
       "../../../.github/workflows/deploy-workspace-production.yml",
@@ -548,12 +587,8 @@ test("the production deploy job passes every optional secret version and plain s
   const passed = (name: string) =>
     workflow.includes(`      ${name}: \${{ vars.${name} }}\n`);
   for (const name of [
-    ...optionalSecrets.map((secret) => secret.versionVariable),
-    ...backendPlainVariables,
-    "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
-    "GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION",
+    ...deploySettings.map(({ variable }) => variable),
     "WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN",
-    "WORKSPACE_WEBHOOKS_ORIGIN",
   ]) {
     expect({ name, passed: passed(name) }).toEqual({ name, passed: true });
   }

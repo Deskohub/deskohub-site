@@ -6,9 +6,14 @@ import {
   type AutomationVersionDetailType as AutomationVersionDetail,
   type AutomationVersionSummaryType as AutomationVersionSummary,
   AutomationFlow as automationFlowContractSchema,
+  type EmailVersionId,
   requiredEmailLocale,
 } from "@deskohub/workspace-admin-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  reportChanged,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import { ensureSavedAudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-usage";
 import {
@@ -81,14 +86,15 @@ import { authUser } from "../../../../db/schema/auth";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { WorkspaceLocks } from "../../../../db/workspace-locks";
 import {
+  getCampaignEmailVersion,
+  hashPublishedCampaignEmail,
   lockCampaignEmailPublication,
+  readableCampaignContent,
   validatePublishedEmailForAutomationTrigger,
+  writtenCampaignContent,
 } from "../../backend/campaign-published-email";
 import { writeCampaignContent } from "../../body/campaign-content-codec";
-import {
-  hashCampaignContent,
-  hashCampaignEmailVersion,
-} from "../../body/campaign-content-hash";
+import { hashCampaignContent } from "../../body/campaign-content-hash";
 import type { AutomationDraftHash } from "../automation-draft-hash";
 import { lockLinkedEmailDiscounts } from "./automation-email-discounts";
 import { lockAutomationForLifecycle } from "./automation-lifecycle-lock";
@@ -252,6 +258,7 @@ export class AutomationLifecycle extends Context.Service<
 
       const transition = <E>(
         name: string,
+        target: "active" | "paused" | "archived",
         apply: (
           input: TransitionInput
         ) => Effect.Effect<void, DatabaseQueryError | E, WorkspaceTransaction>
@@ -265,6 +272,9 @@ export class AutomationLifecycle extends Context.Service<
               Effect.bind("now", () => lifecycleInstant),
               Effect.bind("copy", () => loadAutomationWorkingCopy(campaignId)),
               Effect.tap(({ copy, now }) => apply({ copy, now })),
+              Effect.tap(({ copy }) =>
+                reportChanged(copy.campaign.status !== target)
+              ),
               Effect.flatMap(() => readDetail(campaignId))
             )
           );
@@ -292,20 +302,16 @@ export class AutomationLifecycle extends Context.Service<
           readonly versionNumber: number;
         }) {
           return yield* transaction(
-            loadAutomationWorkingCopy(input.campaignId).pipe(
-              Effect.flatMap((copy) =>
-                selectVersions({
-                  campaignId: input.campaignId,
-                  activeVersionId: copy.automation.activeVersionId,
-                  versionNumber: input.versionNumber,
-                })
-              ),
-              Effect.flatMap(([version]) =>
-                version === undefined
-                  ? Effect.fail(new AutomationVersionNotFound(input))
-                  : Effect.succeed(toVersionDetail(version))
-              )
-            )
+            Effect.gen(function* () {
+              const copy = yield* loadAutomationWorkingCopy(input.campaignId);
+              const [version] = yield* selectVersions({
+                campaignId: input.campaignId,
+                activeVersionId: copy.automation.activeVersionId,
+                versionNumber: input.versionNumber,
+              });
+              if (!version) return yield* new AutomationVersionNotFound(input);
+              return yield* loadVersionDetail(version);
+            })
           );
         }
       );
@@ -314,9 +320,13 @@ export class AutomationLifecycle extends Context.Service<
         get,
         updateFlow,
         activate,
-        pause: transition("AutomationLifecycle.pause", pauseIn),
-        resume: transition("AutomationLifecycle.resume", resumeIn),
-        archive: transition("AutomationLifecycle.archive", archiveIn),
+        pause: transition("AutomationLifecycle.pause", "paused", pauseIn),
+        resume: transition("AutomationLifecycle.resume", "active", resumeIn),
+        archive: transition(
+          "AutomationLifecycle.archive",
+          "archived",
+          archiveIn
+        ),
         listVersions,
         getVersion,
       } satisfies IAutomationLifecycle;
@@ -385,7 +395,7 @@ const activateIn = (input: {
           Option.isSome(latest) &&
           latest.value.draftHash === publishable.draftHash
         ) {
-          return Effect.succeed(latest.value.id);
+          return Effect.as(reportVerdict("unchanged"), latest.value.id);
         }
         if (!previewIsCurrent(flow, preview.asOf, now)) {
           return Effect.fail(new AutomationPreviewRequired(input));
@@ -413,7 +423,8 @@ const activateIn = (input: {
               activatedBy: input.activatedBy,
               activatedAt,
             })
-          )
+          ),
+          Effect.tap(() => reportVerdict("changed"))
         );
       }
     ),
@@ -564,23 +575,20 @@ const validateActivation = (input: {
     ),
     Effect.tap(
       Effect.fnUntraced(function* () {
-        if (input.copy.campaign.emailId === null) {
-          if (
-            !campaignContentCoversAudience({
-              content: input.copy.campaign.content,
-              audienceFilter: Option.some(input.publishable.audience.filter),
-            })
-          ) {
-            return yield* Effect.fail(
-              new CampaignFallbackContentMissing({
-                campaignId: input.copy.campaign.id,
-              })
-            );
-          }
-          return;
-        }
+        const { campaign } = input.copy;
+        const ensureCoversAudience = (content: CampaignLocalizedContent) =>
+          campaignContentCoversAudience({
+            content,
+            audienceFilter: Option.some(input.publishable.audience.filter),
+          })
+            ? Effect.void
+            : Effect.fail(
+                new CampaignFallbackContentMissing({ campaignId: campaign.id })
+              );
+        if (campaign.emailId === null)
+          return yield* ensureCoversAudience(campaign.content);
         const publication = yield* lockCampaignEmailPublication(
-          input.copy.campaign.emailId
+          campaign.emailId
         );
         if (
           !publication ||
@@ -591,11 +599,14 @@ const validateActivation = (input: {
         ) {
           return yield* Effect.fail(
             new AutomationDraftChanged({
-              campaignId: input.copy.campaign.id,
+              campaignId: campaign.id,
               previewId: input.previewId,
             })
           );
         }
+        const written = writtenCampaignContent(publication.document);
+        if (Option.isSome(written))
+          return yield* ensureCoversAudience(written.value);
         if (
           !Object.hasOwn(publication.document.translations, requiredEmailLocale)
         ) {
@@ -741,7 +752,7 @@ const publishVersion = (input: {
       frozenEmail?.document.templateKey ?? campaign.templateKey;
     const content = frozenEmail ? {} : campaign.content;
     const contentHash = frozenEmail
-      ? hashCampaignEmailVersion(frozenEmail.versionId)
+      ? hashPublishedCampaignEmail(frozenEmail)
       : hashCampaignContent({
           purpose: campaign.purpose,
           templateKey: campaign.templateKey,
@@ -1327,6 +1338,8 @@ const selectVersions = (input: {
         purpose: emailCampaignAutomationVersions.purpose,
         templateKey: emailCampaignAutomationVersions.templateKey,
         content: emailCampaignAutomationVersions.content,
+        frozenEmailVersionId:
+          emailCampaignAutomationVersions.frozenEmailVersionId,
         audienceFilter: emailCampaignAutomationVersions.audienceFilter,
         draftHash: emailCampaignAutomationVersions.draftHash,
         activatedAt: emailCampaignAutomationVersions.activatedAt,
@@ -1390,6 +1403,7 @@ type VersionRow = {
   readonly purpose: CampaignPurpose;
   readonly templateKey: CampaignTemplateKey;
   readonly content: CampaignLocalizedContent;
+  readonly frozenEmailVersionId: EmailVersionId | null;
   readonly audienceFilter: AudienceFilter;
   readonly draftHash: string;
   readonly activatedAt: Temporal.Instant;
@@ -1413,11 +1427,24 @@ const toVersionSummary = (version: VersionRow): AutomationVersionSummary => ({
   active: version.active,
 });
 
-const toVersionDetail = (version: VersionRow): AutomationVersionDetail => ({
-  ...toVersionSummary(version),
-  flow: version.flow,
-  purpose: version.purpose,
-  templateKey: version.templateKey,
-  content: writeCampaignContent(version.content, "markdown"),
-  audienceFilter: version.audienceFilter,
-});
+/** The version with the texts it sends, from its frozen email if it has one. */
+const loadVersionDetail = Effect.fn("AutomationLifecycle.loadVersionDetail")(
+  function* (version: VersionRow) {
+    const { db } = yield* WorkspaceTransaction;
+    const frozen =
+      version.frozenEmailVersionId === null
+        ? undefined
+        : yield* getCampaignEmailVersion(db, version.frozenEmailVersionId);
+    return {
+      ...toVersionSummary(version),
+      flow: version.flow,
+      purpose: version.purpose,
+      templateKey: version.templateKey,
+      content: writeCampaignContent(
+        readableCampaignContent(version.content, frozen),
+        "markdown"
+      ),
+      audienceFilter: version.audienceFilter,
+    } satisfies AutomationVersionDetail;
+  }
+);

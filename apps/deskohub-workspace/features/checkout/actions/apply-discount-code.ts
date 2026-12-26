@@ -19,7 +19,6 @@ import {
 } from "@/features/checkout/backend/checkout/pay-state-discount-code-input";
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { addCheckoutReferralAppliedMarker } from "@/features/checkout/checkout-referral-notice";
-import type { DiscountCodeRejection } from "@/features/checkout/discount-code-rejection";
 import type { Locale } from "@/features/i18n";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
@@ -29,7 +28,10 @@ import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
-import { getDiscountCodeRejectedPayPath } from "./discount-code-pay-path";
+import {
+  getDiscountCodeActionRejection,
+  getDiscountCodeRejectedPayPath,
+} from "./discount-code-pay-path";
 
 /** What the site's discount-code entry can answer. */
 export type ApplyDiscountCodeActionResult =
@@ -114,15 +116,6 @@ const applyDiscountCode: typeof applyDiscountCodeAction = async (
   return await applyDiscountCodeAction(...args);
 };
 
-const getDiscountCodeRejection = (
-  status: ApplyDiscountCodeActionResult["status"] | undefined
-): DiscountCodeRejection => {
-  if (status === "already_attributed") return "referral-already-attributed";
-  if (status === "ineligible") return "referral-ineligible";
-  if (status === "automated_request") return "automated-request";
-  return "unavailable";
-};
-
 /** What the action returned; nothing when it rejected its input. */
 type DiscountCodeActionData = Awaited<
   ReturnType<typeof applyDiscountCode>
@@ -173,7 +166,7 @@ export async function applyDiscountCodeForm(
     getDiscountCodeRejectedPayPath(
       locale,
       payStateToken,
-      getDiscountCodeRejection(data?.status)
+      getDiscountCodeActionRejection(data)
     ),
     RedirectType.replace
   );

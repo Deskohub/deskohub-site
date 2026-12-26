@@ -76,9 +76,17 @@ const serviceRead = (call: Call) =>
   /\/services\/[a-z\d-]+$/.test(call.url.pathname);
 
 test("a label and selected flows at the same head create separate services and grant each matching deployment access last", async () => {
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const suite = setup();
-  const runs = [mock.forPr(suite, 1), mock.forPr(suite, 2)];
+  // Keep the interleaving around each probe without holding on to every
+  // request made while provisioning both foundations.
+  const events: { call: Call; position: number }[] = [];
+  const observe = (call: Call) => {
+    if (runtime(call) || release(call) || serviceRead(call) || frontend(call)) {
+      events.push({ call, position: mock.callCount() });
+    }
+  };
+  const runs = [mock.forPr(suite, 1, observe), mock.forPr(suite, 2, observe)];
   // One preview comes from its label alone, the other from selected flows.
   const labelled = suite.world.prs.get(1);
   labelled.body = "## E2E flows\n- none\n";
@@ -121,11 +129,16 @@ test("a label and selected flows at the same head create separate services and g
       );
       expect(write.url.href + write.body).not.toContain(`${sibling}-`);
     }
-    const calls = mock.calls.filter((call: Call) => call.number === number);
-    expect(calls.filter(runtime)).toHaveLength(3);
-    expect(calls.filter(release)).toHaveLength(2);
-    const lastRelease = calls.findLastIndex(release);
-    expect(lastRelease).toBeGreaterThan(calls.indexOf(writes.at(-1)));
+    const calls = events.filter(({ call }) => call.number === number);
+    expect(calls.filter(({ call }) => runtime(call))).toHaveLength(3);
+    const releases = calls.filter(({ call }) => release(call));
+    expect(releases).toHaveLength(2);
+    const grant = calls.find(({ call }) => call === writes.at(-1));
+    expect(grant).toBeDefined();
+    const lastRelease = releases.at(-1);
+    if (!lastRelease || !grant)
+      throw new Error("Missing frontend grant or lease release");
+    expect(lastRelease.position).toBeGreaterThan(grant.position);
     expect(run.probes).toHaveLength(1);
     const [probe] = run.probes;
     expect(probe).toEqual({
@@ -134,11 +147,17 @@ test("a label and selected flows at the same head create separate services and g
       headers: ["accept"],
       observedAt: expect.any(Number),
     });
-    const segment = mock.calls
-      .slice(0, probe.observedAt)
-      .filter((call: Call) => call.number === number);
-    expect(segment.slice(lastRelease + 1).filter(serviceRead)).toHaveLength(3);
-    expect(calls.slice(segment.length).filter(serviceRead)).toHaveLength(3);
+    const readbacks = calls.filter(
+      ({ call, position }) =>
+        serviceRead(call) && position > lastRelease.position
+    );
+    expect(lastRelease.position).toBeLessThan(probe.observedAt);
+    expect(
+      readbacks.filter(({ position }) => position <= probe.observedAt)
+    ).toHaveLength(3);
+    expect(
+      readbacks.filter(({ position }) => position > probe.observedAt)
+    ).toHaveLength(3);
     expect(run.db.events.filter((event: string) => event === "write")).toEqual([
       "write",
     ]);
@@ -152,7 +171,7 @@ test("a label and selected flows at the same head create separate services and g
 }, 30_000);
 
 test("a database-only request never starts the service apply, even when passed a service option", async () => {
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const run = mock.forPr(setup(), 1);
   expect(
     (
@@ -181,7 +200,7 @@ for (const fault of [
   "changed project policy",
 ]) {
   test(`before service creation recheck the original ${fault}`, async () => {
-    const mock = initialServiceSandbox();
+    const mock = initialServiceSandbox({ recordCalls: false });
     const suite = setup();
     let changed = false;
     const run = mock.forPr(suite, 1, (call: Call) => {
@@ -250,7 +269,7 @@ for (const fault of [
 ]) {
   test("no adoption, further mutations or recovery after a " +
     fault, async () => {
-    const mock = initialServiceSandbox();
+    const mock = initialServiceSandbox({ recordCalls: false });
     let attempted = 0;
     let inspecting = false;
     const failure = (call: Call) => {
@@ -317,7 +336,7 @@ for (const fault of [
       fault +
       " drift after the last invoker",
     async () => {
-      const mock = initialServiceSandbox();
+      const mock = initialServiceSandbox({ recordCalls: false });
       const suite = setup();
       let changed = false;
       const run = mock.forPr(suite, 1, (call: Call) => {
@@ -383,7 +402,7 @@ for (const fault of [
       fault +
       " prevents confirmation",
     async () => {
-      const mock = initialServiceSandbox();
+      const mock = initialServiceSandbox({ recordCalls: false });
       const suite = setup();
       let changed = false;
       const run = mock.forPr(suite, 1, (call: Call) => {
@@ -474,7 +493,7 @@ for (const drift of [
   "provider origin",
 ]) {
   test(`refuse service confirmation when the frontend check encounters a problem with ${drift}`, async () => {
-    const mock = initialServiceSandbox();
+    const mock = initialServiceSandbox({ recordCalls: false });
     const suite = setup();
     let changed = false;
     const run = mock.forPr(suite, 1, (call: Call) => {
@@ -536,7 +555,7 @@ for (const drift of [
 }
 
 test("the approved deployment is private to the controller, and the original transport is captured before preparation", async () => {
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const run = mock.forPr(setup(), 1);
   const input = {
     ...run.options,
@@ -556,7 +575,7 @@ test("the approved deployment is private to the controller, and the original tra
 });
 
 test("a successful proof returned from a same-head sibling can't confirm either rollout", async () => {
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const suite = setup();
   const runs = [mock.forPr(suite, 1), mock.forPr(suite, 2)];
   const ready = runs.map(() => Promise.withResolvers<Response>());
@@ -600,7 +619,7 @@ async function appliedServices() {
     authorize: foundation.beforeWrite,
   });
   if (!receipt) throw new Error("Missing foundation receipt");
-  const pin = await foundation.prepareDatabase(receipt);
+  const pin = await foundation.prepareFoundationSecrets(receipt);
   const stage = await pin.beginServices();
   const deployed = await createInitialPreviewServices({
     ...transport,

@@ -372,10 +372,10 @@ describe("customer avatar actions", () => {
     const removeResult = await removeCustomerAvatar();
 
     expect(uploadResult.serverError).toBe(
-      "Your account is already being deleted, so the profile cannot be changed."
+      m.accountDeletionPendingError({}, { locale: "en-US" })
     );
     expect(removeResult.serverError).toBe(
-      "Your account is already being deleted, so the profile cannot be changed."
+      m.accountDeletionPendingError({}, { locale: "en-US" })
     );
     expect(uploadCalls).toHaveLength(0);
     expect(removeCalls).toHaveLength(0);

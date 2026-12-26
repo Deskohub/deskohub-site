@@ -3,7 +3,7 @@
 import { resourceEtagPattern, uidPattern } from "./cloud-run-resources.mjs";
 import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import {
-  accountUniqueIdPattern, copyDataFields, databaseEndpointPattern, digestPattern, hasExactKeys, isObject, isString, isUtcTimestamp,
+  accountUniqueIdPattern, copyDataFields, databaseEndpointPattern, digestPattern, hasExactKeys, hexDigestPattern, isObject, isString, isUtcTimestamp,
 } from "./inventory-evidence.mjs";
 import { previewStageReader } from "./preview-state.mjs";
 import { copyRolloutHistory } from "./rollout-history.mjs";
@@ -29,6 +29,13 @@ export const serviceReader = (options) => {
   return copy ? previewStageReader(copy) : undefined;
 };
 
+// All observers, including closure and reopening, compare exactly the
+// approved revision pins at the same rollout boundary.
+export const expectedServicesAt = (target, history, through) => {
+  const { rollout, writerEndpoint, callbackOriginDigest } = target.expected;
+  return { through, history, rollout, writerEndpoint, callbackOriginDigest };
+};
+
 /**
  * The approved rollout and writer the services must still be bound to, read
  * once in `copyRolloutHistory`'s record shape, or undefined.
@@ -43,6 +50,7 @@ export const bindingOf = (desired, expected) => {
     image_digest: rollout.image_digest,
     database_branch_id: rollout.database_branch_id,
     writer_endpoint: writerEndpoint,
+    callback_origin_digest: expected.callbackOriginDigest,
   };
   const valid = rollout.environment_id === desired.environment_id &&
     binding.head_sha === desired.version.head_sha &&
@@ -50,6 +58,7 @@ export const bindingOf = (desired, expected) => {
     isString(binding.database_branch_id) && branchIdPattern.test(binding.database_branch_id) &&
     isString(binding.image_digest) && digestPattern.test(binding.image_digest) &&
     rollout.image === `${desired.resources.image_repository}@${binding.image_digest}` &&
+    isString(binding.callback_origin_digest) && hexDigestPattern.test(binding.callback_origin_digest) &&
     isString(binding.writer_endpoint) && databaseEndpointPattern.test(binding.writer_endpoint);
   return valid ? binding : undefined;
 };
@@ -66,7 +75,8 @@ export const historyOf = (desired, expected, binding) => {
   const heads = copyRolloutHistory(field.value, desired.version.head_sha);
   if (
     !heads ||
-    heads.some(({ deployment_id }) => deployment_id === binding.deployment_id) ||
+    heads.some(head => head.deployment_id === binding.deployment_id ||
+      head.callback_origin_digest === binding.callback_origin_digest) ||
     heads[0].database_branch_id !== binding.database_branch_id ||
     heads[0].writer_endpoint !== binding.writer_endpoint
   ) return;

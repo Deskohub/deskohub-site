@@ -14,6 +14,8 @@ export class NetworkError extends Data.TaggedError("NetworkError")<{
   readonly message: string;
   readonly url?: string;
   readonly requestNotSent?: true;
+  /** No answer arrived in time; Nexi may still have acted on the request. */
+  readonly timedOut?: true;
   readonly cause?: unknown;
 }> {}
 

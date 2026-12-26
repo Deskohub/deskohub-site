@@ -24,11 +24,10 @@ import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run
 import { approvalKeys, exactApprovalRow } from "./approval-record.mjs";
 import { copyDataFields, isObject, isString } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { currentBuildApproval } from "./provider-inventory.mjs";
+import { currentBuildApproval, previewProviderCredentialKeys } from "./provider-inventory.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
 
 const inputKeys = ["desired", "approval", "credentials", "neonProjectId", "request"];
-const credentialKeys = ["GH_TOKEN", "VERCEL_CLIENT_ID", "VERCEL_CLIENT_SECRET", "VERCEL_INSTALLATION_ID", "NEON_API_KEY"];
 const bindingKeys = ["vercel_deployment_id", "neon_project_id", "neon_branch_id", "database_endpoint", "deployment_origin"];
 
 /** The canonical desired environment the approval row names, or `undefined`. */
@@ -53,6 +52,14 @@ const isHeadChange = (previous, next) =>
   previous.version.head_sha !== next.version.head_sha &&
   previous.version.revision_tag !== next.version.revision_tag;
 
+// A push can request its first incoming deployment before the integration
+// can discover that deployment. Both operations require the same old row.
+export function previousPreview(approval, next, neonProjectId) {
+  const previous = approvedDesired(approval);
+  if (previous && isHeadChange(previous, next) && approval.neon_project_id === neonProjectId &&
+      isDeepStrictEqual(currentBuildApproval([approval], previous), approval)) return previous;
+}
+
 /** A binding with exactly the reader's string fields, or `undefined`. */
 const exactBinding = (binding) => {
   const copy = copyDataFields(binding, bindingKeys);
@@ -71,7 +78,7 @@ const snapshot = (value) => {
     approval,
     neonProjectId: input.neonProjectId,
     credentials: isObject(input.credentials)
-      ? Object.fromEntries(credentialKeys.map((key) => [key, input.credentials[key]]))
+      ? Object.fromEntries(previewProviderCredentialKeys.map((key) => [key, input.credentials[key]]))
       : undefined,
   });
   return { ...copy, request };
@@ -102,15 +109,8 @@ export async function readPreviewChangeBinding(input) {
     const next = canonicalDesired(copy.desired);
     const approval = exactApprovalRow(copy.approval);
     if (!next || !approval) return undefined;
-    const previous = approvedDesired(approval);
-    if (
-      !previous ||
-      !isHeadChange(previous, next) ||
-      approval.neon_project_id !== copy.neonProjectId ||
-      !isDeepStrictEqual(currentBuildApproval([approval], previous), approval)
-    ) {
-      return undefined;
-    }
+    const previous = previousPreview(approval, next, copy.neonProjectId);
+    if (!previous) return;
     // The reader snapshots the credentials before returning; nothing is sent yet.
     const read = previewDeploymentBindingReader({
       credentials: copy.credentials,

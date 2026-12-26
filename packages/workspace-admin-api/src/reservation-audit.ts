@@ -1,4 +1,6 @@
 import { Schema } from "effect";
+import { administrationSources } from "./administration-source";
+import { nullableField } from "./response-fields";
 
 export const reservationAuditStates = [
   "held",
@@ -24,7 +26,7 @@ const auditUuid = Schema.String.check(Schema.isUUID());
 const ReservationAuditEvent = Schema.Struct({
   id: auditUuid,
   actorAccountId: Schema.NonEmptyString,
-  source: Schema.Literals(["admin-ui", "dhw-cli", "assistant"]),
+  source: Schema.Literals(administrationSources),
   beforeState: Schema.Literals(reservationAuditStates),
   afterState: Schema.Literals(reservationAuditStates),
   reason: Schema.Literals(reservationAuditReasons),
@@ -33,6 +35,12 @@ const ReservationAuditEvent = Schema.Struct({
   administrationActionId: Schema.NullOr(auditUuid),
   causedByEventId: Schema.NullOr(auditUuid),
   schemaVersion: Schema.Literal(1),
+  /**
+   * The operator's answer on whether Dotypos cancelled the booking before the
+   * booked day ended. Set only on a completed cancellation that needed it;
+   * null otherwise, and from servers that predate recording it.
+   */
+  cancelledInTime: nullableField(Schema.Boolean),
 });
 
 export const AdministrationReservationAuditQuery = Schema.Struct({

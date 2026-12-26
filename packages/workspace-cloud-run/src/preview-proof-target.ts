@@ -1,5 +1,8 @@
 import * as Schema from "effect/Schema";
-import { desiredPreviewEnvironment } from "./preview-environment.mjs";
+import {
+  desiredPreviewEnvironment,
+  deskohubRepositoryId,
+} from "./preview-environment.mjs";
 import {
   PreviewCommitSha,
   PreviewDeploymentId,
@@ -9,7 +12,7 @@ import {
 } from "./preview-generation";
 import { sha256Hex } from "./sha256.mjs";
 
-export const deskohubRepositoryId = 1015951989;
+export { deskohubRepositoryId };
 
 // Keep this check portable to the frontend. The protected approval reader
 // also runs git check-ref-format before accepting a provider record.
@@ -43,11 +46,13 @@ export const PreviewHeadRef = Schema.String.check(
   )
 );
 
+export const PreviewPrNumber = Schema.Number.check(
+  Schema.isInt(),
+  Schema.isBetween({ minimum: 1, maximum: 999_999_999 })
+);
+
 const proofTarget = Schema.Struct({
-  prNumber: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isBetween({ minimum: 1, maximum: 999999999 })
-  ),
+  prNumber: PreviewPrNumber,
   headRef: PreviewHeadRef,
   commitSha: PreviewCommitSha,
   deploymentId: PreviewDeploymentId,

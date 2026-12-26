@@ -12,6 +12,7 @@ repo_root=$(cd -- "$model_dir/../../../.." && pwd)
     ./features/checkout/backend/payment/late-payment-recovery-queue.service.test.ts \
     ./features/checkout/backend/fulfillment/paid-fulfillment-queue.service.test.ts \
     ./features/administration/fio-refund-action.test.ts \
+    ./features/administration/reservation-administration.service.postgres.test.ts \
     ./features/passes/backend/entry-pack-purchase.postgres.test.ts \
     ./features/passes/backend/entry-pack-status.postgres.test.ts
 )
@@ -60,6 +61,7 @@ checks=(
   claimWithoutUniqueKey:QrCreditDecidedOnce:INVARIANT
   secondCreditLeftUnsettled:QrExactCreditHasExit:INVARIANT
   hideMismatchedCredit:QrCreditHasExit:INVARIANT
+  leaveReviewOnCancel:QrReviewedCreditReturnable:INVARIANT
   dropFulfilmentRetries:QrKeptCreditFulfilled:PROPERTY
   ackFailedPoll:QrLateCreditResolves:PROPERTY
   skipSupersededRefund:PackOnePaymentKept:INVARIANT

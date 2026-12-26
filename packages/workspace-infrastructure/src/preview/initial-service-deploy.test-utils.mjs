@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { extendFixture } from "./request-history.test-utils.mjs";
+import { randomUUID } from "node:crypto";
 import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
 import { initialDatabaseFixture } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { firstRollout } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
-import { serveFrontend } from "./preview-frontend.test-utils.ts";
+import { runtimeDelivery, serveFrontend } from "./preview-frontend.test-utils.ts";
 import { foundationProvider } from "./foundation-deploy.test-utils.mjs";
 import {
   syntheticDoneOperation,
@@ -16,9 +18,10 @@ const conflict = () =>
 
 // Extend the same synthetic sandbox that served the first real foundation
 // apply. Service state and policies materialize only from provider requests.
-export const initialServiceSandbox = () => {
-  const foundation = foundationProvider();
+export const initialServiceSandbox = (options) => {
+  const foundation = foundationProvider(options);
   const running = new Map();
+  const recordVersions = new Map();
   const operations = new Map();
   const respond = ({ url, method, body }) => {
     const { hostname, pathname } = url;
@@ -49,6 +52,8 @@ export const initialServiceSandbox = () => {
         service,
         revision: {
           ...service.template,
+          uid: randomUUID(),
+          etag: '"revision-' + randomUUID() + '"',
           service: key,
           name: service.latestReadyRevision,
           labels: service.template.labels,
@@ -94,25 +99,27 @@ export const initialServiceSandbox = () => {
       },
       after,
     );
-    const db = initialDatabaseFixture(run.desired, run.options.request);
+    const db = initialDatabaseFixture(run.desired, run.options.request, undefined, foundation.sandbox.secrets);
     const { project, region, services, pr_number } = run.desired.resources;
     const api = `projects/${project}/locations/${region}/services/${services.api}`;
     const probes = [];
+    const runtime = runtimeDelivery(recordVersions);
     // The API exists only after the actual provider POST. Serve the
     // resulting revision, independently of the caller's expected binding.
-    const sendFrontend = async (url, init) => {
+    const probe = async (delivery, url, init) => {
       probes.push({ url, method: init.method, headers: Array.from(new Headers(init.headers).keys()),
-        observedAt: foundation.calls.length });
+        observedAt: foundation.callCount() });
       const { revision } = running.get(api);
-      const frontend = serveFrontend(Number(pr_number), run.desired.version.head_sha, revision);
+      const frontend = serveFrontend(Number(pr_number), run.desired.version.head_sha, revision, undefined, delivery);
       try {
         return await frontend.sendFrontend(url, init);
       } finally {
         await frontend.dispose();
       }
     };
-    return { ...run, db, probes, options: { ...run.options, request: db.request, sendFrontend } };
+    const sendFrontend = (url,init) => probe(runtime,url,init);
+    return { ...run, db, probes, runtime, probe, options: { ...run.options, request: db.request, sendFrontend, acceptRuntimeBinding: runtime.accept } };
   };
   const forPr = (suite, number, before, after) => forBuild(firstRollout(suite, number), before, after);
-  return { ...foundation, running, operations, forPr, forBuild };
+  return extendFixture(foundation, { running, operations, forPr, forBuild, recordVersions });
 };

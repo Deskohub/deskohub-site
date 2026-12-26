@@ -152,14 +152,14 @@ export const promotionCodeCustomers = pgTable(
   ]
 );
 
+/**
+ * A discount code's own terms. Its value, schedule, enablement and customers
+ * live only in its promotion (`promotionCodes`, `promotionCodeCustomers`).
+ */
 export const discountCodes = pgTable(
   "discount_codes",
   {
     id: text("id").primaryKey().default(postgresUuidV7).$type<DiscountCodeId>(),
-    code: sensitiveText("code").notNull().$type<CanonicalPromotionCode>(),
-    enabled: boolean("enabled").notNull(),
-    validFrom: instant("valid_from"),
-    validUntil: instant("valid_until"),
     promotionCodeId: text("promotion_code_id")
       .notNull()
       .unique()
@@ -183,10 +183,8 @@ export const discountCodes = pgTable(
       mode: "string",
     }).$type<PlainDate>(),
     createdAt: instant("created_at").notNull().default(sql`now()`),
-    updatedAt: instant("updated_at").notNull().default(sql`now()`),
   },
   (t) => [
-    uniqueIndex("discount_codes_code_unique_idx").on(t.code),
     index("discount_codes_discount_idx").on(t.discountId),
     foreignKey({
       name: "discount_codes_promotion_fk",
@@ -196,14 +194,6 @@ export const discountCodes = pgTable(
     check(
       "discount_codes_promotion_kind_check",
       sql`${t.promotionKind} = 'discount'`
-    ),
-    check(
-      "discount_codes_code_check",
-      sql`${t.code} ~ '^[A-Z0-9][A-Z0-9_-]{2,63}$'`
-    ),
-    check(
-      "discount_codes_valid_window_check",
-      sql`${t.validFrom} is null or ${t.validUntil} is null or ${t.validUntil} > ${t.validFrom}`
     ),
     check(
       "discount_codes_service_date_window_check",
@@ -216,29 +206,6 @@ export const discountCodes = pgTable(
     check(
       "discount_codes_max_uses_per_customer_check",
       sql`${t.maxUsesPerCustomer} is null or ${t.maxUsesPerCustomer} > 0`
-    ),
-  ]
-);
-
-export const discountCodeCustomers = pgTable(
-  "discount_code_customers",
-  {
-    codeId: text("code_id")
-      .notNull()
-      .$type<DiscountCodeId>()
-      .references(() => discountCodes.id, { onDelete: "cascade" }),
-    dotyposCustomerId: text("dotypos_customer_id")
-      .notNull()
-      .$type<DotyposCustomerId>(),
-  },
-  (t) => [
-    primaryKey({
-      name: "discount_code_customers_pk",
-      columns: [t.codeId, t.dotyposCustomerId],
-    }),
-    check(
-      "discount_code_customers_customer_check",
-      sql`btrim(${t.dotyposCustomerId}) <> ''`
     ),
   ]
 );

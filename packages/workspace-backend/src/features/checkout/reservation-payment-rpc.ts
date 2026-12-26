@@ -15,6 +15,7 @@ import { Effect, Layer, Schema } from "effect";
 import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
+import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
@@ -25,6 +26,8 @@ import {
   makePublicReservationPaymentAccount,
   readAuthorPaymentWindow,
 } from "./backend/checkout/public-reservation-payment-window";
+import { QrPaymentsReleaseGate } from "./backend/checkout/qr-payments-release-gate";
+import { QrPaymentsReleaseGateForRun } from "./backend/checkout/qr-payments-release-gate-run";
 import { submitReservation } from "./backend/checkout/submit-reservation";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
 import {
@@ -64,6 +67,13 @@ export const paymentAnalytics = (
   };
 };
 
+const qrPaymentsGate = (qrPayments: boolean | undefined) =>
+  qrPayments === undefined
+    ? QrPaymentsReleaseGateForRun.pipe(
+        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+      )
+    : QrPaymentsReleaseGate.fromDecision(qrPayments);
+
 const runtime = (
   input:
     | typeof SubmitReservationRequest.Type
@@ -71,24 +81,27 @@ const runtime = (
   events: (typeof PaymentAnalytics.Type)[],
   publications: QueuePublication[]
 ) =>
-  checkoutPaymentRuntime({
-    release: input.release,
-    provider: input.provider,
-    analytics: paymentAnalytics(events),
-    publications,
-    legalEvidence: (evidence) =>
-      makePaymentSubmitLegalEvidence({
-        ...evidence,
-        termsAndConditions: {
-          ...input.documents.termsAndConditions,
-          hashAlgorithm: "sha256",
-        },
-        operatingRules: {
-          ...input.documents.operatingRules,
-          hashAlgorithm: "sha256",
-        },
-      }),
-  });
+  Layer.merge(
+    checkoutPaymentRuntime({
+      release: input.release,
+      provider: input.provider,
+      analytics: paymentAnalytics(events),
+      publications,
+      legalEvidence: (evidence) =>
+        makePaymentSubmitLegalEvidence({
+          ...evidence,
+          termsAndConditions: {
+            ...input.documents.termsAndConditions,
+            hashAlgorithm: "sha256",
+          },
+          operatingRules: {
+            ...input.documents.operatingRules,
+            hashAlgorithm: "sha256",
+          },
+        }),
+    }),
+    qrPaymentsGate(input.release.qrPayments)
+  );
 
 export const submitReservationRpc = Effect.fnUntraced(function* (
   input: typeof SubmitReservationRequest.Type

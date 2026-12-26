@@ -22,6 +22,7 @@ import {
   AdministrationVoucherUpdateInput,
 } from "@deskohub/workspace-admin-api";
 import { DiscountAdministration } from "@deskohub/workspace-backend/features/discounts/admin/discount-administration.service";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { emailCampaignAutomations } from "@/db/schema";
@@ -630,6 +631,68 @@ describe.skipIf(!testDatabase)(
       ).toBe(0);
     });
 
+    test("records a repeated audience change of a code or voucher as having changed nothing", async () => {
+      const suffix = uniqueSuffix();
+      const label = `Synthetic audience ${suffix}`;
+      const code = `SYNTHETIC_AUDIENCE_${suffix}`;
+      const voucher = `SYNTHETIC_AUDIENCE_VOUCHER_${suffix}`;
+      labels.push(label);
+      codes.push(code, voucher);
+      const customerId = Schema.decodeUnknownSync(
+        AdministrationDotyposCustomerId
+      )(`synthetic-audience-${suffix}`);
+      const created = await createDiscountCode(code, label);
+      if (created._tag === "Failure") throw created.failure;
+      const codeId = created.success;
+
+      const ends = await run(
+        Effect.fn(function* (administration) {
+          const voucherId = yield* administration.createVoucher(
+            Schema.decodeUnknownSync(AdministrationVoucherCreateInput)({
+              code: voucher,
+              enabled: true,
+              validFrom: null,
+              validUntil: null,
+              credit: { value: 50_000, exponent: 2, currency: "CZK" },
+            })
+          );
+          const addToCode = recordedEndOf(
+            "administration.mutateDiscounts.add-code-customer",
+            administration.addCodeCustomer({ codeId, customerId })
+          );
+          const openCode = recordedEndOf(
+            "administration.mutateDiscounts.make-code-unrestricted",
+            administration.makeCodeUnrestricted({ codeId })
+          );
+          const addToVoucher = recordedEndOf(
+            "administration.mutateDiscounts.add-voucher-customer",
+            administration.addVoucherCustomer({ voucherId, customerId })
+          );
+          const openVoucher = recordedEndOf(
+            "administration.mutateDiscounts.make-voucher-unrestricted",
+            administration.makeVoucherUnrestricted({ voucherId })
+          );
+          return yield* Effect.all([
+            addToCode,
+            addToCode,
+            openCode,
+            openCode,
+            addToVoucher,
+            addToVoucher,
+            openVoucher,
+            openVoucher,
+          ]);
+        }),
+        dotyposForExistingCustomers
+      );
+
+      const twice = [{ outcome: "succeeded" }, { outcome: "replayed" }];
+      expect(ends).toMatchObject({
+        _tag: "Success",
+        success: [...twice, ...twice, ...twice, ...twice],
+      });
+    });
+
     test("runs every mutation on the Workspace transaction scope", async () => {
       const suffix = uniqueSuffix();
       const label = `Synthetic scope ${suffix}`;
@@ -807,7 +870,7 @@ describe.skipIf(!testDatabase)(
         (
           await testDatabase.pool.query(
             "select 1 from promotion_codes where code = any($1)",
-            [codes]
+            [[code, customerCode, voucherCode, customerVoucherCode]]
           )
         ).rowCount
       ).toBe(0);

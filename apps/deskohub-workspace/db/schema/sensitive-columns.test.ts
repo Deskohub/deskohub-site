@@ -46,7 +46,6 @@ const sensitiveColumnFragments = [
 const sensitiveColumnsWithoutTelltaleNames = [
   // Bearer discount, voucher, and referral codes customers type in.
   "public.promotion_codes.code",
-  "public.discount_codes.code",
   // Frozen generated values and issuance credentials must never enter query logs.
   "public.email_value_snapshots.value",
   "public.email_discount_issuances.parameters",

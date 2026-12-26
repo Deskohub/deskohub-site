@@ -4,6 +4,8 @@ import {
   beforeAll,
   describe,
   expect,
+  jest,
+  spyOn,
   test,
 } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -12,6 +14,7 @@ import {
   getWorkspaceTableProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
 import { m } from "@/features/i18n";
+import { workspaceRouterRefresh } from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -91,6 +94,50 @@ describe("ReservationAccessPage", () => {
     };
 
     expect(markupFor("lookup-failed")).toBe(markupFor("reservation-state"));
+  });
+
+  test("before its day says when the PIN shows, and asks again then", async () => {
+    jest.useFakeTimers({ now: new Date("2026-08-12T21:59:59Z") });
+    workspaceRouterRefresh.mockClear();
+    const reachable = spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(null)
+    );
+    try {
+      const view = render(
+        <ReservationAccessPage
+          access={{
+            state: "upcoming",
+            viewer: "invitee",
+            bookedBy: { name: "Sam Example" },
+            codeShownFrom: pragueMidnight("2026-08-13"),
+            accessStartsAt: Temporal.Instant.from("2026-08-13T08:00:00Z"),
+            accessEndsAt: Temporal.Instant.from("2026-08-13T16:00:00Z"),
+          }}
+          locale="en-US"
+          orderId="reservation-access-page"
+        />
+      );
+
+      expect(
+        view.container.querySelector("[data-reservation-access-code]")
+      ).toBeNull();
+      expect(
+        view.container.querySelector("[data-reservation-access-upcoming]")
+          ?.textContent
+      ).toMatch(/Aug 13, 2026(?:,| at) 12:00 AM/);
+      expect(
+        view.container.querySelector("[data-reservation-access-booked-by]")
+          ?.textContent
+      ).toContain("Sam Example");
+      expect(workspaceRouterRefresh).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
+    } finally {
+      reachable.mockRestore();
+      jest.useRealTimers();
+    }
   });
 
   test("names whole access days without midnight times", () => {

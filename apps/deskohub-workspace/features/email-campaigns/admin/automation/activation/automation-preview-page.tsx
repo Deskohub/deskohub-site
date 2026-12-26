@@ -30,7 +30,7 @@ const settledDryRun = (dryRun: AutomationDryRun | undefined) =>
  * fire passed while the page loaded, as the port would on the next read.
  */
 export async function AutomationPreviewPage({
-  automated: { campaign, automation },
+  automated: { automation },
   searchParams = {},
 }: {
   readonly automated: AutomatedCampaign;
@@ -60,7 +60,6 @@ export async function AutomationPreviewPage({
       </AdministrationDetailSection>
       {dryRun && !settled && (
         <AutomationDryRunResults
-          content={campaign.content}
           cursor={getSearchParam(searchParams, "cursor")}
           dryRun={dryRun}
           flow={automation.flow}

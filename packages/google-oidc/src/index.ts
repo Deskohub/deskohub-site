@@ -1,4 +1,6 @@
 export {
+  type FederatedAccessTokenRequest,
+  federatedAccessToken,
   GoogleIdToken,
   type GoogleIdTokenMintError,
 } from "./federated-id-token";

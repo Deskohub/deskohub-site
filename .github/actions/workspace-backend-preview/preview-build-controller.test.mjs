@@ -1,5 +1,6 @@
 import { foundationGrantLogicalIds as grants } from "./foundation-grants.test-utils.mjs";
 import assert from "node:assert/strict";
+import { callbackOriginDigest } from "./cloud-run.test-utils.mjs";
 import { describe, test } from "node:test";
 import { queueName } from "./queue.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
@@ -9,13 +10,13 @@ import {
 
 const invalid = { state: "refused", reason: "rollout-unverified" };
 const unchanged = { state: "unchanged" };
-const createKeys = ["action", "approval", "rollout", "state", "writerEndpoint"];
+const createKeys = ["action", "approval", "callback", "rollout", "state", "writerEndpoint"];
 const updateKeys = [...createKeys, "servingDatabase"].sort();
 
 const assertHidden = (value, hidden) => {
   const text = JSON.stringify(value);
   for (const secret of [...Object.values(credentials), mintedToken, "sandbox-stub", "stub-approval-reader",
-    "vercel.app", "neon.tech", "https://", ...hidden]) {
+    "stub-deployment-reader", "stub-closure-reader", "vercel.app", "neon.tech", "https://", ...hidden]) {
     assert.equal(text.includes(secret), false, secret);
   }
 };
@@ -53,11 +54,12 @@ describe("provision preparation", () => {
     assert.deepEqual(prepared, {
       state: "prepared", action: "create", approval: approvalOf(suite, 0), rollout: expected,
       writerEndpoint: writerFingerprint(1),
+      callback: { originDigest: callbackOriginDigest(desired) },
     });
     assert.equal(prepared.rollout.environment_id, desired.environment_id);
     assertHidden(prepared, []);
-    assert.deepEqual(calls, ["stage", ...calls.slice(1, 6), "stage"]);
-    assert.deepEqual(calls.slice(1, 6).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
+    assert.deepEqual(calls, ["stage", "record", ...calls.slice(2, 7), "stage", "record"]);
+    assert.deepEqual(calls.slice(2, 7).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
     assert.deepEqual(reads, { leases: 6, approvals: 6 });
     for (const reuse of [
       () => controller.recheckRollout(plan), () => controller.inspectInitialProvision(plan),
@@ -65,7 +67,7 @@ describe("provision preparation", () => {
       () => controller.recheckRollout(prepared), () => controller.recheckProbe(prepared),
     ]) assert.deepEqual(await reuse(), invalid);
     assert.deepEqual(await controller.recheckProvision(prepared), unchanged);
-    assert.equal(calls.length, 14);
+    assert.equal(calls.length, 18);
     assert.deepEqual(reads, { leases: 10, approvals: 10 });
     assert.deepEqual(await controller.recheckProvision(prepared), invalid);
     assert.deepEqual(suite.writes, []);
@@ -107,6 +109,7 @@ describe("provision preparation", () => {
     assert.deepEqual(prepared, {
       state: "prepared", action: "update", approval: approvalOf(suite, 0), rollout: expected,
       writerEndpoint: writerFingerprint(1),
+      callback: { originDigest: callbackOriginDigest(own.desired) },
       servingDatabase: { version: prepared.servingDatabase.version, endpoint: writerFingerprint(1) },
     });
     assert.match(prepared.servingDatabase.version, /^[1-9][0-9]*$/);
@@ -179,6 +182,31 @@ describe("provision drift", () => {
       const plan = await controller.planRollout();
       assert.deepEqual(await controller.prepareProvision(plan), { state: "refused", reason }, change);
       assert.deepEqual(suite.writes, []);
+    }
+  });
+
+  test("a record-stack object alone, or an unverifiable record listing, refuses first provision", async () => {
+    for (const [label, answer] of [
+      ["record row", ({ prefix }) => ({ items: [{ name: prefix + "deployment-record.json" }] })],
+      ["record lease", ({ prefix }) => ({ items: [{ name: prefix + "__lease__.json" }] })],
+      ["nested record key", ({ prefix }) => ({ items: [{ name: prefix + "nested/row.json" }] })],
+      ["foreign key", ({ desired }) => ({ items: [{ name: desired.resources.state.stack + "/" + desired.environment_id + "/api.json" }] })],
+      ["partial listing", () => ({ items: [], nextPageToken: "more" })],
+      ["forged listing", () => ({ kind: "storage#objects" })],
+    ]) {
+      for (const at of [1, 2]) {
+        const suite = setup();
+        const metadata = {};
+        const { controller, desired } = firstRollout(suite, 1, metadata);
+        const prefix = "DeskohubWorkspacePreviewRecord/" + desired.environment_id + "/";
+        const plan = await controller.planRollout();
+        assert.equal(plan.action, "provision", label);
+        let listings = 0;
+        metadata.recordStage = () => ++listings === at ? answer({ prefix, desired }) : undefined;
+        assert.deepEqual(await controller.prepareProvision(plan), { state: "refused", reason: "stage-not-verified-empty" },
+          label + " " + at);
+        assert.deepEqual(suite.writes, []);
+      }
     }
   });
 
@@ -334,6 +362,7 @@ describe("provision proofs", () => {
   for (const [name, mutate] of [
     ["rollout", (prepared) => { prepared.rollout.services.length = 0; }],
     ["writer", (prepared) => { prepared.writerEndpoint = writerFingerprint(2); }],
+    ["callback", (prepared) => { prepared.callback.originDigest = "0".repeat(64); }],
     ["serving pin", (prepared) => { prepared.servingDatabase.version = "999"; }],
     ["approval", (prepared) => { prepared.approval.vercel_deployment_id = "dpl_other"; }],
     ["extra field", (prepared) => { prepared.deploymentOrigin = "https://example.invalid"; }],
@@ -366,4 +395,50 @@ test("a missing grant prevents only its own PR from being reused", async () => {
     state: "refused", reason: "foundation-grants-unverified",
   });
   assert.deepEqual(await second.controller.recheckRollout(b), b);
+});
+
+test("rollout planning and rechecks refuse closure history, unreadable provenance or mid-plan provenance drift", async () => {
+  for (const fault of ["closure-soft-deleted", "confirmation-soft-deleted", "refused-lookup"]) {
+    const suite = setup();
+    const { options } = firstRollout(suite, 1);
+    const original = options.request;
+    let damaged = false;
+    options.request = (input, init) => {
+      const url = new URL(input);
+      const auth = init?.headers?.Authorization;
+      if (damaged && fault === "refused-lookup" && auth === "Bearer " + options.deploymentRequestToken) {
+        return new Response(null, { status: 403 });
+      }
+      if (damaged && fault === "closure-soft-deleted" && auth === "Bearer " + options.receiptAccessToken &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-drains/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
+      if (damaged && fault === "confirmation-soft-deleted" && auth === "Bearer " + options.deploymentRequestToken &&
+          url.searchParams.get("softDeleted") === "true" &&
+          url.searchParams.get("prefix")?.startsWith("preview-deployment-confirmations/v1/")) {
+        return Response.json({ items: [{
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name: url.searchParams.get("prefix"),
+          generation: "919",
+        }] });
+      }
+      return original(input, init);
+    };
+    const controller = createPreviewBuildController(options);
+    const plan = await controller.planRollout();
+    assert.equal(plan.state, "planned", fault);
+    damaged = true;
+    assert.deepEqual(await controller.recheckRollout(plan), {
+      state: "refused", reason: "deployment-unverified",
+    }, fault);
+    assert.deepEqual(await controller.planRollout(), {
+      state: "refused", reason: "deployment-unverified",
+    }, fault);
+    assert.deepEqual(suite.writes, []);
+  }
 });

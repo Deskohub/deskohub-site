@@ -246,3 +246,49 @@ test("neither initial creation nor a run can rely on a time that has not occurre
   assert.equal(await readPreviewRunHistory(empty.input),undefined);
   assert.deepEqual(empty.calls,[]);
 });
+
+test("only another dispatch for this generation can change the next dispatch key", async () => {
+  const { readPreviewCoverageHistory } = await import("./preview-run-history.mjs");
+  const { make, input, records } = runHistory();
+  const first = await readPreviewCoverageHistory(input);
+  assert.deepEqual(first.runs, []);
+  assert.match(first.historyDigest, /^[a-f0-9]{64}$/);
+  make({ id: 101, forTarget: coverageTarget("52") });
+  make({ id: 102, forTarget: { ...coverageTarget(), generation: "7".repeat(64) } });
+  assert.deepEqual(await readPreviewCoverageHistory(input), first);
+  const old = make({ id: 103, revision: "a".repeat(40) });
+  const archived = await readPreviewCoverageHistory(input);
+  assert.deepEqual(archived.runs, []);
+  assert.notEqual(archived.historyDigest, first.historyDigest);
+  const current = make({ id: 104, attempt: 2 });
+  const after = await readPreviewCoverageHistory(input);
+  assert.notEqual(after.historyDigest, archived.historyDigest);
+  assert.deepEqual(after.runs, await readPreviewRunHistory(input));
+  records.reverse();
+  assert.deepEqual(await readPreviewCoverageHistory(input), after);
+  const other = await readPreviewCoverageHistory({ ...input, workflowSha: "a".repeat(40) });
+  assert.equal(other.historyDigest, after.historyDigest);
+  assert.equal(other.runs[0].run_id, String(old.run.id));
+  current.run.run_attempt++;
+  current.run.status = "in_progress";
+  current.run.conclusion = null;
+  const retry = await readPreviewCoverageHistory(input);
+  assert.equal(retry.historyDigest, after.historyDigest);
+  assert.equal(retry.runs[0].state, "running");
+  records.pop();
+  assert.equal((await readPreviewCoverageHistory(input)).historyDigest, after.historyDigest);
+  records.shift();
+  assert.deepEqual(await readPreviewCoverageHistory(input), archived);
+});
+
+test("a dispatch key cannot survive ambiguous coverage evidence", async () => {
+  const { readPreviewCoverageHistory } = await import("./preview-run-history.mjs");
+  const { make, input, workflow } = runHistory();
+  const active = make();
+  active.run.display_title += "!";
+  assert.equal(await readPreviewCoverageHistory(input), undefined);
+  active.run.display_title = "Regular scheduled run";
+  workflow.state = "disabled_manually";
+  assert.equal(await readPreviewCoverageHistory(input), undefined);
+  assert.equal(await readPreviewCoverageHistory({}), undefined);
+});

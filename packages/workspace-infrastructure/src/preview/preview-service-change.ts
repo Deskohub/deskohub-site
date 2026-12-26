@@ -33,6 +33,7 @@ const changeRequest = Schema.Struct({
 // its deployment, its build and its image follow the head; the PR, its head
 // ref, its Neon branch and its database pin stay exactly the same.
 const changeable = {
+  callback: { originDigest: true },
   approval: {
     repository_id: false,
     pr_number: false,
@@ -86,7 +87,8 @@ const distinctHeads = (
 ) =>
   previous.desired.version.head_sha !== next.desired.version.head_sha &&
   previous.desired.version.revision_tag !== next.desired.version.revision_tag &&
-  previous.deploymentId !== next.deploymentId;
+  previous.deploymentId !== next.deploymentId &&
+  previous.callbackOriginDigest !== next.callbackOriginDigest;
 
 /**
  * The checked targets of one head-change step, and the services it has moved

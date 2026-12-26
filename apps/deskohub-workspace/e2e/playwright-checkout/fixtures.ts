@@ -1,4 +1,5 @@
 import { Effect, Exit, Scope } from "effect";
+import { continueAfterNexiSandboxFailure } from "../checkout/nexi-sandbox-failure";
 import { runUntracedE2EEffect } from "../effect-edge";
 import { workspaceE2EError } from "../errors";
 import { isWorkspaceE2ECaseSelected } from "../flows";
@@ -182,24 +183,26 @@ export const registerWorkspaceE2ECases = (
           selected.checkoutStates,
           journalStartedAt
         );
-        try {
-          await runEffect(
-            runWorkspaceE2ECase({
-              artifactRoot: `${workspaceDir}/e2e-artifacts/checkout/cases`,
-              browser,
-              datasourceConfig,
-              sessionPrefix: `workspace-checkout-e2e-${runPlan.runContext.runId}`,
-              testCase: selected,
-              timeouts: config.timeouts,
-            }).pipe(Scope.provide(testScope))
-          );
-        } finally {
-          await writeWorkspaceE2ECaseJournal(
-            caseId,
-            selected.checkoutStates,
-            journalStartedAt
-          );
-        }
+        await continueAfterNexiSandboxFailure(test.info(), async () => {
+          try {
+            await runEffect(
+              runWorkspaceE2ECase({
+                artifactRoot: `${workspaceDir}/e2e-artifacts/checkout/cases`,
+                browser,
+                datasourceConfig,
+                sessionPrefix: `workspace-checkout-e2e-${runPlan.runContext.runId}`,
+                testCase: selected,
+                timeouts: config.timeouts,
+              }).pipe(Scope.provide(testScope))
+            );
+          } finally {
+            await writeWorkspaceE2ECaseJournal(
+              caseId,
+              selected.checkoutStates,
+              journalStartedAt
+            );
+          }
+        });
       }
     );
   }

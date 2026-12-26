@@ -87,6 +87,7 @@ mock.module("@/features/account/account-exit", () => ({
   signOutOfAccount: () => Promise.resolve("signed-out"),
 }));
 mock.module("@/features/account/analytics-identity", () => ({
+  countAnalyticsAccountChanges: () => 0,
   getAnalyticsAccountIdentity: () => ({ status: "anonymous" }),
   refreshAnalyticsAccountIdentity,
   subscribeAnalyticsAccountIdentity: () => () => undefined,
@@ -143,6 +144,7 @@ mock.module("@/features/account/actions", () => ({
   lookupAresBusiness: () =>
     Promise.resolve({ data: { status: "not-found", message: "" } }),
   completeCustomerProfile,
+  readCustomerProfile: () => Promise.resolve({ serverError: "unused" }),
   updateCustomerProfile: () => Promise.resolve({ data: { status: "updated" } }),
   updateLocalePreference: () => Promise.resolve({ data: { status: "saved" } }),
   deleteCustomerAccount: () => Promise.resolve({ data: { status: "deleted" } }),
@@ -160,6 +162,8 @@ mock.module(
 mock.module("@/features/account/unlimited-auto-renewal-actions", () => ({
   cancelAccountUnlimitedAutoRenewal: () =>
     Promise.resolve({ data: { status: "unavailable" } }),
+  readAccountUnlimitedAutoRenewal: () =>
+    Promise.resolve({ serverError: "unused" }),
 }));
 
 mock.module(

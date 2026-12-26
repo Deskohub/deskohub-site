@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { targetFromE2EEnvironment } from "./e2e-target.mjs";
 import { backendGenerationRequired } from "./paths.mjs";
 import {
+  canonicalRef,
   classifyPullRequestTarget,
   dispatchTarget,
   pooledNeonUrl,
@@ -295,6 +296,33 @@ test("rejects stale, fork, draft and bot heads for deploy", async () => {
     pullRequestTarget(target, { ...env, GIT_REF: "other" }, gitHub()),
     /eligible internal/,
   );
+});
+
+test("canonicalRef accepts valid branch syntax and rejects invalid, reserved, or non-string refs", () => {
+  for (const valid of ["feat/backend-pilot", "release/v1.2_3-rc.1", "a".repeat(200)]) {
+    assert.equal(canonicalRef(valid), true);
+    assert.equal(canonicalRef(valid), true);
+  }
+  for (const invalid of [
+    "",
+    "a".repeat(201),
+    "main",
+    "HEAD",
+    "e2e/nightly",
+    "MERGE_HEAD",
+    "refs/heads/feat",
+    "feat/bad..ref",
+    "feat.lock",
+    "feat//double",
+    "feat/$(touch-pwned)",
+    "feat/@{0}",
+    "feat/bad\0ref",
+    new String("feat/backend-pilot"),
+    null,
+    undefined,
+  ]) {
+    assert.equal(canonicalRef(invalid), false);
+  }
 });
 
 test("cleanup requires the closed current PR head and allows the branch to have been deleted", async () => {

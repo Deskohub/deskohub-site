@@ -18,6 +18,11 @@ import {
   type AutomationRunEnding,
   AutomationRunTransitions,
 } from "./automation-run-transitions";
+import {
+  type AutomationRunTrigger,
+  automationRunTriggerColumns,
+  withAutomationRunTrigger,
+} from "./automation-run-trigger";
 import { passReminderWithdrawnCode } from "./pass-reminder-delivery";
 
 export interface IAutomationRunSettlement {
@@ -75,10 +80,14 @@ type SendingRun = {
   readonly recipientStatus: CampaignRecipientStatus;
   readonly skipReason: CampaignRecipientSkipReason | null;
   readonly failureCode: string | null;
-  readonly triggerPassId: string | null;
+  readonly trigger: AutomationRunTrigger;
 };
 
-/** The send's `sending` runs with their recipients, in id order. */
+/**
+ * The send's `sending` runs with their recipients, in id order. It locks the
+ * recipient rows, so a delivery report either lands before this read or
+ * waits and corrects the run it ended (`AutomationRunTransitions.confirmSent`).
+ */
 const sendingRuns = (sendId: CampaignSendId) =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>
     db
@@ -87,7 +96,7 @@ const sendingRuns = (sendId: CampaignSendId) =>
         recipientStatus: emailCampaignRecipients.status,
         skipReason: emailCampaignRecipients.skipReason,
         failureCode: emailCampaignRecipients.failureCode,
-        triggerPassId: emailCampaignAutomationRuns.triggerPassId,
+        ...automationRunTriggerColumns,
       })
       .from(emailCampaignAutomationRuns)
       .innerJoin(
@@ -110,6 +119,8 @@ const sendingRuns = (sendId: CampaignSendId) =>
         )
       )
       .orderBy(asc(emailCampaignAutomationRuns.id))
+      .for("update", { of: emailCampaignRecipients })
+      .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)))
   );
 
 /**
@@ -171,7 +182,7 @@ const recipientEnding = (run: SendingRun): Option.Option<AutomationRunEnding> =>
  */
 const failedRecipientEnding = (run: SendingRun): AutomationRunEnding => {
   if (
-    run.triggerPassId !== null &&
+    run.trigger._tag === "PassReminder" &&
     run.failureCode === passReminderWithdrawnCode
   )
     return { outcome: "withdrawn" };

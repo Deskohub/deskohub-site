@@ -32,12 +32,15 @@ const probeApplicationName = "deskohub-db-pool-cancellation-test";
  * The Workspace's own pool settings, with a short client statement bound,
  * a long server one, and a backend that notices a closed socket at once.
  */
-const makeProductionStyleProbe = async (maxConnections = 2) => {
+const makeProductionStyleProbe = async (
+  maxConnections = 2,
+  idleTimeout: Duration.Input = "1 second"
+) => {
   const pool = await openDatabasePool({
     connectionString: databaseUrl,
     maxConnections,
     statementTimeout: "500 millis",
-    idleTimeout: "1 second",
+    idleTimeout,
     applicationName: probeApplicationName,
     startupParameters: {
       statement_timeout: "30000",
@@ -185,6 +188,26 @@ const probeSessionLeftovers = async () => {
   );
   const [leftovers] = result.rows;
   assert(leftovers, "the leftover counts query returns one row");
+  return leftovers;
+};
+
+// Bounds how long Postgres may take to observe EOF on a socket the driver
+// discarded synchronously during cancellation. Pools checked here keep a much
+// longer idle timeout so a leaked reusable connection cannot be reaped while
+// waiting.
+const sessionObservationDeadlineMillis = 2_000;
+
+/**
+ * Polls `probeSessionLeftovers` for a bounded window so a backend whose socket
+ * was just discarded can observe EOF, returning the last observed counts.
+ */
+const observeProbeSessionLeftovers = async () => {
+  let leftovers: Awaited<ReturnType<typeof probeSessionLeftovers>> | undefined;
+  await pollUntil(async () => {
+    leftovers = await probeSessionLeftovers();
+    return leftovers.inTransaction === 0 && leftovers.advisoryLocks === 0;
+  }, sessionObservationDeadlineMillis);
+  assert(leftovers, "probeSessionLeftovers ran at least once");
   return leftovers;
 };
 
@@ -353,9 +376,11 @@ describe.skipIf(!postgresDatabase)(
 
     test("interrupted lock sections and bounded lock waits leave no lock, transaction or lock_timeout behind", async () => {
       // One connection for the transactions, so every next caller gets the
-      // connection the interrupted one used (or the one replacing it).
-      const probe = await makeProductionStyleProbe(1);
-      const sectionProbe = await makeProductionStyleProbe(2);
+      // connection the interrupted one used (or the one replacing it). Both
+      // pools keep an idle timeout comfortably above the observation window so
+      // a leaked reusable connection cannot be reaped during the poll.
+      const probe = await makeProductionStyleProbe(1, "10 seconds");
+      const sectionProbe = await makeProductionStyleProbe(2, "10 seconds");
       try {
         const { transaction } = WorkspaceDatabase.make(probe.db);
         const sections = WorkspaceDatabaseAdvisoryLock.make({
@@ -398,7 +423,7 @@ describe.skipIf(!postgresDatabase)(
             )
           );
           expect(setting.rows).toEqual([{ timeout: "0" }]);
-          expect(await probeSessionLeftovers()).toEqual({
+          expect(await observeProbeSessionLeftovers()).toEqual({
             inTransaction: 0,
             advisoryLocks: 0,
           });

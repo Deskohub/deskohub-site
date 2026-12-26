@@ -31,7 +31,7 @@ export const drainIdentity = ({ expected, created }, stage) => ({
   approval_digest: evidenceDigest(expected.approval),
   build_generation: expected.rollout.build_generation,
   evidence_digest: evidenceDigest({
-    rollout: expected.rollout, repository: expected.repository, writer: expected.writerEndpoint, created, stage,
+    rollout: expected.rollout, repository: expected.repository, writer: expected.writerEndpoint, callback: expected.callbackOriginDigest, created, stage,
   }),
 });
 

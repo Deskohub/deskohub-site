@@ -4,6 +4,8 @@ import {
   type PreviewDeliveryStep,
   previewDeliveryGrantProps,
   previewDeliveryStep,
+  previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewSandboxProjectNumber,
   previewServiceGrantProps,
   previewServiceInvokerLogicalIds,
@@ -65,11 +67,29 @@ const grantsFor = (
       ],
     ]);
   }
-  const kind =
-    target === "database" ? "secretmanager.secret" : "iam.serviceAccount";
+  const grants = previewDeliveryGrantProps(
+    resources,
+    previewSandboxProjectNumber
+  );
+  if (target === "tasks-invoker") {
+    return new Map(
+      grants
+        .filter(({ props }) => props.kind === "iam.serviceAccount")
+        .map(({ logicalId, props }) => [logicalId, props])
+    );
+  }
+  const secret = `projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(resources.environment_id, target)}`;
+  const accessors = new Set<string>(
+    Object.values(previewFoundationSecrets[target].accessors)
+  );
   return new Map(
-    previewDeliveryGrantProps(resources, previewSandboxProjectNumber)
-      .filter(({ props }) => props.kind === kind)
+    grants
+      .filter(
+        ({ logicalId, props }) =>
+          props.kind === "secretmanager.secret" &&
+          props.name === secret &&
+          accessors.has(logicalId)
+      )
       .map(({ logicalId, props }) => [logicalId, props])
   );
 };
@@ -103,6 +123,7 @@ const selected = ({ stepId, policyEtag, authorize }: DeliveryInput) => {
     target === "tasks-worker" ||
     target === "scheduler-worker" ||
     target === "database" ||
+    target === "settings" ||
     target === "tasks-invoker"
   ) {
     return { step, target } as const;
@@ -156,7 +177,7 @@ const retire = Effect.fn("RetirePreviewDelivery")(function* (
     Effect.provideService(Stack, stack)
   );
   if (!applied) return;
-  const result = state.confirmed();
+  const result = yield* state.verifiedGenerations;
   const etag = removal.policyEtag();
   return result && etag
     ? Object.freeze({ generations: result, policyEtag: etag })

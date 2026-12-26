@@ -29,8 +29,9 @@ export function handoffFixture(current) {
   const journals=current.journals ?? queueRemovalFixture().journals;
   const ledgerHooks={};
   const hooks={};
-  const ledger=approvalStorage({bucket,key:approvalRecordKey,hooks:ledgerHooks});
-  ledger.put(approvalRecordBytes(current.ledger.approvals),current.ledger.generation);
+  // A journey that wrote its own approval ledger keeps using it.
+  const ledger=current.approvalLedger ?? approvalStorage({bucket,key:approvalRecordKey,hooks:ledgerHooks});
+  if(!current.approvalLedger)ledger.put(approvalRecordBytes(current.ledger.approvals),current.ledger.generation);
   const key=previewChangeKey(desired.environment_id,desired.version.head_sha);
   const journal=journals.at(key);
   const changes=[];

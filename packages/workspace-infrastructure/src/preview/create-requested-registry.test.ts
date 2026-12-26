@@ -421,3 +421,91 @@ for (const stage of ["before", "after"]) {
     });
   }
 }
+
+test("refuse registry creation on missing/duplicate provenance tokens, refused lookup, soft-deleted history or late drift", async () => {
+  const softDeleted = (name: string) =>
+    Response.json({
+      items: [
+        {
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name,
+          generation: "919",
+        },
+      ],
+    });
+
+  for (const kind of [
+    "missing-request-token",
+    "missing-receipt-token",
+    "duplicate-tokens",
+    "refused-lookup",
+    "soft-deleted-confirmation",
+    "soft-deleted-drain",
+    "late-before-create",
+    "drift-on-readback",
+  ]) {
+    const suite = setup();
+    const run = deployment(suite, 1, (call: Call) => {
+      if (
+        kind === "refused-lookup" &&
+        call.host === "storage.googleapis.com" &&
+        call.pathname.endsWith("/o")
+      ) {
+        return new Response(null, { status: 403 });
+      }
+    });
+    const baseRequest = run.options.request;
+    let driftActive = false;
+    const options = {
+      ...run.options,
+      ...(kind === "missing-request-token" && {
+        deploymentRequestToken: undefined,
+      }),
+      ...(kind === "missing-receipt-token" && {
+        receiptAccessToken: undefined,
+      }),
+      ...(kind === "duplicate-tokens" && {
+        receiptAccessToken: run.options.deploymentRequestToken,
+      }),
+      request: async (input: string, init: RequestInit) => {
+        const url = new URL(input);
+        const prefix = url.searchParams.get("prefix") ?? "";
+        if (
+          kind === "late-before-create" &&
+          run.writes.includes("creating") &&
+          !run.writes.includes("create")
+        ) {
+          driftActive = true;
+        }
+        if (kind === "drift-on-readback" && run.writes.includes("release")) {
+          driftActive = true;
+        }
+        if (
+          url.host === "storage.googleapis.com" &&
+          url.searchParams.get("softDeleted") === "true" &&
+          ((kind === "soft-deleted-confirmation" &&
+            prefix.startsWith("preview-deployment-confirmations/v1/")) ||
+            ((kind === "soft-deleted-drain" || driftActive) &&
+              prefix.startsWith("preview-drains/v1/")))
+        ) {
+          return softDeleted(prefix);
+        }
+        return baseRequest(input, init);
+      },
+    };
+    const result = await createRequestedRegistry(options);
+    expect(result.state).toBe("refused");
+    if (kind === "drift-on-readback") {
+      expect(result).toEqual(refused);
+    } else if (kind === "late-before-create") {
+      expect(
+        run.calls.filter(
+          (call: Call) => call.host === registry && call.method === "POST"
+        )
+      ).toHaveLength(0);
+    } else {
+      expect(run.writes).toEqual([]);
+    }
+    expect(suite.writes).toEqual([]);
+  }
+});
