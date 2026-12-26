@@ -25,12 +25,15 @@ const nexiHostedControlNames: Readonly<
   return: ["Back to the shop", "Torna al negozio"],
 };
 
-export type NexiCardField =
-  | "card_number"
-  | "expiration_date"
-  | "security_code"
-  | "cardholder_name"
-  | "cardholder_email";
+const nexiCardFields = [
+  "card_number",
+  "expiration_date",
+  "security_code",
+  "cardholder_name",
+  "cardholder_email",
+] as const;
+
+export type NexiCardField = (typeof nexiCardFields)[number];
 
 const nexiCardFieldNames: Readonly<Record<NexiCardField, readonly string[]>> = {
   card_number: ["Card number", "Numero carta", "Numero della carta"],
@@ -140,6 +143,21 @@ export const findNexiControl = (
     ? { enabled: !best.node.disabled, ref: best.node.ref }
     : undefined;
 };
+
+/**
+ * Whether Nexi rendered the control in the main document, including when it is
+ * disabled and Playwright omits its snapshot ref.
+ */
+export const hasNexiControl = (
+  nodes: readonly NexiSnapshotNode[],
+  control: NexiHostedControl
+): boolean =>
+  nodes.some(
+    (node) =>
+      node.role === "button" &&
+      !node.frameRef &&
+      scoreAccessibleName(node.name, nexiHostedControlNames[control]) > 0
+  );
 
 export type NexiCardFieldTarget = {
   readonly enabled: boolean;
@@ -290,9 +308,9 @@ export const classifyNexiHostedPage = (
       kind: "card-entry",
       providerServerError:
         browserCheckFailed ||
-        requiredNexiCardFields.some(
-          (field, index) =>
-            cardFields[index] === undefined &&
+        nexiCardFields.some(
+          (field) =>
+            findNexiCardField(nodes, field) === undefined &&
             failedFields.includes(field.toUpperCase())
         ),
       ready: cardFields.every((field) => field?.enabled === true),

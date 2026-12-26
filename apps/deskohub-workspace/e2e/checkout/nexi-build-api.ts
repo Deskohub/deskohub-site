@@ -76,12 +76,30 @@ export const countNexiServerErrors = (responseLog: string) =>
     .filter(isNexiHost)
     .filter(({ status }) => status >= 500).length;
 
+const isNexiHostedSessionDocument = ({
+  method,
+  url,
+}: {
+  readonly method: string;
+  readonly url: URL;
+}) =>
+  method === "GET" &&
+  isNexiHost({ url }) &&
+  /^\/hpp\/nexi\/(?!error$|failure$|pay$|challenge$|return$|stuck$)[^/]+$/.test(
+    url.pathname
+  );
+
 /**
  * The card fields Nexi's own server failed to set up, and whether its browser
- * check, which follows Continue, ended in a 5xx.
+ * check, which follows Continue, ended in a 5xx, scoped to the hosted payment
+ * page opened last when the log records it.
  */
 export const findNexiCardFormFaults = (responseLog: string) => {
-  const responses = parseResponses(responseLog).filter(({ url }) =>
+  const allResponses = parseResponses(responseLog);
+  const opened = allResponses.findLastIndex(isNexiHostedSessionDocument);
+  const sessionResponses =
+    opened < 0 ? allResponses : allResponses.slice(opened);
+  const responses = sessionResponses.filter(({ url }) =>
     isNexiBuildApiUrl(url)
   );
   const lastStatus = new Map(
