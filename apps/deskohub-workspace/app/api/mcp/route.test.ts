@@ -1993,16 +1993,18 @@ describe("customer MCP route for signed-in tools", () => {
     expect(memoryBudget.spends()).toEqual([]);
   });
 
-  test("returns a generic 500 and logs a fixed code while the authorization server is unreachable", async () => {
+  test("asks the agent to retry and logs a fixed code while the authorization server is unreachable", async () => {
     workspaceLogs.reset();
     accessTokens.set("valid", "reservations:read");
     authorizationServerReachable = false;
 
     const response = await callToolAs("whoami", {}, bearer("valid"));
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("www-authenticate")).toBeNull();
-    expect(await response.json()).toEqual({ error: "The MCP request failed." });
+    expect(await response.text()).toBe("");
     const logged = JSON.stringify(
       workspaceLogs.records().map(({ body, attributes }) => ({
         body,
