@@ -41,7 +41,10 @@ import {
   validateOfficePeople,
 } from "@/features/office/office-people";
 import { ReservationAdvertisedPrice } from "@/features/reservation/components/reservation-advertised-price";
-import { ReservationCheckoutForm } from "@/features/reservation/components/reservation-checkout-form";
+import {
+  ReservationCheckoutForm,
+  type ReservationSpace,
+} from "@/features/reservation/components/reservation-checkout-form";
 import type { ReservationEmailConfirmationValues } from "@/features/reservation/components/reservation-customer-fields";
 import { ReservationFormDateInput } from "@/features/reservation/components/reservation-date-input";
 import {
@@ -316,10 +319,9 @@ export function OfficeReservationForm({
   const heldItem = heldSummary?.sections[0]?.items[0];
   const heldOfficeProduct =
     heldItem && "seatAmount" in heldItem ? heldItem : undefined;
-  const heldPrice =
+  const heldPrice: ReservationSpace<OfficeCheckoutFormData>["price"] =
     heldSummary && heldOfficeProduct
       ? {
-          summary: heldSummary,
           total: {
             amount: heldSummary.total,
             ...("originalAmount" in heldOfficeProduct && {
@@ -359,7 +361,6 @@ export function OfficeReservationForm({
     >
       checkoutCustomer={checkoutCustomer}
       advertisedPrice={advertisedPrices.checkout}
-      heldOfficePrice={heldPrice}
       availability={availability}
       checkoutSessionId={checkoutSessionId}
       fields={{
@@ -368,9 +369,6 @@ export function OfficeReservationForm({
         marketingConsent: { name: "marketingConsent", value: true },
       }}
       form={form}
-      getOfficeSelection={({ people, seats }) =>
-        people ? { kind: "people", people } : { kind: "seats", seats }
-      }
       getReservation={getOfficeReservationOrder}
       locale={locale}
       selectionSummary={getOfficeReservationSelectionSummary(
@@ -379,7 +377,6 @@ export function OfficeReservationForm({
       )}
       selection={{
         kind: officeSelectionLink.kind,
-        officeSelection: selection,
         // Only the site tool applies this selection. Ordinary links start
         // with You, while the tool books its quoted number of unnamed seats.
         fromSearchParams: (searchParams, visit) => {
@@ -393,6 +390,20 @@ export function OfficeReservationForm({
           }
           visit("people", null);
         },
+      }}
+      space={{
+        price: heldPrice,
+        checkoutExtras: ({ people }) => ({
+          ...(people && { people }),
+          // The server reviews the current price against the one shown here.
+          ...(heldPrice && { displayedOfficePrice: heldSummary }),
+        }),
+        contactExtras: ({ people, seats }) => ({
+          officeSelection: people
+            ? { kind: "people", people }
+            : { kind: "seats", seats },
+        }),
+        siteTool: { officeSelection: selection },
       }}
     >
       <fieldset className="flex flex-col gap-y-2">
