@@ -17,6 +17,7 @@ import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal
 import { Config, Context, Data, Effect, Layer, Match, Option } from "effect";
 import type { WorkspaceTransaction } from "../../../db/database.service";
 import { WorkspaceDatabase } from "../../../db/database.service";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { WorkspaceIgloohomeLayer } from "../../../shared/backend/config/igloohome.config";
 import type { IssuedReservationAccess } from "../reservation-access";
 import {
@@ -31,11 +32,13 @@ import {
 export type ReservationAccessIssuanceOutcome = "rejected" | "uncertain";
 
 /**
- * Why the reservation itself can't get a new code: it has ended, or its span
- * doesn't fit an AlgoPIN. Every other issuance failure has none.
+ * Why the reservation itself can't get a new code: it has ended, it is no
+ * longer confirmed, or its span doesn't fit an AlgoPIN. Every other issuance
+ * failure has none.
  */
 export type ReservationAccessIssuanceRefusal =
   | "reservation-ended"
+  | "reservation-not-confirmed"
   | "unrepresentable-interval";
 
 export class ReservationAccessIssuanceError extends Data.TaggedError(
@@ -55,12 +58,27 @@ export class ReservationAccessIssuanceError extends Data.TaggedError(
 }> {}
 
 /**
+ * Logs a door code that couldn't be issued when the call answers `answer`
+ * instead of failing. A reservation that gets no code is a refusal, and a
+ * code another request is issuing, or has just claimed, arrives on the next
+ * read.
+ */
+export const logIssuanceFailure = (
+  answer: string,
+  failure: ReservationAccessIssuanceError
+) =>
+  failure.refusal !== undefined ||
+  failure.provisioning === "in_progress" ||
+  failure.provisioning === "claim_changed"
+    ? Effect.void
+    : logUnavailableFailure(answer, failure);
+
+/**
  * The access a reservation's door code grants. Workspace records the exact
  * span the reservation holds; the Igloohome window is the whole-hour span the
  * lock is programmed with, which only the provider request uses.
  */
 export interface ReservationAccessInterval {
-  readonly scheduledStartsAt: Temporal.Instant;
   readonly startsAt: Temporal.Instant;
   readonly endsAt: Temporal.Instant;
   readonly providerStartsAt: string;
@@ -100,7 +118,6 @@ export const getReservationAccessInterval = (input: {
     }
 
     return {
-      scheduledStartsAt: input.reservedFrom,
       startsAt: input.reservedFrom,
       endsAt: input.reservedUntil,
       providerStartsAt: window.value.startsAt,
@@ -110,12 +127,8 @@ export const getReservationAccessInterval = (input: {
 
 const hasReservationAccessBounds = (
   grant: ReservationAccessGrant,
-  bounds: Pick<
-    ReservationAccessGrant,
-    "scheduledAccessStartsAt" | "accessStartsAt" | "accessEndsAt"
-  >
+  bounds: Pick<ReservationAccessGrant, "accessStartsAt" | "accessEndsAt">
 ) =>
-  grant.scheduledAccessStartsAt.equals(bounds.scheduledAccessStartsAt) &&
   grant.accessStartsAt.equals(bounds.accessStartsAt) &&
   grant.accessEndsAt.equals(bounds.accessEndsAt);
 
@@ -132,7 +145,7 @@ const isProgrammedFor = (
   reservation: ReservationAccessRequest
 ) =>
   isSameIgloohomeAccessWindow(
-    { startsAt: grant.scheduledAccessStartsAt, endsAt: grant.accessEndsAt },
+    { startsAt: grant.accessStartsAt, endsAt: grant.accessEndsAt },
     { startsAt: reservation.reservedFrom, endsAt: reservation.reservedUntil }
   );
 
@@ -153,7 +166,7 @@ export interface IReservationAccessService {
   /**
    * In the transaction that confirms a cancelled reservation again: locks its
    * grant and plans its access (`getRestoredReservationAccess`). An `issue`
-   * plan reopens the expired grant as `pending`, or creates a `pending` one
+   * plan reopens the grant as a fresh `pending` one, or creates a `pending` one
    * for the reservation's span when it has none, so the reservation commits
    * with a grant that `issueRestoredAccess`, or the administration retry,
    * then issues. Lock the grant before the reservation row, as cancellation
@@ -205,7 +218,6 @@ export class ReservationAccessService extends Context.Service<
           // A Dotypos timing change within the same hours keeps the PIN,
           // and the grant records the span the reservation now holds.
           const bounds = {
-            scheduledAccessStartsAt: input.reservedFrom,
             accessStartsAt: input.reservedFrom,
             accessEndsAt: input.reservedUntil,
           };
@@ -221,12 +233,13 @@ export class ReservationAccessService extends Context.Service<
                 })
                 .pipe(
                   Effect.mapError(
-                    () =>
+                    (cause) =>
                       new ReservationAccessIssuanceError({
                         reservationId: input.reservationId,
                         outcome: "rejected",
                         message:
                           "Rescheduled reservation access could not be recorded.",
+                        cause,
                       })
                   ),
                   Effect.flatMap((rescheduled) =>
@@ -246,18 +259,18 @@ export class ReservationAccessService extends Context.Service<
             .loadIssuedCode({
               id: grant.id,
               reservationId: input.reservationId,
-              scheduledAccessStartsAt: grant.scheduledAccessStartsAt,
               accessStartsAt: grant.accessStartsAt,
               accessEndsAt: grant.accessEndsAt,
             })
             .pipe(
               Effect.mapError(
-                () =>
+                (cause) =>
                   new ReservationAccessIssuanceError({
                     reservationId: input.reservationId,
                     outcome: "rejected",
                     message:
                       "Issued reservation access could not be recovered.",
+                    cause,
                   })
               )
             );
@@ -291,12 +304,13 @@ export class ReservationAccessService extends Context.Service<
             })
             .pipe(
               Effect.mapError(
-                () =>
+                (cause) =>
                   new ReservationAccessIssuanceError({
                     reservationId: input.reservationId,
                     outcome: "uncertain",
                     message:
                       "Changed reservation access could not be reconciled.",
+                    cause,
                   })
               )
             );
@@ -341,7 +355,6 @@ export class ReservationAccessService extends Context.Service<
           const sameRequest =
             grant.deviceId === deviceId &&
             hasReservationAccessBounds(grant, {
-              scheduledAccessStartsAt: input.reservedFrom,
               accessStartsAt: input.reservedFrom,
               accessEndsAt: input.reservedUntil,
             });
@@ -406,7 +419,6 @@ export class ReservationAccessService extends Context.Service<
           .claim({
             id: grant.id,
             reservationId: input.reservationId,
-            scheduledAccessStartsAt: interval.scheduledStartsAt,
             accessStartsAt: interval.startsAt,
             accessEndsAt: interval.endsAt,
             accessName,
@@ -414,11 +426,12 @@ export class ReservationAccessService extends Context.Service<
           })
           .pipe(
             Effect.mapError(
-              () =>
+              (cause) =>
                 new ReservationAccessIssuanceError({
                   reservationId: input.reservationId,
                   outcome: "rejected",
                   message: "Reservation access grant could not be claimed.",
+                  cause,
                 })
             )
           );
@@ -435,6 +448,7 @@ export class ReservationAccessService extends Context.Service<
             reservationId: input.reservationId,
             outcome: "rejected",
             message: "The reservation is no longer confirmed.",
+            refusal: "reservation-not-confirmed",
           });
         }
 
@@ -463,6 +477,7 @@ export class ReservationAccessService extends Context.Service<
                       outcome: "uncertain",
                       message:
                         "Igloohome AlgoPIN issuance outcome is uncertain.",
+                      cause: error,
                     }),
                   })),
                   Match.when("rejected", () => ({
@@ -476,6 +491,7 @@ export class ReservationAccessService extends Context.Service<
                       reservationId: input.reservationId,
                       outcome: "rejected",
                       message: "Igloohome rejected AlgoPIN issuance.",
+                      cause: error,
                     }),
                   })),
                   Match.exhaustive
@@ -493,10 +509,12 @@ export class ReservationAccessService extends Context.Service<
             reservationId: input.reservationId,
             accessCode: issued.pin,
             pinId: issued.pinId,
+            validFrom: Temporal.Instant.from(interval.providerStartsAt),
+            validUntil: Temporal.Instant.from(interval.providerEndsAt),
             issuedAt,
           })
           .pipe(
-            Effect.catch((_: ReservationAccessStorageError) =>
+            Effect.catch((cause: ReservationAccessStorageError) =>
               repository
                 .markUncertain({
                   id: grant.id,
@@ -512,6 +530,7 @@ export class ReservationAccessService extends Context.Service<
                         reservationId: input.reservationId,
                         outcome: "uncertain",
                         message: "Issued AlgoPIN could not be durably stored.",
+                        cause,
                       })
                     )
                   )
@@ -534,11 +553,12 @@ export class ReservationAccessService extends Context.Service<
           .findByReservationId(input.reservationId)
           .pipe(
             Effect.mapError(
-              () =>
+              (cause) =>
                 new ReservationAccessIssuanceError({
                   reservationId: input.reservationId,
                   outcome: "rejected",
                   message: "Reservation access grant could not be loaded.",
+                  cause,
                 })
             )
           );
@@ -551,7 +571,11 @@ export class ReservationAccessService extends Context.Service<
               ? repository.markUncertain({
                   id: existingGrant.id,
                   reservationId: input.reservationId,
-                  failureCode: cause.refusal ?? "invalid_replacement_interval",
+                  failureCode:
+                    cause.refusal === "reservation-ended" ||
+                    cause.refusal === "unrepresentable-interval"
+                      ? cause.refusal
+                      : "invalid_replacement_interval",
                   expectedIssued: existingGrant,
                   failedAt: Temporal.Now.instant(),
                 })
@@ -573,7 +597,6 @@ export class ReservationAccessService extends Context.Service<
           .ensure({
             reservationId: input.reservationId,
             deviceId,
-            scheduledAccessStartsAt: interval.scheduledStartsAt,
             accessStartsAt: interval.startsAt,
             accessEndsAt: interval.endsAt,
             // Only an issued grant moved to other hours reaches here.
@@ -582,11 +605,12 @@ export class ReservationAccessService extends Context.Service<
           })
           .pipe(
             Effect.mapError(
-              () =>
+              (cause) =>
                 new ReservationAccessIssuanceError({
                   reservationId: input.reservationId,
                   outcome: "rejected",
                   message: "Reservation access grant could not be prepared.",
+                  cause,
                 })
             )
           );
@@ -654,10 +678,9 @@ export class ReservationAccessService extends Context.Service<
           const access = getRestoredReservationAccess(grant, input, input.now);
           if (access !== "issue") return access;
 
-          // Only an expired grant plans `issue`.
           const prepared = yield* (
             grant
-              ? repository.reopenExpired({
+              ? repository.reopenForRestoration({
                   id: grant.id,
                   reservationId: input.reservationId,
                   reopenedAt: input.now,
@@ -665,7 +688,6 @@ export class ReservationAccessService extends Context.Service<
               : repository.createPending({
                   reservationId: input.reservationId,
                   deviceId,
-                  scheduledAccessStartsAt: input.reservedFrom,
                   accessStartsAt: input.reservedFrom,
                   accessEndsAt: input.reservedUntil,
                 })
@@ -691,6 +713,7 @@ export class ReservationAccessService extends Context.Service<
                   reservationId: input.reservationId,
                   outcome: cause.outcome,
                   refusal: cause.refusal,
+                  cause,
                 }
               ).pipe(Effect.as("failed" as const))
             )

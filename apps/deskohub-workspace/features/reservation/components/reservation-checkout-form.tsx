@@ -476,9 +476,9 @@ export function ReservationCheckoutForm<
     locale,
     onOfferRefused:
       onOfferRefused &&
-      (() => {
+      ((outcome) => {
         checkoutStep.goTo("selection");
-        onOfferRefused();
+        onOfferRefused(outcome);
       }),
   });
   const isSubmissionActiveRef = useRef(false);

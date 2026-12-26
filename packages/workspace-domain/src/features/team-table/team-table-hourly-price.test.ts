@@ -7,7 +7,6 @@ import {
   getTableUsageAmount,
 } from "../checkout/table-product-catalog";
 import {
-  getTableFirstHourAmount,
   getTableFollowingHourAmount,
   getTableHourlyBreakdown,
 } from "./team-table-hourly-price";
@@ -21,9 +20,9 @@ const historicalBreakdownFor = (seats: number, durationMinutes: number) =>
 
 describe("Team Table hourly prices", () => {
   test("charges 100 CZK per seat for a booking with zero additional hourly cost", () => {
-    expect(getTableFirstHourAmount(2).value).toBe(20_000);
+    expect(getTableBaseAmount(2).value).toBe(20_000);
     expect(getTableFollowingHourAmount(2).value).toBe(0);
-    expect(getTableFirstHourAmount(4).value).toBe(40_000);
+    expect(getTableBaseAmount(4).value).toBe(40_000);
     expect(getTableFollowingHourAmount(4).value).toBe(0);
   });
 

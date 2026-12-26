@@ -1,19 +1,28 @@
 import { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import { AvatarRpcs, AvatarUnavailable } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Schema } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { accountAccessRefused } from "./account-rpc-handlers";
+import { decideReleaseForCaller } from "./auth/caller-release";
 import {
   AccountFeatureWithheldError,
   requireAccountFeature,
 } from "./backend/account-feature-withheld";
+import { AccountAvatarReleaseGate } from "./backend/account-release-gates";
+import { AccountAvatarReleaseGateForRun } from "./backend/account-release-gates-run";
 import type { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import { CustomerAccountSections } from "./backend/customer-account-sections";
 import type { CustomerAuthentication } from "./backend/customer-authentication.service";
 import {
+  type CustomerAvatarProviderError,
   CustomerAvatarSettings,
   CustomerAvatarStagingToken,
   CustomerAvatarUnavailableError,
@@ -61,15 +70,23 @@ const CustomerAvatarSettingsFromConfig = Layer.effect(
 );
 
 /**
- * The verified session, the website's avatar release decision, then the
+ * The verified session, the avatar release for the caller, then the
  * session's linked account, in the order the website admits a mutation: a
  * withheld release refuses before the deletion refusal.
  */
-const admit = (released: boolean) =>
-  requireVerifiedSession.pipe(
-    Effect.andThen(requireAccountFeature("avatars", Effect.succeed(released))),
-    Effect.andThen(requireLinkedCustomerAccount)
-  );
+const admitted = requireVerifiedSession.pipe(
+  Effect.andThen(
+    requireAccountFeature(
+      "avatars",
+      decideReleaseForCaller(
+        AccountAvatarReleaseGate.isOpen.pipe(
+          Effect.provide(AccountAvatarReleaseGateForRun)
+        )
+      )
+    )
+  ),
+  Effect.andThen(requireLinkedCustomerAccount)
+);
 
 /**
  * The account's media critical section: under the account lock, with the
@@ -85,15 +102,26 @@ const guarded = <A, E, R>(
     })
   );
 
-const avatarRefused = (error: { readonly _tag: string }) => {
-  if (error instanceof AccountFeatureWithheldError) {
-    return new AvatarUnavailable({ reason: "withheld" });
-  }
-  if (error instanceof CustomerAvatarUnavailableError) {
-    return new AvatarUnavailable({ reason: "namespace" });
-  }
-  return accountAccessRefused(error);
-};
+const orAvatarRefused = answerFailure(
+  (error: { readonly _tag: string }) => {
+    if (error instanceof AccountFeatureWithheldError) {
+      return new AvatarUnavailable({ reason: "withheld" });
+    }
+    if (error instanceof CustomerAvatarUnavailableError) {
+      return new AvatarUnavailable({ reason: "namespace" });
+    }
+    return accountAccessRefused(error);
+  },
+  (error) =>
+    error instanceof AccountFeatureWithheldError ||
+    isCustomerAccountRefusal(error)
+);
+
+/** The media provider failed; the customer may try again. */
+const retryable = (error: CustomerAvatarProviderError) =>
+  Effect.as(logUnavailableFailure("retryable", error), {
+    status: "retryable",
+  } as const);
 
 const noInvalidation = <A>(result: A) => ({ result, invalidated: [] });
 
@@ -105,8 +133,8 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
       // Signing writes nothing: the upload stays in the account's staging
       // folder until committed, and deletion clears staging too.
       "Avatar.prepareUpload": Effect.fnUntraced(
-        function* ({ released }) {
-          const account = yield* admit(released);
+        function* () {
+          const account = yield* admitted;
           const namespace = yield* requireCustomerAvatarNamespace;
           const cloudinary = yield* CloudinaryService;
           return yield* guarded(
@@ -115,11 +143,11 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
           );
         },
         Effect.provide(dependencies),
-        Effect.mapError(avatarRefused)
+        orAvatarRefused
       ),
       "Avatar.commitUpload": Effect.fnUntraced(
-        function* ({ released, token }) {
-          const account = yield* admit(released);
+        function* ({ token }) {
+          const account = yield* admitted;
           const namespace = yield* requireCustomerAvatarNamespace;
           const cloudinary = yield* CloudinaryService;
           if (!Schema.is(CustomerAvatarStagingToken)(token)) {
@@ -144,18 +172,16 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
                 reason: error.reason,
               } as const)
             ),
-            Effect.catchTag("CustomerAvatarProviderError", () =>
-              Effect.succeed({ status: "retryable" } as const)
-            )
+            Effect.catchTag("CustomerAvatarProviderError", retryable)
           );
           return noInvalidation(outcome);
         },
         Effect.provide(dependencies),
-        Effect.mapError(avatarRefused)
+        orAvatarRefused
       ),
       "Avatar.remove": Effect.fnUntraced(
-        function* ({ released }) {
-          const account = yield* admit(released);
+        function* () {
+          const account = yield* admitted;
           const namespace = yield* requireCustomerAvatarNamespace;
           const cloudinary = yield* CloudinaryService;
           const outcome = yield* guarded(
@@ -170,14 +196,12 @@ export const makeAvatarRpcHandlers = <E extends { readonly _tag: string }, R>(
             )
           ).pipe(
             Effect.as({ status: "removed" } as const),
-            Effect.catchTag("CustomerAvatarProviderError", () =>
-              Effect.succeed({ status: "retryable" } as const)
-            )
+            Effect.catchTag("CustomerAvatarProviderError", retryable)
           );
           return noInvalidation(outcome);
         },
         Effect.provide(dependencies),
-        Effect.mapError(avatarRefused)
+        orAvatarRefused
       ),
     })
   );

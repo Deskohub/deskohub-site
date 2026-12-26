@@ -56,9 +56,36 @@ export const waitForPostgresLockWaiter = async (
 };
 
 /**
+ * Starts work that gives a pass to a new address twice and holds back every
+ * new login until both runs wait, so neither saw the other's when it began.
+ */
+export const overlapNewLogins = async <A>(
+  pool: LockQueryPool & Pick<Pool, "connect">,
+  startBoth: () => Promise<A>
+) => {
+  const logins = await holdPostgresTransaction(
+    pool,
+    `lock table auth."user" in share mode`,
+    []
+  );
+  const both = startBoth();
+  try {
+    await waitForPostgresLockWaiter(pool, {
+      condition: `(select count(*) from pg_stat_activity
+        where datname = current_database()
+          and cardinality(pg_blocking_pids(pid)) > 0) >= 2`,
+      description: "two sessions to wait",
+    });
+  } finally {
+    await logins.commit();
+  }
+  return both;
+};
+
+/**
  * Resolves once a backend waits on the advisory lock taken by
  * `pg_advisory_xact_lock(hashtext(key[0]), hashtext(key[1]))`, the scheme
- * behind `withPostgresAdvisoryLock`. The two-int4 form stores each `hashtext`
+ * behind `withPostgresAdvisoryLocks`. The two-int4 form stores each `hashtext`
  * as an unsigned 32-bit id with `objsubid` 2.
  */
 export const waitForAdvisoryLockWaiter = (

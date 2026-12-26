@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Logger, Schema } from "effect";
 import { RequestHeadersError } from "@/shared/backend/utils/request-headers";
+import { makeAuthoritySessionRead } from "./authority-session-read.test-utils";
 import {
   CustomerAuthentication,
   type CustomerAuthenticationEnvironment,
   decodeCustomerAccountSession,
-  makeAuthoritySessionRead,
 } from "./customer-authentication.service";
 
 const customerEmail = testEmailAddress("ada");

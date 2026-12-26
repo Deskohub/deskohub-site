@@ -92,7 +92,7 @@ type AppliedCustomerDiscountQuote = DiscountQuote & {
   readonly submittedCodeDiscountId?: DiscountId;
 };
 
-type ApplyDiscountCodeInput = {
+export type ApplyDiscountCodeInput = {
   readonly baseQuote: DiscountQuote;
   readonly dotyposCustomerId: DotyposCustomerId;
   /** Prague date the reservation starts; code service dates are judged on it. */

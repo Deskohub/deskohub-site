@@ -4,15 +4,11 @@ import { DotyposCustomerSchema, DotyposUnavailable } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
-import { EmailValueName } from "@deskohub/workspace-admin-api";
 import { CustomerValueSource } from "@deskohub/workspace-backend/features/emails/customer-value-source";
 import { CustomerActivityReads } from "@deskohub/workspace-backend/features/emails/values/customer/customer-value-source.service";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import { Effect, Layer, Option, Schema } from "effect";
-import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
-import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
-import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import {
   adminCodeClaim,
   adminCustomer,
@@ -35,22 +31,11 @@ import {
   workspaceLimitationsCalendarIdSchema,
 } from "@/shared/backend/config/calendar-resource.config";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
-import {
-  administratorCustomerValueSource,
-  deliveryCustomerValueSource,
-} from "./customer-value-source.service";
-import { CustomerValues } from "./customer-values.service";
+import { deliveryCustomerValueSource } from "./customer-value-source.service";
 
 const customerId = Schema.decodeUnknownSync(dotyposCustomerIdSchema)(
   "synthetic-customer"
 );
-const actor = {
-  accountId: Schema.decodeUnknownSync(customerAccountIdSchema)(
-    "synthetic-administrator"
-  ),
-  email: testEmailAddress("customer-values-administrator"),
-};
-
 const profile = adminCustomerProfile({
   customer: adminCustomer({
     id: customerId,
@@ -79,17 +64,13 @@ const activity: AdministrationCustomerActivity = {
 
 const sourceLayer = (
   input: {
-    readonly allowed?: () => boolean;
     readonly loadProfile?: DiscountAdministration["Service"]["loadCustomerProfile"];
     readonly loadActivity?: CustomerActivityReads["Service"]["loadCustomerActivityStrict"];
   } = {}
 ) =>
-  administratorCustomerValueSource.pipe(
+  deliveryCustomerValueSource.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(AccountRoleGrants, {
-          has: () => Effect.sync(input.allowed ?? (() => true)),
-        }),
         Layer.mock(DiscountAdministration, {
           loadCustomerProfile:
             input.loadProfile ?? (() => Effect.succeed(profile)),
@@ -102,132 +83,12 @@ const sourceLayer = (
     )
   );
 
-const runProfile = (
-  layer: ReturnType<typeof sourceLayer>,
-  authenticated = true
-) =>
+const runProfile = (layer: ReturnType<typeof sourceLayer>) =>
   Effect.flatMap(CustomerValueSource, (source) =>
     source.profile({ customerId, locale: "en-US" })
-  ).pipe(
-    Effect.provide(layer),
-    Effect.provide(
-      authenticated ? Layer.succeed(CurrentAdministrator, actor) : Layer.empty
-    ),
-    Effect.result,
-    Effect.runPromise
-  );
+  ).pipe(Effect.provide(layer), Effect.result, Effect.runPromise);
 
 describe("CustomerValueSource", () => {
-  test("refuses absent or revoked administrators before customer lookup and rechecks every call", async () => {
-    let calls = 0;
-    let allowed = true;
-    const layer = sourceLayer({
-      allowed: () => allowed,
-      loadProfile: () =>
-        Effect.sync(() => {
-          calls++;
-          return profile;
-        }),
-    });
-    const anonymous = await runProfile(layer, false);
-    expect(anonymous).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "CustomerValueUnauthorized" },
-    });
-    expect(calls).toBe(0);
-    expect(await runProfile(layer)).toMatchObject({ _tag: "Success" });
-    allowed = false;
-    expect(await runProfile(layer)).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "CustomerValueUnauthorized" },
-    });
-    expect(calls).toBe(1);
-  });
-
-  test("delivery reads need no request actor and never consult administrator grants", async () => {
-    let grantChecks = 0;
-    const layer = deliveryCustomerValueSource.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(DiscountAdministration, {
-            loadCustomerProfile: () => Effect.succeed(profile),
-          }),
-          Layer.mock(CustomerActivityReads, {
-            loadCustomerActivityStrict: () => Effect.succeed(activity),
-          })
-        )
-      )
-    );
-    expect(await runProfile(layer, false)).toMatchObject({
-      _tag: "Success",
-    });
-    // The administrator layer still refuses the same anonymous read.
-    const administrator = sourceLayer({
-      allowed: () => {
-        grantChecks++;
-        return true;
-      },
-    });
-    expect(await runProfile(administrator, false)).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "CustomerValueUnauthorized" },
-    });
-    expect(grantChecks).toBe(0);
-  });
-
-  test("one runtime keeps administrator reads checked while its delivery reads need no actor", async () => {
-    const dependencies = Layer.mergeAll(
-      Layer.mock(AccountRoleGrants, { has: () => Effect.succeed(true) }),
-      Layer.mock(DiscountAdministration, {
-        loadCustomerProfile: () => Effect.succeed(profile),
-      }),
-      Layer.mock(CustomerActivityReads, {
-        loadCustomerActivityStrict: () => Effect.succeed(activity),
-      })
-    );
-    const resolve = Effect.flatMap(CustomerValues, (values) =>
-      values.resolve({
-        customerId,
-        definition: {
-          name: Schema.decodeUnknownSync(EmailValueName)("contact"),
-          source: { kind: "customer", path: ["profile", "customer", "email"] },
-        },
-        locale: "en-US",
-      })
-    ).pipe(Effect.result);
-    const [before, delivery, after] = await Effect.all([
-      resolve,
-      resolve.pipe(
-        Effect.provide(
-          CustomerValues.Delivery.pipe(
-            Layer.provide(deliveryCustomerValueSource)
-          )
-        )
-      ),
-      resolve,
-    ]).pipe(
-      Effect.provide(
-        CustomerValues.Default.pipe(
-          Layer.provide(administratorCustomerValueSource)
-        )
-      ),
-      Effect.provide(dependencies),
-      Effect.runPromise
-    );
-    expect(before).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "CustomerValueUnauthorized" },
-    });
-    expect(delivery).toMatchObject({
-      _tag: "Success",
-      success: profile.customer.email,
-    });
-    expect(after).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "CustomerValueUnauthorized" },
-    });
-  });
-
   test("reads the real administration profile path with synthetic Dotypos and storage", async () => {
     const calls: string[] = [];
     const database = await makeRecordingWorkspaceDatabase();
@@ -266,13 +127,9 @@ describe("CustomerValueSource", () => {
         )
       )
     );
-    const layer = administratorCustomerValueSource.pipe(
+    const layer = deliveryCustomerValueSource.pipe(
       Layer.provide(
-        Layer.mergeAll(
-          discounts,
-          Layer.mock(CustomerActivityReads, {}),
-          Layer.mock(AccountRoleGrants, { has: () => Effect.succeed(true) })
-        )
+        Layer.mergeAll(discounts, Layer.mock(CustomerActivityReads, {}))
       )
     );
     const result = await runProfile(layer);
@@ -508,7 +365,6 @@ describe("CustomerValueSource", () => {
             ),
         })
       ),
-      Effect.provideService(CurrentAdministrator, actor),
       Effect.result,
       Effect.runPromise
     );
@@ -524,11 +380,7 @@ describe("CustomerValueSource", () => {
   test("projects activity to the authoritative contract and keeps nulls and bounded history flags", async () => {
     const result = await Effect.flatMap(CustomerValueSource, (source) =>
       source.activity({ customerId, locale: "en-US" })
-    ).pipe(
-      Effect.provide(sourceLayer()),
-      Effect.provideService(CurrentAdministrator, actor),
-      Effect.runPromise
-    );
+    ).pipe(Effect.provide(sourceLayer()), Effect.runPromise);
     expect(result.reservationHistoryTruncated).toBe(true);
     expect(result.marketingConsent).toBeNull();
     expect(result.stats.favoriteProduct).toBe(activity.stats.favoriteProduct);

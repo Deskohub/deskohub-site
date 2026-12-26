@@ -1,27 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { locales } from "@deskohub/i18n/paraglide/runtime";
-import { isPhoneRegion } from "@deskohub/phone-number";
+import { type Locale, locales } from "@deskohub/i18n/paraglide/runtime";
 import { defaultPhoneRegion } from "@deskohub/workspace-domain/features/i18n/phone-region";
+
+// Owner decision D22: each locale reads a national number in its visitors'
+// region; English serves the Czech venue's guests, so it reads Czech.
+const phoneRegions = {
+  "cs-CZ": "CZ",
+  "en-US": "CZ",
+  "de-DE": "DE",
+  "uk-UA": "UA",
+  "sk-SK": "SK",
+  "vi-VN": "VN",
+  "hi-IN": "IN",
+} as const satisfies Record<Locale, string>;
 
 describe("defaultPhoneRegion", () => {
   test.each(locales)(
-    "names a region with a numbering plan for %s",
+    "reads a national number in the region of %s",
     (locale) => {
-      expect(isPhoneRegion(defaultPhoneRegion(locale))).toBe(true);
+      expect(defaultPhoneRegion(locale)).toBe(phoneRegions[locale]);
     }
   );
-
-  // Owner decision D22: each locale reads a national number in its visitors'
-  // region; English serves the Czech venue's guests, so it reads Czech.
-  test.each([
-    ["cs-CZ", "CZ"],
-    ["en-US", "CZ"],
-    ["de-DE", "DE"],
-    ["uk-UA", "UA"],
-    ["sk-SK", "SK"],
-    ["vi-VN", "VN"],
-    ["hi-IN", "IN"],
-  ] as const)("reads a national number in %s as %s", (locale, region) => {
-    expect(defaultPhoneRegion(locale)).toBe(region);
-  });
 });

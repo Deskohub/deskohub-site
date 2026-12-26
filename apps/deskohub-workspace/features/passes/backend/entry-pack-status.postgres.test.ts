@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import {
+  cardPaymentProviders,
+  type PaymentProvider,
+} from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import { Effect, Layer } from "effect";
 import {
   CurrentCustomerAccount,
@@ -52,9 +56,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     const seedOrder = async ({
       paymentState,
       holderAccountId = buyer,
+      provider = "nexi",
     }: {
-      readonly paymentState: "not_started" | "paid" | "pending" | "expired";
+      readonly paymentState:
+        | "not_started"
+        | "paid"
+        | "pending"
+        | "expired"
+        | "failed"
+        | "cancelled";
       readonly holderAccountId?: CustomerAccountId;
+      readonly provider?: PaymentProvider;
     }) => {
       const orderId = orderIdSchema.make(crypto.randomUUID());
       const attemptId = crypto.randomUUID();
@@ -83,6 +95,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             not_started: "pending_payment",
             pending: "pending_payment",
             expired: "void",
+            failed: "void",
+            cancelled: "void",
           }[paymentState],
           now.toString(),
         ]
@@ -92,14 +106,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           `insert into payment_attempts
           (id, order_id, provider, provider_order_id, security_token, state, amount_value, amount_exponent, currency,
            provider_redirect_url, failure_code, provider_order_created_at)
-          values ($1, $2, 'nexi', $1, 'synthetic', $3, 100000, 2, 'CZK', $4, $5, $6)`,
+          values ($1, $2, $7, $1, 'synthetic', $3, 100000, 2, 'CZK', $4, $5, $6)`,
           [
             attemptId,
             orderId,
             paymentState,
             paymentPage,
-            paymentState === "expired" ? "fixture_expired" : null,
+            paymentState === "paid" || paymentState === "pending"
+              ? null
+              : `fixture_${paymentState}`,
             now.toString(),
+            provider,
           ]
         );
       return { orderId, attemptId };
@@ -121,7 +138,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         readonly recover?: (
           id: OrderId
         ) => Effect.Effect<
-          "recovery_started" | "confirmed_unpaid" | "not_settled"
+          "recovery_started" | "confirmed_unpaid" | "declined" | "not_settled"
         >;
       } = {}
     ) =>
@@ -181,9 +198,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         })
       ).toMatchObject({ status: "pending", paymentPage });
       expect(checked).toEqual([orderId]);
-      expect(
-        await view(orderId, { finalize: () => Effect.succeed("pending") })
-      ).toMatchObject({ status: "pending", paymentPage: undefined });
+      const unconfirmed = await view(orderId, {
+        finalize: () => Effect.succeed("pending"),
+      });
+      expect(unconfirmed).toMatchObject({ status: "pending" });
+      expect(unconfirmed).not.toHaveProperty("paymentPage");
     });
 
     test("only the buyer receives the paid gift designation and masked holder", async () => {
@@ -326,6 +345,76 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         claimed: true,
       });
     });
+
+    test("tells the buyer a declined payment failed, without offering another payment", async () => {
+      const failed = await seedOrder({ paymentState: "failed" });
+      const declined = await view(failed.orderId, {
+        recover: () => Effect.succeed("declined"),
+      });
+      expect(declined).toMatchObject({ status: "failed" });
+      // The website's RPC answer can't carry an undefined path.
+      expect(declined).not.toHaveProperty("retryPath");
+
+      const cancelled = await seedOrder({ paymentState: "cancelled" });
+      expect(
+        await view(cancelled.orderId, {
+          recover: () => Effect.succeed("declined"),
+        })
+      ).toMatchObject({ status: "cancelled" });
+
+      expect(
+        await view(failed.orderId, {
+          recover: () => Effect.succeed("not_settled"),
+        })
+      ).toMatchObject({ status: "checking" });
+    });
+
+    test("says a declined payment's page is open until its window ends", async () => {
+      const { orderId } = await seedOrder({ paymentState: "failed" });
+      const viewAfter = (
+        minutes: number,
+        outcome: "confirmed_unpaid" | "declined"
+      ) =>
+        view(orderId, {
+          recover: () => Effect.succeed(outcome),
+          viewedAt: now.add({ minutes }),
+        });
+
+      expect(await viewAfter(29, "declined")).toMatchObject({
+        status: "failed",
+        paymentPageOpen: true,
+      });
+      expect(await viewAfter(30, "declined")).not.toHaveProperty(
+        "paymentPageOpen"
+      );
+      expect(await viewAfter(29, "confirmed_unpaid")).not.toHaveProperty(
+        "paymentPageOpen"
+      );
+    });
+
+    test.each(cardPaymentProviders)(
+      "asks %s about a payment that is open or ended unpaid",
+      async (provider) => {
+        const open = await seedOrder({ paymentState: "pending", provider });
+        expect(
+          await view(open.orderId, {
+            finalize: () => Effect.succeed("awaiting_payment"),
+          })
+        ).toMatchObject({ status: "pending", paymentPage });
+
+        const ended = await seedOrder({ paymentState: "expired", provider });
+        for (const [outcome, status] of [
+          ["not_settled", "checking"],
+          ["confirmed_unpaid", "expired"],
+        ] as const) {
+          expect(
+            await view(ended.orderId, {
+              recover: () => Effect.succeed(outcome),
+            })
+          ).toMatchObject({ status });
+        }
+      }
+    );
 
     test("reads the recorded refund after checking for a late capture", async () => {
       const { orderId, attemptId } = await seedOrder({

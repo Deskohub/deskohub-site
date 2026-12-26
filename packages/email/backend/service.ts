@@ -30,7 +30,6 @@ import { ConsoleEmailProvider } from "./providers/console-provider";
 export {
   type EmailBatchOptions,
   EmailConfigTag,
-  type EmailProvider,
   type EmailSendError,
   EmailServiceError,
 } from "./capabilities";

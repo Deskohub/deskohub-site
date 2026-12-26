@@ -1,22 +1,54 @@
 import type { DotyposReservationId } from "@deskohub/dotypos";
-import type { WorkspaceReservationRow } from "../../../db/schema";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import {
+  type WorkspaceReservationRow,
+  workspaceReservations,
+} from "../../../db/schema";
 
-export const supersedableReservationPaymentStates = [
+/**
+ * Which unpaid booking its customer may replace, for every surface: the
+ * website, the app and customer agents. A booking that is paid or being paid is
+ * never released to make room for another. Money that arrives after a payment
+ * ended doesn't keep the hold: until its recovery marks the booking paid, the
+ * booking can be replaced, and the recovery then refunds that money.
+ * Availability leaves out only a hold this rule would release.
+ */
+
+const supersedablePaymentStates = [
   "not_started",
   "failed",
   "cancelled",
   "expired",
 ] as const satisfies readonly WorkspaceReservationRow["paymentState"][];
 
-export type SupersedableReservation = WorkspaceReservationRow & {
+type SupersedableReservation = {
   readonly dotyposReservationId: DotyposReservationId;
 };
 
-export const isReservationSupersedable = (
-  reservation: WorkspaceReservationRow
-): reservation is SupersedableReservation =>
+const isUnpaidHold = <
+  Reservation extends Pick<
+    WorkspaceReservationRow,
+    "dotyposReservationId" | "passId" | "paymentState" | "reservationState"
+  >,
+>(
+  reservation: Reservation
+): reservation is Reservation & SupersedableReservation =>
   reservation.reservationState === "held" &&
-  supersedableReservationPaymentStates.some(
+  reservation.passId === null &&
+  supersedablePaymentStates.some(
     (paymentState) => paymentState === reservation.paymentState
   ) &&
-  Boolean(reservation.dotyposReservationId);
+  reservation.dotyposReservationId !== null;
+
+/** The hold of `reservation` a new booking may release, or undefined. */
+export const findSupersedableHold = (
+  reservation: Parameters<typeof isUnpaidHold>[0]
+): DotyposReservationId | undefined =>
+  isUnpaidHold(reservation) ? reservation.dotyposReservationId : undefined;
+
+/** `findSupersedableHold` as a condition on `workspace_reservations` rows. */
+export const isSupersedableRow = and(
+  isNull(workspaceReservations.passId),
+  eq(workspaceReservations.reservationState, "held"),
+  inArray(workspaceReservations.paymentState, supersedablePaymentStates)
+);

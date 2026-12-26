@@ -49,6 +49,7 @@ import {
 import {
   type InvoiceAdministrationListItem,
   InvoiceAdministrationService,
+  InvoiceEmailAlreadyAcceptedError,
 } from "../accounting/admin/invoice-administration.service";
 import { AdministrationService } from "../administration/administration.service";
 import { currentAdministrationProvenance } from "../administration/administration-provenance";
@@ -82,9 +83,9 @@ import {
   DiscountRequestLedger,
   makeDiscountOperations,
 } from "../discounts/admin/discount-operations.service";
+import { PassChangeAdministration } from "../passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
 import { PassWithdrawalNotFoundError } from "../passes/admin/pass-withdrawals";
-import { ReservationProductDetailsBackfill } from "../reservation/backend/reservation-product-details-backfill.service";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { AdministrationActionRecordLive } from "./administration-action-record";
 import {
@@ -100,13 +101,11 @@ import { AdminCliAdministratorsApiHandlers } from "./administrators-api";
 import { invokeAsCliCaller } from "./cli-administration-operations";
 import { CliAuthentication } from "./cli-authentication.service";
 import { CliAuthenticationAdmission } from "./cli-authentication-admission.service";
-import {
-  administrationCallerSupportsTeamTable,
-  minimumDhwVersions,
-} from "./cli-client-version";
+import { minimumDhwVersions } from "./cli-client-version";
 import { makeCliDiscountRequestLedger } from "./cli-discount-request-ledger";
 import { AdminCliAutomationsApiHandlers } from "./email-automations-api";
 import { AdminCliCampaignsApiHandlers } from "./email-campaigns-api";
+import { RemovedAdministrationOperations } from "./removed-administration-operations";
 
 export const AdminCliApiHandlers = HttpApiBuilder.group(
   WorkspaceAdminApi,
@@ -175,18 +174,15 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
     const reservationAdministration = yield* ReservationAdministrationService;
     const withdrawals = yield* WithdrawalService;
     const passWithdrawals = yield* PassWithdrawalAdministration;
+    const passChanges = yield* PassChangeAdministration;
     const reservationAccess = yield* ReservationAccessAdministration;
     const authentication = yield* CliAuthentication;
     const discounts = yield* DiscountAdministration;
     const discountOperations = yield* makeDiscountOperations("reservations");
-    const legacyDiscountOperations = yield* makeDiscountOperations(
-      "reservations-before-team-table"
-    );
     const customerDirectory = yield* AdministrationCustomerDirectory;
     const invoices = yield* InvoiceAdministrationService;
     const standaloneAccessCodes = yield* StandaloneAccessCodeAdministration;
     const ledger = yield* AdministrationRequestLedger;
-    const productDetailsBackfill = yield* ReservationProductDetailsBackfill;
     const cliDiscountRequestLedger = makeCliDiscountRequestLedger(
       ledger,
       yield* DiscountMutationSettlement
@@ -203,6 +199,8 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             attentionNeeded: administration.countReservationsNeedingAttention(),
             refundsNeeded: administration.countReservationsNeedingRefund(),
             heldPassWithdrawals: passWithdrawals.countHeld(),
+            heldPassChanges: passChanges.countHeld(),
+            unreleasedPasses: passChanges.countUnreleased(),
           },
           { concurrency: "unbounded" }
         ).pipe(
@@ -212,6 +210,8 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               overview,
               refundsNeeded,
               heldPassWithdrawals,
+              heldPassChanges,
+              unreleasedPasses,
             }) => ({
               ...overview,
               attention: { unavailable: false, value: attentionNeeded },
@@ -219,6 +219,14 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               passWithdrawalAttention: {
                 unavailable: false,
                 value: heldPassWithdrawals,
+              },
+              passChangeAttention: {
+                unavailable: false,
+                value: heldPassChanges,
+              },
+              passBookingAttention: {
+                unavailable: false,
+                value: unreleasedPasses,
               },
             })
           ),
@@ -228,18 +236,8 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       .handle("getReservationActivity", () =>
         administration.loadReservationActivity().pipe(mapServiceFailure)
       )
-      .handle(
-        "listReservations",
-        Effect.fn(function* ({ query }) {
-          const supportsTeamTable =
-            yield* administrationCallerSupportsTeamTable;
-          return yield* administration
-            .listReservations({
-              ...query,
-              excludedType: supportsTeamTable ? undefined : "table",
-            })
-            .pipe(mapServiceFailure);
-        })
+      .handle("listReservations", ({ query }) =>
+        administration.listReservations(query).pipe(mapServiceFailure)
       )
       .handle(
         "getReservationAudit",
@@ -263,22 +261,12 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       .handle(
         "getReservation",
         Effect.fn(function* ({ params }) {
-          const supportsTeamTable =
-            yield* administrationCallerSupportsTeamTable;
           const detail = yield* administration
-            .loadReservation(params.reservationId, {
-              excludedType: supportsTeamTable ? undefined : "table",
-            })
+            .loadReservation(params.reservationId)
             .pipe(mapServiceFailure);
           if (!detail) {
             return yield* new CliResourceNotFound({
               message: "The reservation was not found.",
-            });
-          }
-          if (!supportsTeamTable && detail.reservation.type === "table") {
-            return yield* new CliServiceUnavailable({
-              message:
-                "This dhw version cannot read Team Table reservations. Run `dhw update`.",
             });
           }
           return {
@@ -332,6 +320,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               acknowledgeRefundedPayment: payload.acknowledgeRefundedPayment,
               reservationId: params.reservationId,
               sendRestorationEmail: payload.sendRestorationEmail,
+              ...(payload.declineOwedRestorationEmail && {
+                declineOwedRestorationEmail: true,
+              }),
             })
             .pipe(
               Effect.map(({ invoice, ...result }) => ({
@@ -362,6 +353,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       .handle("listHeldPassWithdrawals", () =>
         passWithdrawals.listHeld().pipe(mapServiceFailure)
       )
+      .handle("listHeldPassChanges", () =>
+        passChanges.listHeld().pipe(mapServiceFailure)
+      )
       .handle("retryPassWithdrawal", ({ params }) =>
         passWithdrawals.retry(params.passId).pipe(
           mapAdministrationApiFailure((cause) =>
@@ -372,9 +366,6 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               : makeServiceUnavailable()
           )
         )
-      )
-      .handle("backfillReservationProductDetails", ({ payload }) =>
-        productDetailsBackfill.runBatch(payload).pipe(mapServiceFailure)
       )
       .handle("mutateReservationAccess", ({ params, payload }) =>
         ledger
@@ -489,60 +480,39 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
           mapServiceFailure
         )
       )
-      .handle(
-        "getCustomer",
-        Effect.fn(function* ({ params }) {
-          const supportsTeamTable =
-            yield* administrationCallerSupportsTeamTable;
-          return yield* Effect.all(
-            {
-              activity: administration.loadCustomerActivity(params.customerId, {
-                excludedType: supportsTeamTable ? undefined : "table",
-              }),
-              profile: discounts
-                .loadCustomerProfile({
-                  customerId: params.customerId,
-                })
-                .pipe(
-                  Effect.map(toCliCustomerProfile),
-                  Effect.catch(() => Effect.succeed(null))
-                ),
-            },
-            { concurrency: "unbounded" }
-          ).pipe(mapServiceFailure);
-        })
+      .handle("getCustomer", ({ params }) =>
+        Effect.all(
+          {
+            activity: administration.loadCustomerActivity(params.customerId),
+            profile: discounts
+              .loadCustomerProfile({
+                customerId: params.customerId,
+              })
+              .pipe(
+                Effect.map(toCliCustomerProfile),
+                Effect.catch(() => Effect.succeed(null))
+              ),
+          },
+          { concurrency: "unbounded" }
+        ).pipe(mapServiceFailure)
       )
       .handle("getCustomerReservationActivity", ({ params }) =>
         administration
           .loadCustomerReservationActivity(params.customerId)
           .pipe(mapServiceFailure)
       )
-      .handle(
-        "listCustomerReservations",
-        Effect.fn(function* ({ params, query }) {
-          const supportsTeamTable =
-            yield* administrationCallerSupportsTeamTable;
-          return yield* administration
-            .loadCustomerReservations({
-              customerId: params.customerId,
-              page: query.page,
-              excludedType: supportsTeamTable ? undefined : "table",
-            })
-            .pipe(mapServiceFailure);
-        })
+      .handle("listCustomerReservations", ({ params, query }) =>
+        administration
+          .loadCustomerReservations({
+            customerId: params.customerId,
+            page: query.page,
+          })
+          .pipe(mapServiceFailure)
       )
-      .handle(
-        "getDiscountDashboard",
-        Effect.fn(function* () {
-          const supportsTeamTable =
-            yield* administrationCallerSupportsTeamTable;
-          return yield* discounts.loadDashboard().pipe(
-            Effect.map((dashboard) =>
-              toCliDiscountDashboard(dashboard, supportsTeamTable)
-            ),
-            mapServiceFailure
-          );
-        })
+      .handle("getDiscountDashboard", () =>
+        discounts
+          .loadDashboard()
+          .pipe(Effect.map(toCliDiscountDashboard), mapServiceFailure)
       )
       .handle("listDiscountGroups", () =>
         discounts.listDiscountGroups().pipe(
@@ -674,13 +644,20 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       )
       .handle("resendInvoice", ({ params }) =>
         invoices.retry(params.invoiceId).pipe(
-          mapAdministrationApiFailure((cause) =>
-            cause instanceof InvoiceAdministrationNotFoundError
+          mapAdministrationApiFailure((cause) => {
+            if (cause instanceof InvoiceEmailAlreadyAcceptedError) {
+              const { message } = cause;
+              return new CliMutationRejected({
+                code: "email_already_accepted",
+                message,
+              });
+            }
+            return cause instanceof InvoiceAdministrationNotFoundError
               ? new CliResourceNotFound({
                   message: "The invoice was not found.",
                 })
-              : makeServiceUnavailable()
-          )
+              : makeServiceUnavailable();
+          })
         )
       )
       .handle(
@@ -719,18 +696,8 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       .handle(
         "mutateDiscounts",
         Effect.fn(function* ({ payload }) {
-          const supportsTeamTable =
-            yield* administrationCallerSupportsTeamTable;
-          const { mutation } = payload;
-          const targetsTeamTable =
-            mutation.kind === "update-discount" &&
-            mutation.discount.products.some(({ kind }) => kind === "table");
-          const operations =
-            supportsTeamTable || targetsTeamTable
-              ? discountOperations
-              : legacyDiscountOperations;
           return yield* invokeAsCliCaller(
-            operations.invoke("mutateDiscounts", mutation),
+            discountOperations.invoke("mutateDiscounts", payload.mutation),
             DiscountRequestLedger,
             (caller) => cliDiscountRequestLedger(caller, payload)
           ).pipe(
@@ -1077,7 +1044,8 @@ const toCliReservationAccessGrant = (grant: ReservationAccessGrant) => ({
   deviceId: grant.deviceId,
   providerCredentialId: grant.providerCredentialId,
   accessName: getReservationAccessName(grant),
-  scheduledStartsAt: grant.scheduledAccessStartsAt.toString(),
+  // The same instant as `startsAt`; released dhw versions require it.
+  scheduledStartsAt: grant.accessStartsAt.toString(),
   startsAt: grant.accessStartsAt.toString(),
   endsAt: grant.accessEndsAt.toString(),
   provisioningStartedAt: grant.provisioningStartedAt?.toString() ?? null,
@@ -1133,16 +1101,11 @@ const toCliVoucher = <Voucher extends AdminVoucher>(voucher: Voucher) => ({
   updatedAt: voucher.updatedAt.toString(),
 });
 
-const toCliDiscountDashboard = (
-  dashboard: DiscountAdminDashboard,
-  supportsTeamTable: boolean
-) => ({
+const toCliDiscountDashboard = (dashboard: DiscountAdminDashboard) => ({
   ...dashboard,
   discounts: dashboard.discounts.map((discount) => ({
     ...discount,
-    products: discount.products
-      .filter(isReservationProductTarget)
-      .filter(({ kind }) => supportsTeamTable || kind !== "table"),
+    products: discount.products.filter(isReservationProductTarget),
     createdAt: discount.createdAt.toString(),
     updatedAt: discount.updatedAt.toString(),
   })),
@@ -1219,6 +1182,7 @@ export const makeWorkspaceAdminApiLayer = <R, R2, E3 = never, R3 = never>({
         )
       )
     ),
+    Layer.fresh(RemovedAdministrationOperations),
     Layer.fresh(requestContext),
     Layer.fresh(noStore)
   ).pipe(

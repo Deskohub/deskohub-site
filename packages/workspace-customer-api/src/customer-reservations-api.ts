@@ -99,8 +99,10 @@ export class CustomerPaymentPageClosed extends Schema.TaggedError<CustomerPaymen
  * `paid`; its `payment_in_progress` may still complete; a `late_payment` of
  * it is being checked; another booking `superseded` it; its reservation was
  * cancelled (`reservation_cancelled`) or has ended (`reservation_ended`);
- * its details can't be rebuilt (`details_unavailable`) or need a person to
- * look at them (`needs_review`); the reserved spot was taken meanwhile
+ * its details can't be rebuilt, or its reservation was released after a
+ * payment left unfinished at the bank, whose late money is only refunded
+ * (`details_unavailable`); its details need a person to look at them
+ * (`needs_review`); the reserved spot was taken meanwhile
  * (`spot_unavailable`); or the provider shows the earlier payment may still
  * settle (`payment_settling`: check the order's status again later, don't
  * book again). For every reason but `payment_settling`, booking the same
@@ -366,9 +368,9 @@ export type CustomerReservationHistory = typeof CustomerReservationHistory.Type;
  * Where an order is between checkout and the booked reservation. `created`:
  * held, not paid yet; `pending`: payment in progress; `paid_*`: paid and
  * being confirmed; `fulfilled`: confirmed; `payment_failed`, `cancelled`,
- * `expired`: not booked; `late_payment_*`: a payment after the hold expired
- * is being checked or refunded. `*_delayed` asks the customer to wait longer
- * than usual.
+ * `expired`: not booked; `late_payment_*`: a payment that arrived after the
+ * hold expired or was replaced is being checked or will be refunded.
+ * `*_delayed` asks the customer to wait longer than usual.
  */
 export const CustomerOrderStatus = Schema.Literals([
   "created",
@@ -468,6 +470,19 @@ export const CustomerOrderState = Schema.Struct({
    * again.
    */
   paymentPageReopenable: Schema.optional(Schema.Literal(true)),
+  /**
+   * Marks an unpaid order that can never be paid again (`retryPayment`
+   * refuses it), so only booking again is left. Without
+   * `paymentUnfinishedAtBankStep` the order could also be paid by QR, and a
+   * bank transfer sent for it may still arrive: then its reservation is
+   * confirmed if the place is still free, or the money is refunded.
+   */
+  paymentRetryUnavailable: Schema.optional(Schema.Literal(true)),
+  /**
+   * Marks an unpaid order released while its payment was unfinished at the
+   * bank step. Money that still arrives on it is refunded.
+   */
+  paymentUnfinishedAtBankStep: Schema.optional(Schema.Literal(true)),
   startsAt: Schema.optional(isoInstant),
   endsAt: Schema.optional(isoInstant),
   /**
@@ -714,6 +729,11 @@ export const CustomerPaymentRetryDetails = Schema.Struct({
   bookingFor: Schema.Literals(["self", "someone-else"]),
   contact: Schema.Struct({ name: Schema.String, email: Schema.String }),
   billing: CustomerPaymentRetryBilling,
+  /**
+   * The order takes only a card entered on the payment page, so don't offer
+   * the account's saved cards: an order an AI agent booked refuses them.
+   */
+  savedCardsUnavailable: Schema.optionalKey(Schema.Literal(true)),
 }).annotate({ identifier: "CustomerPaymentRetryDetails" });
 export type CustomerPaymentRetryDetails =
   typeof CustomerPaymentRetryDetails.Type;

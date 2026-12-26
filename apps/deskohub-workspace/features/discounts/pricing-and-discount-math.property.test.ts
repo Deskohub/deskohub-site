@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { appendDiscountCalculation } from "@deskohub/workspace-backend/features/discounts/calculator";
 import {
+  makeReferralInvitationCandidate,
+  makeReferralReferrerCandidate,
+} from "@deskohub/workspace-backend/features/referrals/referral-candidates.test-utils";
+import {
   applyBasisPoints,
   isApplicationArithmeticConsistent,
 } from "@deskohub/workspace-domain/features/discounts/discount-arithmetic";
 import { Effect, References, Schema } from "effect";
 import type { WorkspaceProductIdentity } from "@/features/checkout/product-identity";
 import {
-  makeReferralInvitationCandidate,
-  makeReferralReferrerCandidate,
   matchesReferrerFormula,
   priceReferralBenefits,
   recognizeCommittedReferralBenefit,

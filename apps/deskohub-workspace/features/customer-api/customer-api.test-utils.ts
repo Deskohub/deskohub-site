@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { makeWorkspaceCustomerApiLayer } from "@deskohub/workspace-backend/features/customer-api/customer-api";
+import { publishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { localWorkspaceAvailabilityLoads } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -429,6 +431,9 @@ export const linkedAccountServices: CustomerAccountServiceLayers = {
 
 const unusedBookingCatalog: CustomerBookingCatalogLayerSet = {
   teamTableRelease: TeamTableReleaseGate.fromDecision(false),
+  paymentDocuments: publishedPaymentDocuments(
+    CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(false)
+  ),
   pricing: Layer.mock(CheckoutPricingService, {}),
   inventory: Layer.mock(AdvisoryAvailabilityInventory, {}),
   availability: Layer.mergeAll(

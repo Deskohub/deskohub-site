@@ -1,4 +1,5 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import { EmailValueSnapshot } from "@deskohub/workspace-admin-api/email-values";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
@@ -47,36 +48,12 @@ const EmailLocale = Schema.Literals(supportedLocales);
 const EmailId = Schema.NonEmptyString;
 
 /**
- * An email draft in the admin API's encoded `EmailDraft` form. Each end
- * decodes it with that schema, which the contract can't import, so the wire
- * carries it as JSON.
+ * An email draft in the admin API's encoded `EmailDraft` form. The website
+ * and the backend decode it with that schema. The contract can't import it:
+ * a draft's customer fields come from the customer detail, which is declared
+ * beside the admin API's HTTP endpoints. So the wire carries it as JSON.
  */
 const EncodedEmailDraft = Schema.Json;
-
-/** A value the host prepared for a preview, as the admin API snapshots it. */
-const EmailValueSnapshot = Schema.Union([
-  Schema.TaggedStruct("Resolved", {
-    value: Schema.Json,
-    formats: Schema.optionalKey(
-      Schema.Record(
-        Schema.String,
-        Schema.Literals([
-          "instant",
-          "date",
-          "reservation-family",
-          "reservation-purpose",
-          "reservation-status-group",
-          "withdrawal-settlement",
-          "payment-state",
-          "refund-state",
-          "promotion-claim-state",
-          "amount",
-        ])
-      )
-    ),
-  }),
-  Schema.TaggedStruct("Fallback", { text: Schema.String }),
-]);
 
 /** One reusable email in the library list. */
 export const ReusableEmailEntry = Schema.Struct({

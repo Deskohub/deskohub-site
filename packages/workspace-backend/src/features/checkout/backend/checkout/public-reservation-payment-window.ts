@@ -1,6 +1,7 @@
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option } from "effect";
+import { logAccountOutage } from "../../../account/backend/account-outage";
 import { CustomerAccountReservationOwnership } from "../../../account/backend/customer-account-reservation-ownership";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -8,8 +9,11 @@ import {
   type FioReceivingAccountDisplay,
 } from "../fio/fio-accounts.service";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
+import {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
+} from "./order-payment-methods";
 import { requirePayStateAuthor } from "./pay-state-author";
-import { isOrderBoundPayState } from "./pay-state-contract";
 import { QrPaymentsReleaseGate } from "./qr-payments-release-gate";
 
 export type PublicReservationPaymentAccount = (
@@ -48,7 +52,10 @@ export const readAuthorPaymentWindow = Effect.fn(
 ) {
   if (!(yield* getPublicReservationPaymentAccount())) return undefined;
   const ownership = yield* CustomerAccountReservationOwnership;
-  const author = yield* ownership.activeAccountId.pipe(Effect.option);
+  const author = yield* ownership.activeAccountId.pipe(
+    Effect.tapError((failure) => logAccountOutage("unavailable", failure)),
+    Effect.option
+  );
   if (Option.isNone(author)) return undefined;
 
   const reservations = yield* WorkspaceReservationRepository;
@@ -82,26 +89,21 @@ export const readPublicPayStatePayment = Effect.fn(
   const ownership = yield* CustomerAccountReservationOwnership;
   const accountId = yield* ownership.activeAccountId;
   const state = yield* requirePayStateAuthor({ ...input, accountId });
-  if (
-    isOrderBoundPayState(state) ||
-    state.changedKeys ||
-    state.acceptedTotal.currency !== "CZK" ||
-    state.acceptedTotal.value <= 0
-  )
-    return undefined;
+  if (state.changedKeys) return undefined;
 
   const reservations = yield* WorkspaceReservationRepository;
   const reservation = yield* reservations.findById(state.orderId);
-  if (
-    !reservation ||
-    reservation.authorAccountId !== accountId ||
-    reservation.agentClientId
-  )
+  if (!reservation || reservation.authorAccountId !== accountId)
     return undefined;
+  const { qr } = getOrderPaymentMethods({
+    reservation,
+    state,
+    total: state.acceptedTotal,
+  });
+  const cardOnly = isEntryPackFunded(state);
+  if (!qr && !cardOnly) return undefined;
   if (reservation.paymentState === "paid") return { kind: "paid" } as const;
-  if ("entryPack" in state.quote && state.quote.entryPack) {
-    return { kind: "card_only" } as const;
-  }
+  if (cardOnly) return { kind: "card_only" } as const;
   if (!defaultAccount || reservation.reservationState !== "held")
     return undefined;
 

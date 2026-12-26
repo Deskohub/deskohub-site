@@ -130,7 +130,7 @@ const databaseProvider = () => ({
   workspaceDatabaseAdvisoryLockLayer: makeRecordingAdvisoryLock().layer,
 });
 mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
-  authDatabasePool: {},
+  openAuthDatabasePool: () => ({}),
 }));
 mock.module(
   "@deskohub/workspace-backend/db/database-provider",
@@ -992,15 +992,15 @@ describe("cowork passes through agent transports", () => {
 
   test("a valid pass grant cannot quote or open another holder's pass", async () => {
     const headers = { authorization: "Bearer other-holder-grant" };
-    for (const call of [
-      { name: "get_quote", arguments: funded() },
-      { name: "show_pass_access", arguments: heldPass },
-    ]) {
+    for (const [call, code] of [
+      [{ name: "get_quote", arguments: funded() }, "entry_pack_unavailable"],
+      [{ name: "show_pass_access", arguments: heldPass }, "passes_unavailable"],
+    ] as const) {
       const { result } = await readJsonRpc(
         await postRpc("tools/call", call, headers)
       );
       expect(result.structuredContent).toEqual({
-        error: expect.objectContaining({ code: "passes_unavailable" }),
+        error: expect.objectContaining({ code }),
       });
     }
     expect(bookingCalls).toEqual([]);
@@ -1303,7 +1303,7 @@ describe("cowork passes through agent transports", () => {
       cookie: "deskohub-test-session=another-account",
     });
     expect(await foreignAccount.json()).toMatchObject({
-      error: { code: "passes_unavailable" },
+      error: { code: "entry_pack_unavailable" },
     });
   });
 
@@ -2369,6 +2369,7 @@ describe("customer MCP route for administration tools", () => {
     for (const operation of [
       "AdminReservations.getBooking",
       "AdminReservations.settleWithdrawal",
+      "AdminPasses.listHeldChanges",
       "AdminPasses.listHeldWithdrawals",
       "AdminPasses.retryWithdrawal",
     ]) {

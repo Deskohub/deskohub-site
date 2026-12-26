@@ -163,20 +163,20 @@ const getCreationBooking = Effect.fnUntraced(function* (input: {
   const seats = getWorkspaceReservationSeats(reconstructed.reservation);
 
   const { held } = input.recordBooking;
+  const details = input.reservation.reservationDetails;
+  const holdsCreationSpan =
+    details.kind === "cowork"
+      ? holdsCoworkDay(details.entryTier, interval, held)
+      : sameInterval(interval, held);
   const changedFields = [
-    ...(sameInstant(Temporal.Instant.from(interval.startsAt), held.startsAt)
-      ? []
-      : ["start"]),
-    ...(sameInstant(Temporal.Instant.from(interval.endsAt), held.endsAt)
-      ? []
-      : ["end"]),
+    ...(holdsCreationSpan ? [] : ["span"]),
     ...(seats === input.recordBooking.seats ? [] : ["seats"]),
   ];
   if (changedFields.length > 0) return yield* changed(changedFields);
 
   return {
-    startDate: temporalInstantToDate(Temporal.Instant.from(interval.startsAt)),
-    endDate: temporalInstantToDate(Temporal.Instant.from(interval.endsAt)),
+    startDate: temporalInstantToDate(held.startsAt),
+    endDate: temporalInstantToDate(held.endsAt),
     seats,
   };
 });

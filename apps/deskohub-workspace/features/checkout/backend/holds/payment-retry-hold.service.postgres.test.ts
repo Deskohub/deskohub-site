@@ -72,6 +72,7 @@ import {
   getWorkspaceReservationInterval,
   WorkspaceTableAssignmentService,
 } from "../reservation/workspace-table-assignment.service";
+import { holdReleaseDotypos } from "./hold-release-dotypos.test-utils";
 import { PaymentRetryHoldService } from "./payment-retry-hold.service";
 import { ReservationHoldCleanupScheduleService } from "./reservation-hold-cleanup-queue.service";
 import { UnpaidHoldRelease } from "./unpaid-hold-release.service";
@@ -236,8 +237,7 @@ describe.skipIf(!postgresDatabase)(
         Layer.provide(postgres.layer)
       );
       const dotypos = Layer.mock(DotyposService, {
-        getReservationStatus: spies.getReservationStatus,
-        cancelReservation: spies.cancelReservation,
+        ...holdReleaseDotypos(spies),
         listActiveReservationsOverlapping:
           spies.listActiveReservationsOverlapping,
         createReservation: spies.createReservation,

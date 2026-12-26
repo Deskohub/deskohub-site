@@ -3,6 +3,7 @@ import type {
   CustomerAccountId,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import { Effect, Match } from "effect";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import {
   CustomerAccountDeletionEndpoint,
   type CustomerAccountDeletionEndpointResult,
@@ -77,6 +78,7 @@ const refuseSessionDeletion = (failure: CustomerAccountAccessError) =>
         code: "account.delete.session",
         reason: failure.reason,
         diagnostic: failure.diagnostic,
+        cause: failure,
       }).pipe(Effect.as({ status: "failed" } as const))
     ),
     Match.exhaustive
@@ -95,11 +97,11 @@ const deleteThroughEndpoint = <R>(
     Effect.bind("result", ({ endpoint }) =>
       requestHeaders.pipe(
         Effect.flatMap(endpoint.deleteCurrentAccount),
-        Effect.orElseSucceed(
-          (): CustomerAccountDeletionEndpointResult => ({
+        Effect.catch((error) =>
+          Effect.as(logUnavailableFailure("failed", error), {
             status: "failed",
             code: "account.delete.unexpected",
-          })
+          } satisfies CustomerAccountDeletionEndpointResult)
         )
       )
     ),
@@ -128,9 +130,14 @@ type IncompleteDeletionLog = {
       >["code"];
   readonly reason?: CustomerAccountAccessError["reason"];
   readonly diagnostic?: CustomerAccountAccessError["diagnostic"];
+  readonly cause?: CustomerAccountAccessError;
 };
 
-const logIncompleteDeletion = (annotations: IncompleteDeletionLog) =>
-  Effect.log("Customer account deletion did not complete").pipe(
-    Effect.annotateLogs(annotations)
-  );
+const logIncompleteDeletion = ({
+  cause,
+  ...annotations
+}: IncompleteDeletionLog) =>
+  Effect.log(
+    "Customer account deletion did not complete",
+    ...(cause === undefined ? [] : [{ cause }])
+  ).pipe(Effect.annotateLogs(annotations));

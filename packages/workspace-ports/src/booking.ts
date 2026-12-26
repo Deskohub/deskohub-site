@@ -187,10 +187,3 @@ export const bookingHandoffs = {
     ),
   },
 } as const satisfies BrowserActions;
-
-export type BookingPort = {
-  readonly [Capability in keyof typeof bookingHandoffs]: keyof (typeof bookingHandoffs)[Capability] &
-    string;
-};
-
-export type BookingOperation = BookingPort[keyof BookingPort];

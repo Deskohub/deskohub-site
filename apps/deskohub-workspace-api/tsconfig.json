@@ -5,5 +5,5 @@
     "rootDir": ".",
     "composite": false
   },
-  "include": ["build.ts", "src/**/*.ts"]
+  "include": ["build.ts", "production-checkout/**/*.ts", "src/**/*.ts"]
 }

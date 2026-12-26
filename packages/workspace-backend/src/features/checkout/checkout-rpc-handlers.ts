@@ -1,16 +1,26 @@
+import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
+import {
+  earlierBookingReleaseOf,
+  isSelectionTaken,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import {
   Caller,
   CheckoutRpcs,
   PayStateRejected,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
 import { prepareWorkspacePayState } from "../reservation/backend/reservation-booking.service";
 import { PayState, signedPayStateSchema } from "./backend/checkout/pay-state";
@@ -21,6 +31,11 @@ import {
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
+import { isCheckoutRefusal, orPayStateRejected } from "./checkout-refusal";
+import {
+  decideCheckoutRelease,
+  decideDiscountRelease,
+} from "./checkout-release-decision";
 import {
   authorizeMockPaymentRpc,
   decideMockPaymentRpc,
@@ -48,8 +63,7 @@ const payableCheckout = PayableCheckout.Default.pipe(
 );
 
 const discountMutation = <A extends object, E, R>(
-  effect: Effect.Effect<A, E, R>,
-  release: Parameters<typeof checkoutDiscountRuntime>[0]
+  effect: Effect.Effect<A, E, R>
 ) =>
   collectCacheInvalidation(
     effect.pipe(
@@ -61,11 +75,14 @@ const discountMutation = <A extends object, E, R>(
         )
       ),
       Effect.provide(
-        checkoutDiscountRuntime(release).pipe(
-          Layer.provideMerge(payableCheckout)
-        )
+        Layer.unwrap(
+          Effect.map(
+            decideReleaseForCaller(decideDiscountRelease),
+            checkoutDiscountRuntime
+          )
+        ).pipe(Layer.provideMerge(payableCheckout))
       ),
-      Effect.mapError(() => new PayStateRejected())
+      orPayStateRejected
     )
   );
 
@@ -79,8 +96,8 @@ const customerAccountRejection = (
 
 /**
  * The checkout handlers. Queue messages a payment step collects are
- * published to Cloud Tasks once the step has finished, so none return to the
- * website.
+ * published to Cloud Tasks once the step has finished, or during it for a
+ * payment notification, so none return to the website.
  */
 export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
   CheckoutRpcs.of({
@@ -100,53 +117,78 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
         payStateSubmissionSchema
       )(input.submission, {
         onExcessProperty: "error",
-      }).pipe(Effect.mapError(() => new PayStateRejected()));
+      }).pipe(
+        // The caller sent a submission that isn't one, which is no fault.
+        answerFailure(
+          () => new PayStateRejected(),
+          () => true
+        )
+      );
       if (locale !== submission.locale) return yield* new PayStateRejected();
       const referralCookie = { value: input.referralCode };
       const schedules: ReservationHoldCleanupSchedule[] = [];
       const events: (typeof preparePayStateAnalyticsSchema.Type)[number][] = [];
+      const release = yield* decideReleaseForCaller(decideCheckoutRelease);
       return yield* collectCacheInvalidation(
-        (submission.entryPackId && !input.release.coworkPasses
+        (submission.entryPackId && !release.coworkPasses
           ? Effect.fail(new EntryPackUnavailableError({}))
           : prepareWorkspacePayState(submission)
         ).pipe(
           Effect.tapErrorTag("CustomerAccountAccessError", (error) =>
-            Effect.logWarning("Checkout account access failed", {
-              reason: error.reason,
-              linkReason: error.linkReason,
-              code: error.cause?.code,
-            })
+            isCustomerAccountRefusal(error)
+              ? Effect.logWarning("Checkout account access failed", {
+                  reason: error.reason,
+                  linkReason: error.linkReason,
+                  code: error.cause?.code,
+                })
+              : logUnavailableFailure("unavailable", error)
           ),
           Effect.catchTags({
-            EntryPackUnavailableError: () =>
+            EntryPackUnavailableError: (failure) =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason: "entry_pack_unavailable" as const,
+                ...earlierBookingReleaseOf(failure),
               }),
             UndeliverableContactEmailError: () =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason: "undeliverable" as const,
               }),
-            CustomerAccountAccessError: ({ reason, linkReason }) =>
+            CustomerAccountAccessError: (failure) =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason:
-                  reason === "unauthenticated"
+                  failure.reason === "unauthenticated"
                     ? ("unauthenticated" as const)
-                    : customerAccountRejection(reason, linkReason),
+                    : customerAccountRejection(
+                        failure.reason,
+                        failure.linkReason
+                      ),
+                ...earlierBookingReleaseOf(failure),
               }),
           }),
-          Effect.catch((cause) =>
-            Effect.logWarning("Reservation preparation was rejected", {
-              cause,
-            }).pipe(
+          Effect.catch((cause) => {
+            const release = earlierBookingReleaseOf(cause);
+            return (
+              isCheckoutRefusal(cause)
+                ? Effect.logWarning("Reservation preparation was rejected", {
+                    cause,
+                  })
+                : logUnavailableFailure("unavailable", cause)
+            ).pipe(
               Effect.as({
                 status: "rejected" as const,
-                reason: "unavailable" as const,
+                // A website from before this reason would call the selection
+                // taken; it shows its usual message for a reason it can't read.
+                reason:
+                  release.earlierBookingReleased && !isSelectionTaken(cause)
+                    ? ("not_booked" as const)
+                    : ("unavailable" as const),
+                ...release,
               })
-            )
-          ),
+            );
+          }),
           Effect.flatMap((result) =>
             Schema.encodeEffect(preparePayStateAnalyticsSchema)(events).pipe(
               Effect.map((analytics) => ({
@@ -163,13 +205,14 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
           Effect.provide(
             preparePayStateRuntime(
               input,
+              release,
               referralCookie,
               events,
               schedules
             ).pipe(Layer.provideMerge(payableCheckout))
           ),
           Effect.tap(() => enqueueCollectedHoldCleanup(schedules)),
-          Effect.mapError(() => new PayStateRejected())
+          orPayStateRejected
         )
       );
     }),
@@ -181,10 +224,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
       const state = yield* PayState.open(payState, {
         locale,
         reservationKind,
-      }).pipe(
-        Effect.provide(SealedStateKeys.Default),
-        Effect.mapError(() => new PayStateRejected())
-      );
+      }).pipe(Effect.provide(SealedStateKeys.Default), orPayStateRejected);
       return yield* Schema.encodeEffect(signedPayStateSchema)(state).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
         Effect.orDie
@@ -205,31 +245,24 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
       },
       (effect) =>
         collectCacheInvalidation(
-          effect.pipe(
-            Effect.provide(payableCheckout),
-            Effect.mapError(() => new PayStateRejected())
-          )
+          effect.pipe(Effect.provide(payableCheckout), orPayStateRejected)
         )
     ),
     "Checkout.applyDiscountCode": Effect.fnUntraced(function* ({
       payStateToken,
       submittedCode,
-      release,
     }) {
       const { locale } = yield* Caller;
       return yield* discountMutation(
-        applyDiscountCodeToPayState({ payStateToken, submittedCode, locale }),
-        release
+        applyDiscountCodeToPayState({ payStateToken, submittedCode, locale })
       );
     }),
     "Checkout.clearDiscountCode": Effect.fnUntraced(function* ({
       payStateToken,
-      release,
     }) {
       const { locale } = yield* Caller;
       return yield* discountMutation(
-        clearDiscountCodeFromPayState({ payStateToken, locale }),
-        release
+        clearDiscountCodeFromPayState({ payStateToken, locale })
       );
     }),
   })

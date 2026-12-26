@@ -12,7 +12,8 @@ import { EmailServiceError } from "@deskohub/email/backend/service";
 import { IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { ReservationInviteeRetention } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-retention.service";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import {
@@ -59,6 +60,7 @@ import { ReservationAccessRepository } from "@/features/reservation-access/backe
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import { captureDatabaseQueryLogsWithExit } from "@/shared/testing/workspace-database-query-log.test-utils";
 import {
@@ -81,7 +83,6 @@ import {
   resendNoticeReplayMinutes,
 } from "./reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker } from "./reservation-invitee-notice-worker";
-import { ReservationInviteeRetention } from "./reservation-invitee-retention.service";
 import {
   getBookedPeopleQuery,
   ReservationInvitees,
@@ -275,9 +276,6 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         repository.ensure({
           reservationId: rescheduled,
           deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
-          scheduledAccessStartsAt: Temporal.Instant.from(
-            "2030-03-10T08:00:00Z"
-          ),
           accessStartsAt: Temporal.Instant.from("2030-03-10T08:00:00Z"),
           accessEndsAt: Temporal.Instant.from("2030-03-10T23:00:00Z"),
           replacingIssued: null,
@@ -313,8 +311,10 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await run(
       WorkspaceReservationRepository.use((repository) =>
         Effect.gen(function* () {
-          expect(yield* repository.claimHoldCreation(rejected)).toBe(true);
-          yield* repository.releaseHoldCreation(rejected);
+          const claimedAt = requireValue(
+            yield* repository.claimHoldCreation(rejected)
+          );
+          yield* repository.releaseHoldCreation({ id: rejected, claimedAt });
           expect((yield* repository.findById(rejected))?.reservationState).toBe(
             "draft"
           );
@@ -429,16 +429,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await run(
       Effect.gen(function* () {
         const reservations = yield* WorkspaceReservationRepository;
-        const audit = makeTestReservationAuditAttempt();
-        const claimed = yield* reservations.claimAdministrationCancellation({
-          audit,
+        const claimed = yield* reservations.claimRequestedCancellation({
+          cause: "operator",
           id,
           staleCancellingBefore: cancelledAt.subtract({ hours: 1 }),
         });
         if (!claimed) throw new Error("expected a cancellation claim");
-        yield* reservations.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from("2099-01-01"),
+        yield* reservations.completeRequestedCancellation({
           id,
           cancelledAt,
           claimedAt: claimed.updatedAt,
@@ -451,6 +448,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
             id,
             cancelledAt,
             restoredAt,
+            restorationEmailOwed: false,
           })
         );
         expect(restored?.reservation.reservationState).toBe("confirmed");
@@ -739,16 +737,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     const cancelByStaff = (cancelledAt: Temporal.Instant) =>
       repository((reservations) =>
         Effect.gen(function* () {
-          const audit = makeTestReservationAuditAttempt();
-          const claimed = yield* reservations.claimAdministrationCancellation({
-            audit,
+          const claimed = yield* reservations.claimRequestedCancellation({
+            cause: "operator",
             id,
             staleCancellingBefore: cancelledAt.subtract({ hours: 2 }),
           });
           if (!claimed) throw new Error("expected a cancellation claim");
-          yield* reservations.markAdministrationCancelled({
-            audit,
-            bookedDay: Temporal.PlainDate.from("2099-01-01"),
+          yield* reservations.completeRequestedCancellation({
             id,
             cancelledAt,
             claimedAt: claimed.updatedAt,
@@ -770,6 +765,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
               id,
               cancelledAt,
               restoredAt,
+              restorationEmailOwed: false,
             })
           );
           expect(restored?.reservation.cancellationEmailSentAt).toBeNull();
@@ -983,6 +979,57 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(await notices()).toHaveLength(1);
   });
 
+  test.each(["request-changed", "replay-expired"] as const)(
+    "a deliberate resend sends a new email after an invitation ended uncertain (%s)",
+    async (uncertainty) => {
+      const {
+        acceptedCount,
+        attempts,
+        delivery,
+        drain,
+        notices,
+        resend,
+        sent,
+        tick,
+      } = await prepareGuestNotices();
+      delivery.loseProcessAfterAcceptance = true;
+      await expect(resend()).rejects.toThrow(
+        "Synthetic process loss after provider acceptance"
+      );
+      delivery.loseProcessAfterAcceptance = false;
+      if (uncertainty === "request-changed") delivery.bookerName = "Sam";
+      else delivery.simulateExpiredProviderKey = true;
+
+      expect(
+        await drain(uncertainty === "request-changed" ? tick(2) : tick(25 * 60))
+      ).toMatchObject({ delivered: 0, uncertain: 1 });
+      const [uncertain] = await notices();
+      expect(uncertain).toMatchObject({ uncertainty });
+      // Never told as sent, and never repeated on its own.
+      expect(await acceptedCount()).toBe(0);
+      expect(await drain(tick(26 * 60))).toMatchObject({ delivered: 0 });
+      expect(sent).toEqual(["invitation"]);
+
+      delivery.outage = true;
+      await expect(resend()).rejects.toThrow();
+      expect(await acceptedCount()).toBe(0);
+      expect(sent).toEqual(["invitation"]);
+      delivery.outage = false;
+      expect(await drain(tick(27 * 60))).toMatchObject({ delivered: 1 });
+
+      expect(sent).toEqual(["invitation", "invitation"]);
+      expect(await acceptedCount()).toBe(1);
+      expect(attempts.at(-1)?.noticeId).not.toBe(uncertain?.id);
+      expect(
+        (await notices()).find(({ id }) => id === uncertain?.id)
+      ).toMatchObject({ uncertainty });
+      await expect(resend()).rejects.toMatchObject({
+        _tag: "InvitationResendRefused",
+        refusal: { reason: "cooldown" },
+      });
+    }
+  );
+
   test("a worker recovers an interrupted resend that adopted an ended office's automatic notice", async () => {
     const {
       acceptedCount,
@@ -1172,16 +1219,13 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
           .update(workspaceReservations)
           .set({ fulfillmentState: "fulfilled", fulfilledAt: tick(2) })
           .where(eq(workspaceReservations.id, id));
-        const audit = makeTestReservationAuditAttempt();
-        const claimed = yield* reservations.claimAdministrationCancellation({
-          audit,
+        const claimed = yield* reservations.claimRequestedCancellation({
+          cause: "operator",
           id,
           staleCancellingBefore: tick(-120),
         });
         if (!claimed) throw new Error("expected a cancellation claim");
-        yield* reservations.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from("2099-01-01"),
+        yield* reservations.completeRequestedCancellation({
           id,
           cancelledAt: tick(4),
           claimedAt: claimed.updatedAt,
@@ -1194,6 +1238,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
             id,
             cancelledAt: tick(4),
             restoredAt: tick(8),
+            restorationEmailOwed: false,
           })
         );
       })
@@ -1329,10 +1374,9 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       "Synthetic process loss before dispatch"
     );
     delivery.loseProcessBeforeDispatch = false;
-    const audit = makeTestReservationAuditAttempt();
     const claim = await repository((orders) =>
-      orders.claimAdministrationCancellation({
-        audit,
+      orders.claimRequestedCancellation({
+        cause: "operator",
         id,
         staleCancellingBefore: tick(-60),
       })
@@ -1343,9 +1387,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(await drain(tick(1))).toMatchObject({ deferred: 1, delivered: 0 });
     expect(sent).toEqual([]);
     await repository((orders) =>
-      orders.markAdministrationCancelled({
-        audit,
-        bookedDay: Temporal.PlainDate.from("2099-01-01"),
+      orders.completeRequestedCancellation({
         id,
         cancelledAt: tick(2),
         claimedAt: claim.updatedAt,
@@ -1913,33 +1955,5 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         )
       )
     ).toEqual([]);
-  });
-
-  test("deletes a released hold's rows", async () => {
-    const reservationId = await insertReservation({ reservation: "held" });
-    await record(reservationId, {
-      contactAttends: true,
-      invitees: [invitee("released")],
-    });
-    await run(
-      ReservationInvitees.use((invitees) =>
-        invitees.deleteForReservation(reservationId)
-      )
-    );
-    const rows = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: reservationInvitees.id })
-        .from(reservationInvitees)
-        .where(eq(reservationInvitees.workspaceReservationId, reservationId))
-    );
-    expect(rows).toEqual([]);
-    // The reservation row itself stays.
-    const [reservation] = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: workspaceReservations.id })
-        .from(workspaceReservations)
-        .where(eq(workspaceReservations.id, reservationId))
-    );
-    expect(reservation?.id).toBe(reservationId);
   });
 });

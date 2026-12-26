@@ -85,6 +85,7 @@ export const pendingAttempt = {
   lastWebhookEventId: null,
   lastProviderOperationId: null,
   lastProviderStatus: null,
+  unpaidOutcome: null,
   failureCode: null,
   createdAt: attemptCreatedAt,
   updatedAt: attemptCreatedAt,

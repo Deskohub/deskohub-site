@@ -6,6 +6,7 @@ import {
   httpExchangePolicies,
 } from "@deskohub/workspace-rpc";
 import { Effect, Stream } from "effect";
+import { authReleaseHeaders } from "./features/account/auth/auth-release-headers";
 import { ContainerAuthGateway } from "./features/account/auth/container-auth";
 import { forwardBetterAuth } from "./features/account/auth/forward-better-auth";
 import { forwardAnonymisingExchange } from "./features/account/backend/forward-anonymising-exchange";
@@ -72,6 +73,7 @@ export const EdgeGatewayRpcHandlers = EdgeGatewayRpcs.toLayer(
               return forwardBetterAuth(exchange, {
                 publicOrigin,
                 handler: auth?.handler ?? unavailable,
+                releaseHeaders: authReleaseHeaders,
                 clientAddress,
                 userAgent,
               });

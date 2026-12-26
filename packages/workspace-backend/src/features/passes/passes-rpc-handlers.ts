@@ -1,10 +1,15 @@
+import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { PassesRpcs, PassesUnavailable } from "@deskohub/workspace-rpc";
-import { Effect, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import { ServerAnalytics } from "../../shared/backend/analytics/server-analytics.service";
 import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
@@ -14,7 +19,7 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
-import { accountAccessRefused } from "../account/account-rpc-handlers";
+import { orAccountAccessRefused } from "../account/account-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
@@ -33,6 +38,7 @@ import {
 import { resolveEntryPackGiftInvitation } from "./backend/entry-pack-gift";
 import { queueCurrentBuyerGiftResend } from "./backend/entry-pack-gift-resend";
 import { cancelSessionUnlimitedAutoRenewal } from "./backend/unlimited-auto-renewal-management";
+import { InvalidUnlimitedStartRange } from "./backend/unlimited-pass-capacity";
 import { readUnlimitedPassStartDates } from "./backend/unlimited-pass-start-dates";
 
 const accountDependencies = Layer.mergeAll(
@@ -75,8 +81,16 @@ const sections = CustomerAccountSections.Default.pipe(
   Layer.provide(checkoutAccountAuthentication)
 );
 
-const passesUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(Effect.mapError(() => new PassesUnavailable()));
+/** The holdings couldn't tell the account's standing, and logged why. */
+class PassStandingUnknown extends Data.TaggedError("PassStandingUnknown") {}
+
+const passesUnavailable = answerFailure(
+  () => new PassesUnavailable(),
+  (error) =>
+    isCustomerAccountRefusal(error) ||
+    error instanceof InvalidUnlimitedStartRange ||
+    error instanceof PassStandingUnknown
+);
 
 const resolveGiftInvitationFromLedger = (secret: string) =>
   resolveEntryPackGiftInvitation(secret).pipe(
@@ -130,7 +144,7 @@ export const makePassesRpcHandlers = ({
               // An unreadable account standing has no array to send.
               Effect.filterOrFail(
                 (passes) => passes !== "unavailable",
-                () => new PassesUnavailable()
+                () => new PassStandingUnknown()
               ),
               Effect.provide(Layer.merge(currentAccount, inventory))
             )
@@ -144,7 +158,11 @@ export const makePassesRpcHandlers = ({
           ({ requireActive }) => requireActive
         ).pipe(
           Effect.provide(currentAccount),
-          Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined),
+          Effect.catchTag("CustomerAccountAccessError", (error) =>
+            isCustomerAccountRefusal(error)
+              ? Effect.undefined
+              : Effect.asVoid(logUnavailableFailure("anonymous", error))
+          ),
           passesUnavailable
         );
         return yield* passesUnavailable(
@@ -172,7 +190,7 @@ export const makePassesRpcHandlers = ({
         passesUnavailable(resendGiftInvitation(orderIdSchema.make(orderId))),
       "Passes.cancelUnlimitedAutoRenewal": ({ orderId }) =>
         cancelAutoRenewal(orderIdSchema.make(orderId)).pipe(
-          Effect.mapError(accountAccessRefused)
+          orAccountAccessRefused
         ),
     })
   );

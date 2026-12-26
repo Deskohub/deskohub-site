@@ -7,6 +7,7 @@ import {
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { makeReferralInvitationCandidate } from "@deskohub/workspace-backend/features/referrals/referral-candidates.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Logger, Predicate } from "effect";
@@ -29,6 +30,7 @@ import { canonicalPromotionCodeSchema } from "@/features/discounts/persistence-c
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import type { Money } from "@/shared/money/money";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   holdPostgresTransaction,
@@ -38,7 +40,6 @@ import {
   connectWorkspacePostgresTestDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { makeReferralInvitationCandidate } from "./referral-benefits";
 import { ReferralInvitationLedger } from "./referral-invitation-ledger";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
@@ -279,6 +280,60 @@ const createWithdrawnBooking = async (
         .update(workspaceReservations)
         .set({ reservationState: "cancelled" })
         .where(eq(workspaceReservations.id, reservation.id))
+    );
+  }
+};
+
+/**
+ * A booking paid with an entry of a pack someone else bought and then withdrew
+ * from in full; `addOnAmount` is what the booking's own payment took.
+ */
+const createWithdrawnPackBooking = async (
+  customer: DotyposCustomerId,
+  input: {
+    readonly addOnAmount: number;
+    readonly cancelledBy?: "operator" | "customer_withdrawal";
+  }
+) => {
+  const { db, pool } = requireTestDatabase(testDatabase);
+  const reservation = await createOtherBooking(customer, "paid");
+  const packId = crypto.randomUUID();
+  await pool.query(
+    `insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state,
+       paid_at, fulfilled_at)
+     values ($1, 'pass-purchase', $2, 'paid', 'fulfilled', now(), now())`,
+    [packId, newCustomer()]
+  );
+  await pool.query(
+    `insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier,
+       entry_count, status, valid_from, valid_until, quote, locale, created_at)
+     values ($1, $2, $2, 'entry-pack', 'open-space', 5, 'withdrawn', '2027-03-25',
+       '2027-05-25', '{}', 'en-US', now())`,
+    [packId, reservation.authorAccountId]
+  );
+  await pool.query(
+    "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1, $2, '2027-03-29', 'consumed')",
+    [reservation.id, packId]
+  );
+  await pool.query(
+    `insert into payment_attempts (workspace_reservation_id, provider, provider_order_id,
+       state, amount_value, amount_exponent, currency)
+     values ($1, $2, $3, 'paid', $4, 2, 'CZK')`,
+    [
+      reservation.id,
+      input.addOnAmount === 0 ? "internal" : "nexi",
+      input.addOnAmount === 0 ? null : `order-${crypto.randomUUID()}`,
+      input.addOnAmount,
+    ]
+  );
+  await Effect.runPromise(
+    insertContractWithdrawal(db, { kind: "entry-pack", contractId: packId })
+  );
+  if (input.cancelledBy) {
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'cancelled',
+         reservation_cancelled_at = now(), cancellation_cause = $2 where id = $1`,
+      [reservation.id, input.cancelledBy]
     );
   }
 };
@@ -603,6 +658,42 @@ describe.skipIf(!testDatabase)(
         expect(
           await admitsInvitationAfter({ refund: "partial", cancelled: true })
         ).toMatchObject(claimConflict("reserve"));
+      });
+
+      test("doesn't count a booking an entry of a fully withdrawn pack paid for, unless it took money of its own", async () => {
+        const admitsInvitationAfter = async (
+          booking: Parameters<typeof createWithdrawnPackBooking>[1]
+        ) => {
+          const customer = newCustomer();
+          await createWithdrawnPackBooking(customer, booking);
+          const attempt = await createAttempt(
+            customer,
+            invitationOffer(customer, await createReferralCode()).application
+          );
+          return admitFirstBooking(
+            customer,
+            attempt.workspaceReservationId,
+            true
+          );
+        };
+
+        for (const booking of [
+          { addOnAmount: 0 },
+          { addOnAmount: 0, cancelledBy: "customer_withdrawal" },
+          { addOnAmount: 5000, cancelledBy: "customer_withdrawal" },
+        ] as const) {
+          expect(await admitsInvitationAfter(booking)).toMatchObject({
+            _tag: "Success",
+          });
+        }
+        for (const booking of [
+          { addOnAmount: 5000 },
+          { addOnAmount: 5000, cancelledBy: "operator" },
+        ] as const) {
+          expect(await admitsInvitationAfter(booking)).toMatchObject(
+            claimConflict("reserve")
+          );
+        }
       });
 
       test("admits one first booking of an invited customer at a time", async () => {

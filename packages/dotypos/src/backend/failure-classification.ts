@@ -105,7 +105,17 @@ const classifyStatus = <Request extends DotyposRequest>(
   return classifyClientErrorStatus(status, fields);
 };
 
-/** A 4xx answer: Dotypos refused the request without applying it. */
+/**
+ * Answers to a reservation creation that don't say whether it was stored.
+ * Dotypos documents only 200 and 400 for it, and 409 only for an update whose
+ * version check failed.
+ */
+const unclearCreationStatuses: ReadonlySet<number> = new Set([408, 409]);
+
+/**
+ * A 4xx answer: Dotypos refused the request without applying it, except for
+ * the ones that leave a reservation creation unclear.
+ */
 const classifyClientErrorStatus = <Request extends DotyposRequest>(
   status: number,
   fields: DotyposFailureFields & {
@@ -113,6 +123,12 @@ const classifyClientErrorStatus = <Request extends DotyposRequest>(
     readonly httpStatus: number;
   }
 ): DotyposRequestFailure<Request> => {
+  if (
+    fields.request === "reservation.create" &&
+    unclearCreationStatuses.has(status)
+  ) {
+    return rejectedOrUncertain(fields);
+  }
   if (status === 401 || status === 403) {
     return new DotyposRejected({ ...fields, reason: "unauthorized" });
   }

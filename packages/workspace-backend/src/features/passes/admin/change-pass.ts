@@ -5,10 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { passAdministrationChanges, passPurchases } from "../../../db/schema";
-import {
-  ensurePassHolderAccount,
-  findPassHolderAccount,
-} from "../../account/backend/customer-account-by-email";
+import { choosePassHolder } from "../../account/backend/customer-account-by-email";
 import { CoworkPassesReleaseGate } from "../backend/cowork-passes-release-gate";
 import type { UnlimitedPassAdmissionError } from "../backend/unlimited-pass-orders";
 import { resolvePassHolderCustomer } from "../backend/unlimited-pass-purchase";
@@ -51,17 +48,16 @@ export const changePass = Effect.fn("changePass")(function* (
   const gate = yield* CoworkPassesReleaseGate;
   if (!(yield* gate.isOpen))
     return yield* new PassChangeRefused({ reason: "not-found" });
-  const { db, transaction } = yield* WorkspaceDatabase;
-  const resolveHolder = Effect.fnUntraced(function* (email: string) {
-    const holder =
-      (yield* findPassHolderAccount(email)) ??
-      (yield* transaction(ensurePassHolderAccount(email)));
+  const { db } = yield* WorkspaceDatabase;
+  const chooseHolder = Effect.fnUntraced(function* (email: string) {
+    const holder = yield* choosePassHolder(email);
     if (!holder)
       return yield* new PassChangeRefused({ reason: "holder-unavailable" });
     return holder;
   });
   const record = yield* Effect.gen(function* () {
     if (change._tag === "grant") {
+      const holder = yield* chooseHolder(change.email);
       return yield* grantPass(
         {
           requestId,
@@ -70,11 +66,12 @@ export const changePass = Effect.fn("changePass")(function* (
           change: {
             _tag: "grant",
             selection: change.selection,
-            holderAccountId: yield* resolveHolder(change.email),
+            holderAccountId: holder.accountId,
           },
         },
         locale,
-        change.recipientName
+        change.recipientName,
+        holder.newLoginEmail
       );
     }
     const [pass] = yield* db
@@ -83,11 +80,11 @@ export const changePass = Effect.fn("changePass")(function* (
       .where(eq(passPurchases.id, change.passId));
     if (!pass) return yield* new PassChangeRefused({ reason: "not-found" });
     if (change._tag === "reassign") {
-      const holderAccountId = yield* resolveHolder(change.email);
+      const holder = yield* chooseHolder(change.email);
       const holderCustomerId =
         pass.product === "unlimited"
           ? yield* resolvePassHolderCustomer({
-              accountId: holderAccountId,
+              ...holder,
               email: change.email,
               recipientName: change.recipientName,
             })
@@ -100,13 +97,13 @@ export const changePass = Effect.fn("changePass")(function* (
           _tag: "reassign" as const,
           expectedHolderAccountId: change.expectedHolderAccountId,
           expectedHolderVersion: change.expectedHolderVersion,
-          holderAccountId,
+          holderAccountId: holder.accountId,
           ...(holderCustomerId && { holderCustomerId }),
         },
       };
       return pass.product === "unlimited"
-        ? yield* beginUnlimitedPassChange(input)
-        : yield* applyPackAdjustment(input);
+        ? yield* beginUnlimitedPassChange(input, holder.newLoginEmail)
+        : yield* applyPackAdjustment(input, holder.newLoginEmail);
     }
     const input = { requestId, reason, passId: change.passId, change };
     return pass.product === "unlimited"

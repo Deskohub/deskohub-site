@@ -7,7 +7,7 @@ import type {
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { maskEmailAddress } from "@deskohub/workspace-domain/shared/utils/email-address";
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
-import { Effect, type Layer } from "effect";
+import { type Cause, Effect, type Layer } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { orders, passPurchases } from "../../../db/schema";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
@@ -23,6 +23,10 @@ type BoughtPassGift = EntryPackGiftState & {
   readonly product: EntryPackProduct | UnlimitedPassProduct;
   readonly maskedHolderEmail?: string;
 };
+
+/** The gift is shown without its buyer's name. */
+const logUnreadableName = (cause: Cause.Cause<unknown>) =>
+  Effect.logWarning("Pass gift buyer name could not be read", { cause });
 
 export const readBoughtPassGifts = Effect.fn("readBoughtPassGifts")(function* (
   accountId: CustomerAccountId
@@ -129,14 +133,18 @@ export const readHeldPassGiftBuyers = Effect.fn("readHeldPassGiftBuyers")(
                     });
                     return name?.includes("@") ? undefined : name;
                   }),
-                  catchRecoverableCause(() => Effect.succeed(undefined)),
+                  catchRecoverableCause((cause) =>
+                    Effect.as(logUnreadableName(cause), undefined)
+                  ),
                   Effect.map((name) => [buyer.accountId, name] as const)
                 ),
               { concurrency: 4 }
             );
           }).pipe(
             Effect.provide(profileLayer),
-            catchRecoverableCause(() => Effect.succeed([]))
+            catchRecoverableCause((cause) =>
+              Effect.as(logUnreadableName(cause), [])
+            )
           )
     );
     return new Map(

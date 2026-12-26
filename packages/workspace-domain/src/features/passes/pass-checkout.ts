@@ -3,11 +3,7 @@ import type { Money } from "../../shared/money/money";
 import type { OrderId } from "../order/order";
 import { entryPackCheckoutPath } from "./routes";
 
-export {
-  entryPackCheckoutPath,
-  getPassPurchaseStatusPath,
-  unlimitedPassCheckoutPath,
-} from "./routes";
+export { getPassPurchaseStatusPath } from "./routes";
 export { unlimitedCheckoutPredecessorLimit } from "./unlimited-pass-checkout";
 
 export const getEntryPackPayPath = (
@@ -26,6 +22,11 @@ export type EntryPackCheckoutPrice = {
   readonly total: Money;
   readonly coffeePrice?: Money;
   readonly appliedDiscountCode?: string;
+  /** A code the replaced order carried that this price doesn't include. */
+  readonly unappliedDiscountCode?: {
+    readonly code: string;
+    readonly reason: "not-checked" | "unavailable";
+  };
   readonly discounts: ReadonlyArray<{
     readonly id: string;
     readonly label: string;

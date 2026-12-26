@@ -1,3 +1,4 @@
+import type { ListedPaymentSubmitDocument } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import Interpolate from "@doist/react-interpolate";
 import Link from "next/link";
@@ -17,7 +18,6 @@ import {
   CheckoutSummarySections,
 } from "@/features/checkout/components/checkout-summary-section";
 import { type Locale, m } from "@/features/i18n";
-import type { PaymentSubmitLegalDocument } from "@/features/legal/payment-submit-evidence";
 import type { OrderId } from "@/features/order";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { Button } from "@/shared/components/ui/button";
@@ -44,7 +44,7 @@ export type PassPurchasePayState = {
   readonly price: EntryPackCheckoutPrice;
   readonly autoRenew?: true;
   readonly disclosure: {
-    readonly documents: readonly PaymentSubmitLegalDocument[];
+    readonly documents: readonly ListedPaymentSubmitDocument[];
     readonly earlyStartRequest?: string;
     readonly renewal?: UnlimitedAutoRenewalDisclosure;
   };
@@ -68,6 +68,11 @@ export type PassPurchasePayProps = {
   readonly onExpire: () => void;
   readonly onRequestPayment: () => void;
 };
+
+const discountCodeFailures = {
+  "not-checked": m.checkoutDiscountCodeNotChecked,
+  unavailable: m.checkoutDiscountCodeUnavailable,
+} as const;
 
 export function PassPurchasePay({
   locale,
@@ -93,9 +98,7 @@ export function PassPurchasePay({
     readonly product: "entry-pack" | "unlimited";
     readonly orderDetail?: string;
     readonly returnExpiredQuoteToStatus?: boolean;
-    readonly onSwitchToOneTime?: (
-      appliedDiscountCode?: string
-    ) => Promise<string | undefined>;
+    readonly onSwitchToOneTime?: () => Promise<string | undefined>;
   }) {
   const [price, setPrice] = useState(state.price);
   const [disclosure, setDisclosure] = useState(state.disclosure);
@@ -111,8 +114,15 @@ export function PassPurchasePay({
     checked &&
     (!renewal || (renewalChecked && (!earlyStartRequest || earlyStartChecked)));
   const { appliedDiscountCode } = price;
-  const [draft, setDraft] = useState("");
-  const [error, setError] = useState<string>();
+  // A payment retry keeps its price, so its code can't be entered again.
+  const unappliedDiscountCode = state.priorPaymentAttemptId
+    ? undefined
+    : state.price.unappliedDiscountCode;
+  const [draft, setDraft] = useState(unappliedDiscountCode?.code ?? "");
+  const [error, setError] = useState<string | undefined>(
+    unappliedDiscountCode &&
+      discountCodeFailures[unappliedDiscountCode.reason]({}, { locale })
+  );
   const [expired, setExpired] = useState(false);
   const [switchingToOneTime, setSwitchingToOneTime] = useState(false);
   const quoteUnavailable = expired || (state.autoRenew === true && !renewal);
@@ -133,8 +143,24 @@ export function PassPurchasePay({
     setRenewalChecked(false);
   };
 
-  function handlePurchaseFailure(reason: string) {
-    if (reason === "billing-changed" || reason === "payment-in-progress") {
+  function handlePurchaseFailure({
+    reason,
+    replacedByNewerPurchase,
+    paymentPageUnavailable,
+  }: {
+    readonly reason: string;
+    readonly replacedByNewerPurchase?: true;
+    readonly paymentPageUnavailable?: true;
+  }) {
+    if (replacedByNewerPurchase) {
+      setExpired(true);
+      setError(m.unlimitedPassCheckoutReplaced({}, { locale }));
+    } else if (paymentPageUnavailable) {
+      setError(m.checkoutStatusOpenPaymentPageError({}, { locale }));
+    } else if (
+      reason === "billing-changed" ||
+      reason === "payment-in-progress"
+    ) {
       goToStatus();
     } else if (reason === "quote-expired") {
       if (returnExpiredQuoteToStatus) {
@@ -152,7 +178,7 @@ export function PassPurchasePay({
     // A failed request reached no verdict on the code it carried.
     onError({ input: { submittedCode } }) {
       if (submittedCode === undefined) showError();
-      else setError(m.checkoutDiscountCodeNotChecked({}, { locale }));
+      else setError(discountCodeFailures["not-checked"]({}, { locale }));
     },
     onSuccess({ data }) {
       if (data.status === "ready") {
@@ -164,7 +190,7 @@ export function PassPurchasePay({
         clearConsent();
         setError(m.checkoutPayPricingChangedLead({}, { locale }));
       } else if (data.status === "code_unavailable") {
-        setError(m.checkoutDiscountCodeUnavailable({}, { locale }));
+        setError(discountCodeFailures.unavailable({}, { locale }));
       } else if (data.status === "signed_out") {
         signIn();
       } else if (data.status === "terms_changed") {
@@ -172,7 +198,7 @@ export function PassPurchasePay({
         clearConsent();
         setError(m.entryPackCheckoutTermsChanged({}, { locale }));
       } else if (data.status === "purchase_error") {
-        handlePurchaseFailure(data.reason);
+        handlePurchaseFailure(data);
       }
     },
   });
@@ -196,7 +222,7 @@ export function PassPurchasePay({
         clearConsent();
         setError(m.entryPackCheckoutTermsChanged({}, { locale }));
       } else if (data.status === "purchase_error") {
-        handlePurchaseFailure(data.reason);
+        handlePurchaseFailure(data);
       }
     },
   });
@@ -206,7 +232,7 @@ export function PassPurchasePay({
     setError(undefined);
     setSwitchingToOneTime(true);
     try {
-      const switchError = await onSwitchToOneTime(appliedDiscountCode);
+      const switchError = await onSwitchToOneTime();
       if (switchError) setError(switchError);
     } catch {
       showError();

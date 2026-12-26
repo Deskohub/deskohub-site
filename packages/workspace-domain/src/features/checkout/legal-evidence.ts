@@ -20,6 +20,11 @@ export type LegalEvidenceEventId = typeof legalEvidenceEventIdSchema.Type;
  */
 export const legalEvidenceAcknowledgementsSchema = Schema.Struct({
   earlyPerformanceConsent: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * Pass purchases store the flag of their product together with
+   * `earlyPerformanceConsent`, for releases that still require both. Nothing
+   * else reads them.
+   */
   entryPackEarlyStartRequested: Schema.optionalKey(Schema.Literal(true)),
   unlimitedPassEarlyStartRequested: Schema.optionalKey(Schema.Literal(true)),
 }).annotate({

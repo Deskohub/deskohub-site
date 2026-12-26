@@ -1,5 +1,10 @@
 import "server-only";
 
+export {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
+} from "@deskohub/workspace-backend/features/checkout/backend/checkout/order-payment-methods";
+
 import { readPublicPayStatePayment as readPayment } from "@deskohub/workspace-backend/features/checkout/backend/checkout/public-reservation-payment-window";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Layer } from "effect";

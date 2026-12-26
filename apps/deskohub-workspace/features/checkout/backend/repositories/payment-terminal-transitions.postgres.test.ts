@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { makeMockPaymentProvider } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import {
@@ -16,12 +17,14 @@ import {
 import { getPaymentTerminalScenarios } from "@/e2e/cases/payment-terminal";
 import { markPaymentTerminalForE2E } from "@/e2e/integrations/database";
 import { E2EDatabase } from "@/e2e/integrations/database.service";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import {
   connectWorkspacePostgresTestDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { recordPaymentSessionFailure } from "./payment-attempt-writes";
+import {
+  attachPaymentProviderSession,
+  recordPaymentSessionFailure,
+} from "./payment-attempt-writes";
 import { admitReferralNexiPayment } from "./payment-lifecycle.test-utils";
 import { PaymentTerminalTransitions } from "./payment-terminal-transitions";
 
@@ -174,7 +177,7 @@ describe.skipIf(!testDatabase)(
       const marked = await runTransitions((transitions) =>
         transitions.markTerminal({
           ...payment,
-          failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+          ...unpaidOutcomeColumns("fallback_eligible"),
           fromAttemptStates: ["created"],
           providerStatus: "hpp_request_not_sent",
           requireTransition: true,
@@ -240,6 +243,50 @@ describe.skipIf(!testDatabase)(
       expect(await readAttempt()).toEqual({
         state: "failed",
         status: "DECLINED",
+      });
+    });
+
+    test("a refused page creation leaves an attempt with its page open", async () => {
+      const { attempt, reservation } = await Effect.runPromise(
+        admitReferralNexiPayment(testDatabase)
+      );
+      await Effect.runPromise(
+        attachPaymentProviderSession({
+          id: attempt.id,
+          securityToken: "synthetic-token",
+          providerRedirectUrl: "https://payments.example/hosted",
+        }).pipe(Effect.provide(testDatabase.layer))
+      );
+
+      const refused = await runTransitions((transitions) =>
+        transitions.markTerminal({
+          id: attempt.id,
+          orderId: standaloneReservationOrderId(reservation.id),
+          state: "failed",
+          failureCode: "nexi_hpp_create_failed",
+          providerStatus: "hpp_create_http_400",
+          fromAttemptStates: ["created"],
+        })
+      );
+
+      expect(refused).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "PaymentLifecycleStateError" },
+      });
+      const [stored] = await Effect.runPromise(
+        testDatabase.db
+          .select({
+            state: paymentAttempts.state,
+            page: paymentAttempts.providerRedirectUrl,
+            failureCode: paymentAttempts.failureCode,
+          })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, attempt.id))
+      );
+      expect(stored).toEqual({
+        state: "pending",
+        page: "https://payments.example/hosted",
+        failureCode: null,
       });
     });
 

@@ -1,4 +1,5 @@
 import "@/shared/polyfills/temporal";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import "@/shared/testing/workspace-test-env";
 
@@ -14,11 +15,11 @@ import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
 import {
@@ -381,6 +382,22 @@ describe("CheckoutPaymentRetryService.prepare", () => {
     );
     expect(preparation.checkout.changedKeys).toBeUndefined();
     expect(preparation.checkout.orderId).toBe(orderId);
+  });
+
+  test("tells the app when the order refuses saved cards, as an agent's booking does", async () => {
+    const own = await openReady(await runPrepare().result);
+    const agents = await openReady(
+      await runPrepare({
+        stored: row({
+          agentClientId: customerAgentClientIdSchema.make(
+            "https://agent.example/client"
+          ),
+        }),
+      }).result
+    );
+
+    expect(own.preparation.details.savedCardsUnavailable).toBeUndefined();
+    expect(agents.preparation.details.savedCardsUnavailable).toBe(true);
   });
 
   test("asks to accept a price that changed since the ended payment", async () => {

@@ -26,8 +26,8 @@ import {
 import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-payment-permit.service";
 import type { WorkspaceE2EEnvironment } from "../e2e-env";
 import { toWorkspaceE2EError, workspaceE2EError } from "../errors";
+import { waitForAppDelivery } from "../integrations/app-delivery";
 import {
-  markPreviewFulfillmentDeliveredForE2E,
   replayPaymentWebhook,
   requireProviderSessionRowAfterRedirect,
   validatePostgres,
@@ -331,9 +331,7 @@ export const makeSavedPaymentCardCase = ({
         timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
       });
 
-      const enabled = expectsSavedPaymentMethods(
-        environment.WORKSPACE_E2E_PR_NUMBER
-      );
+      const enabled = expectsSavedPaymentMethods();
       yield* runStep({
         execute: session.use(
           "verify saved payment methods availability",
@@ -832,13 +830,14 @@ export const makeSavedPaymentCardCase = ({
         timeoutMs: timeouts.providerTransition,
       });
       yield* runStep({
+        id: "wait-for-app-reservation-delivery",
+        timeoutMs: timeouts.appDeliveryStep,
+        execute: waitForAppDelivery(datasourceConfig, appOrderId),
+      });
+      yield* runStep({
         id: "confirm-app-reservation",
-        timeoutMs: 2 * timeouts.datasource + timeouts.uiTransition,
+        timeoutMs: timeouts.datasource + timeouts.uiTransition,
         execute: Effect.gen(function* () {
-          yield* markPreviewFulfillmentDeliveredForE2E(
-            datasourceConfig,
-            appOrderId
-          );
           appPaymentState.checkoutRow = yield* validatePostgres(
             { ...datasourceConfig, paymentProvider: "nexi" },
             appPaymentState.data,

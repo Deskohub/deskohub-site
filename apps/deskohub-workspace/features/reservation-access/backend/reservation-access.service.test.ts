@@ -8,13 +8,18 @@ import {
   IgloohomeRequestError,
   IgloohomeService,
 } from "@deskohub/igloohome";
+import { logIssuanceFailure } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
+import { capturedCloudLog } from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
 import { Effect, Layer, Logger, Result, Schema } from "effect";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   reservationAccessGrantIdSchema,
   reservationAccessProvisioningStaleAfterMilliseconds,
 } from "../reservation-access";
-import { ReservationAccessRepository } from "./reservation-access.repository";
+import {
+  ReservationAccessRepository,
+  ReservationAccessStorageError,
+} from "./reservation-access.repository";
 import {
   getReservationAccessInterval,
   logReservationReconciliationFailure,
@@ -84,7 +89,6 @@ describe("reservation access interval", () => {
       })
     );
 
-    expect(interval.scheduledStartsAt.toString()).toBe("2099-07-01T07:45:00Z");
     expect(interval.startsAt.toString()).toBe("2099-07-01T07:45:00Z");
     expect(interval.endsAt.toString()).toBe("2099-07-01T09:00:00Z");
     expect(interval.providerStartsAt).toBe("2099-07-01T09:00:00+02:00");
@@ -101,7 +105,6 @@ describe("reservation access interval", () => {
       })
     );
 
-    expect(interval.scheduledStartsAt.toString()).toBe("2099-07-01T07:45:00Z");
     expect(interval.startsAt.toString()).toBe("2099-07-01T07:45:00Z");
     expect(interval.endsAt.toString()).toBe("2099-07-01T09:00:00Z");
     expect(interval.providerStartsAt).toBe("2099-07-01T10:00:00+02:00");
@@ -174,13 +177,11 @@ describe("reservation access interval", () => {
 });
 
 interface ScheduledBounds {
-  readonly scheduledAccessStartsAt: Temporal.Instant;
   readonly accessStartsAt: Temporal.Instant;
   readonly accessEndsAt: Temporal.Instant;
 }
 
 const formatBounds = (bounds: ScheduledBounds | undefined) => ({
-  scheduledAccessStartsAt: bounds?.scheduledAccessStartsAt.toString(),
   accessStartsAt: bounds?.accessStartsAt.toString(),
   accessEndsAt: bounds?.accessEndsAt.toString(),
 });
@@ -199,7 +200,6 @@ describe("ReservationAccessService", () => {
     state: "issued" as const,
     providerCredentialId: pinId,
     accessName: `Deskohub ${grantId}`,
-    scheduledAccessStartsAt: reservation.reservedFrom,
     accessStartsAt: reservation.reservedFrom,
     accessEndsAt: reservation.reservedUntil,
     provisioningStartedAt: Temporal.Instant.from("2099-07-01T07:00:00Z"),
@@ -217,7 +217,6 @@ describe("ReservationAccessService", () => {
     };
     const pastGrant = {
       ...grant,
-      scheduledAccessStartsAt: pastReservation.reservedFrom,
       accessStartsAt: pastReservation.reservedFrom,
       accessEndsAt: pastReservation.reservedUntil,
     };
@@ -266,7 +265,6 @@ describe("ReservationAccessService", () => {
   test("records the moved span when reservation times retain the same rounded access target", async () => {
     const scheduledGrant = {
       ...grant,
-      scheduledAccessStartsAt: Temporal.Instant.from("2099-07-01T08:15:00Z"),
       accessStartsAt: Temporal.Instant.from("2099-07-01T08:15:00Z"),
       accessEndsAt: Temporal.Instant.from("2099-07-01T16:15:00Z"),
     };
@@ -318,16 +316,6 @@ describe("ReservationAccessService", () => {
     expect(rescheduleIssued).toHaveBeenCalledTimes(1);
     const [rescheduled] = rescheduleIssued.mock.calls[0] ?? [];
     expect(
-      rescheduled?.from.scheduledAccessStartsAt.equals(
-        scheduledGrant.scheduledAccessStartsAt
-      )
-    ).toBe(true);
-    expect(
-      rescheduled?.to.scheduledAccessStartsAt.equals(
-        movedReservation.reservedFrom
-      )
-    ).toBe(true);
-    expect(
       rescheduled?.to.accessStartsAt.equals(movedReservation.reservedFrom)
     ).toBe(true);
     expect(
@@ -335,7 +323,6 @@ describe("ReservationAccessService", () => {
     ).toBe(true);
     expect(loadIssuedCode).toHaveBeenCalledTimes(1);
     expect(formatBounds(loadIssuedCode.mock.calls[0]?.[0])).toEqual({
-      scheduledAccessStartsAt: movedReservation.reservedFrom.toString(),
       accessStartsAt: movedReservation.reservedFrom.toString(),
       accessEndsAt: movedReservation.reservedUntil.toString(),
     });
@@ -348,7 +335,6 @@ describe("ReservationAccessService", () => {
     // Setup moved from 9:45 to 9:30 Prague time, within the same lock hour.
     const earlySetupGrant = {
       ...grant,
-      scheduledAccessStartsAt: Temporal.Instant.from("2099-07-01T07:45:00Z"),
       accessStartsAt: Temporal.Instant.from("2099-07-01T07:45:00Z"),
       accessEndsAt: Temporal.Instant.from("2099-07-01T09:00:00Z"),
     };
@@ -399,7 +385,6 @@ describe("ReservationAccessService", () => {
     };
     const legacyGrant = {
       ...grant,
-      scheduledAccessStartsAt: Temporal.Instant.from("2099-07-01T07:00:00Z"),
       accessStartsAt: Temporal.Instant.from("2099-07-01T07:00:00Z"),
       accessEndsAt: Temporal.Instant.from("2099-07-01T09:00:00Z"),
     };
@@ -442,7 +427,6 @@ describe("ReservationAccessService", () => {
   test("withholds a reused PIN when its grant changed concurrently", async () => {
     const scheduledGrant = {
       ...grant,
-      scheduledAccessStartsAt: Temporal.Instant.from("2099-07-01T08:15:00Z"),
       accessStartsAt: Temporal.Instant.from("2099-07-01T08:15:00Z"),
     };
     const loadIssuedCode = mock(() => Effect.succeed(accessCode));
@@ -531,9 +515,6 @@ describe("ReservationAccessService", () => {
       issueAfterConcurrentIssuance(
         {
           ...grant,
-          scheduledAccessStartsAt: Temporal.Instant.from(
-            "2099-07-01T07:00:00Z"
-          ),
           accessStartsAt: Temporal.Instant.from("2099-07-01T07:00:00Z"),
           accessEndsAt: Temporal.Instant.from("2099-07-01T09:00:00Z"),
         },
@@ -556,7 +537,6 @@ describe("ReservationAccessService", () => {
     const { result, loadIssuedCode, issueHourlyAlgoPin } =
       issueAfterConcurrentIssuance({
         ...grant,
-        scheduledAccessStartsAt: reservation.reservedFrom.add({ hours: 4 }),
         accessStartsAt: reservation.reservedFrom.add({ hours: 4 }),
         accessEndsAt: reservation.reservedUntil.add({ hours: 4 }),
       });
@@ -569,7 +549,6 @@ describe("ReservationAccessService", () => {
   test("reuses an exact-span credential a concurrent request issued while this one prepared its grant", async () => {
     const exactGrant = {
       ...grant,
-      scheduledAccessStartsAt: Temporal.Instant.from("2099-07-01T08:45:00Z"),
       accessStartsAt: Temporal.Instant.from("2099-07-01T08:45:00Z"),
       accessEndsAt: Temporal.Instant.from("2099-07-01T15:30:00Z"),
     };
@@ -611,7 +590,6 @@ describe("ReservationAccessService", () => {
       accessEndsAt: reservation.reservedUntil,
     });
     expect(formatBounds(loadIssuedCode.mock.calls[0]?.[0])).toEqual({
-      scheduledAccessStartsAt: reservation.reservedFrom.toString(),
       accessStartsAt: reservation.reservedFrom.toString(),
       accessEndsAt: reservation.reservedUntil.toString(),
     });
@@ -622,7 +600,6 @@ describe("ReservationAccessService", () => {
   test("withholds a PIN a concurrent request issued for other hours while this one prepared its grant", async () => {
     const movedGrant = {
       ...grant,
-      scheduledAccessStartsAt: Temporal.Instant.from("2099-07-02T08:00:00Z"),
       accessStartsAt: Temporal.Instant.from("2099-07-02T08:00:00Z"),
       accessEndsAt: Temporal.Instant.from("2099-07-02T16:00:00Z"),
     };
@@ -729,7 +706,6 @@ describe("ReservationAccessService", () => {
     // The claim is a compare-and-set on the bounds this request read and
     // sends to Igloohome.
     expect(formatBounds(claim.mock.calls[0]?.[0])).toEqual({
-      scheduledAccessStartsAt: "2099-07-01T08:00:00Z",
       accessStartsAt: "2099-07-01T08:00:00Z",
       accessEndsAt: "2099-07-01T17:00:00Z",
     });
@@ -750,14 +726,12 @@ describe("ReservationAccessService", () => {
     };
     const legacyGrant = {
       ...grant,
-      scheduledAccessStartsAt: Temporal.Instant.from("2099-07-01T07:00:00Z"),
       accessStartsAt: Temporal.Instant.from("2099-07-01T07:00:00Z"),
       accessEndsAt: Temporal.Instant.from("2099-07-01T09:00:00Z"),
     };
     const replacementGrant = {
       ...legacyGrant,
       state: "pending" as const,
-      scheduledAccessStartsAt: movedReservation.reservedFrom,
       accessStartsAt: movedReservation.reservedFrom,
       accessEndsAt: movedReservation.reservedUntil,
     };
@@ -796,7 +770,6 @@ describe("ReservationAccessService", () => {
     expect(ensure).toHaveBeenCalledWith(
       expect.objectContaining({
         reservationId,
-        scheduledAccessStartsAt: movedReservation.reservedFrom,
         accessStartsAt: movedReservation.reservedFrom,
         accessEndsAt: movedReservation.reservedUntil,
       })
@@ -1045,18 +1018,111 @@ describe("ReservationAccessService", () => {
     );
   });
 
+  test("keeps the storage failure behind each step that couldn't issue a code", async () => {
+    const storageFailure = new ReservationAccessStorageError({
+      operation: "load",
+      message: "Synthetic storage failure",
+    });
+    const failed = () => Effect.fail(storageFailure);
+    const working = {
+      findByReservationId: () => Effect.succeed(null),
+      ensure: () => Effect.succeed({ ...grant, state: "pending" as const }),
+      claim: () => Effect.succeed("claimed" as const),
+      markIssued: () => Effect.void,
+      markUncertain: () => Effect.void,
+    };
+    for (const step of [
+      { findByReservationId: failed },
+      { ensure: failed },
+      { claim: failed },
+      { markIssued: failed },
+    ]) {
+      const result = await Effect.gen(function* () {
+        const service = yield* ReservationAccessService;
+        return yield* service
+          .issueForReservation(reservation)
+          .pipe(Effect.result);
+      }).pipe(
+        Effect.provide(
+          ReservationAccessService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ReservationAccessRepository, {
+                  ...working,
+                  ...step,
+                }),
+                Layer.mock(IgloohomeService, {
+                  issueHourlyAlgoPin: () =>
+                    Effect.succeed({ pin: accessCode, pinId }),
+                })
+              )
+            )
+          )
+        ),
+        Effect.runPromise
+      );
+      expect(Result.isFailure(result) && result.failure.cause).toBe(
+        storageFailure
+      );
+    }
+  });
+
+  test.each([
+    ["taken", { outcome: "uncertain", provisioning: "claim_changed" }],
+    [
+      "not_issuable",
+      { outcome: "rejected", refusal: "reservation-not-confirmed" },
+    ],
+  ] as const)(
+    "a grant that is %s when claimed gets no code, and is no fault",
+    async (claimed, expected) => {
+      const issueHourlyAlgoPin = mock(() =>
+        Effect.die("Igloohome must not be called")
+      );
+      const log = capturedCloudLog();
+      const failure = await Effect.gen(function* () {
+        const service = yield* ReservationAccessService;
+        return yield* service.issueForReservation(reservation).pipe(
+          Effect.tapError((error) => logIssuanceFailure("retry", error)),
+          Effect.flip
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            log.layer,
+            ReservationAccessService.Default.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.mock(ReservationAccessRepository, {
+                    findByReservationId: () => Effect.succeed(null),
+                    ensure: () =>
+                      Effect.succeed({ ...grant, state: "pending" as const }),
+                    claim: () => Effect.succeed(claimed),
+                  }),
+                  Layer.mock(IgloohomeService, { issueHourlyAlgoPin })
+                )
+              )
+            )
+          )
+        ),
+        Effect.runPromise
+      );
+
+      expect(failure).toMatchObject(expected);
+      expect(issueHourlyAlgoPin).not.toHaveBeenCalled();
+      expect(log.lines).toEqual([]);
+    }
+  );
+
   test("records an ambiguous provider result and never retries it", async () => {
     const markUncertain = mock(() => Effect.void);
     const markFailed = mock(() => Effect.void);
-    const issueHourlyAlgoPin = mock(() =>
-      Effect.fail(
-        new IgloohomeRequestError({
-          operation: "issue_hourly_algopin",
-          outcome: "ambiguous",
-          message: "unknown outcome",
-        })
-      )
-    );
+    const requestError = new IgloohomeRequestError({
+      operation: "issue_hourly_algopin",
+      outcome: "ambiguous",
+      message: "unknown outcome",
+    });
+    const issueHourlyAlgoPin = mock(() => Effect.fail(requestError));
     const result = await Effect.gen(function* () {
       const service = yield* ReservationAccessService;
       return yield* service
@@ -1087,6 +1153,7 @@ describe("ReservationAccessService", () => {
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) {
       expect(result.failure.outcome).toBe("uncertain");
+      expect(result.failure.cause).toBe(requestError);
     }
     expect(issueHourlyAlgoPin).toHaveBeenCalledTimes(1);
     expect(markUncertain).toHaveBeenCalledTimes(1);

@@ -368,6 +368,16 @@ Everything below except [pass payments](#pass-payments) is about reservations.
 - The capture keeps `<reservation or payment attempt ID>:<event>` as a local
   correlation key. `posthog-node` generates a fresh UUIDv7 for each capture
   of these events, so PostHog records repeat captures separately.
+- So exactly one process captures each payment event. A payment that
+  the backend settles for the website (`Checkout.submitReservation`,
+  `continueReservationPayment`, `refreshReservationStatus`,
+  `PassesCheckout.pay`, `PassesCheckout.refreshPurchaseStatus`, and both
+  payment webhooks) is captured by the backend through `sendPaymentAnalytics`,
+  even when the website hangs up, and its answer lists no `analytics`. The
+  website still records what an answer lists, for a backend from before that.
+- An RPC's events carry the agent traffic of the website's visitor, classified
+  in `CallerContextLive` from the user agent and `Signature-Agent` the caller
+  headers forward.
 - The event names live in `features/checkout/reservation-lifecycle-events.ts`,
   which the administration's reservation history
   (`features/administration/posthog-reservation-history.ts`) reads them back
@@ -456,9 +466,9 @@ possible, so:
 - A scheduled Unlimited renewal has no checkout, so it sends no
   `payment started`, only how it ended.
 - A cancelled or expired checkout may have no `payment abandoned`, for passes and
-  reservations alike. Nexi's callback sends it, but the status page doesn't when
-  it finds the cancellation first, and neither does the reconciliation job when
-  Nexi answers that the order has no payment activity.
+  reservations alike. Nexi's callback and the status page send it when Nexi
+  reports a cancellation, while the reconciliation job sends none when Nexi
+  answers that the order has no payment activity.
 - A gift counts once, as its buyer's payment. A fully discounted pass counts
   with revenue 0, as such a reservation does. A renewal is a payment of its
   own. A complimentary pass, a claimed gift, and an administrator's pass change

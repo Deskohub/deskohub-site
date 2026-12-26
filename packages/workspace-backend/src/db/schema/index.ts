@@ -145,9 +145,11 @@ export { passPurchases } from "./pass-purchases";
 export {
   type PaymentAttemptRow,
   type PaymentAttemptState,
+  type PaymentAttemptUnpaidOutcome,
   type PaymentRefundState,
   paymentAttemptStates,
   paymentAttempts,
+  paymentAttemptUnpaidOutcomes,
   paymentProviders,
   paymentRefundStates,
 } from "./payment-attempts";
@@ -166,6 +168,7 @@ export {
 } from "./referrals";
 export { requestBudgetSpends } from "./request-budget-spends";
 export { reservationAccessGrants } from "./reservation-access-grants";
+export { reservationAccessPins } from "./reservation-access-pins";
 export {
   reservationAuditAccesses,
   reservationAuditEvents,
@@ -206,7 +209,9 @@ export {
   type PaymentState,
   paymentStates,
   type ReservationCancellationCause,
+  type ReservationHoldOutcome,
   type ReservationState,
+  reservationHoldOutcomes,
   reservationStates,
   type WorkspaceReservationRow,
   workspaceReservations,

@@ -1,5 +1,8 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import { CustomerAccountAccessError } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  CustomerAccountAccessError,
+  isCustomerAccountRefusal,
+} from "@deskohub/workspace-domain/features/account/customer-account";
 import type {
   MarketingPreferencesMutationFailureReason,
   MarketingPreferencesRejection,
@@ -7,6 +10,7 @@ import type {
   MarketingPreferencesState,
 } from "@deskohub/workspace-domain/features/legal/marketing-preferences";
 import { Context, Data, Effect, Layer, Result } from "effect";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { requireLinkedCustomerAccount } from "../../account/backend/linked-customer-account";
 import { MarketingManagementService } from "./marketing-management.service";
@@ -43,10 +47,21 @@ export class MarketingPreferencesMutationError extends Data.TaggedError(
   readonly reason: MarketingPreferencesMutationFailureReason;
   /** Why the signed-in account, when it is the authority, can't be resolved. */
   readonly account?: CustomerAccountAccessError;
+  readonly cause?: unknown;
 }> {
-  static unavailable = () =>
-    new MarketingPreferencesMutationError({ reason: "unavailable" });
+  static unavailable = (cause: unknown) =>
+    new MarketingPreferencesMutationError({ reason: "unavailable", cause });
 }
+
+/**
+ * Whether the signed-in account, as the authority, refused the operation,
+ * rather than a read or write failing.
+ */
+export const isMarketingPreferencesRefusal = ({
+  reason,
+  account,
+}: MarketingPreferencesMutationError) =>
+  reason !== "unavailable" || isCustomerAccountRefusal(account);
 
 interface IMarketingPreferences {
   readonly read: Effect.Effect<
@@ -119,10 +134,14 @@ function makeMarketingPreferences(
         })
       ).pipe(
         Effect.mapError(
-          ({ reason, account }) =>
+          (failure) =>
             new MarketingPreferencesMutationError({
-              reason,
-              ...(account && { account }),
+              reason: failure.reason,
+              ...(failure.account && { account: failure.account }),
+              ...(failure.reason === "unavailable" &&
+                !isCustomerAccountRefusal(failure.account) && {
+                  cause: failure.account ?? failure.cause,
+                }),
             })
         )
       );
@@ -142,7 +161,11 @@ function makeMarketingPreferences(
           resolveManagementSession: management.resolve,
         })
       ),
-      Effect.mapError((failure) => mutationError(failure.reason))
+      Effect.mapError((failure) =>
+        failure.reason === "unavailable"
+          ? MarketingPreferencesMutationError.unavailable(failure)
+          : mutationError(failure.reason)
+      )
     );
     const checkPending = (input: ManagementContext) =>
       pendingAuthority.pipe(
@@ -255,11 +278,9 @@ function makeMarketingPreferences(
               .exchange(pending.rawPending)
               .pipe(
                 Effect.mapError((failure) =>
-                  mutationError(
-                    isInvalidMarketingManagementCredential(failure)
-                      ? "invalid-link"
-                      : "unavailable"
-                  )
+                  isInvalidMarketingManagementCredential(failure)
+                    ? mutationError("invalid-link")
+                    : MarketingPreferencesMutationError.unavailable(failure)
                 )
               )
           ),
@@ -291,7 +312,9 @@ function makeMarketingPreferences(
                       isInvalidMarketingManagementCredential(failure)
                         ? Effect.void
                         : Effect.fail(
-                            MarketingPreferencesMutationError.unavailable()
+                            MarketingPreferencesMutationError.unavailable(
+                              failure
+                            )
                           )
                     )
                   )
@@ -349,11 +372,19 @@ function readPreferences(
           if (unresolvedAuthority === "failure") {
             return Effect.fail(authority.failure);
           }
-          return Effect.succeed(
-            authority.failure.reason === "invalid-link"
-              ? { status: "invalid-link", dismissalContext }
-              : { status: "unavailable" }
-          );
+          if (authority.failure.reason === "invalid-link") {
+            return Effect.succeed({ status: "invalid-link", dismissalContext });
+          }
+          const unavailable = Effect.succeed({
+            status: "unavailable",
+          } as const);
+          // The page shows the unavailable state, not an error.
+          return isMarketingPreferencesRefusal(authority.failure)
+            ? unavailable
+            : Effect.andThen(
+                logUnavailableFailure("unavailable", authority.failure),
+                unavailable
+              );
         }
         const current = authority.success;
         if (current.kind === "pending")

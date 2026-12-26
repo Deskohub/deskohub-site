@@ -6,18 +6,8 @@ import {
   positiveMoneyCodec,
 } from "../../shared/money/money";
 import { plainDateStringSchema } from "../../shared/utils/temporal";
-import { getLegalDocumentVersion } from "../legal/document-version";
-import { getLegalDocumentPath } from "../legal/legal-document-path";
 import { supportsUnlimitedAutoRenewalTerms } from "../legal/unlimited-auto-renewal-terms";
-import {
-  getUnlimitedPassPrice,
-  type UnlimitedPassProduct,
-  unlimitedPassDays,
-} from "./pass-offer";
-import {
-  catalogCoffeeAmountMinor,
-  withPassPurchaseCoffee,
-} from "./pass-purchase-quote";
+import { unlimitedPassDays } from "./pass-offer";
 
 /** Indicative monthly cost over a 365-day year. Never used for billing. */
 export const averageMonthlyRenewalPrice = (amount: Money) =>
@@ -43,38 +33,3 @@ export const offersUnlimitedAutoRenewal = (
   locale: Locale,
   unlimitedAutoRenewalEnabled: boolean
 ) => unlimitedAutoRenewalEnabled && supportsUnlimitedAutoRenewalTerms(locale);
-
-type RenewalPurchase = {
-  readonly autoRenew: boolean;
-  readonly locale: Locale;
-  readonly tier: UnlimitedPassProduct["tier"];
-  readonly unlimitedCoffee?: boolean | null;
-  readonly validUntil: UnlimitedAutoRenewalDisclosure["nextRenewalOn"];
-};
-
-/** The renewal an auto-renewing purchase discloses at the served terms. */
-export const getUnlimitedAutoRenewalDisclosure = (
-  purchase: RenewalPurchase,
-  unlimitedAutoRenewalEnabled: boolean
-): UnlimitedAutoRenewalDisclosure | undefined => {
-  if (
-    !purchase.autoRenew ||
-    !offersUnlimitedAutoRenewal(purchase.locale, unlimitedAutoRenewalEnabled)
-  ) {
-    return undefined;
-  }
-
-  return {
-    amount: withPassPurchaseCoffee(
-      getUnlimitedPassPrice({ kind: "unlimited", tier: purchase.tier }),
-      catalogCoffeeAmountMinor(purchase.unlimitedCoffee)
-    ),
-    nextRenewalOn: purchase.validUntil,
-    termsHash: getLegalDocumentVersion(
-      purchase.locale,
-      "terms-and-conditions",
-      { unlimitedAutoRenewalEnabled }
-    ),
-    termsPath: `${getLegalDocumentPath(purchase.locale, "terms-and-conditions")}#section-16`,
-  };
-};

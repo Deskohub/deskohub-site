@@ -40,7 +40,7 @@ The summary page's code form is an independent action (`features/checkout/action
 4. Ordinary and referral codes are priced between two live payable-reservation guards. An active payment attempt at either guard returns `payment_in_progress` and signs no repriced summary.
 5. A referral verdict (inactive, unknown, self-referral and the like) is a code failure. A referral store or Dotypos outage reaches no verdict and is a provider failure the customer can retry, never an unavailable code.
 
-Removing an entered code (`clearDiscountCodeFromPayState`) shares entry's live guards (`priceBetweenPayableGuards`), unavailable mapping, signed `bookedAt` and deadline:
+Removing an entered code (`clearDiscountCodeFromPayState`) shares entry's live guards (`priceBetweenPayableGuards` in `payment-in-progress.ts`, which referral codes use too), unavailable mapping, signed `bookedAt` and deadline:
 
 1. No `submittedCode` and no `requestedDiscountCode`: return the caller's token as `unchanged`. It signs nothing and reads no reservation, like accepting a price that needs no review, so a retry after a lost response is safe; payment checks the reservation again.
 2. An applied or an intended code with `changedKeys` pending: `price_review_pending`, before any guard. The customer accepts the reviewed price first.
@@ -135,5 +135,5 @@ Keep the catalog currency through advertisement, signed summary, affirmation, an
 Every Workspace amount is a `Money` from `apps/deskohub-workspace/shared/money/money.ts`: a scaled integer `value`, its decimal `exponent`, and an ISO `currency`. Build, combine, convert, and display amounts through that module instead of restating its rules:
 
 - Check that amounts share a currency and exponent with `sameMoneyUnit`, and total them with `sumMoney`, which fails with `MoneyUnitMismatch`. Keep a separate currency or exponent check only where the caller reports which one differs.
-- Convert exactly with `moneyToBigDecimal` and `moneyFromBigDecimal`, which fails with `MoneyPrecisionError` rather than rounding. Write plain decimal text with every minor digit, such as `125.50`, with `moneyToDecimalString`. Use `moneyMajorAmount` only where a JavaScript number is required, such as `Intl` or an external contract.
+- Convert exactly with `moneyToBigDecimal`. Write plain decimal text with every minor digit, such as `125.50`, with `moneyToDecimalString`. Use `moneyMajorAmount` only where a JavaScript number is required, such as `Intl` or an external contract.
 - Display amounts with `formatMoney(money, locale)` in customer pages, emails, and the administration alike.

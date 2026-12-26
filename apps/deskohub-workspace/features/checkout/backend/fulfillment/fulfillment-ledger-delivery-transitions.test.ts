@@ -19,7 +19,6 @@ import {
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   FulfillmentLedger,
-  fulfillmentEmailFailureCode,
   type IFulfillmentLedger,
   WorkspaceReservationDeliveryGenerationSupersededError,
 } from "./fulfillment-ledger.repository";
@@ -50,6 +49,8 @@ describe.skipIf(!postgresDatabase)(
       readonly activeCustomerEmailDeliveryId?: EmailDeliveryId;
       readonly activeCustomerEmailDeliveryLocale?: "en-US" | "cs-CZ";
       readonly activeCustomerEmailDeliveryOpenSpaceTables?: string;
+      readonly fulfillmentFailedAt?: Temporal.Instant;
+      readonly fulfillmentFailureCode?: string;
     }) =>
       workspaceFixtures(postgres.db)
         .reservation({
@@ -384,14 +385,13 @@ describe.skipIf(!postgresDatabase)(
       const updated = await Effect.runPromise(
         ledger.markCustomerEmailDeliveryFailed({
           customerEmailDeliveryId,
-          failureCode: fulfillmentEmailFailureCode,
           failedAt,
         })
       );
 
       expect(updated?.id).toEqual(id);
       expect(updated?.fulfillmentState).toBe("failed");
-      expect(updated?.fulfillmentFailureCode).toBe(fulfillmentEmailFailureCode);
+      expect(updated?.fulfillmentFailureCode).toBe("fulfillment_email_failed");
       expect(updated?.fulfillmentFailedAt?.equals(failedAt)).toBe(true);
       expect(updated?.fulfilledAt).toBeNull();
 
@@ -418,7 +418,6 @@ describe.skipIf(!postgresDatabase)(
       const updated = await Effect.runPromise(
         ledger.markCustomerEmailDeliveryFailed({
           customerEmailDeliveryId,
-          failureCode: fulfillmentEmailFailureCode,
           failedAt: fulfilledAt,
         })
       );
@@ -449,7 +448,6 @@ describe.skipIf(!postgresDatabase)(
       const updated = await Effect.runPromise(
         ledger.markCustomerEmailDeliveryFailed({
           customerEmailDeliveryId,
-          failureCode: fulfillmentEmailFailureCode,
           failedAt,
         })
       );
@@ -472,7 +470,6 @@ describe.skipIf(!postgresDatabase)(
       await Effect.runPromise(
         ledger.markCustomerEmailDeliveryFailed({
           customerEmailDeliveryId,
-          failureCode: fulfillmentEmailFailureCode,
           failedAt,
         })
       );
@@ -499,19 +496,14 @@ describe.skipIf(!postgresDatabase)(
       expect(repaired?.fulfillmentFailureCode).toBeNull();
     });
 
-    test("does not repair a delivery failure recorded under a different failure code", async () => {
+    test("does not repair a delivery failure that is not about the email", async () => {
       const customerEmailDeliveryId = newEmailDeliveryId();
       const id = await Effect.runPromise(
         insertPaidReservationFixture({
-          fulfillmentState: "awaiting_delivery",
+          fulfillmentState: "failed",
+          fulfillmentFailureCode: "fulfillment_dotypos_failed",
+          fulfillmentFailedAt: deliveryEventAt(15),
           activeCustomerEmailDeliveryId: customerEmailDeliveryId,
-        })
-      );
-      await Effect.runPromise(
-        ledger.markCustomerEmailDeliveryFailed({
-          customerEmailDeliveryId,
-          failureCode: "fulfillment_dotypos_failed",
-          failedAt: deliveryEventAt(15),
         })
       );
 

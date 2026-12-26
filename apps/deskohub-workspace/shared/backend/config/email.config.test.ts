@@ -8,7 +8,7 @@ import {
   staffEmailSubject,
 } from "@deskohub/email";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
-import { ConfigProvider, Effect, Logger } from "effect";
+import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 type SendImplementation = (payload?: {
@@ -47,7 +47,12 @@ mock.module("resend", () => ({
   },
 }));
 
-const { makeWorkspaceEmailLayer } = await import("./email.config");
+const { makeWorkspaceEmailLayer } = await import(
+  "@deskohub/workspace-backend/shared/backend/config/email.config"
+);
+const { WorkspaceServerAnalyticsLayer } = await import(
+  "@/shared/backend/analytics/server-analytics.service"
+);
 const { campaignEmailKind, campaignTestEmailCategory } = await import(
   "@/features/email-campaigns/campaign-email-kind"
 );
@@ -96,7 +101,11 @@ const runWorkspaceEmail = <A, E>(
   const logMessages: unknown[] = [];
   return Effect.runPromise(
     effect.pipe(
-      Effect.provide(makeWorkspaceEmailLayer(database.layer)),
+      Effect.provide(
+        makeWorkspaceEmailLayer(database.layer).pipe(
+          Layer.provide(WorkspaceServerAnalyticsLayer)
+        )
+      ),
       Effect.provide(
         Logger.layer([
           Logger.make((options) => {

@@ -6,14 +6,10 @@ import {
   WorkspaceAvailabilityLive,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import {
-  CoworkPassesReleaseGate,
-  CoworkPassesReleaseGateForRun,
-} from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
 import { TeamTableInventory } from "@/features/team-table/backend/team-table-inventory";
-import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { TeamTableReleaseGateForRun } from "@/features/team-table/backend/team-table-release-gate-run";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SharedAvailabilityInventoryLive } from "./availability-inventory-cache.server";
@@ -27,29 +23,11 @@ export {
   WorkspaceTableUnavailableError,
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability.service";
 
-const availabilityGates = Layer.effect(
-  AvailabilityGates,
-  Effect.gen(function* () {
-    const coworkPasses = yield* Effect.serviceOption(CoworkPassesReleaseGate);
-    const teamTable = yield* Effect.serviceOption(TeamTableReleaseGate);
-    return {
-      coworkPasses: Option.match(coworkPasses, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-      teamTable: Option.match(teamTable, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-    };
-  })
-);
-
 export class WorkspaceAvailabilityService extends AvailabilityService {
   static Default = WorkspaceAvailabilityLive.pipe(
     Layer.provide(
       Layer.merge(
-        availabilityGates,
+        AvailabilityGates.FromReleaseGates,
         Layer.effect(
           AvailabilityClaims,
           Effect.map(WorkspaceReservationRepository, (repository) => repository)

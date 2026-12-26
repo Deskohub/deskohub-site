@@ -222,10 +222,10 @@ const describe = ({
     Match.value(behavior.kind).pipe(
       Match.when("read", () => "Reads only; changes nothing."),
       Match.when("write", () => "Changes administration data."),
-      Match.when("destructive", () =>
-        behavior.preview?._tag === "DryRun"
-          ? "Destructive. With dryRun: true it only reports what it would change. A real run without confirm: true changes nothing and answers that report as a preview; repeat the call with confirm: true to apply it."
-          : "Destructive. Without confirm: true it changes nothing and answers a preview of the current state; repeat the call with confirm: true to apply it."
+      Match.when(
+        "destructive",
+        () =>
+          "Destructive. Without confirm: true it changes nothing and answers a preview of the current state; repeat the call with confirm: true to apply it."
       ),
       Match.exhaustive
     ),
@@ -350,11 +350,6 @@ const outputSchema = ({
           "What the change would act on now, by the read operation that showed it.",
       })
     ),
-    dryRun: Schema.optionalKey(
-      Schema.Json.annotate({
-        description: "What a real run would change, from a dry run.",
-      })
-    ),
   });
   const successes =
     behavior.kind === "destructive"
@@ -364,9 +359,6 @@ const outputSchema = ({
             result,
           }),
           preview,
-          ...(behavior.preview?._tag === "DryRun"
-            ? [Schema.Struct({ outcome: Schema.Literal("dry-run"), result })]
-            : []),
         ]
       : [result];
   return toClosedStandardJSONSchemaV1(
@@ -684,10 +676,7 @@ const assertPreviewServed = (
   >
 ) => {
   const preview = tool.behavior.preview;
-  if (preview?._tag === "DryRun" && !tool.argumentNames.has("dryRun")) {
-    throw new Error(`${tool.reference} previews a dry run without dryRun.`);
-  }
-  if (preview?._tag !== "Read") return;
+  if (preview === undefined) return;
   for (const reference of preview.operations) {
     assertReadPreviewServed({ byReference, preview, reference, tool });
   }
@@ -900,44 +889,28 @@ const previewOperation = ({
       attachments: [],
     });
   }
-  return Match.value(preview).pipe(
-    Match.tag("DryRun", () =>
-      runOperation(tool, { ...input, dryRun: true }, owner).pipe(
-        Effect.map(
-          ({ result, attachments }): OperationOutcome => ({
-            result: { ...confirmation, dryRun: result },
-            attachments,
-          })
-        )
-      )
-    ),
-    Match.tag("Read", (read) =>
-      Effect.forEach(read.operations, (reference) =>
-        Option.match(Option.fromNullishOr(tools.get(reference)), {
-          onNone: () =>
-            Effect.die(new Error(`No read tool serves ${reference}.`)),
-          onSome: (previewTool) =>
-            runOperation(
-              previewTool,
-              previewArguments({ preview: read, previewTool, args: input }),
-              owner
-            ).pipe(Effect.map((outcome) => [reference, outcome] as const)),
-        })
-      ).pipe(
-        Effect.map(
-          (outcomes): OperationOutcome => ({
-            result: {
-              ...confirmation,
-              current: Object.fromEntries(
-                outcomes.map(([reference, { result }]) => [reference, result])
-              ),
-            },
-            attachments: outcomes.flatMap(([, { attachments }]) => attachments),
-          })
-        )
-      )
-    ),
-    Match.exhaustive
+  return Effect.forEach(preview.operations, (reference) =>
+    Option.match(Option.fromNullishOr(tools.get(reference)), {
+      onNone: () => Effect.die(new Error(`No read tool serves ${reference}.`)),
+      onSome: (previewTool) =>
+        runOperation(
+          previewTool,
+          previewArguments({ preview, previewTool, args: input }),
+          owner
+        ).pipe(Effect.map((outcome) => [reference, outcome] as const)),
+    })
+  ).pipe(
+    Effect.map(
+      (outcomes): OperationOutcome => ({
+        result: {
+          ...confirmation,
+          current: Object.fromEntries(
+            outcomes.map(([reference, { result }]) => [reference, result])
+          ),
+        },
+        attachments: outcomes.flatMap(([, { attachments }]) => attachments),
+      })
+    )
   );
 };
 
@@ -945,7 +918,6 @@ const argumentsSchema = Schema.Record(Schema.String, Schema.Json);
 
 const confirmationSchema = Schema.Struct({
   confirm: Schema.optionalKey(Schema.Boolean),
-  dryRun: Schema.optionalKey(Schema.Json),
 });
 
 /** Runs a tool call: validates, gates destructive changes, and calls. */
@@ -971,9 +943,10 @@ const callAdministrationTool = Effect.fn("administrationAgentTools.call")(
     if (unknown !== undefined) {
       return yield* AgentToolError.invalidInput(unknown);
     }
-    const { confirm, dryRun } = yield* Schema.decodeUnknownEffect(
-      confirmationSchema
-    )(object, { onExcessProperty: "ignore" }).pipe(
+    const { confirm } = yield* Schema.decodeUnknownEffect(confirmationSchema)(
+      object,
+      { onExcessProperty: "ignore" }
+    ).pipe(
       Effect.mapError((error) =>
         AgentToolError.invalidInput(getFirstInvalidFieldPath(error.issue))
       )
@@ -982,16 +955,6 @@ const callAdministrationTool = Effect.fn("administrationAgentTools.call")(
     yield* tool.toRequest(object);
     if (tool.behavior.kind !== "destructive") {
       return yield* runOperation(tool, object, owner);
-    }
-    if (tool.behavior.preview?._tag === "DryRun" && dryRun === true) {
-      return yield* runOperation(tool, object, owner).pipe(
-        Effect.map(
-          ({ result, attachments }): OperationOutcome => ({
-            result: { outcome: "dry-run", result },
-            attachments,
-          })
-        )
-      );
     }
     if (confirm !== true) {
       return yield* previewOperation({ tool, args: object, tools, owner });
@@ -1147,7 +1110,7 @@ export const staffWorkflowTool: AgentTool<AdministratorAgentAuthorization> = {
  * administrator grant first, and an operation it runs goes through the
  * administration API, which authenticates them again.
  */
-const bindAdministrationAgentOperationTools = (
+export const bindAdministrationAgentOperationTools = (
   operationTools: ReadonlyArray<AdministrationOperationTool>
 ) => {
   type AgentRequirements =
@@ -1207,19 +1170,3 @@ const bindAdministrationAgentOperationTools = (
 
 export const administrationToolsByReference =
   bindAdministrationAgentOperationTools(administrationOperationTools);
-
-export const makeAdministrationAgentTools = (
-  operationTools: ReadonlyArray<AdministrationOperationTool>
-): ReadonlyArray<
-  AgentTool<
-    | AdministrationApiClient
-    | AdministrationAgentDocuments
-    | AdministratorAgentAuthorization
-  >
-> =>
-  Array.from(
-    (operationTools === administrationOperationTools
-      ? administrationToolsByReference
-      : bindAdministrationAgentOperationTools(operationTools)
-    ).values()
-  );

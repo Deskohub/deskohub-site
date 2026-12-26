@@ -13,17 +13,14 @@ import { AdministrationService } from "@/features/administration/administration.
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
 import { ReservationAccessAdministration } from "@/features/administration/reservation-access-administration.service";
 import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
-import {
-  AdministratorRoster,
-  LegacyAdministratorBackfill,
-} from "@/features/administrators";
+import { AdministratorRoster } from "@/features/administrators";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
+import { PassChangeAdministration } from "@/features/passes/admin/pass-change-transport.server";
 import { PassWithdrawalAdministration } from "@/features/passes/admin/pass-withdrawals-transport.server";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
-import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
@@ -49,11 +46,13 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
     Layer.provide(AdministrationService.Live),
     Layer.provide(ReservationAdministrationService.Live),
     Layer.provide(
-      Layer.merge(PassWithdrawalAdministration.Live, WithdrawalService.Live)
+      Layer.mergeAll(
+        PassChangeAdministration.Live,
+        PassWithdrawalAdministration.Live,
+        WithdrawalService.Live
+      )
     ),
-    Layer.provide(ReservationProductDetailsBackfill.Live),
     Layer.provide(AdministratorRoster.Live),
-    Layer.provide(LegacyAdministratorBackfill.Live),
     Layer.provide(ReservationAccessAdministration.Live),
     Layer.provide(
       Layer.mergeAll(

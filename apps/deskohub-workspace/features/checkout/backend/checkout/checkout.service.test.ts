@@ -25,14 +25,16 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
 import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { PaymentLifecycleStateError } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle-state";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import {
-  type NormalizedCoworkReservationOrder,
-  normalizedCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+  cardPaymentProviders,
+  type PaymentProvider,
+} from "@deskohub/workspace-domain/features/checkout/payment-provider";
+import type { NormalizedCoworkReservationOrder } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -136,6 +138,12 @@ import type { PaymentPageProviderObservation } from "./payment-page-provider-sta
 import { withoutPayStateHoldExpiry } from "./signed-pay-state.test-utils";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import {
+  normalizedCoworkReservationOrderSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 /** Runs an effect with these variables over the test process environment. */
 const withEnvironment = (values: Record<string, string>) =>
@@ -631,6 +639,8 @@ type CheckoutHarnessOptions = {
   readonly locale?: Locale;
   readonly acceptedQuote?: CoworkReservationQuote;
   readonly coworkPassesEnabled?: boolean;
+  /** Whether the submission accepts the terms that cover automatic renewal. */
+  readonly renewalOffered?: boolean;
   readonly checkoutSessionId?: string;
   readonly submittedCode?: CanonicalPromotionCode;
   readonly requestedDiscountCode?: CanonicalPromotionCode;
@@ -655,7 +665,11 @@ type CheckoutHarnessOptions = {
     IPaymentLifecycleRepository["completeInternalPayment"]
   >;
   readonly createHostedPaymentPage?: Mock<CreateHostedPage>;
+  /** What Nexi knows about an order; it doesn't answer by default. */
+  readonly findOrder?: Mock<NexiService["Service"]["getOrder"]>;
   readonly connectionFallback?: boolean;
+  /** The provider that takes every card payment of this checkout. */
+  readonly cardProvider?: PaymentProvider;
   readonly run?: Mock<ReservationFulfillment["Service"]["run"]>;
   readonly accountAuthority?: CustomerAccountSectionsFixture;
   readonly savedCardId?: string;
@@ -663,6 +677,8 @@ type CheckoutHarnessOptions = {
   readonly returnTarget?: PaymentReturnTarget;
   readonly resumePayment?: "card" | "qr";
   readonly concurrentCardAdmission?: boolean;
+  /** The shared window's card; the attached one without it. */
+  readonly findWindowCard?: () => PaymentAttempt;
   readonly sharedWindow?: "visible" | "under_account_lock";
   readonly useRealPayableCheckout?: boolean;
   readonly resumeNow?: Temporal.Instant;
@@ -705,6 +721,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
   });
   const attachedAttempt = {
     ...createdAttempt,
+    provider: options.cardProvider ?? createdAttempt.provider,
     state: "pending" as const,
     providerOrderCreatedAt: testInstant(),
     securityToken: "provider-security-token",
@@ -848,6 +865,8 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
         return lockedReservationRecord;
       })
     ),
+    findCurrentByCheckoutSessionKey: () =>
+      Effect.succeed(lockedReservationRecord),
     updateReservationDetails,
     recordPaymentReturnTarget,
   };
@@ -857,6 +876,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
     }): Effect.Effect<void, DotyposConditionalWriteFailure> => Effect.void
   );
   const dotypos = {
+    getReservationStatus: () => Effect.succeed("NEW" as const),
     updateReservation: (input) =>
       updateReservation(input).pipe(
         Effect.as({
@@ -873,7 +893,13 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
         hostedPage: "https://payments.example/hosted",
       })
     );
+  const findOrder =
+    options.findOrder ??
+    mock<NexiService["Service"]["getOrder"]>(() =>
+      Effect.fail(new NetworkError({ message: "Nexi does not answer" }))
+    );
   const nexi = {
+    getOrder: findOrder,
     createHostedPaymentPage: (
       input: Parameters<
         (typeof NexiService.Service)["createHostedPaymentPage"]
@@ -928,6 +954,10 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
           changedKeys: options.changedKeys,
         }),
       legalConsent: options.legalConsent ?? true,
+      documents: getPublishedPaymentDocuments(
+        locale,
+        options.renewalOffered ?? false
+      ),
       earlyPerformanceConsent: options.earlyPerformanceConsent ?? true,
       ...(options.returnTarget && { returnTarget: options.returnTarget }),
       ...(options.savedCardId && { savedCardId: options.savedCardId }),
@@ -966,11 +996,18 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
               PaymentProviders,
               Effect.map(PaymentProviders, (providers) => ({
                 ...providers,
-                selectForCustomer: (customer, retry) =>
-                  options.connectionFallback &&
-                  retry?.failureCode === "workspace_e2e_nexi_fallback_eligible"
+                ...(options.cardProvider && {
+                  forAttempt: () => providers.forAttempt("nexi"),
+                }),
+                selectForCustomer: (customer, retry) => {
+                  if (options.cardProvider) {
+                    return Effect.succeed(options.cardProvider);
+                  }
+                  return options.connectionFallback &&
+                    retry?.unpaidOutcome === "fallback_eligible"
                     ? Effect.succeed("mock")
-                    : providers.selectForCustomer(customer, retry),
+                    : providers.selectForCustomer(customer, retry);
+                },
               }))
             ).pipe(
               Layer.provide(
@@ -1007,7 +1044,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
                 Effect.succeed(
                   options.concurrentCardAdmission && !concurrentCardAdmitted
                     ? null
-                    : attachedAttempt
+                    : (options.findWindowCard?.() ?? attachedAttempt)
                 ),
               findForReservation: () =>
                 Effect.succeed({
@@ -1079,10 +1116,12 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
     recordPaymentReturnTarget,
     updateReservation,
     createHostedPaymentPage,
+    findOrder,
     fulfillPaidOrder,
     analyticsEvents: analytics.messages,
     recordLegalEvidence,
     confirm,
+    findReservation: reservations.findById,
     reservationRecord,
   };
 };
@@ -1225,8 +1264,10 @@ describe("CheckoutService", () => {
     readonly now: Temporal.Instant;
     readonly expiresAt?: Temporal.Instant;
     readonly observe: () => Effect.Effect<PaymentPageProviderObservation>;
+    readonly cardProvider?: PaymentProvider;
   }) =>
     createCheckoutHarness({
+      cardProvider: input.cardProvider,
       orderId: "0198c1a2-6bf7-7d9a-8a46-a6b0969e4dc6",
       resumePayment: "card",
       resumeNow: input.now,
@@ -1241,22 +1282,26 @@ describe("CheckoutService", () => {
       },
     });
 
-  test("reopens the existing shared card page when the provider order shows no activity", async () => {
-    const harness = await createSharedCardResume({
-      now: testInstant("2026-06-01T10:20:00Z"),
-      observe: () => Effect.succeed("no_activity"),
-    });
+  test.each(cardPaymentProviders)(
+    "reopens the existing shared %s card page when the provider order shows no activity",
+    async (cardProvider) => {
+      const harness = await createSharedCardResume({
+        cardProvider,
+        now: testInstant("2026-06-01T10:20:00Z"),
+        observe: () => Effect.succeed("no_activity"),
+      });
 
-    expect(await Effect.runPromise(harness.effect)).toMatchObject({
-      status: "redirect",
-      orderId: "0198c1a2-6bf7-7d9a-8a46-a6b0969e4dc6",
-      redirectUrl: "https://payments.example/hosted",
-    });
-    expect(harness.observePaymentPage).toHaveBeenCalledTimes(1);
-    expect(harness.affirm).toHaveBeenCalledTimes(0);
-    expect(harness.recordLegalEvidence).toHaveBeenCalledTimes(0);
-    expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(0);
-  });
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        orderId: "0198c1a2-6bf7-7d9a-8a46-a6b0969e4dc6",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      expect(harness.observePaymentPage).toHaveBeenCalledTimes(1);
+      expect(harness.affirm).toHaveBeenCalledTimes(0);
+      expect(harness.recordLegalEvidence).toHaveBeenCalledTimes(0);
+      expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(0);
+    }
+  );
 
   test("does not reopen or replace the shared card page after the provider records payment or refusal", async () => {
     const harness = await createSharedCardResume({
@@ -1320,15 +1365,21 @@ describe("CheckoutService", () => {
     expect(harness.observePaymentPage).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["signed checkout", "status"] as const)(
-    "checks the activity of a concurrently attached card during %s",
-    async (entry) => {
+  test.each([
+    ["signed checkout", "nexi"],
+    ["signed checkout", "mock"],
+    ["status", "nexi"],
+    ["status", "mock"],
+  ] as const)(
+    "checks the activity of a concurrently attached card during %s with %s",
+    async (entry, cardProvider) => {
       const orderId = workspaceReservationIdSchema.make(
         "0198c1a2-dcf5-7a11-8a92-665b1184ae7b"
       );
       const accepted = makeAttempt({ orderId, id: "existing-attempt" });
       const harness = await createCheckoutHarness({
         orderId,
+        cardProvider,
         concurrentCardAdmission: true,
         startPayment:
           entry === "signed checkout"
@@ -1680,6 +1731,22 @@ describe("CheckoutService", () => {
       expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
       expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
     });
+  });
+
+  test("records the terms the submission accepted", async () => {
+    const harness = await createCheckoutHarness({
+      orderId: "0198c1a2-1bea-70b9-853e-2f1f2bd003ee",
+      renewalOffered: true,
+    });
+
+    await Effect.runPromise(harness.effect);
+
+    const recorded = harness.recordLegalEvidence.mock.calls[0]?.[0];
+    expect(recorded?.map(({ evidence }) => evidence.documentHash)).toEqual(
+      listPaymentSubmitDocuments(
+        getPublishedPaymentDocuments("en-US", true)
+      ).map(({ hash }) => hash)
+    );
   });
 
   test("records early-performance consent with the accepted terms of a near-term paid checkout", async () => {
@@ -2051,11 +2118,11 @@ describe("CheckoutService", () => {
     });
 
     test("attaches a hosted page that finishes after the deadline passes", async () => {
-      // 20 seconds of Dotypos and 36 of Nexi outlast the production
-      // deadline of about 55 seconds.
+      // 20 seconds of Dotypos and 48 of Nexi outlast the production
+      // deadline of about 66 seconds.
       const harness = await createSlowProviderHarness(
         "0198c1a2-a926-7ba0-8d60-9cf4556f5b00",
-        "36 seconds"
+        "48 seconds"
       );
 
       const exit = await submitWithinDeadline(harness.effect, "production");
@@ -4003,16 +4070,18 @@ describe("CheckoutService", () => {
       state: "failed",
       failureCode: "nexi_hpp_create_failed",
       providerStatus: "hpp_create_http_400",
+      // Never an attempt that has its page by now.
+      fromAttemptStates: ["created"],
     });
     expect(harness.updateReservation).toHaveBeenCalledTimes(1);
   });
 
   test.each([
-    [false, "nexi_hpp_request_not_sent"],
-    [true, "workspace_e2e_nexi_fallback_eligible"],
+    [false, "request_not_sent"],
+    [true, "fallback_eligible"],
   ] as const)(
     "marks a Nexi connection refusal with fallback eligibility %s",
-    async (connectionFallback, failureCode) => {
+    async (connectionFallback, unpaidOutcome) => {
       const orderId = "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54";
       const harness = await createCheckoutHarness({
         orderId,
@@ -4033,7 +4102,7 @@ describe("CheckoutService", () => {
         id: `attempt-${orderId}`,
         orderId,
         state: "failed",
-        failureCode,
+        ...unpaidOutcomeColumns(unpaidOutcome),
         fromAttemptStates: ["created"],
         requireTransition: true,
         providerStatus: "hpp_request_not_sent",
@@ -4059,6 +4128,38 @@ describe("CheckoutService", () => {
         errorCode: "GW0001",
       }),
       "hpp_create_http_421_GW0001",
+    ],
+    // Codes outside Nexi's documented ones, as the Nexi client names them.
+    ...(["XY0001", "unrecognized"] as const).map(
+      (unrecognizedErrorCode) =>
+        [
+          new ExternalAPIError({
+            service: "Nexi",
+            operation: "createHostedPaymentPage",
+            statusCode: 503,
+            unrecognizedErrorCode,
+          }),
+          `hpp_create_http_503_${unrecognizedErrorCode}`,
+        ] as const
+    ),
+    [
+      new ExternalAPIError({
+        service: "Nexi",
+        operation: "createHostedPaymentPage",
+        statusCode: 500,
+        reason: "invalid.merchant-url",
+      }),
+      "hpp_create_http_500_invalid.merchant-url",
+    ],
+    [
+      new ExternalAPIError({
+        service: "Nexi",
+        operation: "createHostedPaymentPage",
+        statusCode: 500,
+        errorCode: "GW0001",
+        reason: "invalid.amount",
+      }),
+      "hpp_create_http_500_GW0001_invalid.amount",
     ],
     [
       new ExternalAPIError({
@@ -4124,6 +4225,361 @@ describe("CheckoutService", () => {
     expect(await Effect.runPromise(Effect.flip(harness.effect))).toEqual(
       failure
     );
+  });
+
+  describe("a hosted page Nexi did not create", () => {
+    const orderId = workspaceReservationIdSchema.make(
+      "0198c1a2-5a25-71ee-87c6-32d4704ae49f"
+    );
+    const nexiFailure = (statusCode: number) =>
+      new ExternalAPIError({
+        service: "Nexi",
+        operation: "createHostedPaymentPage",
+        statusCode,
+      });
+    const orderAbsent = () => Effect.fail(nexiFailure(404));
+    const orderExists: NexiService["Service"]["getOrder"] = ({ orderId }) =>
+      Effect.succeed({ orderId, operations: [] });
+    const orderUnknown = () =>
+      Effect.fail(new NetworkError({ message: "Nexi does not answer" }));
+    const createsPageAfter = (
+      ...failures: readonly (ExternalAPIError | NetworkError)[]
+    ) => {
+      const remaining = [...failures];
+      return mock<CreateHostedPage>(() => {
+        const failure = remaining.shift();
+        return failure
+          ? Effect.fail(failure)
+          : Effect.succeed({
+              securityToken: "provider-security-token",
+              hostedPage: "https://payments.example/hosted",
+            });
+      });
+    };
+    const sentOrderIds = (harness: {
+      readonly createHostedPaymentPage: Mock<CreateHostedPage>;
+    }) =>
+      harness.createHostedPaymentPage.mock.calls.map(([input]) =>
+        String(input.orderId)
+      );
+
+    test("is created again at once for the same order when Nexi says it holds none", async () => {
+      const harness = await createCheckoutHarness({
+        orderId,
+        createHostedPaymentPage: createsPageAfter(nexiFailure(503)),
+        findOrder: mock(orderAbsent),
+      });
+
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      const sent = sentOrderIds(harness);
+      expect(sent).toHaveLength(2);
+      expect(new Set(sent).size).toBe(1);
+      expect(harness.createPendingProviderAttempt).toHaveBeenCalledTimes(1);
+      expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["holds the order", nexiFailure(503), mock(orderExists)],
+      ["can't be asked", nexiFailure(503), mock(orderUnknown)],
+      [
+        "never answered the creation",
+        new NetworkError({ message: "timed out", timedOut: true }),
+        mock(orderAbsent),
+      ],
+    ] as const)(
+      "is not created again at once when Nexi %s",
+      async (_case, failure, findOrder) => {
+        const harness = await createCheckoutHarness({
+          orderId,
+          createHostedPaymentPage: createsPageAfter(failure),
+          findOrder,
+        });
+
+        await Effect.runPromise(Effect.flip(harness.effect));
+
+        expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(1);
+        expect(harness.recordSessionFailure).toHaveBeenCalledTimes(1);
+        expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
+      }
+    );
+
+    test("stops asking for an answer that takes too long", async () => {
+      const harness = await createCheckoutHarness({
+        orderId,
+        createHostedPaymentPage: createsPageAfter(nexiFailure(503)),
+        findOrder: mock(() => Effect.never),
+      });
+
+      await Effect.runPromise(withInstantSleeps(Effect.flip(harness.effect)));
+
+      expect(harness.recordSessionFailure).toHaveBeenCalledTimes(1);
+      expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(1);
+    });
+
+    test("is tried only once more", async () => {
+      const harness = await createCheckoutHarness({
+        orderId,
+        createHostedPaymentPage: createsPageAfter(
+          nexiFailure(503),
+          nexiFailure(502)
+        ),
+        findOrder: mock(orderAbsent),
+      });
+
+      await Effect.runPromise(Effect.flip(harness.effect));
+
+      expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(2);
+      expect(harness.recordSessionFailure.mock.calls).toEqual([
+        [expect.objectContaining({ providerStatus: "hpp_create_http_502" })],
+      ]);
+      expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
+    });
+
+    // A repeated order id can be refused because the first request went
+    // through after all, so only Nexi's own word ends the attempt.
+    test.each([
+      ["ends", "holds none", orderAbsent, true],
+      ["keeps", "holds it", orderExists, false],
+      ["keeps", "can't be asked", orderUnknown, false],
+    ] as const)(
+      "%s the attempt when the second try is refused and Nexi %s",
+      async (_verb, _case, answer, ended) => {
+        const answers = [orderAbsent, answer];
+        const harness = await createCheckoutHarness({
+          orderId,
+          createHostedPaymentPage: createsPageAfter(
+            nexiFailure(503),
+            nexiFailure(400)
+          ),
+          findOrder: mock<NexiService["Service"]["getOrder"]>((input) =>
+            (answers.shift() ?? orderUnknown)(input)
+          ),
+        });
+
+        await Effect.runPromise(Effect.flip(harness.effect));
+
+        expect(harness.markTerminalForReservation).toHaveBeenCalledTimes(
+          ended ? 1 : 0
+        );
+        expect(harness.recordSessionFailure).toHaveBeenCalledTimes(
+          ended ? 0 : 1
+        );
+      }
+    );
+
+    const createPayingAgain = (
+      options: Partial<CheckoutHarnessOptions> & {
+        readonly failure?: string | null;
+      }
+    ) => {
+      const { failure = "hpp_create_http_503", ...rest } = options;
+      const activeAttempt = {
+        ...makeAttempt({ id: "unopened-attempt", orderId }),
+        lastProviderStatus: failure,
+      };
+      return createCheckoutHarness({
+        orderId,
+        activeAttempt,
+        resumeNow: testInstant("2026-06-01T10:02:00Z"),
+        reservationOverrides: {
+          paymentState: "pending",
+          activePaymentAttemptId: activeAttempt.id,
+        },
+        findOrder: mock(orderAbsent),
+        ...rest,
+      });
+    };
+
+    test("opens when the customer pays again, for the same attempt and order", async () => {
+      const harness = await createPayingAgain({
+        accountAuthority: { session: {}, lockProbe: { held: false } },
+        returnTarget: "app",
+      });
+
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      expect(sentOrderIds(harness)).toEqual(["unopened-attempt"]);
+      expect(harness.attachHostedPaymentPage).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "unopened-attempt" })
+      );
+      expect(harness.rereadUnderAccountLock).toContain(true);
+      expect(harness.recordPaymentReturnTarget).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentReturnTarget: "app" })
+      );
+      expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+      expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
+      expect(harness.affirm).not.toHaveBeenCalled();
+      expect(
+        harness.analyticsEvents.filter(({ event }) => event.includes("payment"))
+      ).toHaveLength(1);
+    });
+
+    test("opens after a prepared retry's own page failed", async () => {
+      const activeAttempt = {
+        ...makeAttempt({ id: "unopened-attempt", orderId }),
+        lastProviderStatus: "hpp_create_timeout",
+      };
+      const harness = await createPayingAgain({
+        useRealPayableCheckout: true,
+        activeAttempt,
+        payStateToken: buildPayStateToken({
+          orderId,
+          retriedAttemptId: "earlier-attempt",
+        }),
+      });
+      harness.findNewestAttempt.mockImplementation(() =>
+        Effect.succeed(activeAttempt)
+      );
+
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+    });
+
+    test("fails without ending the attempt while Nexi is still unwell", async () => {
+      const harness = await createPayingAgain({
+        findOrder: mock(orderUnknown),
+      });
+
+      expect(
+        await Effect.runPromise(Effect.flip(harness.effect))
+      ).toMatchObject({
+        code: "checkout_failed",
+        cause: { _tag: "PaymentProviderError" },
+      });
+      expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
+      expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
+    });
+
+    test.each<[string, Parameters<typeof createPayingAgain>[0]]>([
+      ["Nexi holds the order", { findOrder: mock(orderExists) }],
+      ["its request is still under way", { failure: null }],
+      [
+        "the price changed since",
+        {
+          acceptedQuote: buildCoworkReservationQuote(reservationData, {
+            discountQuote: discountedQuote,
+          }),
+        },
+      ],
+      [
+        "the attempt was abandoned",
+        { resumeNow: testInstant("2026-06-01T10:30:00Z") },
+      ],
+    ])("keeps the customer waiting when %s", async (_case, options) => {
+      const harness = await createPayingAgain(options);
+
+      expect(await Effect.runPromise(harness.effect)).toEqual({
+        status: "in_progress",
+      });
+      expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
+      expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+    });
+
+    test.each(["signed checkout", "status"] as const)(
+      "opens once in a shared window when the customer presses twice from the %s page",
+      async (entry) => {
+        const unopened = {
+          ...makeAttempt({ id: "unopened-attempt", orderId }),
+          lastProviderStatus: "hpp_create_http_503",
+        };
+        let card: PaymentAttempt = unopened;
+        const lockProbe = { held: false };
+        const createdUnderLock: boolean[] = [];
+        const harness = await createPayingAgain({
+          activeAttempt: unopened,
+          findWindowCard: () => card,
+          accountAuthority: { session: {}, lockProbe, exclusiveLock: true },
+          publicPaymentExpiresAt: testInstant("2026-06-01T10:30:00Z"),
+          ...(entry === "status"
+            ? { resumePayment: "card" }
+            : {
+                sharedWindow: "visible",
+                startPayment: {
+                  method: "card",
+                  fio: { accountKey: "receiving-account" },
+                },
+              }),
+          createHostedPaymentPage: mock<CreateHostedPage>(() =>
+            Effect.promise(async () => {
+              createdUnderLock.push(lockProbe.held);
+              // Long enough for the other press to reach the provider.
+              await Bun.sleep(20);
+              return {
+                securityToken: "provider-security-token",
+                hostedPage: "https://payments.example/hosted",
+              };
+            })
+          ),
+        });
+        harness.attachHostedPaymentPage.mockImplementation(() =>
+          Effect.sync(() => {
+            const attached = {
+              ...unopened,
+              provider: "nexi" as const,
+              state: "pending" as const,
+              providerOrderCreatedAt: testInstant(),
+              securityToken: "provider-security-token",
+              providerRedirectUrl: "https://payments.example/hosted",
+            };
+            card = attached;
+            return attached;
+          })
+        );
+
+        const page = {
+          status: "redirect",
+          redirectUrl: "https://payments.example/hosted",
+        };
+        expect(
+          await Promise.all([
+            Effect.runPromise(harness.effect),
+            Effect.runPromise(harness.effect),
+          ])
+        ).toMatchObject([page, page]);
+        expect(createdUnderLock).toEqual([true]);
+        expect(sentOrderIds(harness)).toEqual(["unopened-attempt"]);
+        expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+      }
+    );
+
+    test("opens with a saved card chosen for the second try", async () => {
+      const harness = await createPayingAgain({
+        savedCardId: "dhcheckout1234",
+        accountAuthority: { session: {} },
+        reservationOverrides: {
+          paymentState: "pending",
+          activePaymentAttemptId:
+            paymentAttemptIdSchema.make("unopened-attempt"),
+          authorAccountId: sectionAccountId,
+        },
+        findContract: (key) =>
+          Effect.succeed({
+            ...key,
+            id: "card-row",
+            state: "active",
+            providerCustomerId: getSavedCardCustomerReference(sectionAccountId),
+            displayCircuit: "VISA",
+            displaySuffix: "1234",
+            createdAt: testInstant(),
+            updatedAt: testInstant(),
+          }),
+      });
+
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+      });
+      expect(harness.attachHostedPaymentPage).toHaveBeenCalledWith(
+        expect.objectContaining({ providerRedirectUrl: null })
+      );
+    });
   });
 
   test("returns refreshed pricing when code claim admission loses a race", async () => {
@@ -4274,6 +4730,85 @@ describe("CheckoutService", () => {
           createdAt: testInstant(),
           updatedAt: testInstant(),
         });
+    const zeroTotal = buildCoworkReservationQuote(zeroTotalReservation, {
+      discountQuote: zeroTotalQuote,
+    });
+    const openPayment = makeAttempt({
+      id: "open-payment",
+      orderId: workspaceReservationIdSchema.make(orderId),
+      state: "pending",
+      securityToken: "open-payment-token",
+      providerRedirectUrl: "https://payments.example/open-payment",
+    });
+    const payingOverrides = {
+      ...reservationOverrides,
+      paymentState: "pending",
+      activePaymentAttemptId: openPayment.id,
+    } as const;
+
+    const createPayingAgain = async (
+      options: Partial<CheckoutHarnessOptions> = {}
+    ) => {
+      const endedPayment = makeAttempt({
+        id: "ended-payment",
+        orderId: workspaceReservationIdSchema.make(orderId),
+        state: "failed",
+      });
+      const harness = await createCheckoutHarness({
+        orderId,
+        savedCardId,
+        useRealPayableCheckout: true,
+        payStateToken: buildPayStateToken({
+          orderId,
+          retriedAttemptId: endedPayment.id,
+        }),
+        reservationOverrides: {
+          ...reservationOverrides,
+          paymentState: "failed",
+        },
+        accountAuthority: { session: {} },
+        findContract: contract("active"),
+        ...options,
+      });
+      harness.findNewestAttempt.mockImplementation(() =>
+        Effect.succeed(endedPayment)
+      );
+      return harness;
+    };
+
+    test("pays again with a saved card after the earlier payment ended", async () => {
+      const harness = await createPayingAgain();
+
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      expect(harness.attachHostedPaymentPage).toHaveBeenCalledWith(
+        expect.objectContaining({ providerRedirectUrl: null })
+      );
+    });
+
+    test("refuses to pay again with a saved card when another press opened a payment page meanwhile", async () => {
+      const lockProbe = { held: false };
+      const harness = await createPayingAgain({
+        activeAttempt: openPayment,
+        accountAuthority: { session: {}, lockProbe },
+      });
+      // Only the read under the account lock sees the other press's payment.
+      harness.findReservation.mockImplementation(() =>
+        Effect.sync(() =>
+          lockProbe.held
+            ? { ...harness.reservationRecord, ...payingOverrides }
+            : harness.reservationRecord
+        )
+      );
+
+      expect(
+        await Effect.runPromise(Effect.flip(harness.effect))
+      ).toMatchObject({ code: "checkout_failed" });
+      expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
+      expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
+    });
 
     test("binds the author's active card under lock and keeps its page out of shared links", async () => {
       const lockProbe = { held: false };
@@ -4339,6 +4874,46 @@ describe("CheckoutService", () => {
       ["unknown card", { findContract: () => Effect.succeed(null) }],
       ["removed card", { findContract: contract("removed") }],
       ["QR transfer", { startPayment: { method: "qr" } }],
+      [
+        "an order whose payment page is open",
+        {
+          reservationOverrides: payingOverrides,
+          activeAttempt: openPayment,
+          findContract: contract("active"),
+        },
+      ],
+      [
+        "an order another press opened a payment page for meanwhile",
+        {
+          lockedReservationOverrides: payingOverrides,
+          activeAttempt: openPayment,
+          findContract: contract("active"),
+        },
+      ],
+      [
+        "an order with nothing left to pay",
+        {
+          acceptedQuote: zeroTotal,
+          affirm: mock(() =>
+            Effect.succeed({
+              quote: zeroTotal,
+              commitment: fullyDiscountedCommitment,
+            })
+          ),
+          findContract: contract("active"),
+        },
+      ],
+      [
+        "an agent's booking",
+        {
+          reservationOverrides: {
+            ...reservationOverrides,
+            agentClientId: customerAgentClientIdSchema.make(
+              "https://agent.example/client"
+            ),
+          },
+        },
+      ],
     ] as const)(
       "refuses %s before recording evidence or starting payment",
       async (_reason, overrides) => {

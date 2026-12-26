@@ -1,15 +1,29 @@
 import type { DotyposReservationId } from "@deskohub/dotypos";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { and, asc, desc, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getColumns,
+  gt,
+  inArray,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
 import {
   WorkspaceDatabase,
+  type WorkspaceDatabaseClient,
   WorkspaceTransaction,
 } from "../../../../db/database.service";
 import { equalsAny } from "../../../../db/equals-any";
+import type { PaymentAttemptUnpaidOutcome } from "../../../../db/schema";
 import {
   type LatePaymentRecovery,
   type LatePaymentRecoveryState,
@@ -36,8 +50,10 @@ import {
   reserveReleasedEntryPackClaim,
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
+import { explainedFailureColumns } from "../../../reservation/backend/hold-outcome";
+import { explainedEndingColumns } from "../payment/unpaid-outcome";
 import { resolveFioRecoverySettlement } from "./fio-payment-settlement.repository";
-import { isOperatorCancelled } from "./payment-lifecycle.repository";
+import { isCancelledOnRequest } from "./payment-lifecycle.repository";
 
 /**
  * Availability and table assignment treat an unpaid hold past its deadline as
@@ -89,8 +105,8 @@ export class LatePaymentRecoveryProcessingError extends Data.TaggedError(
 }> {}
 
 /**
- * An operator cancelled the reservation, so its late payment settles only as
- * a refund.
+ * Staff or the customer cancelled the reservation, so its late payment settles
+ * only as a refund.
  */
 export class LatePaymentRecoveryCancelledError extends Data.TaggedError(
   "LatePaymentRecoveryCancelledError"
@@ -99,9 +115,22 @@ export class LatePaymentRecoveryCancelledError extends Data.TaggedError(
   readonly message: string;
 }> {}
 
-/** Why a late payment is refunded after an operator cancelled its reservation. */
-export const latePaymentAfterAdministrationCancellationFailureCode =
-  "late_payment_after_administration_cancellation";
+/** Why a late payment is refunded after staff or a withdrawal cancelled its reservation. */
+export const latePaymentAfterRequestedCancellationFailureCode =
+  "late_payment_after_requested_cancellation";
+
+/** Why a payment is refunded after its unfinished bank step cost the booking. */
+export const latePaymentAfterUnfinishedBankStepFailureCode =
+  "late_payment_after_unfinished_bank_step";
+
+/** Why a payment whose money went back while it was recovered books nothing. */
+export const latePaymentMoneyReturnedFailureCode =
+  "late_payment_money_returned";
+
+/** A recovery a run claimed, with why its payment attempt ended unpaid. */
+export type ClaimedLatePaymentRecovery = LatePaymentRecovery & {
+  readonly attemptUnpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
+};
 
 type LatePaymentProviderFacts = {
   /** Absent when the status page's provider verification found the payment. */
@@ -122,7 +151,11 @@ type RecoverySettlement = RecoverySettlementInput & {
   readonly recoveredDotyposReservationId?: DotyposReservationId;
   readonly reservationState?: "confirmed" | "held";
   readonly completedAt: Temporal.Instant;
+  readonly moneyReturned?: ReturnedLatePaymentMoney;
 };
+
+/** How much of the money the provider already gave back. */
+export type ReturnedLatePaymentMoney = "fully" | "partly";
 
 export type LatePaymentRecoveryRepositoryError =
   | DiscountClaimError
@@ -170,11 +203,25 @@ export interface ILatePaymentRecoveryRepository {
     readonly CustomerLatePaymentRecoveryRecord[],
     EffectDrizzleQueryError | ReadLimitExceededError
   >;
+  /**
+   * Recoveries that wait without a run, longest first: `pending` ones last
+   * touched at or before `pendingBefore`, and `processing` ones whose run
+   * claimed them at or before `staleProcessingBefore` and never settled them.
+   */
+  readonly selectStalled: (input: {
+    readonly pendingBefore: Temporal.Instant;
+    readonly staleProcessingBefore: Temporal.Instant;
+    readonly limit: number;
+  }) => Effect.Effect<readonly PaymentAttemptId[], EffectDrizzleQueryError>;
   readonly claim: (input: {
     readonly paymentAttemptId: PaymentAttemptId;
     readonly staleProcessingBefore: Temporal.Instant;
-  }) => Effect.Effect<LatePaymentRecovery | null, EffectDrizzleQueryError>;
-  readonly hasNewerActiveReservation: (
+  }) => Effect.Effect<
+    ClaimedLatePaymentRecovery | null,
+    EffectDrizzleQueryError
+  >;
+  /** Whether another booking took this reservation's place. */
+  readonly isReplaced: (
     workspaceReservationId: WorkspaceReservationId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   readonly completeUsingOriginalReservation: (
@@ -190,10 +237,16 @@ export interface ILatePaymentRecoveryRepository {
       readonly completedAt: Temporal.Instant;
     }
   ) => Effect.Effect<void, LatePaymentRecoveryRepositoryError>;
+  /**
+   * Settles the payment as a refund: still owed, unless the money already went
+   * back in full. After a partial refund the whole amount stays the target, so
+   * the refund is owed until the provider returned the rest.
+   */
   readonly requireRefund: (
     input: RecoverySettlementInput & {
       readonly failureCode: string;
       readonly completedAt: Temporal.Instant;
+      readonly moneyReturned?: ReturnedLatePaymentMoney;
     }
   ) => Effect.Effect<void, LatePaymentRecoveryRepositoryError>;
   readonly requireReview: (
@@ -382,6 +435,34 @@ export class LatePaymentRecoveryRepository extends Context.Service<
             );
           }
         ),
+        selectStalled: Effect.fn("LatePaymentRecoveryRepository.selectStalled")(
+          function* (input) {
+            const rows = yield* db
+              .select({ id: latePaymentRecoveries.paymentAttemptId })
+              .from(latePaymentRecoveries)
+              .where(
+                or(
+                  and(
+                    eq(latePaymentRecoveries.state, "pending"),
+                    lte(latePaymentRecoveries.updatedAt, input.pendingBefore)
+                  ),
+                  and(
+                    eq(latePaymentRecoveries.state, "processing"),
+                    lte(
+                      latePaymentRecoveries.claimedAt,
+                      input.staleProcessingBefore
+                    )
+                  )
+                )
+              )
+              .orderBy(
+                asc(latePaymentRecoveries.updatedAt),
+                asc(latePaymentRecoveries.paymentAttemptId)
+              )
+              .limit(input.limit);
+            return rows.map(({ id }) => id);
+          }
+        ),
         claim: Effect.fn("LatePaymentRecoveryRepository.claim")(
           function* (input) {
             const claimedAt = Temporal.Now.instant();
@@ -410,39 +491,23 @@ export class LatePaymentRecoveryRepository extends Context.Service<
                   )
                 )
               )
-              .returning();
+              .returning({
+                ...getColumns(latePaymentRecoveries),
+                attemptUnpaidOutcome: sql<PaymentAttemptUnpaidOutcome | null>`(select ${paymentAttempts.unpaidOutcome} from ${paymentAttempts} where ${paymentAttempts.id} = ${latePaymentRecoveries.paymentAttemptId})`,
+              });
             return claimed ?? null;
           }
         ),
-        hasNewerActiveReservation: Effect.fn(
-          "LatePaymentRecoveryRepository.hasNewerActiveReservation"
-        )(function* (workspaceReservationId) {
-          const [reservation] = yield* db
-            .select({
-              checkoutSessionKey: workspaceReservations.checkoutSessionKey,
-              createdAt: workspaceReservations.createdAt,
-            })
-            .from(workspaceReservations)
-            .where(eq(workspaceReservations.id, workspaceReservationId))
-            .limit(1);
-          if (!reservation) return false;
-          const [newer] = yield* db
-            .select({ id: workspaceReservations.id })
-            .from(workspaceReservations)
-            .where(
-              and(
-                eq(
-                  workspaceReservations.checkoutSessionKey,
-                  reservation.checkoutSessionKey
-                ),
-                ne(workspaceReservations.id, workspaceReservationId),
-                gt(workspaceReservations.createdAt, reservation.createdAt),
-                ne(workspaceReservations.reservationState, "cancelled")
-              )
-            )
-            .limit(1);
-          return Boolean(newer);
-        }),
+        isReplaced: Effect.fn("LatePaymentRecoveryRepository.isReplaced")(
+          function* (workspaceReservationId) {
+            const [reservation] = yield* db
+              .select()
+              .from(workspaceReservations)
+              .where(eq(workspaceReservations.id, workspaceReservationId))
+              .limit(1);
+            return reservation ? yield* isReplaced(db, reservation) : false;
+          }
+        ),
         completeUsingOriginalReservation: Effect.fn(
           "LatePaymentRecoveryRepository.completeUsingOriginalReservation"
         )((input) =>
@@ -572,7 +637,7 @@ const settleLockedRecovery = Effect.fnUntraced(function* (
   yield* requireSettlementHold(input, reservation);
 
   if (input.state === "recovered") {
-    yield* requireNoOperatorCancellation(input, reservation);
+    yield* requireNoRequestedCancellation(input, reservation);
     yield* requireNoNewerCheckoutReservation(input, reservation);
     yield* ReferralInvitationLedger.ensureFirstPaid({
       dotyposCustomerId: reservation.dotyposCustomerId,
@@ -669,7 +734,7 @@ export const refundRecoveriesForCancellation = Effect.fnUntraced(function* (
         paymentAttemptId: recovery.paymentAttemptId,
         workspaceReservationId: recovery.workspaceReservationId,
         state: "refund_required",
-        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        failureCode: latePaymentAfterRequestedCancellationFailureCode,
         completedAt,
       },
       recovery
@@ -677,17 +742,17 @@ export const refundRecoveriesForCancellation = Effect.fnUntraced(function* (
   }
 });
 
-/** An operator's cancellation stands, so its late payment is not recovered. */
-const requireNoOperatorCancellation = (
+/** A requested cancellation stands, so its late payment is not recovered. */
+const requireNoRequestedCancellation = (
   input: RecoverySettlement,
   reservation: WorkspaceReservationRow
 ) =>
-  isOperatorCancelled(reservation)
+  isCancelledOnRequest(reservation)
     ? Effect.fail(
         new LatePaymentRecoveryCancelledError({
           paymentAttemptId: input.paymentAttemptId,
           message:
-            "An operator cancelled the reservation, so its late payment can only be refunded.",
+            "Staff or the customer cancelled the reservation, so its late payment can only be refunded.",
         })
       )
     : Effect.void;
@@ -744,19 +809,47 @@ const requireSettlementHold = (
   return Effect.void;
 };
 
-const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
-  input: RecoverySettlementInput,
+/**
+ * Whether the customer replaced `reservation`, so its late money is refunded
+ * instead of booking it again. One cancelled for a replacement
+ * (`checkout_superseded`) stays replaced, whatever became of the new booking.
+ * Otherwise a newer active reservation took its place: one in its checkout
+ * session, or, once this recovery released the hold, one the same agent
+ * client made since.
+ */
+const isReplaced = Effect.fnUntraced(function* (
+  db: Pick<WorkspaceDatabaseClient, "select">,
   reservation: WorkspaceReservationRow
 ) {
-  const { db } = yield* WorkspaceTransaction;
+  if (reservation.cancellationCause === "checkout_superseded") return true;
+  const {
+    agentClientId,
+    authorAccountId,
+    cancellationCause,
+    reservationCancelledAt,
+  } = reservation;
+  const madeByAgentSinceRelease =
+    cancellationCause === "late_payment" &&
+    reservationCancelledAt &&
+    agentClientId &&
+    authorAccountId
+      ? and(
+          eq(workspaceReservations.authorAccountId, authorAccountId),
+          eq(workspaceReservations.agentClientId, agentClientId),
+          gt(workspaceReservations.createdAt, reservationCancelledAt)
+        )
+      : undefined;
   const [newer] = yield* db
     .select({ id: workspaceReservations.id })
     .from(workspaceReservations)
     .where(
       and(
-        eq(
-          workspaceReservations.checkoutSessionKey,
-          reservation.checkoutSessionKey
+        or(
+          eq(
+            workspaceReservations.checkoutSessionKey,
+            reservation.checkoutSessionKey
+          ),
+          madeByAgentSinceRelease
         ),
         ne(workspaceReservations.id, reservation.id),
         gt(workspaceReservations.createdAt, reservation.createdAt),
@@ -764,14 +857,41 @@ const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
       )
     )
     .limit(1);
-  if (newer) {
+  return newer !== undefined;
+});
+
+const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
+  input: RecoverySettlementInput,
+  reservation: WorkspaceReservationRow
+) {
+  const { db } = yield* WorkspaceTransaction;
+  if (yield* isReplaced(db, reservation)) {
     return yield* recoveryStateError(
       "settle",
       input.paymentAttemptId,
-      "A newer active checkout-session reservation prevents recovery."
+      "A replaced reservation cannot be recovered."
     );
   }
 });
+
+/** The refund a late payment that books nothing is settled with. */
+const refundOfLatePayment = ({
+  completedAt,
+  moneyReturned,
+}: RecoverySettlement) =>
+  moneyReturned === "fully"
+    ? {
+        refundState: "refunded" as const,
+        refundedAmountValue: sql<number>`${paymentAttempts.amountValue}`,
+        refundedAt: completedAt,
+      }
+    : {
+        // A refund Nexi already reported stays recorded.
+        refundState: sql<PaymentRefundState>`case when ${paymentAttempts.refundState} = 'refunded' then 'refunded' else 'required' end`,
+        ...(moneyReturned === "partly" && {
+          refundTargetValue: sql<number>`${paymentAttempts.amountValue}`,
+        }),
+      };
 
 const markLatePaymentAttemptPaid = Effect.fnUntraced(function* (
   input: RecoverySettlement,
@@ -782,10 +902,7 @@ const markLatePaymentAttemptPaid = Effect.fnUntraced(function* (
     .update(paymentAttempts)
     .set({
       state: "paid",
-      // A refund Nexi already reported stays recorded.
-      ...(input.state === "refund_required" && {
-        refundState: sql<PaymentRefundState>`case when ${paymentAttempts.refundState} = 'refunded' then 'refunded' else 'required' end`,
-      }),
+      ...(input.state === "refund_required" && refundOfLatePayment(input)),
       ...(recovery.webhookEventId && {
         lastWebhookEventId: recovery.webhookEventId,
       }),
@@ -796,7 +913,7 @@ const markLatePaymentAttemptPaid = Effect.fnUntraced(function* (
       lastProviderStatus:
         recovery.providerStatus ??
         sql`case when ${paymentAttempts.state} = 'paid' then ${paymentAttempts.lastProviderStatus} end`,
-      failureCode: null,
+      ...explainedEndingColumns(null),
       updatedAt: recovery.verifiedPaidAt,
     })
     .where(
@@ -863,7 +980,7 @@ const settleActiveReservation = Effect.fnUntraced(function* (
       ...settledReservationBooking(input),
       paymentState: "paid",
       paidAt: recovery.verifiedPaidAt,
-      failureCode: input.failureCode ?? null,
+      ...explainedFailureColumns(input.failureCode ?? null),
       updatedAt: input.completedAt,
     })
     .where(

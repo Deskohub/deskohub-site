@@ -10,7 +10,7 @@ import {
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { asc, eq, sql } from "drizzle-orm";
 import { Data, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -473,6 +473,7 @@ describe.skipIf(!testDatabase)(
                 accessDeliveryRefreshAt: Temporal.Now.instant(),
                 ...(fulfillmentState === "failed" && {
                   fulfillmentFailedAt: Temporal.Now.instant(),
+                  fulfillmentEmailFailed: true,
                   fulfillmentFailureCode: "fulfillment_email_failed",
                 }),
                 ...(fulfillmentState === "awaiting_delivery" && {

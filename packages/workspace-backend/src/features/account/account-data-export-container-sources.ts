@@ -14,7 +14,7 @@ import { MarketingConsentLedger } from "../legal/backend/marketing-consent-ledge
 import { CustomerBookedReservations } from "../reservation/backend/customer-booked-reservations";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationAccessRepository } from "../reservation-access/backend/reservation-access.repository";
-import { listAccountWithdrawalRecords } from "../withdrawal/backend/account-withdrawal-records";
+import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { AccountDataExportSources } from "./backend/account-data-export-records";
 import { listAccountExportInvoiceDocuments } from "./backend/account-export-invoice-documents";
 import { AccountAuthExportRecords } from "./backend/auth/account-auth-export-records";
@@ -42,6 +42,7 @@ export const ContainerAccountDataExportSources = Layer.effect(
     const marketingConsents = yield* MarketingConsentLedger;
     const legalEvidence = yield* LegalEvidenceEventRepository;
     const accessGrants = yield* ReservationAccessRepository;
+    const withdrawals = yield* WithdrawalRepository;
     const withDatabase = Effect.provideService(WorkspaceDatabase, database);
     return AccountDataExportSources.of({
       profile: dotypos.readCustomerProfile,
@@ -69,8 +70,8 @@ export const ContainerAccountDataExportSources = Layer.effect(
         }),
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
-      withdrawals: (input) =>
-        listAccountWithdrawalRecords(input).pipe(withDatabase),
+      issuedPins: accessGrants.listIssuedPinsForReservations,
+      withdrawals: withdrawals.listRecordsForAccount,
       passkeys: authRecords.passkeys,
       connectedAssistants: authRecords.connectedAssistants,
       analyticsConsentDecisions: analyticsConsents.listForAccount,
@@ -90,6 +91,7 @@ export const ContainerAccountDataExportSources = Layer.effect(
       AccountAuthExportRecords.Default,
       LegalEvidenceEventRepository.Default,
       ReservationAccessRepository.WithSecureRandom,
+      WithdrawalRepository.Default,
       AccountingSnapshotKeyService.Default
     )
   ),

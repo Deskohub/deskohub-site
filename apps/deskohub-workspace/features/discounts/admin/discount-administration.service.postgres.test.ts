@@ -201,11 +201,6 @@ describe.skipIf(!testDatabase)(
                 )
               );
           yield* administration.updateDiscount(
-            { id, ...definition, products: [{ kind: "meeting-room" }] },
-            "reservations-before-team-table"
-          );
-          const afterLegacy = yield* readTargets();
-          yield* administration.updateDiscount(
             { id, ...definition, products: [{ kind: "office" }] },
             "reservations"
           );
@@ -216,7 +211,6 @@ describe.skipIf(!testDatabase)(
             products: [{ kind: "cowork" }],
           });
           return {
-            afterLegacy,
             afterV1,
             afterWorkspaceForm: yield* readTargets(),
           };
@@ -224,16 +218,6 @@ describe.skipIf(!testDatabase)(
       );
 
       if (result._tag === "Failure") throw result.failure;
-      expect(result.success.afterLegacy).toHaveLength(3);
-      expect(result.success.afterLegacy).toContainEqual({ kind: "table" });
-      expect(result.success.afterLegacy).toContainEqual({
-        kind: "meeting-room",
-      });
-      expect(result.success.afterLegacy).toContainEqual({
-        kind: "entry-pack",
-        tier: "open-space",
-        size: 10,
-      });
       expect(result.success.afterV1).toHaveLength(2);
       expect(result.success.afterV1).toContainEqual({ kind: "office" });
       expect(result.success.afterV1).toContainEqual({

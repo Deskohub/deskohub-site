@@ -41,6 +41,27 @@ const paymentAttemptStatesRequiringFailureCode = [
   "expired",
 ] as const satisfies readonly PaymentAttemptState[];
 
+/**
+ * How an unpaid attempt ended, where Workspace later decides by it.
+ * `failure_code` only explains a failure to people: no decision reads it, so a
+ * code can be renamed. Null for every other ending.
+ *
+ * - `request_not_sent`: the provider was never asked, so it holds no payment;
+ * - `fallback_eligible`: the same, and the retry may use the test provider;
+ * - `bank_step_unfinished`: the customer left at the bank's confirmation, so
+ *   the payment may still go through and is then refunded;
+ * - `abandoned`: the provider confirmed that nobody paid in time.
+ */
+export const paymentAttemptUnpaidOutcomes = [
+  "request_not_sent",
+  "fallback_eligible",
+  "bank_step_unfinished",
+  "abandoned",
+] as const;
+
+export type PaymentAttemptUnpaidOutcome =
+  (typeof paymentAttemptUnpaidOutcomes)[number];
+
 export const paymentAttempts = pgTable(
   "payment_attempts",
   {
@@ -84,9 +105,10 @@ export const paymentAttempts = pgTable(
     /** Time of the latest successful Nexi refund. */
     refundedAt: instant("refunded_at"),
     /**
-     * When scheduled refund reconciliation last claimed this attempt to check
-     * Nexi, whatever the outcome. Batches take least recently checked attempts
-     * first, so no paid attempt starves the others.
+     * When a scheduled job last claimed this attempt to check Nexi, whatever
+     * the outcome: a paid attempt for a refund, one that ended unpaid for a
+     * payment nobody reported. Batches take least recently checked attempts
+     * first, so no attempt starves the others.
      */
     refundCheckedAt: instant("refund_checked_at"),
     amountValue: integer("amount_value").notNull(),
@@ -96,6 +118,8 @@ export const paymentAttempts = pgTable(
     lastWebhookEventId: text("last_webhook_event_id"),
     lastProviderOperationId: text("last_provider_operation_id"),
     lastProviderStatus: text("last_provider_status"),
+    unpaidOutcome: text("unpaid_outcome").$type<PaymentAttemptUnpaidOutcome>(),
+    /** For people reading the record. Decisions read `unpaidOutcome`. */
     failureCode: text("failure_code"),
     providerOrderCreatedAt: instant("provider_order_created_at"),
     createdAt: instant("created_at").notNull().default(sql`now()`),
@@ -109,6 +133,10 @@ export const paymentAttempts = pgTable(
     check(
       "payment_attempts_state_check",
       sql`${t.state} in (${quotedSqlList(paymentAttemptStates)})`
+    ),
+    check(
+      "payment_attempts_unpaid_outcome_check",
+      sql`${t.unpaidOutcome} in (${quotedSqlList(paymentAttemptUnpaidOutcomes)})`
     ),
     check(
       "payment_attempts_refund_state_check",

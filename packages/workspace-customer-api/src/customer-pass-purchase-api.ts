@@ -73,6 +73,8 @@ export const BeginCustomerPassPurchase = Schema.Struct({
   recipientName: Schema.optionalKey(shortText),
   buyerProfile: Schema.optionalKey(CustomerProfileInput),
   supersedeOrderId: Schema.optionalKey(CustomerPassId),
+  /** The buyer's order this one replaces, whose discount code it takes over. */
+  discountCodeOrderId: Schema.optionalKey(CustomerPassId),
 }).annotate({ identifier: "BeginCustomerPassPurchase" });
 export type BeginCustomerPassPurchase = typeof BeginCustomerPassPurchase.Type;
 
@@ -86,6 +88,13 @@ export const CustomerPassPurchasePrice = Schema.Struct({
   total: Money,
   coffeePrice: Schema.optionalKey(Money),
   appliedDiscountCode: Schema.optionalKey(Schema.String),
+  /** A code the replaced order carried that this price doesn't include. */
+  unappliedDiscountCode: Schema.optionalKey(
+    Schema.Struct({
+      code: Schema.String,
+      reason: Schema.Literals(["not-checked", "unavailable"]),
+    })
+  ),
   discounts: Schema.Array(
     Schema.Struct({ id: Schema.String, label: Schema.String, amount: Money })
   ),
@@ -236,6 +245,11 @@ export class CustomerPassPurchaseRefused extends Schema.TaggedError<CustomerPass
     ]),
     blockingDates: Schema.optionalKey(Schema.Array(CustomerPlainDate)),
     orderId: Schema.optionalKey(CustomerPassId),
+    /**
+     * With `holds-unavailable`: the buyer started a newer Unlimited purchase,
+     * which ended this one. Start again to buy it.
+     */
+    replacedByNewerPurchase: Schema.optionalKey(Schema.Literal(true)),
   }
 ) {
   static schema = this.pipe(HttpApiSchema.status("Conflict"));

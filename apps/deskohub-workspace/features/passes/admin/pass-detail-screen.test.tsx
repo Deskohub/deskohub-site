@@ -1,6 +1,9 @@
 import { expect, mock, test } from "bun:test";
 import { DotyposTableIdSchema } from "@deskohub/dotypos";
 import { renderToStaticMarkup } from "react-dom/server";
+import { m } from "@/features/administration/i18n";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { legalEvidenceEventIdSchema } from "@/features/checkout/legal-evidence";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
@@ -82,6 +85,35 @@ test("shows the creation time without a claim badge on a pending order", () => {
   expect(html).not.toContain("Purchased");
 });
 
+test("shows the early start request of a buyer who made one", () => {
+  const consent = (
+    acknowledgements: AdminPassDetail["consent"][number]["acknowledgements"]
+  ) =>
+    renderToStaticMarkup(
+      <RouteLocaleProvider locale="en-US">
+        <AdminPassDetailView
+          detail={{
+            ...detail,
+            consent: [
+              {
+                id: legalEvidenceEventIdSchema.make("synthetic-evidence"),
+                documentKey: "termsAndConditions",
+                documentPath: "/terms",
+                accepted: true,
+                acceptedAt: detail.createdAt,
+                acknowledgements,
+              },
+            ],
+          }}
+          locale="en-US"
+        />
+      </RouteLocaleProvider>
+    );
+  const requested = m.passesEarlyStart({}, { locale: "en-US" });
+  expect(consent({ earlyPerformanceConsent: true })).toContain(requested);
+  expect(consent({})).not.toContain(requested);
+});
+
 test("shows the claim badge on an issued self-purchase", () => {
   const html = renderToStaticMarkup(
     <RouteLocaleProvider locale="en-US">
@@ -141,4 +173,48 @@ test("names the desk of the member's next day and skips days without a table", (
   expect(headerDesk("2026-10-01", [day("2026-11-01", null)])).not.toContain(
     "desk-"
   );
+});
+
+test("a payment whose money staff have to settle is announced with its Nexi order", () => {
+  const alerts = (
+    unsettledProblem?: AdminPassDetail["attempts"][number]["unsettledProblem"]
+  ) =>
+    renderToStaticMarkup(
+      <RouteLocaleProvider locale="en-US">
+        <AdminPassDetailView
+          detail={{
+            ...detail,
+            attempts: [
+              {
+                id: paymentAttemptIdSchema.make("synthetic-attempt"),
+                state: "failed",
+                provider: "nexi",
+                providerOrderId: "synthetic-nexi-order",
+                refundState: "not_required",
+                refundTargetValue: null,
+                refundedAmountValue: null,
+                refundedAt: null,
+                value: 350_000,
+                exponent: 2,
+                currency: "CZK",
+                createdAt: detail.createdAt,
+                ...(unsettledProblem !== undefined && { unsettledProblem }),
+              },
+            ],
+          }}
+          locale="en-US"
+        />
+      </RouteLocaleProvider>
+    ).match(/<div[^>]*role="alert"[\s\S]*?<\/div>/g) ?? [];
+
+  const notices = (
+    ["not_captured", "mismatch", "partly_refunded"] as const
+  ).map((problem) => alerts(problem));
+  for (const notice of notices) {
+    expect(notice).toHaveLength(1);
+    expect(notice[0]).toContain("synthetic-nexi-order");
+  }
+  expect(new Set(notices.flat()).size).toBe(3);
+  expect(alerts(null)).toEqual([]);
+  expect(alerts()).toEqual([]);
 });

@@ -1,29 +1,7 @@
 import { Predicate, Schema } from "effect";
 import type { EmailCustomerSelection } from "./email-customer-selection";
+import { EmailValueFormat, type EmailValueFormats } from "./email-values";
 import type { AdministrationCustomerDetail } from "./workspace-admin-api";
-
-/**
- * What a stored customer value means beyond its JSON type, so an email can
- * word it in the recipient's language. The value itself stays as the
- * administration API returns it, which keeps it sortable.
- */
-export const EmailValueFormat = Schema.Literals([
-  "instant",
-  "date",
-  "reservation-family",
-  "reservation-purpose",
-  "reservation-status-group",
-  "withdrawal-settlement",
-  "payment-state",
-  "refund-state",
-  "promotion-claim-state",
-  "amount",
-]);
-export type EmailValueFormat = typeof EmailValueFormat.Type;
-
-/** The formats of one value's scalars by dotted path; a scalar's own is `""`. */
-export const EmailValueFormats = Schema.Record(Schema.String, EmailValueFormat);
-export type EmailValueFormats = typeof EmailValueFormats.Type;
 
 /** A value's formats mirror its fields, passing through lists to their items. */
 type FieldFormats<Value> = Value extends string | number | boolean
@@ -69,6 +47,7 @@ const paymentFormats = {
  */
 const customerFieldFormats: FieldFormats<AdministrationCustomerDetail> = {
   profile: {
+    discountGroups: { basisPoints: "basis-points" },
     codes: {
       ...promotionFormats,
       serviceDateFrom: "date",

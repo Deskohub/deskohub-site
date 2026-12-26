@@ -15,12 +15,14 @@ import { Effect, Layer, Option, Result, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { makeTestDatabaseClient } from "../../../db/recording-database.test-utils";
 import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
   crashCauses,
   expectFailureLogged,
+  expectNothingPersonal,
 } from "../../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
 import {
@@ -63,12 +65,13 @@ const run = (
 ) => {
   actionLog.reset();
   // Any database read dies, as a broken connection would.
-  const database = Layer.succeed(WorkspaceDatabase, {
-    get db(): never {
-      throw crash();
-    },
-    transaction: () => Effect.die(crash()),
-  });
+  const database = Layer.effect(
+    WorkspaceDatabase,
+    Effect.map(
+      makeTestDatabaseClient(Effect.die(crash())),
+      WorkspaceDatabase.make
+    )
+  );
   const sources = Layer.merge(
     Layer.mock(AdministrationCustomerDirectory)({}),
     Layer.mock(DotyposService)({})
@@ -138,7 +141,11 @@ const run = (
     )
   ).then((result) => ({
     result,
-    lines: log.lines,
+    // The database client notes each query before it runs.
+    lines: log.lines.filter(
+      (line) => JSON.parse(line).event !== "database_query"
+    ),
+    allLines: log.lines,
     recorded: actionLog.actions().map(({ operation, changedRecordId }) => ({
       operation,
       changedRecordId,
@@ -178,6 +185,14 @@ test("reads storage failures as the passes being unavailable", async () => {
         }),
     ],
     [
+      "AdminPasses.listHeldChanges",
+      (client: Client) => client("AdminPasses.listHeldChanges", undefined),
+    ],
+    [
+      "AdminPasses.listUnreleased",
+      (client: Client) => client("AdminPasses.listUnreleased", undefined),
+    ],
+    [
       "AdminPasses.listHeldWithdrawals",
       (client: Client) => client("AdminPasses.listHeldWithdrawals", undefined),
     ],
@@ -186,7 +201,7 @@ test("reads storage failures as the passes being unavailable", async () => {
       (client: Client) => client("AdminPasses.retryWithdrawal", { passId }),
     ],
   ] as const) {
-    const { result, lines } = await run("administrator", call);
+    const { result, lines, allLines } = await run("administrator", call);
     expect(result).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "AdminPassesUnavailable" },
@@ -196,6 +211,7 @@ test("reads storage failures as the passes being unavailable", async () => {
       answer: "AdminPassesUnavailable",
       causes: crashCauses,
     });
+    expectNothingPersonal(allLines);
   }
 });
 
@@ -228,7 +244,7 @@ test("refuses a pass change while passes are unreleased, as a missing pass", asy
 });
 
 test("reads a pass change storage failure as the passes being unavailable", async () => {
-  const { result, lines } = await run("administrator", (client) =>
+  const { result, lines, allLines } = await run("administrator", (client) =>
     Schema.decodeUnknownEffect(AdminPassChangeRequest)(cancellation).pipe(
       Effect.flatMap((payload) => client("AdminPasses.changePass", payload))
     )
@@ -242,6 +258,7 @@ test("reads a pass change storage failure as the passes being unavailable", asyn
     answer: "AdminPassesUnavailable",
     causes: crashCauses,
   });
+  expectNothingPersonal(allLines);
 });
 
 test("refuses a pass change from a caller without an administrator grant", async () => {

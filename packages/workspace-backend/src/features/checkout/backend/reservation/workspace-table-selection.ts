@@ -78,17 +78,10 @@ export const isWorkspaceCoworkTableCandidate = (
   return hasExactMonitorConfigurationTags(tableTags, query.monitorOption);
 };
 
-/**
- * Historical-only predicate: legacy tiers keep their `tier:${tier}` tags on
- * decode, reconcile, fulfillment, and cancellation paths. It must never serve
- * a new saleable request.
- */
-export const isWorkspaceCoworkHistoricalTableCandidate = (
-  tableTags: ReadonlySet<string>,
-  tier: WorkspaceCoworkProductTier
-) =>
-  workspaceCoworkHistoricalTiers.some((historical) => historical === tier) &&
-  tableTags.has(`tier:${tier}`);
+/** Whether a table carries the label of a saleable cowork offer. */
+export const isWorkspaceCoworkTable = (tableTags: ReadonlySet<string>) =>
+  tableTags.has(workspaceCoworkOpenSpaceTableTag) ||
+  tableTags.has(workspaceCoworkReservedDeskTableTag);
 
 const fallbackRoomKey = "__workspace-table-selection:fallback-room__";
 
@@ -205,21 +198,6 @@ export const hasCandidateCapacity = (
       occupancyByTableId,
       seats,
       requireEmpty
-    )
-  );
-
-export const hasAvailableWorkspaceTableCandidate = (
-  tables: readonly DotyposTable[],
-  requiredTags: readonly string[],
-  occupancyByTableId: ReadonlyMap<DotyposTableId, number>,
-  seats = workspaceBookingSeatCount,
-  requireEmpty = false
-) =>
-  decodeWorkspaceTableCandidates(
-    getWorkspaceTableCandidates(tables, requiredTags)
-  ).pipe(
-    Effect.map((candidates) =>
-      hasCandidateCapacity(candidates, occupancyByTableId, seats, requireEmpty)
     )
   );
 
@@ -431,9 +409,7 @@ const hasWorkspaceReservationTableTag = (
         // the saleable offer labels.
         workspaceCoworkHistoricalTiers.some((tier) =>
           tableTags.has(`tier:${tier}`)
-        ) ||
-        tableTags.has(workspaceCoworkOpenSpaceTableTag) ||
-        tableTags.has(workspaceCoworkReservedDeskTableTag),
+        ) || isWorkspaceCoworkTable(tableTags),
       "meeting-room": () =>
         tableTags.has(workspaceMeetingRoomReservationTableTag),
       office: () => tableTags.has(workspaceOfficeReservationTableTag),

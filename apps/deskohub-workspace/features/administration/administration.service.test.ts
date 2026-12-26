@@ -3505,7 +3505,6 @@ describe("AdministrationService reservation restoration", () => {
     deviceId: "EK1",
     providerCredentialId: null,
     accessName: "Deskohub restore",
-    scheduledStartsAt: cancelledAt,
     startsAt: cancelledAt,
     endsAt: cancelledAt.add({ hours: 8 }),
     provisioningStartedAt: null,
@@ -3547,7 +3546,6 @@ describe("AdministrationService reservation restoration", () => {
               grant.deviceId,
               grant.providerCredentialId,
               grant.accessName,
-              grant.scheduledStartsAt.toString(),
               grant.startsAt.toString(),
               grant.endsAt.toString(),
               grant.provisioningStartedAt,
@@ -3567,6 +3565,8 @@ describe("AdministrationService reservation restoration", () => {
         attempt.provider,
         attempt.state,
         attempt.failureCode,
+        null, // unpaidOutcome
+        null, // unsettledProblem
         attempt.refundState,
         null, // refundTargetValue
         attempt.refundedAmountValue,

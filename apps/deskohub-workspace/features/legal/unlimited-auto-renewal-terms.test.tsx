@@ -1,4 +1,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  isCurrentPaymentSubmitAcceptance,
+  listPaymentSubmitDocuments,
+  makePaymentSubmitDocumentEvidence,
+} from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { acceptedUnlimitedTerms } from "@deskohub/workspace-backend/features/passes/backend/accepted-unlimited-terms";
 import { renderToStaticMarkup } from "react-dom/server";
 import { locales, m } from "@/features/i18n";
@@ -17,11 +23,6 @@ import { getLegalDocument } from "./content";
 import { getServedLegalDocument } from "./content.server";
 import { getLegalDocumentVersion } from "./document-version";
 import { legalPageMarkdown } from "./legal-page-markdown";
-import {
-  getPaymentSubmitLegalDocuments,
-  getPaymentSubmitLegalEvidence,
-  isCurrentPaymentSubmitLegalAcceptance,
-} from "./payment-submit-evidence";
 import { supportsUnlimitedAutoRenewalTerms } from "./unlimited-auto-renewal-terms";
 
 const documentKey = "terms-and-conditions";
@@ -53,25 +54,9 @@ afterEach(() => {
 const collapseWhitespace = (value: string) => value.replace(/\s+/g, " ").trim();
 
 describe.each([
-  [
-    "cs-CZ",
-    "16. Automatické obnovování neomezeného členství",
-    {
-      [documentKey]: "7. prosince 2026",
-      "privacy-policy": "26. prosince 2026",
-      "operating-rules": "7. prosince 2026",
-    },
-  ],
-  [
-    "en-US",
-    "16. Automatic renewal of Unlimited memberships",
-    {
-      [documentKey]: "7 December 2026",
-      "privacy-policy": "26 December 2026",
-      "operating-rules": "7 December 2026",
-    },
-  ],
-] as const)("Unlimited renewal terms in %s", (locale, heading, dates) => {
+  ["cs-CZ", "16. Automatické obnovování neomezeného členství"],
+  ["en-US", "16. Automatic renewal of Unlimited memberships"],
+] as const)("Unlimited renewal terms in %s", (locale, heading) => {
   test.each(membershipDocumentKeys)(
     "serves the same %s in site HTML, in-app HTML, Markdown and version evidence",
     async (key) => {
@@ -87,16 +72,10 @@ describe.each([
       const canonical: CanonicalSections = JSON.parse(
         getCanonicalLegalDocument(served)
       );
-      const updatedAt = dates[key];
-      const servedUpdatedAt =
-        key === documentKey
-          ? {
-              "cs-CZ": "12. prosince 2026",
-              "en-US": "12 December 2026",
-            }[locale]
-          : updatedAt;
-      expect(published.updatedAt).toBe(updatedAt);
-      expect(served.updatedAt).toBe(servedUpdatedAt);
+      // Only the terms carry their own date for the renewal revision.
+      if (key === documentKey)
+        expect(served.updatedAt).not.toBe(published.updatedAt);
+      else expect(served.updatedAt).toBe(published.updatedAt);
       expect(served.translationNotice).toBe(published.translationNotice);
       const site = renderToStaticMarkup(
         await LegalPage({ locale, documentKey: key })
@@ -269,7 +248,9 @@ describe.each([
   });
 
   test("records the served terms and house rules and rejects older acceptance", () => {
-    const publishedAcceptance = getPaymentSubmitLegalDocuments(locale);
+    const publishedAcceptance = listPaymentSubmitDocuments(
+      getPublishedPaymentDocuments(locale, false)
+    );
     const publishedHash = getLegalDocumentVersion(locale, documentKey);
     expect(publishedHash).toBe(
       hashLegalDocument(getLegalDocument(locale, documentKey))
@@ -281,7 +262,8 @@ describe.each([
     expect(draftHash).toBe(
       hashLegalDocument(getServedLegalDocument(locale, documentKey, enabled))
     );
-    const draftAcceptance = getPaymentSubmitLegalDocuments(locale, enabled);
+    const draft = getPublishedPaymentDocuments(locale, true);
+    const draftAcceptance = listPaymentSubmitDocuments(draft);
     expect(draftAcceptance).toContainEqual({
       key: documentKey,
       path: `/${locale}/${documentKey}`,
@@ -296,29 +278,19 @@ describe.each([
       ),
       hashAlgorithm: "sha256",
     });
-    expect(
-      isCurrentPaymentSubmitLegalAcceptance(locale, draftAcceptance, enabled)
-    ).toBe(true);
-    expect(
-      isCurrentPaymentSubmitLegalAcceptance(
-        locale,
-        publishedAcceptance,
-        enabled
-      )
-    ).toBe(false);
-    const evidence = getPaymentSubmitLegalEvidence(
-      {
-        locale,
-        acceptedAt: "2026-11-26T12:00:00Z",
-        earlyPerformanceConsent: false,
-      },
-      enabled
+    expect(isCurrentPaymentSubmitAcceptance(draft, draftAcceptance)).toBe(true);
+    expect(isCurrentPaymentSubmitAcceptance(draft, publishedAcceptance)).toBe(
+      false
     );
+    const evidence = makePaymentSubmitDocumentEvidence(draft, {
+      locale,
+      acceptedAt: "2026-11-26T12:00:00Z",
+      earlyPerformanceConsent: false,
+    });
     expect(evidence[draftHash]?.documentHash).toBe(draftHash);
     expect(evidence[publishedHash]).toBeUndefined();
 
     expect(getLegalDocumentVersion(locale, documentKey)).toBe(publishedHash);
-    expect(getPaymentSubmitLegalDocuments(locale)).toEqual(publishedAcceptance);
   });
 });
 

@@ -10,12 +10,16 @@ import {
 import { NexiContractIdSchema } from "@deskohub/nexi";
 import { parsePhoneNumber } from "@deskohub/phone-number";
 import { getPaymentCustomer } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-customer";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   type CheckoutSummary,
   type CheckoutSummaryChangedKeys,
   getCheckoutSummaryChangedKeys,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import type { LegalEvidenceMap } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
+import {
+  isCardPaymentProvider,
+  type PaymentProvider,
+} from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type { PriceVerdict } from "@deskohub/workspace-domain/features/checkout/price-verdict";
 import {
@@ -41,7 +45,7 @@ import {
   currentPreciseInstant,
   localDateTimeToInstant,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Context, Effect, Layer, Match, Option, Schema } from "effect";
+import { Context, Effect, Layer, Match, Schema } from "effect";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { CustomerAccountSections } from "../../../account/backend/customer-account-sections";
 import { SavedCardContractRepository } from "../../../account/backend/saved-card/saved-card-contract.repository";
@@ -68,18 +72,23 @@ import { LegalEvidenceEventRepository } from "../repositories/legal-evidence-eve
 import {
   type PaymentAttempt,
   PaymentAttemptRepository,
+  type ProviderPaymentAttempt,
   paymentAttemptLogFields,
 } from "../repositories/payment-attempt.repository";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { formatWorkspaceReservationNote } from "../reservation/dotypos-reservation.adapter";
-import { CheckoutError } from "./checkout-error";
+import { CheckoutError, CheckoutRefused } from "./checkout-error";
 import {
   CheckoutPricingService,
   type PaymentPriceAffirmation,
   type PreparedCustomerQuote,
 } from "./checkout-pricing.service";
 import { CheckoutUnavailableError } from "./checkout-unavailable";
+import {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
+} from "./order-payment-methods";
 import {
   type FreshPayState,
   PayState,
@@ -93,8 +102,13 @@ import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
 import { findReopenablePaymentPage } from "./payment-page-reopening";
 import {
+  type AcceptedPaymentDocuments,
+  makePaymentSubmitDocumentEvidence,
+} from "./payment-submit-documents";
+import {
   getPaymentPageToReopen,
   isReusableAttemptState,
+  isUnopenedPaymentAttempt,
 } from "./reusable-payment-attempt";
 
 export { CheckoutError } from "./checkout-error";
@@ -147,7 +161,7 @@ const ensureReservationHasNotEnded = Effect.fn(
         // the current offers instead of creating a payment attempt at old
         // amounts.
         if (!isWorkspaceCoworkCurrentProductTier(coworkReservation.entryTier)) {
-          return new CheckoutError({
+          return new CheckoutRefused({
             code: "cowork_offer_replaced",
             message:
               "This cowork offer is no longer available. Please start a new reservation with the current offers.",
@@ -159,7 +173,7 @@ const ensureReservationHasNotEnded = Effect.fn(
         // before the current local date. Idempotent
         // provider-session reuse above is not affected.
         if (isCoworkReservationExclusiveEndReached(coworkReservation)) {
-          return new CheckoutError({
+          return new CheckoutRefused({
             code: "cowork_reservation_ended",
             message:
               coworkReservation.entryTier === "open-space"
@@ -171,21 +185,21 @@ const ensureReservationHasNotEnded = Effect.fn(
       },
       "meeting-room": (meetingRoomReservation) => {
         if (!hasReservationIntervalEnded(meetingRoomReservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "meeting_room_reservation_ended",
           message: "Meeting-room reservation has already ended.",
         });
       },
       table: (reservation) => {
         if (!hasReservationIntervalEnded(reservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "table_reservation_ended",
           message: "Team Table reservation has already ended.",
         });
       },
       office: (officeReservation) => {
         if (!hasOfficeReservationEnded(officeReservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "office_reservation_ended",
           message: "Office reservation has already ended.",
         });
@@ -201,7 +215,7 @@ const ensureReservationHasNotEnded = Effect.fn(
 });
 
 const savedCardUnavailable = () =>
-  new CheckoutError({
+  new CheckoutRefused({
     code: "checkout_failed",
     message: "The selected payment card is unavailable.",
   });
@@ -210,6 +224,12 @@ interface CheckoutSubmitInput {
   readonly savedCardId?: string;
   readonly payStateToken: string;
   readonly legalConsent?: boolean;
+  /**
+   * The documents this submission accepts, recorded as its evidence. The
+   * caller reads them once and checks what the customer saw against the same
+   * copy, so a release that opens meanwhile can't change what is recorded.
+   */
+  readonly documents: AcceptedPaymentDocuments;
   readonly earlyPerformanceConsent?: boolean;
   /** The app the hosted payment returns to. Omit for the Workspace site. */
   readonly returnTarget?: PaymentReturnTarget;
@@ -337,6 +357,37 @@ const getHostedPaymentCheckoutResult = (
     }),
   });
 
+/** A payment the submission admits, with what its attempt records. */
+type NewHostedAttempt = {
+  readonly commitment: DiscountCommitment;
+  readonly accountingSnapshot: AccountingDocumentSnapshot;
+  readonly fio?: { readonly accountKey: string } | undefined;
+};
+
+type WindowPaymentChoice = PublicPaymentChoice & {
+  readonly reservationId: WorkspaceReservationId;
+};
+
+/** An already admitted payment whose page was never created. */
+type UnopenedHostedAttempt = { readonly unopened: ProviderPaymentAttempt };
+
+/** The customer a Pay state's card payment names. */
+const getPayStatePaymentCustomer = (
+  { reservation, locale }: Pick<SignedPayState, "reservation" | "locale">,
+  dotyposCustomerId: DotyposCustomerId
+) =>
+  getPaymentCustomer({
+    id: dotyposCustomerId,
+    name: reservation.name,
+    email: reservation.email,
+    // Read in the region of the locale the Pay state was prepared, and its
+    // phone validated, in.
+    phone: parsePhoneNumber(
+      reservation.phone,
+      getLocaleDefinition(locale).phoneRegion
+    ),
+  });
+
 interface CheckoutPolicy {
   readonly reservationStatusPath: (input: {
     readonly locale: Locale;
@@ -349,11 +400,6 @@ interface CheckoutPolicy {
     readonly reservation: SignedPayState["reservation"];
     readonly contractAt: Temporal.Instant;
   }) => boolean;
-  readonly legalEvidence: (input: {
-    readonly locale: Locale;
-    readonly acceptedAt: string;
-    readonly earlyPerformanceConsent: boolean;
-  }) => LegalEvidenceMap;
   readonly accountingSnapshot: (input: {
     readonly workspaceReservationId: WorkspaceReservationId;
     readonly dotyposReservationId: DotyposReservationId;
@@ -367,7 +413,6 @@ export function makeCheckoutServiceLayer({
   reservationStatusPath: getReservationStatusPath,
   paymentSession: startPaymentSession,
   earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-  legalEvidence: getPaymentSubmitLegalEvidence,
   accountingSnapshot: makeAccountingDocumentSnapshot,
 }: CheckoutPolicy) {
   return Layer.effect(
@@ -385,18 +430,10 @@ export function makeCheckoutServiceLayer({
       const accountSections = yield* CustomerAccountSections;
       const cards = yield* SavedCardContractRepository;
       const passRelease = yield* CoworkPassesReleaseGate;
-      const lifecycle = Option.getOrUndefined(
-        yield* Effect.serviceOption(PaymentLifecycleRepository)
-      );
-      const qrPayments = Option.getOrUndefined(
-        yield* Effect.serviceOption(QrPaymentRepository)
-      );
-      const accountingSnapshots = Option.getOrUndefined(
-        yield* Effect.serviceOption(AccountingDocumentSnapshots)
-      );
-      const fioWake = Option.getOrUndefined(
-        yield* Effect.serviceOption(FioPollWake)
-      );
+      const lifecycle = yield* PaymentLifecycleRepository;
+      const qrPayments = yield* QrPaymentRepository;
+      const accountingSnapshots = yield* AccountingDocumentSnapshots;
+      const fioWake = yield* FioPollWake;
 
       const provideProviderPageStatus = Effect.provideService(
         PaymentPageProviderStatus,
@@ -432,7 +469,7 @@ export function makeCheckoutServiceLayer({
           readonly locale: Locale;
         }) {
           const { attempt, reservation, expiresAt, locale } = input;
-          if (!qrPayments || attempt.provider !== "nexi") {
+          if (!isCardPaymentProvider(attempt.provider)) {
             return paymentInProgress;
           }
           const page = yield* findReopenablePaymentPage({
@@ -476,14 +513,12 @@ export function makeCheckoutServiceLayer({
           readonly correlationId: string;
           readonly locale: Locale;
           readonly total: Money;
-          readonly commitment: DiscountCommitment;
           readonly customer: PaymentCustomer;
-          readonly savedCard?: SavedCardPayment;
-          readonly accountingSnapshot: AccountingDocumentSnapshot;
+          readonly savedCard?: SavedCardPayment | undefined;
           readonly reservation: SignedPayState["reservation"];
           readonly returnTarget: PaymentReturnTarget | undefined;
           readonly checkout: OpenCheckout;
-          readonly fio?: { readonly accountKey: string } | undefined;
+          readonly attempt: NewHostedAttempt | UnopenedHostedAttempt;
         }) {
           yield* Effect.annotateLogsScoped({
             reservationId: input.workspaceReservationId,
@@ -503,7 +538,36 @@ export function makeCheckoutServiceLayer({
           const orderId = yield* requireReservationOrderId(
             input.workspaceReservationId
           );
-          const fio = input.fio;
+          const fio =
+            "unopened" in input.attempt ? undefined : input.attempt.fio;
+          const admission = () => {
+            if ("unopened" in input.attempt) {
+              return { unopenedAttempt: input.attempt.unopened };
+            }
+            const { commitment, accountingSnapshot, fio } = input.attempt;
+            if (!fio || retriedAttempt) {
+              return { details: { commitment, accountingSnapshot } };
+            }
+            return {
+              admitProvider: ({
+                provider,
+                providerOrderId,
+              }: {
+                readonly provider: PaymentProvider;
+                readonly providerOrderId: string;
+              }) =>
+                lifecycle.createPendingProviderAttempt({
+                  orderId,
+                  amount: input.total,
+                  locale: input.locale,
+                  commitment,
+                  accountingSnapshot,
+                  provider,
+                  providerOrderId,
+                  publicPayment: fio,
+                }),
+            };
+          };
           const session = yield* startPaymentSession({
             kind: input.checkout.kind,
             orderId,
@@ -520,36 +584,11 @@ export function makeCheckoutServiceLayer({
                 paymentReturnTarget: input.returnTarget,
               });
             }),
-            ...(fio && lifecycle && !retriedAttempt
-              ? {
-                  admitProvider: ({
-                    provider,
-                    providerOrderId,
-                  }: {
-                    readonly provider: "nexi" | "mock";
-                    readonly providerOrderId: string;
-                  }) =>
-                    lifecycle.createPendingProviderAttempt({
-                      orderId,
-                      amount: input.total,
-                      locale: input.locale,
-                      commitment: input.commitment,
-                      accountingSnapshot: input.accountingSnapshot,
-                      provider,
-                      providerOrderId,
-                      publicPayment: fio,
-                    }),
-                }
-              : {
-                  details: {
-                    commitment: input.commitment,
-                    accountingSnapshot: input.accountingSnapshot,
-                  },
-                }),
+            ...admission(),
           }).pipe(providePaymentSession);
           const { attachedAttempt, hostedPaymentPage } = session;
           if ("reused" in session) {
-            if (!fio || !qrPayments) return paymentInProgress;
+            if (!fio) return paymentInProgress;
             const window = yield* qrPayments.findPaymentWindow(
               input.workspaceReservationId
             );
@@ -736,10 +775,7 @@ export function makeCheckoutServiceLayer({
         }
         // Shared-window attempts are only reopened through the method-aware
         // path, including when a stale Pay form omits the payment method.
-        if (
-          qrPayments &&
-          (yield* qrPayments.findPaymentWindow(input.reservation.id))
-        ) {
+        if (yield* qrPayments.findPaymentWindow(input.reservation.id)) {
           return paymentInProgress;
         }
         return yield* findActiveAttemptResult(input);
@@ -914,8 +950,7 @@ export function makeCheckoutServiceLayer({
       const readQrPayment = Effect.fnUntraced(function* (
         reservationId: WorkspaceReservationId
       ) {
-        const attempt =
-          qrPayments && (yield* qrPayments.findForReservation(reservationId));
+        const attempt = yield* qrPayments.findForReservation(reservationId);
         return attempt
           ? {
               status: "qr_pending" as const,
@@ -928,16 +963,15 @@ export function makeCheckoutServiceLayer({
           : paymentInProgress;
       });
 
-      const resumePublicPayment = Effect.fn(
+      const resumeWindowPayment = Effect.fn(
         "checkout.resumeReservationPayment"
       )(
         function* (
-          input: PublicPaymentChoice & {
-            readonly reservationId: WorkspaceReservationId;
-          },
-          locale: Locale
+          input: WindowPaymentChoice,
+          locale: Locale,
+          holdsAccountLock: boolean
         ) {
-          if (!qrPayments || !lifecycle || !input.fio) return undefined;
+          if (!input.fio) return undefined;
           const window = yield* qrPayments.findPaymentWindow(
             input.reservationId
           );
@@ -966,9 +1000,23 @@ export function makeCheckoutServiceLayer({
           )
             return paymentInProgress;
 
+          const card =
+            input.method === "card"
+              ? yield* qrPayments.findCardAttempt(input.reservationId)
+              : null;
+          const unopenedCard =
+            card &&
+            isUnopenedPaymentAttempt(
+              card,
+              yield* currentPreciseInstant,
+              window.expiresAt
+            )
+              ? card
+              : undefined;
+          if (unopenedCard && !holdsAccountLock)
+            return "locks_account" as const;
           if (input.method === "card") {
-            const card = yield* qrPayments.findCardAttempt(input.reservationId);
-            if (card) {
+            if (card && !unopenedCard) {
               return yield* reopenPublicCard({
                 attempt: card,
                 reservation,
@@ -991,7 +1039,6 @@ export function makeCheckoutServiceLayer({
           };
 
           if (input.method === "qr") {
-            if (!fioWake) return paymentInProgress;
             yield* lifecycle
               .createPendingQrAttempt({
                 orderId,
@@ -1003,9 +1050,7 @@ export function makeCheckoutServiceLayer({
             return yield* readQrPayment(input.reservationId);
           }
 
-          const snapshot =
-            accountingSnapshots &&
-            (yield* accountingSnapshots.find(accepted.id));
+          const snapshot = yield* accountingSnapshots.find(accepted.id);
           if (!snapshot || !providers.activeProviders.includes("nexi"))
             return paymentInProgress;
           const customerDetails = {
@@ -1015,8 +1060,6 @@ export function makeCheckoutServiceLayer({
           const customer: PaymentCustomer = snapshot.delivery
             ? { ...customerDetails, email: snapshot.delivery.email }
             : customerDetails;
-          if ((yield* providers.selectForCustomer(customer)) !== "nexi")
-            return paymentInProgress;
           const session = yield* startPaymentSession({
             kind: "reservation",
             orderId,
@@ -1025,15 +1068,25 @@ export function makeCheckoutServiceLayer({
             correlationId: reservation.correlationId,
             customer,
             beforeAttempt: Effect.void,
-            admitProvider: ({ provider, providerOrderId }) =>
-              lifecycle.createPendingProviderAttempt({
-                orderId,
-                amount: accepted.amount,
-                locale: snapshot.locale,
-                publicPayment,
-                provider,
-                providerOrderId,
-              }),
+            ...(unopenedCard
+              ? { unopenedAttempt: unopenedCard }
+              : {
+                  admitProvider: ({
+                    provider,
+                    providerOrderId,
+                  }: {
+                    readonly provider: PaymentProvider;
+                    readonly providerOrderId: string;
+                  }) =>
+                    lifecycle.createPendingProviderAttempt({
+                      orderId,
+                      amount: accepted.amount,
+                      locale: snapshot.locale,
+                      publicPayment,
+                      provider,
+                      providerOrderId,
+                    }),
+                }),
           }).pipe(providePaymentSession);
           if ("reused" in session) {
             return yield* reopenPublicCard({
@@ -1060,11 +1113,190 @@ export function makeCheckoutServiceLayer({
         (effect) =>
           effect.pipe(
             Effect.scoped,
-            Effect.catchTag("PaymentLifecycleStateError", () =>
-              Effect.succeed(paymentInProgress)
-            ),
+            Effect.catchTags({
+              PaymentLifecycleStateError: () =>
+                Effect.succeed(paymentInProgress),
+              HostedPaymentOrderExistsError: () =>
+                Effect.succeed(paymentInProgress),
+            }),
             Effect.mapError(mapCheckoutFailure)
           )
+      );
+
+      /**
+       * Continues the payment of a shared window. A card payment whose page
+       * was never created gets it under the author's account lock, where all
+       * is read again: another press may have opened it meanwhile.
+       */
+      const resumePublicPayment = Effect.fnUntraced(function* (
+        input: WindowPaymentChoice,
+        locale: Locale
+      ) {
+        const resumed = yield* resumeWindowPayment(input, locale, false);
+        if (resumed !== "locks_account") return resumed;
+        const locked = yield* accountSections
+          .withOptionalAccount(() => resumeWindowPayment(input, locale, true))
+          .pipe(Effect.mapError(mapCheckoutFailure));
+        return locked === "locks_account" ? paymentInProgress : locked;
+      });
+
+      /**
+       * The order's active payment, when its page was never created and it
+       * charges what the customer accepted, so it can be opened now. A shared
+       * window opens its own card payment (`resumePublicPayment`).
+       */
+      const findUnopenedAttempt = Effect.fnUntraced(function* (input: {
+        readonly reservation: WorkspaceReservation;
+        readonly state: SignedPayState;
+        readonly method?: PublicPaymentChoice["method"] | undefined;
+      }) {
+        const { reservation, state, method } = input;
+        if (
+          !reservation.activePaymentAttemptId ||
+          method === "qr" ||
+          (yield* qrPayments.findPaymentWindow(reservation.id))
+        ) {
+          return undefined;
+        }
+        const attempt = yield* paymentAttempts.findById(
+          reservation.activePaymentAttemptId
+        );
+        if (
+          !attempt ||
+          !isUnopenedPaymentAttempt(attempt, yield* currentPreciseInstant) ||
+          !moneyEquals(attempt.amount, state.acceptedTotal) ||
+          !providers.activeProviders.includes(attempt.provider)
+        ) {
+          return undefined;
+        }
+        return attempt;
+      });
+
+      /**
+       * Whether the order can be paid with a saved card now. An active payment
+       * without a page never opened, so it isn't under way.
+       */
+      const takesSavedCard = (input: {
+        readonly checkout: OpenCheckout;
+        readonly reservation: WorkspaceReservation;
+        readonly unopenedAttempt?: ProviderPaymentAttempt | undefined;
+      }) => {
+        const { checkout, reservation, unopenedAttempt } = input;
+        const isPaymentUnderWay =
+          reservation.activePaymentAttemptId !== null && !unopenedAttempt;
+        return (
+          !isPaymentUnderWay &&
+          getOrderPaymentMethods({
+            reservation: { ...reservation, activePaymentAttemptId: null },
+            state: checkout.state,
+            total: checkout.state.acceptedTotal,
+          }).savedCard
+        );
+      };
+
+      /** The author's active card, read under their account's lock. */
+      const findSavedCard = Effect.fnUntraced(function* (input: {
+        readonly savedCardId: string;
+        readonly accountId: CustomerAccountId | null;
+        readonly reservation: WorkspaceReservation;
+      }) {
+        const { savedCardId, accountId, reservation } = input;
+        if (
+          !accountId ||
+          reservation.authorAccountId !== accountId ||
+          reservation.agentClientId
+        )
+          return yield* savedCardUnavailable();
+        const reference = getSavedCardCustomerReference(accountId);
+        const providerContractId = yield* Schema.decodeEffect(
+          NexiContractIdSchema
+        )(savedCardId).pipe(Effect.mapError(savedCardUnavailable));
+        const card = yield* cards.findContract({
+          customerAccountId: accountId,
+          providerContractId,
+        });
+        if (card?.state !== "active" || card.providerCustomerId !== reference)
+          return yield* savedCardUnavailable();
+        return {
+          customerReference: reference,
+          contractId: card.providerContractId,
+        } satisfies SavedCardPayment;
+      });
+
+      /**
+       * Opens the page of a payment the order already started, whose creation
+       * failed. The payment keeps the price, claims, evidence and invoice
+       * details it was admitted with.
+       */
+      const openUnopenedAttempt = Effect.fn("checkout.openUnopenedAttempt")(
+        function* (input: {
+          readonly checkout: OpenCheckout;
+          readonly locale: Locale;
+          readonly savedCardId: string | undefined;
+          readonly method: PublicPaymentChoice["method"] | undefined;
+          readonly returnTarget: PaymentReturnTarget | undefined;
+        }) {
+          const { checkout, locale, method, returnTarget } = input;
+          const { state } = checkout;
+          return yield* accountSections.withOptionalAccount(
+            Effect.fnUntraced(function* (accountId) {
+              // Another submission may have opened it, or cleanup ended it,
+              // while this one waited for the lock.
+              const reservation = yield* reservations.findById(
+                checkout.reservation.id
+              );
+              if (!reservation) return paymentInProgress;
+              const unopened = yield* findUnopenedAttempt({
+                reservation,
+                state,
+                method,
+              });
+              if (!unopened) {
+                if (input.savedCardId !== undefined) return paymentInProgress;
+                return (
+                  (yield* findReservationProgressResult({
+                    reservation,
+                    state,
+                    locale,
+                    returnTarget,
+                    ...(method && { method }),
+                  })) ?? paymentInProgress
+                );
+              }
+              return yield* startProviderSession({
+                workspaceReservationId: reservation.id,
+                correlationId: reservation.correlationId,
+                locale,
+                total: unopened.amount,
+                customer: getPayStatePaymentCustomer(
+                  state,
+                  reservation.dotyposCustomerId
+                ),
+                savedCard:
+                  input.savedCardId === undefined
+                    ? undefined
+                    : yield* findSavedCard({
+                        savedCardId: input.savedCardId,
+                        accountId,
+                        reservation,
+                      }),
+                reservation: state.reservation,
+                returnTarget,
+                checkout,
+                attempt: { unopened },
+              }).pipe(
+                Effect.catchTag("HostedPaymentOrderExistsError", () =>
+                  Effect.as(
+                    Effect.logWarning(
+                      "Hosted payment checkout returned in_progress: the provider holds the order of a payment without a page"
+                    ),
+                    paymentInProgress
+                  )
+                )
+              );
+            })
+          );
+        }
       );
 
       const submitCheckout = Effect.fn("checkout.createHostedPaymentCheckout")(
@@ -1086,7 +1318,7 @@ export function makeCheckoutServiceLayer({
               "Hosted payment checkout rejected: missing legal consent"
             );
 
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "legal_consent_required",
               message: "Legal consent is required before checkout.",
             });
@@ -1096,13 +1328,12 @@ export function makeCheckoutServiceLayer({
             .open({
               payStateToken: input.payStateToken,
               page: { locale },
-              blockPaymentRetry:
-                !input.method && qrPayments
-                  ? (reservationId) =>
-                      qrPayments
-                        .findPaymentWindow(reservationId)
-                        .pipe(Effect.map((window) => window !== null))
-                  : undefined,
+              blockPaymentRetry: input.method
+                ? undefined
+                : (reservationId) =>
+                    qrPayments
+                      .findPaymentWindow(reservationId)
+                      .pipe(Effect.map((window) => window !== null)),
             })
             .pipe(
               Effect.catchTags({
@@ -1128,24 +1359,27 @@ export function makeCheckoutServiceLayer({
           yield* Effect.logInfo("Hosted payment checkout pay state opened");
 
           const data = state.reservation;
-          const entryPackFunded =
-            "entryPack" in state.quote && Boolean(state.quote.entryPack);
+          const entryPackFunded = isEntryPackFunded(state);
           if (entryPackFunded && input.method === "qr") {
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "checkout_failed",
               message: "Entry pack add-ons are payable by card.",
             });
           }
+
+          const unopenedAttempt = yield* findUnopenedAttempt({
+            reservation,
+            state,
+            method: input.method,
+          });
 
           // Never substitute an existing hosted page or another payment
           // method for the card the author explicitly chose.
           if (
             input.savedCardId !== undefined &&
             (input.method === "qr" ||
-              reservation.agentClientId ||
-              state.acceptedTotal.value <= 0 ||
-              !providers.activeProviders.includes("nexi") ||
-              (reservation.activePaymentAttemptId && !checkout.retriedAttempt))
+              !takesSavedCard({ checkout, reservation, unopenedAttempt }) ||
+              !providers.activeProviders.includes("nexi"))
           )
             return yield* savedCardUnavailable();
 
@@ -1165,6 +1399,16 @@ export function makeCheckoutServiceLayer({
             if (resumed) return resumed;
           }
 
+          if (unopenedAttempt) {
+            return yield* openUnopenedAttempt({
+              checkout,
+              locale,
+              savedCardId: input.savedCardId,
+              method: input.method,
+              returnTarget: input.returnTarget,
+            });
+          }
+
           const progressResult = yield* findReservationProgressResult({
             method: input.method,
             reservation,
@@ -1175,7 +1419,7 @@ export function makeCheckoutServiceLayer({
           if (progressResult) return progressResult;
 
           if (entryPackFunded && !(yield* passRelease.isOpen)) {
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "entry_pack_unavailable",
               message: "Entry pack funding is unavailable for this checkout.",
             });
@@ -1219,7 +1463,7 @@ export function makeCheckoutServiceLayer({
               "Hosted payment checkout rejected: missing early performance consent"
             );
 
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "early_performance_consent_required",
               message: "Early performance consent is required before checkout.",
             });
@@ -1252,32 +1496,17 @@ export function makeCheckoutServiceLayer({
                 let savedCard: SavedCardPayment | undefined;
                 if (input.savedCardId !== undefined) {
                   if (
-                    !accountId ||
-                    lockedReservation.authorAccountId !== accountId ||
-                    lockedReservation.agentClientId ||
-                    (lockedReservation.activePaymentAttemptId &&
-                      !checkout.retriedAttempt)
+                    !takesSavedCard({
+                      checkout,
+                      reservation: lockedReservation,
+                    })
                   )
                     return yield* savedCardUnavailable();
-                  const reference = getSavedCardCustomerReference(accountId);
-                  const providerContractId = yield* Schema.decodeEffect(
-                    NexiContractIdSchema
-                  )(input.savedCardId).pipe(
-                    Effect.mapError(savedCardUnavailable)
-                  );
-                  const card = yield* cards.findContract({
-                    customerAccountId: accountId,
-                    providerContractId,
+                  savedCard = yield* findSavedCard({
+                    savedCardId: input.savedCardId,
+                    accountId,
+                    reservation: lockedReservation,
                   });
-                  if (
-                    card?.state !== "active" ||
-                    card.providerCustomerId !== reference
-                  )
-                    return yield* savedCardUnavailable();
-                  savedCard = {
-                    customerReference: reference,
-                    contractId: card.providerContractId,
-                  };
                 }
                 if (
                   input.savedCardId === undefined &&
@@ -1311,11 +1540,14 @@ export function makeCheckoutServiceLayer({
                   locale,
                 });
 
-                const legalEvidence = getPaymentSubmitLegalEvidence({
-                  locale,
-                  acceptedAt: contractAt.toString(),
-                  earlyPerformanceConsent: earlyPerformanceRequired,
-                });
+                const legalEvidence = makePaymentSubmitDocumentEvidence(
+                  input.documents,
+                  {
+                    locale,
+                    acceptedAt: contractAt.toString(),
+                    earlyPerformanceConsent: earlyPerformanceRequired,
+                  }
+                );
                 const checkoutDetails = getCheckoutDetails({
                   locale,
                   priced: prepared,
@@ -1364,16 +1596,17 @@ export function makeCheckoutServiceLayer({
                 const eligibleFio =
                   input.method &&
                   input.fio &&
-                  !entryPackFunded &&
-                  !lockedReservation.agentClientId &&
-                  !checkout.retriedAttempt &&
-                  expectedPrice.currency === "CZK" &&
+                  getOrderPaymentMethods({
+                    reservation: lockedReservation,
+                    state,
+                    total: expectedPrice,
+                  }).qr &&
                   providers.activeProviders.includes("nexi")
                     ? input.fio
                     : undefined;
                 const startQrPayment = Effect.gen(function* () {
-                  if (!eligibleFio || !lifecycle || !qrPayments || !fioWake) {
-                    return yield* new CheckoutError({
+                  if (!eligibleFio) {
+                    return yield* new CheckoutRefused({
                       code: "checkout_failed",
                       message:
                         "QR transfer is unavailable for this reservation.",
@@ -1410,24 +1643,19 @@ export function makeCheckoutServiceLayer({
                     correlationId: reservation.correlationId,
                     locale,
                     total: expectedPrice,
-                    commitment: prepared.commitment,
-                    ...(savedCard && { savedCard }),
-                    customer: getPaymentCustomer({
-                      id: dotyposCustomerId,
-                      name: data.name,
-                      email: data.email,
-                      // Read in the region of the locale the Pay
-                      // state was prepared, and its phone validated, in.
-                      phone: parsePhoneNumber(
-                        data.phone,
-                        getLocaleDefinition(state.locale).phoneRegion
-                      ),
-                    }),
-                    accountingSnapshot,
+                    savedCard,
+                    customer: getPayStatePaymentCustomer(
+                      state,
+                      dotyposCustomerId
+                    ),
                     reservation: state.reservation,
                     returnTarget: input.returnTarget,
                     checkout,
-                    fio: eligibleFio,
+                    attempt: {
+                      commitment: prepared.commitment,
+                      accountingSnapshot,
+                      fio: eligibleFio,
+                    },
                   });
                 });
 
@@ -1494,11 +1722,12 @@ export function makeCheckoutServiceLayer({
             .pipe(
               Effect.catchTag(
                 "CustomerAccountAccessError",
-                () =>
+                (cause) =>
                   new CheckoutError({
                     code: "checkout_failed",
                     message:
                       "Reservation checkout is unavailable for this account.",
+                    cause,
                   })
               )
             );

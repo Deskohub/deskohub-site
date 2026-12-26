@@ -4,6 +4,8 @@ import {
   NexiOperationIdSchema,
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import {
   and,
   asc,
@@ -798,7 +800,7 @@ export const validateInternalPostgres = (
     return row;
   });
 
-export const checkoutRowSelection = {
+const checkoutRowSelection = {
   reservation_id: workspaceReservations.id,
   checkout_session_key: workspaceReservations.checkoutSessionKey,
   checkout_attempt_key: workspaceReservations.checkoutAttemptKey,
@@ -835,6 +837,7 @@ export const checkoutRowSelection = {
   last_provider_operation_id: paymentAttempts.lastProviderOperationId,
   last_provider_status: paymentAttempts.lastProviderStatus,
   payment_failure_code: paymentAttempts.failureCode,
+  payment_unpaid_outcome: paymentAttempts.unpaidOutcome,
   webhook_id: webhookEvents.id,
   webhook_provider: webhookEvents.provider,
   webhook_event_id: webhookEvents.eventId,
@@ -877,11 +880,11 @@ export const readLatestPaymentStart = Effect.fnUntraced(function* (
     "read payment start",
     db
       .select({
-        payment_attempt_id: paymentAttempts.id,
-        payment_attempt_created_at: paymentAttempts.createdAt,
         provider: paymentAttempts.provider,
         security_token: paymentAttempts.securityToken,
         payment_attempt_state: paymentAttempts.state,
+        last_provider_status: paymentAttempts.lastProviderStatus,
+        payment_unpaid_outcome: paymentAttempts.unpaidOutcome,
       })
       .from(paymentAttempts)
       .where(eq(paymentAttempts.orderId, orderIdSchema.make(orderId)))
@@ -1186,9 +1189,6 @@ export const markPaymentTerminalForE2E = (
     );
   });
 
-const latePaymentAbandonmentFailureCode =
-  "payment_abandoned_after_provider_cutoff";
-
 export const releaseReservationForLatePaymentRecoveryE2E = (
   orderId: WorkspaceReservationId,
   paymentAttemptId: PaymentAttemptId,
@@ -1206,7 +1206,7 @@ export const releaseReservationForLatePaymentRecoveryE2E = (
             .update(paymentAttempts)
             .set({
               state: "expired",
-              failureCode: latePaymentAbandonmentFailureCode,
+              ...unpaidOutcomeColumns("abandoned"),
               updatedAt: now,
             })
             .where(
@@ -1225,7 +1225,7 @@ export const releaseReservationForLatePaymentRecoveryE2E = (
               paymentState: "expired",
               reservationHoldExpiredAt: now,
               reservationCancelledAt: now,
-              failureCode: latePaymentAbandonmentFailureCode,
+              ...holdOutcomeColumns("payment_abandoned"),
               updatedAt: now,
             })
             .where(
@@ -1337,13 +1337,6 @@ export const waitForLatePaymentRecoveryOutcome = (
         // Status-page verification can settle the recovery while the
         // replayed webhook is still being processed; wait for both.
         if (checkoutRow.webhook_state !== "processed") return undefined;
-        if (
-          expected.state === "recovered" &&
-          checkoutRow.fulfillment_state !== "processing" &&
-          checkoutRow.fulfillment_state !== "fulfilled"
-        ) {
-          return undefined;
-        }
         return { checkoutRow, recovery };
       }),
       {
@@ -1473,85 +1466,6 @@ export const markFulfillmentFailedForE2E = (
         "fulfilled checkout row could not be marked fulfillment_failed"
       )
     );
-  });
-
-const terminalUnpaidPaymentStates: ReadonlySet<PaymentState> =
-  new Set<PaymentState>(["failed", "cancelled", "expired"]);
-
-export const getPreviewFulfillmentMarkerDiagnosticCode = (
-  row: CheckoutRow | undefined
-): WorkspaceE2EDiagnosticCode | undefined => {
-  if (!row) return undefined;
-  if (terminalUnpaidPaymentStates.has(row.payment_state)) {
-    return "checkout_payment_terminal_before_fulfillment";
-  }
-  if (row.fulfillment_state === "failed") {
-    return "checkout_fulfillment_failed_before_marker";
-  }
-  return undefined;
-};
-
-export const markPreviewFulfillmentDeliveredForE2E = (
-  config: DatasourceConfig,
-  orderId: WorkspaceReservationId
-): Effect.Effect<void, WorkspaceE2EError, E2EDatabase> =>
-  Effect.gen(function* () {
-    const { db } = yield* E2EDatabase;
-    const row = yield* pollUntil(
-      Effect.gen(function* () {
-        const rows = yield* runRetrySafeDatabaseOperation(
-          "mark preview fulfillment delivered",
-          db
-            .update(workspaceReservations)
-            .set({
-              fulfillmentState: "fulfilled",
-              fulfilledAt: sql`coalesce(${workspaceReservations.fulfilledAt}, now())`,
-              updatedAt: Temporal.Now.instant(),
-            })
-            .where(
-              and(
-                eq(workspaceReservations.id, orderId),
-                eq(workspaceReservations.paymentState, "paid"),
-                eq(workspaceReservations.fulfillmentState, "processing"),
-                isNotNull(workspaceReservations.reservationConfirmedAt),
-                isNotNull(workspaceReservations.dotyposReservationId)
-              )
-            )
-            .returning({ id: workspaceReservations.id })
-        );
-
-        if (rows[0]?.id !== orderId) {
-          const current = yield* readCheckoutRowFromDatabase(db, orderId);
-          const diagnosticCode =
-            getPreviewFulfillmentMarkerDiagnosticCode(current);
-          if (diagnosticCode) {
-            return yield* workspaceE2EError(
-              `Checkout ${orderId} can no longer reach fulfillment (payment ${current?.payment_state}, fulfillment ${current?.fulfillment_state})`,
-              {
-                diagnosticCode,
-                operation: "mark preview fulfillment delivered",
-              }
-            );
-          }
-          return current?.fulfillment_state === "fulfilled"
-            ? current
-            : undefined;
-        }
-
-        return yield* readCheckoutRowFromDatabase(db, orderId);
-      }),
-      {
-        initialIntervalMs: workspaceE2EPollInitialIntervalMs.database,
-        intervalMs: workspaceE2EPollIntervalMs.datasource,
-        label: `preview fulfillment marker for ${orderId}`,
-        timeoutMs: config.timeouts.datasource,
-      }
-    );
-
-    yield* tryWorkspaceE2ESync("assert preview fulfillment marker row", () =>
-      assert(row, "preview fulfillment marker row missing")
-    );
-    log("Preview fulfillment delivery marker applied");
   });
 
 const isPostgresComplete = (row: CheckoutRow, config: DatasourceConfig) =>

@@ -1,4 +1,5 @@
 import "@/shared/polyfills/temporal";
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import "@/shared/testing/workspace-test-env";
 
@@ -11,6 +12,7 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
@@ -22,6 +24,7 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import type { IProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
+import { holdReleaseDotypos } from "./hold-release-dotypos.test-utils";
 import {
   expiredPaymentTransitionFixture,
   pendingNexiAttemptFixture,
@@ -216,6 +219,8 @@ describe("ReservationHoldCleanupService", () => {
     };
     const reservations = {
       selectExpiredHolds,
+      selectOverdueHoldCreations: mock(() => Effect.succeed([])),
+      selectFailedHoldReleases: mock(() => Effect.succeed([])),
       findById: mock(() => Effect.succeed(activeReservation)),
       recordHoldCleanupSkipped,
       claimCancellation,
@@ -231,6 +236,7 @@ describe("ReservationHoldCleanupService", () => {
       }).pipe(
         Effect.provide(
           ReservationHoldCleanupService.Default.pipe(
+            Layer.provide(noSharedPaymentWindow),
             Layer.provide(UnpaidHoldRelease.Default),
             Layer.provide(makeRecordingAdvisoryLock().layer),
             Layer.provide(
@@ -264,7 +270,6 @@ describe("ReservationHoldCleanupService", () => {
     expect(recordHoldCleanupSkipped).toHaveBeenCalledWith({
       id: orderId,
       holdExpiredAt: now,
-      failureCode: "payment_outcome_unconfirmed_before_cleanup",
     });
     expect(finalization.finalizePendingProviderPayment).toHaveBeenCalledTimes(
       2
@@ -327,6 +332,7 @@ describe("ReservationHoldCleanupService", () => {
     }).pipe(
       Effect.provide(
         ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(makeRecordingAdvisoryLock().layer),
           Layer.provide(
@@ -354,12 +360,13 @@ describe("ReservationHoldCleanupService", () => {
                 markCancelled,
               }),
               analytics.layer,
-              Layer.mock(DotyposService, {
-                getReservationStatus: mock(() =>
-                  Effect.succeed("NEW" as const)
-                ),
-                cancelReservation,
-              })
+              Layer.mock(
+                DotyposService,
+                holdReleaseDotypos({
+                  getReservationStatus: () => Effect.succeed("NEW"),
+                  cancelReservation,
+                })
+              )
             )
           )
         )
@@ -371,7 +378,7 @@ describe("ReservationHoldCleanupService", () => {
       id: attemptId,
       orderId,
       state: "expired",
-      failureCode: "payment_abandoned_after_provider_cutoff",
+      ...unpaidOutcomeColumns("abandoned"),
     });
 
     expect(claimCancellation).toHaveBeenCalledWith({
@@ -422,12 +429,13 @@ describe("ReservationHoldCleanupService", () => {
     const claimCancellation = mock(() => Effect.succeed(null));
     const cancelReservation = mock(() => Effect.void);
 
-    await Effect.gen(function* () {
+    const result = await Effect.gen(function* () {
       const cleanup = yield* ReservationHoldCleanupService;
       return yield* cleanup.cancelOrderHold({ orderId, holdExpiresAt });
     }).pipe(
       Effect.provide(
         ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(makeRecordingAdvisoryLock().layer),
           Layer.provide(
@@ -461,9 +469,14 @@ describe("ReservationHoldCleanupService", () => {
           )
         )
       ),
+      Effect.result,
       Effect.runPromise
     );
 
+    // The failure makes the cleanup queue ask the provider again.
+    expect(result).toMatchObject({
+      failure: { cause: "provider_verification_failed" },
+    });
     expect(markTerminalForReservation).not.toHaveBeenCalled();
     expect(claimCancellation).not.toHaveBeenCalled();
     expect(cancelReservation).not.toHaveBeenCalled();
@@ -539,6 +552,7 @@ describe("ReservationHoldCleanupService", () => {
     }).pipe(
       Effect.provide(
         ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(makeRecordingAdvisoryLock().layer),
           Layer.provide(
@@ -553,6 +567,8 @@ describe("ReservationHoldCleanupService", () => {
               }),
               Layer.mock(WorkspaceReservationRepository, {
                 selectExpiredHolds: mock(() => Effect.succeed(orders)),
+                selectOverdueHoldCreations: mock(() => Effect.succeed([])),
+                selectFailedHoldReleases: mock(() => Effect.succeed([])),
                 findById: mock((id) =>
                   Effect.succeed(
                     orders.find((order) => order.id === id) ?? null
@@ -568,10 +584,10 @@ describe("ReservationHoldCleanupService", () => {
                 markCancellationFailed,
               }),
               analytics.layer,
-              Layer.mock(DotyposService, {
-                getReservationStatus,
-                cancelReservation,
-              })
+              Layer.mock(
+                DotyposService,
+                holdReleaseDotypos({ getReservationStatus, cancelReservation })
+              )
             )
           )
         )
@@ -595,6 +611,7 @@ describe("ReservationHoldCleanupService", () => {
             "0198c1a2-9857-77d2-8d7f-92c5539c944f"
           ),
           claimedAt: claimStamp,
+          holdOutcome: null,
           failureCode: "dotypos_cancel_failed",
         },
         {
@@ -602,6 +619,7 @@ describe("ReservationHoldCleanupService", () => {
             "0198c1a2-ff26-7e37-87c0-67407bb1b189"
           ),
           claimedAt: claimStamp,
+          holdOutcome: null,
           failureCode: "dotypos_cancel_failed",
         },
       ]

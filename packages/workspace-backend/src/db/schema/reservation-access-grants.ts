@@ -37,7 +37,6 @@ export const reservationAccessGrants = pgTable(
     ).$type<IgloohomePinId>(),
     accessCode: sensitiveText("access_code").$type<AlgoPin>(),
     accessName: text("access_name"),
-    scheduledAccessStartsAt: instant("reservation_starts_at").notNull(),
     accessStartsAt: instant("access_starts_at").notNull(),
     accessEndsAt: instant("access_ends_at").notNull(),
     provisioningStartedAt: instant("provisioning_started_at"),

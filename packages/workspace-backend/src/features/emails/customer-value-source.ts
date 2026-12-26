@@ -5,10 +5,6 @@ import type {
 } from "@deskohub/workspace-admin-api";
 import { Context, Data, type Effect } from "effect";
 
-export class CustomerValueUnauthorized extends Data.TaggedError(
-  "CustomerValueUnauthorized"
-) {}
-
 export class CustomerValueMissing extends Data.TaggedError(
   "CustomerValueMissing"
 )<{ readonly reason: "customer-not-found" | "field-absent" }> {}
@@ -16,7 +12,7 @@ export class CustomerValueMissing extends Data.TaggedError(
 // Source failures can contain customer payloads. Keep only the outcome at this boundary.
 export class CustomerValueUnavailable extends Data.TaggedError(
   "CustomerValueUnavailable"
-)<{ readonly source: "authorization" | "profile" | "activity" }> {}
+)<{ readonly source: "profile" | "activity" }> {}
 
 export class CustomerValueRejected extends Data.TaggedError(
   "CustomerValueRejected"
@@ -29,7 +25,6 @@ export class CustomerValueRejected extends Data.TaggedError(
 }> {}
 
 export type CustomerValueSourceFailure =
-  | CustomerValueUnauthorized
   | CustomerValueMissing
   | CustomerValueUnavailable
   | CustomerValueRejected;
@@ -54,9 +49,8 @@ export interface ICustomerValueSource {
 }
 
 /**
- * Reads one customer's profile and activity for email values. Adapters decide
- * authorization: an administrator-facing adapter checks the request actor, and
- * a delivery adapter serves preparation an administrator already authorized.
+ * Reads one customer's profile and activity for email values, in preparation an
+ * administrator already authorized. It checks no request actor.
  */
 export class CustomerValueSource extends Context.Service<
   CustomerValueSource,

@@ -1,7 +1,18 @@
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Data, Effect, Layer } from "effect";
-import { administrationForcedPaymentCancellationFailureCode } from "../../checkout/backend/repositories/payment-lifecycle.repository";
+import { Context, Data, Effect, Layer, Match } from "effect";
+import {
+  WorkspaceDatabase,
+  type WorkspaceTransaction,
+} from "../../../db/database.service";
+import {
+  type DatabaseQueryError,
+  isDatabaseQueryError,
+} from "../../../db/sql-constraint";
+import {
+  administrationForcedPaymentCancellationFailureCode,
+  isCancelledOnRequest,
+} from "../../checkout/backend/repositories/payment-lifecycle.repository";
 import type { EntryPackWithdrawalCancellation } from "../../passes/backend/entry-pack-redemption";
 import {
   canCancelReservation,
@@ -9,6 +20,7 @@ import {
   REQUESTED_CANCELLATION_RETRY_AFTER_MS,
 } from "../reservation-cancellation-policy";
 import {
+  type ClaimedReservation,
   type RequestedCancellationCause,
   type RequestedCancellationRefund,
   type WorkspaceReservation,
@@ -23,6 +35,7 @@ export type ReservationCancellationFailureReason =
   | "not_found"
   | "delivery_in_progress"
   | "confirmation_in_progress"
+  | "late_payment_recovery_in_progress"
   | "invalid_state"
   | "cancelled_in_dotypos"
   | "pending_payment"
@@ -31,9 +44,11 @@ export type ReservationCancellationFailureReason =
   | "details_unavailable"
   | "claim_failed"
   | "dotypos_failed"
-  | "record_failed";
+  | "record_failed"
+  | "invoice_unavailable"
+  | "confirmation_stale";
 
-class ReservationCancellationError extends Data.TaggedError(
+export class ReservationCancellationError extends Data.TaggedError(
   "ReservationCancellationError"
 )<{
   readonly code: "not_found" | "not_cancellable" | "cancellation_failed";
@@ -54,10 +69,50 @@ export type ReservationCancellationInput = {
   readonly refund?: RequestedCancellationRefund;
 };
 
-type ReservationCancellationResult =
+/** What a caller adds to the transactions that move the reservation. */
+export type ReservationCancellationSteps<Recorded> = {
+  /** Commits with the claim, before Dotypos is asked. Failing undoes the claim. */
+  readonly claimed: (claim: {
+    readonly reservation: ClaimedReservation;
+    /** The claim ended a pending payment too. */
+    readonly forcedPendingPayment: boolean;
+  }) => Effect.Effect<
+    void,
+    ReservationCancellationError | DatabaseQueryError,
+    WorkspaceTransaction
+  >;
+  /** Commits with the completed cancellation, or fails it. */
+  readonly completed: (completion: {
+    readonly cancelledAt: Temporal.Instant;
+  }) => Effect.Effect<Recorded, unknown, WorkspaceTransaction>;
+  /** Commits with a cancellation that stopped in Dotypos or at its record. */
+  readonly failed: (
+    step: CancellationStep
+  ) => Effect.Effect<void, unknown, WorkspaceTransaction>;
+};
+
+/** The step a claimed cancellation stopped at. */
+type CancellationStep = "dotypos" | "record";
+
+/**
+ * Runs once a reservation may be cancelled, before anything is claimed:
+ * refuses the cancellation, or answers what the caller adds to it.
+ */
+type BeginCancellation<Recorded> = (booking: {
+  readonly reservation: WorkspaceReservation;
+  readonly details: WorkspaceReservationDetails;
+}) => Effect.Effect<
+  ReservationCancellationSteps<Recorded>,
+  ReservationCancellationError
+>;
+
+type ReservationCancellationResult<Recorded> =
   | { readonly outcome: "already_cancelled" }
   | {
       readonly outcome: "cancelled";
+      readonly cancelledAt: Temporal.Instant;
+      /** What the caller's own step recorded with the cancellation. */
+      readonly recorded: Recorded;
       /** The reservation as it stood before cancellation. */
       readonly reservation: WorkspaceReservationDetails;
     };
@@ -73,10 +128,24 @@ interface IReservationCancellation {
   readonly cancel: (
     input: ReservationCancellationInput
   ) => Effect.Effect<
-    ReservationCancellationResult,
+    ReservationCancellationResult<void>,
+    ReservationCancellationError
+  >;
+  /** `cancel` with the caller's own steps in its transactions. */
+  readonly cancelWith: <Recorded>(
+    input: ReservationCancellationInput,
+    begin: BeginCancellation<Recorded>
+  ) => Effect.Effect<
+    ReservationCancellationResult<Recorded>,
     ReservationCancellationError
   >;
 }
+
+const noSteps: ReservationCancellationSteps<void> = {
+  claimed: () => Effect.void,
+  completed: () => Effect.void,
+  failed: () => Effect.void,
+};
 
 /** The reservation cancellation lifecycle every requested cancellation runs. */
 export class ReservationCancellation extends Context.Service<
@@ -86,6 +155,7 @@ export class ReservationCancellation extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
+      const { transaction } = yield* WorkspaceDatabase;
       const dotypos = yield* DotyposService;
       const reservations = yield* WorkspaceReservationRepository;
       const reservationDetails = yield* WorkspaceReservationService;
@@ -116,10 +186,18 @@ export class ReservationCancellation extends Context.Service<
           })
           .pipe(
             Effect.mapError((error) =>
-              cancellationFailed(
-                "claim_failed",
-                "The reservation could not be claimed for cancellation.",
-                error
+              Match.value(error).pipe(
+                Match.tag(
+                  "LatePaymentRecoveryProcessingError",
+                  (processing) =>
+                    new ReservationCancellationError({
+                      code: "not_cancellable",
+                      reason: "late_payment_recovery_in_progress",
+                      message: processing.message,
+                      cause: processing,
+                    })
+                ),
+                Match.orElse(claimFailed)
               )
             )
           );
@@ -134,6 +212,23 @@ export class ReservationCancellation extends Context.Service<
         return claimed;
       });
 
+      /** Marks the claim failed, with what the caller records about it. */
+      const markFailed = (
+        claimed: WorkspaceReservation,
+        step: CancellationStep,
+        steps: Pick<ReservationCancellationSteps<unknown>, "failed">,
+        failureCode: string
+      ) =>
+        transaction(
+          reservations
+            .markRequestedCancellationFailed({
+              id: claimed.id,
+              claimedAt: claimed.updatedAt,
+              failureCode,
+            })
+            .pipe(Effect.andThen(() => steps.failed(step)))
+        ).pipe(Effect.ignore);
+
       /**
        * Cancels the reservation in Dotypos. When that fails, a reservation
        * Dotypos already reports as cancelled counts as done; otherwise the
@@ -143,7 +238,8 @@ export class ReservationCancellation extends Context.Service<
         details: WorkspaceReservationDetails,
         claimed: WorkspaceReservation,
         cause: RequestedCancellationCause,
-        administrationForceCancellation: boolean
+        administrationForceCancellation: boolean,
+        steps: Pick<ReservationCancellationSteps<unknown>, "failed">
       ) {
         yield* dotypos.cancelReservation(details.dotyposReservationId).pipe(
           Effect.catch(
@@ -156,16 +252,15 @@ export class ReservationCancellation extends Context.Service<
                 );
               if (cancelled) return;
 
-              yield* reservations
-                .markRequestedCancellationFailed({
-                  id: claimed.id,
-                  claimedAt: claimed.updatedAt,
-                  failureCode: getCancellationFailureCode(
-                    administrationForceCancellation,
-                    cancellationFailureCodes[cause].dotypos
-                  ),
-                })
-                .pipe(Effect.ignore);
+              yield* markFailed(
+                claimed,
+                "dotypos",
+                steps,
+                getCancellationFailureCode(
+                  administrationForceCancellation,
+                  cancellationFailureCodes[cause].dotypos
+                )
+              );
               return yield* Effect.fail(error);
             })
           ),
@@ -179,36 +274,43 @@ export class ReservationCancellation extends Context.Service<
         );
       });
 
-      /** Records the completed cancellation, or marks the claim failed when that write fails. */
-      const recordCancellation = Effect.fnUntraced(function* (
+      /**
+       * Records the completed cancellation and what the caller adds to it in
+       * one transaction, or marks the claim failed when that fails.
+       */
+      const recordCancellation = <Recorded>(
         claimed: WorkspaceReservation,
         cause: RequestedCancellationCause,
         administrationForceCancellation: boolean,
-        refund: RequestedCancellationRefund | undefined
-      ) {
-        yield* reservations
-          .completeRequestedCancellation({
-            id: claimed.id,
-            cancelledAt: Temporal.Now.instant(),
-            claimedAt: claimed.updatedAt,
-            failureCode: getCancellationFailureCode(
-              administrationForceCancellation,
-              null
-            ),
-            ...(refund && { refund }),
-          })
-          .pipe(
+        refund: RequestedCancellationRefund | undefined,
+        steps: ReservationCancellationSteps<Recorded>
+      ) =>
+        Effect.suspend(() => {
+          const cancelledAt = Temporal.Now.instant();
+          return transaction(
+            reservations
+              .completeRequestedCancellation({
+                id: claimed.id,
+                cancelledAt,
+                claimedAt: claimed.updatedAt,
+                failureCode: getCancellationFailureCode(
+                  administrationForceCancellation,
+                  null
+                ),
+                ...(refund && { refund }),
+              })
+              .pipe(Effect.andThen(() => steps.completed({ cancelledAt })))
+          ).pipe(
             Effect.tapError(() =>
-              reservations
-                .markRequestedCancellationFailed({
-                  id: claimed.id,
-                  claimedAt: claimed.updatedAt,
-                  failureCode: getCancellationFailureCode(
-                    administrationForceCancellation,
-                    cancellationFailureCodes[cause].local
-                  ),
-                })
-                .pipe(Effect.ignore)
+              markFailed(
+                claimed,
+                "record",
+                steps,
+                getCancellationFailureCode(
+                  administrationForceCancellation,
+                  cancellationFailureCodes[cause].local
+                )
+              )
             ),
             Effect.mapError((error) =>
               cancellationFailed(
@@ -216,120 +318,156 @@ export class ReservationCancellation extends Context.Service<
                 "The completed cancellation could not be recorded.",
                 error
               )
-            )
+            ),
+            Effect.map((recorded) => ({ cancelledAt, recorded }))
           );
-      });
+        });
 
-      return {
-        cancel: Effect.fn("ReservationCancellation.cancel")(
-          function* (input) {
-            const current = yield* reservations
-              .findById(input.reservationId)
-              .pipe(
-                Effect.mapError((error) =>
-                  cancellationFailed(
-                    "reservation_unavailable",
-                    "The reservation could not be loaded.",
-                    error
-                  )
+      const cancelWith = <Recorded>(
+        input: ReservationCancellationInput,
+        begin: BeginCancellation<Recorded>
+      ): Effect.Effect<
+        ReservationCancellationResult<Recorded>,
+        ReservationCancellationError
+      > =>
+        Effect.gen(function* () {
+          const current = yield* reservations
+            .findById(input.reservationId)
+            .pipe(
+              Effect.mapError((error) =>
+                cancellationFailed(
+                  "reservation_unavailable",
+                  "The reservation could not be loaded.",
+                  error
                 )
-              );
-            if (!current) {
+              )
+            );
+          if (!current) {
+            return yield* new ReservationCancellationError({
+              code: "not_found",
+              reason: "not_found",
+              message: "The reservation was not found.",
+            });
+          }
+          if (input.cause === "operator" && current.passId) {
+            return yield* new ReservationCancellationError({
+              code: "not_cancellable",
+              reason: "invalid_state",
+              message: "Cancel or change validity on the Unlimited pass.",
+            });
+          }
+          if (current.reservationState === "cancelled") {
+            if (
+              input.cause === "customer_withdrawal" &&
+              current.cancellationCause !== input.cause &&
+              !input.entryPackWithdrawal
+            ) {
               return yield* new ReservationCancellationError({
-                code: "not_found",
-                reason: "not_found",
-                message: "The reservation was not found.",
+                code: "not_cancellable",
+                reason: "invalid_state",
+                message:
+                  "The reservation was cancelled outside the withdrawal.",
               });
             }
-            if (current.reservationState === "cancelled") {
-              if (
-                input.cause === "customer_withdrawal" &&
-                current.cancellationCause !== input.cause &&
-                !input.entryPackWithdrawal
-              ) {
-                return yield* new ReservationCancellationError({
-                  code: "not_cancellable",
-                  reason: "invalid_state",
-                  message:
-                    "The reservation was cancelled outside the withdrawal.",
-                });
-              }
-              return { outcome: "already_cancelled" } as const;
-            }
-            const forcedPendingPayment =
-              current.paymentState === "pending" && input.force === true;
-            const administrationForceCancellation =
-              forcedPendingPayment ||
-              current.failureCode ===
-                administrationForcedPaymentCancellationFailureCode;
-            if (
-              !canCancelReservation(
-                current,
-                Temporal.Now.instant(),
-                forcedPendingPayment,
-                input.cause
-              )
-            ) {
-              return yield* getUncancellableReservationError(
-                current,
-                input.cause
-              );
-            }
-
-            const details = yield* reservationDetails
-              .getReservation(current.id)
-              .pipe(
-                Effect.mapError((error) =>
-                  cancellationFailed(
-                    "details_unavailable",
-                    "The current reservation details could not be loaded.",
-                    error
-                  )
-                )
-              );
-            const refusal = getProviderStateRefusal(
+            return { outcome: "already_cancelled" } as const;
+          }
+          const forcedPendingPayment =
+            current.paymentState === "pending" && input.force === true;
+          // A retry finds the payment already cancelled by the forced claim.
+          const administrationForceCancellation =
+            forcedPendingPayment ||
+            (current.paymentState === "cancelled" &&
+              isCancelledOnRequest(current));
+          if (
+            !canCancelReservation(
               current,
-              details,
+              Temporal.Now.instant(),
               forcedPendingPayment,
               input.cause
+            )
+          ) {
+            return yield* getUncancellableReservationError(
+              current,
+              input.cause
             );
-            if (refusal) return yield* refusal;
-            const claimed = yield* claimCancellation(
+          }
+
+          const details = yield* reservationDetails
+            .getReservation(current.id)
+            .pipe(
+              Effect.mapError((error) =>
+                cancellationFailed(
+                  "details_unavailable",
+                  "The current reservation details could not be loaded.",
+                  error
+                )
+              )
+            );
+          const refusal = getPendingPaymentRefusal(
+            current,
+            forcedPendingPayment
+          );
+          if (refusal) return yield* refusal;
+          const steps = yield* begin({ reservation: current, details });
+
+          // The claim's row lock makes invoice issuance wait, and issuance
+          // refuses a cancelling reservation, so what the caller's step reads
+          // about an invoice still holds when the cancellation completes.
+          const claimed = yield* transaction(
+            claimCancellation(
               current,
               details.dotyposReservationId,
               input.cause,
               forcedPendingPayment,
               input.entryPackWithdrawal
-            );
+            ).pipe(
+              Effect.tap((reservation) =>
+                steps.claimed({ reservation, forcedPendingPayment })
+              )
+            )
+          ).pipe(
+            Effect.mapError((error) =>
+              isDatabaseQueryError(error) ? claimFailed(error) : error
+            )
+          );
 
-            if (details.providerStatus !== "CANCELLED") {
-              yield* cancelInDotypos(
-                details,
-                claimed,
-                input.cause,
-                administrationForceCancellation
-              );
-            }
-
-            yield* recordCancellation(
+          if (details.providerStatus !== "CANCELLED") {
+            yield* cancelInDotypos(
+              details,
               claimed,
               input.cause,
               administrationForceCancellation,
-              input.entryPackWithdrawal
-                ? { targetValue: "full", releasesPromotions: false }
-                : input.refund
+              steps
             );
+          }
 
-            return { outcome: "cancelled", reservation: details } as const;
-          },
-          (effect, input) =>
-            effect.pipe(
-              Effect.annotateLogs({
-                reservationId: input.reservationId,
-                cancellationCause: input.cause,
-              })
-            )
-        ),
+          const { cancelledAt, recorded } = yield* recordCancellation(
+            claimed,
+            input.cause,
+            administrationForceCancellation,
+            input.entryPackWithdrawal
+              ? { targetValue: "full", releasesPromotions: false }
+              : input.refund,
+            steps
+          );
+
+          return {
+            outcome: "cancelled",
+            cancelledAt,
+            recorded,
+            reservation: details,
+          } as const;
+        }).pipe(
+          Effect.withSpan("ReservationCancellation.cancel"),
+          Effect.annotateLogs({
+            reservationId: input.reservationId,
+            cancellationCause: input.cause,
+          })
+        );
+
+      return {
+        cancel: (input) => cancelWith(input, () => Effect.succeed(noSteps)),
+        cancelWith,
       } satisfies IReservationCancellation;
     })
   );
@@ -361,6 +499,13 @@ const cancellationFailed = (
     message,
     cause,
   });
+
+const claimFailed = (cause: unknown) =>
+  cancellationFailed(
+    "claim_failed",
+    "The reservation could not be claimed for cancellation.",
+    cause
+  );
 
 /** Why a reservation that can't be cancelled in its current state is refused. */
 const getUncancellableReservationError = (
@@ -395,33 +540,16 @@ const getUncancellableReservationError = (
 };
 
 /**
- * Refuses an operator's cancellation Dotypos already made outside Workspace,
- * or one a pending payment blocks unless the operator forced it for an
- * active attempt.
+ * Refuses a cancellation a pending payment blocks, unless the operator forced
+ * it for an active attempt.
  */
-const getProviderStateRefusal = (
+const getPendingPaymentRefusal = (
   current: Pick<
     WorkspaceReservation,
-    "activePaymentAttemptId" | "paymentState" | "reservationState"
+    "activePaymentAttemptId" | "paymentState"
   >,
-  details: Pick<WorkspaceReservationDetails, "providerStatus">,
-  forcedPendingPayment: boolean,
-  cause: RequestedCancellationCause
+  forcedPendingPayment: boolean
 ) => {
-  // A customer's recorded withdrawal still ends the contract and marks its
-  // refund when Dotypos already lost the booking; only Dotypos is skipped.
-  if (
-    details.providerStatus === "CANCELLED" &&
-    cause === "operator" &&
-    !["cancelling", "cancellation_failed"].includes(current.reservationState)
-  ) {
-    return new ReservationCancellationError({
-      code: "not_cancellable",
-      reason: "cancelled_in_dotypos",
-      message:
-        "Dotypos already reports this reservation as cancelled. Use the recovery workflow instead.",
-    });
-  }
   if (
     current.paymentState === "pending" &&
     (!forcedPendingPayment || !current.activePaymentAttemptId)

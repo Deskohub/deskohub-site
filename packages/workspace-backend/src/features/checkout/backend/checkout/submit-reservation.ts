@@ -2,7 +2,9 @@ import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Effect, Match, Struct } from "effect";
 import { RememberedReferral } from "../../../referrals/remembered-referral.service";
-import { CheckoutError, CheckoutService } from "./checkout.service";
+import { CheckoutService } from "./checkout.service";
+import { CheckoutError, CheckoutRefused } from "./checkout-error";
+import type { AcceptedPaymentDocuments } from "./payment-submit-documents";
 import {
   type PublicReservationPaymentAccount,
   readPublicPayStatePayment,
@@ -12,6 +14,8 @@ interface SubmitReservationInput {
   readonly locale: Locale;
   readonly payStateToken: string;
   readonly legalConsent?: boolean;
+  /** The documents the submission accepts, recorded as its evidence. */
+  readonly documents: AcceptedPaymentDocuments;
   readonly earlyPerformanceConsent?: boolean;
   readonly savedCardId?: string;
   readonly method?: "card" | "qr";
@@ -35,6 +39,7 @@ export const submitReservation = Effect.fn("submitWorkspaceReservation")(
       }),
       payStateToken: input.payStateToken,
       legalConsent: input.legalConsent,
+      documents: input.documents,
       earlyPerformanceConsent: input.earlyPerformanceConsent,
     };
     const method = input.method;
@@ -60,7 +65,7 @@ export const submitReservation = Effect.fn("submitWorkspaceReservation")(
       (method === "qr" && selectedPayment?.kind === "card_only") ||
       (!selectedPayment && (defaultAccount || method === "qr"))
     ) {
-      return yield* new CheckoutError({
+      return yield* new CheckoutRefused({
         code: "checkout_failed",
         message: "The selected payment method is unavailable.",
       });
@@ -77,7 +82,7 @@ export const submitReservation = Effect.fn("submitWorkspaceReservation")(
       : service.createHostedPaymentCheckout(payment, locale);
 
     if (method === "qr" && checkout.status === "redirect" && !checkout.paid) {
-      return yield* new CheckoutError({
+      return yield* new CheckoutRefused({
         code: "checkout_failed",
         message: "The selected payment method is unavailable.",
       });
@@ -97,13 +102,7 @@ export const submitReservation = Effect.fn("submitWorkspaceReservation")(
 
     return toSiteCheckoutResult(checkout, locale, getReservationStatusPath);
   },
-  (effect) =>
-    effect.pipe(
-      Effect.scoped,
-      Effect.tapError(() =>
-        Effect.logError("Workspace checkout submission failed")
-      )
-    )
+  Effect.scoped
 );
 
 type ReservationPaymentCheckout = Effect.Success<

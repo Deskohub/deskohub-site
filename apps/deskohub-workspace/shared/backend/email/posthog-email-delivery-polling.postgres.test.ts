@@ -35,15 +35,17 @@ import {
   type DeliveryReportEvent,
   deliveryReportEmailId,
   deliveryReportHandler,
+  dispatchDeliveryReport,
   processedDeliveryReport,
 } from "./delivery-reports";
 import type { EmailKind } from "./email-kind";
+import { postHogDeliveryReport } from "./posthog-delivery-report";
 import { PostHogEmailDeliveryRepository } from "./posthog-email-deliveries.repository";
-import type {
-  PostHogEmailDeliveryPollSummary,
-  PostHogEmailDeliveryPollTrigger,
+import {
+  type PostHogEmailDeliveryPollSummary,
+  type PostHogEmailDeliveryPollTrigger,
+  pollPostHogEmailDeliveries,
 } from "./posthog-email-delivery-poll";
-import { PostHogEmailDeliveryPolling } from "./posthog-email-delivery-polling";
 import { PostHogEmailStatusReader } from "./posthog-email-status-reader";
 
 // A poll claims from the whole table (its per-minute read budget counts every
@@ -89,7 +91,7 @@ type RecordedReport = DeliveryReport<
 let reports: RecordedReport[];
 let flakyFailuresLeft: number;
 
-/** The handlers' own service, which the polling layer must provide them. */
+/** The handlers' own service. */
 class ReportLedger extends Context.Service<
   ReportLedger,
   { readonly record: (report: RecordedReport) => Effect.Effect<void> }
@@ -247,17 +249,22 @@ describe.skipIf(!database)("PostHog email delivery polling", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         yield* TestClock.setTime(at.epochMilliseconds);
-        const polling = yield* PostHogEmailDeliveryPolling;
-        return yield* polling.poll(trigger);
+        const { read } = yield* PostHogEmailStatusReader;
+        return yield* pollPostHogEmailDeliveries({
+          trigger,
+          read,
+          report: (delivery) =>
+            dispatchDeliveryReport(
+              postHogDeliveryReport({ ...delivery, deploymentEnvironment }),
+              handlers
+            ),
+        });
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            PostHogEmailDeliveryPolling.reportingTo(
-              handlers,
-              deploymentEnvironment
-            ).pipe(
-              Layer.provide(Layer.mergeAll(repository, reader, reportLedger))
-            ),
+            repository,
+            reader,
+            reportLedger,
             TestClock.layer(),
             capturingLogger
           )

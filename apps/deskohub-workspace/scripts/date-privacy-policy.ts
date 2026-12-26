@@ -51,17 +51,6 @@ await rewrite(
   /(?<=legalPage\("privacy-policy", ")[^"]+/,
   date
 );
-const renewalTermsTest = join(legal, "unlimited-auto-renewal-terms.test.tsx");
-await rewrite(
-  renewalTermsTest,
-  /(?<="cs-CZ",[^}]*"privacy-policy": ")[^"]+/,
-  longDate("cs-CZ")
-);
-await rewrite(
-  renewalTermsTest,
-  /(?<="en-US",[^}]*"privacy-policy": ")[^"]+/,
-  longDate("en-US")
-);
 
 // Loaded only now, so the hashes cover the new dates.
 const { hashLegalDocument } = await import(

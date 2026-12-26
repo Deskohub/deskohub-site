@@ -23,24 +23,13 @@ import { CheckoutPaymentPageService } from "../checkout/backend/checkout/checkou
 import { CheckoutStatusService } from "../checkout/backend/checkout/checkout-status.service";
 import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
 import { ReservationHoldCleanupScheduleService } from "../checkout/backend/holds/reservation-hold-cleanup-queue.service";
+import { decideCheckoutRelease } from "../checkout/checkout-release-decision";
 import { ContainerCheckoutStatus } from "../checkout/checkout-status-container";
 import { paymentRetryServices } from "../checkout/prepare-payment-retry-rpc";
 import { checkoutProviderLookup } from "../checkout/reopen-payment-page-rpc";
-import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
-import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
-import { OfficeReleaseGate } from "../office/backend/office-release-gate";
-import { OfficeReleaseGateForRun } from "../office/backend/office-release-gate-run";
-import {
-  CoworkPassesReleaseGate,
-  CoworkPassesReleaseGateForRun,
-} from "../passes/backend/cowork-passes-release-gate";
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
-import { ReferralReleaseGate } from "../referrals/referral-release-gate";
-import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-run";
-import { OvernightStayReleaseGate } from "../reservation/backend/overnight-stay-release-gate";
-import { OvernightStayReleaseGateForRun } from "../reservation/backend/overnight-stay-release-gate-run";
 import { ReservationAccessService } from "../reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "../reservation/backend/reservation-authorization.service";
 import { ReservationCancellation } from "../reservation/backend/reservation-cancellation.service";
@@ -61,8 +50,6 @@ import { ReservationInviteeNoticeWorker } from "../reservation-invitees/backend/
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
 import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
-import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
-import { TeamTableReleaseGateForRun } from "../team-table/backend/team-table-release-gate-run";
 import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
@@ -194,11 +181,7 @@ const withdrawals = WithdrawalService.Default.pipe(
               ),
               Layer.provide(ContainerDotypos)
             ),
-            EntryPackWithdrawals.Default.pipe(
-              Layer.provide(cancellation),
-              Layer.provide(reservationService),
-              Layer.provide(AccountingStorage.Live)
-            ),
+            EntryPackWithdrawals.Default.pipe(Layer.provide(cancellation)),
             UnlimitedPassWithdrawals.Default.pipe(
               Layer.provide(AccountingStorage.Live),
               Layer.provide(ContainerDotypos)
@@ -221,35 +204,11 @@ const withdrawals = WithdrawalService.Default.pipe(
   )
 );
 
-/** The checkout release decisions a payment retry reads, decided from flags. */
-const paymentRetryRelease = Effect.gen(function* () {
-  const discounts = yield* decideDiscountReleaseGates;
-  return {
-    ...discounts,
-    referrals: yield* ReferralReleaseGate.isOpen,
-    coworkPasses: yield* CoworkPassesReleaseGate.isOpen,
-    office: yield* OfficeReleaseGate.isOpen,
-    teamTable: yield* TeamTableReleaseGate.isOpen,
-    overnight: yield* OvernightStayReleaseGate.isOpen,
-  };
-}).pipe(
-  Effect.provide(
-    Layer.mergeAll(
-      WorkspaceFeatureFlagService.Default,
-      ReferralReleaseGateForRun,
-      CoworkPassesReleaseGateForRun,
-      OfficeReleaseGateForRun,
-      TeamTableReleaseGateForRun,
-      OvernightStayReleaseGateForRun
-    )
-  )
-);
-
 const paymentRetryWith = <E>(
   authorization: Layer.Layer<ReservationAuthorizationService, E>
 ) =>
   Layer.unwrap(
-    Effect.map(paymentRetryRelease, (release) =>
+    Effect.map(decideCheckoutRelease, (release) =>
       paymentRetryServices({
         release,
         mockPayments: false,

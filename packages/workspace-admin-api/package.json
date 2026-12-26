@@ -6,8 +6,22 @@
   "exports": {
     ".": "./src/index.ts",
     "./administration-source": "./src/administration-source.ts",
+    "./calendar-date": "./src/calendar-date.ts",
+    "./cli-sessions": "./src/cli-sessions.ts",
     "./cowork-booking-link": "./src/cowork-booking-link.ts",
-    "./site-time-zone": "./src/site-time-zone.ts"
+    "./customers": "./src/customers.ts",
+    "./discounts": "./src/discounts.ts",
+    "./email-values": "./src/email-values.ts",
+    "./identifiers": "./src/identifiers.ts",
+    "./instant": "./src/instant.ts",
+    "./invoices": "./src/invoices.ts",
+    "./money": "./src/money.ts",
+    "./passes": "./src/passes.ts",
+    "./payment-attempts": "./src/payment-attempts.ts",
+    "./reservations": "./src/reservations.ts",
+    "./site-time-zone": "./src/site-time-zone.ts",
+    "./standalone-access-codes": "./src/standalone-access-codes.ts",
+    "./withdrawals": "./src/withdrawals.ts"
   },
   "scripts": {
     "lint": "biome check .",

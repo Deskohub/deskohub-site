@@ -173,13 +173,4 @@ describe("discount administration pages that never 404", () => {
       notice: { message: "Saved", status: "success" },
     });
   });
-
-  test("reads only the notice for the shell", async () => {
-    expect(
-      await pages.loadDiscountAdminShellPageData(
-        Promise.resolve({ notice: "Saved", status: "unknown" })
-      )
-    ).toEqual({ notice: undefined });
-    expect(calls).toEqual([]);
-  });
 });

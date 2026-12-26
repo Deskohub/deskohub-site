@@ -1,5 +1,15 @@
+import { readRetryAfter } from "@deskohub/provider-request/retry-after";
 import { NodeHttpClient } from "@effect/platform-node";
-import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import {
   HttpClient,
   type HttpClientError,
@@ -113,6 +123,24 @@ interface INexiGeneratedClient {
 /** A failure the generated Nexi client raises for any operation. */
 type NexiClientFailure = HttpClientError.HttpClientError | Schema.SchemaError;
 
+/** What one failed try may log: never the body or a message. */
+const describeFailedTry = Match.type<ExternalAPIError | NetworkError>().pipe(
+  Match.tagsExhaustive({
+    ExternalAPIError: ({
+      statusCode,
+      errorCode,
+      unrecognizedErrorCode,
+      retryAfter,
+    }) => ({
+      statusCode,
+      errorCode,
+      unrecognizedErrorCode,
+      retryAfterSeconds: retryAfter && Duration.toSeconds(retryAfter),
+    }),
+    NetworkError: ({ timedOut }) => ({ timedOut: timedOut ?? false }),
+  })
+);
+
 const makeNexiGeneratedClient = Effect.fnUntraced(function* (
   singleDispatchClient?: HttpClient.HttpClient
 ) {
@@ -140,10 +168,25 @@ const makeNexiGeneratedClient = Effect.fnUntraced(function* (
     singleDispatch = false
   ) =>
     effect.pipe(
-      Effect.mapError((error) =>
-        mapNexiClientError(error, operation, singleDispatch)
+      Effect.catch(
+        Effect.fnUntraced(function* (failure) {
+          const response =
+            failure._tag === "HttpClientError" ? failure.response : undefined;
+          return yield* mapNexiClientError(
+            failure,
+            operation,
+            singleDispatch,
+            response && (yield* readRetryAfter(response))
+          );
+        })
       ),
-      boundAttempt
+      boundAttempt,
+      Effect.tapError((error) =>
+        Effect.logWarning("Nexi request try failed", {
+          operation,
+          ...describeFailedTry(error),
+        })
+      )
     );
 
   return {
@@ -214,11 +257,12 @@ export class NexiGeneratedClient extends Context.Service<
 export const mapNexiClientError = (
   error: NexiClientFailure,
   operation: string,
-  singleDispatch = false
+  singleDispatch = false,
+  retryAfter?: Duration.Duration
 ): ExternalAPIError | NetworkError =>
   error._tag === "SchemaError"
     ? toInvalidResponseError(operation)
-    : mapHttpClientError(error, operation, singleDispatch);
+    : mapHttpClientError(error, operation, singleDispatch, retryAfter);
 
 const connectionFailure = Schema.Union([
   Schema.Struct({
@@ -258,14 +302,28 @@ const toInvalidResponseError = (operation: string) =>
 const isNexiErrorCode = (code: string | undefined): code is string =>
   code !== undefined && /^(?:GW|PS)[0-9]{4}$/.test(code);
 
+/**
+ * Names a code outside Nexi's documented ones. A few letters followed by a few
+ * digits can't be a customer's name, email or phone number, so only that form
+ * is kept.
+ */
+const describeUnrecognizedCode = (code: string) =>
+  /^[A-Z]{2,5}[-_]?[0-9]{2,5}$/.test(code) ? code : "unrecognized";
+
 const classifyRejection = ({ errors = [], error, message }: ErrorResponse) => {
   const entry = errors.find(({ code }) => isNexiErrorCode(code));
   const errorCode = entry?.code ?? error;
   const reason =
     nexiRejectionReason((entry ?? errors[0])?.description) ??
     nexiRejectionReason(message);
+  const unrecognizedCode = isNexiErrorCode(errorCode)
+    ? undefined
+    : (errors.find(({ code }) => code)?.code ?? error);
   return {
     ...(isNexiErrorCode(errorCode) && { errorCode }),
+    ...(unrecognizedCode && {
+      unrecognizedErrorCode: describeUnrecognizedCode(unrecognizedCode),
+    }),
     ...(reason && { reason }),
   };
 };
@@ -275,13 +333,15 @@ const classifyRejection = ({ errors = [], error, message }: ErrorResponse) => {
 const providerResponseError = (
   error: HttpClientError.HttpClientError,
   operation: string,
-  body: ErrorResponse
+  body: ErrorResponse,
+  retryAfter: Duration.Duration | undefined
 ) =>
   new ExternalAPIError({
     service: "Nexi",
     operation,
     statusCode: error.response?.status ?? body.status,
     ...classifyRejection(body),
+    ...(retryAfter && { retryAfter }),
     message: body.message ?? body.errors?.[0]?.description,
     cause: body.errors ?? body.error ?? error.reason.cause,
   });
@@ -290,7 +350,8 @@ const providerResponseError = (
 const mapHttpClientError = (
   error: HttpClientError.HttpClientError,
   operation: string,
-  singleDispatch: boolean
+  singleDispatch: boolean,
+  retryAfter: Duration.Duration | undefined
 ) => {
   const reason = error.reason;
   if (
@@ -312,7 +373,7 @@ const mapHttpClientError = (
   const body = parseProviderError(
     "description" in reason ? reason.description : undefined
   );
-  return providerResponseError(error, operation, body ?? {});
+  return providerResponseError(error, operation, body ?? {}, retryAfter);
 };
 
 const decodeProviderErrorBody = Schema.decodeOption(

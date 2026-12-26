@@ -2,9 +2,15 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import {
+  retakeReturnedEntryPackClaim,
+  returnSpentEntryPackClaim,
+} from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Layer, Schema } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
 import {
   CurrentCustomerAccount,
@@ -17,7 +23,7 @@ import { testAccountingStorage } from "@/features/accounting/backend/accounting-
 import { quoteCoworkEntryPack } from "@/features/checkout/backend/checkout/cowork-checkout-pricing";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
-import { paymentAbandonedAfterProviderCutoffFailureCode } from "@/features/checkout/backend/repositories/payment-lifecycle-state";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { loadCoworkCustomerPasses } from "@/features/cowork/backend/cowork-customer-passes";
 import {
   currentAccountResolving,
@@ -26,7 +32,6 @@ import {
 } from "@/features/customer-api/customer-api.test-utils";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { orderIdSchema } from "@/features/order";
-import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import { getStoredWorkspaceReservationDetails } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -546,19 +551,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const serviceDate = "2099-06-18";
       const reservation = await draft(serviceDate);
       await claim(reservation, await seedPack(), serviceDate);
-      const audit = makeTestReservationAuditAttempt();
       const cancellation = await runReservations((repository) =>
-        repository.claimAdministrationCancellation({
-          audit,
+        repository.claimRequestedCancellation({
+          cause: "operator",
           id: reservation.id,
           staleCancellingBefore: now().subtract({ minutes: 10 }),
         })
       );
       assert(cancellation);
       await runReservations((repository) =>
-        repository.markAdministrationCancelled({
-          audit,
-          bookedDay: Temporal.PlainDate.from(serviceDate),
+        repository.completeRequestedCancellation({
           id: reservation.id,
           claimedAt: cancellation.updatedAt,
           cancelledAt: now(),
@@ -575,7 +577,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     }: {
       readonly serviceDate: string;
       readonly coffee: boolean;
-      readonly outcome: "paid" | "failed" | "abandoned" | "pending";
+      readonly outcome:
+        | "paid"
+        | "failed"
+        | "abandoned"
+        | "unfinished"
+        | "pending";
     }) => {
       const passId = await seedPack();
       const reservation = await draft(serviceDate);
@@ -631,15 +638,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             providerRedirectUrl: "https://payment.example.invalid/",
           });
           if (outcome === "pending") return pending;
-          if (outcome === "failed" || outcome === "abandoned") {
+          if (outcome !== "paid") {
             return (yield* lifecycle.markTerminal({
               id: attempt.id,
               orderId,
               state: outcome === "failed" ? "failed" : "expired",
-              failureCode:
-                outcome === "failed"
-                  ? "nexi_payment_failed"
-                  : paymentAbandonedAfterProviderCutoffFailureCode,
+              ...{
+                failed: { failureCode: "nexi_payment_failed" },
+                abandoned: unpaidOutcomeColumns("abandoned"),
+                unfinished: unpaidOutcomeColumns("bank_step_unfinished"),
+              }[outcome],
             })).attempt;
           }
           return (yield* lifecycle.markPaid({
@@ -713,6 +721,19 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await status(reservation)).toBe("released");
     });
 
+    test("keeps the entry after an unfinished bank step expires until Dotypos cancellation", async () => {
+      const { reservation, result } = await exercisePayment({
+        serviceDate: "2099-06-27",
+        coffee: true,
+        outcome: "unfinished",
+      });
+      expect(result).toMatchObject({ provider: "nexi", state: "expired" });
+      expect(await status(reservation)).toBe("reserved");
+
+      await cancelHold(reservation);
+      expect(await status(reservation)).toBe("released");
+    });
+
     test("keeps an unresolved Nexi entry through a date replacement request", async () => {
       const serviceDate = "2099-06-23";
       const { reservation, result } = await exercisePayment({
@@ -776,6 +797,109 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       ).toMatchObject({ state: "refund_required" });
       expect(await status(reservation)).toBe("released");
       expect(await status(second)).toBe("reserved");
+    });
+
+    test("refunds late money for a booking whose pack staff cancelled meanwhile", async () => {
+      const { reservation, result } = await exercisePayment({
+        serviceDate: "2099-06-02",
+        coffee: true,
+        outcome: "failed",
+      });
+      await cancelHold(reservation);
+      const input = await startVerifiedRecovery(reservation, result);
+      const released = await runReservations((repository) =>
+        repository.findEntryPackClaim(reservation.id)
+      );
+      assert(released);
+      await database.pool.query(
+        "update pass_purchases set status = 'cancelled' where id = $1",
+        [released.passId]
+      );
+
+      await expect(
+        runRecovery((repository) =>
+          repository.completeWithReplacement({
+            ...input,
+            recoveredDotyposReservationId: DotyposReservationIdSchema.make(
+              crypto.randomUUID()
+            ),
+            reservationState: "confirmed",
+            completedAt: now(),
+          })
+        )
+      ).rejects.toMatchObject({ _tag: "EntryPackUnavailableError" });
+      await runRecovery((repository) =>
+        repository.requireRefund({
+          ...input,
+          completedAt: now(),
+          failureCode: "late_payment_entry_pack_unavailable",
+        })
+      );
+
+      expect(await status(reservation)).toBe("released");
+      const { rows } = await database.pool.query(
+        `select pass.status, reservation.reservation_state, attempt.refund_state
+         from pass_purchases pass, workspace_reservations reservation, payment_attempts attempt
+         where pass.id = $1 and reservation.id = $2 and attempt.id = $3`,
+        [released.passId, reservation.id, result.id]
+      );
+      expect(rows).toEqual([
+        {
+          status: "cancelled",
+          reservation_state: "cancelled",
+          refund_state: "required",
+        },
+      ]);
+    });
+
+    test("refunding an earlier payment page neither returns a spent entry nor takes a returned one", async () => {
+      const { reservation } = await exercisePayment({
+        serviceDate: "2099-06-09",
+        coffee: true,
+        outcome: "paid",
+      });
+      const refundEarlierPage = async () => {
+        const id = paymentAttemptIdSchema.make(crypto.randomUUID());
+        await database.pool.query(
+          `insert into payment_attempts
+            (id, order_id, workspace_reservation_id, provider, provider_order_id, state, failure_code, amount_value, amount_exponent, currency)
+            values ($1, $2, $3, 'nexi', $1, 'failed', 'nexi_payment_failed', 5000, 2, 'CZK')`,
+          [id, standaloneReservationOrderId(reservation.id), reservation.id]
+        );
+        const input = await startVerifiedRecovery(reservation, { id });
+        await runRecovery((repository) =>
+          repository.requireRefund({
+            ...input,
+            completedAt: now(),
+            failureCode: "late_payment_superseded_attempt",
+          })
+        );
+      };
+      const inTransaction = <A, E>(
+        effect: Effect.Effect<A, E, Layer.Success<typeof database.layer>>
+      ) => Effect.runPromise(effect.pipe(Effect.provide(database.layer)));
+      const returnEntry = () =>
+        inTransaction(
+          Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+            transaction(returnSpentEntryPackClaim(reservation.id))
+          )
+        );
+
+      await refundEarlierPage();
+      expect(await status(reservation)).toBe("consumed");
+
+      // Staff cancel the booking in time, and later restore it.
+      expect(await returnEntry()).not.toBeNull();
+      await refundEarlierPage();
+      expect(await status(reservation)).toBe("released");
+      expect(await returnEntry()).toBeNull();
+      await inTransaction(
+        Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+          transaction(retakeReturnedEntryPackClaim(reservation.id))
+        )
+      );
+      await refundEarlierPage();
+      expect(await status(reservation)).toBe("consumed");
     });
 
     test("settles a late payment without deadlocking a retry in the same checkout session", async () => {

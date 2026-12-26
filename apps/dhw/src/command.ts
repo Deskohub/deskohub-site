@@ -26,7 +26,6 @@ import {
   type AdministrationReservationDetailType,
   AdministrationReservationFamily,
   AdministrationReservationListStatusFilter,
-  type AdministrationReservationProductDetailsBackfillBatchType,
   AdministrationReservationQuery,
   type AdministrationReservationRestorationResultType,
   type AdministrationReservationSummaryType,
@@ -209,6 +208,14 @@ const overviewCommand = Command.make("overview", {}, () =>
             "Pass withdrawals held up",
             overview.passWithdrawalAttention
           ),
+          formatOverviewCount(
+            "Pass changes held up",
+            overview.passChangeAttention
+          ),
+          formatOverviewCount(
+            "Ended passes that still have bookings",
+            overview.passBookingAttention
+          ),
         ].join("\n")
       );
     })
@@ -290,6 +297,35 @@ const reservationsListCommand = Command.make(
     )
 ).pipe(Command.withDescription("List and filter reservations"));
 
+const unsettledPaymentInstructions = {
+  not_captured:
+    "Nexi holds its money without charging it. Cancel the authorization in Nexi.",
+  mismatch:
+    "Nexi reports a different amount or order than Workspace asked for. Compare them, then cancel or refund the payment in Nexi.",
+  partly_refunded: "Nexi refunded only part of it. Refund the rest in Nexi.",
+} satisfies Record<
+  AdministrationReservationDetailType["unsettledPayments"][number]["problem"],
+  string
+>;
+
+/** Each payment staff have to settle in Nexi, and how. */
+const formatUnsettledPayments = ({
+  paymentAttempts,
+  unsettledPayments,
+}: Pick<
+  AdministrationReservationDetailType,
+  "paymentAttempts" | "unsettledPayments"
+>) =>
+  unsettledPayments.map(({ paymentAttemptId, problem }) => {
+    const nexiOrderId = paymentAttempts.find(
+      ({ id }) => id === paymentAttemptId
+    )?.providerOrderId;
+    const payment = nexiOrderId
+      ? `${paymentAttemptId} (Nexi order ${nexiOrderId})`
+      : paymentAttemptId;
+    return `Payment needs review: ${payment}. It ended unpaid and pays for nothing here. ${unsettledPaymentInstructions[problem]} Workspace notices within about an hour.`;
+  });
+
 const reservationsGetCommand = Command.make(
   "get",
   {
@@ -312,9 +348,18 @@ const reservationsGetCommand = Command.make(
             reservation.date ?? reservation.startsAt ?? "Unknown date",
             reservation.typeLabel,
             reservation.customer?.displayName ?? reservation.customerId,
-            reservation.status.label,
+            formatReservationStatus(reservation),
           ].join("\t")
         );
+        for (const line of formatOwedRestoration(
+          reservationId,
+          detail.restorationOwed
+        )) {
+          yield* Console.log(line);
+        }
+        for (const line of formatUnsettledPayments(detail)) {
+          yield* Console.log(line);
+        }
         if (reservation.setupStartsAt) {
           yield* Console.log(formatReservationEarlySetup(reservation));
         }
@@ -362,6 +407,50 @@ const reservationsFindCommand = Command.make(
 ).pipe(
   Command.withDescription("Find a reservation by reservation or payment ID")
 );
+
+/** What an earlier restore still owes the customer, and how to finish it. */
+const formatOwedRestoration = (
+  reservationId: string,
+  owed: AdministrationReservationDetailType["restorationOwed"]
+) => [
+  ...(owed?.email
+    ? [
+        `Restoration email: owed. Run dhw reservations restore ${reservationId} with --send-restoration-email or --decline-restoration-email.`,
+      ]
+    : []),
+  ...(owed?.invoice
+    ? [
+        `New invoice after the restoration: owed. Run dhw reservations restore ${reservationId} to issue it.`,
+      ]
+    : []),
+];
+
+type OwedRestorationEmailChoice = {
+  readonly decline: boolean;
+  readonly send: boolean;
+};
+
+const planOwedRestorationEmail = ({
+  decline,
+  send,
+}: OwedRestorationEmailChoice) => {
+  if (send) return "The customer is emailed that the reservation is restored.";
+  if (decline) {
+    return "The customer is never emailed that the reservation is restored.";
+  }
+  return "The customer's restoration email stays owed; pass --send-restoration-email to send it or --decline-restoration-email to end it.";
+};
+
+/** What finishing a restore will do, for the confirmation. */
+const planOwedRestoration = (
+  owed: NonNullable<AdministrationReservationDetailType["restorationOwed"]>,
+  email: OwedRestorationEmailChoice
+) => [
+  ...(owed.email ? [planOwedRestorationEmail(email)] : []),
+  ...(owed.invoice
+    ? ["The new invoice is issued and sent to the customer."]
+    : []),
+];
 
 /**
  * What finishing a booking already cancelled in Dotypos shows and sends. The
@@ -502,16 +591,17 @@ const restorationOutcomeMessages = {
   string
 >;
 
-const restorationEmailMessages = {
-  not_requested: null,
-  sent: "The customer was emailed.",
-  failed: "The restoration email could not be sent.",
-  not_available:
-    "No restoration email was sent because no cancellation email was recorded.",
-} satisfies Record<
-  AdministrationReservationRestorationResultType["email"],
-  string | null
->;
+const restorationEmailMessages = (reservationId: string) =>
+  ({
+    not_requested: null,
+    sent: "The customer was emailed.",
+    failed: `The restoration email could not be sent and is still owed. Run dhw reservations restore ${reservationId} --send-restoration-email to try again.`,
+    not_available:
+      "No restoration email was sent because no cancellation email was recorded.",
+  }) satisfies Record<
+    AdministrationReservationRestorationResultType["email"],
+    string | null
+  >;
 
 const restorationAccessMessages = (reservationId: string) =>
   ({
@@ -543,9 +633,21 @@ const reservationsRestoreCommand = Command.make(
         "Email the customer that the reservation is valid again, when a cancellation email was sent"
       )
     ),
+    declineOwedRestorationEmail: Flag.Boolean("decline-restoration-email").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "On a reservation already restored, end its owed restoration email without sending it"
+      )
+    ),
     yes: confirmationFlag,
   },
-  ({ acknowledgeRefundedPayment, reservationId, sendRestorationEmail, yes }) =>
+  ({
+    acknowledgeRefundedPayment,
+    declineOwedRestorationEmail,
+    reservationId,
+    sendRestorationEmail,
+    yes,
+  }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const decodedReservationId = yield* Schema.decodeUnknownEffect(
@@ -559,10 +661,19 @@ const reservationsRestoreCommand = Command.make(
           "administration.restoreReservation",
           yes,
           json,
-          [
-            "Restore this cancelled reservation? It is confirmed again in Dotypos and a payment marked as needing a refund no longer is; a refunded payment stays refunded. A reservation that has not ended gets a new door PIN.",
-            ...planRestorationInvoiceConsequence(detail.restoration),
-          ].join("\n")
+          (detail.restorationOwed
+            ? [
+                "This reservation is already restored. Finish what its restore still owes the customer?",
+                ...planOwedRestoration(detail.restorationOwed, {
+                  decline: declineOwedRestorationEmail,
+                  send: sendRestorationEmail,
+                }),
+              ]
+            : [
+                "Restore this cancelled reservation? It is confirmed again in Dotypos and a payment marked as needing a refund no longer is; a refunded payment stays refunded. A reservation that has not ended gets a new door PIN.",
+                ...planRestorationInvoiceConsequence(detail.restoration),
+              ]
+          ).join("\n")
         );
         if (!confirmed) {
           yield* reportCancellation(json);
@@ -571,7 +682,11 @@ const reservationsRestoreCommand = Command.make(
         const result = yield* api.restoreReservation(
           accessToken,
           reservationId,
-          { acknowledgeRefundedPayment, sendRestorationEmail }
+          {
+            acknowledgeRefundedPayment,
+            sendRestorationEmail,
+            ...(declineOwedRestorationEmail && { declineOwedRestorationEmail }),
+          }
         );
         if (json) {
           yield* Console.log(JSON.stringify(result));
@@ -580,7 +695,7 @@ const reservationsRestoreCommand = Command.make(
         yield* Console.log(
           [
             restorationOutcomeMessages[result.outcome],
-            restorationEmailMessages[result.email],
+            restorationEmailMessages(reservationId)[result.email],
             restorationAccessMessages(reservationId)[result.access],
             ...formatRestorationInvoiceOutput(result.invoice),
           ]
@@ -589,7 +704,11 @@ const reservationsRestoreCommand = Command.make(
         );
       })
     )
-).pipe(Command.withDescription("Restore a cancelled reservation"));
+).pipe(
+  Command.withDescription(
+    "Restore a cancelled reservation, or finish what its restore still owes the customer"
+  )
+);
 
 const reservationsRetryWithdrawalCommand = Command.make(
   "retry-withdrawal",
@@ -629,67 +748,6 @@ const reservationsRetryWithdrawalCommand = Command.make(
       })
     )
 ).pipe(Command.withDescription("Retry a customer withdrawal now"));
-
-const reservationsBackfillProductDetailsCommand = Command.make(
-  "backfill-product-details",
-  {
-    dryRun: Flag.Boolean("dry-run").pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Report what would be filled without writing")
-    ),
-    yes: confirmationFlag,
-  },
-  ({ dryRun, yes }) =>
-    runAuthenticatedCommand((api, accessToken, json) =>
-      Effect.gen(function* () {
-        if (!dryRun) {
-          const confirmed = yield* confirmChange(
-            "administration.backfillReservationProductDetails",
-            yes,
-            json,
-            "Fill missing meeting-room and office product details from Dotypos?"
-          );
-          if (!confirmed) {
-            yield* reportCancellation(json);
-            return;
-          }
-        }
-        let updated = 0;
-        let alreadyComplete = 0;
-        const unresolved: AdministrationReservationProductDetailsBackfillBatchType["unresolved"][number][] =
-          [];
-        let after: AdministrationWorkspaceReservationIdType | null = null;
-        do {
-          const batch: AdministrationReservationProductDetailsBackfillBatchType =
-            yield* api.backfillReservationProductDetails(accessToken, {
-              dryRun,
-              after,
-            });
-          updated += batch.updated;
-          alreadyComplete += batch.alreadyComplete;
-          unresolved.push(...batch.unresolved);
-          after = batch.nextCursor;
-        } while (after !== null);
-
-        if (json) {
-          yield* Console.log(
-            JSON.stringify({ dryRun, updated, alreadyComplete, unresolved })
-          );
-          return;
-        }
-        yield* Console.log(
-          `${dryRun ? "Would fill" : "Filled"} ${updated}, already complete ${alreadyComplete}, unresolved ${unresolved.length}.`
-        );
-        for (const { family, reason, reservationId } of unresolved) {
-          yield* Console.log(`${reservationId}\t${family}\t${reason}`);
-        }
-      })
-    )
-).pipe(
-  Command.withDescription(
-    "Fill meeting-room and office product details of older reservations from Dotypos"
-  )
-);
 
 const reservationsRetryAccessCommand = Command.make(
   "retry-access",
@@ -848,8 +906,6 @@ const reservationsOperationBindings = defineDhwOperationBindings({
   "administration.restoreReservation": reservationsRestoreCommand,
   "administration.retryReservationWithdrawal":
     reservationsRetryWithdrawalCommand,
-  "administration.backfillReservationProductDetails":
-    reservationsBackfillProductDetailsCommand,
   "administration.mutateReservationAccess.retry-failed":
     reservationsRetryAccessCommand,
   "administration.mutateReservationAccess.reissue":
@@ -3314,8 +3370,15 @@ const formatReservationRow = (
     reservation.date ?? reservation.startsAt ?? "Unknown",
     reservation.typeLabel,
     reservation.customer?.displayName ?? reservation.customerId,
-    reservation.status.label,
+    formatReservationStatus(reservation),
   ].join("\t");
+
+/** The status, and the note on what staff may have to do about it. */
+const formatReservationStatus = ({
+  status,
+  statusNote,
+}: AdministrationReservationSummaryType) =>
+  statusNote ? `${status.label} (${statusNote})` : status.label;
 
 const formatReservationEarlySetup = (
   reservation: AdministrationReservationSummaryType

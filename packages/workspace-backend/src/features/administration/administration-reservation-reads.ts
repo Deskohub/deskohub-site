@@ -17,13 +17,11 @@ import {
   type AdministrationPaymentAttempt,
   type AdministrationReadCore,
   type AdministrationReservationSummary,
-  excludeReservationFamily,
   findBookingTable,
   getReservationProductLabel,
   type LiveReservationDetails,
   latePaymentRecoverySelection,
   nexiLatePaymentAttempt,
-  type ReservationFamilyExclusion,
   type SafePaymentAttemptRow,
   type SafeReservationRow,
   safePaymentAttemptSelection,
@@ -53,7 +51,10 @@ import { getAdministrationReservationDateRange } from "@deskohub/workspace-domai
 import { getUniqueReservationId } from "@deskohub/workspace-domain/features/administration/reservation-lookup";
 import { getAdministrationReservationProduct } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import type { AdministrationReservationTimelineEvent } from "@deskohub/workspace-domain/features/administration/reservation-timeline";
-import type { CheckoutSessionKey } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type {
+  CheckoutSessionKey,
+  PaymentAttemptId,
+} from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { workspaceCoworkTiers } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { DiscountApplicationId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -97,6 +98,7 @@ import {
   type ReservationInvoiceStanding,
   readReservationInvoiceStanding,
 } from "../accounting/reservation-invoice-standing";
+import type { UnsettledPaymentProblem } from "../checkout/backend/repositories/unsettled-provider-money";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import {
   asksCancelledInTime,
@@ -106,6 +108,7 @@ import { loadEarlySetupDetails } from "../reservation/backend/early-setup-detail
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "../reservation/backend/workspace-reservation.service";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { canCancelReservation } from "../reservation/reservation-cancellation-policy";
 import { toContractWithdrawal } from "../withdrawal/backend/withdrawal.repository";
 import { toAdministrationWithdrawal } from "./administration-withdrawal";
@@ -165,11 +168,10 @@ export type AdministrationReservationListInput = {
   readonly type?: AdministrationReservationFamily;
 };
 
-export type ReservationListInput = AdministrationReservationListInput &
-  ReservationFamilyExclusion & {
-    readonly includePassDays?: boolean;
-    readonly pageSize?: number;
-  };
+export type ReservationListInput = AdministrationReservationListInput & {
+  readonly includePassDays?: boolean;
+  readonly pageSize?: number;
+};
 
 /** The list filters and order of a reservation export, which has no pages. */
 export type AdministrationReservationExportInput = Omit<
@@ -259,12 +261,26 @@ export type AdministrationReservationDetail = {
   readonly canRestore: boolean;
   /** Null unless `canRestore`. */
   readonly restoration: AdministrationReservationRestoration | null;
+  /**
+   * What a restore of this reservation still owes its customer; running the
+   * restore again settles it. Null when nothing is.
+   */
+  readonly restorationOwed: {
+    /** The customer was told about the cancellation, not about the restore. */
+    readonly email: boolean;
+    readonly invoice: boolean;
+  } | null;
   /** The reservation's latest invoice; `null` without one. */
   readonly invoice: ReservationInvoiceStanding | null;
   readonly reservation: AdministrationReservationSummary;
   readonly booking: AdministrationBookingSummary | null;
   readonly lifecycle: ReturnType<typeof getAdministrationReservationLifecycle>;
   readonly operatorNotice: AdministrationReservationOperatorNotice | null;
+  /** Payments that ended unpaid while Nexi still holds money of theirs. */
+  readonly unsettledPayments: readonly {
+    readonly paymentAttemptId: PaymentAttemptId;
+    readonly problem: UnsettledPaymentProblem;
+  }[];
   readonly timeline: readonly AdministrationTimelineItem[];
   readonly paymentAttempts: readonly AdministrationPaymentAttempt[];
   readonly orders: readonly AdministrationOrder[];
@@ -327,7 +343,6 @@ const toLinkedBookingSummary = ({
     : null;
 
 type AccessGrantInstantField =
-  | "scheduledStartsAt"
   | "startsAt"
   | "endsAt"
   | "createdAt"
@@ -341,7 +356,10 @@ type AccessGrantOptionalInstantField =
 /** A reservation's access grant as Workspace stores it. */
 type StoredReservationAccessGrant = Omit<
   AdministrationReservationAccessGrant,
-  "accessName" | AccessGrantInstantField | AccessGrantOptionalInstantField
+  | "accessName"
+  | "scheduledStartsAt"
+  | AccessGrantInstantField
+  | AccessGrantOptionalInstantField
 > & {
   /** Null on grants created before names were stored. */
   readonly accessName: string | null;
@@ -360,7 +378,9 @@ const toAccessGrantDetail = (
 ): AdministrationReservationAccessGrant => ({
   ...grant,
   accessName: getReservationAccessName({ ...grant, reservationId }),
-  scheduledStartsAt: grant.scheduledStartsAt.toString(),
+  // The same instant as `startsAt`; released websites and dhw versions
+  // require it.
+  scheduledStartsAt: grant.startsAt.toString(),
   startsAt: grant.startsAt.toString(),
   endsAt: grant.endsAt.toString(),
   provisioningStartedAt: toNullableIsoString(grant.provisioningStartedAt),
@@ -478,7 +498,8 @@ const buildTimeline = (row: SafeReservationRow) => {
     "hold_expired",
     "Reservation hold expired",
     "The held reservation reached its expiry time.",
-    row.reservationHoldExpiredAt,
+    // One that ended before Dotypos held it had no hold to expire.
+    row.reservationCreatedAt && row.reservationHoldExpiredAt,
     "warning"
   );
   add(
@@ -581,6 +602,45 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         ).pipe(Effect.as(false))
       )
     );
+
+  /**
+   * Whether the restored reservation still misses the invoice it asked for at
+   * payment, because paid fulfillment issues none for a cancelled booking. No
+   * column says so: the request is sealed with the payment.
+   */
+  const isWithheldInvoiceOwed = Effect.fnUntraced(
+    function* (row: SafeReservationRow) {
+      const { activePaymentAttemptId, id, reservationState } = row;
+      if (
+        !activePaymentAttemptId ||
+        reservationState !== "confirmed" ||
+        !isFulfilledReservation(row) ||
+        !(yield* reservations.findLastCancelledAt(id))
+      ) {
+        return false;
+      }
+      return yield* restoredInvoices.isRequestedAtPayment(
+        activePaymentAttemptId
+      );
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning(
+        "The restored reservation's requested invoice could not be read.",
+        cause
+      ).pipe(Effect.as(false))
+    )
+  );
+
+  const loadRestorationOwed = Effect.fnUntraced(function* (
+    row: SafeReservationRow,
+    latestInvoice: ReservationInvoiceStanding | null
+  ) {
+    const email = row.restorationEmailOwed;
+    const invoice =
+      row.restorationInvoiceOwed ||
+      (latestInvoice === null && (yield* isWithheldInvoiceOwed(row)));
+    return email || invoice ? { email, invoice } : null;
+  });
 
   const loadLiveReservation = Effect.fn(
     "AdministrationService.loadLiveReservation"
@@ -763,14 +823,13 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
   const loadReservationListScope = Effect.fn(
     "AdministrationService.loadReservationListScope"
   )(function* <E = never>(
-    input: AdministrationReservationExportInput & ReservationFamilyExclusion,
+    input: AdministrationReservationExportInput,
     policy: ProviderReadPolicy<E> = degradeProviderRead
   ) {
     const dateRange = getAdministrationReservationDateRange(input);
     const dateReservations = yield* loadReservationRangeMap(dateRange, policy);
     const conditions: (SQL | undefined)[] = [
       input.includePassDays ? undefined : isNull(workspaceReservations.passId),
-      excludeReservationFamily(input.excludedType),
     ];
     if (input.customerId) {
       conditions.push(
@@ -931,8 +990,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
    */
   const loadSameDateRows = Effect.fnUntraced(function* (
     row: SafeReservationRow,
-    liveReservation: DotyposReservation | null,
-    excludedType: AdministrationReservationFamily | undefined
+    liveReservation: DotyposReservation | null
   ) {
     if (!liveReservation) return [];
     const date = getReservationDate(liveReservation, row.reservationDetails);
@@ -950,10 +1008,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
       .select(safeReservationSelection)
       .from(workspaceReservations)
       .where(
-        and(
-          inArray(workspaceReservations.dotyposReservationId, reservationIds),
-          excludeReservationFamily(excludedType)
-        )
+        inArray(workspaceReservations.dotyposReservationId, reservationIds)
       )
       .orderBy(desc(workspaceReservations.updatedAt))
       .limit(4)
@@ -1025,15 +1080,11 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
   });
 
   const loadReservation = Effect.fn("AdministrationService.loadReservation")(
-    function* (
-      id: WorkspaceReservationId,
-      relatedReservations?: ReservationFamilyExclusion
-    ) {
+    function* (id: WorkspaceReservationId) {
       const [reservationRow] = yield* db
         .select({
           ...safeReservationSelection,
           authorAccountId: workspaceReservations.authorAccountId,
-          passId: workspaceReservations.passId,
           dotyposCancellationSeenAt:
             workspaceReservations.dotyposCancellationSeenAt,
           cancellationEmailSentAt:
@@ -1050,9 +1101,9 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         cancellationEmailSentAt,
         checkoutSessionKey,
         dotyposCancellationSeenAt,
-        passId,
         ...row
       } = reservationRow;
+      const { passId } = row;
 
       const {
         accessRows,
@@ -1088,8 +1139,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
               providerCredentialId:
                 reservationAccessGrants.providerCredentialId,
               accessName: reservationAccessGrants.accessName,
-              scheduledStartsAt:
-                reservationAccessGrants.scheduledAccessStartsAt,
               startsAt: reservationAccessGrants.accessStartsAt,
               endsAt: reservationAccessGrants.accessEndsAt,
               provisioningStartedAt:
@@ -1140,8 +1189,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
                   workspaceReservations.dotyposCustomerId,
                   row.dotyposCustomerId
                 ),
-                sql`${workspaceReservations.id} <> ${row.id}`,
-                excludeReservationFamily(relatedReservations?.excludedType)
+                sql`${workspaceReservations.id} <> ${row.id}`
               )
             )
             .orderBy(desc(workspaceReservations.updatedAt))
@@ -1151,11 +1199,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         { concurrency: 9 }
       );
 
-      const sameDateRows = yield* loadSameDateRows(
-        row,
-        live.reservation,
-        relatedReservations?.excludedType
-      );
+      const sameDateRows = yield* loadSameDateRows(row, live.reservation);
 
       const { otherCustomerReservations, sameDateReservations } =
         yield* Effect.all(
@@ -1207,10 +1251,9 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           ...row,
           dotyposStatus: live.reservation?.status,
         }),
-        operatorNotice: getReservationOperatorNotice(
-          row,
-          recoveryRows.at(-1)?.state
-        ),
+        operatorNotice: getReservationOperatorNotice(row, {
+          nexiRecoveryState: recoveryRows.at(-1)?.state,
+        }),
         timeline: mergeReservationHistory({
           durable: [
             ...buildTimeline(row),
@@ -1220,6 +1263,11 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
           ],
           history,
         }),
+        unsettledPayments: attemptRows.flatMap(({ id, unsettledProblem }) =>
+          unsettledProblem
+            ? [{ paymentAttemptId: id, problem: unsettledProblem }]
+            : []
+        ),
         paymentAttempts: attempts,
         orders,
         discounts: applicationRows.map((application) => ({
@@ -1257,6 +1305,9 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
             isInvoiceReplacedOnRestoration(invoice) &&
             (yield* isInvoiceReissuedOnRestore(row.id)),
         },
+        restorationOwed: passId
+          ? null
+          : yield* loadRestorationOwed(row, invoice),
         invoice,
       } satisfies AdministrationReservationDetail;
     }

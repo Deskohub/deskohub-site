@@ -11,6 +11,7 @@ import {
   gt,
   inArray,
   isNull,
+  lte,
   notExists,
   notInArray,
   or,
@@ -63,10 +64,18 @@ import {
 } from "../../../../db/schema/auth";
 
 /**
- * How long a gift stays untouched after its pass ended and its last payment
- * activity. The provider reports a late payment within minutes or hours.
+ * How long a login stays after the last thing that could need it: the end of
+ * an unpaid gift's pass, its last payment activity, or the failure of a staff
+ * change. The provider reports a late payment within minutes or hours.
  */
-const latePaymentAllowance = { hours: 30 * 24 } as const;
+const settledAllowance = { hours: 30 * 24 } as const;
+
+/**
+ * How far a login's creation can lie from the staff change that created it.
+ * One transaction records both, but the change's time can be read before the
+ * recipient's Dotypos customer and the free places are.
+ */
+const creationAllowance = "10 minutes";
 
 /** How many logins one daily run removes at most. */
 export const unusedGiftLoginBatchSize = 25;
@@ -112,12 +121,28 @@ export const accountRecordColumns = [
   workspaceReservations.authorAccountId,
 ] as const;
 
+/** The outer pass row has no day left whose booking could still be released. */
+const hasReleasedDays = (db: WorkspaceDatabaseClient) =>
+  notExists(
+    db
+      .select({ id: workspaceReservations.id })
+      .from(workspaceReservations)
+      .where(
+        and(
+          eq(workspaceReservations.passId, passPurchases.id),
+          notInArray(workspaceReservations.reservationState, [
+            "cancelled",
+            "hold_expired",
+          ])
+        )
+      )
+  );
+
 /** The outer pass row is a gift that ended unpaid and can't be paid any more. */
 const giftEndedUnpaid = (
   db: WorkspaceDatabaseClient,
-  now: Temporal.Instant
+  settledBefore: Temporal.Instant
 ) => {
-  const settledBefore = now.subtract(latePaymentAllowance);
   const endedBy = plainDateStringSchema.make(
     getWorkspaceDate(settledBefore).toString()
   );
@@ -165,33 +190,66 @@ const giftEndedUnpaid = (
         .where(eq(fioPaymentSettlements.orderId, passPurchases.id))
     ),
     // An Unlimited pass's days are released first.
-    notExists(
-      db
-        .select({ id: workspaceReservations.id })
-        .from(workspaceReservations)
-        .where(
-          and(
-            eq(workspaceReservations.passId, passPurchases.id),
-            notInArray(workspaceReservations.reservationState, [
-              "cancelled",
-              "hold_expired",
-            ])
-          )
-        )
-    )
+    hasReleasedDays(db)
   );
 };
 
+/** The staff change failed for good. One that can be retried hasn't failed. */
+const changeFailed = (settledBefore: Temporal.Instant) =>
+  lte(passAdministrationChanges.failedAt, settledBefore);
+
 /**
- * The outer customer account has a login that a gift purchase provisioned,
- * that nobody ever signed in to, and that nothing needs: no records of its
- * own, and only gifts that ended unpaid.
+ * The outer pass row is a staff grant that was accepted and then failed in
+ * Dotypos. Its order stays complimentary, and nothing makes the pass valid.
+ */
+const grantFailed = (
+  db: WorkspaceDatabaseClient,
+  settledBefore: Temporal.Instant
+) =>
+  and(
+    eq(passPurchases.status, "void"),
+    isNull(passPurchases.giftIssuedAt),
+    isNull(passPurchases.giftClaimedAt),
+    exists(
+      db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(
+          and(
+            eq(orders.id, passPurchases.id),
+            eq(orders.paymentState, "complimentary"),
+            eq(orders.fulfillmentState, "failed")
+          )
+        )
+    ),
+    exists(
+      db
+        .select({ id: passAdministrationChanges.requestId })
+        .from(passAdministrationChanges)
+        .where(
+          and(
+            eq(passAdministrationChanges.passId, passPurchases.id),
+            sql`${passAdministrationChanges.change}->>'_tag' = 'grant'`,
+            changeFailed(settledBefore)
+          )
+        )
+    ),
+    hasReleasedDays(db)
+  );
+
+/**
+ * The outer customer account has a login that a gift purchase, a staff grant
+ * or a reassignment provisioned, that nobody ever signed in to, and that
+ * nothing needs: no records of its own, only passes that ended unpaid or were
+ * never granted, and only changes that failed to make it a holder.
  */
 const hasUnusedGiftLogin = (
   db: WorkspaceDatabaseClient,
   now: Temporal.Instant
 ) => {
+  const settledBefore = now.subtract(settledAllowance);
   const held = eq(passPurchases.holderAccountId, customerAccounts.id);
+  const { change, failedAt, requestedAt } = passAdministrationChanges;
   return and(
     isNull(customerAccounts.deletedAt),
     isNull(customerAccounts.dotyposCustomerId),
@@ -218,23 +276,59 @@ const hasUnusedGiftLogin = (
           .where(eq(column, customerAccounts.id))
       )
     ),
-    // A pass change names its holders inside the change itself.
+    // A pass change names its holders inside the change itself. The former
+    // holder had the pass, so only a failed new one is left unused.
     notExists(
       db
         .select({ id: passAdministrationChanges.requestId })
         .from(passAdministrationChanges)
         .where(
-          sql`${customerAccounts.id} in (
-            ${passAdministrationChanges.change}->>'holderAccountId',
-            ${passAdministrationChanges.change}->>'expectedHolderAccountId')`
+          or(
+            sql`${change}->>'expectedHolderAccountId' = ${customerAccounts.id}`,
+            and(
+              sql`${change}->>'holderAccountId' = ${customerAccounts.id}`,
+              or(isNull(failedAt), gt(failedAt, settledBefore))
+            )
+          )
         )
     ),
-    exists(db.select({ id: passPurchases.id }).from(passPurchases).where(held)),
+    // What provisioned the login. A failed change can also name one that was
+    // there before, which stays.
+    or(
+      exists(
+        db
+          .select({ id: passPurchases.id })
+          .from(passPurchases)
+          .where(and(held, giftEndedUnpaid(db, settledBefore)))
+      ),
+      exists(
+        db
+          .select({ id: passAdministrationChanges.requestId })
+          .from(passAdministrationChanges)
+          .where(
+            and(
+              sql`${change}->>'holderAccountId' = ${customerAccounts.id}`,
+              changeFailed(settledBefore),
+              sql`${customerAccounts.createdAt} between
+                ${requestedAt} - ${creationAllowance}::interval
+                and ${requestedAt} + ${creationAllowance}::interval`
+            )
+          )
+      )
+    ),
     notExists(
       db
         .select({ id: passPurchases.id })
         .from(passPurchases)
-        .where(and(held, sql`(${giftEndedUnpaid(db, now)}) is not true`))
+        .where(
+          and(
+            held,
+            sql`(${or(
+              giftEndedUnpaid(db, settledBefore),
+              grantFailed(db, settledBefore)
+            )}) is not true`
+          )
+        )
     )
   );
 };
@@ -244,7 +338,7 @@ const hasUnusedGiftLogin = (
  * path's order, the orders and then the account, so a late payment, a new
  * gift, a first sign-in or another run either commits first and is seen by
  * the recheck, or waits for this transaction. The account stays as a
- * tombstone, which the unpaid purchases keep naming.
+ * tombstone, which the purchases and pass changes keep naming.
  */
 const removeIfUnused = Effect.fn("AuthCleanup.removeUnusedGiftLogin")(
   function* (accountId: CustomerAccountId, now: Temporal.Instant) {
@@ -284,9 +378,9 @@ const removeIfUnused = Effect.fn("AuthCleanup.removeUnusedGiftLogin")(
 );
 
 /**
- * Removes the logins that unpaid gifts left for people who never signed in,
- * oldest first and at most `unusedGiftLoginBatchSize` per run. Returns how
- * many it removed.
+ * Removes the logins that unpaid gifts and failed staff changes left for
+ * people who never signed in, oldest first and at most
+ * `unusedGiftLoginBatchSize` per run. Returns how many it removed.
  *
  * It doesn't run account deletion, which expires the Dotypos customer and
  * clears cards, the avatar and the PostHog person. A login that never signed

@@ -5,16 +5,12 @@ import {
 } from "@deskohub/dotypos";
 import { passValidityEnd } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
 import {
-  ambiguousPassDayHoldCode,
-  givenAwayPassDayCode,
-  rejectedPassDayHoldCode,
-} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
-import {
   type PassTier,
   unlimitedPassDays,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { unconfirmedHoldCreationLifetime } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   currentInstant,
@@ -24,6 +20,7 @@ import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Data, Effect, Array as EffectArray, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { type passPurchases, workspaceReservations } from "../../../db/schema";
+import { holdOutcomeColumns } from "../../reservation/backend/hold-outcome";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
 import {
   hasUnlimitedPassDayMarker,
@@ -269,14 +266,12 @@ export const attemptUnlimitedPassHolds = Effect.fn("attemptUnlimitedPassHolds")(
     const { matches } = yield* observePassDayHolds(
       purchase,
       rows.filter(
-        (row) =>
-          !row.dotyposReservationId &&
-          row.failureCode !== ambiguousPassDayHoldCode
+        (row) => !row.dotyposReservationId && row.holdOutcome !== "ambiguous"
       ),
       booked && spanOf(rows)
     );
     const attachHold = Effect.fnUntraced(function* (row: PassDay) {
-      if (row.failureCode === ambiguousPassDayHoldCode) {
+      if (row.holdOutcome === "ambiguous") {
         return yield* new UnlimitedPassHoldsUnavailable({
           reason: "unfinished",
         });
@@ -353,7 +348,7 @@ export const attemptUnlimitedPassHolds = Effect.fn("attemptUnlimitedPassHolds")(
                   yield* db
                     .update(workspaceReservations)
                     .set({
-                      failureCode: rejectedPassDayHoldCode,
+                      ...holdOutcomeColumns("rejected"),
                       reservationState: "hold_expired",
                       reservationHoldExpiredAt: failedAt,
                       updatedAt: failedAt,
@@ -464,20 +459,32 @@ export const findMarkedPassDayBookings = Effect.fnUntraced(function* (
 });
 
 /**
+ * Whether a booking Workspace asked for and can't find was never made. A lost
+ * request can still arrive late, so the day waits as long as an ordinary hold.
+ */
+const isBookingNeverMade = (
+  { passDayHoldRequestedAt }: PassDay,
+  checkedAt: Temporal.Instant
+) =>
+  passDayHoldRequestedAt !== null &&
+  Temporal.Instant.compare(
+    checkedAt,
+    passDayHoldRequestedAt.add(unconfirmedHoldCreationLifetime)
+  ) >= 0;
+
+/**
  * The one booking whose cancellation ends the day. A day that got two bookings
  * waits until staff cancelled all but one, and until Dotypos shows them all:
  * a booking it leaves out may still hold a seat.
  */
 const findBookingToRelease = (
-  { failureCode }: PassDay,
+  { holdOutcome }: PassDay,
   bookings: readonly DotyposReservation[]
 ) => {
-  if (failureCode !== ambiguousPassDayHoldCode)
-    return bookings.length === 1 ? bookings[0] : undefined;
+  if (bookings.length <= 1)
+    return holdOutcome === "ambiguous" ? undefined : bookings[0];
   const live = bookings.filter(({ status }) => status !== "CANCELLED");
-  return bookings.length > 1 && live.length <= 1
-    ? (live[0] ?? bookings[0])
-    : undefined;
+  return live.length <= 1 ? (live[0] ?? bookings[0]) : undefined;
 };
 
 /**
@@ -488,8 +495,8 @@ const findBookingToRelease = (
  *
  * Runs under the pass fulfillment section. Returns the dates still unresolved,
  * for staff to check: every day that did not end. An uncertain POST keeps its
- * day allocated until it is observed, and one with two bookings waits until
- * staff cancel the extra ones.
+ * day allocated until its booking is observed, or for a day when none ever is.
+ * A day with two bookings waits until staff cancel the extra ones.
  */
 export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
   function* (
@@ -610,31 +617,56 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
       isReleased(day, day.serviceDate)
     );
     const observable = unattached.filter(
-      ({ failureCode }) => failureCode !== ambiguousPassDayHoldCode
+      ({ holdOutcome }) => holdOutcome !== "ambiguous"
     );
+    const checkedAt = yield* currentInstant;
     const lookup = yield* Effect.result(
       observePassDayHolds(purchase, observable, spanOf(observable))
     );
     const observed = Result.isSuccess(lookup)
       ? lookup.success.matches
       : undefined;
+    // Staff may have edited one of a day's two bookings, so a day that has an
+    // unedited one is looked up by its marker as well.
     const edited = yield* findMarkedPassDayBookings(
       unattached.filter(
         (day) =>
           day.passDayHoldRequestedAt &&
-          (day.failureCode === ambiguousPassDayHoldCode ||
-            observed?.get(day.id)?.length === 0)
+          (day.holdOutcome === "ambiguous" || observed)
       )
     );
     const releaseUnattached = Effect.fnUntraced(function* (day: PassDay) {
       if (!day.passDayHoldRequestedAt)
         return yield* endReleasedPassDay(day, undefined, yield* currentInstant);
-      const matches = observed?.get(day.id) ?? [];
-      const booking = findBookingToRelease(
-        day,
-        matches.length > 0 ? matches : (edited.get(day.id) ?? [])
-      );
-      if (!booking) return false;
+      const marked = edited.get(day.id);
+      const bookings = [
+        ...new Map(
+          [...(observed?.get(day.id) ?? []), ...(marked ?? [])].map(
+            (found) => [found.id, found] as const
+          )
+        ).values(),
+      ];
+      const booking = findBookingToRelease(day, bookings);
+      if (!booking) {
+        // Both are live, so staff must be told, even when one was edited.
+        if (bookings.length > 1)
+          yield* recordAmbiguousPassDayHolds(db, [
+            {
+              passId: purchase.id,
+              serviceDate: day.serviceDate,
+              holdGeneration: day.passDayHoldGeneration,
+              holdRequestedAt: day.passDayHoldRequestedAt,
+            },
+          ]);
+        // Both lookups answered, and neither showed a booking.
+        const isMissing =
+          day.holdOutcome !== "ambiguous" &&
+          marked !== undefined &&
+          bookings.length === 0;
+        return isMissing && isBookingNeverMade(day, checkedAt)
+          ? yield* endReleasedPassDay(day, undefined, yield* currentInstant)
+          : false;
+      }
       // Keep the number even if the request is interrupted.
       const [claimed] = yield* db
         .update(workspaceReservations)
@@ -665,9 +697,10 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
       ],
       ({ day, release }) =>
         release.pipe(
-          Effect.catch(() =>
+          Effect.catch((cause) =>
             Effect.logWarning(
-              "Unlimited pass day release needs reconciliation"
+              "Unlimited pass day release needs reconciliation",
+              { cause }
             ).pipe(Effect.as(false))
           ),
           Effect.map((ended) => (ended ? [] : [day.serviceDate]))
@@ -700,7 +733,7 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
         if (givenAway.length === 0) return;
         yield* db
           .update(workspaceReservations)
-          .set({ failureCode: givenAwayPassDayCode })
+          .set({ ...holdOutcomeColumns("given_away") })
           .where(
             and(
               eq(workspaceReservations.passId, purchase.id),

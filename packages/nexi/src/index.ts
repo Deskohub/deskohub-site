@@ -11,17 +11,16 @@ export {
   isDeclinedNexiPaymentOperation,
   isFailedNexiPaymentOperation,
   isNexiFailureResult,
+  summarizeNexiReturns,
 } from "./payment-operations";
 export type { NexiRefundSummary } from "./refunds";
 export {
   isNexiRefundOperation,
   isSuccessfulNexiRefund,
-  summarizeNexiRefunds,
 } from "./refunds";
 export type {
   CreateHostedPaymentPageInput,
   CreateMerchantInitiatedPaymentInput,
-  CreateMerchantInitiatedPaymentResult,
   DeactivateNexiContractInput,
   GetNexiOperationInput,
   GetNexiOrderInput,
@@ -45,12 +44,12 @@ export type {
   NexiOrderId,
   NexiPaymentCircuit,
   NexiPaymentMetadata,
+  NexiPaymentMoney,
   NexiScheduledContractEnrollment,
   NexiWebhookEventId,
   NexiWebhookEventIdentity,
   NexiWebhookEventIdentitySource,
   NexiWebhookNotification,
-  NexiWebhookOperation,
   NexiWebhookSecurityTokenCheck,
   NexiWebhookSecurityTokenStatus,
   PaymentOutcomeStatus,
@@ -76,7 +75,6 @@ export {
   NexiWebhookEventIdSchema,
   NexiWebhookNotificationSchema,
   NexiWebhookOperationSchema,
-  nexiContractFrequencyDays,
   nexiContractTypes,
   nexiMinorUnitExponent,
   nexiPaymentCircuits,

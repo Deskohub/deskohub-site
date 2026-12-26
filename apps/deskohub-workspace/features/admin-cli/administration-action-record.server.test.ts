@@ -11,8 +11,11 @@ import {
   CliServiceUnavailable,
   CliSessionId,
   CurrentAdministrationCaller,
+  dhwVersionHeader,
+  teamTableMinimumDhwVersion,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawal-administration.service";
 import {
   nameChangedRecord,
@@ -21,7 +24,7 @@ import {
 } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Effect, Exit, Layer, Option, type Schema } from "effect";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
@@ -30,14 +33,10 @@ import { AdministrationService } from "@/features/administration/administration.
 import { UnusedAdministrationCustomerDirectory } from "@/features/administration/customer-directory.test-utils";
 import { ReservationAccessAdministration } from "@/features/administration/reservation-access-administration.service";
 import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
-import {
-  AdministratorRoster,
-  LegacyAdministratorBackfill,
-} from "@/features/administrators";
+import { AdministratorRoster } from "@/features/administrators";
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
-import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { withdrawalIdSchema } from "@/features/withdrawal/withdrawal-identifiers";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
@@ -147,7 +146,6 @@ const serve = ({
   idempotency = {},
   invoices = {},
   standalone = {},
-  backfill = {},
   withdrawals = {},
 }: {
   readonly channel?: AdministrationChannel;
@@ -156,7 +154,6 @@ const serve = ({
   readonly idempotency?: Partial<AdministrationRequestLedger["Service"]>;
   readonly invoices?: Partial<InvoiceAdministrationService["Service"]>;
   readonly standalone?: Partial<StandaloneAccessCodeAdministration["Service"]>;
-  readonly backfill?: Partial<ReservationProductDetailsBackfill["Service"]>;
   readonly withdrawals?: Partial<WithdrawalService["Service"]>;
 }) =>
   HttpRouter.toWebHandler(
@@ -176,15 +173,14 @@ const serve = ({
           DiscountMutationSettlement.Live,
           Layer.mock(AdministrationService, {}),
           Layer.mock(ReservationAdministrationService, {}),
-          Layer.mock(ReservationProductDetailsBackfill, backfill),
           Layer.mock(AdministratorRoster, {}),
-          Layer.mock(LegacyAdministratorBackfill, {}),
           Layer.mock(ReservationAccessAdministration, {}),
           Layer.mock(DiscountAdministration, {}),
           GrantedAdministrator,
           UnusedAdministrationCustomerDirectory,
           Layer.mock(WithdrawalService, withdrawals),
           Layer.mock(PassWithdrawalAdministration, {}),
+          Layer.mock(PassChangeAdministration, {}),
           Layer.mock(CampaignOperations, {}),
           NodeHttpServer.layerHttpServices
         )
@@ -203,6 +199,7 @@ const call = (
       headers: {
         authorization: "Bearer synthetic",
         "content-type": "application/json",
+        [dhwVersionHeader]: teamTableMinimumDhwVersion,
       },
     })
   );
@@ -352,92 +349,32 @@ describe("administration action record", () => {
     expect(events).toEqual([]);
   });
 
-  describe("for an operation whose preview is its dry run", () => {
-    const serveBackfill = () => {
+  test.each([
+    ["/reservations/product-details-backfill", { dryRun: false, after: null }],
+    [
+      "/administrators/legacy-backfill",
+      { legacyUsername: "synthetic-admin", email: "", dryRun: false },
+    ],
+  ])(
+    "tells a dhw that still offers the removed %s to update, and records nothing",
+    async (path, payload) => {
       const { events, layer } = makeActionLog();
-      const handler = serve({
-        actionLog: layer,
-        backfill: {
-          runBatch: () =>
-            Effect.sync(() => {
-              events.push({ event: "operation" });
-              return {
-                updated: 1,
-                alreadyComplete: 0,
-                unresolved: [],
-                nextCursor: null,
-              };
-            }).pipe(Effect.tap(() => reportVerdict("changed"))),
-        },
-      });
-      const runBatch = (payload: Schema.Json) =>
-        call(handler, {
-          path: "/reservations/product-details-backfill",
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      return { events, runBatch };
-    };
-    const startOf = {
-      event: "start",
-      operation: "administration.backfillReservationProductDetails",
-      changedRecordId: null,
-      channel: sessionChannel,
-    } as const;
+      const handler = serve({ actionLog: layer });
 
-    test("leaves a dry run unrecorded, as it changes nothing", async () => {
-      const { events, runBatch } = serveBackfill();
-
-      const response = await runBatch({ dryRun: true, after: null });
-
-      expect(response.status).toBe(200);
-      expect(events).toEqual([{ event: "operation" }]);
-    });
-
-    test("records the run that writes", async () => {
-      const { events, runBatch } = serveBackfill();
-
-      const response = await runBatch({ dryRun: false, after: null });
-
-      expect(response.status).toBe(200);
-      expect(events).toEqual([
-        startOf,
-        { event: "operation" },
-        { event: "finish", end: { outcome: "succeeded" } },
-      ]);
-    });
-
-    test("records a request whose payload doesn't decode, whatever its dryRun", async () => {
-      const { events, runBatch } = serveBackfill();
-
-      const response = await runBatch({
-        dryRun: true,
-        after: null,
-        limit: 10,
+      const response = await call(handler, {
+        path,
+        method: "POST",
+        body: JSON.stringify(payload),
       });
 
-      expect(response.status).toBe(400);
-      expect(events[0]).toEqual(startOf);
-      expect(events).not.toContainEqual({ event: "operation" });
-    });
-  });
-
-  test("records a dryRun key an operation without a dry run doesn't declare", async () => {
-    const { events, layer } = makeActionLog();
-    const handler = serve({ actionLog: layer });
-
-    await call(handler, {
-      ...renameSession,
-      body: JSON.stringify({ clientName: "Renamed", dryRun: true }),
-    });
-
-    expect(events[0]).toEqual({
-      event: "start",
-      operation: "administration.renameSession",
-      changedRecordId: sessionChannel.sessionId,
-      channel: sessionChannel,
-    });
-  });
+      expect(response.status).toBe(503);
+      const refusal = Schema.decodeUnknownSync(CliServiceUnavailable)(
+        await response.json()
+      );
+      expect(refusal.message).toContain("dhw update");
+      expect(events).toEqual([]);
+    }
+  );
 
   test("records a declared failure by its tag", async () => {
     const { events, layer } = makeActionLog();

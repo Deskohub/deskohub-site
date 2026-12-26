@@ -1,26 +1,35 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import {
+  AdministrationAccountId,
+  AdministrationPassId,
+  AdministrationPaymentAttemptId,
+  AdministrationTrimmedDotyposCustomerId,
+  AdministrationTrimmedDotyposTableId,
+  AdministrationWorkspaceReservationId,
+} from "@deskohub/workspace-admin-api/identifiers";
+import {
+  AdministrationHeldPassChange,
+  AdministrationPassProduct,
+  AdministrationPassWithdrawal,
+  AdministrationPassWithdrawalDay,
+} from "@deskohub/workspace-admin-api/passes";
+import {
+  AdministrationPaymentAttemptState,
+  AdministrationPaymentRefundState,
+  AdministrationUnsettledPaymentProblem,
+} from "@deskohub/workspace-admin-api/payment-attempts";
+import {
+  AdministrationWithdrawalRetryOutcome,
+  AdministrationWithdrawalSettlement,
+  AdministrationWithdrawalStep,
+} from "@deskohub/workspace-admin-api/withdrawals";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
-// The domain package stays outside the contract, so the identifiers it
-// brands are restated here under the same brands.
-const PassId = Schema.String.check(Schema.isUUID()).pipe(
-  Schema.brand("OrderId")
-);
-const PassCustomerId = Schema.Trim.check(Schema.isNonEmpty()).pipe(
-  Schema.brand("DotyposCustomerId")
-);
-const PassTableId = Schema.Trim.check(Schema.isNonEmpty()).pipe(
-  Schema.brand("DotyposTableId")
-);
-const PassReservationId = Schema.NonEmptyString.pipe(
-  Schema.brand("WorkspaceReservationId")
-);
-const PassPaymentAttemptId = Schema.NonEmptyString.pipe(
-  Schema.brand("PaymentAttemptId")
-);
+// The domain package stays outside the contract, so what only the domain
+// brands is restated here under the same brands.
 const PassLegalEvidenceEventId = Schema.NonEmptyString.pipe(
   Schema.brand("LegalEvidenceEventId")
 );
@@ -37,7 +46,6 @@ const PassMoney = Schema.Struct({
   currency: Schema.String,
 });
 
-const PassProduct = Schema.Literals(["entry-pack", "unlimited"]);
 const PassTier = Schema.Literals([
   "open-space",
   "reserved-desk",
@@ -65,7 +73,7 @@ const PassStatus = Schema.Literals([
 
 /** Which passes the administrator lists, and the page to show. */
 export const AdminPassListRequest = Schema.Struct({
-  product: Schema.optionalKey(PassProduct),
+  product: Schema.optionalKey(AdministrationPassProduct),
   tier: Schema.optionalKey(PassTier),
   status: Schema.optionalKey(PassStatus),
   source: Schema.optionalKey(
@@ -81,7 +89,7 @@ export const AdminPassListRequest = Schema.Struct({
 
 /** A pass holder or buyer, named when their Dotypos profile was read. */
 const AdminPassParty = Schema.Struct({
-  customerId: Schema.NullOr(PassCustomerId),
+  customerId: Schema.NullOr(AdministrationTrimmedDotyposCustomerId),
   name: Schema.NullOr(
     Schema.Struct({
       displayName: Schema.String,
@@ -95,8 +103,8 @@ const AdminPassParty = Schema.Struct({
 
 /** A pass as the Admin UI lists it. */
 export const AdminPassSummary = Schema.Struct({
-  id: PassId,
-  product: PassProduct,
+  id: AdministrationPassId,
+  product: AdministrationPassProduct,
   tier: PassTier,
   entryCount: Schema.NullOr(Schema.Literals([5, 10])),
   entriesLeft: Schema.NullOr(Schema.Int),
@@ -106,6 +114,8 @@ export const AdminPassSummary = Schema.Struct({
   accessEndsOn: Schema.NullOr(PassDate),
   day: Schema.NullOr(Schema.Int),
   complimentary: Schema.Boolean,
+  /** Staff have to settle money of its payment. Absent when they don't. */
+  paymentNeedsReview: Schema.optionalKey(Schema.Boolean),
   claimed: Schema.NullOr(Schema.Boolean),
   holder: AdminPassParty,
   buyer: Schema.NullOr(AdminPassParty),
@@ -120,24 +130,30 @@ export const AdminPassPage = Schema.Struct({
   searchIncomplete: Schema.Boolean,
 });
 
-export const AdminPassRequest = Schema.Struct({ passId: PassId });
+export const AdminPassRequest = Schema.Struct({ passId: AdministrationPassId });
 
-const PassWithdrawalProduct = { passId: PassId, product: PassProduct };
+const PassWithdrawalProduct = {
+  passId: AdministrationPassId,
+  product: AdministrationPassProduct,
+};
+
+/** A day whose booking is still in Dotypos, why, and where to find it there. */
+const UnreleasedPassDay = Schema.Struct({
+  date: PassDate,
+  reason: AdministrationPassWithdrawalDay.fields.reason,
+  bookedOn: Schema.Array(PassDate),
+});
 
 /** A customer's withdrawal from a pass, how far it got and what holds it up. */
 export const AdminPassWithdrawal = Schema.Struct({
   ...PassWithdrawalProduct,
   submittedAt: Instant,
   refundAmount: PassMoney,
-  settlement: Schema.Literals(["settled", "in_progress", "needs_attention"]),
+  settlement: AdministrationWithdrawalSettlement,
   steps: Schema.Array(
     Schema.Struct({
-      step: Schema.Literals([
-        "receipt",
-        "operator_notice",
-        "contract_cancellation",
-      ]),
-      status: Schema.Literals(["done", "failed", "pending"]),
+      step: AdministrationWithdrawalStep.fields.step,
+      status: AdministrationWithdrawalStep.fields.status,
       doneAt: Schema.NullOr(Instant),
       attempts: Schema.Int,
       failureCode: Schema.NullOr(Schema.String),
@@ -145,22 +161,8 @@ export const AdminPassWithdrawal = Schema.Struct({
     })
   ),
   isHeldUp: Schema.Boolean,
-  blocker: Schema.NullOr(
-    Schema.Literals(["pass-change", "dotypos-unavailable"])
-  ),
-  days: Schema.Array(
-    Schema.Struct({
-      date: PassDate,
-      reason: Schema.Literals([
-        "not-cancelled",
-        "moved-to-kept-day",
-        "two-bookings",
-        "booking-not-found",
-        "desk-move",
-      ]),
-      bookedOn: Schema.Array(PassDate),
-    })
-  ),
+  blocker: AdministrationPassWithdrawal.fields.blocker,
+  days: Schema.Array(UnreleasedPassDay),
   givenAwayDays: Schema.Array(
     Schema.Struct({ date: PassDate, bookedOn: Schema.Array(PassDate) })
   ),
@@ -174,14 +176,43 @@ export const AdminHeldPassWithdrawals = Schema.Struct({
   ),
 });
 
+/** The oldest held-up pass changes; `total` counts all of them. */
+export const AdminHeldPassChanges = Schema.Struct({
+  total: Schema.Int,
+  changes: Schema.Array(
+    Schema.Struct({
+      passId: AdministrationPassId,
+      product: AdministrationPassProduct,
+      change: AdministrationHeldPassChange.fields.change,
+      requestedAt: Instant,
+      lastAttemptAt: Schema.NullOr(Instant),
+      isBeingUndone: Schema.Boolean,
+      days: Schema.Array(PassDate),
+      undecidedBookings: Schema.Array(
+        Schema.Struct({
+          reservationId: AdministrationWorkspaceReservationId,
+          day: PassDate,
+        })
+      ),
+    })
+  ),
+});
+
+/** Ended passes that still have bookings; `total` counts all of them. */
+export const AdminUnreleasedPasses = Schema.Struct({
+  total: Schema.Int,
+  passes: Schema.Array(
+    Schema.Struct({
+      passId: AdministrationPassId,
+      validFrom: PassDate,
+      days: Schema.Array(UnreleasedPassDay),
+    })
+  ),
+});
+
 /** What retrying a pass withdrawal did, and how it stands now. */
 export const AdminPassWithdrawalRetryResult = Schema.Struct({
-  outcome: Schema.Literals([
-    "settled",
-    "failed",
-    "already_settled",
-    "in_progress",
-  ]),
+  outcome: AdministrationWithdrawalRetryOutcome,
   withdrawal: AdminPassWithdrawal,
 });
 
@@ -207,7 +238,7 @@ export const AdminPassDetail = Schema.Struct({
     "fulfilled",
     "failed",
   ]),
-  activePaymentAttemptId: Schema.NullOr(PassPaymentAttemptId),
+  activePaymentAttemptId: Schema.NullOr(AdministrationPaymentAttemptId),
   createdAt: Instant,
   paidAt: Schema.NullOr(Instant),
   coffee: Schema.Boolean,
@@ -216,18 +247,11 @@ export const AdminPassDetail = Schema.Struct({
   ),
   attempts: Schema.Array(
     Schema.Struct({
-      id: PassPaymentAttemptId,
-      state: Schema.Literals([
-        "created",
-        "pending",
-        "paid",
-        "failed",
-        "cancelled",
-        "expired",
-      ]),
+      id: AdministrationPaymentAttemptId,
+      state: AdministrationPaymentAttemptState,
       provider: Schema.Literals(["nexi", "mock", "fio", "internal"]),
       providerOrderId: Schema.NullOr(Schema.String),
-      refundState: Schema.Literals(["not_required", "required", "refunded"]),
+      refundState: AdministrationPaymentRefundState,
       refundTargetValue: Schema.NullOr(Schema.Int),
       refundedAmountValue: Schema.NullOr(Schema.Int),
       refundedAt: Schema.NullOr(Instant),
@@ -235,6 +259,13 @@ export const AdminPassDetail = Schema.Struct({
       exponent: Schema.Int,
       currency: Schema.String,
       createdAt: Instant,
+      /**
+       * Why money Nexi reports of an unpaid payment needs staff, or null when
+       * it doesn't. Absent from a backend that predates it.
+       */
+      unsettledProblem: Schema.optionalKey(
+        Schema.NullOr(AdministrationUnsettledPaymentProblem)
+      ),
     })
   ),
   consent: Schema.Array(
@@ -247,6 +278,7 @@ export const AdminPassDetail = Schema.Struct({
       acknowledgements: Schema.NullOr(
         Schema.Struct({
           earlyPerformanceConsent: Schema.optionalKey(Schema.Literal(true)),
+          /** The flags of one product are read by older websites only. */
           entryPackEarlyStartRequested: Schema.optionalKey(
             Schema.Literal(true)
           ),
@@ -269,15 +301,15 @@ export const AdminPassDetail = Schema.Struct({
   claims: Schema.Array(
     Schema.Struct({
       date: PassDate,
-      reservationId: PassReservationId,
+      reservationId: AdministrationWorkspaceReservationId,
       status: Schema.Literals(["reserved", "consumed", "released"]),
     })
   ),
   days: Schema.Array(
     Schema.Struct({
-      id: PassReservationId,
+      id: AdministrationWorkspaceReservationId,
       date: Schema.NullOr(PassDate),
-      tableId: Schema.NullOr(PassTableId),
+      tableId: Schema.NullOr(AdministrationTrimmedDotyposTableId),
       accessIssued: Schema.Boolean,
       status: Schema.Literals([
         "draft",
@@ -296,8 +328,8 @@ export const AdminPassDetail = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       date: Schema.NullOr(PassDate),
-      sourceTableId: PassTableId,
-      targetTableId: PassTableId,
+      sourceTableId: AdministrationTrimmedDotyposTableId,
+      targetTableId: AdministrationTrimmedDotyposTableId,
       requestedAt: Instant,
       attachedAt: Schema.NullOr(Instant),
       ambiguousAt: Schema.NullOr(Instant),
@@ -306,7 +338,10 @@ export const AdminPassDetail = Schema.Struct({
   ),
   /** Desk names Dotypos gives the pass's tables; empty when Dotypos can't answer. */
   deskLabels: Schema.Array(
-    Schema.Struct({ tableId: PassTableId, label: Schema.String })
+    Schema.Struct({
+      tableId: AdministrationTrimmedDotyposTableId,
+      label: Schema.String,
+    })
   ),
   /** Absent without a withdrawal, and from a backend that predates it. */
   withdrawalProgress: Schema.optionalKey(AdminPassWithdrawal),
@@ -319,7 +354,7 @@ export const AdminPassLookup = Schema.Union([
 ]);
 
 export const AdminCustomerPassesRequest = Schema.Struct({
-  customerId: PassCustomerId,
+  customerId: AdministrationTrimmedDotyposCustomerId,
 });
 
 /** The passes a customer holds, those they bought for others, and what they spent. */
@@ -330,22 +365,18 @@ export const AdminCustomerPasses = Schema.Struct({
 });
 
 export const AdminReservationPassLinksRequest = Schema.Struct({
-  reservationIds: Schema.Array(PassReservationId).check(
+  reservationIds: Schema.Array(AdministrationWorkspaceReservationId).check(
     Schema.isMaxLength(500)
   ),
 });
 
 /** The pass each reservation was booked on; reservations without one are left out. */
 export const AdminReservationPassLink = Schema.Struct({
-  reservationId: PassReservationId,
-  product: PassProduct,
-  passId: PassId,
+  reservationId: AdministrationWorkspaceReservationId,
+  product: AdministrationPassProduct,
+  passId: AdministrationPassId,
 });
 
-const PassAccountId = Schema.Trim.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(255)
-).pipe(Schema.brand("CustomerAccountId"));
 const PassRefundValue = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })
 );
@@ -392,18 +423,18 @@ export const AdminPassChangeRequest = Schema.Struct({
     grant: { ...PassRecipient, selection: PassGrantSelection },
     reassign: {
       ...PassRecipient,
-      passId: PassId,
-      expectedHolderAccountId: PassAccountId,
+      passId: AdministrationPassId,
+      expectedHolderAccountId: AdministrationAccountId,
       expectedHolderVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
     },
     validity: {
-      passId: PassId,
+      passId: AdministrationPassId,
       expectedValidUntil: PassDate,
       lastDay: PassDate,
       refundValue: PassRefundValue,
     },
     cancel: {
-      passId: PassId,
+      passId: AdministrationPassId,
       expectedValidUntil: PassDate,
       refundValue: PassRefundValue,
       sendCancellationEmail: Schema.Boolean,
@@ -413,7 +444,7 @@ export const AdminPassChangeRequest = Schema.Struct({
 
 /** Where the change stands: done, failed at a provider, or still settling. */
 export const AdminPassChangeResult = Schema.Struct({
-  passId: PassId,
+  passId: AdministrationPassId,
   status: Schema.Literals(["completed", "failed", "pending"]),
 });
 
@@ -452,7 +483,7 @@ export class AdminPassesUnavailable extends Schema.TaggedError<AdminPassesUnavai
 
 /**
  * Pass administration: the pass list and search, one pass, a customer's
- * passes, the passes behind reservations, pass changes, and held-up pass
+ * passes, the passes behind reservations, pass changes, and held-up pass changes and
  * withdrawals with their retry. Every call needs a current administrator
  * grant.
  */
@@ -481,6 +512,14 @@ export class AdminPassesRpcs extends RpcGroup.make(
     payload: AdminPassChangeRequest,
     success: AdminPassChangeResult,
     error: Schema.Union([AdminPassChangeRefused, AdminPassesUnavailable]),
+  }),
+  Rpc.make("AdminPasses.listHeldChanges", {
+    success: AdminHeldPassChanges,
+    error: AdminPassesUnavailable,
+  }),
+  Rpc.make("AdminPasses.listUnreleased", {
+    success: AdminUnreleasedPasses,
+    error: AdminPassesUnavailable,
   }),
   Rpc.make("AdminPasses.listHeldWithdrawals", {
     success: AdminHeldPassWithdrawals,

@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "effect";
-import {
-  getReservationInvoiceBuyer,
-  reservationBillingSelectionSchema,
-} from "./reservation-billing-selection.i18n";
+import { reservationBillingSelectionSchema } from "./reservation-billing-selection.i18n";
+import { getReservationInvoiceBuyer } from "./reservation-invoice-buyer";
 
 const decodeBilling = Schema.decodeUnknownSync(
   reservationBillingSelectionSchema

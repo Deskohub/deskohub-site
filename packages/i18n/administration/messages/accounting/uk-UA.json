@@ -59,6 +59,7 @@
   "accountingInvoiceRetryDelivery": "Надіслати повторно",
   "accountingInvoiceRetryingDelivery": "Повторне надсилання…",
   "accountingInvoiceRetryDeliveryError": "Не вдалося повторно надіслати рахунок-фактуру.",
+  "accountingInvoiceRetryAlreadyAccepted": "Поштовий сервіс уже прийняв цей лист із рахунком-фактурою з попереднім вмістом, тому відхилив змінене повторне надсилання. Отримувач, найімовірніше, уже має його: спершу уточніть у нього. Протягом 24 годин після першої спроби повторне надсилання буде відхилено, а пізніше надійде ще одна копія.",
   "accountingInvoiceDetailEyebrow": "Рахунок-фактура",
   "accountingInvoiceDetailDescription": "{customerName} · {total}",
   "accountingInvoiceDetailPdfTitle": "PDF рахунку-фактури {invoiceNumber}",

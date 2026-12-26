@@ -42,12 +42,6 @@ type NewSettlement = Omit<
   "id" | "refundedAt"
 >;
 
-export type FioAccountSettlementPage = {
-  readonly accountKey: string;
-  readonly beforeId?: string;
-  readonly unlinkedOnly?: boolean;
-};
-
 export type FioStaffSettlement = FioPaymentSettlement & {
   readonly refundTargetValue: number | null;
   /** Staff can record that they sent the transfer back. */
@@ -194,9 +188,6 @@ interface IFioPaymentSettlementRepository {
     DatabaseQueryError,
     WorkspaceTransaction
   >;
-  readonly listForAccount: (
-    input: FioAccountSettlementPage
-  ) => Effect.Effect<readonly FioPaymentSettlement[], DatabaseQueryError>;
   readonly listPendingDispatch: (input: {
     readonly accountKey: string;
     readonly beforeId?: string | undefined;
@@ -329,26 +320,6 @@ export class FioPaymentSettlementRepository extends Context.Service<
             return settlement;
           }
         ),
-        listForAccount: ({ accountKey, beforeId, unlinkedOnly }) =>
-          db
-            .select()
-            .from(fioPaymentSettlements)
-            .where(
-              and(
-                eq(fioPaymentSettlements.accountKey, accountKey),
-                beforeId === undefined
-                  ? undefined
-                  : lt(fioPaymentSettlements.id, beforeId),
-                unlinkedOnly
-                  ? and(
-                      isNull(fioPaymentSettlements.orderId),
-                      eq(fioPaymentSettlements.disposition, "discrepancy")
-                    )
-                  : undefined
-              )
-            )
-            .orderBy(desc(fioPaymentSettlements.id))
-            .limit(100),
         listPendingDispatch: ({ accountKey, beforeId }) =>
           db
             .select({ settlement: fioPaymentSettlements })

@@ -1,6 +1,9 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
-import type { AgentToolErrorResult } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import {
+  type AgentToolErrorResult,
+  withEarlierBookingRelease,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { withMeetingRoomEarlySetup } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup-link";
 import { Cause, Match, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -102,6 +105,12 @@ const getToolErrorMessage = (
   error: AgentToolErrorResult["error"],
   locale: Locale
 ) =>
+  withEarlierBookingRelease(error, getToolErrorReason(error, locale), locale);
+
+const getToolErrorReason = (
+  error: AgentToolErrorResult["error"],
+  locale: Locale
+) =>
   Match.value(error).pipe(
     Match.discriminators("code")({
       date_out_of_range: ({ earliest, latest }) =>
@@ -115,6 +124,8 @@ const getToolErrorMessage = (
       rate_limited: () => m.bookingWidgetErrorRateLimited({}, { locale }),
       selection_unavailable: () =>
         m.bookingWidgetErrorSelectionUnavailable({}, { locale }),
+      entry_pack_unavailable: () =>
+        m.coworkEntryPackUnavailableDescription({}, { locale }),
       profile_incomplete: () =>
         m.bookingWidgetErrorProfileIncomplete({}, { locale }),
       account_unavailable: () =>

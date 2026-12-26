@@ -5,6 +5,7 @@ import {
   type ResendWebhookRequest,
 } from "@deskohub/workspace-rpc";
 import { Config, Effect, Layer, Option, Redacted } from "effect";
+import { answerFailure } from "./shared/answer-unavailable";
 import { ingestDeliveryReport } from "./shared/backend/email/delivery-reports";
 import { ResendWebhookConfig } from "./shared/backend/email/resend-webhook.config";
 import { verifyStandardWebhookRequest } from "./shared/backend/webhooks/standard-webhook-signature";
@@ -46,6 +47,16 @@ const resendConfig = Layer.effect(
   })
 );
 
+/** Keeps a refusal already worded; any other failure refuses with `code`. */
+const orRefused = (code: string) =>
+  answerFailure(
+    (error) =>
+      error instanceof EmailWebhookRefused
+        ? error
+        : new EmailWebhookRefused({ status: 500, code, logsOnly: true }),
+    (error) => error instanceof EmailWebhookRefused
+  );
+
 /**
  * Verifies a Resend delivery report over its exact body and Svix headers and
  * applies it. A missing configuration or a report a handler could not apply
@@ -61,6 +72,7 @@ export const receiveResendWebhook = (input: typeof ResendWebhookRequest.Type) =>
       Effect.logError("Resend webhook refused", {
         code: error.errorCode,
         eventId: error.eventId,
+        cause: error,
       })
     ),
     Effect.mapError(
@@ -76,15 +88,7 @@ export const receiveResendWebhook = (input: typeof ResendWebhookRequest.Type) =>
         })
     ),
     Effect.provide(resendConfig),
-    Effect.mapError((error) =>
-      error instanceof EmailWebhookRefused
-        ? error
-        : new EmailWebhookRefused({
-            status: 500,
-            code: "resend_webhook_configuration_failed",
-            logsOnly: true,
-          })
-    )
+    orRefused("resend_webhook_configuration_failed")
   );
 
 const verifyAndPollPostHog = Effect.fnUntraced(function* (
@@ -156,15 +160,7 @@ export const receivePostHogWebhook = (
   input: typeof PostHogEmailWebhookRequest.Type
 ) =>
   verifyAndPollPostHog(input).pipe(
-    Effect.mapError((error) =>
-      error instanceof EmailWebhookRefused
-        ? error
-        : new EmailWebhookRefused({
-            status: 500,
-            code: "posthog_webhook_processing_failed",
-            logsOnly: true,
-          })
-    )
+    orRefused("posthog_webhook_processing_failed")
   );
 
 export const EmailWebhookRpcHandlers = EmailWebhookRpcs.toLayer({

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { m } from "./i18n";
 import {
   getReservationAccessErrorMessage,
@@ -20,7 +21,7 @@ import { getAdministrationReservationTimelineCopy } from "./reservation-timeline
 describe("reservation presentation", () => {
   test("shows the API's English status label on English routes", () => {
     const status = getAdministrationReservationStatus({
-      failureCode: "payment_abandoned_after_provider_cutoff",
+      ...holdOutcomeColumns("payment_abandoned"),
       fulfillmentState: "not_started",
       fulfilledAt: null,
       paymentState: "expired",
@@ -64,6 +65,20 @@ describe("reservation presentation", () => {
     expect(
       getAdministrationReservationStatusNoteLabel("needs_refund", "cs-CZ")
     ).toBe("Čeká na vrácení peněz");
+    // Released websites reject a status note code they don't know.
+    expect(
+      getAdministrationReservationStatusNoteFields(
+        "needs_refund",
+        "confirmed_in_dotypos"
+      )
+    ).toEqual({
+      statusNote: getAdministrationReservationStatusNoteLabel(
+        "confirmed_in_dotypos",
+        "en-US"
+      ),
+      statusNoteCode: "needs_refund",
+      restorationNoteCode: "confirmed_in_dotypos",
+    });
     expect(getAdministrationReservationStatusNoteFields(null)).toEqual({
       statusNote: null,
       statusNoteCode: null,

@@ -144,6 +144,7 @@ const makeHarness = (options: {
           findById: mock(() => Effect.succeed(reservation)),
         }),
         Layer.mock(PaymentAttemptRepository, {
+          findNewestForReservation: () => Effect.succeed(displayableAttempt),
           findDisplayableForReservation: mock(() =>
             Effect.succeed(displayableAttempt)
           ),
@@ -238,6 +239,27 @@ describe("CheckoutStatusService for late payments", () => {
 
       expect(status.status).toBe("late_payment_checking");
       expect(status).not.toHaveProperty("tableMap");
+    });
+
+    test(`promises the refund of a ${state} late payment for a replaced booking`, async () => {
+      const status = await makeHarness({
+        reservation: { cancellationCause: "checkout_superseded" },
+        recovery: { state },
+      }).getStatus();
+
+      expect(status.status).toBe("late_payment_refund");
+    });
+
+    test(`promises no refund of a ${state} late payment while Dotypos keeps the replaced hold`, async () => {
+      const status = await makeHarness({
+        reservation: {
+          reservationState: "cancellation_failed",
+          cancellationCause: "checkout_superseded",
+        },
+        recovery: { state },
+      }).getStatus();
+
+      expect(status.status).toBe("late_payment_checking");
     });
   }
 

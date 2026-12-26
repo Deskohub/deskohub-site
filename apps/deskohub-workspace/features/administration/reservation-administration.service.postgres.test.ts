@@ -10,6 +10,7 @@ import {
 } from "@deskohub/dotypos";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -44,7 +45,7 @@ import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fu
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import {
   LatePaymentRecoveryRepository,
-  latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterRequestedCancellationFailureCode,
 } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -127,7 +128,7 @@ const makeCancellation = (
     /** Runs in the claim's transaction, after the claim, before it commits. */
     readonly afterClaim?: Effect.Effect<void>;
     /** Runs while Dotypos cancels, after the claim committed. */
-    readonly duringProviderCancel?: Effect.Effect<void>;
+    readonly duringProviderCancel?: Effect.Effect<void, DotyposUnavailable>;
   } = {}
 ) => {
   const repositories = requireKit().layer({
@@ -157,11 +158,11 @@ const makeCancellation = (
     WorkspaceReservationRepository,
     Effect.map(WorkspaceReservationRepository, (real) => ({
       ...real,
-      claimAdministrationCancellation: (
-        input: Parameters<typeof real.claimAdministrationCancellation>[0]
+      claimRequestedCancellation: (
+        input: Parameters<typeof real.claimRequestedCancellation>[0]
       ) =>
         (options.beforeClaim ?? Effect.void).pipe(
-          Effect.andThen(real.claimAdministrationCancellation(input)),
+          Effect.andThen(real.claimRequestedCancellation(input)),
           Effect.tap(() => options.afterClaim ?? Effect.void)
         ),
     }))
@@ -304,6 +305,7 @@ const makeRestoration = (
                           id: reservationId,
                           cancelledAt,
                           restoredAt: Temporal.Now.instant(),
+                          restorationEmailOwed: false,
                         })
                       )
                     )
@@ -311,9 +313,15 @@ const makeRestoration = (
                 : Effect.succeed("already_confirmed" as const);
             }),
             Effect.map((outcome) => ({
-              outcome,
-              email: "not_requested" as const,
-              access: "not_needed" as const,
+              result: {
+                outcome,
+                email: "not_requested" as const,
+                access: "not_needed" as const,
+              },
+              verdict:
+                outcome === "restored"
+                  ? ("changed" as const)
+                  : ("unchanged" as const),
             })),
             Effect.orDie
           ),
@@ -893,6 +901,7 @@ describe.skipIf(!testDatabase)(
               "cancellation time"
             ),
             restoredAt: Temporal.Now.instant(),
+            restorationEmailOwed: false,
           });
         });
 
@@ -1056,6 +1065,181 @@ describe.skipIf(!testDatabase)(
           returned_count: 2,
         },
       ]);
+    });
+
+    test("records a cancellation whose own write failed after Dotypos cancelled, then its retry", async () => {
+      const { reservation, invoice } =
+        await requireKit().issueReservationInvoice();
+      const input = await cancellationInput(reservation.id);
+      const failing = makeCancellation();
+      const readTransitions = async () => {
+        const page = await failing.readAudit({
+          actor: input.actor,
+          reservationId: reservation.id,
+        });
+        return page?.events.map(({ beforeState, afterState, reason }) => [
+          beforeState,
+          afterState,
+          reason,
+        ]);
+      };
+      const claimedThenFailed = [
+        ["cancelling", "cancellation_failed", "local_cancellation_failed"],
+        ["confirmed", "cancelling", "operator_cancellation"],
+      ];
+      await requireKit().query(
+        "alter table workspace_reservations add constraint reject_test_cancelled check (reservation_state <> 'cancelled') not valid"
+      );
+      try {
+        expect((await failing.cancelFailure(input)).reason).toBe(
+          "record_failed"
+        );
+      } finally {
+        await requireKit().query(
+          "alter table workspace_reservations drop constraint reject_test_cancelled"
+        );
+      }
+      expect(failing.cancelReservation).toHaveBeenCalledTimes(1);
+      expect(await readState(reservation.id, invoice.id)).toEqual({
+        reservation: "cancellation_failed",
+        cancellations: [],
+      });
+      expect(await readTransitions()).toEqual(claimedThenFailed);
+
+      expect((await makeCancellation().cancel(input)).outcome).toBe(
+        "cancelled"
+      );
+      expect(await readTransitions()).toEqual([
+        ["cancelling", "cancelled", "cancellation_completed"],
+        ["cancellation_failed", "cancelling", "cancellation_reclaimed"],
+        ...claimedThenFailed,
+      ]);
+    });
+
+    test("records a cancellation Dotypos refused as failed, keeping the invoice, until its retry", async () => {
+      const { reservation, invoice } =
+        await requireKit().issueReservationInvoice();
+      const input = await cancellationInput(reservation.id);
+      const refused = makeCancellation({
+        duringProviderCancel: Effect.fail(
+          new DotyposUnavailable({
+            operation: "cancelReservation",
+            reason: "server",
+          })
+        ),
+      });
+
+      expect((await refused.cancelFailure(input)).reason).toBe(
+        "dotypos_failed"
+      );
+      expect(await readState(reservation.id, invoice.id)).toEqual({
+        reservation: "cancellation_failed",
+        cancellations: [],
+      });
+
+      const retry = makeCancellation();
+      expect((await retry.cancel(input)).outcome).toBe("cancelled");
+      const page = await retry.readAudit({
+        actor: input.actor,
+        reservationId: reservation.id,
+      });
+      expect(page?.events.map(({ reason }) => reason)).toEqual([
+        "cancellation_completed",
+        "cancellation_reclaimed",
+        "provider_cancellation_failed",
+        "operator_cancellation",
+      ]);
+    });
+
+    test("finishes a forced cancellation Dotypos refused, whatever code it stored", async () => {
+      const { db } = requireTestDatabase(testDatabase);
+      const paymentAttemptId = paymentAttemptIdSchema.make(
+        `forced-${crypto.randomUUID()}`
+      );
+      const reservation = await Effect.runPromise(
+        workspaceFixtures(db).reservation({
+          stage: { reservation: "held", payment: "pending" },
+          overrides: {
+            activePaymentAttemptId: paymentAttemptId,
+            reservationHoldExpiresAt: Temporal.Now.instant().add({
+              minutes: 30,
+            }),
+          },
+        })
+      );
+      await Effect.runPromise(
+        db.insert(paymentAttempts).values({
+          id: paymentAttemptId,
+          orderId: standaloneReservationOrderId(reservation.id),
+          workspaceReservationId: reservation.id,
+          provider: "nexi",
+          providerOrderId: NexiOrderIdSchema.make(`order-${paymentAttemptId}`),
+          state: "pending",
+          amountValue: 29_000,
+          amountExponent: 2,
+          currency: "CZK",
+        })
+      );
+      const readBooking = async () => {
+        const [row] = await Effect.runPromise(
+          db
+            .select({
+              reservationState: workspaceReservations.reservationState,
+              cancellationCause: workspaceReservations.cancellationCause,
+              paymentState: workspaceReservations.paymentState,
+              failureCode: workspaceReservations.failureCode,
+              attemptState: paymentAttempts.state,
+            })
+            .from(workspaceReservations)
+            .innerJoin(
+              paymentAttempts,
+              eq(
+                paymentAttempts.workspaceReservationId,
+                workspaceReservations.id
+              )
+            )
+            .where(eq(workspaceReservations.id, reservation.id))
+        );
+        return row;
+      };
+      const input = await cancellationInput(reservation.id);
+      const refused = makeCancellation({
+        duringProviderCancel: Effect.fail(
+          new DotyposUnavailable({
+            operation: "cancelReservation",
+            reason: "server",
+          })
+        ),
+      });
+      const forced = {
+        cancellationCause: "operator",
+        paymentState: "cancelled",
+        failureCode: "admin_forced_payment_cancellation",
+        attemptState: "cancelled",
+      };
+
+      expect(
+        (await refused.cancelFailure({ ...input, force: true })).reason
+      ).toBe("dotypos_failed");
+      expect(await readBooking()).toEqual({
+        ...forced,
+        reservationState: "cancellation_failed",
+      });
+
+      await Effect.runPromise(
+        db
+          .update(workspaceReservations)
+          .set({ failureCode: "renamed_code" })
+          .where(eq(workspaceReservations.id, reservation.id))
+      );
+      // The payment is no longer pending, so the retry needs no force.
+      expect((await makeCancellation().cancel(input)).outcome).toBe(
+        "cancelled"
+      );
+      expect(await readBooking()).toEqual({
+        ...forced,
+        reservationState: "cancelled",
+      });
     });
 
     test("rolls back a claim when audit append fails and refuses reads when access logging fails", async () => {
@@ -1642,7 +1826,7 @@ describe.skipIf(!testDatabase)(
               `order-${paymentAttemptId}`
             ),
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
             amountValue: 29_000,
             amountExponent: 2,
             currency: "CZK",
@@ -1745,7 +1929,7 @@ describe.skipIf(!testDatabase)(
       const after = await readLatePayment(order);
       expect(after.recovery).toMatchObject({
         state: "refund_required",
-        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        failureCode: latePaymentAfterRequestedCancellationFailureCode,
         recoveredDotyposReservationId: null,
       });
       expect(after.recovery.completedAt).not.toBeNull();
@@ -1789,7 +1973,7 @@ describe.skipIf(!testDatabase)(
         });
         expect(after.recovery).toMatchObject({
           state: "refund_required",
-          failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+          failureCode: latePaymentAfterRequestedCancellationFailureCode,
         });
         expect(after.attempt).toMatchObject({
           state: "paid",
@@ -1930,7 +2114,7 @@ describe.skipIf(!testDatabase)(
     test("a restored booking that was never delivered is not invoiced yet", async () => {
       const resent = await createResentReservation();
       await requireKit().query(
-        "update workspace_reservations set fulfillment_state = 'failed', fulfilled_at = null, fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed' where id = $1",
+        "update workspace_reservations set fulfillment_state = 'failed', fulfilled_at = null, fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_email_failed = true where id = $1",
         [resent.reservationId]
       );
       await makeCancellation().cancel(

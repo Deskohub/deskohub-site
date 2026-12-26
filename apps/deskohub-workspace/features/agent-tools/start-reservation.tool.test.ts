@@ -249,6 +249,15 @@ describe("start_reservation", () => {
     });
   });
 
+  test("says the Entry pack can't cover the booking, not that the selection is gone", async () => {
+    prepared = { fail: { _tag: "EntryPackUnavailableError" } };
+
+    expect(await start(cowork())).toMatchObject({
+      _tag: "Failure",
+      failure: { details: { code: "entry_pack_unavailable" } },
+    });
+  });
+
   test("passes a repeated selection the same way and another selection as its own", async () => {
     await start(cowork());
     await start(cowork());
@@ -393,6 +402,42 @@ describe("start_reservation", () => {
       failure: { details: { code: "selection_unavailable" } },
     });
   });
+
+  test.each([
+    "WorkspaceTableUnavailableError",
+    "TableAssignmentUnavailableError",
+  ])(
+    "tells the assistant that %s cost the customer their earlier booking",
+    async (_tag) => {
+      prepared = { fail: { _tag, earlierBookingReleased: true } };
+
+      expect(await start(cowork())).toMatchObject({
+        _tag: "Failure",
+        failure: {
+          details: {
+            code: "selection_unavailable",
+            earlier_booking_released: true,
+          },
+        },
+      });
+    }
+  );
+
+  test.each([
+    ["EntryPackUnavailableError", "entry_pack_unavailable"],
+    ["AdvertisedPriceMismatchError", "reservation_conflict"],
+    ["DotyposUnavailable", "reservation_unavailable"],
+  ])(
+    "tells the assistant why %s failed and that the earlier booking is gone",
+    async (_tag, code) => {
+      prepared = { fail: { _tag, earlierBookingReleased: true } };
+
+      expect(await start(cowork())).toMatchObject({
+        _tag: "Failure",
+        failure: { details: { code, earlier_booking_released: true } },
+      });
+    }
+  );
 
   test("maps a pending payment to payment_in_progress", async () => {
     prepared = {

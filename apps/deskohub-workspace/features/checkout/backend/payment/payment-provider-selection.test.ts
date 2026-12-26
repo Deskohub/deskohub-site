@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import type { RetriedPaymentAttempt } from "./payment-provider";
 import { selectCheckoutPaymentProvider } from "./payment-provider-selection";
 
@@ -14,7 +13,7 @@ const eligibleAttempt = {
   id: paymentAttemptIdSchema.make("retried-attempt-id"),
   provider: "nexi",
   state: "failed",
-  failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+  unpaidOutcome: "fallback_eligible",
 } satisfies RetriedPaymentAttempt;
 
 test("fallback selects mock for a synthetic retry of a marked terminal Nexi attempt", () => {
@@ -29,7 +28,7 @@ test("fallback selects mock for a synthetic retry of a marked terminal Nexi atte
 
 test.each([
   ["a fresh checkout", undefined],
-  ["an unmarked attempt", { ...eligibleAttempt, failureCode: "nexi_rejected" }],
+  ["an unmarked attempt", { ...eligibleAttempt, unpaidOutcome: null }],
   ["a pending Nexi attempt", { ...eligibleAttempt, state: "pending" }],
   ["a paid Nexi attempt", { ...eligibleAttempt, state: "paid" }],
   ["a mock attempt", { ...eligibleAttempt, provider: "mock" }],

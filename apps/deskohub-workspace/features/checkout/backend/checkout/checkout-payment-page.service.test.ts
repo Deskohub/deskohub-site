@@ -3,6 +3,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposReservationIdSchema } from "@deskohub/dotypos";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
@@ -24,7 +26,6 @@ import {
   type PaymentAttempt,
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
-import { paymentAbandonedAfterProviderCutoffFailureCode } from "../repositories/payment-lifecycle-state";
 import {
   CheckoutPaymentPageService,
   checkoutPaymentPage,
@@ -421,12 +422,12 @@ describe("CheckoutPaymentPageService.reopen", () => {
       now: recoveryVerifiedAt,
       reservation: makeReservation({
         paymentState: "expired",
-        failureCode: paymentAbandonedAfterProviderCutoffFailureCode,
+        ...holdOutcomeColumns("payment_abandoned"),
         updatedAt: attemptExpiredAt,
       }),
       attempt: makeAttempt({
         state: "expired",
-        failureCode: paymentAbandonedAfterProviderCutoffFailureCode,
+        ...unpaidOutcomeColumns("abandoned"),
         updatedAt: attemptExpiredAt,
       }),
       latePaymentRecovery: lateRecovery("pending"),

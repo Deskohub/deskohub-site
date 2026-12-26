@@ -31,6 +31,7 @@ import type {
 import type {
   CheckoutExtras,
   CheckoutSubmission,
+  UseReservationCheckoutOptions,
   useReservationCheckout,
 } from "./use-reservation-checkout";
 import type { useReservationCheckoutStep } from "./use-reservation-checkout-step";
@@ -117,7 +118,7 @@ export type ReservationSpace<Data> = {
   /** What must survive a signed-out customer's email check, beside the contact. */
   readonly contactExtras?: (data: Data) => CheckoutContactExtras;
   /** Runs, back at the selection step, when checkout refuses the offer. */
-  readonly onOfferRefused?: () => void;
+  readonly onOfferRefused?: UseReservationCheckoutOptions["onOfferRefused"];
   /** What the site tool reads and drives in this space only. */
   readonly siteTool?: Pick<
     SiteToolReservationForm,

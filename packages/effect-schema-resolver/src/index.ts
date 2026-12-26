@@ -1,4 +1,1 @@
-export {
-  effectSchemaResolver,
-  effectSchemaResolverWithServices,
-} from "./effect-schema-resolver";
+export { effectSchemaResolver } from "./effect-schema-resolver";

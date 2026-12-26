@@ -41,6 +41,7 @@ import {
   WorkspaceRpcHandlers,
 } from "@deskohub/workspace-backend";
 import type { AgentToolViewDocuments } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-view";
+import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import {
   WorkspaceRpcSerialization,
   WorkspaceRpcs,
@@ -109,6 +110,15 @@ export const applicationRpcRoutes =
           AgentToolsGatewayContainer,
           AdminApiGatewayContainer,
           WebMcpGatewayContainer
-        ).pipe(Layer.provideMerge(Layer.merge(WorkspaceBackendLive, documents)))
+        ).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              WorkspaceBackendLive,
+              documents,
+              // Every handler decides its release switches from these.
+              StandaloneFeatureFlagSourcesLayer
+            )
+          )
+        )
       )
     );

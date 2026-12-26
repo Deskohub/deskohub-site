@@ -1,6 +1,7 @@
 import type {
   FulfillmentState,
   PaymentState,
+  ReservationHoldOutcome,
   ReservationState,
 } from "@deskohub/workspace-backend/db/schema";
 import { temporalInstantToDate } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -18,13 +19,18 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   contractWithdrawals,
   fioPaymentSettlements,
+  invoiceCancellations,
+  invoices,
   latePaymentRecoveries,
   paymentAttempts,
   workspaceReservations,
 } from "../../db/schema";
+import { isChainTail } from "../accounting/invoice-reads";
 import { pendingFioRefundCondition } from "../checkout/backend/repositories/fio-payment-settlement.repository";
+import { holdsUnsettledProviderMoney } from "../checkout/backend/repositories/unsettled-provider-money";
 import { accessUpdateFailedCondition } from "../reservation/backend/access-update-failure";
 import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
+import { restorationEmailOwedCondition } from "../reservation/owed-restoration-email";
 
 /** What a reservation's related records say about it, read with its row. */
 export type ReservationRecordFacts = {
@@ -44,11 +50,20 @@ export type ReservationRecordFacts = {
   readonly latePaymentRefundOwed: boolean;
   /** A late payment was refunded, and no other refund is owed. */
   readonly latePaymentRefunded: boolean;
+  /** A restore still owes the customer its email (`isRestorationEmailOwed`). */
+  readonly restorationEmailOwed: boolean;
+  /**
+   * A restore still owes the replacement of the invoice cancelled with the
+   * reservation (`isInvoiceReplacedOnRestoration`).
+   */
+  readonly restorationInvoiceOwed: boolean;
+  /** The provider holds money of an unpaid payment only staff can settle. */
+  readonly providerMoneyUnsettled: boolean;
 };
 
 /** The stored state a reservation's status is read from. */
 export type ReservationStatusInput = Partial<ReservationRecordFacts> & {
-  readonly failureCode?: string | null;
+  readonly holdOutcome?: ReservationHoldOutcome | null;
   readonly fulfillmentState: FulfillmentState;
   readonly fulfilledAt: Temporal.Instant | null;
   readonly paymentState: PaymentState;
@@ -108,9 +123,9 @@ export const fulfillmentIs = (
   condition: () => inArray(workspaceReservations.fulfillmentState, states),
 });
 
-const failedWith = (code: string): ReservationFact => ({
-  holds: ({ failureCode }) => failureCode === code,
-  condition: () => eq(workspaceReservations.failureCode, code),
+const holdEndedAs = (outcome: ReservationHoldOutcome): ReservationFact => ({
+  holds: ({ holdOutcome }) => holdOutcome === outcome,
+  condition: () => eq(workspaceReservations.holdOutcome, outcome),
 });
 
 /**
@@ -156,9 +171,7 @@ export const finished = since(
 );
 
 /** The customer gave up on paying after the provider's cutoff. */
-export const paymentAbandoned = failedWith(
-  "payment_abandoned_after_provider_cutoff"
-);
+export const paymentAbandoned = holdEndedAs("payment_abandoned");
 
 /**
  * Cleanup kept an unpaid hold, because the provider reported payment activity
@@ -168,7 +181,7 @@ export const paymentAbandoned = failedWith(
 export const heldPaymentNeedsReview = allOf(
   reservationIs("held"),
   paymentIs("pending"),
-  failedWith("payment_outcome_unconfirmed_before_cleanup")
+  holdEndedAs("payment_unconfirmed")
 );
 
 const queryBuilder = new QueryBuilder();
@@ -244,6 +257,25 @@ const refundOwedCondition = requireCondition(
   )
 );
 
+/** Reservations whose latest invoice was cancelled with them. */
+const lostInvoiceWithCancellation = inArray(
+  workspaceReservations.id,
+  queryBuilder
+    .select({ id: invoices.workspaceReservationId })
+    .from(invoices)
+    .innerJoin(
+      invoiceCancellations,
+      eq(invoiceCancellations.invoiceId, invoices.id)
+    )
+    .where(
+      and(
+        isNotNull(invoices.workspaceReservationId),
+        eq(invoiceCancellations.cause, "reservation_cancellation"),
+        isChainTail
+      )
+    )
+);
+
 /** The late payments Workspace couldn't recover, which end in a refund. */
 const unrecoveredLatePayment = inArray(latePaymentRecoveries.state, [
   "refund_required",
@@ -289,6 +321,14 @@ const recordConditions = {
       sql`not ${refundOwedCondition}`
     )
   ),
+  restorationEmailOwed: requireCondition(restorationEmailOwedCondition),
+  restorationInvoiceOwed: requireCondition(
+    and(
+      eq(workspaceReservations.reservationState, "confirmed"),
+      lostInvoiceWithCancellation
+    )
+  ),
+  providerMoneyUnsettled: hasPaymentAttempt(holdsUnsettledProviderMoney),
 } satisfies Record<keyof ReservationRecordFacts, SQL>;
 
 /** The record facts as columns, to select with a reservation's row. */
@@ -301,6 +341,9 @@ export const reservationRecordFactsSelection = {
   latePaymentNeedsReview: sql<boolean>`${recordConditions.latePaymentNeedsReview}`,
   latePaymentRefundOwed: sql<boolean>`${recordConditions.latePaymentRefundOwed}`,
   latePaymentRefunded: sql<boolean>`${recordConditions.latePaymentRefunded}`,
+  restorationEmailOwed: sql<boolean>`coalesce(${recordConditions.restorationEmailOwed}, false)`,
+  restorationInvoiceOwed: sql<boolean>`${recordConditions.restorationInvoiceOwed}`,
+  providerMoneyUnsettled: sql<boolean>`${recordConditions.providerMoneyUnsettled}`,
 } satisfies Record<keyof ReservationRecordFacts, SQL<boolean>>;
 
 const recorded = (name: keyof ReservationRecordFacts): ReservationFact => ({
@@ -314,6 +357,7 @@ export const latePaymentRecovering = recorded("latePaymentRecovering");
 export const latePaymentNeedsReview = recorded("latePaymentNeedsReview");
 export const latePaymentRefundOwed = recorded("latePaymentRefundOwed");
 export const latePaymentRefunded = recorded("latePaymentRefunded");
+export const providerMoneyUnsettled = recorded("providerMoneyUnsettled");
 
 export const withdrawn: ReservationFact = {
   ...recorded("withdrawn"),
@@ -329,6 +373,12 @@ export const withdrawn: ReservationFact = {
 export const deliveryFailed = anyOf(
   fulfillmentIs("failed"),
   recorded("accessUpdateFailed")
+);
+
+/** A restore stands, and its email or its new invoice is still owed. */
+export const restorationUnfinished = anyOf(
+  recorded("restorationEmailOwed"),
+  recorded("restorationInvoiceOwed")
 );
 
 /** The payment went through, or confirming the reservation has begun. */

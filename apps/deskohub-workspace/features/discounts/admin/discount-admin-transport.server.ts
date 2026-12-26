@@ -22,8 +22,8 @@ import type {
   AdminVoucher as AdminVoucherWire,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
-import { updateTag } from "next/cache";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import type { DiscountCodeId, VoucherId } from "../persistence-contracts";
 import type { WorkspaceProductTarget } from "../product-target";
@@ -161,22 +161,6 @@ const foundOrNone = <A>(
     | { readonly kind: "absent" }
     | { readonly kind: "found"; readonly record: A }
 ) => (lookup.kind === "found" ? Option.some(lookup.record) : Option.none());
-
-/** The discounts overview: discounts, codes, vouchers, and calendar sales. */
-export const readDiscountDashboard = (locale: SupportedLocale) =>
-  withAdministrationTransport(
-    locale,
-    locally((administration) => administration.loadDashboard()),
-    (client) =>
-      client.getAdministrationDiscountDashboard().pipe(
-        Effect.map((dashboard) => ({
-          calendar: calendarFromWire(dashboard.calendar),
-          discounts: discountsFromWire(dashboard.discounts),
-          codes: codesFromWire(dashboard.codes),
-          vouchers: vouchersFromWire(dashboard.vouchers),
-        }))
-      )
-  );
 
 /** The codes page: every code and the discounts they apply. */
 export const readDiscountCodesPage = (locale: SupportedLocale) =>
@@ -347,12 +331,7 @@ export const mutateDiscounts = (
     ),
     (client) =>
       client.mutateAdministrationDiscounts({ mutation: input }).pipe(
-        Effect.tap(({ invalidated }) =>
-          Effect.sync(() => {
-            for (const tag of invalidated) updateTag(tag);
-          })
-        ),
-        Effect.map(({ result }) => result),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.catchTags({
           AdminDiscountMutationRefused: (refused) =>
             Effect.fail(toRefusedDiscountOperationError(refused, refused)),

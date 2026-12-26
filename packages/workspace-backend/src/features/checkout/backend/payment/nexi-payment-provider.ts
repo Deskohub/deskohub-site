@@ -10,27 +10,42 @@ import {
   NexiCurrencySchema,
   NexiCustomerReferenceSchema,
   NexiOrderIdSchema,
+  type NexiPaymentMoney,
   NexiService,
-  summarizeNexiRefunds,
+  summarizeNexiReturns,
 } from "@deskohub/nexi";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import {
-  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
-import { hasProviderPaymentActivity } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
+  hasProviderPaymentActivity,
+  hasProviderPaymentMoney,
+} from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import { Effect, Schema } from "effect";
 import { CheckoutError } from "../checkout/checkout-error";
 import { NexiAmountFromWorkspaceMoney } from "./nexi-amount.codec";
 import {
   type PaymentProviderAdapter,
   PaymentProviderError,
+  type PaymentVerification,
 } from "./payment-provider";
+import { unpaidOutcomeColumns } from "./unpaid-outcome";
+
+const moneyReturnedByOutcome = {
+  kept: undefined,
+  not_captured: undefined,
+  partly_returned: "partly",
+  returned: "fully",
+} as const satisfies Record<
+  NexiPaymentMoney,
+  PaymentVerification["moneyReturned"]
+>;
 
 const encodeAmount = Schema.encodeEffect(NexiAmountFromWorkspaceMoney);
 
 /**
- * Why Nexi created no payment page, from its response status, its validated
- * error code, or the kind of transport failure.
+ * Why Nexi created no payment page, from its response status, error code, and
+ * recognized reason, or the kind of transport failure. The Nexi client has
+ * already reduced both code and reason to closed forms that can't echo
+ * customer data.
  */
 const getCreationFailureStatus = (cause: ExternalAPIError | NetworkError) => {
   if (cause._tag === "NetworkError") {
@@ -38,7 +53,12 @@ const getCreationFailureStatus = (cause: ExternalAPIError | NetworkError) => {
     return cause.timedOut ? "hpp_create_timeout" : "hpp_create_network_error";
   }
   if (cause.statusCode === undefined) return "hpp_create_invalid_response";
-  return ["hpp_create_http", cause.statusCode, cause.errorCode]
+  return [
+    "hpp_create_http",
+    cause.statusCode,
+    cause.errorCode ?? cause.unrecognizedErrorCode,
+    cause.reason,
+  ]
     .filter((part) => part !== undefined)
     .join("_");
 };
@@ -55,11 +75,12 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
     prepareSession: Effect.fn("NexiPaymentProvider.prepareSession")(
       function* (input) {
         const providerOrderId = NexiOrderIdSchema.make(
-          input.scheduledContract
-            ? `us${randomUUID().replaceAll("-", "").slice(0, 16)}`
-            : `D${BigInt(`0x${randomUUID().replaceAll("-", "")}`)
-                .toString(36)
-                .toUpperCase()}`
+          input.providerOrderId ??
+            (input.scheduledContract
+              ? `us${randomUUID().replaceAll("-", "").slice(0, 16)}`
+              : `D${BigInt(`0x${randomUUID().replaceAll("-", "")}`)
+                  .toString(36)
+                  .toUpperCase()}`)
         );
         const { amount, currency } = yield* encodeAmount(
           currencyOverride
@@ -118,10 +139,12 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
                   message: "Nexi hosted payment page creation failed.",
                   cause,
                   creationFailureStatus: getCreationFailureStatus(cause),
+                  creationFaulted:
+                    cause._tag === "ExternalAPIError" &&
+                    cause.statusCode !== undefined &&
+                    cause.statusCode >= 500,
                   ...(requestNotSent && {
-                    creationRejection: {
-                      failureCode: NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-                    },
+                    creationRejection: unpaidOutcomeColumns("request_not_sent"),
                   }),
                   ...(rejected && {
                     creationRejection: {
@@ -161,7 +184,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
         authorizedAmount: order.authorizedAmount,
         capturedAmount: order.capturedAmount,
       };
-      const refund = summarizeNexiRefunds(order.operations);
+      const refund = summarizeNexiReturns(order.operations);
       const hasActivity = hasProviderPaymentActivity({
         ...amounts,
         operationCount: order.operations.length,
@@ -213,6 +236,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
           currency: currencyOverride ?? currency,
           securityToken: input.securityToken,
           deadline: input.deadline,
+          ...(input.patient && { patient: true }),
         })
         .pipe(
           Effect.mapError(
@@ -229,6 +253,10 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
         mismatches: verification.mismatches,
         providerOrderStatus: verification.provider.orderStatus,
         hasActivity: hasProviderPaymentActivity(verification.provider),
+        mayHoldMoney:
+          !verification.provider.operationsHoldNoMoney ||
+          hasProviderPaymentMoney(verification.provider),
+        moneyReturned: moneyReturnedByOutcome[verification.provider.money],
       };
       if (verification.status === "failure") {
         return {

@@ -433,7 +433,6 @@ export const makeUnlimitedPassAutoRenewalCase = ({
             }).pipe(
               Effect.andThen(
                 explainFailedPaymentStart(
-                  config,
                   orderId,
                   submitPaymentAndWaitForHostedPage({
                     config,

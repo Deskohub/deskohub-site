@@ -10,6 +10,7 @@ import {
   WORKSPACE_SITE_TIME_ZONE,
 } from "@deskohub/workspace-admin-api";
 import { getAdministrationPaymentAttemptStateLabel } from "@deskohub/workspace-domain/features/administration/payment-presentation";
+import { formatDiscountAdjustment } from "@deskohub/workspace-domain/features/checkout/format-discount-adjustment";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
@@ -30,11 +31,8 @@ type Wordings<Code extends string> = Readonly<Record<Code, Wording>>;
 const statusGroups: Wordings<
   AdministrationReservationSummary["status"]["group"]
 > = {
-  attention: (locale) =>
-    administration.administrationFilterReservationStatusNeedsAttention(
-      {},
-      { locale }
-    ),
+  // Staff see that they must act; the customer, that we are on it.
+  attention: (locale) => customer.emailReservationBeingChecked({}, { locale }),
   in_progress: (locale) =>
     administration.administrationFilterReservationStatusInProgress(
       {},
@@ -78,14 +76,13 @@ const settlements: Wordings<
   in_progress: (locale) =>
     administration.administrationWithdrawalInProgress({}, { locale }),
   needs_attention: (locale) =>
-    administration.administrationWithdrawalNeedsAttention({}, { locale }),
+    administration.administrationWithdrawalInProgress({}, { locale }),
 };
 
 const refundStates: Wordings<AdministrationPaymentAttempt["refundState"]> = {
   not_required: (locale) =>
     administration.administrationPaymentNoRefundRecorded({}, { locale }),
-  required: (locale) =>
-    administration.administrationPaymentNeedsRefund({}, { locale }),
+  required: (locale) => customer.emailRefundPending({}, { locale }),
   refunded: (locale) =>
     administration.administrationPaymentStatusRefunded({}, { locale }),
 };
@@ -114,7 +111,7 @@ const worded =
 
 const textFormatters: Readonly<
   Record<
-    Exclude<EmailValueFormat, "amount">,
+    Exclude<EmailValueFormat, "amount" | "basis-points">,
     (value: string, locale: Locale) => Option.Option<string>
   >
 > = {
@@ -152,15 +149,24 @@ const formatAmount = (amount: number, locale: Locale) =>
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
   }).format(amount);
 
+/** Hundredths of a percent as a percentage, such as 10% for 1000. */
+const formatBasisPoints = (basisPoints: number, locale: Locale) =>
+  formatDiscountAdjustment({ kind: "percentage", basisPoints }, locale);
+
+const numberFormatters = {
+  amount: formatAmount,
+  "basis-points": formatBasisPoints,
+};
+
 /** A stored value in the email's language; none when it isn't of its format. */
 export const formattedEmailValue = (
   value: string | number,
   format: EmailValueFormat,
   locale: Locale
 ): Option.Option<string> => {
-  if (format === "amount")
+  if (format === "amount" || format === "basis-points")
     return Option.liftPredicate(value, Predicate.isNumber).pipe(
-      Option.map((amount) => formatAmount(amount, locale))
+      Option.map((number) => numberFormatters[format](number, locale))
     );
   return Predicate.isString(value)
     ? textFormatters[format](value, locale)

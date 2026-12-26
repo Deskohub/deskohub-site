@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { listFioSettlementsForAccount } from "@deskohub/workspace-backend/features/checkout/backend/repositories/fio-payment-settlement.test-utils";
 import { sql } from "drizzle-orm";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -191,6 +192,44 @@ const createHarness = () => {
   return {
     queue,
     dispatchQueue,
+    /** What the late-payments job does for an account it selects. */
+    wakeForLateTransfers: () =>
+      withDatabase(
+        Effect.gen(function* () {
+          const { transaction } = yield* WorkspaceDatabase;
+          const service = yield* FioPollWake;
+          yield* transaction(service.wake(accountKey, { lateTransfers: true }));
+        }).pipe(Effect.provide(wake))
+      ),
+    isAwaitingLateTransfers: async (lastReadBefore: Temporal.Instant) =>
+      (
+        await Effect.runPromise(
+          Effect.flatMap(QrPaymentRepository, (repository) =>
+            repository.findAccountsAwaitingLateTransfers(lastReadBefore)
+          ).pipe(Effect.provide(attempts))
+        )
+      ).includes(accountKey),
+    release: (orderId: string) =>
+      pool.query(
+        `with attempts as (
+           update payment_attempts set state = 'expired', failure_code = 'payment_unfinished_at_bank_step', unpaid_outcome = 'bank_step_unfinished'
+           where order_id = $1)
+         update workspace_reservations set reservation_state = 'cancelled', payment_state = 'expired', cancellation_cause = 'hold_expired'
+         where id = $1`,
+        [orderId]
+      ),
+    closeWindow: (orderId: string, age: string) =>
+      pool.query(
+        "update reservation_payment_windows set expires_at = clock_timestamp() - $2::interval where order_id = $1",
+        [orderId, age]
+      ),
+    recovery: async (orderId: string) =>
+      (
+        await pool.query(
+          "select r.state, p.provider, p.failure_code from late_payment_recoveries r join payment_attempts p on p.id = r.payment_attempt_id where p.order_id = $1",
+          [orderId]
+        )
+      ).rows,
     failDispatch: (fail: boolean) => {
       failDispatch = fail;
     },
@@ -235,6 +274,11 @@ const createHarness = () => {
         "update fio_account_polls set first_demand_date = $2, covered_through = $2 where account_key = $1",
         [accountKey, oldDate]
       ),
+    expireDelivery: () =>
+      pool.query(
+        "update fio_account_polls set delivery_expires_at = clock_timestamp() - interval '1 second' where account_key = $1",
+        [accountKey]
+      ),
     expire: (orderId: string) =>
       pool.query(
         "update reservation_payment_windows set expires_at = clock_timestamp() - interval '1 second' where order_id = $1",
@@ -242,9 +286,7 @@ const createHarness = () => {
       ),
     evidence: () =>
       Effect.runPromise(
-        Effect.flatMap(FioPaymentSettlementService, (service) =>
-          service.listForAccount({ accountKey })
-        ).pipe(Effect.provide(settlements))
+        listFioSettlementsForAccount({ accountKey }).pipe(Effect.provide(db))
       ),
   };
 };
@@ -593,5 +635,90 @@ describe.skipIf(!database)("Fio polling against disposable Postgres", () => {
     expect((await h.state())?.covered_through).toBe("2025-01-02");
     expect((await h.state())?.delivery_id).toBeNull();
     expect(h.queue.pending()).toEqual([]);
+  });
+
+  test.each([
+    ["before", "public_payment_window_expired"],
+    ["after", "payment_unfinished_at_bank_step"],
+  ] as const)(
+    "finds a transfer that arrives %s the booking is released, with nobody else paying by QR",
+    async (when, failureCode) => {
+      const h = createHarness();
+      const { orderId, variableSymbol } = await h.start();
+      await h.consume(h.take());
+      const last = h.take();
+      await h.closeWindow(orderId, "25 hours");
+      if (when === "after") await h.release(orderId);
+      await h.due();
+      // The regular poll retires with its last payable QR payment.
+      await h.consume(last);
+      expect(h.reads).toHaveLength(1);
+      expect(h.queue.pending()).toEqual([]);
+
+      h.setRead(({ to }) =>
+        Effect.succeed([credit("late-transfer", to, variableSymbol)])
+      );
+      await h.wakeForLateTransfers();
+      await h.consume(h.take());
+
+      expect(h.reads).toHaveLength(2);
+      expect(await h.recovery(orderId)).toEqual([
+        { state: "pending", provider: "fio", failure_code: failureCode },
+      ]);
+      expect(h.dispatchQueue.pending()).toMatchObject([
+        { topic: "workspace-late-payment-recovery" },
+      ]);
+      // One read, not a chain of them; the next one is scheduled.
+      expect(h.queue.pending()).toEqual([]);
+      expect((await h.state())?.delivery_id).toBeNull();
+
+      await h.due();
+      await h.wakeForLateTransfers();
+      await h.consume(h.take());
+      expect(await h.recovery(orderId)).toHaveLength(1);
+      expect(h.dispatchQueue.published()).toHaveLength(1);
+    }
+  );
+
+  test("a late-transfer read of an oversized statement continues until today is covered", async () => {
+    const h = createHarness();
+    const { orderId } = await h.start();
+    await h.consume(h.take());
+    h.queue.dropPending();
+    await h.closeWindow(orderId, "25 hours");
+    await h.release(orderId);
+    await h.oldCheckpoint();
+    await h.due();
+    // A lost delivery is replaced once it expires.
+    await h.expireDelivery();
+    await h.wakeForLateTransfers();
+    h.setRead(({ from, to }) =>
+      from === to
+        ? Effect.succeed([])
+        : Effect.fail(new FioRejected({ reason: "period-too-large" }))
+    );
+    await h.consume(h.take());
+    await h.due();
+    await h.consume(h.take());
+    expect(h.queue.pending()).toMatchObject([
+      { message: { lateTransfers: true } },
+    ]);
+  });
+
+  test("looks for late transfers at most once an hour and for a week", async () => {
+    const h = createHarness();
+    const { orderId } = await h.start();
+    const now = Temporal.Now.instant();
+    const anHourAgo = now.subtract({ hours: 1 });
+    expect(await h.isAwaitingLateTransfers(now)).toBe(false);
+
+    await h.closeWindow(orderId, "1 minute");
+    expect(await h.isAwaitingLateTransfers(anHourAgo)).toBe(true);
+    await h.due();
+    expect(await h.isAwaitingLateTransfers(anHourAgo)).toBe(false);
+    expect(await h.isAwaitingLateTransfers(now.add({ hours: 1 }))).toBe(true);
+
+    await h.closeWindow(orderId, "8 days");
+    expect(await h.isAwaitingLateTransfers(now.add({ hours: 1 }))).toBe(false);
   });
 });

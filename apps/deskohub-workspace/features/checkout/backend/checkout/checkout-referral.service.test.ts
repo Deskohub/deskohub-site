@@ -4,9 +4,12 @@ import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, mock, test } from "bun:test";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { capturedCloudLog } from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
+import {
+  normalizedCoworkReservationOrderSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import type { DatabaseQueryError } from "@/db/sql-constraint";
@@ -1071,6 +1074,7 @@ describe("CheckoutReferralService", () => {
   ] as const)(
     "reports a %s outage during evaluation as a provider failure, never a code verdict",
     async (_source, outage) => {
+      const log = capturedCloudLog();
       const quote = Effect.runSync(buildCoworkReservationQuote(reservation));
       let pricingAffirmationCount = 0;
       const layer = makeServiceLayer({
@@ -1088,10 +1092,13 @@ describe("CheckoutReferralService", () => {
         runAcceptCode(
           layer,
           tokenFor({ reservation, quote, bookedAt: payStateBookedAt })
-        )
+        ).pipe(Effect.provide(log.layer))
       );
       expect(result).toEqual({ status: "unavailable", reason: "provider" });
       expect(pricingAffirmationCount).toBe(0);
+      const errors = log.lines.filter((line) => line.includes('"ERROR"'));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(`"${outage._tag}"`);
     }
   );
 
@@ -1111,15 +1118,19 @@ describe("CheckoutReferralService", () => {
         }),
     });
 
+    const log = capturedCloudLog();
     const result = await Effect.runPromise(
       runAcceptCode(
         layer,
         tokenFor({ reservation, quote, bookedAt: payStateBookedAt })
-      )
+      ).pipe(Effect.provide(log.layer))
     );
 
     expect(result).toEqual({ status: "unavailable", reason: "provider" });
     expect(evaluationCount).toBe(0);
+    const errors = log.lines.filter((line) => line.includes('"ERROR"'));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('"SqlError"');
   });
 
   test("reports a referral pricing provider failure as a provider failure, never a price change", async () => {
@@ -1213,6 +1224,44 @@ describe("CheckoutReferralService", () => {
     expect(evaluationCount).toBe(0);
     expect(pricingAffirmationCount).toBe(0);
   });
+
+  test.each([
+    [
+      "a refused code",
+      new ReferralError({ reason: "ineligible" }),
+      { status: "ineligible" },
+    ],
+    [
+      "an outage",
+      registryOutage,
+      { status: "unavailable", reason: "provider" },
+    ],
+  ] as const)(
+    "answers %s at once, also when a payment attempt starts meanwhile",
+    async (_name, failure, expected) => {
+      const quote = Effect.runSync(buildCoworkReservationQuote(reservation));
+      let payableReservationReadCount = 0;
+      const layer = makeServiceLayer({
+        affirmation: { quote, commitment: makeCommitment(coworkProduct, []) },
+        activePaymentAttemptIdAfterPricing:
+          paymentAttemptIdSchema.make("attempt-id"),
+        evaluateCheckoutReferral: () => Effect.fail(failure),
+        onPayableReservationRead: () => {
+          payableReservationReadCount += 1;
+        },
+      });
+
+      const result = await Effect.runPromise(
+        runAcceptCode(
+          layer,
+          tokenFor({ reservation, quote, bookedAt: payStateBookedAt })
+        )
+      );
+
+      expect(result).toEqual(expected);
+      expect(payableReservationReadCount).toBe(1);
+    }
+  );
 
   test("discards a referral repricing when a payment attempt starts meanwhile", async () => {
     const quote = Effect.runSync(buildCoworkReservationQuote(reservation));

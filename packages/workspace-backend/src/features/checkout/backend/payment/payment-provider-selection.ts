@@ -1,6 +1,6 @@
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { isEndedUnpaidPaymentState } from "@deskohub/workspace-domain/features/order/order";
 import { Config, Effect, Option, Schema } from "effect";
+import { logUnavailableFailure } from "../../../../shared/answer-unavailable";
 import { deploymentStageConfig } from "../../../../shared/deployment/deployment-stage.config";
 import { isSyntheticE2EEmailRecipient } from "../../../account/auth/magic-link-policy";
 import type {
@@ -9,7 +9,10 @@ import type {
   PaymentProviderMode,
   RetriedPaymentAttempt,
 } from "./payment-provider";
-import { allowsMockPaymentProvider } from "./payment-provider-environment";
+import {
+  allowsMockPaymentProvider,
+  isTestPaymentStage,
+} from "./payment-provider-environment";
 
 export const selectCheckoutPaymentProvider = (
   mode: PaymentProviderMode,
@@ -23,7 +26,7 @@ export const selectCheckoutPaymentProvider = (
     isSyntheticE2EEmailRecipient(customer.email) &&
     retriedAttempt?.provider === "nexi" &&
     isEndedUnpaidPaymentState(retriedAttempt.state) &&
-    retriedAttempt.failureCode === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+    retriedAttempt.unpaidOutcome === "fallback_eligible"
   ) {
     return "mock";
   }
@@ -58,6 +61,20 @@ export const paymentProviderSettings = Effect.gen(function* () {
     mockEnabled: mockPreview && mode !== "nexi",
   } as const;
 }).pipe(Effect.orDie);
+
+/**
+ * Whether this backend may start, read, settle or reopen a test payment. A
+ * stage that can't be read allows none.
+ */
+export const testPaymentsAllowed = Config.String(
+  "WORKSPACE_DEPLOYMENT_STAGE"
+).pipe(
+  Config.withDefault(""),
+  Effect.map(isTestPaymentStage),
+  Effect.catch((error) =>
+    Effect.as(logUnavailableFailure("mock-payments-off", error), false)
+  )
+);
 
 /** The provider a checkout asks for: the configured one only while mock payments are on. */
 export const checkoutPaymentProviderMode = Effect.map(

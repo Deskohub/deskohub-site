@@ -82,6 +82,46 @@ const reservationCancellationCauses = [
 export type ReservationCancellationCause =
   (typeof reservationCancellationCauses)[number];
 
+/**
+ * What became of a hold that did not go through as planned, where Workspace
+ * later decides by it. `failure_code` only explains a failure to people: no
+ * decision reads it, so a code can be renamed. Null when nothing depends on
+ * how the last step ended.
+ *
+ * Checkout holds:
+ * - `unconfirmed`: Dotypos never answered, so it may hold a booking;
+ * - `replaced`: the same, or a draft that never got a hold, and the customer
+ *   has booked past it since;
+ * - `left_for_staff`: Dotypos bookings repeat, or staff changed or confirmed
+ *   one, so Workspace neither adopts nor cancels them;
+ * - `entry_pack_unavailable`: the entry pack could not pay for the booking;
+ * - `creation_expired`: a Team Table was not created before its deadline;
+ * - `cancellation_owed`: a booking the entry pack was refused for is still in
+ *   Dotypos and has to be cancelled;
+ * - `payment_abandoned`: released after its payment was given up on;
+ * - `payment_unconfirmed`: kept, because the payment may have gone through.
+ *
+ * Unlimited pass days:
+ * - `ambiguous`: Dotypos may hold more than one booking for the day;
+ * - `rejected`: Dotypos refused the booking;
+ * - `given_away`: the day's booking was given up for the customer.
+ */
+export const reservationHoldOutcomes = [
+  "unconfirmed",
+  "replaced",
+  "left_for_staff",
+  "entry_pack_unavailable",
+  "creation_expired",
+  "cancellation_owed",
+  "payment_abandoned",
+  "payment_unconfirmed",
+  "ambiguous",
+  "rejected",
+  "given_away",
+] as const;
+
+export type ReservationHoldOutcome = (typeof reservationHoldOutcomes)[number];
+
 export const paymentStates = reservationPaymentStates;
 
 export const fulfillmentStates = orderFulfillmentStates;
@@ -212,7 +252,9 @@ export const workspaceReservations = pgTable(
       text("cancellation_cause").$type<ReservationCancellationCause>(),
     /**
      * When the customer's cancellation email went out for the current
-     * cancellation; null when none was sent or recorded. A restore clears it.
+     * cancellation; null when none was sent or recorded. A restore keeps it
+     * until the restoration email it owes the customer is sent or declined
+     * (`isRestorationEmailOwed`).
      */
     cancellationEmailSentAt: instant("cancellation_email_sent_at"),
     /**
@@ -225,7 +267,17 @@ export const workspaceReservations = pgTable(
     paidAt: instant("paid_at"),
     fulfilledAt: instant("fulfilled_at"),
     fulfillmentFailedAt: instant("fulfillment_failed_at"),
+    holdOutcome: text("hold_outcome").$type<ReservationHoldOutcome>(),
+    /** For people reading the record. Decisions read `holdOutcome`. */
     failureCode: text("failure_code"),
+    /**
+     * Fulfillment got as far as the customer's email and only that failed, so
+     * a delivery confirmed later still completes it.
+     */
+    fulfillmentEmailFailed: boolean("fulfillment_email_failed")
+      .notNull()
+      .default(false),
+    /** For people reading the record. Decisions read `fulfillmentEmailFailed`. */
     fulfillmentFailureCode: text("fulfillment_failure_code"),
     createdAt: instant("created_at").notNull().default(sql`now()`),
     updatedAt: instant("updated_at").notNull().default(sql`now()`),
@@ -244,6 +296,10 @@ export const workspaceReservations = pgTable(
     check(
       "workspace_reservations_reservation_state_check",
       sql`${t.reservationState} in (${quotedSqlList(reservationStates)})`
+    ),
+    check(
+      "workspace_reservations_hold_outcome_check",
+      sql`${t.holdOutcome} in (${quotedSqlList(reservationHoldOutcomes)})`
     ),
     check(
       "workspace_reservations_payment_state_check",

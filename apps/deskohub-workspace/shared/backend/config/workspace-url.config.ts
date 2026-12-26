@@ -1,17 +1,12 @@
 import { resolveWorkspaceHostCallbackOrigin } from "@deskohub/workspace-backend/shared/deployment/workspace-url.config";
 import {
-  getWorkspaceCallbackOrigin,
   resolveWorkspaceDeploymentHosts,
   WorkspaceUrlConfigError,
 } from "@deskohub/workspace-domain/shared/deployment/workspace-url";
 import { Effect } from "effect";
 import { env } from "@/env";
 
-export {
-  getWorkspaceCallbackOrigin,
-  resolveWorkspaceDeploymentHosts,
-  WorkspaceUrlConfigError,
-};
+export { resolveWorkspaceDeploymentHosts, WorkspaceUrlConfigError };
 
 /** The hosts of the running deployment. */
 export const workspaceDeploymentHosts = () =>

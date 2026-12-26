@@ -1,6 +1,11 @@
 "use server";
 
 import { Effect, Schema } from "effect";
+import type {
+  FlattenedValidationErrors,
+  SafeActionResult,
+  ValidationErrors,
+} from "next-safe-action";
 import { accountActionError } from "@/features/account/account-action-guards";
 import {
   AccountFeatureWithheldError,
@@ -16,10 +21,13 @@ import { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-
 import { WithdrawalReleaseGateRequest } from "@/features/withdrawal/backend/withdrawal-release-gate.server";
 import {
   quoteWithdrawalWithTransport,
+  type WithdrawalQuoteResult,
   withdrawWithTransport,
 } from "@/features/withdrawal/backend/withdrawal-transport.server";
 import type { WithdrawableContractRef } from "@/features/withdrawal/withdrawable-contract";
+import type { WithdrawalAccountError } from "@/features/withdrawal/withdrawal-account-error";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
+import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 
 export type {
   WithdrawalQuoteResult,
@@ -83,6 +91,18 @@ const whileReleased = <A, E>(
     Effect.provide(WithdrawalReleaseGateRequest)
   );
 
+/** The account error that asking again doesn't change, if that is the cause. */
+const lastingAccountError = (
+  cause: unknown
+): WithdrawalAccountError | undefined => {
+  if (!(cause instanceof CustomerAccountAccessError)) return undefined;
+  if (cause.reason === "unauthenticated") return "session-expired";
+  return cause.reason === "link-required" &&
+    cause.linkReason === "deletion-requested"
+    ? "deletion-requested"
+    : undefined;
+};
+
 const quoteContractWithdrawalAction = defineWorkspaceAction(
   {
     operation: "account.quote-contract-withdrawal",
@@ -96,6 +116,22 @@ const quoteContractWithdrawalAction = defineWorkspaceAction(
       quoteWithdrawalWithTransport(locale, {
         kind: contract.kind,
         id: contract.orderId,
+      })
+    ).pipe(
+      // A server error is only its message, so a lasting account error leaves
+      // the action as data, and `quoteContractWithdrawal` names it.
+      Effect.catch((error) => {
+        const accountError =
+          error instanceof PublicSafeActionError
+            ? lastingAccountError(error.cause)
+            : undefined;
+        return accountError
+          ? Effect.succeed({
+              status: "account_error" as const,
+              accountError,
+              message: error.message,
+            })
+          : Effect.fail(error);
       })
     )
 );
@@ -117,11 +153,31 @@ const withdrawFromContractAction = defineWorkspaceAction(
     )
 );
 
-export const quoteContractWithdrawal: typeof quoteContractWithdrawalAction =
-  async (...args: Parameters<typeof quoteContractWithdrawalAction>) => {
-    "use server";
-    return await quoteContractWithdrawalAction(...args);
+/**
+ * An account error reads as a server error, as pages from before
+ * `accountError` expect, and is named beside it for `canRetryQuote`.
+ */
+export const quoteContractWithdrawal = async (
+  ...args: Parameters<typeof quoteContractWithdrawalAction>
+): Promise<
+  SafeActionResult<
+    string,
+    typeof withdrawalQuoteSchema,
+    FlattenedValidationErrors<ValidationErrors<typeof withdrawalQuoteSchema>>,
+    WithdrawalQuoteResult
+  >
+> => {
+  "use server";
+  const answer = await quoteContractWithdrawalAction(...args);
+  if (answer.data === undefined) return answer;
+  const { data } = answer;
+  if (data.status !== "account_error") return { data };
+  const refusal = {
+    serverError: data.message,
+    accountError: data.accountError,
   };
+  return refusal;
+};
 
 export const withdrawFromContract: typeof withdrawFromContractAction = async (
   ...args: Parameters<typeof withdrawFromContractAction>

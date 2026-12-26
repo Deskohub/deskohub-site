@@ -6,8 +6,9 @@ import { DotyposUnavailable } from "@deskohub/dotypos";
 import type { GoogleCalendarEvent } from "@deskohub/google-calendar";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { capturedCloudLog } from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { type Duration, Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
@@ -412,15 +413,17 @@ const prepareSubmission = async (input?: SubmissionInput) => {
 const runSubmission = async (input?: SubmissionInput) => {
   const { effect, ...submission } = await prepareSubmission(input);
   const reissue = spyOn(PayState, "reissue");
+  const { lines, layer } = capturedCloudLog();
   try {
-    const result = await Effect.runPromise(effect);
+    const result = await Effect.runPromise(Effect.provide(effect, layer));
+    const errors = lines.filter((line) => line.includes('"ERROR"'));
     const reissues = reissue.mock.calls.map(
       ([state, outcome]): {
         readonly state: SignedPayState;
         readonly outcome: PayStateReissue;
       } => ({ state, outcome })
     );
-    return { ...submission, result, reissues };
+    return { ...submission, result, reissues, errors };
   } finally {
     reissue.mockRestore();
   }
@@ -960,6 +963,9 @@ describe("applyDiscountCodeToPayState", () => {
         reason: "provider",
       });
       expect(scenario.applyDiscountCode).toHaveBeenCalledTimes(at - 1);
+      expect(scenario.errors).toHaveLength(1);
+      expect(scenario.errors[0]).toContain(`"${failure._tag}"`);
+      expect(scenario.errors[0]).not.toContain("SAVE20");
       expect(
         new URL(
           scenario.result.freshPayUrl ?? "",
@@ -1207,6 +1213,9 @@ describe("applyDiscountCodeToPayState", () => {
       status: "unavailable",
       reason: "provider",
     });
+    expect(scenario.errors).toHaveLength(1);
+    expect(scenario.errors[0]).toContain('"SqlError"');
+    expect(scenario.errors[0]).not.toContain("SAVE20");
     const replacement = await openFresh(scenario.result);
     expect(replacement.quote).toEqual(quote);
     expect(replacement.requestedDiscountCode).toBe(

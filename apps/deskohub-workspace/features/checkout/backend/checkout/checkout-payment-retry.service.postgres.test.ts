@@ -10,8 +10,10 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { eq } from "drizzle-orm";
 import { Deferred, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -41,6 +43,7 @@ import {
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -223,7 +226,7 @@ describe.skipIf(!testDatabase)(
             id: attempt.id,
             orderId: standaloneReservationOrderId(held.id),
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
           })
         )
       );
@@ -336,7 +339,11 @@ describe.skipIf(!testDatabase)(
       );
       const layer = Layer.mergeAll(
         CheckoutPaymentRetryService.Default.pipe(
-          Layer.provide(PaymentRetryHoldService.Default),
+          Layer.provide(
+            PaymentRetryHoldService.Default.pipe(
+              Layer.provide(unusedTeamTableHolds)
+            )
+          ),
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(ReservationAuthorizationService, {
@@ -369,7 +376,10 @@ describe.skipIf(!testDatabase)(
             )
           )
         ),
-        LatePaymentRecoveryService.Default,
+        LatePaymentRecoveryService.Default.pipe(
+          Layer.provide(unusedTeamTableHolds),
+          Layer.provide(latePaymentMoneyAnswering())
+        ),
         payableCheckoutFromReservations
       ).pipe(Layer.provideMerge(withRelease));
       const runRetry = <A, E>(
@@ -791,13 +801,32 @@ describe.skipIf(!testDatabase)(
         });
       });
 
+      test("for an order whose edit booked nothing new", async () => {
+        const order = await orderToRetry(superseded());
+        const retry = makeRetry();
+
+        expect(await retry.prepare(order)).toEqual({
+          state: "not_retryable",
+          reason: "reservation_cancelled",
+        });
+        expect(retry.createReservation).not.toHaveBeenCalled();
+      });
+
       test.each([
-        { successor: "held", overrides: superseded },
-        { successor: "cancelled", overrides: superseded },
-        { successor: "held", overrides: releasedHold },
+        {
+          successor: "held",
+          overrides: superseded,
+          reason: "superseded",
+        },
+        {
+          successor: "cancelled",
+          overrides: superseded,
+          reason: "reservation_cancelled",
+        },
+        { successor: "held", overrides: releasedHold, reason: "superseded" },
       ] as const)(
         "for an order a newer booking ($successor) replaced",
-        async ({ successor, overrides }) => {
+        async ({ successor, overrides, reason }) => {
           const order = await orderToRetry(overrides());
           const { checkoutSessionKey } = await orderOf(order.id);
           await otherReservation(checkoutSessionKey, successor);
@@ -805,7 +834,7 @@ describe.skipIf(!testDatabase)(
 
           expect(await retry.prepare(order)).toEqual({
             state: "not_retryable",
-            reason: "superseded",
+            reason,
           });
           expect(retry.createReservation).not.toHaveBeenCalled();
         }
@@ -830,6 +859,27 @@ describe.skipIf(!testDatabase)(
           state: "not_retryable",
           reason: "reservation_ended",
         });
+      });
+
+      test("for an order released after an unfinished bank step, without asking the bank", async () => {
+        const order = await orderToRetry(releasedHold());
+        await run(
+          db
+            .update(paymentAttempts)
+            .set(unpaidOutcomeColumns("bank_step_unfinished"))
+            .where(eq(paymentAttempts.id, order.attemptId))
+        );
+        const askTheBank = mock(() => Effect.void);
+        const retry = makeRetry({
+          whileAskingTheBank: Effect.suspend(askTheBank),
+        });
+
+        expect(await retry.prepare(order)).toEqual({
+          state: "not_retryable",
+          reason: "details_unavailable",
+        });
+        expect(askTheBank).not.toHaveBeenCalled();
+        expect(retry.createReservation).not.toHaveBeenCalled();
       });
 
       test("for an order payable by QR and card in one window", async () => {

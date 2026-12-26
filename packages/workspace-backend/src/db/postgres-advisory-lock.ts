@@ -135,21 +135,6 @@ const holdTransactionLocks = Effect.fnUntraced(function* (
 });
 
 /**
- * Holds a transaction-scoped PostgreSQL advisory lock inside one explicit
- * write-free transaction on one dedicated pool connection while `effect`
- * runs. The open transaction pins the pooled server session to this
- * connection, so the lock serializes a durable marker write and a provider
- * call together, and the rollback always ends the transaction, which releases
- * the lock.
- */
-export const withPostgresAdvisoryLock = <A, E, R>(
-  connections: PostgresAdvisoryLockConnections,
-  key: PostgresAdvisoryLockKey,
-  effect: Effect.Effect<A, E, R>
-): Effect.Effect<A, E | SqlError.SqlError, R> =>
-  withPostgresAdvisoryLocks(connections, [key], effect);
-
-/**
  * Acquires multiple transaction-scoped advisory locks on one pinned
  * connection and under one pool permit. Callers provide a deterministic
  * global order.

@@ -10,7 +10,8 @@ import {
   canonicalPromotionCodeSchema,
 } from "@deskohub/workspace-domain/features/discounts/contracts";
 import { moneyEquals } from "@deskohub/workspace-domain/shared/money/money";
-import { Context, Effect, Layer, Match } from "effect";
+import { Context, Data, Effect, Layer, Match, Option } from "effect";
+import { logUnavailableFailure } from "../../../../shared/answer-unavailable";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import {
   type CheckoutReferralEvaluation,
@@ -18,6 +19,7 @@ import {
   type ReferralOutage,
 } from "../../../referrals/contracts";
 import { ReferralService } from "../../../referrals/referral.service";
+import { isCheckoutRefusal } from "../../checkout-refusal";
 import {
   CheckoutPricingService,
   type ICheckoutPricingService,
@@ -33,7 +35,7 @@ import {
   toFreshPayState,
 } from "./pay-state";
 import { PayableCheckout } from "./payable-checkout.service";
-import { hasPaymentInProgress } from "./payment-in-progress";
+import { priceBetweenPayableGuards } from "./payment-in-progress";
 
 /**
  * Why a referral code could not be accepted. The customer sees one generic
@@ -80,6 +82,12 @@ export interface ICheckoutReferralService {
   }) => Effect.Effect<CheckoutReferralResult>;
 }
 
+/** Logs a failure answered as `providerUnavailable`, unless it's a refusal. */
+const logOutage = <E>(failure: E) =>
+  isCheckoutRefusal(failure)
+    ? Effect.void
+    : logUnavailableFailure("unavailable", failure);
+
 const codeUnavailable: CheckoutReferralUnavailable = {
   status: "unavailable",
   reason: "code",
@@ -123,6 +131,11 @@ const getEvaluationRejection = (
   failure instanceof ReferralError
     ? evaluationRejections[failure.reason]
     : providerUnavailable;
+
+/** The referral was refused or couldn't be checked, so nothing is priced. */
+class ReferralNotAccepted extends Data.TaggedError("ReferralNotAccepted")<{
+  readonly result: CheckoutReferralResult;
+}> {}
 
 /**
  * Only a not-yet-attributed customer carries the typed code; it prices the
@@ -243,44 +256,51 @@ export class CheckoutReferralService extends Context.Service<
           });
           if (codeKind.kind !== "referral") return codeUnavailable;
 
-          // The referral belongs to the booked customer: the account's own
-          // customer, or the person it books for.
-          const checkout = yield* payableCheckout.reconfirm(opened);
-          // Like an ordinary code, a referral never replaces the summary of a
-          // payment already in progress; payment admission rechecks it too.
-          if (hasPaymentInProgress(checkout.reservation)) {
-            return paymentInProgress;
-          }
-          const { dotyposCustomerId } = checkout.reservation;
-
-          const evaluation = yield* referrals
-            .evaluateCheckoutReferral({ code: input.code, dotyposCustomerId })
-            .pipe(Effect.result);
-          if (evaluation._tag === "Failure") {
-            return getEvaluationRejection(evaluation.failure);
-          }
-          const referralInput = getCarriedReferral({
-            evaluation: evaluation.success,
+          const guarded = yield* priceBetweenPayableGuards(
             opened,
-          });
-          const paymentVerdict = yield* affirmReferralPricing({
-            pricing,
-            opened,
-            dotyposCustomerId,
-            locale: input.locale,
-            referralInput,
-          });
-          const verdict = getReferralPriceVerdict({
-            opened,
-            verdict: paymentVerdict,
-            dotyposCustomerId,
-          });
-          // A payment that started while the referral was priced keeps the
-          // summary it was admitted with.
-          const repriced = yield* payableCheckout.reconfirm(opened);
-          if (hasPaymentInProgress(repriced.reservation)) {
-            return paymentInProgress;
-          }
+            Effect.fnUntraced(function* ({ reservation }) {
+              // The referral belongs to the booked customer: the account's
+              // own customer, or the person it books for.
+              const { dotyposCustomerId } = reservation;
+              const evaluation = yield* referrals
+                .evaluateCheckoutReferral({
+                  code: input.code,
+                  dotyposCustomerId,
+                })
+                .pipe(
+                  Effect.tapError((failure) =>
+                    failure instanceof ReferralError
+                      ? Effect.void
+                      : logOutage(failure)
+                  ),
+                  Effect.mapError(
+                    (failure) =>
+                      new ReferralNotAccepted({
+                        result: getEvaluationRejection(failure),
+                      })
+                  )
+                );
+              const referralInput = getCarriedReferral({ evaluation, opened });
+              const paymentVerdict = yield* affirmReferralPricing({
+                pricing,
+                opened,
+                dotyposCustomerId,
+                locale: input.locale,
+                referralInput,
+              });
+              const verdict = getReferralPriceVerdict({
+                opened,
+                verdict: paymentVerdict,
+                dotyposCustomerId,
+              });
+              return { evaluation, referralInput, verdict };
+            })
+          );
+          if (Option.isNone(guarded)) return paymentInProgress;
+          const {
+            checkout,
+            priced: { evaluation, referralInput, verdict },
+          } = guarded.value;
           const freshPayState = yield* PayState.reissue(checkout.state, {
             kind: "referral_applied",
             referralCode: referralInput.referralCode,
@@ -289,25 +309,29 @@ export class CheckoutReferralService extends Context.Service<
 
           return toReferralAcceptanceResult({
             verdict,
-            evaluation: evaluation.success,
+            evaluation,
             freshPayState,
           });
         },
         (effect) =>
           effect.pipe(
-            Effect.catchTag(
-              "CheckoutUnavailableError",
-              (error): Effect.Effect<CheckoutReferralResult> =>
+            Effect.catchTags({
+              ReferralNotAccepted: ({ result }) => Effect.succeed(result),
+              CheckoutUnavailableError: (
+                error
+              ): Effect.Effect<CheckoutReferralResult> =>
                 Effect.succeed({
                   status: "unavailable",
                   reason: "checkout",
                   checkoutReason: error.reason,
-                })
-            ),
+                }),
+            }),
             // Every other failure is an outage, never a verdict on the code:
             // the referral registry's code-kind lookup, the stored customer
             // identity, pricing and affirmation, storage, or the seal.
+            Effect.tapError(logOutage),
             Effect.orElseSucceed(() => providerUnavailable),
+            Effect.provideService(PayableCheckout, payableCheckout),
             Effect.provideService(SealedStateKeys, sealedStateKeys)
           )
       );

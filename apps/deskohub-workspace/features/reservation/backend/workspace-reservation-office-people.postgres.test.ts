@@ -152,6 +152,30 @@ describe.skipIf(!testDatabase)("Office people in the draft transaction", () => {
     });
   });
 
+  test("a draft the customer books past loses its people, and a claimed one keeps them", async () => {
+    const [replaced, claimed] = await run(
+      WorkspaceReservationRepository.use((r) =>
+        Effect.gen(function* () {
+          const first = yield* r.createDraft(
+            draftInput(yield* Effect.promise(() => sealed(true, "first")))
+          );
+          const second = yield* r.createDraft(
+            draftInput(yield* Effect.promise(() => sealed(true, "first")))
+          );
+          yield* r.claimHoldCreation(second.id);
+          yield* r.replaceDraft(first.id);
+          yield* r.replaceDraft(second.id);
+          expect(yield* r.claimHoldCreation(first.id)).toBeNull();
+          return [first.id, second.id] as const;
+        })
+      )
+    );
+    reservationIds.push(replaced, claimed);
+
+    expect((await stored(replaced)).positions).toEqual([]);
+    expect((await stored(claimed)).positions).toEqual([0]);
+  });
+
   test("a superseding draft replaces the superseded draft's people", async () => {
     const superseded = await run(
       WorkspaceReservationRepository.use((r) =>
