@@ -1,22 +1,8 @@
 import { Data } from "effect";
+import type { ReservationCancellationFailureReason } from "../reservation/backend/reservation-cancellation.service";
 import type { RestorationRefundedPayment } from "./reservation-restoration-refund";
 
-export type ReservationCancellationFailureReason =
-  | "not_found"
-  | "delivery_in_progress"
-  | "confirmation_in_progress"
-  | "late_payment_recovery_in_progress"
-  | "invalid_state"
-  | "cancelled_in_dotypos"
-  | "pending_payment"
-  | "changed"
-  | "reservation_unavailable"
-  | "details_unavailable"
-  | "claim_failed"
-  | "dotypos_failed"
-  | "record_failed"
-  | "invoice_unavailable"
-  | "confirmation_stale";
+export type { ReservationCancellationFailureReason } from "../reservation/backend/reservation-cancellation.service";
 
 export type ReservationRestorationFailureReason =
   | "not_found"

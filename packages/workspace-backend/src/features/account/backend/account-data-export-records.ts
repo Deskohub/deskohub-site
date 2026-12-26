@@ -10,6 +10,7 @@ import {
   isCustomerAccountAccessDenial,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { WithdrawalRecord } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { AccountDataExportSectionContents } from "@deskohub/workspace-rpc";
 import { Context, Data, Effect, Layer, Schema } from "effect";
@@ -28,7 +29,6 @@ import type {
 import type { CustomerBookedReservation } from "../../reservation/backend/customer-booked-reservations";
 import type { CustomerReservationRecord } from "../../reservation/backend/workspace-reservation.repository";
 import type { ReservationAccessGrantStatus } from "../../reservation-access/backend/reservation-access.repository";
-import type { AccountWithdrawalRecord } from "../../withdrawal/backend/account-withdrawal-records";
 import type { CustomerAccountSession } from "../auth/customer-account-session";
 import type { LinkedCustomerAccount } from "../customer-account";
 import type { AccountExportDocument } from "./account-export-invoice-documents";
@@ -274,7 +274,7 @@ export interface IAccountDataExportSources {
   ) => Effect.Effect<readonly ReservationAccessGrantStatus[], unknown>;
   readonly withdrawals: (
     input: AccountScope
-  ) => Effect.Effect<readonly AccountWithdrawalRecord[], unknown>;
+  ) => Effect.Effect<readonly WithdrawalRecord[], unknown>;
   readonly passkeys: (
     input: AccountScope
   ) => Effect.Effect<readonly AccountExportPasskey[], unknown>;

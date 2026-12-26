@@ -144,6 +144,7 @@ const makeHarness = (options: {
           findById: mock(() => Effect.succeed(reservation)),
         }),
         Layer.mock(PaymentAttemptRepository, {
+          findNewestForReservation: () => Effect.succeed(displayableAttempt),
           findDisplayableForReservation: mock(() =>
             Effect.succeed(displayableAttempt)
           ),

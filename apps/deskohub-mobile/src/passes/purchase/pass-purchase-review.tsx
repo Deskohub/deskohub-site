@@ -183,6 +183,7 @@ export function PassPurchaseReview({
       </Card>
       <PassPurchaseCode
         applied={price.appliedDiscountCode}
+        unapplied={price.unappliedDiscountCode?.code}
         busy={busy}
         onUpdate={onCode}
         locale={locale}

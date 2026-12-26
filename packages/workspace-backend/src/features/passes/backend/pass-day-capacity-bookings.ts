@@ -320,10 +320,3 @@ const getPassDayCapacityInventory = (
     unobservedBookings: localBookings,
   };
 };
-
-export const getBookingsWithPassDayIntents = (
-  ...input: Parameters<typeof getPassDayCapacityInventory>
-): readonly TableBooking[] => {
-  const { records, unobservedBookings } = getPassDayCapacityInventory(...input);
-  return [...toTableBookings(records), ...unobservedBookings];
-};

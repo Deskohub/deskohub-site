@@ -249,6 +249,15 @@ describe("start_reservation", () => {
     });
   });
 
+  test("says the Entry pack can't cover the booking, not that the selection is gone", async () => {
+    prepared = { fail: { _tag: "EntryPackUnavailableError" } };
+
+    expect(await start(cowork())).toMatchObject({
+      _tag: "Failure",
+      failure: { details: { code: "entry_pack_unavailable" } },
+    });
+  });
+
   test("passes a repeated selection the same way and another selection as its own", async () => {
     await start(cowork());
     await start(cowork());

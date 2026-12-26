@@ -18,6 +18,7 @@ import { reservationInviteeIdSchema } from "@/features/reservation-invitees/rese
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
 import type {
+  IProviderPaymentFinalizationService,
   ProviderPaymentFinalizationResult,
   ProviderPaymentFinalizationService as ProviderPaymentFinalizationServiceType,
 } from "../payment/provider-payment-finalization.service";
@@ -1037,6 +1038,7 @@ describe("CheckoutStatusService", () => {
         invitees = NoReservationInvitees,
         webAuthorized,
         sharedWindowExpiresAt,
+        sharedWindowCard,
         onProviderRefresh,
         accessUpdateFailed = false,
         withdrawn = false,
@@ -1048,7 +1050,13 @@ describe("CheckoutStatusService", () => {
         readonly dotypos?: ReturnType<typeof makeDotypos>;
         readonly includeSupportContact?: boolean;
         readonly sharedWindowExpiresAt?: Temporal.Instant;
-        readonly onProviderRefresh?: () => void;
+        /** The card payment offered beside the QR code. */
+        readonly sharedWindowCard?: ReturnType<typeof makePaymentAttempt>;
+        readonly onProviderRefresh?: (
+          input: Parameters<
+            IProviderPaymentFinalizationService["finalizePendingProviderPayment"]
+          >[0]
+        ) => void;
         /** What the provider's order shows when the status asks. */
         readonly provider?: ReturnType<typeof observePaymentPagesAs>;
         /** Refreshes first, with this finalization result, instead of a plain lookup. */
@@ -1106,14 +1114,19 @@ describe("CheckoutStatusService", () => {
       }).pipe(
         Effect.provide(
           CheckoutStatusService.Configured.pipe(
-            Layer.provide(testReservationPaymentWindow(sharedWindowExpiresAt)),
+            Layer.provide(
+              testReservationPaymentWindow(
+                sharedWindowExpiresAt,
+                sharedWindowCard
+              )
+            ),
             Layer.provide(invitees),
             Layer.provide(provider.layer),
             Layer.provide(
               Layer.mergeAll(
                 Layer.mock(ProviderPaymentFinalizationService, {
-                  finalizePendingProviderPayment: mock(() => {
-                    onProviderRefresh?.();
+                  finalizePendingProviderPayment: mock((input) => {
+                    onProviderRefresh?.(input);
                     return refreshedAs
                       ? Effect.succeed(refreshedAs)
                       : Effect.die("not used");
@@ -1506,20 +1519,48 @@ describe("CheckoutStatusService", () => {
       expect(status).toMatchObject({ status: "pending" });
     });
 
-    test("refreshes shared-window status from Workspace without invoking provider finalization", async () => {
+    test.each([
+      { card: "none", sharedWindowCard: undefined },
+      { card: "ended", sharedWindowCard: { state: "failed" as const } },
+    ])(
+      "refreshes a QR order from Workspace alone when its card payment is $card",
+      async ({ sharedWindowCard }) => {
+        const onProviderRefresh = mock();
+        const status = await getPaidStatus(
+          paidAt.add({ minutes: 1 }),
+          pendingPayment,
+          {
+            sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
+            sharedWindowCard:
+              sharedWindowCard && makePaymentAttempt(sharedWindowCard),
+            refreshedAs: "awaiting_payment",
+            webAuthorized: true,
+            onProviderRefresh,
+          }
+        );
+        expect(status).toMatchObject({ status: "pending" });
+        expect(onProviderRefresh).not.toHaveBeenCalled();
+      }
+    );
+
+    test("asks the provider about the open card payment of a QR order", async () => {
       const onProviderRefresh = mock();
-      const status = await getPaidStatus(
-        paidAt.add({ minutes: 1 }),
-        pendingPayment,
-        {
-          sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
-          refreshedAs: "awaiting_payment",
-          webAuthorized: true,
-          onProviderRefresh,
-        }
+      const card = makePaymentAttempt({
+        id: "card-beside-qr",
+        state: "pending" as const,
+      });
+      await getPaidStatus(paidAt.add({ minutes: 1 }), pendingPayment, {
+        sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
+        sharedWindowCard: card,
+        refreshedAs: "paid",
+        webAuthorized: true,
+        onProviderRefresh,
+      });
+
+      expect(onProviderRefresh).toHaveBeenCalledTimes(1);
+      expect(onProviderRefresh).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentAttemptId: "card-beside-qr" })
       );
-      expect(status).toMatchObject({ status: "pending" });
-      expect(onProviderRefresh).not.toHaveBeenCalled();
     });
 
     test("never offers legacy card reopening at the shared cutoff even when the card page has no activity", async () => {
@@ -1695,6 +1736,8 @@ describe("CheckoutStatusService", () => {
       ),
     };
     const paymentAttempts = {
+      findNewestForReservation: () =>
+        Effect.succeed(makePaymentAttempt({ state: "failed" })),
       findDisplayableForReservation: mock(() =>
         Effect.succeed(
           makePaymentAttempt({
@@ -1868,6 +1911,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
                 findById: mock(() => Effect.succeed(input.reservation)),
               }),
               Layer.mock(PaymentAttemptRepository, {
+                findNewestForReservation: () => Effect.succeed(input.attempt),
                 findDisplayableForReservation: mock(() =>
                   Effect.succeed(input.attempt)
                 ),
@@ -1976,12 +2020,17 @@ describe("CheckoutStatusService retry selection", () => {
     dotypos = makeDotypos(),
     elapsed,
     latePaymentRecovery = null,
+    newestAttempt = makePaymentAttempt({ state: "failed" }),
+    paymentWindowEnd,
     reservation,
   }: {
     readonly dotypos?: ReturnType<typeof makeDotypos>;
     /** Runs on a test clock advanced by this much while the status loads. */
     readonly elapsed?: Duration.Input;
     readonly latePaymentRecovery?: object | null;
+    readonly newestAttempt?: ReturnType<typeof makePaymentAttempt>;
+    /** The order could be paid by QR as well as by card until then. */
+    readonly paymentWindowEnd?: Temporal.Instant;
     readonly reservation: ReturnType<typeof makeReservation>;
   }) => {
     const { CheckoutStatusService } = await import("./checkout-status.service");
@@ -2014,7 +2063,7 @@ describe("CheckoutStatusService retry selection", () => {
     ).pipe(
       Effect.provide(
         CheckoutStatusService.Configured.pipe(
-          Layer.provide(testReservationPaymentWindow()),
+          Layer.provide(testReservationPaymentWindow(paymentWindowEnd)),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
           Layer.provide(
@@ -2029,6 +2078,7 @@ describe("CheckoutStatusService retry selection", () => {
                 findById: mock(() => Effect.succeed(reservation)),
               }),
               Layer.mock(PaymentAttemptRepository, {
+                findNewestForReservation: () => Effect.succeed(newestAttempt),
                 findDisplayableForReservation: mock(() =>
                   Effect.succeed(makePaymentAttempt({ state: "failed" }))
                 ),
@@ -2239,6 +2289,84 @@ describe("CheckoutStatusService retry selection", () => {
     expect(result.status).toBe("cancelled");
     expect(result).not.toHaveProperty("retrySelection");
   });
+
+  test.each([
+    { paymentState: "cancelled", status: "cancelled" },
+    { paymentState: "expired", status: "expired" },
+  ])(
+    "marks a $paymentState payment released at an unfinished bank step, which can't be retried in place",
+    async ({ paymentState, status }) => {
+      const reservation = makeReservation({
+        paymentState,
+        reservationState: "cancelled",
+        reservationDetails: {
+          kind: "cowork",
+          entryTier: "reserved-desk",
+          coffee: true,
+          monitorOption: "2x27-qhd",
+        },
+      });
+      const dotypos = makeDotypos({
+        getReservationWithoutCustomer: mock(() =>
+          Effect.succeed({
+            id: "dotypos-reservation-id",
+            _customerId: "customer-id",
+            startDate: "2099-06-12T00:00:00.000+02:00",
+            endDate: "2099-06-13T00:00:00.000+02:00",
+            seats: "1",
+            status: "CANCELLED",
+          })
+        ),
+      });
+      const released = await getStatusFor({
+        reservation,
+        dotypos,
+        newestAttempt: makePaymentAttempt({
+          state: paymentState,
+          failureCode: "payment_unfinished_at_bank_step",
+        }),
+      });
+
+      expect(released).toMatchObject({
+        status,
+        paymentRetryUnavailable: true,
+        paymentUnfinishedAtBankStep: true,
+      });
+      expect(released).toHaveProperty("retrySelection");
+      expect(await getStatusFor({ reservation })).not.toHaveProperty(
+        "paymentUnfinishedAtBankStep"
+      );
+    }
+  );
+
+  test.each([
+    { paymentState: "failed", status: "payment_failed" },
+    { paymentState: "cancelled", status: "cancelled" },
+    { paymentState: "expired", status: "expired" },
+  ])(
+    "marks a $paymentState order that a bank transfer could also pay, which can't be retried in place",
+    async ({ paymentState, status }) => {
+      const reservation = makeReservation({ paymentState });
+      const paymentWindowEnd = Temporal.Instant.from("2099-06-12T10:00:00Z");
+
+      const payableByQr = await getStatusFor({ reservation, paymentWindowEnd });
+      expect(payableByQr).toMatchObject({
+        status,
+        paymentRetryUnavailable: true,
+      });
+      expect(payableByQr).not.toHaveProperty("paymentUnfinishedAtBankStep");
+      expect(await getStatusFor({ reservation })).not.toHaveProperty(
+        "paymentRetryUnavailable"
+      );
+      // An order with another outcome offers no retry to refuse.
+      expect(
+        await getStatusFor({
+          reservation: makeReservation({ paymentState: "pending" }),
+          paymentWindowEnd,
+        })
+      ).not.toHaveProperty("paymentRetryUnavailable");
+    }
+  );
 
   test("offers no retry once a late payment for the expired checkout takes over", async () => {
     const result = await getStatusFor({

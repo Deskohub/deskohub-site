@@ -188,9 +188,11 @@ function setupAction(
   {
     pauseAt,
     failure,
+    replaced,
   }: {
     readonly pauseAt?: "session" | "dispatch";
     readonly failure?: CustomerPassPurchaseRefused["reason"] | "unconfirmed";
+    readonly replaced?: true;
   } = {}
 ) {
   const actionPaused = Promise.withResolvers<void>();
@@ -233,6 +235,7 @@ function setupAction(
               {
                 _tag: "CustomerPassPurchaseRefused",
                 reason: failure,
+                ...(replaced && { replacedByNewerPurchase: true }),
               },
               409
             )
@@ -413,6 +416,22 @@ test.each([
     }
   }
 );
+
+test("a refusal for a replaced purchase says a newer one replaced it", async () => {
+  const action = setupAction(status, {
+    failure: "holds-unavailable",
+    replaced: true,
+  });
+  try {
+    await action.mount();
+    await act(async () => action.payment().retry(approved));
+    expect(action.payment().notice).toBe(
+      m.pass_purchase_replaced({}, { locale: "en-US" })
+    );
+  } finally {
+    await action.dispose();
+  }
+});
 
 test("an uncertain dispatched payment starts settlement reconciliation", async () => {
   const action = setupAction(status, { failure: "unconfirmed" });

@@ -10,8 +10,9 @@ import {
   NexiCurrencySchema,
   NexiCustomerReferenceSchema,
   NexiOrderIdSchema,
+  type NexiPaymentMoney,
   NexiService,
-  summarizeNexiRefunds,
+  summarizeNexiReturns,
 } from "@deskohub/nexi";
 import {
   NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
@@ -27,7 +28,18 @@ import { NexiAmountFromWorkspaceMoney } from "./nexi-amount.codec";
 import {
   type PaymentProviderAdapter,
   PaymentProviderError,
+  type PaymentVerification,
 } from "./payment-provider";
+
+const moneyReturnedByOutcome = {
+  kept: undefined,
+  not_captured: undefined,
+  partly_returned: "partly",
+  returned: "fully",
+} as const satisfies Record<
+  NexiPaymentMoney,
+  PaymentVerification["moneyReturned"]
+>;
 
 const encodeAmount = Schema.encodeEffect(NexiAmountFromWorkspaceMoney);
 
@@ -164,7 +176,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
         authorizedAmount: order.authorizedAmount,
         capturedAmount: order.capturedAmount,
       };
-      const refund = summarizeNexiRefunds(order.operations);
+      const refund = summarizeNexiReturns(order.operations);
       const hasActivity = hasProviderPaymentActivity({
         ...amounts,
         operationCount: order.operations.length,
@@ -216,6 +228,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
           currency: currencyOverride ?? currency,
           securityToken: input.securityToken,
           deadline: input.deadline,
+          ...(input.patient && { patient: true }),
         })
         .pipe(
           Effect.mapError(
@@ -235,6 +248,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
         mayHoldMoney:
           !verification.provider.operationsHoldNoMoney ||
           hasProviderPaymentMoney(verification.provider),
+        moneyReturned: moneyReturnedByOutcome[verification.provider.money],
       };
       if (verification.status === "failure") {
         return {

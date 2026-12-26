@@ -133,6 +133,12 @@ const purchaseRefusal = (error: unknown) =>
     ? error.reason
     : undefined;
 
+/** Another device or tab started a newer purchase, which ended this one. */
+export const isReplacedPurchase = (error: unknown) =>
+  Predicate.isTagged(error, "CustomerPassPurchaseRefused") &&
+  Predicate.hasProperty(error, "replacedByNewerPurchase") &&
+  error.replacedByNewerPurchase === true;
+
 const needsStatus = (error: unknown) =>
   Predicate.isTagged(error, "CustomerWriteUnconfirmed") ||
   purchaseRefusal(error) === "payment-in-progress" ||
@@ -664,7 +670,10 @@ function PassPurchaseFlow({
         showStatus(quote.orderId);
         return;
       }
-      if (purchaseRefusal(error) === "quote-expired") {
+      if (
+        purchaseRefusal(error) === "quote-expired" ||
+        isReplacedPurchase(error)
+      ) {
         attempt.current = undefined;
         setStage("details");
       }
@@ -707,6 +716,7 @@ function PassPurchaseFlow({
   const tier = passTierTitle(choice.tier, locale);
   const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
+  const unappliedCode = currentQuote?.price.unappliedDiscountCode;
   const total =
     currentQuote?.price.total ?? advertisedPassPrice(kind, choice, catalog);
   const selectedStart = currentQuote?.validFrom ?? choice.startDate;
@@ -799,6 +809,8 @@ function PassPurchaseFlow({
             tone="warning"
             message={
               notice ??
+              (unappliedCode &&
+                unappliedCodeMessage[unappliedCode.reason]({}, { locale })) ??
               (unconfirmed
                 ? m.booking_checkout_unconfirmed({}, { locale })
                 : undefined)
@@ -884,6 +896,11 @@ function PassPurchaseFlow({
   );
 }
 
+const unappliedCodeMessage = {
+  "not-checked": m.booking_checkout_code_not_checked,
+  unavailable: m.booking_checkout_code_unavailable,
+} as const;
+
 const purchaseInputContent = ({
   orderId: _orderId,
   supersedeOrderId: _supersedeOrderId,
@@ -893,6 +910,9 @@ const purchaseInputContent = ({
 const purchaseErrorMessage = (error: unknown, locale: AppLocale) => {
   if (Predicate.isTagged(error, "CustomerWriteUnconfirmed")) {
     return m.booking_checkout_unconfirmed({}, { locale });
+  }
+  if (isReplacedPurchase(error)) {
+    return m.pass_purchase_replaced({}, { locale });
   }
   switch (purchaseRefusal(error)) {
     case "holder-unavailable":

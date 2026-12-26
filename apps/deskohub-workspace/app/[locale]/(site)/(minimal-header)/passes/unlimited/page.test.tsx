@@ -602,6 +602,32 @@ test("sign-in continues to the same edited selection and checks predecessor owne
   ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
 });
 
+test("a checkout link keeps the order whose discount code comes next, also through sign-in", async () => {
+  const query = {
+    tier: "open-space",
+    startDate: "2026-12-15",
+    step: "details",
+    submittedOrder,
+    predecessorMode: "history",
+    predecessorOrder: renewalSource,
+    codeOrder: ownedOrder,
+  };
+  const content = await renderContent(query);
+  expect(content.props.children.props).toMatchObject({
+    initialDiscountCodeOrderId: ownedOrder,
+  });
+  const malformed = await renderContent({ ...query, codeOrder: "malformed" });
+  expect(
+    malformed.props.children.props.initialDiscountCodeOrderId
+  ).toBeUndefined();
+
+  buyerSignedIn = false;
+  await expect(renderContent(query)).rejects.toHaveProperty(
+    "digest",
+    expect.stringContaining(`codeOrder%3D${ownedOrder}`)
+  );
+});
+
 test("an open checkout waits for a real request inside Suspense without gating metadata or the shell", async () => {
   enabled = true;
   const { promise: requestTime, resolve: startRequest } =

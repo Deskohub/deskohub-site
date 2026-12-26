@@ -1,10 +1,17 @@
-import { Data, Match } from "effect";
+import { Data, type Duration, Match } from "effect";
 
 export class ExternalAPIError extends Data.TaggedError("ExternalAPIError")<{
   readonly service: string;
   readonly operation: string;
   readonly statusCode?: number;
   readonly errorCode?: string;
+  /**
+   * A code outside Nexi's documented ones, or `unrecognized` when its form
+   * could hold customer data.
+   */
+  readonly unrecognizedErrorCode?: string;
+  /** The wait Nexi asked for before the next request. */
+  readonly retryAfter?: Duration.Duration;
   readonly reason?: string;
   readonly message?: string;
   readonly cause?: unknown;

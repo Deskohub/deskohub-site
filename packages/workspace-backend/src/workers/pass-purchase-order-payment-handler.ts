@@ -11,9 +11,9 @@ import { invoiceCancellationNoticesLayer } from "../features/accounting/backend/
 import { InvoiceEmailDeliveryService } from "../features/accounting/backend/invoice-email-delivery.service";
 import { InvoiceEmailDeliveryRepository } from "../features/accounting/invoice-email-delivery.repository";
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
+import { publishedPaymentDocuments } from "../features/legal/published-payment-documents";
 import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "../features/passes/backend/entry-pack-order-payment-handler";
-import { passPaymentTerms } from "../features/passes/backend/pass-payment-terms";
 import { makePassPurchaseFulfillment } from "../features/passes/backend/pass-purchase-fulfillment";
 import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceServerAnalyticsLayer } from "../shared/backend/analytics/workspace-server-analytics";
@@ -64,7 +64,7 @@ const invoiceDeliveryOverDatabase = InvoiceEmailDeliveryService.Default.pipe(
 export const invoiceDelivery = invoiceDeliveryOverDatabase.pipe(
   Layer.provide(database)
 );
-export const passTerms = passPaymentTerms(
+export const passTerms = publishedPaymentDocuments(
   CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
     Layer.provide(StandaloneFeatureFlagSourcesLayer)
   )

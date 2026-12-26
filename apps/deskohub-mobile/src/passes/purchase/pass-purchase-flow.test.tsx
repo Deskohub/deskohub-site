@@ -10,7 +10,7 @@ import {
   UpdateCustomerPassPurchasePrice,
 } from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema, Struct } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
   act,
@@ -166,9 +166,10 @@ mock.module("./pass-purchase-details", () => ({
         onChange({
           ...details,
           gift: true,
-          holderEmail: details.gift
-            ? testEmailAddress("change")
-            : testEmailAddress("gift"),
+          holderEmail:
+            details.holderEmail === testEmailAddress("gift")
+              ? testEmailAddress("change")
+              : testEmailAddress("gift"),
           recipientName: "Synthetic Holder",
           invoice: {
             ...details.invoice,
@@ -216,6 +217,12 @@ mock.module("./pass-purchase-review", () => ({
     </>
   ),
 }));
+
+// App updates reach phones before the server release does, and a rollback puts
+// the earlier server back. It refuses request fields it doesn't know.
+const ReleasedBeginPurchase = Schema.Struct(
+  Struct.omit(BeginCustomerPassPurchase.fields, ["discountCodeOrderId"])
+);
 
 const { passCatalogAtom } = await import("../pass-reads");
 const { PassPurchaseScreen } = await import("./pass-purchase-screen");
@@ -302,441 +309,521 @@ for (const { language, kind } of [
     }
   });
 
-  test(`pass purchase repricing and hosted return in ${language}`, async () => {
-    locale = language;
-    routeFocused = true;
-    navigate.mockClear();
-    openHosted.mockClear();
-    const workspace = FakeWorkspace.forKind("linked");
-    const submitCalls: SubmitCustomerPassPurchase[] = [];
-    const codeUpdates: UpdateCustomerPassPurchasePrice[] = [];
-    const beginCalls: BeginCustomerPassPurchase[] = [];
-    const finishBegin = Promise.withResolvers<void>();
-    const finishAcceptedBegin = Promise.withResolvers<void>();
-    const startDateOrderIds: (string | null)[] = [];
-    let catalogAvailable = true;
-    let quote: CustomerPassPurchase | undefined;
-    const fixture = Layer.effect(
-      HttpClient.HttpClient,
-      Effect.map(Effect.service(HttpClient.HttpClient), (fallback) =>
-        HttpClient.make((request, url) =>
-          Effect.gen(function* () {
-            if (url.pathname === "/api/customer/passes/catalog") {
-              return HttpClientResponse.fromWeb(
-                request,
-                Response.json(
-                  catalogAvailable
-                    ? catalog
-                    : { ...catalog, entryPacks: [], unlimited: [] }
-                )
-              );
-            }
-            if (url.pathname === "/api/customer/passes/unlimited/start-dates") {
-              startDateOrderIds.push(url.searchParams.get("supersedeOrderId"));
-              return HttpClientResponse.fromWeb(
-                request,
-                Response.json({
-                  today: "2026-12-01",
-                  lastStartDate: "2026-12-01",
-                  starts: {
-                    "open-space": [],
-                    "reserved-desk": ["2026-12-01"],
-                    "reserved-desk-workstation": {
-                      "2x27-qhd": [],
-                      "2x32-qhd": [],
-                      "2x27-4k": [],
-                      "2x32-4k": [],
-                    },
-                  },
-                })
-              );
-            }
-            if (url.pathname === "/api/customer/passes/purchases") {
-              const web = yield* HttpClientRequest.toWeb(request);
-              const body = yield* Effect.promise(() => web.json());
-              const payload = yield* Schema.decodeUnknownEffect(
-                BeginCustomerPassPurchase
-              )(body);
-              expect(payload.product).toEqual(
-                kind === "entry-pack"
-                  ? offeredPack
-                  : {
-                      kind,
-                      selection: {
-                        tier: "reserved-desk",
-                        startDate: "2026-12-01",
+  test.each(["current", "released"] as const)(
+    `pass purchase repricing and hosted return in ${language} with the %s server`,
+    async (server) => {
+      locale = language;
+      routeFocused = true;
+      navigate.mockClear();
+      openHosted.mockClear();
+      const workspace = FakeWorkspace.forKind("linked");
+      const submitCalls: SubmitCustomerPassPurchase[] = [];
+      const codeUpdates: UpdateCustomerPassPurchasePrice[] = [];
+      const beginCalls: BeginCustomerPassPurchase[] = [];
+      const finishBegin = Promise.withResolvers<void>();
+      const finishAcceptedBegin = Promise.withResolvers<void>();
+      const startDateOrderIds: (string | null)[] = [];
+      // Unlimited takes over the code of the order it supersedes.
+      const carriesCode = (payload: BeginCustomerPassPurchase) =>
+        server === "current" &&
+        codeUpdates.length > 0 &&
+        payload.supersedeOrderId !== undefined;
+      let catalogAvailable = true;
+      let replaced = false;
+      let quote: CustomerPassPurchase | undefined;
+      const fixture = Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(Effect.service(HttpClient.HttpClient), (fallback) =>
+          HttpClient.make((request, url) =>
+            Effect.gen(function* () {
+              if (url.pathname === "/api/customer/passes/catalog") {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json(
+                    catalogAvailable
+                      ? catalog
+                      : { ...catalog, entryPacks: [], unlimited: [] }
+                  )
+                );
+              }
+              if (
+                url.pathname === "/api/customer/passes/unlimited/start-dates"
+              ) {
+                startDateOrderIds.push(
+                  url.searchParams.get("supersedeOrderId")
+                );
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({
+                    today: "2026-12-01",
+                    lastStartDate: "2026-12-01",
+                    starts: {
+                      "open-space": [],
+                      "reserved-desk": ["2026-12-01"],
+                      "reserved-desk-workstation": {
+                        "2x27-qhd": [],
+                        "2x32-qhd": [],
+                        "2x27-4k": [],
+                        "2x32-4k": [],
                       },
-                    }
-              );
-              expect(payload.locale).toBe(language);
-              expect(body).toMatchObject({
-                expectedBuyerAccountId: workspace.data.accountId,
-              });
-              beginCalls.push(payload);
-              quote = {
-                orderId: payload.orderId,
-                product: payload.product,
-                payPath: "/pay",
-                statusPath: "/status",
-                validFrom: "2026-12-01",
-                lastUsableDate: "2027-05-31",
-                price: price(309000, "a"),
-                disclosure: {
-                  documents: [
-                    {
-                      key: "terms-and-conditions",
-                      hash: "terms",
-                      path: "/terms",
-                      hashAlgorithm: "sha256",
                     },
-                    {
-                      key: "operating-rules",
-                      hash: "rules",
-                      path: "/rules",
-                      hashAlgorithm: "sha256",
-                    },
-                  ],
-                },
-              };
-              if (beginCalls.length === 1) {
-                yield* Effect.promise(() => finishBegin.promise);
-                return HttpClientResponse.fromWeb(request, Response.json({}));
-              }
-              if (kind === "entry-pack" && beginCalls.length === 2) {
-                return HttpClientResponse.fromWeb(
-                  request,
-                  Response.json(
-                    {
-                      _tag: "CustomerPassPurchaseRefused",
-                      reason: "holder-unavailable",
-                    },
-                    { status: 409 }
-                  )
+                  })
                 );
               }
-              if (kind === "unlimited" && beginCalls.length === 2) {
-                return HttpClientResponse.fromWeb(
-                  request,
-                  Response.json(
-                    {
-                      _tag: "CustomerPassPurchaseRefused",
-                      reason: "holds-unavailable",
-                      blockingDates: ["2026-12-01"],
-                    },
-                    { status: 409 }
+              if (url.pathname === "/api/customer/passes/purchases") {
+                const web = yield* HttpClientRequest.toWeb(request);
+                const body = yield* Effect.promise(() => web.json());
+                if (
+                  server === "released" &&
+                  Option.isNone(
+                    Schema.decodeUnknownOption(ReleasedBeginPurchase)(body, {
+                      onExcessProperty: "error",
+                    })
                   )
+                ) {
+                  return HttpClientResponse.fromWeb(
+                    request,
+                    new Response(null, { status: 400 })
+                  );
+                }
+                const payload = yield* Schema.decodeUnknownEffect(
+                  BeginCustomerPassPurchase
+                )(body);
+                expect(payload.product).toEqual(
+                  kind === "entry-pack"
+                    ? offeredPack
+                    : {
+                        kind,
+                        selection: {
+                          tier: "reserved-desk",
+                          startDate: "2026-12-01",
+                        },
+                      }
                 );
-              }
-              if (kind === "unlimited" && beginCalls.length === 3) {
-                return HttpClientResponse.fromWeb(request, Response.json({}));
-              }
-              if (kind === "unlimited" && beginCalls.length === 4) {
-                yield* Effect.promise(() => finishAcceptedBegin.promise);
-              }
-              return HttpClientResponse.fromWeb(request, Response.json(quote));
-            }
-            if (
-              url.pathname ===
-              `/api/customer/passes/purchases/${quote?.orderId}/price`
-            ) {
-              expect(request.method).toBe("PATCH");
-              const web = yield* HttpClientRequest.toWeb(request);
-              const body = yield* Effect.promise(() => web.json());
-              const update = yield* Schema.decodeUnknownEffect(
-                UpdateCustomerPassPurchasePrice
-              )(body);
-              codeUpdates.push(update);
-              return HttpClientResponse.fromWeb(
-                request,
-                Response.json({
-                  status: "ready",
+                expect(payload.locale).toBe(language);
+                expect(body).toMatchObject({
+                  expectedBuyerAccountId: workspace.data.accountId,
+                });
+                beginCalls.push(payload);
+                quote = {
+                  orderId: payload.orderId,
+                  product: payload.product,
+                  payPath: "/pay",
+                  statusPath: "/status",
+                  validFrom: "2026-12-01",
+                  lastUsableDate: "2027-05-31",
                   price: {
-                    ...price(300000, "c"),
-                    appliedDiscountCode: update.submittedCode,
-                  },
-                })
-              );
-            }
-            if (
-              url.pathname ===
-              `/api/customer/passes/purchases/${quote?.orderId}/payment`
-            ) {
-              const web = yield* HttpClientRequest.toWeb(request);
-              const body = yield* Effect.promise(() => web.json());
-              submitCalls.push(
-                yield* Schema.decodeUnknownEffect(SubmitCustomerPassPurchase)(
-                  body
-                )
-              );
-              return HttpClientResponse.fromWeb(
-                request,
-                Response.json(
-                  [
-                    { status: "pricing_changed", price: price(310000, "b") },
-                    {
-                      status: "terms_changed",
-                      disclosure: {
-                        documents: quote?.disclosure.documents.map(
-                          (document) => ({
-                            ...document,
-                            hash: `updated-${document.hash}`,
-                          })
-                        ),
+                    ...price(309000, "a"),
+                    ...(carriesCode(payload) && {
+                      unappliedDiscountCode: {
+                        code: "DEMO",
+                        reason: "unavailable" as const,
                       },
+                    }),
+                  },
+                  disclosure: {
+                    documents: [
+                      {
+                        key: "terms-and-conditions",
+                        hash: "terms",
+                        path: "/terms",
+                        hashAlgorithm: "sha256",
+                      },
+                      {
+                        key: "operating-rules",
+                        hash: "rules",
+                        path: "/rules",
+                        hashAlgorithm: "sha256",
+                      },
+                    ],
+                  },
+                };
+                if (beginCalls.length === 1) {
+                  yield* Effect.promise(() => finishBegin.promise);
+                  return HttpClientResponse.fromWeb(request, Response.json({}));
+                }
+                if (kind === "entry-pack" && beginCalls.length === 2) {
+                  return HttpClientResponse.fromWeb(
+                    request,
+                    Response.json(
+                      {
+                        _tag: "CustomerPassPurchaseRefused",
+                        reason: "holder-unavailable",
+                      },
+                      { status: 409 }
+                    )
+                  );
+                }
+                if (kind === "unlimited" && beginCalls.length === 2) {
+                  return HttpClientResponse.fromWeb(
+                    request,
+                    Response.json(
+                      {
+                        _tag: "CustomerPassPurchaseRefused",
+                        reason: "holds-unavailable",
+                        blockingDates: ["2026-12-01"],
+                      },
+                      { status: 409 }
+                    )
+                  );
+                }
+                if (kind === "unlimited" && beginCalls.length === 3) {
+                  return HttpClientResponse.fromWeb(request, Response.json({}));
+                }
+                if (kind === "unlimited" && beginCalls.length === 4) {
+                  yield* Effect.promise(() => finishAcceptedBegin.promise);
+                }
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json(quote)
+                );
+              }
+              if (
+                url.pathname ===
+                `/api/customer/passes/purchases/${quote?.orderId}/price`
+              ) {
+                expect(request.method).toBe("PATCH");
+                const web = yield* HttpClientRequest.toWeb(request);
+                const body = yield* Effect.promise(() => web.json());
+                const update = yield* Schema.decodeUnknownEffect(
+                  UpdateCustomerPassPurchasePrice
+                )(body);
+                codeUpdates.push(update);
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({
+                    status: "ready",
+                    price: {
+                      ...price(300000, "c"),
+                      appliedDiscountCode: update.submittedCode,
                     },
-                  ][submitCalls.length - 1] ?? {
-                    status: "hosted",
-                    redirectUrl: "https://example.test/fake-payment",
-                    statusUrl: "/status",
-                  }
-                )
-              );
-            }
-            return yield* fallback.execute(request);
-          }).pipe(Effect.orDie)
+                  })
+                );
+              }
+              if (
+                url.pathname ===
+                `/api/customer/passes/purchases/${quote?.orderId}/payment`
+              ) {
+                const web = yield* HttpClientRequest.toWeb(request);
+                const body = yield* Effect.promise(() => web.json());
+                if (kind === "unlimited" && !replaced) {
+                  replaced = true;
+                  return HttpClientResponse.fromWeb(
+                    request,
+                    Response.json(
+                      {
+                        _tag: "CustomerPassPurchaseRefused",
+                        reason: "holds-unavailable",
+                        replacedByNewerPurchase: true,
+                      },
+                      { status: 409 }
+                    )
+                  );
+                }
+                submitCalls.push(
+                  yield* Schema.decodeUnknownEffect(SubmitCustomerPassPurchase)(
+                    body
+                  )
+                );
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json(
+                    [
+                      { status: "pricing_changed", price: price(310000, "b") },
+                      {
+                        status: "terms_changed",
+                        disclosure: {
+                          documents: quote?.disclosure.documents.map(
+                            (document) => ({
+                              ...document,
+                              hash: `updated-${document.hash}`,
+                            })
+                          ),
+                        },
+                      },
+                    ][submitCalls.length - 1] ?? {
+                      status: "hosted",
+                      redirectUrl: "https://example.test/fake-payment",
+                      statusUrl: "/status",
+                    }
+                  )
+                );
+              }
+              return yield* fallback.execute(request);
+            }).pipe(Effect.orDie)
+          )
         )
-      )
-    ).pipe(Layer.provide(fakeWorkspaceHttpClient(workspace)));
-    const customerApi = CustomerApi.Default.pipe(
-      Layer.provide(
-        nativeCustomerApiTransport({
-          apiOrigin: fakeWorkspaceOrigin,
-          readSessionCookie: Effect.succeed("deskohub.session_token=sample"),
-        })
-      ),
-      Layer.provide(fixture)
-    );
-    const registry = makeCustomerDataRegistry(
-      Layer.effectContext(
-        Effect.gen(function* () {
-          const base = yield* Layer.build(
-            fakeCustomerDataLayer({ workspace, device: makeFakeDevice() })
-          );
-          const fixtureApi = yield* Layer.build(customerApi);
-          return Context.add(
-            base,
-            CustomerApi,
-            Context.get(fixtureApi, CustomerApi)
-          );
-        })
-      )
-    );
-    expect(await settle(registry, accountAtom)).toMatchObject({
-      _tag: "Success",
-    });
-    expect(await settle(registry, passCatalogAtom)).toMatchObject({
-      _tag: "Success",
-    });
-    const renderCheckout = (fontScale = 1) =>
-      render(
-        <RegistryContext.Provider value={registry}>
-          <RouteFocus.Provider value={routeFocused}>
-            <TestWindowDimensions
-              value={{ width: 360, height: 780, scale: 3, fontScale }}
-            >
-              <PassPurchaseScreen key={language} kind={kind} />
-            </TestWindowDimensions>
-          </RouteFocus.Provider>
-        </RegistryContext.Provider>
+      ).pipe(Layer.provide(fakeWorkspaceHttpClient(workspace)));
+      const customerApi = CustomerApi.Default.pipe(
+        Layer.provide(
+          nativeCustomerApiTransport({
+            apiOrigin: fakeWorkspaceOrigin,
+            readSessionCookie: Effect.succeed("deskohub.session_token=sample"),
+          })
+        ),
+        Layer.provide(fixture)
       );
-    await renderCheckout();
-    await button("continue");
-    expect(container().querySelector("#choice")?.textContent).toBe(
-      "reserved-desk/10"
-    );
-    if (kind === "entry-pack") {
-      const lastDate = addDays(addMonths(pragueToday(new Date()), 6), -1);
-      expect(summaries.at(-1)).toMatchObject({
-        title: m.pass_purchase_entry_pack_summary(
-          {
-            seat: m.pass_choose_reserved_desk({}, { locale: language }),
-            entries: m.pass_purchase_entry_label(
-              { count: "10" },
-              { locale: language }
-            ),
-          },
-          { locale: language }
-        ),
-        detail: m.pass_purchase_valid_until_date(
-          {
-            date: formatPragueDate(lastDate, language, { dateStyle: "medium" }),
-          },
-          { locale: language }
-        ),
+      const registry = makeCustomerDataRegistry(
+        Layer.effectContext(
+          Effect.gen(function* () {
+            const base = yield* Layer.build(
+              fakeCustomerDataLayer({ workspace, device: makeFakeDevice() })
+            );
+            const fixtureApi = yield* Layer.build(customerApi);
+            return Context.add(
+              base,
+              CustomerApi,
+              Context.get(fixtureApi, CustomerApi)
+            );
+          })
+        )
+      );
+      expect(await settle(registry, accountAtom)).toMatchObject({
+        _tag: "Success",
       });
-      const summary = summaries.at(-1);
-      assert(summary?.detail);
-      await renderCheckout(2);
-      expect(summaries.at(-1)).toBeUndefined();
-      expect(container().textContent).toContain(summary.title);
-      expect(container().textContent).toContain(summary.detail);
-      expect(container().textContent).toContain(
-        formatMoney(money(309000), language)
-      );
-      await renderCheckout();
-    } else {
-      expect(summaries.at(-1)).toBeDefined();
-      await renderCheckout(2);
-      expect(summaries.at(-1)).toBeUndefined();
-      await renderCheckout();
-    }
-    await press("continue");
-    await press("gift");
-    await press("continue");
-    expect(beginCalls).toHaveLength(1);
-
-    routeFocused = false;
-    await renderCheckout();
-    await act(async () => {
-      finishBegin.resolve();
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
-    routeFocused = true;
-    await renderCheckout();
-    expect((await button("continue")).disabled).toBe(false);
-
-    // The order may exist. Both steps say so, and Continue repeats it as sent.
-    const notice = () => container().querySelector("#notice")?.textContent;
-    const unconfirmed = m.booking_checkout_unconfirmed(
-      {},
-      { locale: language }
-    );
-    await press("back");
-    expect(notice()).toBe(unconfirmed);
-    await press("continue");
-
-    workspace.signedIn = false;
-    await press("continue");
-    expect(beginCalls).toHaveLength(1);
-    workspace.signedIn = true;
-
-    catalogAvailable = false;
-    await act(async () => {
-      registry.refresh(passCatalogAtom);
       expect(await settle(registry, passCatalogAtom)).toMatchObject({
         _tag: "Success",
-        success: { entryPacks: [] },
       });
-    });
-    await press("continue");
-    expect(beginCalls).toHaveLength(2);
-    expect(beginCalls[0]).toEqual(beginCalls[1]);
-    expect(notice()).toBeTruthy();
-    expect(notice()).not.toBe(unconfirmed);
-    catalogAvailable = true;
-    await act(async () => {
-      registry.refresh(passCatalogAtom);
-      await settle(registry, passCatalogAtom);
-    });
-
-    if (kind === "entry-pack") {
-      // The refusal asks for another recipient, and the form takes one.
+      const renderCheckout = (fontScale = 1) =>
+        render(
+          <RegistryContext.Provider value={registry}>
+            <RouteFocus.Provider value={routeFocused}>
+              <TestWindowDimensions
+                value={{ width: 360, height: 780, scale: 3, fontScale }}
+              >
+                <PassPurchaseScreen key={language} kind={kind} />
+              </TestWindowDimensions>
+            </RouteFocus.Provider>
+          </RegistryContext.Provider>
+        );
+      await renderCheckout();
+      await button("continue");
+      expect(container().querySelector("#choice")?.textContent).toBe(
+        "reserved-desk/10"
+      );
+      if (kind === "entry-pack") {
+        const lastDate = addDays(addMonths(pragueToday(new Date()), 6), -1);
+        expect(summaries.at(-1)).toMatchObject({
+          title: m.pass_purchase_entry_pack_summary(
+            {
+              seat: m.pass_choose_reserved_desk({}, { locale: language }),
+              entries: m.pass_purchase_entry_label(
+                { count: "10" },
+                { locale: language }
+              ),
+            },
+            { locale: language }
+          ),
+          detail: m.pass_purchase_valid_until_date(
+            {
+              date: formatPragueDate(lastDate, language, {
+                dateStyle: "medium",
+              }),
+            },
+            { locale: language }
+          ),
+        });
+        const summary = summaries.at(-1);
+        assert(summary?.detail);
+        await renderCheckout(2);
+        expect(summaries.at(-1)).toBeUndefined();
+        expect(container().textContent).toContain(summary.title);
+        expect(container().textContent).toContain(summary.detail);
+        expect(container().textContent).toContain(
+          formatMoney(money(309000), language)
+        );
+        await renderCheckout();
+      } else {
+        expect(summaries.at(-1)).toBeDefined();
+        await renderCheckout(2);
+        expect(summaries.at(-1)).toBeUndefined();
+        await renderCheckout();
+      }
+      await press("continue");
       await press("gift");
       await press("continue");
-      expect(beginCalls).toHaveLength(3);
-      expect(beginCalls[2]?.orderId).not.toBe(beginCalls[1]?.orderId);
-      expect(beginCalls[2]?.holderEmail).toBe(testEmailAddress("change"));
-      expect(beginCalls[2]).not.toHaveProperty("supersedeOrderId");
-    }
-
-    if (kind === "unlimited") {
-      await press("continue");
-      await press("continue");
-      expect(beginCalls).toHaveLength(3);
-      expect(beginCalls[2]?.orderId).not.toBe(beginCalls[1]?.orderId);
-      // The next order names the one that may have arrived, so the server
-      // retires it.
-      expect(beginCalls[2]?.supersedeOrderId).toBe(beginCalls[1]?.orderId);
-      expect(notice()).toBe(unconfirmed);
-
-      // This answer is lost too. Editing leaves that order for a new one.
-      await press("gift");
-      expect(notice()).toBeUndefined();
-      await press("continue");
-      expect(beginCalls).toHaveLength(4);
-      expect(beginCalls[3]?.orderId).not.toBe(beginCalls[2]?.orderId);
-      expect(beginCalls[3]?.supersedeOrderId).toBe(beginCalls[2]?.orderId);
-      expect(beginCalls[3]?.holderEmail).toBe(testEmailAddress("change"));
-      const accepted = beginCalls[3];
-      if (!accepted) throw new Error("Expected the replacement purchase");
+      expect(beginCalls).toHaveLength(1);
 
       routeFocused = false;
       await renderCheckout();
       await act(async () => {
-        finishAcceptedBegin.resolve();
+        finishBegin.resolve();
         await new Promise((resolve) => setTimeout(resolve, 30));
       });
-      expect((await button("continue")).disabled).toBe(false);
-      expect(startDateOrderIds).not.toContain(accepted.orderId);
-
       routeFocused = true;
       await renderCheckout();
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 30));
-      });
-      expect(startDateOrderIds).toContain(accepted.orderId);
+      expect((await button("continue")).disabled).toBe(false);
+
+      // The order may exist. Both steps say so, and Continue repeats it as sent.
+      const notice = () => container().querySelector("#notice")?.textContent;
+      const unconfirmed = m.booking_checkout_unconfirmed(
+        {},
+        { locale: language }
+      );
+      await press("back");
+      expect(notice()).toBe(unconfirmed);
       await press("continue");
-      expect(beginCalls).toHaveLength(5);
-      expect(beginCalls[4]).toEqual(accepted);
+
+      workspace.signedIn = false;
+      await press("continue");
+      expect(beginCalls).toHaveLength(1);
+      workspace.signedIn = true;
+
+      catalogAvailable = false;
+      await act(async () => {
+        registry.refresh(passCatalogAtom);
+        expect(await settle(registry, passCatalogAtom)).toMatchObject({
+          _tag: "Success",
+          success: { entryPacks: [] },
+        });
+      });
+      await press("continue");
+      expect(beginCalls).toHaveLength(2);
+      expect(beginCalls[0]).toEqual(beginCalls[1]);
+      expect(notice()).toBeTruthy();
+      expect(notice()).not.toBe(unconfirmed);
+      catalogAvailable = true;
+      await act(async () => {
+        registry.refresh(passCatalogAtom);
+        await settle(registry, passCatalogAtom);
+      });
+
+      if (kind === "entry-pack") {
+        // The refusal asks for another recipient, and the form takes one.
+        await press("gift");
+        await press("continue");
+        expect(beginCalls).toHaveLength(3);
+        expect(beginCalls[2]?.orderId).not.toBe(beginCalls[1]?.orderId);
+        expect(beginCalls[2]?.holderEmail).toBe(testEmailAddress("change"));
+        expect(beginCalls[2]).not.toHaveProperty("supersedeOrderId");
+      }
+
+      if (kind === "unlimited") {
+        await press("continue");
+        await press("continue");
+        expect(beginCalls).toHaveLength(3);
+        expect(beginCalls[2]?.orderId).not.toBe(beginCalls[1]?.orderId);
+        // The next order names the one that may have arrived, so the server
+        // retires it.
+        expect(beginCalls[2]?.supersedeOrderId).toBe(beginCalls[1]?.orderId);
+        expect(notice()).toBe(unconfirmed);
+
+        // This answer is lost too. Editing leaves that order for a new one.
+        await press("gift");
+        expect(notice()).toBeUndefined();
+        await press("continue");
+        expect(beginCalls).toHaveLength(4);
+        expect(beginCalls[3]?.orderId).not.toBe(beginCalls[2]?.orderId);
+        expect(beginCalls[3]?.supersedeOrderId).toBe(beginCalls[2]?.orderId);
+        expect(beginCalls[3]?.holderEmail).toBe(testEmailAddress("change"));
+        const accepted = beginCalls[3];
+        if (!accepted) throw new Error("Expected the replacement purchase");
+
+        routeFocused = false;
+        await renderCheckout();
+        await act(async () => {
+          finishAcceptedBegin.resolve();
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+        expect((await button("continue")).disabled).toBe(false);
+        expect(startDateOrderIds).not.toContain(accepted.orderId);
+
+        routeFocused = true;
+        await renderCheckout();
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        });
+        expect(startDateOrderIds).toContain(accepted.orderId);
+        await press("continue");
+        expect(beginCalls).toHaveLength(5);
+        expect(beginCalls[4]).toEqual(accepted);
+
+        // Another device started a newer purchase: Pay says so, and Continue
+        // starts again with a new order.
+        await press("agreement");
+        await press("continue");
+        expect(notice()).toBe(
+          m.pass_purchase_replaced({}, { locale: language })
+        );
+        await press("continue");
+        expect(beginCalls).toHaveLength(6);
+        expect(beginCalls[5]?.orderId).not.toBe(accepted.orderId);
+      }
+
+      expect((await button("continue")).disabled).toBe(true);
+      await press("agreement");
+      await press("apply-code");
+      expect(codeUpdates).toEqual([
+        {
+          productKind: kind,
+          displayedPriceFingerprint: "a".repeat(64),
+          submittedCode: "DEMO",
+        },
+      ]);
+      expect(notice()).toBeUndefined();
+
+      // A change made from Pay reaches Pay again with a new order, on either
+      // server. When the order's code can't apply there, Pay says so.
+      const withCode = beginCalls.at(-1);
+      await press("back");
+      await press("gift");
+      await press("continue");
+      expect(beginCalls.at(-1)?.orderId).not.toBe(withCode?.orderId);
+      expect(notice()).toBe(
+        server === "current" && kind === "unlimited"
+          ? m.booking_checkout_code_unavailable({}, { locale: language })
+          : undefined
+      );
+      await press("apply-code");
+      expect(notice()).toBeUndefined();
+      expect((await button("continue")).disabled).toBe(true);
+      await press("agreement");
+      await press("continue");
+      expect((await button("agreement")).getAttribute("aria-pressed")).toBe(
+        "false"
+      );
+      expect((await button("continue")).disabled).toBe(true);
+      expect(openHosted).toHaveBeenCalledTimes(0);
+
+      await press("agreement");
+      await press("continue");
+      expect((await button("agreement")).getAttribute("aria-pressed")).toBe(
+        "false"
+      );
+      expect((await button("continue")).disabled).toBe(true);
+      expect(openHosted).toHaveBeenCalledTimes(0);
+
+      await press("agreement");
+      await press("continue");
+      expect(
+        submitCalls.map(
+          ({ displayedPriceFingerprint }) => displayedPriceFingerprint
+        )
+      ).toEqual(["c".repeat(64), "b".repeat(64), "b".repeat(64)]);
+      expect(submitCalls[2]).toMatchObject({
+        accepted: true,
+        acceptedDocuments: [
+          { key: "terms-and-conditions", hash: "updated-terms" },
+          { key: "operating-rules", hash: "updated-rules" },
+        ],
+        billing: {
+          purpose: "business",
+          invoice: "required",
+          buyer: { legalName: "Synthetic Company", companyId: "01234567" },
+        },
+        returnTarget: "native-app",
+      });
+      const orderId = quote?.orderId;
+      expect(openHosted).toHaveBeenCalledWith(
+        "https://example.test/fake-payment",
+        `deskohub://passes/purchases/${orderId}?after=payment`
+      );
+      expect(navigate).toHaveBeenCalledWith({
+        pathname: "/passes/purchases/[orderId]",
+        params: { orderId, after: "payment" },
+      });
+      await render(null);
+      registry.dispose();
     }
-
-    expect((await button("continue")).disabled).toBe(true);
-    await press("agreement");
-    await press("apply-code");
-    expect(codeUpdates).toEqual([
-      {
-        productKind: kind,
-        displayedPriceFingerprint: "a".repeat(64),
-        submittedCode: "DEMO",
-      },
-    ]);
-    expect((await button("continue")).disabled).toBe(true);
-    await press("agreement");
-    await press("continue");
-    expect((await button("agreement")).getAttribute("aria-pressed")).toBe(
-      "false"
-    );
-    expect((await button("continue")).disabled).toBe(true);
-    expect(openHosted).toHaveBeenCalledTimes(0);
-
-    await press("agreement");
-    await press("continue");
-    expect((await button("agreement")).getAttribute("aria-pressed")).toBe(
-      "false"
-    );
-    expect((await button("continue")).disabled).toBe(true);
-    expect(openHosted).toHaveBeenCalledTimes(0);
-
-    await press("agreement");
-    await press("continue");
-    expect(
-      submitCalls.map(
-        ({ displayedPriceFingerprint }) => displayedPriceFingerprint
-      )
-    ).toEqual(["c".repeat(64), "b".repeat(64), "b".repeat(64)]);
-    expect(submitCalls[2]).toMatchObject({
-      accepted: true,
-      acceptedDocuments: [
-        { key: "terms-and-conditions", hash: "updated-terms" },
-        { key: "operating-rules", hash: "updated-rules" },
-      ],
-      billing: {
-        purpose: "business",
-        invoice: "required",
-        buyer: { legalName: "Synthetic Company", companyId: "01234567" },
-      },
-      returnTarget: "native-app",
-    });
-    const orderId = quote?.orderId;
-    expect(openHosted).toHaveBeenCalledWith(
-      "https://example.test/fake-payment",
-      `deskohub://passes/purchases/${orderId}?after=payment`
-    );
-    expect(navigate).toHaveBeenCalledWith({
-      pathname: "/passes/purchases/[orderId]",
-      params: { orderId, after: "payment" },
-    });
-    await render(null);
-    registry.dispose();
-  });
+  );
 }

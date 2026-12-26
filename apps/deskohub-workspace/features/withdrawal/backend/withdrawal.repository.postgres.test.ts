@@ -4,7 +4,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Option } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -98,8 +97,8 @@ describe.skipIf(!testDatabase)(
       Effect.runPromise(
         Effect.gen(function* () {
           const repository = yield* WorkspaceReservationRepository;
-          return yield* repository.claimAdministrationCancellation({
-            audit: makeTestReservationAuditAttempt(),
+          return yield* repository.claimRequestedCancellation({
+            cause: "operator",
             id,
             staleCancellingBefore: Temporal.Now.instant(),
           });

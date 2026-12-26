@@ -10,6 +10,8 @@ export class BackendUnavailable extends Schema.TaggedError<BackendUnavailable>()
       "http-status",
       "protocol",
       "transport",
+      // The backend is older than this client and has no such method.
+      "unsupported",
     ]),
     causeName: Schema.optionalKey(Schema.Literal("SchemaError")),
     status: Schema.optionalKey(Schema.Int),

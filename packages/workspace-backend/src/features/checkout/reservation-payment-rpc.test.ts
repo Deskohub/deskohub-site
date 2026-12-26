@@ -336,11 +336,7 @@ test("encodes a changed price for the wire", async () => {
   });
 });
 
-test("rejects the submission when its queue messages cannot be published", async () => {
-  submitOutcome = () =>
-    runtime
-      .enqueuePaidFulfillment({ orderId })
-      .pipe(Effect.as({ status: "in_progress" as const }));
+const submitWithQueueDown = async () => {
   const attempts: string[] = [];
   const exit = await Effect.runPromiseExit(
     submitReservationRpc(submitInput).pipe(
@@ -361,9 +357,46 @@ test("rejects the submission when its queue messages cannot be published", async
       )
     )
   );
+  return { exit, attempts };
+};
+
+test("keeps a saved free booking when its follow-up messages cannot be published", async () => {
+  submitOutcome = () =>
+    Effect.gen(function* () {
+      yield* runtime.enqueuePaidFulfillment({ orderId });
+      yield* runtime.enqueueLatePaymentRecovery({
+        paymentAttemptId: attempt.id,
+      });
+      return {
+        status: "redirect" as const,
+        redirectUrl: "/cs-CZ/reservation/status/sample",
+        paid: true as const,
+      };
+    });
+  const { exit, attempts } = await submitWithQueueDown();
+  expect(exit).toMatchObject({
+    _tag: "Success",
+    value: { result: { checkout: { status: "redirect", paid: true } } },
+  });
+  // Each is retried before its scheduled job is left to pick the order up.
+  expect(attempts.toSorted()).toEqual([
+    ...Array.from({ length: 4 }, () => "workspace-late-payment-recovery"),
+    ...Array.from({ length: 4 }, () => "workspace-paid-fulfillment"),
+  ]);
+});
+
+test("rejects the submission when a message no job sends again cannot be published", async () => {
+  submitOutcome = () =>
+    runtime
+      .publishFioPollWake({
+        accountKey: "synthetic-account",
+        deliveryId: "delivery-1",
+      })
+      .pipe(Effect.as({ status: "in_progress" as const }));
+  const { exit, attempts } = await submitWithQueueDown();
   expect(exit._tag).toBe("Failure");
   expect(attempts).toEqual(
-    Array.from({ length: 4 }, () => "workspace-paid-fulfillment")
+    Array.from({ length: 4 }, () => "workspace-fio-account-poll")
   );
 });
 

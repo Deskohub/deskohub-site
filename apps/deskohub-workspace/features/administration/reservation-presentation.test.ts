@@ -64,6 +64,20 @@ describe("reservation presentation", () => {
     expect(
       getAdministrationReservationStatusNoteLabel("needs_refund", "cs-CZ")
     ).toBe("Čeká na vrácení peněz");
+    // Released websites reject a status note code they don't know.
+    expect(
+      getAdministrationReservationStatusNoteFields(
+        "needs_refund",
+        "confirmed_in_dotypos"
+      )
+    ).toEqual({
+      statusNote: getAdministrationReservationStatusNoteLabel(
+        "confirmed_in_dotypos",
+        "en-US"
+      ),
+      statusNoteCode: "needs_refund",
+      restorationNoteCode: "confirmed_in_dotypos",
+    });
     expect(getAdministrationReservationStatusNoteFields(null)).toEqual({
       statusNote: null,
       statusNoteCode: null,

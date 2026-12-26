@@ -102,7 +102,7 @@ describe("backend legal modules", () => {
   test.each([
     "document-version.ts",
     "consent-banner-revision.ts",
-    "payment-submit-evidence.ts",
+    "published-payment-documents.server.ts",
   ])("%s never loads the documents or their rendering", (entry) => {
     const { modules, packages } = runtimeImportsOf(
       join(import.meta.dir, entry)

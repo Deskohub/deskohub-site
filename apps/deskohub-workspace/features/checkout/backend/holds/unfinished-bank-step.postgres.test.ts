@@ -3,19 +3,19 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposService, DotyposUnavailable } from "@deskohub/dotypos";
-import {
-  NexiOrderIdSchema,
-  NexiRuntimeConfig,
-  NexiService,
-} from "@deskohub/nexi";
+import { NexiOrderIdSchema } from "@deskohub/nexi";
 import {
   getLatePaymentStatusKind,
   toCheckoutStatusKind,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-reservation-status-kind";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
+import {
+  type NexiOrderAnswer,
+  nexiAnswering,
+} from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   latePaymentRecoveries,
@@ -50,19 +50,7 @@ import { UnpaidHoldRelease } from "./unpaid-hold-release.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
-type NexiOperationAnswer = {
-  readonly operationType?: string;
-  readonly operationResult?: string;
-};
-type NexiAnswer = {
-  readonly operations: readonly NexiOperationAnswer[];
-  readonly totals?: {
-    readonly authorizedAmount?: string;
-    readonly capturedAmount?: string;
-  };
-};
-
-const authorization = (operationResult?: string): NexiAnswer => ({
+const authorization = (operationResult?: string): NexiOrderAnswer => ({
   operations: [
     {
       operationType: "AUTHORIZATION",
@@ -73,46 +61,6 @@ const authorization = (operationResult?: string): NexiAnswer => ({
 
 /** The bank started checking the card and never answered. */
 const bankStepOpen = authorization("THREEDS_VALIDATED");
-
-/** Nexi answering an order lookup; the test environment pays in EUR. */
-const nexiAnswering = ({ operations, totals }: NexiAnswer) =>
-  NexiService.Live.pipe(
-    Layer.provide(
-      Layer.merge(
-        Layer.succeed(NexiRuntimeConfig, {
-          baseUrl: "https://nexi.example.test",
-          apiKey: "synthetic-api-key",
-          apiTimeout: 1000,
-        }),
-        Layer.succeed(
-          FetchHttpClient.Fetch,
-          Object.assign(
-            async (request: RequestInfo | URL) => {
-              const url = request instanceof Request ? request.url : request;
-              const amount = { amount: "35000", currency: "EUR" };
-              return Response.json({
-                orderStatus: {
-                  ...totals,
-                  lastOperationType: operations.at(-1)?.operationType,
-                  order: {
-                    orderId: new URL(url).pathname.split("/").at(-1),
-                    ...amount,
-                  },
-                },
-                operations: operations.map((operation, index) => ({
-                  operationId: `operation-${index}`,
-                  operationAmount: amount.amount,
-                  operationCurrency: amount.currency,
-                  ...operation,
-                })),
-              });
-            },
-            { preconnect: globalThis.fetch.preconnect }
-          )
-        )
-      )
-    )
-  );
 
 describe.skipIf(!testDatabase)(
   "a booking whose customer left during the bank step, on disposable Postgres",
@@ -213,7 +161,7 @@ describe.skipIf(!testDatabase)(
       )
     ).pipe(Layer.provideMerge(testDatabase.layer));
 
-    const servicesFor = (answer: NexiAnswer) => {
+    const servicesFor = (answer: NexiOrderAnswer) => {
       const collaborators = Layer.mergeAll(
         repositories,
         recordCheckoutAnalytics().layer,
@@ -236,7 +184,9 @@ describe.skipIf(!testDatabase)(
         Layer.mock(ReservationFulfillment, {
           run: () => Effect.die("must not confirm the booking"),
         }),
-        PaymentProvidersFromNexi.pipe(Layer.provide(nexiAnswering(answer)))
+        PaymentProvidersFromNexi.pipe(
+          Layer.provide(nexiAnswering(() => answer))
+        )
       );
       return Layer.mergeAll(
         ReservationHoldCleanupService.Default,
@@ -248,6 +198,7 @@ describe.skipIf(!testDatabase)(
             Layer.provide(collaborators.pipe(withReservationPaymentHandlers))
           )
         ),
+        Layer.provide(latePaymentMoneyAnswering()),
         Layer.provide(collaborators)
       );
     };
@@ -353,6 +304,27 @@ describe.skipIf(!testDatabase)(
         });
       });
 
+      test("fails the cleanup while Nexi doesn't answer, so its queue asks again", async () => {
+        const booking = await insertBooking(payment);
+        cancelReservation.mockClear();
+
+        await expect(
+          cleanUp(booking, 24, { operations: [], unavailable: true })
+        ).rejects.toThrow();
+        expect(cancelReservation).not.toHaveBeenCalled();
+        expect(await read(booking)).toMatchObject({
+          reservation: {
+            reservationState: "held",
+            paymentState: "pending",
+            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+          },
+          attempt: { state: "pending" },
+        });
+
+        expect(await cleanUp(booking, 24.1)).toBe("cancelled");
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
+      });
+
       test("releases the booking after 24 hours", async () => {
         const booking = await insertBooking(payment);
         cancelReservation.mockClear();
@@ -373,7 +345,7 @@ describe.skipIf(!testDatabase)(
         });
       });
 
-      test.each<[string, NexiAnswer]>([
+      test.each<[string, NexiOrderAnswer]>([
         ["an authorization without order totals", authorization("AUTHORIZED")],
         [
           "an authorization with zero order totals",
@@ -385,6 +357,15 @@ describe.skipIf(!testDatabase)(
         [
           "an authorized order total",
           { ...bankStepOpen, totals: { authorizedAmount: "35000" } },
+        ],
+        [
+          "a declined try next to an authorized one",
+          {
+            operations: [
+              { operationType: "AUTHORIZATION", operationResult: "DECLINED" },
+              { operationType: "AUTHORIZATION", operationResult: "AUTHORIZED" },
+            ],
+          },
         ],
         ["an unknown result", authorization("SOMETHING_NEW")],
         ["no result", authorization()],

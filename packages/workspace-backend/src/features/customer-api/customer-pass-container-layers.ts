@@ -50,11 +50,11 @@ import { decideDiscountReleaseGates } from "../discounts/discount-release-decisi
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
+import { publishedPaymentDocuments } from "../legal/published-payment-documents";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
 import { makeEntryPackOrderPaymentHandler } from "../passes/backend/entry-pack-order-payment-handler";
-import { passPaymentTerms } from "../passes/backend/pass-payment-terms";
 import { makePassPurchaseFulfillment } from "../passes/backend/pass-purchase-fulfillment";
 import {
   ReferralRelease,
@@ -103,7 +103,7 @@ const pricing = Layer.unwrap(
   Effect.map(decideDiscountReleaseGates, checkoutDiscountService)
 ).pipe(Layer.provide(featureFlags));
 
-const documents = passPaymentTerms(
+const documents = publishedPaymentDocuments(
   CoworkUnlimitedAutoRenewalReleaseGate.Default.pipe(
     Layer.provide(featureFlags)
   )

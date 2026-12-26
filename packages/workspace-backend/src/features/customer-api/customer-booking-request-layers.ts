@@ -8,6 +8,7 @@ import type { CustomerAuthentication } from "../account/backend/customer-authent
 import type { CheckoutService } from "../checkout/backend/checkout/checkout.service";
 import type { CheckoutPricingService } from "../checkout/backend/checkout/checkout-pricing.service";
 import type { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
+import type { PaymentSubmitDocuments } from "../checkout/backend/checkout/payment-submit-documents";
 import type { MeetingRoomReleaseGate } from "../meeting-room/backend/meeting-room-release-gate";
 import type { OfficeReleaseGate } from "../office/backend/office-release-gate";
 import type { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
@@ -53,6 +54,8 @@ export interface CustomerBookingCatalogLayerSet {
     CustomerAuthentication
   >;
   readonly teamTableRelease: Layer.Layer<TeamTableReleaseGate>;
+  /** The documents a payment accepts, at the versions in force. */
+  readonly paymentDocuments: Layer.Layer<PaymentSubmitDocuments>;
   /**
    * The release gates, each decided once per build, so an endpoint that
    * reads one builds it per request.

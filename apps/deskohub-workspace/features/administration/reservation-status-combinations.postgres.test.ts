@@ -61,6 +61,11 @@ type PaymentRecords = {
   readonly provider?: "nexi" | "fio";
   readonly refundState?: PaymentRefundState;
   readonly recoveryState?: LatePaymentRecoveryState;
+  /** The payment ended unpaid while its provider still holds money of it. */
+  readonly unsettled?:
+    | "workspace_money_not_captured"
+    | "workspace_payment_mismatch"
+    | "workspace_payment_partly_refunded";
   /** A QR transfer whose state its payment attempt doesn't carry. */
   readonly transfer?: Transfer;
   /** The customer withdrew; the amount owed until the booking is cancelled. */
@@ -116,6 +121,21 @@ const paymentRecords: readonly PaymentRecords[] = [
     refundState: "refunded",
     recoveryState: "review_required",
     transfer: "refunded",
+  },
+  {
+    name: "money-not-captured",
+    provider: "nexi",
+    unsettled: "workspace_money_not_captured",
+  },
+  {
+    name: "payment-mismatch",
+    provider: "nexi",
+    unsettled: "workspace_payment_mismatch",
+  },
+  {
+    name: "payment-partly-refunded",
+    provider: "nexi",
+    unsettled: "workspace_payment_partly_refunded",
   },
   { name: "withdrawn", withdrawalRefund: 0 },
   { name: "withdrawn-owing", withdrawalRefund: 12_000 },
@@ -432,13 +452,21 @@ describe.skipIf(!testDatabase)(
             const { provider, recoveryState } = records;
             const attemptId = (id: string) => `attempt-${id}`;
             if (provider) {
-              yield* db
-                .insert(paymentAttempts)
-                .values(
-                  rows.map(({ id }) =>
-                    attemptRow(attemptId(id), id, provider, records.refundState)
-                  )
-                );
+              yield* db.insert(paymentAttempts).values(
+                rows.map(({ id }) => ({
+                  ...attemptRow(
+                    attemptId(id),
+                    id,
+                    provider,
+                    records.refundState
+                  ),
+                  ...(records.unsettled && {
+                    state: "expired" as const,
+                    failureCode: "synthetic_expiry",
+                    lastProviderStatus: records.unsettled,
+                  }),
+                }))
+              );
             }
             if (recoveryState) {
               yield* db
@@ -679,6 +707,27 @@ describe.skipIf(!testDatabase)(
         );
         expect(reservations).toHaveLength(bookings.length);
         expect(problems).toEqual([]);
+      },
+      60_000
+    );
+
+    test.each([
+      "money-not-captured",
+      "payment-mismatch",
+      "payment-partly-refunded",
+    ])(
+      "staff see every booking with a payment of this kind: %s",
+      async (name) => {
+        const reservations = await run((administration) =>
+          administration.exportReservations({
+            customerId: customerOf({ name }),
+            status: "needs_attention",
+          })
+        );
+        expect(reservations).toHaveLength(bookings.length);
+        expect(
+          new Set(reservations.map(({ statusNoteCode }) => statusNoteCode))
+        ).toEqual(new Set(["payment_review"]));
       },
       60_000
     );

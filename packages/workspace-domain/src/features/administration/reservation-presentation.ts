@@ -2,6 +2,7 @@ import * as m from "@deskohub/i18n/administration/paraglide/messages";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type {
   AdministrationLifecycleCondition,
+  AdministrationReservationRestorationNote,
   AdministrationReservationStatusCode,
   AdministrationReservationStatusNote,
 } from "./reservation-status-labels";
@@ -35,7 +36,9 @@ export const getAdministrationReservationStatusLabel = (
   })[code]({}, { locale });
 
 export const getAdministrationReservationStatusNoteLabel = (
-  note: AdministrationReservationStatusNote,
+  note:
+    | AdministrationReservationRestorationNote
+    | AdministrationReservationStatusNote,
   locale: Locale
 ) =>
   ({
@@ -48,6 +51,10 @@ export const getAdministrationReservationStatusNoteLabel = (
     payment_review: m.administrationReservationStatusNotePaymentReview,
     cancelled_in_dotypos:
       m.administrationReservationStatusNoteCancelledInDotypos,
+    confirmed_in_dotypos:
+      m.administrationReservationStatusNoteConfirmedInDotypos,
+    restoration_unfinished:
+      m.administrationReservationStatusNoteRestorationUnfinished,
   })[note]({}, { locale });
 
 export const getAdministrationLifecycleConditionLabel = (

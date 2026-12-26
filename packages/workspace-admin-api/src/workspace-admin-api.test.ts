@@ -936,6 +936,8 @@ describe("overview contract", () => {
       attention: { unavailable: false, value: 3 },
       refundAttention: { unavailable: false, value: 2 },
       passWithdrawalAttention: { unavailable: false, value: 1 },
+      passChangeAttention: { unavailable: false, value: 1 },
+      passBookingAttention: { unavailable: false, value: 1 },
     });
 
     expect(
@@ -955,6 +957,8 @@ describe("overview contract", () => {
       attention: unreported,
       refundAttention: unreported,
       passWithdrawalAttention: unreported,
+      passChangeAttention: unreported,
+      passBookingAttention: unreported,
     });
   });
 });
@@ -1077,7 +1081,7 @@ describe("reservation detail contract", () => {
   // before restoring reservations.
   const ReleasedAdministrationReservationDetail =
     AdministrationReservationDetail.mapFields(
-      Struct.omit(["canRestore", "restoration"])
+      Struct.omit(["canRestore", "restoration", "restorationOwed"])
     );
   const detail = {
     reservation: {
@@ -1154,6 +1158,7 @@ describe("reservation detail contract", () => {
 
     expect(decoded.canRestore).toBe(false);
     expect(decoded.restoration).toBeNull();
+    expect(decoded.restorationOwed).toBeNull();
   });
 });
 

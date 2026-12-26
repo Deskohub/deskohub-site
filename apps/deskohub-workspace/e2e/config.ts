@@ -1,26 +1,14 @@
 import { dotyposApiTimeoutDefaultMilliseconds } from "@deskohub/dotypos/api-timeout";
 import { postHogFeatureFlagSnapshot } from "@deskohub/workspace-domain/features/feature-flags/generated/flag-snapshot";
+import { immutableWorkspaceDeploymentHost } from "../../../.github/actions/workspace-backend-preview/workspace-deployment-host.mjs";
 import type { E2EEnvironment } from "./e2e-env";
 import { addDatabaseUrlRedactions, addRedaction } from "./redaction";
 import { assert, parseUrl } from "./runtime";
 import { workspaceE2ETimeouts } from "./timeouts";
 
-const immutableWorkspaceDeploymentHost =
-  /^deskohub-workspace(?:-site)?-[a-z0-9]{9}-[a-z0-9-]+\.vercel\.app$/;
-
-// Mirror branch-scoped Vercel overrides independently of the rendered Billing page.
-const savedPaymentMethodsOverrides: ReadonlyMap<number, boolean> = new Map([
-  [1917, true],
-]);
-
-export const expectsSavedPaymentMethods = (
-  prNumber: number | undefined
-): boolean =>
-  (prNumber === undefined
-    ? undefined
-    : savedPaymentMethodsOverrides.get(prNumber)) ??
-  postHogFeatureFlagSnapshot.constantValues.saved_payment_methods ??
-  false;
+/** Read from the flag snapshot, independently of the rendered Billing page. */
+export const expectsSavedPaymentMethods = (): boolean =>
+  postHogFeatureFlagSnapshot.constantValues.saved_payment_methods ?? false;
 
 export const getConfig = (environment: E2EEnvironment) => {
   const target = parseWorkspaceE2EBaseUrl(environment.WORKSPACE_E2E_BASE_URL);

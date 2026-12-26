@@ -37,6 +37,7 @@ describe("AuthenticationService", () => {
       backfillLegacyAdministrator: () => Effect.die("not used"),
       cancelReservation: () => Effect.die("not used"),
       retryReservationWithdrawal: () => Effect.die("not used"),
+      listHeldPassChanges: () => Effect.die("not used"),
       listHeldPassWithdrawals: () => Effect.die("not used"),
       retryPassWithdrawal: () => Effect.die("not used"),
       restoreReservation: () => Effect.die("not used"),

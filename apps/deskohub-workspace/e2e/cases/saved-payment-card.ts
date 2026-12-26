@@ -331,9 +331,7 @@ export const makeSavedPaymentCardCase = ({
         timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
       });
 
-      const enabled = expectsSavedPaymentMethods(
-        environment.WORKSPACE_E2E_PR_NUMBER
-      );
+      const enabled = expectsSavedPaymentMethods();
       yield* runStep({
         execute: session.use(
           "verify saved payment methods availability",

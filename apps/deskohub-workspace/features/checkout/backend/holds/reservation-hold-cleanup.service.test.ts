@@ -425,7 +425,7 @@ describe("ReservationHoldCleanupService", () => {
     const claimCancellation = mock(() => Effect.succeed(null));
     const cancelReservation = mock(() => Effect.void);
 
-    await Effect.gen(function* () {
+    const result = await Effect.gen(function* () {
       const cleanup = yield* ReservationHoldCleanupService;
       return yield* cleanup.cancelOrderHold({ orderId, holdExpiresAt });
     }).pipe(
@@ -464,9 +464,14 @@ describe("ReservationHoldCleanupService", () => {
           )
         )
       ),
+      Effect.result,
       Effect.runPromise
     );
 
+    // The failure makes the cleanup queue ask the provider again.
+    expect(result).toMatchObject({
+      failure: { cause: "provider_verification_failed" },
+    });
     expect(markTerminalForReservation).not.toHaveBeenCalled();
     expect(claimCancellation).not.toHaveBeenCalled();
     expect(cancelReservation).not.toHaveBeenCalled();

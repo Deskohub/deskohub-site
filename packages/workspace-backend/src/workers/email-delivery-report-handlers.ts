@@ -7,6 +7,7 @@ import {
   entryPackConfirmationDeliveryReports,
   unlimitedConfirmationDeliveryReports,
 } from "../features/passes/backend/pass-confirmation-delivery";
+import { restorationEmailDeliveryReports } from "../features/reservation/backend/restoration-email-delivery";
 import {
   DeliveryReportError,
   type DeliveryReportHandler,
@@ -47,4 +48,5 @@ export const standaloneDeliveryReportHandlers = [
   ),
   over(entryPackConfirmationDeliveryReports, WorkspaceDatabase.Default),
   over(unlimitedConfirmationDeliveryReports, WorkspaceDatabase.Default),
+  over(restorationEmailDeliveryReports, WorkspaceDatabase.Default),
 ];
