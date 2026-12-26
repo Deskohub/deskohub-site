@@ -21,6 +21,7 @@ import { AccountRoleGrants } from "@/features/administrators/backend/account-rol
 import { DiscountAdministration } from "@/features/discounts/admin/discount-administration.service";
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
+import { PassChangeAdministration } from "@/features/passes/admin/pass-change-transport.server";
 import { PassWithdrawalAdministration } from "@/features/passes/admin/pass-withdrawals-transport.server";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
 import { ReservationProductDetailsBackfill } from "@/features/reservation/backend/reservation-product-details-backfill.service";
@@ -49,7 +50,11 @@ export const provideWorkspaceAdminApiServices = <A, E, R>(
     Layer.provide(AdministrationService.Live),
     Layer.provide(ReservationAdministrationService.Live),
     Layer.provide(
-      Layer.merge(PassWithdrawalAdministration.Live, WithdrawalService.Live)
+      Layer.mergeAll(
+        PassChangeAdministration.Live,
+        PassWithdrawalAdministration.Live,
+        WithdrawalService.Live
+      )
     ),
     Layer.provide(ReservationProductDetailsBackfill.Live),
     Layer.provide(AdministratorRoster.Live),

@@ -18,6 +18,7 @@ import {
   getRefundAmountDue,
 } from "@/features/administration/payment-presentation";
 import { AdministrationTableFrame } from "@/features/administration/table-frame";
+import { UnsettledPaymentNotice } from "@/features/administration/unsettled-payment-notice";
 import { getWorkspaceProductMonitorTitle } from "@/features/checkout/product-catalog.i18n";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
@@ -67,6 +68,12 @@ type PassDetailProps = {
     readonly deskLabels: ReadonlyMap<DotyposTableId, string>;
   };
   readonly locale: Locale;
+};
+
+const unsettledPaymentMessages = {
+  not_captured: m.passesPaymentNotCaptured,
+  mismatch: m.passesPaymentMismatch,
+  partly_refunded: m.passesPaymentPartlyRefunded,
 };
 
 /** The table of the member's next day, else of the pass's last booked day. */
@@ -121,6 +128,20 @@ export function AdminPassDetailView({
         </div>
         {actions}
       </header>
+      {detail.attempts.map(
+        ({ id, providerOrderId, unsettledProblem }) =>
+          unsettledProblem && (
+            <UnsettledPaymentNotice
+              key={id}
+              locale={locale}
+              message={unsettledPaymentMessages[unsettledProblem](
+                {},
+                { locale }
+              )}
+              nexiOrderId={providerOrderId}
+            />
+          )
+      )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <div className="flex flex-wrap justify-between gap-2 text-sm">

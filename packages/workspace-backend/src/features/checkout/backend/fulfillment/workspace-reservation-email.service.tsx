@@ -58,6 +58,10 @@ import {
   renderReservationNotificationEmail,
   renderReservationRestorationEmail,
 } from "./reservation-emails";
+import {
+  reservationRestorationEmailKind,
+  toCancelledAtMicroseconds,
+} from "./reservation-notice-email-kind";
 
 export interface IWorkspaceReservationEmailService {
   readonly sendPaidReservationEmails: (input: {
@@ -445,6 +449,9 @@ export class WorkspaceReservationEmailService extends Context.Service<
             deploymentEnvironment: yield* currentDeploymentEnvironment,
             source: "workspace-reservation-administration",
             workspaceReservationId: reservation.id,
+            cancelledAtMicroseconds: toCancelledAtMicroseconds(
+              input.cancelledAt
+            ),
             dotyposReservationId: reservation.dotyposReservationId,
           },
         };
@@ -524,7 +531,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           sendCustomerNotice({
             reservation,
             cancelledAt,
-            category: "workspace-reservation-restoration",
+            category: reservationRestorationEmailKind.category,
             render: Effect.fn(function* (locale) {
               // The same access link as the confirmation's, in the email
               // language; the access page shows the newly issued code.

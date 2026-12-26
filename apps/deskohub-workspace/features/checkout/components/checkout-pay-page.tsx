@@ -27,6 +27,7 @@ import {
   CheckoutPaySubmitButton,
 } from "./checkout-pay-page-card";
 import {
+  type ShownDocuments,
   type StartCheckoutPaymentAction,
   useCheckoutPaySubmission,
 } from "./use-checkout-pay-submission";
@@ -34,6 +35,8 @@ import {
 type CheckoutPayPageProps = {
   readonly changedKeys?: CheckoutSummaryChangedKeys;
   readonly discountCodeForm?: ReactNode;
+  /** The terms and operating rules versions the customer accepts here. */
+  readonly documents: ShownDocuments;
   readonly earlyPerformanceRequestRequired?: boolean;
   readonly freshPayUrl?: string;
   readonly locale: Locale;
@@ -56,6 +59,7 @@ type CheckoutPayPageProps = {
 export function CheckoutPayPage({
   changedKeys,
   discountCodeForm,
+  documents,
   earlyPerformanceRequestRequired = true,
   freshPayUrl,
   locale,
@@ -95,6 +99,7 @@ export function CheckoutPayPage({
     setLegalConsent,
     submit,
   } = useCheckoutPaySubmission({
+    documents,
     earlyPerformanceRequestRequired,
     locale,
     payStateToken,

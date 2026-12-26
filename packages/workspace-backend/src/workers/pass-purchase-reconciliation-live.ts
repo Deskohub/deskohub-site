@@ -108,6 +108,12 @@ const tableAssignment = WorkspaceTableAssignmentService.Default.pipe(
   Layer.provide(WorkspaceDotyposLayer)
 );
 
+const paymentRefunds = PaymentRefundService.Default.pipe(
+  Layer.provide(PaymentRefundRepository.Default),
+  Layer.provide(database),
+  Layer.provide(WorkerPaymentProviders)
+);
+
 /** Reservation administration as the reconciliation's pass changes use it. */
 const reservationAdministration =
   ReservationAdministrationService.perOperationOver(
@@ -140,11 +146,7 @@ const reservationAdministration =
       ),
       PaidFulfillmentQueueService.Default,
       reservationInvoices,
-      PaymentRefundService.Default.pipe(
-        Layer.provide(PaymentRefundRepository.Default),
-        Layer.provide(database),
-        Layer.provide(WorkerPaymentProviders)
-      ),
+      paymentRefunds,
       AccountingDocumentSnapshots.Default.pipe(
         Layer.provide(AccountingSnapshotKeyService.Default)
       ),
@@ -233,6 +235,7 @@ export const WorkerPassPurchaseReconciliationLive = Layer.mergeAll(
   passReservationCanceller,
   orderPaymentHandlers,
   WorkerPaymentProviders,
+  paymentRefunds,
   finalization
 ).pipe(
   Layer.provideMerge(ConfiguredCloudTasksPublisher),

@@ -11,6 +11,7 @@ import {
   type DotyposTable,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import { getBookingsWithCapacityClaims } from "@deskohub/workspace-backend/features/passes/backend/pass-day-capacity-bookings";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import {
@@ -26,7 +27,6 @@ import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";
 import {
   getBookableUnlimitedStartMatrix,
   getBookableUnlimitedStarts,
@@ -38,6 +38,22 @@ import {
   listUnlimitedPassDayHolds,
   matchesUnlimitedPassDayHold,
 } from "./unlimited-pass-dotypos-holds";
+
+/** The seats provider records and pass days take, without other local claims. */
+const getBookingsWithPassDayIntents = (
+  records: Parameters<typeof getBookingsWithCapacityClaims>[0],
+  passDayIntents: readonly PendingPassDayCapacity[],
+  supersededOrderIds?: Parameters<typeof getBookingsWithCapacityClaims>[2]
+) =>
+  getBookingsWithCapacityClaims(
+    records,
+    {
+      passDayIntents,
+      localTableClaims: [],
+      teamTableReservationIds: new Set(),
+    },
+    supersededOrderIds
+  );
 
 const startDate = Temporal.PlainDate.from("2099-03-29");
 const nextDate = startDate.add({ days: 1 });

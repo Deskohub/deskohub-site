@@ -49,8 +49,11 @@ import type { PayStateTokenError } from "../checkout/backend/checkout/pay-state"
 import { getPayStateCheckoutView } from "../checkout/backend/checkout/pay-state-checkout-view";
 import type { DiscountCodeChangeUnavailable } from "../checkout/backend/checkout/pay-state-discount-code";
 import { getPaymentReturnDestination } from "../checkout/backend/checkout/payment-return-url";
+import {
+  isCurrentPaymentSubmitAcceptance,
+  PaymentSubmitDocuments,
+} from "../checkout/backend/checkout/payment-submit-documents";
 import { getDiscountCodeChangeDeadline } from "../checkout/backend/checkout/remembered-discount-code-change";
-import { isCurrentPaymentSubmitLegalAcceptance } from "../legal/payment-submit-evidence";
 import {
   type QuoteSelection,
   resolveBookingQuoteSelection,
@@ -120,7 +123,8 @@ export const handleCustomerBookingCheckout = <R>(
   handlers: CustomerBookingHandlers<R>
 ) =>
   Effect.gen(function* () {
-    const { forRequest, checkout, passes } = yield* checkoutRequestLayers;
+    const { forRequest, checkout, passes, paymentDocuments } =
+      yield* checkoutRequestLayers;
     const { savedPaymentMethodsRelease } = yield* CustomerAccountLayers;
 
     return handlers
@@ -178,9 +182,12 @@ export const handleCustomerBookingCheckout = <R>(
       .handle("submitCheckout", ({ payload, headers }) =>
         submitCheckout(payload, savedPaymentMethodsRelease).pipe(
           Effect.provide(
-            forRequest(
-              headers[customerReferralCodeHeader],
-              CheckoutServicesUnavailable.whenUnbuilt(checkout)
+            Layer.merge(
+              forRequest(
+                headers[customerReferralCodeHeader],
+                CheckoutServicesUnavailable.whenUnbuilt(checkout)
+              ),
+              paymentDocuments
             )
           ),
           Effect.catchTag(
@@ -198,7 +205,8 @@ export const handleCustomerBookingCheckout = <R>(
 const checkoutRequestLayers = Effect.gen(function* () {
   const { operations, checkout, inventory, passes, releases } =
     yield* CustomerBookingCheckoutLayers;
-  const { teamTableRelease } = yield* CustomerBookingCatalogLayers;
+  const { teamTableRelease, paymentDocuments } =
+    yield* CustomerBookingCatalogLayers;
   const authentication = Layer.succeed(
     CustomerAuthentication,
     yield* CustomerAuthentication
@@ -223,7 +231,13 @@ const checkoutRequestLayers = Effect.gen(function* () {
         )
       )
     );
-  return { forRequest, checkout, passes, teamTableRelease };
+  return {
+    forRequest,
+    checkout,
+    passes,
+    teamTableRelease,
+    paymentDocuments,
+  };
 });
 
 export const customerTeamTableCheckout = Effect.gen(function* () {
@@ -699,11 +713,11 @@ const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
   if (payload.legalConsent !== true) {
     return yield* new CustomerConsentRequired({ consent: "legal" });
   }
+  const documents = yield* (yield* PaymentSubmitDocuments).forLocale(
+    payload.locale
+  );
   if (
-    !isCurrentPaymentSubmitLegalAcceptance(
-      payload.locale,
-      payload.acceptedLegalDocuments
-    )
+    !isCurrentPaymentSubmitAcceptance(documents, payload.acceptedLegalDocuments)
   ) {
     return yield* new CustomerLegalDocumentsChanged();
   }
@@ -723,6 +737,7 @@ const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
         {
           payStateToken: payload.payStateToken,
           legalConsent: payload.legalConsent,
+          documents,
           ...(payload.savedCardId !== undefined && {
             savedCardId: payload.savedCardId,
           }),

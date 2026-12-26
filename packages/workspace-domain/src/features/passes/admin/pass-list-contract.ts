@@ -57,6 +57,8 @@ const adminPassSummary = Schema.Struct({
   accessEndsOn: Schema.NullOr(plainDateStringSchema),
   day: Schema.NullOr(Schema.Int),
   complimentary: Schema.Boolean,
+  /** Staff have to settle money of its payment. Absent when they don't. */
+  paymentNeedsReview: Schema.optionalKey(Schema.Boolean),
   claimed: Schema.NullOr(Schema.Boolean),
   holder: adminPassParty,
   buyer: Schema.NullOr(adminPassParty),

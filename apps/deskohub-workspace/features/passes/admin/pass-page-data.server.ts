@@ -13,6 +13,10 @@ import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { isAdminPassViewsOpen } from "./pass-admin-access.server";
 import {
+  listAdministrationHeldPassChanges,
+  listAdministrationUnreleasedPasses,
+} from "./pass-change-transport.server";
+import {
   listAdministrationPasses,
   readAdministrationCustomerPasses,
   readAdministrationPass,
@@ -58,6 +62,24 @@ export const loadAdminPass = cache(async (id: string) => {
     Layer.empty
   );
 });
+
+/** The pass changes held up now, whether or not the pass pages are open. */
+export const loadHeldPassChanges = cache(async () =>
+  runAdministrationPage(
+    "administration.held-pass-changes",
+    listAdministrationHeldPassChanges(await getRequestLocale()),
+    Layer.empty
+  )
+);
+
+/** The ended passes that still have bookings. Can wait for Dotypos. */
+export const loadUnreleasedPasses = cache(async () =>
+  runAdministrationPage(
+    "administration.unreleased-passes",
+    listAdministrationUnreleasedPasses(await getRequestLocale()),
+    Layer.empty
+  )
+);
 
 /** The pass withdrawals held up now, whether or not the pass pages are open. */
 export const loadHeldPassWithdrawals = cache(async () =>

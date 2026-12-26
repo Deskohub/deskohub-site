@@ -3567,6 +3567,7 @@ describe("AdministrationService reservation restoration", () => {
         attempt.provider,
         attempt.state,
         attempt.failureCode,
+        null, // unsettledProblem
         attempt.refundState,
         null, // refundTargetValue
         attempt.refundedAmountValue,

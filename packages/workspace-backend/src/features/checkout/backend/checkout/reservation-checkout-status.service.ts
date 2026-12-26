@@ -71,6 +71,7 @@ import {
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
+import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   type CheckoutReservationStatusKind,
@@ -81,6 +82,7 @@ import { PaymentPageProviderStatus } from "./payment-page-provider-status";
 import {
   decidePaymentPageReopening,
   getPaymentPageToReopen,
+  isReusableAttemptState,
 } from "./reusable-payment-attempt";
 
 export type CheckoutStatusReturnOutcome = "success" | "cancelled" | "unknown";
@@ -169,6 +171,18 @@ type CheckoutReservationStatusViewModelBase = CheckoutStatusViewModelBase &
     readonly paymentPageReopenable?: true;
     /** A verified decline of the card only, while the order remains pending. */
     readonly cardDeclined?: true;
+    /**
+     * Marks an unpaid order whose payment can never be retried in place, so
+     * only booking again is left. With `paymentUnfinishedAtBankStep` it was
+     * released at the bank step; otherwise it could also be paid by QR, and a
+     * bank transfer sent for it may still arrive.
+     */
+    readonly paymentRetryUnavailable?: true;
+    /**
+     * Marks an unpaid order released while its payment was unfinished at the
+     * bank step. Money that still arrives on it is refunded.
+     */
+    readonly paymentUnfinishedAtBankStep?: true;
     /**
      * What booking the order's reservation again sends, read from the same
      * stored details and Dotypos reservation as the summary.
@@ -952,6 +966,25 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       : fulfillmentStatus;
   });
 
+  /** The retry itself refuses both kinds of unpaid order. */
+  const paymentRetryRestrictions = Effect.fnUntraced(function* (
+    reservation: WorkspaceReservation
+  ) {
+    const newest = yield* paymentAttempts.findNewestForReservation(
+      reservation.id
+    );
+    if (newest?.failureCode === paymentUnfinishedAtBankStepFailureCode) {
+      return {
+        paymentRetryUnavailable: true as const,
+        paymentUnfinishedAtBankStep: true as const,
+      };
+    }
+    if (yield* qrPayments.findPaymentWindow(reservation.id)) {
+      return { paymentRetryUnavailable: true as const };
+    }
+    return {};
+  });
+
   /** Derives the customer status from the local and provider states. */
   const resolveStatusKind = Effect.fn(
     "CheckoutStatusService.resolveStatusKind"
@@ -994,7 +1027,9 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       statusKind: timing?.overdue
         ? ("payment_pending_delayed" as const)
         : statusKind,
-      paymentDetails: timing?.details,
+      paymentDetails: checkoutStatusTraits[statusKind].offersPaymentRetryInPlace
+        ? yield* paymentRetryRestrictions(reservation)
+        : timing?.details,
     };
   });
 
@@ -1197,10 +1232,23 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
           return yield* lookUpStatus(input, undefined);
         }
         const orderId = ownOrderId.value;
-        // Shared orders settle through payment notifications and the Fio
-        // worker. A browser refresh reads their stored outcome.
+        // The QR payment settles through the Fio worker, so a refresh asks the
+        // provider only about the card payment. Once that ended, the
+        // late-payment job follows it up.
         const window = yield* qrPayments.findPaymentWindow(input.orderId);
         if (window) {
+          const card = yield* qrPayments.findCardAttempt(input.orderId);
+          if (!card || !isReusableAttemptState(card.state)) {
+            return yield* lookUpStatus(input, undefined, window);
+          }
+          const result = yield* finalization.finalizePendingProviderPayment({
+            orderId,
+            paymentAttemptId: card.id,
+            verificationDeadline: refreshVerificationBudget,
+          });
+          yield* Effect.annotateLogsScoped(
+            providerPaymentFinalizationLogFields(result)
+          );
           return yield* lookUpStatus(input, undefined, window);
         }
         const verificationStartedAt = yield* Clock.currentTimeMillis;

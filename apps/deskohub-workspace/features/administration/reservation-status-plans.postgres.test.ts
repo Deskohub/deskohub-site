@@ -84,6 +84,35 @@ describe.skipIf(!testDatabase)(
           now() + interval '1 day', now(), 'synthetic_failure'
         from workspace_reservations`
       );
+      await pool.query(
+        `update workspace_reservations
+        set active_payment_attempt_id = 'attempt-' || id`
+      );
+      await pool.query(
+        `insert into accounting_document_snapshots
+          (payment_attempt_id, workspace_reservation_id, key_id,
+           encrypted_snapshot)
+        select id, workspace_reservation_id, 'SYNTHETIC_KEY', 'synthetic'
+        from payment_attempts`
+      );
+      await pool.query(
+        `insert into invoices
+          (id, workspace_reservation_id, payment_attempt_id,
+           dotypos_customer_id, invoice_number, numbering_year,
+           numbering_sequence, key_id, encrypted_document, issued_at)
+        select 'invoice-' || n, 'booking-' || n, 'attempt-booking-' || n,
+          'synthetic-customer', 'synthetic-' || n, 2026, n, 'SYNTHETIC_KEY',
+          'synthetic', '2026-06-01T12:00:00Z'
+        from generate_series(1, $1::int) as n`,
+        [bookingCount]
+      );
+      await pool.query(
+        `insert into invoice_cancellations
+          (invoice_id, cancelled_at, cause, actor_account_email, source)
+        select id, now(), 'reservation_cancellation',
+          'synthetic administrator', 'admin-ui'
+        from invoices`
+      );
       await pool.query("analyze");
     }, 60_000);
 

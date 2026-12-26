@@ -6,8 +6,8 @@ import {
   positiveMoneyCodec,
 } from "../../shared/money/money";
 import { plainDateStringSchema } from "../../shared/utils/temporal";
-import { getLegalDocumentVersion } from "../legal/document-version";
 import { getLegalDocumentPath } from "../legal/legal-document-path";
+import { getLegalDocumentVersion } from "../legal/legal-document-version";
 import { supportsUnlimitedAutoRenewalTerms } from "../legal/unlimited-auto-renewal-terms";
 import {
   getUnlimitedPassPrice,

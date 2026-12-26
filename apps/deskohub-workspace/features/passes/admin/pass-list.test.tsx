@@ -93,3 +93,43 @@ test("posts the private query and selected filters, then shows a linked pass", a
   ).toBe(true);
   expect(view.getAllByText("Not claimed yet").length).toBeGreaterThan(0);
 });
+
+test("only a pass whose payment staff have to settle is marked", () => {
+  const pass = (paymentNeedsReview?: boolean) => ({
+    id: orderIdSchema.make(crypto.randomUUID()),
+    product: "entry-pack" as const,
+    tier: "open-space" as const,
+    entryCount: 5 as const,
+    entriesLeft: 5,
+    status: "void" as const,
+    validFrom: plainDateStringSchema.make("2026-11-01"),
+    validUntil: plainDateStringSchema.make("2026-12-01"),
+    accessEndsOn: null,
+    day: null,
+    complimentary: false,
+    claimed: null,
+    holder: { customerId: null, name: null, email: null, deleted: false },
+    buyer: null,
+    paid: null,
+    ...(paymentNeedsReview !== undefined && { paymentNeedsReview }),
+  });
+  const badges = (needsReview?: boolean) => {
+    const { container, unmount } = render(
+      <RouteLocaleProvider locale="en-US">
+        <AdminPassFilters
+          initialPage={{
+            ...initialPage,
+            passes: [pass(needsReview)],
+            total: 1,
+          }}
+          locale="en-US"
+        />
+      </RouteLocaleProvider>
+    );
+    const count = container.querySelectorAll("tbody td:last-child span").length;
+    unmount();
+    return count;
+  };
+  expect(badges()).toBe(1);
+  expect(badges(true)).toBe(2);
+});

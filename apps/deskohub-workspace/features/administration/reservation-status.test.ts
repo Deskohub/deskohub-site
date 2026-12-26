@@ -397,6 +397,29 @@ describe("administration reservation status", () => {
     }
   });
 
+  test.each(["restorationEmailOwed", "restorationInvoiceOwed"] as const)(
+    "flags a restored booking for attention until its restore is finished: %s",
+    (owed) => {
+      const restored = {
+        fulfillmentState: "fulfilled",
+        fulfilledAt: deliveredAt,
+        paymentState: "paid",
+        reservationState: "confirmed",
+      } as const;
+
+      expect(getAdministrationReservationStatus(restored)).toMatchObject({
+        group: "complete",
+      });
+      expect(
+        getAdministrationReservationStatus({ ...restored, [owed]: true })
+      ).toMatchObject({ group: "attention", code: "confirmation_issue" });
+      // The booking itself went through.
+      expect(
+        getAdministrationReservationLifecycle({ ...restored, [owed]: true })
+      ).toEqual(getAdministrationReservationLifecycle(restored));
+    }
+  );
+
   test("labels a locally abandoned payment instead of a generic cancellation", () => {
     expect(
       getAdministrationReservationStatus({

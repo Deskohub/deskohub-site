@@ -12,7 +12,7 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
-import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import { publishPaymentPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
@@ -21,7 +21,6 @@ import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import { CheckoutService } from "./backend/checkout/checkout.service";
-import { makePaymentSubmitLegalEvidence } from "./backend/checkout/payment-submit-evidence";
 import {
   makePublicReservationPaymentAccount,
   readAuthorPaymentWindow,
@@ -87,18 +86,6 @@ const runtime = (
       provider: input.provider,
       analytics: paymentAnalytics(events),
       publications,
-      legalEvidence: (evidence) =>
-        makePaymentSubmitLegalEvidence({
-          ...evidence,
-          termsAndConditions: {
-            ...input.documents.termsAndConditions,
-            hashAlgorithm: "sha256",
-          },
-          operatingRules: {
-            ...input.documents.operatingRules,
-            hashAlgorithm: "sha256",
-          },
-        }),
     }),
     qrPaymentsGate(input.release.qrPayments)
   );
@@ -165,7 +152,7 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
       };
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
-      Effect.tap(() => publishQueuePublications(publications)),
+      Effect.tap(() => publishPaymentPublications(publications)),
       Effect.mapError(() => new PayStateRejected())
     )
   );
@@ -208,7 +195,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
       return yield* respond({ status: "unavailable" as const });
     }).pipe(
       Effect.provide(runtime(input, analytics, publications)),
-      Effect.tap(() => publishQueuePublications(publications)),
+      Effect.tap(() => publishPaymentPublications(publications)),
       Effect.mapError(() => new PayStateRejected())
     )
   );

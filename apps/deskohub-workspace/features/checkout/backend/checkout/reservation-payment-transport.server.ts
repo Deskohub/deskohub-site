@@ -1,10 +1,10 @@
 import "server-only";
 
+import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { Effect, Layer, Schema } from "effect";
 import { updateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
@@ -12,7 +12,7 @@ import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-err
 import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { Locale } from "@/features/i18n";
-import { getLegalDocumentVersion } from "@/features/legal/document-version";
+import { readPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { clearReferralCodeCookie } from "@/features/referrals/referral-code-cookie";
@@ -48,32 +48,35 @@ export const paymentRelease = checkoutRelease(
   )
 );
 
-const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
+const paymentInput = Effect.fnUntraced(function* (
+  documents: AcceptedPaymentDocuments
+) {
   const [release, qrPayments] = yield* Effect.all([
     paymentRelease,
     QrPaymentsReleaseGate.isOpen,
   ]);
-  const document = (key: "terms-and-conditions" | "operating-rules") => ({
-    path: getLegalDocumentPath(locale, key),
-    hash: getLegalDocumentVersion(locale, key),
-  });
   return {
     provider: yield* checkoutPaymentProviderMode,
     release: { ...release, qrPayments },
     documents: {
-      termsAndConditions: document("terms-and-conditions"),
-      operatingRules: document("operating-rules"),
+      termsAndConditions: documents.termsAndConditions,
+      operatingRules: documents.operatingRules,
     },
   };
 });
 
 export const submitReservationRemotely = Effect.fnUntraced(function* (
-  { locale, ...input }: SubmitReservationInput,
+  {
+    locale,
+    acceptedDocuments: _acceptedDocuments,
+    ...input
+  }: SubmitReservationInput,
+  documents: AcceptedPaymentDocuments,
   preview: Preview
 ) {
   const headers = yield* currentRequestHeaders;
   const referralCode = yield* RememberedReferral.browserCode;
-  const context = yield* paymentInput(locale);
+  const context = yield* paymentInput(documents);
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,
@@ -139,7 +142,9 @@ export const continueReservationPaymentRemotely = Effect.fnUntraced(function* (
   preview: Preview
 ) {
   const headers = yield* currentRequestHeaders;
-  const context = yield* paymentInput(locale);
+  const context = yield* paymentInput(
+    yield* readPublishedPaymentDocuments(locale)
+  );
   const { result, invalidated } = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,

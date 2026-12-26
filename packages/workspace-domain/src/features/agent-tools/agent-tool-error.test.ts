@@ -84,7 +84,10 @@ describe("toAgentToolErrorResult", () => {
   test("matches the published error result schema for every code", () => {
     const isErrorResult = Schema.is(agentToolErrorResultSchema);
 
-    for (const error of errors) {
+    for (const error of [
+      ...errors,
+      AgentToolError.refused("entry_pack_unavailable")(),
+    ]) {
       const result = toAgentToolErrorResult(error.details, "cs-CZ");
 
       expect(isErrorResult(result)).toBe(true);

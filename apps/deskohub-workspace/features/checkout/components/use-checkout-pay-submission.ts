@@ -20,6 +20,11 @@ type PaySubmissionInput = SubmitReservationInput & {
   readonly method?: CheckoutPaymentMethod;
 };
 
+/** The document versions a Pay page shows and sends with its submission. */
+export type ShownDocuments = NonNullable<
+  SubmitReservationInput["acceptedDocuments"]
+>;
+
 type SubmittedReservation =
   | HostedSubmission
   | {
@@ -53,6 +58,7 @@ const continueSubmittedReservation = (
   if (data.status === "qr_pending") return data.statusUrl;
   if (data.status === "pricing_changed") return data.freshPayUrl;
   if (data.status === "in_progress") return paymentStatusUrl;
+  if (data.status === "terms_changed") return undefined;
   if (!data.redirectUrl) return undefined;
 
   return data.statusUrl &&
@@ -67,6 +73,7 @@ const continueSubmittedReservation = (
  * page shows when it can't.
  */
 export function useCheckoutPaySubmission({
+  documents,
   earlyPerformanceRequestRequired,
   locale,
   payStateToken,
@@ -74,6 +81,8 @@ export function useCheckoutPaySubmission({
   savedCardId,
   startPaymentAction,
 }: {
+  /** The terms and operating rules versions the page shows. */
+  readonly documents: ShownDocuments;
   readonly earlyPerformanceRequestRequired: boolean;
   readonly locale: Locale;
   readonly payStateToken: string | undefined;
@@ -84,6 +93,7 @@ export function useCheckoutPaySubmission({
 }) {
   const router = useRouter();
   const [legalConsent, setLegalConsent] = useState(false);
+  const [shownDocuments, setShownDocuments] = useState(documents);
   const [submittedMethod, setSubmittedMethod] =
     useState<CheckoutPaymentMethod>("card");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -101,6 +111,12 @@ export function useCheckoutPaySubmission({
         : submitReservation(input),
     {
       onSuccess: ({ data }) => {
+        if (data?.status === "terms_changed") {
+          setShownDocuments(data.documents);
+          setLegalConsent(false);
+          setErrorMessage(m.entryPackCheckoutTermsChanged({}, { locale }));
+          return;
+        }
         const nextUrl = continueSubmittedReservation(data, paymentStatusUrl);
         if (nextUrl === undefined) {
           showSubmitError();
@@ -137,6 +153,7 @@ export function useCheckoutPaySubmission({
       locale,
       payStateToken,
       legalConsent,
+      acceptedDocuments: shownDocuments,
       ...(startPaymentAction && { method }),
       ...(method === "card" && savedCardId && { savedCardId }),
     };

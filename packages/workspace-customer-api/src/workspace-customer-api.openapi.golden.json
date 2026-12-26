@@ -6681,6 +6681,28 @@
               }
             ]
           },
+          "paymentRetryUnavailable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentUnfinishedAtBankStep": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "startsAt": {
             "anyOf": [
               {
@@ -6960,6 +6982,10 @@
           "reason": {
             "type": "string",
             "enum": ["availability_changed", "checkout_conflict"]
+          },
+          "entryPackUnavailable": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag", "reason"],
@@ -7800,6 +7826,10 @@
           },
           "orderId": {
             "$ref": "#/components/schemas/CustomerPassId"
+          },
+          "replacedByNewerPurchase": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag", "reason"],
@@ -7868,6 +7898,20 @@
           },
           "appliedDiscountCode": {
             "type": "string"
+          },
+          "unappliedDiscountCode": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": ["not-checked", "unavailable"]
+              }
+            },
+            "required": ["code", "reason"],
+            "additionalProperties": false
           },
           "discounts": {
             "type": "array",
@@ -8489,6 +8533,9 @@
             "additionalProperties": false
           },
           "supersedeOrderId": {
+            "$ref": "#/components/schemas/CustomerPassId"
+          },
+          "discountCodeOrderId": {
             "$ref": "#/components/schemas/CustomerPassId"
           }
         },
@@ -10912,6 +10959,28 @@
             ]
           },
           "paymentPageReopenable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentRetryUnavailable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentUnfinishedAtBankStep": {
             "anyOf": [
               {
                 "type": "boolean",

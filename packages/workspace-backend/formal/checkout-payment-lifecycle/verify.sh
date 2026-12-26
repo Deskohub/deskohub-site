@@ -56,7 +56,7 @@ is_finding() {
 }
 
 checks=(
-  cardFailureEndsWindow:NoStrandedCapture:INVARIANT
+  retryWindowOrder:NoStrandedCapture:INVARIANT
   releaseWithoutLookup:HoldReleasedOnlyAfterLookup:INVARIANT
   skipEarlierPageRefund:OnePaymentKept:INVARIANT
   recoverForcedCancellation:ForcedCancellationStands:INVARIANT

@@ -14,6 +14,7 @@ repo_root=$(cd -- "$model_dir/../../../.." && pwd)
     ./features/administration/fio-refund-action.test.ts \
     ./features/administration/reservation-administration.service.postgres.test.ts \
     ./features/passes/backend/entry-pack-purchase.postgres.test.ts \
+    ./features/passes/backend/pass-money-outcomes.postgres.test.ts \
     ./features/passes/backend/entry-pack-status.postgres.test.ts
 )
 if [[ -z ${WORKSPACE_TEST_DATABASE_URL:-} ]]; then
@@ -70,6 +71,7 @@ checks=(
   emailWithoutIdempotencyKey:PackConfirmedOnce:INVARIANT
   sweepSkipsAwaitingDelivery:PackPaidDelivered:PROPERTY
   acceptMarkPaidRefusal:PackCaptureResolves:PROPERTY
+  sweepSkipsEndedPayment:PackCaptureResolves:PROPERTY
   deadlock:deadlock:DEADLOCK
 )
 

@@ -84,9 +84,10 @@ export const paymentAttempts = pgTable(
     /** Time of the latest successful Nexi refund. */
     refundedAt: instant("refunded_at"),
     /**
-     * When scheduled refund reconciliation last claimed this attempt to check
-     * Nexi, whatever the outcome. Batches take least recently checked attempts
-     * first, so no paid attempt starves the others.
+     * When a scheduled job last claimed this attempt to check Nexi, whatever
+     * the outcome: a paid attempt for a refund, one that ended unpaid for a
+     * payment nobody reported. Batches take least recently checked attempts
+     * first, so no attempt starves the others.
      */
     refundCheckedAt: instant("refund_checked_at"),
     amountValue: integer("amount_value").notNull(),

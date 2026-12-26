@@ -9,6 +9,7 @@ import {
 } from "./formatters";
 import { m } from "./i18n";
 import {
+  getAdministrationReservationNote,
   getAdministrationReservationStatusLabel,
   getAdministrationReservationStatusNoteLabel,
 } from "./reservation-presentation";
@@ -60,12 +61,10 @@ export const getAdministrationReservationExportColumns = (
   },
   {
     header: m.administrationReservationExportColumnAttention({}, { locale }),
-    value: (reservation) =>
-      reservation.statusNoteCode &&
-      getAdministrationReservationStatusNoteLabel(
-        reservation.statusNoteCode,
-        locale
-      ),
+    value: (reservation) => {
+      const note = getAdministrationReservationNote(reservation);
+      return note && getAdministrationReservationStatusNoteLabel(note, locale);
+    },
   },
   {
     header: m.administrationReservationExportColumnCustomerId({}, { locale }),

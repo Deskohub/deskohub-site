@@ -186,6 +186,35 @@ const accessUpdateCopy: Readonly<Record<AccessUpdate, StatusCopyEntry>> = {
   },
 };
 
+/** An order released while its payment was unfinished at the bank step. */
+const unfinishedBankStepCopy: StatusCopyEntry = {
+  title: m.checkoutStatusUnfinishedBankStepTitle,
+  lead: m.checkoutStatusUnfinishedBankStepLead,
+  tone: "warning",
+  Icon: Clock3,
+};
+
+const declinedCardCopy: StatusCopyEntry = {
+  title: m.checkoutStatusCardDeclinedTitle,
+  lead: m.checkoutStatusCardDeclinedLead,
+  tone: "warning",
+  Icon: AlertTriangle,
+};
+
+const getStatusCopyEntry = (status: CheckoutStatusViewModel) => {
+  const accessUpdate = getOrderAccessUpdate(status);
+  if (accessUpdate) return accessUpdateCopy[accessUpdate];
+  if (status.status === "not_found") return statusCopy.not_found;
+  if (status.paymentUnfinishedAtBankStep) return unfinishedBankStepCopy;
+  if (hasPendingCardDecline(status)) return declinedCardCopy;
+  return status.paymentRetryUnavailable
+    ? {
+        ...statusCopy[status.status],
+        lead: m.checkoutStatusPaymentRetryUnavailableLead,
+      }
+    : statusCopy[status.status];
+};
+
 /** Shows the recipient so the customer can spot a mistyped address. */
 const getConfirmationRecipientLead = (
   template: string,
@@ -227,18 +256,7 @@ export const getCheckoutStatusCopy = (
   status: CheckoutStatusViewModel,
   locale: Locale
 ): CheckoutStatusCopy => {
-  if (hasPendingCardDecline(status)) {
-    return {
-      title: m.checkoutStatusCardDeclinedTitle({}, { locale }),
-      lead: m.checkoutStatusCardDeclinedLead({}, { locale }),
-      tone: "warning",
-      Icon: AlertTriangle,
-    };
-  }
-  const accessUpdate = getOrderAccessUpdate(status);
-  const { title, lead, tone, Icon } = accessUpdate
-    ? accessUpdateCopy[accessUpdate]
-    : statusCopy[status.status];
+  const { title, lead, tone, Icon } = getStatusCopyEntry(status);
   return {
     title: title({}, { locale }),
     lead: getStatusLead(lead, status, locale),

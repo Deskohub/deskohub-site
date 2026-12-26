@@ -1,5 +1,6 @@
 import { Effect, Layer, Schedule } from "effect";
 import { type QueuePublication, QueuePublisher } from "./queue-publisher";
+import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
 /**
  * Records each publication instead of sending it, so the caller can publish
@@ -54,4 +55,33 @@ export const publishQueuePublications = Effect.fnUntraced(function* (
     concurrency: "unbounded",
     discard: true,
   });
+});
+
+/**
+ * Topics whose lost message a scheduled job makes up for within minutes: it
+ * finds the paid order or late payment in the database and follows it up.
+ */
+const sweptTopics: ReadonlySet<string> = new Set<WorkspaceQueueTopic>([
+  "workspace-paid-fulfillment",
+  "workspace-late-payment-recovery",
+]);
+
+/**
+ * Publishes what a finished payment step collected. The step's result is
+ * already saved, so a message a scheduled job makes up for is only logged
+ * when it can't be queued; any other one still fails the caller.
+ */
+export const publishPaymentPublications = Effect.fnUntraced(function* (
+  publications: readonly QueuePublication[]
+) {
+  if (!publications.length) return;
+  const publish = publishWithRetries(yield* QueuePublisher);
+  yield* Effect.forEach(
+    publications,
+    (publication) =>
+      sweptTopics.has(publication.topic)
+        ? Effect.ignore(publish(publication))
+        : publish(publication),
+    { concurrency: "unbounded", discard: true }
+  );
 });

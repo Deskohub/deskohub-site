@@ -43,6 +43,8 @@ import {
   passValidityEnd,
   remainingPassRefundValue,
 } from "./pass-adjustments";
+import { passChangeLabels } from "./pass-change-labels";
+import { UndecidedPackBookings } from "./undecided-pack-bookings";
 
 /** What the pass page needs to offer the changes a pass allows, and their history. */
 export const readPassActionData = Effect.fn("readPassActionData")(function* (
@@ -293,12 +295,6 @@ export async function PassAdministrationAudit({
   readonly locale: Locale;
 }) {
   const { audit } = await loadPassActionData(passId);
-  const labels = {
-    cancel: m.passActionsCancel,
-    grant: m.passActionsGrant,
-    reassign: m.passActionsReassign,
-    validity: m.passActionsValidity,
-  };
   const lostDayNotices = [
     ["givenAway", m.passActionsBookingsGivenAway],
     ["cancelled", m.passActionsBookingsCancelled],
@@ -319,7 +315,7 @@ export async function PassAdministrationAudit({
         {audit.map((event) => (
           <li key={event.requestId} className="grid gap-1 py-2">
             <p className="font-medium">
-              {labels[event.change._tag]({}, { locale })}
+              {passChangeLabels[event.change._tag]({}, { locale })}
             </p>
             <p className="text-sm text-muted-foreground">
               {formatAdministrationDateTime(
@@ -343,6 +339,14 @@ export async function PassAdministrationAudit({
                   { dates: formatDates(event.transferProgress.conflicts) },
                   { locale }
                 )}
+              </AdministrationAlert>
+            )}
+            {!!event.transferProgress?.undecided?.length && (
+              <AdministrationAlert status="error">
+                <UndecidedPackBookings
+                  bookings={event.transferProgress.undecided}
+                  locale={locale}
+                />
               </AdministrationAlert>
             )}
             {lostDayNotices.map(([reason, message]) => {

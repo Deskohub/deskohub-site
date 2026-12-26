@@ -234,6 +234,7 @@ describe("NexiWebhookService", () => {
       amount: "35000",
       currency: "EUR",
       securityToken: "security-token",
+      patient: true,
     });
     expect(markPaidForReservation).toHaveBeenCalledWith(
       expect.objectContaining({

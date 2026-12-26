@@ -3,6 +3,7 @@ import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features
 import { Effect, Match, Struct } from "effect";
 import { RememberedReferral } from "../../../referrals/remembered-referral.service";
 import { CheckoutError, CheckoutService } from "./checkout.service";
+import type { AcceptedPaymentDocuments } from "./payment-submit-documents";
 import {
   type PublicReservationPaymentAccount,
   readPublicPayStatePayment,
@@ -12,6 +13,8 @@ interface SubmitReservationInput {
   readonly locale: Locale;
   readonly payStateToken: string;
   readonly legalConsent?: boolean;
+  /** The documents the submission accepts, recorded as its evidence. */
+  readonly documents: AcceptedPaymentDocuments;
   readonly earlyPerformanceConsent?: boolean;
   readonly savedCardId?: string;
   readonly method?: "card" | "qr";
@@ -35,6 +38,7 @@ export const submitReservation = Effect.fn("submitWorkspaceReservation")(
       }),
       payStateToken: input.payStateToken,
       legalConsent: input.legalConsent,
+      documents: input.documents,
       earlyPerformanceConsent: input.earlyPerformanceConsent,
     };
     const method = input.method;
