@@ -8,7 +8,12 @@ import type {
   GoogleCalendarError,
   GoogleCalendarEventQuery,
 } from "@deskohub/google-calendar";
-import { Context, Effect, Layer } from "effect";
+import { Cache, Context, Data, Effect, Layer, Option } from "effect";
+import {
+  CalendarResourceConfig,
+  type WorkspaceLimitationsCalendarId,
+} from "../../../shared/calendar-resource-config";
+import { shareAcrossRequests } from "../../../shared/share-across-requests";
 import type { SharedSnapshotLoadFailure } from "../../../shared/snapshot-load-failure";
 import {
   GoogleCalendarWorkspaceLimitationsService,
@@ -60,6 +65,52 @@ export const makeProviderInventory = Effect.gen(function* () {
   } satisfies AvailabilityInventory;
 });
 
+class LimitationRange extends Data.Class<
+  GoogleCalendarEventQuery & {
+    readonly calendarId: WorkspaceLimitationsCalendarId;
+  }
+> {}
+
+const makeLimitationSnapshots = Effect.gen(function* () {
+  const completed = yield* Cache.make({
+    capacity: 128,
+    requireServicesAt: "lookup",
+    timeToLive: "30 seconds",
+    lookup: ({ from, to }: LimitationRange) =>
+      Effect.flatMap(GoogleCalendarWorkspaceLimitationsService, (calendar) =>
+        calendar.listLimitations({ from, to })
+      ),
+  });
+
+  // Effect's capacity limit can evict a pending lookup. Share active reads
+  // separately and remove each one as soon as it settles or loses its last waiter.
+  return yield* Cache.make({
+    capacity: Number.POSITIVE_INFINITY,
+    requireServicesAt: "lookup",
+    timeToLive: 0,
+    lookup: Effect.fnUntraced(function* (range: LimitationRange) {
+      const snapshot = yield* Cache.getSuccess(completed, range);
+      if (Option.isSome(snapshot)) return snapshot.value;
+      const limitations = yield* completed.lookup(range);
+      yield* Cache.set(completed, range, limitations);
+      return limitations;
+    }),
+  });
+}).pipe(
+  // Cache captures its construction context. Keep the first request out of
+  // the process cache and supply the current calendar only on a lookup.
+  Effect.updateContext((_: Context.Context<never>) => Context.empty())
+);
+
+class LimitationSnapshots extends Context.Service<
+  LimitationSnapshots,
+  Effect.Success<typeof makeLimitationSnapshots>
+>()("@deskohub-workspace/reservation/LimitationSnapshots") {
+  static Default = shareAcrossRequests(
+    Layer.effect(this, makeLimitationSnapshots)
+  );
+}
+
 /**
  * The inventory behind advisory availability reads, which may serve a shared
  * snapshot. Checks that guard a booking read the providers directly instead.
@@ -69,4 +120,29 @@ export class AdvisoryAvailabilityInventory extends Context.Service<
   AvailabilityInventory
 >()("@deskohub-workspace/reservation/AdvisoryAvailabilityInventory") {
   static Provider = Layer.effect(this, makeProviderInventory);
+
+  /** API browsing shares Calendar limitations. Reservation and table reads stay live. */
+  static Browsing = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const inventory = yield* makeProviderInventory;
+      const calendar = yield* GoogleCalendarWorkspaceLimitationsService;
+      const { workspaceLimitationsCalendarId: calendarId } =
+        yield* CalendarResourceConfig;
+      const snapshots = yield* LimitationSnapshots;
+      return {
+        ...inventory,
+        listLimitations: ({ from, to }) =>
+          Cache.get(
+            snapshots,
+            new LimitationRange({ calendarId, from, to })
+          ).pipe(
+            Effect.provideService(
+              GoogleCalendarWorkspaceLimitationsService,
+              calendar
+            )
+          ),
+      } satisfies AvailabilityInventory;
+    })
+  ).pipe(Layer.provide(LimitationSnapshots.Default));
 }
