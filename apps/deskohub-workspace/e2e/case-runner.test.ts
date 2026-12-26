@@ -276,6 +276,40 @@ describe("case outcomes", () => {
     expect(annotations(observations)).toEqual([]);
   });
 
+  test("fails an interrupted case when its cleanup fails", async () => {
+    const observations: E2ETelemetryObservation[] = [];
+    const cleanupFailure = workspaceE2EError("cleanup failed after interrupt");
+
+    const exit = await runCase(
+      {
+        body: () => Effect.interrupt,
+        cleanup: Effect.fail(cleanupFailure),
+      },
+      observations
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(Cause.hasInterruptsOnly(exit.cause)).toBe(false);
+      expect(Cause.squash(exit.cause)).toBe(cleanupFailure);
+    }
+    expect(observations).toContainEqual({
+      caseId,
+      failureKind: "error",
+      outcome: "failed",
+      scope: "case",
+      timeoutMs: 1_000,
+    });
+    expect(annotations(observations)).toEqual([
+      {
+        caseId,
+        failureKind: "error",
+        outcome: "failed",
+        scope: "annotation",
+      },
+    ]);
+  });
+
   test("classifies a dying cleanup as a failed defect", async () => {
     const observations: E2ETelemetryObservation[] = [];
 

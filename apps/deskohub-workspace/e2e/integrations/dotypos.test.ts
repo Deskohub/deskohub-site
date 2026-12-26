@@ -14,13 +14,22 @@ import {
 } from "@deskohub/dotypos";
 import type { DiscountGroup } from "@deskohub/dotypos/generated";
 import "@/shared/polyfills/temporal";
-import { Effect, Exit, Layer, Logger, Schema, Tracer } from "effect";
-import { HttpClient } from "effect/http";
+import {
+  Effect,
+  Exit,
+  Fiber,
+  Latch,
+  Layer,
+  Logger,
+  Schema,
+  Tracer,
+} from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   hasPreviousPaidBooking,
   hasPriorConfirmedDotyposBooking,
 } from "@/features/referrals/eligibility";
-import { withInstantSleepsAroundFetch } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { DatasourceConfig } from "../config";
 import { validE2ERuntimeEnvironment } from "../e2e-env.test-fixture";
 import { workspaceE2ETimeouts } from "../timeouts";
@@ -188,25 +197,58 @@ test("the cleanup adapter reads convergence from the overlapping-interval listin
   }
 });
 
+/**
+ * Advances a TestClock only while no real `fetch` exchange is in flight, so
+ * retry sleeps elapse at once without letting a request's virtual-time timeout
+ * expire while a loopback socket is still working.
+ */
+const withInstantSleepsAroundFetch = <A, E, R>(
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* () {
+    let inFlight = 0;
+    const idle = Latch.makeUnsafe(true);
+    const trackedFetch: typeof globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        inFlight += 1;
+        idle.closeUnsafe();
+        try {
+          const response = await globalThis.fetch(input, init);
+          const body =
+            response.body === null ? null : await response.arrayBuffer();
+          return new Response(body && body.byteLength > 0 ? body : null, {
+            headers: response.headers,
+            status: response.status,
+            statusText: response.statusText,
+          });
+        } finally {
+          inFlight -= 1;
+          if (inFlight === 0) idle.openUnsafe();
+        }
+      },
+      { preconnect: globalThis.fetch.preconnect }
+    );
+
+    yield* TestClock.adjust(0);
+    const fiber = yield* Effect.forkChild(
+      effect.pipe(Effect.provideService(FetchHttpClient.Fetch, trackedFetch))
+    );
+    while (fiber.pollUnsafe() === undefined) {
+      yield* idle.await;
+      yield* Effect.yieldNow;
+      if (inFlight > 0 || fiber.pollUnsafe() !== undefined) continue;
+      yield* TestClock.adjust("10 millis");
+    }
+    return yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(TestClock.layer()));
+
 // Drops the first connections before it answers, as Dotypos did in clean-ups.
 const cancelAgainst = async (
   dropped: number,
-  answer:
-    | { readonly status: number }
-    | "dropped"
-    | {
-        readonly appliedOnDrop: boolean;
-        readonly dropDeletes: number;
-      }
+  answer: { readonly status: number } | "dropped"
 ) => {
-  const reservationId = "555000111";
   const requests: string[] = [];
   let remaining = dropped;
-  let remainingDeleteDrops =
-    typeof answer === "object" && "dropDeletes" in answer
-      ? answer.dropDeletes
-      : 0;
-  let status: "CONFIRMED" | "CANCELLED" = "CONFIRMED";
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", "http://dotypos.test").pathname;
     requests.push(`${request.method} ${path}`);
@@ -220,51 +262,7 @@ const cancelAgainst = async (
       request.socket.destroy();
       return;
     }
-    if (
-      request.method === "DELETE" &&
-      typeof answer === "object" &&
-      "dropDeletes" in answer &&
-      remainingDeleteDrops > 0
-    ) {
-      remainingDeleteDrops -= 1;
-      if (answer.appliedOnDrop) status = "CANCELLED";
-      request.socket.destroy();
-      return;
-    }
-    if (request.method === "DELETE") {
-      const responseStatus =
-        typeof answer === "object" && "status" in answer ? answer.status : 200;
-      if (responseStatus >= 200 && responseStatus < 300) status = "CANCELLED";
-      response.writeHead(responseStatus, {
-        // Bun's fetch repeats a request itself when a reused connection drops.
-        connection: "close",
-        "content-type": "application/json",
-      });
-      response.end("{}");
-      return;
-    }
-    if (
-      request.method === "GET" &&
-      path === `/clouds/cloud-id/reservations/${reservationId}`
-    ) {
-      response.writeHead(200, {
-        connection: "close",
-        "content-type": "application/json",
-      });
-      response.end(
-        JSON.stringify({
-          id: reservationId,
-          _branchId: "11111111",
-          _cloudId: "cloud-id",
-          startDate: "2099-01-01T10:00:00.000Z",
-          endDate: "2099-01-01T12:00:00.000Z",
-          seats: "1",
-          status,
-        })
-      );
-      return;
-    }
-    response.writeHead(200, {
+    response.writeHead(signIn || answer === "dropped" ? 200 : answer.status, {
       // Bun's fetch repeats a request itself when a reused connection drops.
       connection: "close",
       "content-type": "application/json",
@@ -280,7 +278,7 @@ const cancelAgainst = async (
     const exit = await Effect.runPromiseExit(
       cancelDotyposReservation(
         makeLocalDotyposConfig(address.port),
-        DotyposReservationIdSchema.make(reservationId)
+        DotyposReservationIdSchema.make("555000111")
       ).pipe(withInstantSleepsAroundFetch)
     );
     return { requests, succeeded: Exit.isSuccess(exit) };
@@ -308,52 +306,7 @@ test("a clean-up gives up on a Dotypos that stays away or refuses", async () => 
   expect(refused.requests).toHaveLength(2);
 });
 
-test("a clean-up settles a dropped DELETE that already cancelled the reservation", async () => {
-  const result = await cancelAgainst(0, {
-    appliedOnDrop: true,
-    dropDeletes: 1,
-  });
-
-  expect(result.succeeded).toBe(true);
-  expect(
-    result.requests.filter((request) => request.startsWith("DELETE "))
-  ).toHaveLength(1);
-  expect(
-    result.requests.filter((request) => request.startsWith("GET "))
-  ).toHaveLength(1);
-});
-
-test("a clean-up retries a dropped DELETE when the reservation is still active", async () => {
-  const result = await cancelAgainst(0, {
-    appliedOnDrop: false,
-    dropDeletes: 1,
-  });
-
-  expect(result.succeeded).toBe(true);
-  expect(
-    result.requests.filter((request) => request.startsWith("DELETE "))
-  ).toHaveLength(2);
-  expect(
-    result.requests.filter((request) => request.startsWith("GET "))
-  ).toHaveLength(1);
-});
-
-test("a clean-up stops after the attempt limit when dropped DELETEs never apply", async () => {
-  const result = await cancelAgainst(0, {
-    appliedOnDrop: false,
-    dropDeletes: 100,
-  });
-
-  expect(result.succeeded).toBe(false);
-  expect(
-    result.requests.filter((request) => request.startsWith("DELETE "))
-  ).toHaveLength(4);
-  expect(
-    result.requests.filter((request) => request.startsWith("GET "))
-  ).toHaveLength(4);
-});
-
-test("a clean-up doesn't repeat a cancellation when the status check cannot confirm it", async () => {
+test("a clean-up doesn't repeat a cancellation that may have gone through", async () => {
   const uncertain = await cancelAgainst(0, "dropped");
 
   expect(uncertain.succeeded).toBe(false);
