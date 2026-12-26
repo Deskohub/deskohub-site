@@ -1170,7 +1170,9 @@ describe("LatePaymentRecoveryService.recover original hold release", () => {
         "call dotypos.getReservationStatus(dotypos-reservation-id)",
         "span getReservationStatus",
         "span POST",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in getReservationStatus",
         "span GET",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in getReservationStatus",
       ]
     `);
   });
@@ -2031,7 +2033,9 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
         "Info Dotypos reservation API call started {customerId,date,dotyposCustomerId,endsAt,entryTier,input,locale,paymentOrderId,requestBody,reservationKind,reservationStatus,seats,startsAt,status,tableId} in createReservation",
         "span dotyposService.createReservation",
         "span POST",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in dotyposService.createReservation",
         "span POST",
+        "Info dotypos_http_request {dotyposEndpoint,dotyposMethod,dotyposOutcome,durationMs,httpStatus} in dotyposService.createReservation",
         "Error Workspace Dotypos reservation creation failed (cause=<DotyposUncertain>) {date,entryTier,locale,paymentOrderId,reservationKind,reservationStatus} in createWorkspaceDotyposReservation",
       ]
     `);
